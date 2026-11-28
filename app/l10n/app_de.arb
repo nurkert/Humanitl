@@ -2198,5 +2198,12 @@
   "startAgentRunning": "Läuft…",
   "startAgentDepotVersion": "Isoliert {version}",
   "agentSetupInferenceAddNameHint": "lokal",
-  "shellStatusDaemonTooltip": "Hintergrunddienst humanitld {version}"
+  "shellStatusDaemonTooltip": "Hintergrunddienst humanitld {version}",
+  "shellFailureNoCommandLine": "neben dieser App liegt keine Kommandozeile `humanitl`; führe `{retire}` aus, danach `{restart}`",
+  "shellFailureNoService": "`{command}` fand keinen laufenden Hintergrunddienst, obwohl dieses Fenster mit einem verbunden ist",
+  "shellFailureSessionHolds": "der Hintergrunddienst meldet weiterhin eine laufende Session und beendet sich nicht",
+  "shellFailureExited": "`{command}` endete mit Exit-Code {code}",
+  "shellFailureExitedOutput": "`{command}` endete mit Exit-Code {code}: {output}",
+  "shellFailureNotStarted": "`{command}` ließ sich nicht starten: {reason}",
+  "shellFailureUpgradeRefused": "der Hintergrunddienst nannte einen Upgrade-Befehl, den diese App nicht ausführt: `{command}`"
 }

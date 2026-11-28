@@ -47,7 +47,7 @@ class _Log {
     return ProcessResult(2, pkexecExit, '', pkexecStderr);
   }
 
-  Future<String?> relaunch(
+  Future<CommandFailure?> relaunch(
     List<String> command, {
     required bool detached,
   }) async {
@@ -361,7 +361,7 @@ void main() {
     expect(log.quit, isFalse);
     expect(
       find.text(
-        'Update failed: pkexec dnf upgrade -y humanitl exited with 126: '
+        'Update failed: `pkexec dnf upgrade -y humanitl` exited with code 126: '
         'Error executing command as another user: Not authorized',
       ),
       findsOneWidget,
@@ -473,4 +473,89 @@ void main() {
     expect(tester.widget<Text>(failed).data, contains(de.diagUPDATE002Why));
     expect(tester.widget<Text>(failed).data, isNot(contains(sentence)));
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  // #140: Die Sätze, die die App selbst schreibt, kommen aus ARB; in einer
+  // deutschen Oberfläche steht keiner englisch da. Was ein Programm schrieb,
+  // bleibt wörtlich, hinter dem Hinweis, dass es unübersetzt ist.
+  group('in German', () {
+    final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
+    ValueNotifier<Locale> german() {
+      final ValueNotifier<Locale> locale = ValueNotifier<Locale>(
+        const Locale('de'),
+      );
+      addTearDown(locale.dispose);
+      return locale;
+    }
+
+    testWidgets('an upgrade command the app does not run', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient client = FakeDaemonClient.empty()
+        ..updateStatus = _available(
+          UpdateMethod.apt,
+          upgradeCommand: <String>['pkexec', 'sh', '-c', 'true'],
+        );
+      await _pump(tester, client, _Log(), locale: german());
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('status-update-failed'))).data,
+        de.shellUpdateFailed(
+          de.shellFailureUpgradeRefused('pkexec sh -c true'),
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('a failed pkexec: its output behind the hint', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient client = FakeDaemonClient.empty()
+        ..updateStatus = _available(
+          UpdateMethod.dnf,
+          upgradeCommand: dnfUpgradeCommand,
+        );
+      final _Log log = _Log()
+        ..pkexecExit = 126
+        ..pkexecStderr = 'Not authorized';
+      await _pump(tester, client, log, locale: german());
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.byKey(const Key('status-update-failed'))).data,
+        de.shellUpdateFailed(
+          de.shellFailureExitedOutput(
+            'pkexec dnf upgrade -y humanitl',
+            126,
+            de.diagnosticUntranslated('Not authorized'),
+          ),
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('a failed restart after the update', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient client = FakeDaemonClient.empty()
+        ..updateStatus = _available(UpdateMethod.appBundle)
+        ..applyEvents = const <UpdateEvent>[
+          UpdateEventInstalled(
+            version: '0.0.42',
+            appPath: '/Applications/Humanitl.app',
+          ),
+        ];
+      final _Log log = _Log()..retireOutcome = 'none';
+      await _pump(tester, client, log, locale: german());
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('status-update-restart-failed')))
+            .data,
+        de.shellUpdateRestartFailed(
+          '0.0.42',
+          de.shellFailureNoService('humanitl daemon retire-if-idle'),
+        ),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
 }

@@ -71,8 +71,8 @@ final Provider<String> updateOwnExecutableProvider = Provider<String>(
 );
 
 /// Starts a program without a shell; detached when [detached] is true.
-/// Answers null on success or the line that says why it failed.
-typedef ProgramStarter = Future<String?> Function(
+/// Answers null on success or why it failed.
+typedef ProgramStarter = Future<CommandFailure?> Function(
   List<String> command, {
   required bool detached,
 });
@@ -99,11 +99,10 @@ final Provider<Future<void> Function()> updateQuitProvider =
     });
 
 /// [ProgramStarter] on the real system.
-Future<String?> startProgram(
+Future<CommandFailure?> startProgram(
   List<String> command, {
   required bool detached,
 }) async {
-  final String line = command.join(' ');
   try {
     if (detached) {
       await Process.start(
@@ -117,18 +116,12 @@ Future<String?> startProgram(
       command.first,
       command.sublist(1),
     );
-    return result.exitCode == 0 ? null : _failure(line, result);
+    return result.exitCode == 0
+        ? null
+        : commandExited(command, result.exitCode, result.stderr);
   } on ProcessException catch (error) {
-    return '$line could not be started: ${error.message}';
+    return CommandNotStarted(command.join(' '), error.message);
   }
-}
-
-String _failure(String line, ProcessResult result) {
-  final Object? stderr = result.stderr;
-  final String detail = stderr is String ? stderr.trim() : '';
-  return detail.isEmpty
-      ? '$line exited with ${result.exitCode}'
-      : '$line exited with ${result.exitCode}: $detail';
 }
 
 /// The command that opens the app at [appPath], and whether it runs
@@ -169,22 +162,24 @@ final class UpdateRelaunched extends UpdateFinish {
 
 /// The new version is in place, but the daemon could not be restarted;
 /// nothing was relaunched, so the line stays in this window (HUM-382,
-/// review). [detail] names the command and what it wrote.
+/// review). [failure] names the command and what it wrote.
 final class UpdateRestartFailed extends UpdateFinish {
   /// Creates the outcome.
-  const UpdateRestartFailed(this.detail);
+  const UpdateRestartFailed(this.failure);
 
-  /// The command that failed and what it wrote, untranslated.
-  final String detail;
+  /// The command that failed and what it wrote, put into words where it is
+  /// shown ([describeCommandFailure]).
+  final CommandFailure failure;
 }
 
-/// A step failed; [detail] names the command and what it wrote.
+/// A step failed; [failure] names the command and what it wrote.
 final class UpdateFinishFailed extends UpdateFinish {
   /// Creates the outcome.
-  const UpdateFinishFailed(this.detail);
+  const UpdateFinishFailed(this.failure);
 
-  /// The command that failed and what it wrote, untranslated.
-  final String detail;
+  /// The command that failed and what it wrote, put into words where it is
+  /// shown ([describeCommandFailure]).
+  final CommandFailure failure;
 }
 
 /// After the new version is in place at [appPath]: let the daemon retire if
@@ -214,14 +209,17 @@ Future<UpdateFinish> finishUpdate({
     // `Update` decides itself. Unknown counts as a session.
     askSession: () async => null,
   );
-  if (restarted case DaemonRestartFailed(:final String detail)) {
-    return UpdateRestartFailed(detail);
+  if (restarted case DaemonRestartFailed(:final CommandFailure failure)) {
+    return UpdateRestartFailed(failure);
   }
   final ({List<String> command, bool detached}) open = relaunchCommand(
     appPath,
     macOS: macOS,
   );
-  final String? failure = await relaunch(open.command, detached: open.detached);
+  final CommandFailure? failure = await relaunch(
+    open.command,
+    detached: open.detached,
+  );
   if (failure != null) {
     return UpdateFinishFailed(failure);
   }
@@ -231,22 +229,22 @@ Future<UpdateFinish> finishUpdate({
 
 /// Runs the package upgrade the daemon named for [status], or refuses.
 ///
-/// Null on success; otherwise the line to show. Nothing runs unless the
+/// Null on success; otherwise why it failed. Nothing runs unless the
 /// daemon's call equals the constant for its method exactly.
-Future<String?> runPackageUpgrade(
+Future<CommandFailure?> runPackageUpgrade(
   UpdateStatus status,
   CommandRunner run,
 ) async {
   final List<String>? allowed = packageCommandFor(status.method);
   if (allowed == null || !listEquals(allowed, status.upgradeCommand)) {
-    return 'the daemon named an upgrade command this app does not run: '
-        '${status.upgradeCommand.join(' ')}';
+    return UpgradeCommandRefused(status.upgradeCommand.join(' '));
   }
-  final String line = allowed.join(' ');
   try {
     final ProcessResult result = await run(allowed.first, allowed.sublist(1));
-    return result.exitCode == 0 ? null : _failure(line, result);
+    return result.exitCode == 0
+        ? null
+        : commandExited(allowed, result.exitCode, result.stderr);
   } on ProcessException catch (error) {
-    return '$line could not be started: ${error.message}';
+    return CommandNotStarted(allowed.join(' '), error.message);
   }
 }

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/daemon_client.dart';
+import '../../../core/ui/hover_label.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../daemon_restart.dart';
@@ -50,7 +51,8 @@ class _UpdateNoticeState extends ConsumerState<UpdateNotice> {
 
   /// Why the update failed, until the next click: the daemon's finding,
   /// put into words in [build] so a change of the interface language
-  /// reaches it (HUM-569), or a line of this app.
+  /// reaches it (HUM-569), or a failed command of this app, put into words
+  /// there for the same reason (#140).
   Object? _failure;
 
   /// True when the update is in place but the daemon restart failed.
@@ -143,11 +145,11 @@ class _UpdateNoticeState extends ConsumerState<UpdateNotice> {
 
   /// The package manager through pkexec, in this session; then the restart
   /// and relaunch of this app's own executable, which the package replaced.
-  Future<String?> _package(UpdateStatus status) async {
+  Future<CommandFailure?> _package(UpdateStatus status) async {
     setState(
       () => _progress = const UpdateProgress(stage: UpdateStage.installing),
     );
-    final String? failure = await runPackageUpgrade(
+    final CommandFailure? failure = await runPackageUpgrade(
       status,
       ref.read(updatePackageRunnerProvider),
     );
@@ -158,7 +160,7 @@ class _UpdateNoticeState extends ConsumerState<UpdateNotice> {
     return _finish(ref.read(updateOwnExecutableProvider));
   }
 
-  Future<String?> _finish(String appPath) async {
+  Future<CommandFailure?> _finish(String appPath) async {
     final UpdateFinish finish = await finishUpdate(
       appPath: appPath,
       daemonMinor: widget.daemonMinor,
@@ -169,11 +171,11 @@ class _UpdateNoticeState extends ConsumerState<UpdateNotice> {
     );
     return switch (finish) {
       UpdateRelaunched() => null,
-      UpdateRestartFailed(:final String detail) => () {
+      UpdateRestartFailed(:final CommandFailure failure) => () {
         _restartFailed = true;
-        return detail;
+        return failure;
       }(),
-      UpdateFinishFailed(:final String detail) => detail,
+      UpdateFinishFailed(:final CommandFailure failure) => failure,
     };
   }
 
@@ -203,15 +205,21 @@ class _UpdateNoticeState extends ConsumerState<UpdateNotice> {
         diagnostic,
         l10n,
       ).cause,
-      final String line => line,
+      final CommandFailure line => describeCommandFailure(l10n, line),
       _ => null,
     };
     if (installed != null && failure != null && _restartFailed) {
-      return Text(
-        l10n.shellUpdateRestartFailed(installed, failure),
-        key: const Key('status-update-restart-failed'),
-        overflow: TextOverflow.ellipsis,
-        style: tokens.typography.ui11.tinted(tokens.colors.warningText),
+      // Gekürzt in der Leiste, ganz im Hover-Label darüber (#140).
+      final String line = l10n.shellUpdateRestartFailed(installed, failure);
+      return HoverLabel(
+        side: HoverLabelSide.above,
+        label: line,
+        child: Text(
+          line,
+          key: const Key('status-update-restart-failed'),
+          overflow: TextOverflow.ellipsis,
+          style: tokens.typography.ui11.tinted(tokens.colors.warningText),
+        ),
       );
     }
     if (installed != null && failure == null) {
@@ -287,11 +295,15 @@ class _UpdateNoticeState extends ConsumerState<UpdateNotice> {
         if (failure != null) ...<Widget>[
           SizedBox(width: tokens.spacing.x2),
           Flexible(
-            child: Text(
-              l10n.shellUpdateFailed(failure),
-              key: const Key('status-update-failed'),
-              overflow: TextOverflow.ellipsis,
-              style: tokens.typography.ui11.tinted(tokens.colors.warningText),
+            child: HoverLabel(
+              side: HoverLabelSide.above,
+              label: l10n.shellUpdateFailed(failure),
+              child: Text(
+                l10n.shellUpdateFailed(failure),
+                key: const Key('status-update-failed'),
+                overflow: TextOverflow.ellipsis,
+                style: tokens.typography.ui11.tinted(tokens.colors.warningText),
+              ),
             ),
           ),
         ],

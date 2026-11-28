@@ -5,6 +5,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Flow;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -442,18 +443,26 @@ void main() {
             locale: locale,
             localizationsDelegates: AppLocalizations.localizationsDelegates,
             supportedLocales: AppLocalizations.supportedLocales,
+            // An overlay as in the app, for the hover label of the
+            // failure line (#140).
             builder: (BuildContext context, Widget? _) => HTheme(
               tokens: HTokens.dark,
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: StatusBar(
-                  info: DaemonInfo(
-                    daemonVersion: '0.0.5',
-                    protoMajor: 1,
-                    protoMinor: minor,
+              child: Overlay(
+                initialEntries: <OverlayEntry>[
+                  OverlayEntry(
+                    builder: (BuildContext context) => Align(
+                      alignment: Alignment.bottomCenter,
+                      child: StatusBar(
+                        info: DaemonInfo(
+                          daemonVersion: '0.0.5',
+                          protoMajor: 1,
+                          protoMinor: minor,
+                        ),
+                        appVersion: '0.0.6',
+                      ),
+                    ),
                   ),
-                  appVersion: '0.0.6',
-                ),
+                ],
               ),
             ),
           ),
@@ -774,11 +783,127 @@ void main() {
       expect(ran, hasLength(1), reason: 'nothing after a failed reload');
       expect(
         find.text(
-          'Restart failed: systemctl --user daemon-reload exited with 1: no bus',
+          'Restart failed: `systemctl --user daemon-reload` exited with code 1: '
+          'no bus',
         ),
         findsOneWidget,
       );
       expect(enabled(tester), isTrue, reason: 'busy ends after a failure too');
+    });
+
+    // #140: Die Sätze der App kommen aus ARB. In einer deutschen Oberfläche
+    // steht keiner englisch da; nur was ein Programm selbst schrieb, bleibt
+    // wörtlich, hinter dem Hinweis, dass es unübersetzt ist.
+    group('in German', () {
+      final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
+      String shown(WidgetTester tester) =>
+          tester.widget<Text>(find.byKey(failed)).data!;
+
+      testWidgets('no command line next to the app', (
+        WidgetTester tester,
+      ) async {
+        await pumpRestart(
+          tester,
+          FakeDaemonClient.empty(),
+          cliPath: null,
+          locale: const Locale('de'),
+        );
+        await click(tester);
+        expect(
+          shown(tester),
+          de.shellStatusRestartFailed(
+            de.shellFailureNoCommandLine(
+              'humanitl daemon retire-if-idle',
+              'systemctl --user restart humanitld.service',
+            ),
+          ),
+        );
+      });
+
+      testWidgets('the cut line stands whole in the hover label', (
+        WidgetTester tester,
+      ) async {
+        await pumpRestart(
+          tester,
+          FakeDaemonClient.empty(),
+          reloadExit: 1,
+          locale: const Locale('de'),
+        );
+        await click(tester);
+        final String line = shown(tester);
+        expect(find.text(line), findsOneWidget);
+        final TestGesture mouse = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: Offset.zero);
+        await mouse.moveTo(tester.getCenter(find.byKey(failed)));
+        await tester.pump(HMotion.hoverLabel);
+        await tester.pump();
+        expect(find.text(line), findsNWidgets(2));
+      });
+
+      testWidgets('the command line finds no background service', (
+        WidgetTester tester,
+      ) async {
+        await pumpRestart(
+          tester,
+          FakeDaemonClient.empty(),
+          outcome: 'none',
+          locale: const Locale('de'),
+        );
+        await click(tester);
+        expect(
+          shown(tester),
+          de.shellStatusRestartFailed(
+            de.shellFailureNoService('humanitl daemon retire-if-idle'),
+          ),
+        );
+      });
+
+      testWidgets('a failed command: its output behind the hint', (
+        WidgetTester tester,
+      ) async {
+        await pumpRestart(
+          tester,
+          FakeDaemonClient.empty(),
+          reloadExit: 1,
+          locale: const Locale('de'),
+        );
+        await click(tester);
+        expect(
+          shown(tester),
+          de.shellStatusRestartFailed(
+            de.shellFailureExitedOutput(
+              'systemctl --user daemon-reload',
+              1,
+              de.diagnosticUntranslated('no bus'),
+            ),
+          ),
+        );
+      });
+
+      testWidgets('a session that still holds the service after the stop', (
+        WidgetTester tester,
+      ) async {
+        await pumpRestart(
+          tester,
+          FakeDaemonClient.empty(),
+          outcome: 'busy',
+          locale: const Locale('de'),
+        );
+        await click(tester);
+        await tester.tap(
+          find.byKey(const Key('status-daemon-restart-confirm')),
+        );
+        for (int n = 0; n < restartAfterStopAttempts * 2; n++) {
+          await tester.pump(restartAfterStopPause);
+        }
+        expect(
+          shown(tester),
+          de.shellStatusRestartFailed(de.shellFailureSessionHolds),
+        );
+      });
     });
   });
 

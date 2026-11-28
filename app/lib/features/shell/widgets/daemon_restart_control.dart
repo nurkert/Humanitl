@@ -8,6 +8,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/daemon_client.dart';
 import '../../../core/shortcuts/shortcut_catalog.dart';
+import '../../../core/ui/hover_label.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../../sandbox/providers/sandbox_status_provider.dart';
@@ -82,8 +83,9 @@ class _DaemonRestartControlState extends ConsumerState<DaemonRestartControl> {
   /// The sandbox the question is about: an answer ends this one or none.
   SandboxId? _askedAbout;
 
-  /// The line of the command that failed, until the next click.
-  String? _failure;
+  /// Why the restart failed, until the next click; put into words in
+  /// [build], so a change of the interface language reaches it (#140).
+  CommandFailure? _failure;
 
   /// `Sandbox(Status)` asked afresh through [client]: true or false from the
   /// first snapshot, null when none came. It takes the client as an argument
@@ -189,9 +191,7 @@ class _DaemonRestartControlState extends ConsumerState<DaemonRestartControl> {
           }
           final SandboxStatus? now = ref.read(sandboxStatusProvider).value;
           if (stopped) {
-            setState(
-              () => _failure = 'the daemon still says a session holds it',
-            );
+            setState(() => _failure = const SessionStillHolds());
           } else if (now != null &&
               !identical(now, before) &&
               (now.state == SandboxState.stopped ||
@@ -202,8 +202,8 @@ class _DaemonRestartControlState extends ConsumerState<DaemonRestartControl> {
             _askedState = now.state;
             _ask(now.sandboxId);
           }
-        case DaemonRestartFailed(:final String detail):
-          setState(() => _failure = detail);
+        case DaemonRestartFailed(:final CommandFailure failure):
+          setState(() => _failure = failure);
       }
     } finally {
       if (mounted) {
@@ -249,7 +249,10 @@ class _DaemonRestartControlState extends ConsumerState<DaemonRestartControl> {
         (_daemonBusy && ref.watch(daemonCliProvider) != null) ||
         (_asking && stoppable && status.value?.sandboxId == _askedAbout);
     final TextStyle style = tokens.typography.ui11.tinted(tokens.colors.fg1);
-    final String? failure = _failure;
+    final CommandFailure? failure = _failure;
+    final String? line = failure == null
+        ? null
+        : l10n.shellStatusRestartFailed(describeCommandFailure(l10n, failure));
     // The bar is narrow, so the answer that names what is lost stands alone.
     if (asking) {
       return CallbackShortcuts(
@@ -315,14 +318,20 @@ class _DaemonRestartControlState extends ConsumerState<DaemonRestartControl> {
             ),
           ),
         ],
-        if (failure != null) ...<Widget>[
+        if (line != null) ...<Widget>[
           SizedBox(width: tokens.spacing.x2),
           Flexible(
-            child: Text(
-              l10n.shellStatusRestartFailed(failure),
-              key: const Key('status-daemon-restart-failed'),
-              overflow: TextOverflow.ellipsis,
-              style: tokens.typography.ui11.tinted(tokens.colors.warningText),
+            // Die Zeile wird in der schmalen Leiste gekürzt, gerade auf
+            // Deutsch; ganz steht sie im Hover-Label darüber (#140).
+            child: HoverLabel(
+              side: HoverLabelSide.above,
+              label: line,
+              child: Text(
+                line,
+                key: const Key('status-daemon-restart-failed'),
+                overflow: TextOverflow.ellipsis,
+                style: tokens.typography.ui11.tinted(tokens.colors.warningText),
+              ),
             ),
           ),
         ],
