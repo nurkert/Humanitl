@@ -24,7 +24,7 @@ The Linux programs are built on Ubuntu 24.04 and need glibc 2.39 or newer: Debia
 
 The release also carries files that `SHA256SUMS` does **not** cover: `update-*.json` and
 `update-*.json.sig`. They are the manifests for updates from inside the app, each with an Ed25519
-signature. You do not check them by hand; the daemon checks the signature against a key built into
+signature. You do not check them by hand; the background service checks the signature against a key built into
 it before it believes anything in the manifest (see below).
 
 ## Check the checksum
@@ -59,7 +59,7 @@ Releases before 1.0.0 are **not signed**. Signed releases come with 1.0.0. Until
 paths give more than the checksum:
 
 - **Updates from inside the app** check an Ed25519 signature over the update manifest against a
-  public key built into the daemon, then the size and SHA-256 of the download; see
+  public key built into the background service, then the size and SHA-256 of the download; see
   [Updates from inside the app](../SECURITY.md#updates-from-inside-the-app).
 - **The APT repository** is signed with its own key, and `apt` checks that signature; see
   [APT repository](../INSTALL.md#apt-repository).

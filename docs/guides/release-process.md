@@ -61,7 +61,7 @@ The script, in order:
    0.1.0 on, checks that `CHANGELOG.md` in that commit has a dated section for the version;
 3. waits for the `ci.yml` run of that commit on `main` to be green with every job run
    (`tools/ci-gate.sh`, at most one hour, `HUMANITL_CI_TIMEOUT`). If that run gives no verdict in
-   time, the script exits with 3 and has pushed nothing; run the same command again once the run
+   time, the script exits with 3 and has pushed nothing; run the same command again once the workflow run
    finished. The path rules of `ci.yml` skip jobs a push does not touch (HUM-424), so the push run
    of a commit that changed only `docs/` is green without the Rust, e2e and macOS jobs (a change to
    `CHANGELOG.md` always runs everything). The script then asks for a full run: in the Actions tab, workflow `ci`, "Run workflow" on
@@ -72,13 +72,13 @@ The script, in order:
    the job `release`. It waits until every job is green;
 5. only then sets the annotated tag `v0.1.0` ("Humanitl 0.1.0") on that same commit, pushes it and
    deletes the dry-run branch;
-6. waits for the run of the tag and prints the address of the release.
+6. waits for the workflow run of the tag and prints the address of the release.
 
 The CI run takes 10 to 20 minutes and the release run about as long; run the script where it can
 wait, for example in a second terminal.
 
 Exit codes: 0 published; 1 refused or red; 2 wrong arguments; 3 no verdict in time (run it again,
-or watch the run in the Actions tab).
+or watch the workflow run in the Actions tab).
 
 ## When something is red
 
@@ -90,16 +90,16 @@ or watch the run in the Actions tab).
 - **The dry run is red.** There is no tag. If it was a fluke, re-run the failed jobs of that dry run
   in the Actions tab and run the same command again; it evaluates the new attempt. If it was a
   defect, fix it on `main` and run the same command again; it checks the new tip.
-- **The run of the tag is red although its dry run was green.** The script names that run and its
+- **The workflow run of the tag is red although its dry run was green.** The script names that run and its
   red jobs with their result. Open it and choose "Re-run failed jobs". The tag stays where it is.
 - **A macOS job got no runner.** GitHub sometimes assigns no macOS arm64 runner and cancels the job
   with "The job was not acquired by Runner of type hosted even after multiple attempts" (v0.4.0
   needed four attempts on 2026-11-17). That is not a fault in the code. `release.yml` then builds and
   checks the same way on `macos-15-intel` by itself (`build-macos-fallback`, `check-macos-fallback`,
-  HUM-531) and publishes; the run shows red on GitHub because of the cancelled job, but the script
+  HUM-531) and publishes; the workflow run shows red on GitHub because of the cancelled job, but the script
   counts it as green when the fallback is green. Only when the fallback did not get through either
   does the script say "got no macOS runner", and then:
-  1. Open the run (the script prints its link).
+  1. Open the workflow run (the script prints its link).
   2. Top right "Re-run jobs", then "Re-run failed jobs". It starts only the red and cancelled jobs;
      the green ones stay.
   3. Wait until the job `release` is green.
@@ -117,5 +117,5 @@ or watch the run in the Actions tab).
 1. Download the `.deb` and `SHA256SUMS` from the release page on another machine and run the check
    from [Verifying a download](verify-download.md).
 2. Install the `.deb` in a fresh virtual machine, run `humanitl sandbox check` and hold one request.
-3. Publish the AUR package `humanitl-bin` by hand from the files the run rendered
+3. Publish the AUR package `humanitl-bin` by hand from the files the workflow run rendered
    (`packaging/aur/README.md`).

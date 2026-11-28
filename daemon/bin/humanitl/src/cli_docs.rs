@@ -41,11 +41,11 @@ pub fn render() -> String {
     out.push_str("# CLI reference\n\n");
     out.push_str("Applies to: Humanitl 0.1\n\n");
     out.push_str(
-        "<!-- Generated from daemon/bin/humanitl/src/cli.rs by `cargo xtask docs`.\n     \
+        "<!-- Generated from `daemon/bin/humanitl/src/cli.rs` by `cargo xtask docs`.\n     \
          Do not edit by hand: change the clap definitions and rerun the task. -->\n\n",
     );
     out.push_str(
-        "`humanitl` is a thin client of the daemon (ADR-018): every subcommand calls an RPC of\n\
+        "`humanitl` is a thin client of the background service (ADR-018): every subcommand calls an RPC of\n\
          `humanitld` or reads a local file, and formats the answer. This page is the `--help` text\n\
          of every command, generated from the code. What the commands do in detail, step by\n\
          step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serves is in\n\
@@ -65,7 +65,7 @@ pub fn render() -> String {
 
     out.push_str("## Configuration flags\n\n");
     out.push_str(
-        "Every leaf key of the configuration schema is also a global flag: `hold.timeout_secs`\n\
+        "Every leaf key of the configuration schema is also a flag of every command: `hold.timeout_secs`\n\
          becomes `--hold-timeout-secs`, and the environment variable `HUMANITL_HOLD__TIMEOUT_SECS`.\n\
          A flag wins over the environment, which wins over profiles and `config.toml`. Types,\n\
          defaults and the meaning of each key are in [`docs/CONFIG.md`](../CONFIG.md); the table\n\

@@ -792,7 +792,7 @@ const en: Copy = {
       work: {
         title: 'The project folder /work',
         text: 'Only a subpath, never `$HOME`, read-only if you like. Masked by default are among others `.git/hooks`, `.github/workflows`, `.vscode`, `.env`, `.envrc`, `.git/config` and `.npmrc`. A profile can lift a mask with `mounts.unmask`, which shows as `SANDBOX_020` at start; `.envrc` and `.git/config` cannot be unmasked. A mask only applies where the path exists in the project; the summary names missing paths, and writing there raises `SANDBOX_025`. What sits in the folder a human may carry out later; the session summary lists touched files, outward symlinks and a secret scan.',
-        src: { label: 'SECURITY.md §5.2', href: '/en/docs/security/#52-the-project-directory-work' },
+        src: { label: 'SECURITY.md §5.2', href: '/en/docs/security/#52-the-project-folder-work' },
       },
       quietTitle: 'No new data path',
       quiet: [

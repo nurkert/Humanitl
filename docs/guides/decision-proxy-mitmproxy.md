@@ -69,12 +69,12 @@ decide. By default mitmproxy does: its [option](https://docs.mitmproxy.org/stabl
 as possible, and `upstream_cert` is on, which connects to the target to look up its
 certificate details while the TLS handshake with Humanitl is still running
 ([certificate sniffing](https://docs.mitmproxy.org/stable/concepts/how-mitmproxy-works/)).
-Both happen before the request inside the tunnel exists, so before an intercept
+Both happen before the request inside the tunnel exists, so before an `intercept`
 filter can hold it: the name is resolved and the target is contacted even for a
 request you then kill. `connection_strategy=lazy` defers the server connection
 "as long as possible".
 
-Observed with an intercept filter `~q` and a local TLS target that counted its
+Observed with an `intercept` filter `~q` and a local TLS target that counted its
 accepted connections, for a `CONNECT` to the name and one to the address:
 
 | mitmproxy options | Connections at the target before the decision | After resuming |
@@ -135,7 +135,7 @@ In the app: Settings (`Ctrl+,`), section "Decision proxy". "Address" takes
 does that only with its option `proxyauth`).
 
 Every key is described in [CONFIG.md](../CONFIG.md#egress). The keys are
-`x-project-scope = denied`: a project profile in a cloned repository can neither
+`x-project-scope = denied`: a profile in a cloned repository can neither
 set nor change them.
 
 ## 4. Let mitmproxy decide requests without a rule
@@ -159,14 +159,14 @@ What the rules still do in this mode:
 | `block` | Humanitl answers `403`; mitmproxy never sees the request. A blocked name is not even resolved. |
 | `allow` | Leaves through mitmproxy at once, without holding. |
 | `ask` or no rule | Forwarded to mitmproxy without holding in Humanitl. You decide there. |
-| `redact` | Still held in Humanitl, because only there can you edit the request. |
+| `redact` | Still waits for a decision in Humanitl, because only there can you edit the request. |
 
 With `hold.hard_block_checksum_secrets`, a request carrying a checksum-confirmed
 secret is blocked by the system (`403`); mitmproxy sees no byte of it.
 
-## 5. Restart the daemon and check
+## 5. Restart the background service and check
 
-The `egress.*` keys take effect when the daemon starts. Restart it while no session
+The `egress.*` keys take effect when the background service starts. Restart it while no session
 is running:
 
 ```sh
@@ -176,7 +176,7 @@ humanitl egress check
 ```
 
 `humanitl egress status` shows what `config.toml` says and the way out the running
-daemon takes. `humanitl egress check` opens a tunnel through mitmproxy to
+background service takes. `humanitl egress check` opens a tunnel through mitmproxy to
 `example.com:443` and the TLS handshake in it; it sends no request, so nothing
 waits for you in mitmproxy. A failure names its cause with a fix, for example an
 unreachable proxy or a certificate that does not match `egress.proxy_ca`. The app
@@ -187,12 +187,12 @@ The mode line of every session then says who decides: `humanitl sessions` and
 isolation panel of the app reads "Without a rule: decided by 127.0.0.1:8080" with
 who resolves names and what follows from that.
 
-## 6. Intercept and decide in mitmproxy
+## 6. Hold and decide in mitmproxy
 
-mitmproxy forwards everything until you set an intercept filter. In the console
+mitmproxy forwards everything until you set an `intercept` filter. In the console
 press `i` and enter a [filter expression](https://docs.mitmproxy.org/stable/concepts/filters/)
 between the quotes of `set intercept ''`, as the
-[intercept tutorial](https://docs.mitmproxy.org/stable/mitmproxytutorial-interceptrequests/)
+[intercept tutorial](https://docs.mitmproxy.org/stable/mitmproxytutorial-interceptrequests/) <!-- terms: keep: the name of a mitmproxy tutorial -->
 shows. Or set it at the start (option `intercept`):
 
 ```sh
@@ -212,13 +212,13 @@ to everything that reaches it, the LLM passthrough and `allow` rules included. I
 the model server's traffic should not wait for you, leave it out of the filter, for
 example `~q & !~d api\.example-llm\.com` (`!` is not).
 
-On a held request, as the tutorial describes:
+On a request that waits in mitmproxy, as the tutorial describes:
 
 - `a` resumes it unchanged; mitmproxy sends it to the target, and the agent gets
   the target's answer.
 - `X` kills it, so it is not forwarded.
 
-`mitmweb` takes the same option `intercept` and resumes or kills a held request
+`mitmweb` takes the same option `intercept` and resumes or kills a waiting request
 from the browser.
 
 To refuse with a clear answer instead of killing, use the option
@@ -242,13 +242,13 @@ The status code `444` makes mitmproxy hang up without an answer.
 | resumed | the target's answer, unchanged |
 | refused with `block_list` and `403` | mitmproxy's `403`, unchanged, at once |
 | `block_list` with `444` | `502`, at once, closed behind Humanitl (`upstream_proxy_closed`; derived from the code since HUM-555, not tried again with mitmproxy) |
-| killed while held (`X`) | `502` from Humanitl, after `egress.proxy_response_timeout_secs` (not tried again since HUM-555) |
+| killed while waiting (`X`) | `502` from Humanitl, after `egress.proxy_response_timeout_secs` (not tried again since HUM-555) |
 | nobody decides | `502` from Humanitl, after `egress.proxy_response_timeout_secs` |
 
-Observed: a request killed while it was held was not forwarded, but its connection
+Observed: a request killed while it waited was not forwarded, but its connection
 stayed open, so Humanitl waits until the deadline. In mitmproxy 12.3.1
 [`Flow.kill()`](https://github.com/mitmproxy/mitmproxy/blob/v12.3.1/mitmproxy/flow.py)
-marks a held flow as no longer intercepted without resuming it, and a comment there
+marks a waiting flow as no longer `intercepted` without resuming it, and a comment there
 calls the way killing is signalled "not ideal"
 ([mitmproxy#4711](https://github.com/mitmproxy/mitmproxy/issues/4711)). If the agent
 should learn of a refusal at once, refuse with `block_list`. Should a later
@@ -304,21 +304,21 @@ These are in [SECURITY.md](../SECURITY.md#the-proxy-behind-decides-holdask_mode-
 - mitmproxy sees the decrypted traffic, including secrets Humanitl did not block
   and the LLM passthrough. Whoever can read mitmproxy's flows can read them.
 - The isolation does not move: the agent reaches only Humanitl, the connection to
-  mitmproxy starts in the daemon.
+  mitmproxy starts in the background service.
 - The LLM passthrough declared for a session is an `allow` that ranks ahead of your
   own block rules; it leaves through mitmproxy, recorded as `passthrough`.
-- Requests the daemon makes on its own (search for model servers, update check)
+- Requests the background service makes on its own (search for model servers, update check)
   stay direct.
 - Humanitl speaks only `http://` to mitmproxy; TLS to the proxy itself and SOCKS
   are not supported.
 - If mitmproxy is not running, requests fail with a finding; they never leave
   directly instead.
-- Pausing intercept in Humanitl lets a `redact` request go to mitmproxy as well, as
+- Pausing decisions in Humanitl lets a `redact` request go to mitmproxy as well, as
   it lets everything waiting go out.
 
 ## Going back
 
-Remove the keys and restart the daemon; Humanitl is the only proxy again:
+Remove the keys and restart the background service; Humanitl is the only proxy again:
 
 ```sh
 humanitl config set hold.ask_mode ui

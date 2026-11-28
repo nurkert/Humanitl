@@ -127,8 +127,8 @@ three settings were in effect after such a start. The JAR needs your own Java;
 PortSwigger names
 ["Java 21"](https://portswigger.net/burp/documentation/desktop/troubleshooting/launch-from-command-line)
 as the minimum, and the native installers bring their own. If you start Burp from
-its installer instead, load the file after the start: Settings, "Manage global
-settings", "Project settings", "Load project settings" (these menu names observed in
+its installer instead, load the file after the start: Settings,
+`Manage global settings`, "Project settings", "Load project settings" (these menu names observed in
 the trial). Whether the installed launcher takes `--config-file` was not observed in
 the AI trial (open for the owner walkthrough, HUM-553).
 
@@ -144,11 +144,11 @@ client: it sends `CONNECT` before TLS, which is the case Burp handles without
 [invisible proxying](https://portswigger.net/burp/documentation/desktop/tools/proxy/invisible).
 
 Whether Burp contacts the target before you decide: observed in the trial, Burp
-did not send a held request to the target before "Forward", with either value of
-`egress.proxy_resolve`. Of 16 held requests for which the target's connection log
+did not send a request that waited for a decision to the target before "Forward", with either value of
+`egress.proxy_resolve`. Of 16 waiting requests for which the target's connection log
 was read while the request waited (6 to 12 seconds), 15 left no connection at the
 target before the decision. Once, the target saw a TLS handshake without a request
-at the moment a held request reached Burp; the 10 held requests after it did not
+at the moment a waiting request reached Burp; the 10 waiting requests after it did not
 repeat it. Take it as possible: the target may learn that
 someone connects (your address, the name in SNI) before you decide. mitmproxy with
 its defaults does that every time, see
@@ -206,7 +206,7 @@ default Burp listener has no login. Keep "Proxy": with Burp, "Humanitl" does not
 protect your network, see [Who resolves names](#who-resolves-names).
 
 Every key is described in [CONFIG.md](../CONFIG.md#egress). The keys are
-`x-project-scope = denied`: a project profile in a cloned repository can neither
+`x-project-scope = denied`: a profile in a cloned repository can neither
 set nor change them.
 
 ## 4. Let Burp decide requests without a rule
@@ -224,11 +224,11 @@ still do in this mode is the same as with mitmproxy, see
 [step 4 of the mitmproxy guide](decision-proxy-mitmproxy.md#4-let-mitmproxy-decide-requests-without-a-rule):
 `block` answers `403` in Humanitl and Burp never sees the request, `allow` leaves
 through Burp at once, `ask` or no rule goes to Burp without holding, `redact` is
-still held in Humanitl.
+still waits for a decision in Humanitl.
 
-## 5. Restart the daemon and check
+## 5. Restart the background service and check
 
-The `egress.*` keys take effect when the daemon starts. Restart it while no session
+The `egress.*` keys take effect when the background service starts. Restart it while no session
 is running:
 
 ```sh
@@ -246,24 +246,24 @@ proxy", "Check connection".
 Observed in the trial: the check passed against Burp with `egress.proxy_resolve`
 set to `proxy` and to `humanitl`, with `proxy` also with "Verify upstream TLS" on. The trial ran
 the check's code from Humanitl's proxy crate, not the `humanitl` command against a
-running daemon; the command and the button in the app were not observed in the AI
+running background service; the command and the button in the app were not observed in the AI
 trial (open for the owner walkthrough, HUM-553). The check shows that Humanitl
 reaches Burp and trusts its CA. It does not show that Burp reaches the target:
 Burp completes the handshake with Humanitl without contacting the target (observed
-in the trial with held requests).
+in the trial with requests that waited for a decision).
 
-## 6. Intercept and decide in Burp
+## 6. Hold and decide in Burp
 
-In Proxy, Intercept, the button "Intercept on/off" switches interception:
-["If the button shows Intercept on, messages are intercepted"](https://portswigger.net/burp/documentation/desktop/tools/proxy/intercept-messages);
-with "Intercept off", Burp forwards all messages automatically. Observed in the
-trial: a fresh Burp started with "Intercept off", also with the file from step 1,
+In Proxy, `Intercept`, the button `Intercept on/off` switches interception:
+["If the button shows Intercept on, messages are intercepted"](https://portswigger.net/burp/documentation/desktop/tools/proxy/intercept-messages); <!-- terms: keep: quotes the Burp documentation -->
+with `Intercept off`, Burp forwards all messages automatically. Observed in the
+trial: a fresh Burp started with `Intercept off`, also with the file from step 1,
 so switch it on after every start. Whether interception is on when Burp starts is a
 user setting,
 ["Default Proxy interception state"](https://portswigger.net/burp/documentation/desktop/settings/tools/proxy).
 
-On a held request, as
-[Intercepting messages](https://portswigger.net/burp/documentation/desktop/tools/proxy/intercept-messages)
+On a request that waits in Burp, as
+[Intercepting messages](https://portswigger.net/burp/documentation/desktop/tools/proxy/intercept-messages) <!-- terms: keep: the title of a page of the Burp documentation -->
 describes:
 
 - "Forward" sends it to the target, and the agent gets the target's answer.
@@ -279,11 +279,11 @@ Interception rules in Proxy settings
 ["control which messages are stalled"](https://portswigger.net/burp/documentation/desktop/settings/tools/proxy)
 for you. Observed in the trial: a fresh Burp has one rule switched on, "File
 extension Does not match `(^gif$|^jpg$|^png$|^css$|^js$|^ico$|^svg$|^eot$|^woff$|^woff2$|^ttf$)`".
-With it, a request of the agent for `/lib/app.js` was not held although
+With it, a request of the agent for `/lib/app.js` did not wait although
 interception was on: Burp contacted the target within 76 milliseconds (the target
 logged the connection; it refused it, because "Verify upstream TLS" was on in that
 run). The file from step 1 switches the rule off; then the same request stood in
-Burp's Intercept list and the target saw no connection for 6 seconds until "Drop"
+Burp's `Intercept` list and the target saw no connection for 6 seconds until "Drop"
 (observed in the trial). If you start Burp without the
 file, switch the rule off by hand.
 
@@ -405,16 +405,16 @@ These are in [SECURITY.md](../SECURITY.md#the-proxy-behind-decides-holdask_mode-
   page (step 7). Humanitl cannot tell that page from the target's answer: a Drop
   with an error page appears in the audit and the history as `200`.
 - The isolation does not move: the agent reaches only Humanitl, the connection to
-  Burp starts in the daemon.
+  Burp starts in the background service.
 - The LLM passthrough declared for a session is an `allow` that ranks ahead of your
   own block rules; it leaves through Burp, recorded as `passthrough`.
-- Requests the daemon makes on its own (search for model servers, update check)
+- Requests the background service makes on its own (search for model servers, update check)
   stay direct.
 - Humanitl speaks only `http://` to Burp; TLS to the proxy itself and SOCKS are not
   supported.
 - If Burp is not running, requests fail with a finding; they never leave directly
   instead.
-- Pausing intercept in Humanitl lets a `redact` request go to Burp as well, as it
+- Pausing decisions in Humanitl lets a `redact` request go to Burp as well, as it
   lets everything waiting go out.
 
 ## How the trial was run
@@ -425,16 +425,16 @@ On 2026-11-18 the AI ran Burp Suite Community Edition 2026.11.2 from the JAR
 by PortSwigger) with OpenJDK 25 from
 Debian, which Burp flags as "not been fully tested", on a virtual X display (Xvfb),
 with its own home directory. It accepted the licence, chose Community Edition and a
-temporary project, exported the CA as above and clicked Intercept, Forward and Drop
+temporary project, exported the CA as above and clicked `Intercept`, Forward and Drop
 with `java.awt.Robot`, reading the screen from screenshots.
 
-In place of a running daemon, the trial used Humanitl's proxy from the test support
+In place of a running background service, the trial used Humanitl's proxy from the test support
 of the proxy crate: the same egress code with `hold.ask_mode = "upstream"`,
 `egress.proxy = http://127.0.0.1:8080`, the exported CA as `egress.proxy_ca`, and
 both values of `egress.proxy_resolve`. The agent was a client speaking `CONNECT`
 and TLS to that proxy. The target was a small TLS server on `127.0.0.1` with a
 self-signed certificate for `upstream.test` that nothing trusted; it logged every
-connection with a time stamp, and the trial read that log while a request was held
+connection with a time stamp, and the trial read that log while a request waited for a decision
 and again after the decision, which is how it counted contacts before the decision.
 The agent's side logged status, body and time of each answer. These logs and the
 screenshots stay with the HUM-524 trial notes outside the repository. Burp
@@ -445,17 +445,17 @@ The check from step 5 ran against the real `example.com`.
 Not observed in the AI trial, open for the walkthrough with the owner (HUM-553):
 
 - `humanitl egress check` and "Check connection" in the app against Burp, with a
-  real daemon after `humanitl daemon restart`.
+  real background service after `humanitl daemon restart`.
 - A real agent session through Humanitl and Burp, the LLM passthrough included.
 - A target with a certificate from a public CA, with "Verify upstream TLS" on.
 - Burp from the native installer, and whether its launcher takes `--config-file`.
-- Intercept, Forward and Drop clicked by a person at a real screen, and the
+- `Intercept`, Forward and Drop clicked by a person at a real screen, and the
   interception state at the start of the owner's own Burp.
 - Whether the single early TLS handshake to the target (step 1) shows up again.
 
 ## Going back
 
-Remove the keys and restart the daemon; Humanitl is the only proxy again:
+Remove the keys and restart the background service; Humanitl is the only proxy again:
 
 ```sh
 humanitl config set hold.ask_mode ui

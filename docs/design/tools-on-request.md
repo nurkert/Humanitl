@@ -23,7 +23,7 @@ immutable, read-only layer that runs with exactly the agent's rights.
 
 | Part | What it does | Where |
 |---|---|---|
-| Switch | `tools.enabled`, per project, default `false` | `humanitl-config`, project choice in the register |
+| Switch | `tools.enabled`, per project, default `false` | `humanitl-config`, project settings in the register |
 | Request path | `GET /tools`, `GET` and `POST /tools/<name>` on `humanitl.internal` | `humanitl-proxy` (`meta.rs`) |
 | `humanitl-need` | the shim binary under a second name, a thin client of the request path | `daemon/bin/humanitl-shim` |
 | `ToolDesk` | the seam from the proxy to the broker: a concrete struct holding one closure, no trait | `humanitl-core` (`tools` module) |
@@ -31,7 +31,7 @@ immutable, read-only layer that runs with exactly the agent's rights.
 | Catalog | signed TOML file, rollback state | `humanitl-tools`; source `catalog/tools.toml` |
 | Fetcher | downloads catalog and artifacts from fixed hosts | `humanitl-proxy`, next to `self_update.rs` |
 | Extractor | `humanitl-unpack`, a static binary in a sandbox without a door | `daemon/bin/humanitl-unpack` (new) |
-| Sealer | checks the extractor's output and builds the layer | `humanitl-tools`, sharing the tree checks with the depot |
+| Sealer | checks the extractor's output and builds the layer | `humanitl-tools`, sharing the tree checks with the agents installed in isolation |
 | Store | blobs and layers under `$XDG_DATA_HOME/humanitl/tools/` | `humanitl-tools` |
 | Launcher | binds layers, the link directory and `PATH`; collision check | `humanitl-sandbox` |
 | Card, Tools page | the person's decision and own choice | app, TUI, `humanitl tools` |
@@ -326,7 +326,7 @@ the accepted catalog stays as it was.
   otherwise the catalog is refused with `TOOL_001`.
 - **Custody.** The private key is the repository secret `HUMANITL_TOOLS_CATALOG_SIGNING_KEY`,
   used only by the release workflow on tag builds, like `HUMANITL_UPDATE_SIGNING_KEY`. Whoever
-  can use the update key can already replace the daemon; the catalog key therefore adds no new
+  can use the update key can already replace the background service; the catalog key therefore adds no new
   root of trust, and a separate key keeps the two rotatable apart.
 - **Rotation.** Release N adds the next key to `CATALOG_KEYS`; a catalog after N switches
   `key_id`; release N+1 removes the old key. A machine that skipped release N still verifies the
@@ -415,7 +415,7 @@ otherwise a glibc build with `needs_glibc`. Versions, hashes and digests are pin
 
 GitHub release downloads redirect to `objects.githubusercontent.com` or
 `release-assets.githubusercontent.com`; both are on the fetcher's list. "Network at run time"
-is shown on the card; every such request is still held or ruled by the proxy like any request of
+is shown on the card; every such request still waits for a decision or is ruled by the proxy like any request of
 the agent. Distribution packages such as `make` or `gcc`, and tools that ship only as `zip`
 (`ninja`, `deno`, `protoc`), are not in the first version (section 12).
 
@@ -465,7 +465,7 @@ passed review.
 | Network | none: no interface but loopback, no socket into the sandbox, no resolver configuration |
 | Inputs | `/in/artifact` read-only (the blob, bound by descriptor where the backend can); `/usr/local/bin/humanitl-unpack` read-only |
 | Output | `/out`, an empty directory under `staging/`, writable |
-| Not present | project folder, home with data, depot, CA, daemon socket, session environment, other layers |
+| Not present | project folder, home with data, agents installed in isolation, CA, background service socket, session environment, other layers |
 | Limits | `/tmp` 64 MiB, wall time 120 s, `RLIMIT_FSIZE` at 512 MiB, `RLIMIT_NPROC` small, seccomp filter of the default profile |
 | Command | `humanitl-unpack --format <f> --strip <n> [--raw-path <p>] --max-bytes <unpacked_size> --max-entries 100000 /in/artifact /out` |
 | Result | exit code; stderr kept for the person and hashed into `tool.unpacked`, never shown to the agent |
@@ -815,10 +815,10 @@ malicious version, plus whoever obtains the catalog key.
 | Catalog key compromise | a forged entry pointing to a malicious artifact | key only in the release workflow; separate from the update key; rotation and revocation; a person still approves each entry | until a machine updates, it trusts the stolen key |
 | Rollback and freeze | an old catalog with a revoked entry; a deleted state file; a downgraded package; withholding new catalogs; a clock turned back | `MIN_SERIAL` and `REVOKED` per release; serial window `MIN_SERIAL + 50`; monotonic serial with a conflict check; cumulative revocation; expiry after 180 days against the later of the clock and the newest signed date | a machine that stays offline keeps mounting what it approved and receives no revocation; a clock turned back keeps an old catalog usable up to its `expires`; a stolen key can block newer catalogs until the next release |
 | Approval fatigue | many requests until the person clicks through | "Don't install" focused and default; quotas; stop after three refusals; no approval for every project or by pattern | a person who approves without reading |
-| Tampering with the store | another process of the same user changes a layer | the full re-hash at every mount; `humanitl tools verify` | that process could change the daemon's data anyway, as with the depot |
+| Tampering with the store | another process of the same user changes a layer | the full re-hash at every mount; `humanitl tools verify` | that process could change the background service's data anyway, as with the agents installed in isolation |
 | Swapping a layer between check and bind | a link replaced after the hash | the hash runs through the opened directory descriptor that is bound, where the backend binds by descriptor | backends that bind by path have a short window, local to the user |
 
-What tools on request protect: the host, the depot and other sessions from the installation, and
+What tools on request protect: the host, the agents installed in isolation and other sessions from the installation, and
 the supply chain from being invisible. What they do not protect: the session from a tool that is
 what its hash says and malicious. For that, the sandbox and the proxy remain the boundary, as
 they are for the agent.
@@ -838,7 +838,7 @@ commit, with the escape tests and their mutation proofs.
 - mounting into a running session;
 - macOS and Windows;
 - `zip` archives;
-- approvals for every project, by name pattern, or by company policy;
+- approvals for every project, by name pattern, or by a company lock;
 - a file in the repository that lists or proposes tools;
 - automatic updates of approved tools;
 - vulnerability feeds and malware scanners;

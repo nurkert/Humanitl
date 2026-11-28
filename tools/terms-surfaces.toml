@@ -104,8 +104,12 @@ select = "why"
 include = ["daemon/crates/**/*.rs", "daemon/bin/**/*.rs"]
 exclude = []
 
+# The English documentation (#142). The German pages that stand among the
+# English ones under `docs/` (the generated `CONFIG.md`, `DIAGNOSTICS.md` and
+# `reference/parity.md`, and the German survey `UX-BASELINE.md`) are read
+# with the German words, on `docs-de`.
 [surfaces.docs-en]
-status = "pending"
+status = "enforced"
 language = "en"
 kind = "markdown"
 include = ["README.md", "docs/**/*.md"]
@@ -116,6 +120,7 @@ exclude = [
   "docs/CONFIG.md",
   "docs/DIAGNOSTICS.md",
   "docs/reference/parity.md",
+  "docs/UX-BASELINE.md",
 ]
 
 [surfaces.docs-de]
@@ -128,6 +133,7 @@ include = [
   "docs/CONFIG.md",
   "docs/DIAGNOSTICS.md",
   "docs/reference/parity.md",
+  "docs/UX-BASELINE.md",
 ]
 exclude = [
   "docs/translations/de/adr/**",

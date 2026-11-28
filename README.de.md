@@ -111,7 +111,7 @@ Unter Linux auf x86-64 lässt sich die Kernel-Stufe wählen, das Backend `qemu` 
 `sandbox.backend = "qemu"`; `auto` bleibt bubblewrap): Der Agent läuft in einer Micro-VM mit eigenem
 Gastkern, die drei Garantien trägt der Host, sodass sie auch mit Root im Gast halten, und die
 Escape-Suite läuft mit Root im Gast im CI-Job `escape-tests-qemu` gegen sie
-([`docs/SECURITY.md` Abschnitt 14](docs/SECURITY.md#14-linux-qemu-micro-vm-kernel-level)).
+([`docs/SECURITY.md` Abschnitt 14](docs/SECURITY.md#14-linux-qemu-micro-vm-own-kernel)).
 Sie braucht `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` und einen Gastkern mit
 eingebautem virtiofs; fehlt eine Voraussetzung, lehnt der Start mit `SANDBOX_045` ab und weicht nie
 auf ein anderes Backend aus, und sie ist das einzige Backend, das `sandbox.min_isolation = "kernel"`
@@ -146,7 +146,7 @@ Seitenkanäle sind erklärt, in der App sichtbar und nicht geschlossen
 - **Die Terminalausgabe** kommt vom Agenten und wird gefiltert, nicht geglaubt.
 - **Hostnamen** stehen im Klartext in der Aufzeichnung und in jedem Export.
 - **Paket-Caches** gelten je Projekt und tragen Daten zwischen den Sitzungen dieses Projekts.
-- **Die Zugangsdatei des Depots** ([Abschnitt 5.7](docs/SECURITY.md#57-the-credential-file-of-the-depot)):
+- **Die Zugangsdatei des Depots** ([Abschnitt 5.7](docs/SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation)):
   Mit einem Agenten aus dem Depot geht eine erneuerte Anmeldung zurück ins Depot, damit die nächste
   Sitzung angemeldet startet. Nur diese eine Datei, geprüft gegen das Format des Agenten, nie älter
   und nie von einem anderen Konto; innerhalb ihres Formats kann eine Sitzung der nächsten trotzdem

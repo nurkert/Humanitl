@@ -360,7 +360,7 @@ fn key_rows(inner: usize) -> Vec<&'static str> {
     }
 }
 
-/// `┌─ humanitl · request held (1 of 2) ──── 04:52 left ─┐`.
+/// `┌─ humanitl · request waits for a decision (1 of 2) ──── 04:52 left ─┐`.
 ///
 /// Der Kopf trägt zwei Zahlen und sonst nichts: die Stelle in der
 /// Warteschlange und die Zeit, die bleibt. Beides entsteht hier und nicht aus

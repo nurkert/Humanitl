@@ -13,7 +13,8 @@ read) stand in `tools/terms-surfaces.toml`.
 
 On an `enforced` surface every whole-word, case-insensitive occurrence of an
 old word of the surface's language fails, its inflected forms included
-("detached", "daemons"), except
+("detached", "daemons", for a phrase on its last word: "project profiles"),
+except
 
 * inside backticks (a quoted identifier: "background service (`humanitld`)"),
 * inside an identifier the "Stays" column names, when that identifier is
@@ -27,6 +28,10 @@ old word of the surface's language fails, its inflected forms included
   flag or an argument, never before a plain word ("The humanitl daemon
   crashed" fails),
 * inside a format placeholder (`{daemon}`),
+* on a markdown surface, inside a link target: the destination of a link
+  (`[guide](guides/agent-depot.md)`, `(#humanitl-daemon)`), a reference
+  definition, a URL, and the `src`, `srcset` and `href` of an HTML tag. A
+  file name or an anchor is a name; the link text is prose and is checked,
 * on a source line that carries the marker `terms: keep` with a reason.
   JSON has no comments, so an ARB message is kept by its key instead: the
   surface's table `keep` names, per key, the one old word that stays in
@@ -79,6 +84,14 @@ QUOTED = re.compile(r'["“„]([^"“”„]+)["”“]')
 BACKTICKED = re.compile(r"`([^`]+)`")
 # `{name}`, `{name:>8}`, `{0}`: names of values, not words.
 PLACEHOLDER = re.compile(r"\{[A-Za-z_0-9][\w.]*(?::[^{}]*)?\}")
+# Link targets in markdown (#142): the destination of an inline link, of a
+# reference definition, a URL, and the address attributes of an HTML tag.
+LINK_TARGET = re.compile(
+    r"\]\((?P<inline>[^()\s]*(?:\([^()\s]*\)[^()\s]*)*)"
+    r"|^\s*\[[^\]]+\]:\s*(?P<reference>\S+)"
+    r"|(?P<url>https?://[^\s<>()\[\]\"'`]+)"
+    r"|\b(?:src|srcset|href)=\"(?P<attribute>[^\"]*)\""
+)
 BACKTICK_SPAN = re.compile(r"(`+)(.+?)\1", re.DOTALL)
 MARKER = re.compile(r"terms:\s*keep\b[\s:;,.\-–—]*(.*)")
 # A string literal of one lower-case token. With more than letters in it
@@ -124,10 +137,9 @@ class Row:
         # "disposable" with a word after it.
         alternatives = sorted(words, key=len, reverse=True)
         inflection = INFLECTIONS.get(language, "")
-        body = "|".join(
-            r"\s+".join(map(re.escape, w.split())) + (inflection if " " not in w else "")
-            for w in alternatives
-        )
+        # A phrase is inflected on its last word ("project profiles"), like
+        # a single word ("daemons").
+        body = "|".join(r"\s+".join(map(re.escape, w.split())) + inflection for w in alternatives)
         return re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.IGNORECASE)
 
 
@@ -158,6 +170,8 @@ class Segment:
     text: str
     lines: list[int]
     placeholders: bool = False
+    # Markdown only: link targets are names, not prose (see `LINK_TARGET`).
+    links: bool = False
     # Old words this segment may carry (an ARB `keep`), compared without case.
     kept_words: frozenset[str] = frozenset()
 
@@ -379,6 +393,10 @@ def load_surfaces(path: Path) -> list[Surface]:
 def glob_all(root: Path, patterns: tuple[str, ...]) -> set[Path]:
     found: set[Path] = set()
     for pattern in patterns:
+        # Vor Python 3.13 trifft ein `**` am Ende nur Ordner, keine Dateien;
+        # `**/*` trifft die Dateien darunter auf jeder Version gleich.
+        if pattern == "**" or pattern.endswith("/**"):
+            pattern += "/*"
         found.update(p for p in root.glob(pattern) if p.is_file())
     return found
 
@@ -798,7 +816,7 @@ def markdown_segments(root: Path, surface: Surface, files: list[Path]) -> list[S
                 continue
             if fenced or (german and surface.language != "de"):
                 continue
-            segments.append(Segment(relative, line, [number] * len(line)))
+            segments.append(Segment(relative, line, [number] * len(line), links=True))
     return segments
 
 
@@ -816,6 +834,10 @@ def exempt_spans(
     spans = [(m.start(), m.end(), False) for m in BACKTICK_SPAN.finditer(segment.text)]
     if segment.placeholders:
         spans += [(m.start(), m.end(), False) for m in PLACEHOLDER.finditer(segment.text)]
+    if segment.links:
+        for m in LINK_TARGET.finditer(segment.text):
+            group = m.lastgroup or ""
+            spans.append((m.start(group), m.end(group), False))
     if stays is not None:
         spans += [(m.start(), m.end(), True) for m in stays.finditer(segment.text)]
     spans += command_spans(segment.text, commands)
@@ -836,16 +858,22 @@ def marker(source_lines: list[str], line: int) -> tuple[bool, str]:
     """Whether the line carries `terms: keep`, and its reason.
 
     The marker may also stand in a comment line of its own directly above,
-    where a formatter keeps it: `// terms: keep: the name of the RPC`.
+    where a formatter keeps it: `// terms: keep: the name of the RPC`. In
+    markdown it is an HTML comment: `<!-- terms: keep: the reason -->`.
     """
     if not 0 < line <= len(source_lines):
         return False, ""
-    found = MARKER.search(source_lines[line - 1])
+    found = MARKER.search(comment_text(source_lines[line - 1]))
     if not found and line > 1 and COMMENT_LINE.match(source_lines[line - 2]):
-        found = MARKER.search(source_lines[line - 2])
+        found = MARKER.search(comment_text(source_lines[line - 2]))
     if not found:
         return False, ""
     return True, found.group(1).strip()
+
+
+def comment_text(line: str) -> str:
+    """The line without the end of an HTML comment, which is no reason."""
+    return re.sub(r"-->.*$", "", line)
 
 
 def check(root: Path, glossary: Path, surfaces_file: Path) -> tuple[list[Row], list[Surface], Result]:

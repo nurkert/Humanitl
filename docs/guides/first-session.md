@@ -3,8 +3,8 @@
 Applies to: Humanitl 0.1
 
 This guide walks through a first session in the desktop app, from the setup
-screen to a verified audit chain. It assumes a finished
-[installation](install.md): the daemon answers `humanitl daemon status`,
+screen to a verified tamper-evident log. It assumes a finished
+[installation](install.md): the background service answers `humanitl daemon status`,
 `humanitl sandbox check` shows three `✓`, and OpenCode is installed where the
 sandbox finds it. You also need a model server with an OpenAI-compatible API in
 your network, such as Ollama, llama.cpp or vLLM.
@@ -26,14 +26,14 @@ start it opens the setup screen; later it is the last entry of the sidebar,
 
 ![The setup screen with its four rows and the "Start agent" button](../img/setup-checklist.png)
 
-"Four things have to hold before an agent runs." Each row is the daemon's answer
+"Four things have to hold before an agent runs." Each row is the background service's answer
 about this machine:
 
 | Row | Turns green when |
 |---|---|
-| Background service | the daemon answers. Without it, the row offers "Install and start". |
+| Background service | the background service answers. Without it, the row offers "Install and start". |
 | Your model server | the endpoint was contacted and answered. |
-| Project folder | a folder is chosen and the daemon agrees to mount it. |
+| Project folder | a folder is chosen and the background service agrees to mount it. |
 | Sandbox check | every precondition of the sandbox holds: bubblewrap, user namespaces, seccomp, runtime directory. |
 
 A row shows "ok", "worth knowing", "not measured" or "blocks the start". A row
@@ -71,7 +71,7 @@ Contacting the server does not save it. Open the settings with `Ctrl+,`
    keyring (on macOS the login Keychain) and never into `config.toml`.
 
 As the settings sheet says, changes are written to `config.toml` and take effect
-when the daemon starts next. Restart it once, while no session is running:
+when the background service starts next. Restart it once, while no session is running:
 
 ```sh
 systemctl --user restart humanitld.service
@@ -84,13 +84,13 @@ more so that its row is green.
 
 In the row "Project folder", press "Choose the project folder" and pick
 `~/demo-project`. Choosing starts nothing: the app stores the folder as
-`sandbox.work_dir` in your `config.toml` and asks the daemon what a start with
-it would mount, and the row turns green if the daemon agrees. You choose it
+`sandbox.work_dir` in your `config.toml` and asks the background service what a start with
+it would mount, and the row turns green if the background service agrees. You choose it
 once: `humanitl run` and `humanitl sandbox run` use the same folder from any
 directory, and `--work DIR` picks another one for a single call.
 "The agent may" switches between "read and write" (the default) and "read only".
 
-The folder is the only thing of yours the agent sees, as `/work`. The daemon
+The folder is the only thing of yours the agent sees, as `/work`. The background service
 refuses folders it will not mount, such as your home directory itself or a path
 outside it (`SANDBOX_006`), and does not store them; the card under the row
 then offers "Choose another folder". A few files in the project are hidden from the agent on purpose, such
@@ -98,12 +98,12 @@ as `.env` and `.git/config`; the Sandbox screen lists them under "Mounts".
 
 ## 4. Start
 
-With four green rows, press "Start agent". The daemon builds the sandbox,
+With four green rows, press "Start agent". The background service builds the sandbox,
 starts OpenCode inside it, measures the three isolation guarantees, and the app
-switches to "Intercept" (`Ctrl+1`). If the start fails, the app stays on the
+switches to "Decisions" (`Ctrl+1`). If the start fails, the app stays on the
 setup screen and the row carries the finding, so you see why.
 
-The header now shows "Intercept ON", the number of held requests, and in the
+The header now shows "Decisions ON", the number of requests that wait for a decision, and in the
 status bar "3/3 isolation checks passed".
 
 ## 5. Read the isolation check
@@ -126,38 +126,38 @@ and carries the evidence it produced."
 Each line must say "proven". "does not hold" stops the session; "not measured"
 is not a pass either. Below, the panel names the one declared exception, the
 model server: "Exception: LLM at http://192.168.1.50:11434 -- passthrough,
-logged, never held." "Attempts past the one door" counts what the agent tried
+recorded, never waits for a decision." "Attempts past the one door" counts what the agent tried
 outside HTTP and the filter refused. "Show the exact sandbox command" opens the
 complete bubblewrap command line that every table on this screen is read from.
 
 What the three guarantees mean, and what they do not cover, is in
 [SECURITY.md](../SECURITY.md) and [THREAT-MODEL.md](../THREAT-MODEL.md).
 
-## 6. Decide the first held request
+## 6. Decide the first request that waits for a decision
 
 Give OpenCode a task in its terminal, for example "Fetch https://example.com and
 summarise it". OpenCode does not ask in its own interface before it fetches a page or
-runs a command; for these, Humanitl is the one place that asks (HUM-308). The request leaves the agent, reaches Humanitl and is
-held. Very often the first held
+runs a command; for these, Humanitl is the one place that asks (HUM-308). The request leaves the agent, reaches Humanitl and
+waits for a decision. Very often the first such
 request comes even earlier: OpenCode installs its provider package from
 `registry.npmjs.org` on first use, and a bundled rule holds that request so you
 see it.
 
-A held request appears in "Intercept", and a desktop notification appears if
+A request that waits for a decision appears in "Decisions", and a desktop notification appears if
 the window is not in front.
 
-![The intercept screen with three held requests](../img/intercept-held.png)
+![The Decisions screen with three requests that wait for a decision](../img/intercept-held.png)
 
 The left column is the queue, the middle the request card, the right the domain
-panel. The card says why the request was held: "Held: no rule matches ·
-default: ask", or "Held: rule … says ask" for a bundled ask rule. Above it, a
+panel. The card says why the request waits: "Waits for a decision: no rule matches ·
+default: ask", or "Waits for a decision: rule … says ask" for a bundled ask rule. Above it, a
 countdown: when it runs out, the request is blocked and the agent receives
 `504` (`hold.timeout_secs`, 300 seconds by default). The first time, a hint
 explains the screen: "This request is waiting for you".
 
 | Action | Key | Effect |
 |---|---|---|
-| "Allow" | `Enter` or `A` | sends the request unchanged; the response is recorded, not held |
+| "Allow" | `Enter` or `A` | sends the request unchanged; the response is recorded and does not wait |
 | "Block" | `B` | the agent receives `403` and may retry |
 | Note | `N` | a note for the agent; "Block with note" sends it in the block body |
 | "Edit + Allow" | `E` | opens the editor (step 8) |
@@ -219,17 +219,17 @@ and "Decided by" ("manual", "rule …", "timeout", "passthrough").
 ![The history table](../img/history-table.png)
 
 The filter takes terms such as `host:registry.npmjs.org decision:block
-since:1h`; the chips "Held", "Blocked", "With findings" and "Edited" set common
+since:1h`; the chips "Waits for a decision", "Blocked", "With findings" and "Edited" set common
 ones. Traffic to the model server is hidden by default ("LLM traffic hidden").
 Select a row to see the request, the response and, for an edited request, the
 edited version. "Export" writes the selection or the filtered requests to a
 file; the file carries hosts, full paths, all headers and both bodies in clear
 text.
 
-## 10. Verify the audit chain
+## 10. Verify the tamper-evident log
 
-Open "Audit" (`Ctrl+5`) and press "Check now". The daemon checks every record
-of the audit chain against its predecessor, its MAC and the anchors, and the
+Open "Audit" (`Ctrl+5`) and press "Check now". The background service checks every record
+of the tamper-evident log against its predecessor, its MAC and the anchors, and the
 status turns to "Verified", with the number of records and anchors and the time
 of the last anchor. "Chain broken from sequence …" names the first record that
 does not fit and why.
@@ -243,7 +243,7 @@ When you are done, "Stop" on the Sandbox screen ends the session; files in
 
 ## Without the app
 
-Every step has a command. The app and the command line talk to the same daemon
+Every step has a command. The app and the command line talk to the same background service
 and see the same queue, rules and history.
 
 | Step | Command |
@@ -256,8 +256,8 @@ and see the same queue, rules and history.
 | Store an access key | `humanitl llm key set` (reads the key from stdin) |
 | Start in the project | `cd ~/demo-project && humanitl run` |
 | Isolation check | `humanitl run` prints the three guarantees before the agent starts; `humanitl sandbox check` measures them on their own |
-| Type into the running agent | `humanitl sandbox attach` (detach with `Ctrl+A d`) |
-| List held requests | `humanitl flows list state:held` |
+| Type into the running agent | `humanitl sandbox attach` (`Ctrl+B d` keeps it running in the background) |
+| List the requests that wait for a decision | `humanitl flows list state:held` |
 | Look at one | `humanitl flows show <id>` |
 | Allow it and remember a rule | `humanitl flows decide <id> allow --remember registry.npmjs.org --remember-method GET --remember-expires session` |
 | Block it with a note | `humanitl flows decide <id> block --note "not needed"` |
@@ -266,7 +266,7 @@ and see the same queue, rules and history.
 | Ask what the rules say about a URL | `humanitl rules test https://registry.npmjs.org/left-pad` (exit 0 allow, 10 block, 11 ask) |
 | History | `humanitl flows list host:registry.npmjs.org` |
 | History with the traffic to the model | `humanitl flows list --passthrough` |
-| Verify the audit chain | `humanitl audit verify` |
+| Verify the tamper-evident log | `humanitl audit verify` |
 
 Editing a request before it goes out is only possible in the app.
 

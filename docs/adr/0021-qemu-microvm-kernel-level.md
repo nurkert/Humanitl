@@ -220,7 +220,7 @@ refuses the start with `SANDBOX_045` and never falls back to another backend.
 the app lets a person choose it only when the daemon reports it available,
 and otherwise shows the missing prerequisite with its fix.
 What the level guarantees and what it does not stands in
-[`SECURITY.md` section 14](../SECURITY.md#14-linux-qemu-micro-vm-kernel-level);
+[`SECURITY.md` section 14](../SECURITY.md#14-linux-qemu-micro-vm-own-kernel);
 the threats of its components are K-30 to K-34 in
 [`THREAT-MODEL.md`](../THREAT-MODEL.md). The `.deb` names `qemu-system-x86`,
 `virtiofsd` and `vhost-device-vsock` only under `Suggests` (ADR-0010

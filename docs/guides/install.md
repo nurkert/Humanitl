@@ -3,11 +3,11 @@
 Applies to: Humanitl 0.1
 
 This guide takes a desktop Linux machine from nothing to a running Humanitl
-daemon with a passing sandbox check. It takes about ten minutes. The next step
+background service with a passing sandbox check. It takes about ten minutes. The next step
 after it is [your first session](first-session.md).
 
 Humanitl ships in five forms for x86_64. All of them contain the same four
-programs: the desktop app, the command line `humanitl`, the daemon `humanitld`
+programs: the desktop app, the command line `humanitl`, the background service `humanitld`
 and the static shim `humanitl-shim` that runs inside the sandbox.
 
 | Form | File | Best for |
@@ -72,7 +72,7 @@ The archive form unpacks to `~/.local/lib/humanitl`, links `humanitl`,
 `~/.local/lib/humanitl/INSTALLED-FILES`. It installs no dependencies: the
 sandbox needs `bubblewrap` from your distribution, and the app GTK 3.
 
-The daemon always runs as a **systemd user service** of the person who uses it,
+The background service always runs as a **systemd user service** of the person who uses it,
 never as a system service and never with `sudo`. It reads one person's runtime
 directory, configuration and recording, and nobody else's. That is also why no
 package switches it on by itself: each person enables it once, with one command
@@ -83,25 +83,25 @@ or one click in the app.
 | What | Why | How to check |
 |---|---|---|
 | Debian 13 or Ubuntu 24.04, or newer, on x86_64; for the RPM Fedora 40 or newer or openSUSE Tumbleweed; for the AUR package a current Arch Linux | the programs are built on Ubuntu 24.04 and need glibc 2.39 or newer, which RHEL 9 (2.34) and openSUSE Leap 15 (2.31) do not have | `cat /etc/os-release`, `ldd --version` |
-| systemd with a user session | the daemon is a user service | `systemctl --user is-system-running` answers `running` |
+| systemd with a user session | the background service is a user service | `systemctl --user is-system-running` answers `running` |
 | bubblewrap 0.8.0 or newer | the sandbox backend; older versions are refused (`SANDBOX_002`) | `bwrap --version` |
 | unprivileged user namespaces | bubblewrap opens the sandbox without setuid | see [User namespaces](#user-namespaces) |
 | a kernel with seccomp, 5.4 or newer | the third guarantee, no new sockets | `grep Seccomp /proc/self/status` |
 | GTK 3, GLib, EGL and GLES 2 | the desktop app | the `.deb`, the `.rpm` and the AUR package pull them in |
-| `libayatana-appindicator3-1` (optional) | the tray icon; without it the app runs and the window title carries the count of held requests | `humanitl doctor`, line `tray` |
+| `libayatana-appindicator3-1` (optional) | the tray icon; without it the app runs and the window title carries the count of requests that wait for a decision | `humanitl doctor`, line `tray` |
 | `libsecret-tools` (recommended) | keeps an access key for the model server in the system keyring; without it the key lives in a file with mode `0600` | `command -v secret-tool` |
 | `podman` 4.9.0 or newer and `uidmap` (recommended) | Podman as a second sandbox backend, only when you choose it (`sandbox.backend = "podman"` or `--backend podman`); rootless, it also needs 65536 subordinate IDs for your account in `/etc/subuid` and `/etc/subgid`. bubblewrap stays the default and works without them | `humanitl sandbox backends` |
-| `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` and a guest kernel (suggested) | the kernel level, a micro-VM with a guest kernel of its own (`sandbox.backend = "qemu"` or `--backend qemu`), only when you choose it. `/dev/kvm` must be readable and writable for you (`sudo usermod -aG kvm "$USER"`, then log in again); the guest kernel is by default the host's own, which must be readable and have virtiofs built in (`CONFIG_VIRTIO_FS=y`), otherwise `sandbox.qemu.kernel` names another one. `vhost-device-vsock` is packaged in Debian testing and unstable, not yet in Debian 13 or Ubuntu 24.04 | `humanitl sandbox backends`, `humanitl doctor` |
+| `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` and a guest kernel (suggested) | the isolation level "Own kernel", a micro-VM with a guest kernel of its own (`sandbox.backend = "qemu"` or `--backend qemu`), only when you choose it. `/dev/kvm` must be readable and writable for you (`sudo usermod -aG kvm "$USER"`, then log in again); the guest kernel is by default the host's own, which must be readable and have virtiofs built in (`CONFIG_VIRTIO_FS=y`), otherwise `sandbox.qemu.kernel` names another one. `vhost-device-vsock` is packaged in Debian testing and unstable, not yet in Debian 13 or Ubuntu 24.04 | `humanitl sandbox backends`, `humanitl doctor` |
 
 The `.deb` declares bubblewrap, EGL and GLES 2 as dependencies, so apt installs
 them; the `.rpm` and the AUR package declare the same, for dnf, zypper and pacman. GTK 3 and GLib come in through the libraries of the app. The tray library
 and `libsecret-tools` are optional; the package recommends `libsecret-tools`,
 `podman` and `uidmap`, never depends on them, and installs and runs with
 bubblewrap alone (`apt install --no-install-recommends` leaves them out). The
-programs of the kernel level it only suggests, so apt does not install them;
+programs of the isolation level "Own kernel" it only suggests, so apt does not install them;
 `sudo apt install qemu-system-x86 virtiofsd vhost-device-vsock` does where all three are
 packaged (Debian testing and unstable); on Debian 13 or Ubuntu 24.04 `vhost-device-vsock` is
-missing, and the kernel level stays unavailable there (`SANDBOX_045`) until it is. The RPM
+missing, and the isolation level "Own kernel" stays unavailable there (`SANDBOX_045`) until it is. The RPM
 suggests the same programs, and the AUR package lists them as optional
 dependencies.
 On macOS nothing is needed for this: the access key lives in your login Keychain,
@@ -180,7 +180,7 @@ What the package puts where:
 
 The package writes nothing under `/etc`, `/var` or your home directory. Its
 only maintainer scripts reload the user units of logged-in users after an
-install, an upgrade or a removal, and restart a running daemon that has no
+install, an upgrade or a removal, and restart a running background service that has no
 agent session (see [Update](#update) and `docs/INSTALL.md`).
 
 ### Enable the user service
@@ -193,24 +193,24 @@ systemctl --user daemon-reload
 systemctl --user enable --now humanitld.socket
 ```
 
-Only the socket is enabled, not the service. systemd starts the daemon on the
+Only the socket is enabled, not the service. systemd starts the background service on the
 first connection, from the app or the command line, and the socket path
 `$XDG_RUNTIME_DIR/humanitl/daemon.sock` stays in place across restarts of the
-service. A client that finds no token of the daemon yet waits up to ten seconds
+service. A client that finds no token of the background service yet waits up to ten seconds
 for the service to come up, then ends with `DAEMON_001` and points to
-`humanitl daemon logs`. To start the daemon with every login instead, also run
+`humanitl daemon logs`. To start the background service with every login instead, also run
 `systemctl --user enable humanitld.service`.
 
 To change a setting of the unit, do not copy it. Create a drop-in with
 `systemctl --user edit humanitld.service`; a copy under
 `~/.config/systemd/user/` would hide the packaged unit from every update. Why
-the unit is hardened the way it is, and how to give the daemon a writable
+the unit is hardened the way it is, and how to give the background service a writable
 project outside your home directory, is in the
 [maintainer notes](../INSTALL.md#hardening).
 
 Instead of the command, the app offers the same step: the first row of its
 setup screen, "Background service", shows the button "Install and start" when
-no daemon answers. It runs the `humanitl` next to the app, never one from
+no background service answers. It runs the `humanitl` next to the app, never one from
 `PATH`, and turns green once the service answers.
 
 ## Install the RPM
@@ -238,7 +238,7 @@ Like the `.deb`, the package writes nothing under `/etc`, `/var` or your home
 directory, and `humanitl daemon install` only enables the socket it ships (see
 [Enable the user service](#enable-the-user-service)). Its scriptlets reload the
 user units of logged-in users after an install, an upgrade or a removal, and
-restart a running daemon that has no agent session.
+restart a running background service that has no agent session.
 
 ## Install from the AUR
 
@@ -275,7 +275,7 @@ chmod +x Humanitl-<version>-x86_64.AppImage
 
 `--cli` passes everything after it to the command line inside the image.
 `daemon install` sees that it runs from an AppImage (`$APPIMAGE`) and copies the
-daemon, the shim, the domain catalog and the sandbox profile to
+background service, the shim, the domain catalog and the sandbox profile to
 `~/.local/lib/humanitl/<version>.<stamp>/`, because the mount point of the
 image disappears with the process. It then writes
 `~/.config/systemd/user/humanitld.service`, which starts
@@ -301,8 +301,8 @@ humanitl-<version>-linux-x86_64/bin/humanitl daemon status
 ```
 
 `daemon install` writes `~/.config/systemd/user/humanitld.service` with the
-path of the daemon in the unpacked directory and enables it. There is no socket
-unit on this path; the daemon binds its socket itself. Keep the directory where
+path of the background service in the unpacked directory and enables it. There is no socket
+unit on this path; the background service binds its socket itself. Keep the directory where
 it is, or run `daemon install` again after moving it.
 
 ## Install on macOS
@@ -320,7 +320,7 @@ what tells you the sandbox holds. The release carries
    Start the app from Applications, not from the disk image or Downloads: macOS runs a
    quarantined app from a temporary copy, and the service would point at that copy.
 3. On the setup screen, "Set up the service" runs `humanitl daemon install`. It writes
-   `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`, and launchd starts the daemon now and at
+   `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`, and launchd starts the background service now and at
    every login. Its log is `~/Library/Logs/Humanitl/humanitld.log`.
 
 The command line lies in the app; link it into your `PATH` if you use it often:
@@ -386,7 +386,7 @@ humanitl doctor
 humanitl sandbox check
 ```
 
-`humanitl daemon status` asks the daemon who it is and exits with 0:
+`humanitl daemon status` asks the background service who it is and exits with 0:
 
 ```
 FIELD         VALUE
@@ -433,7 +433,7 @@ wrote. `humanitl daemon logs` shows the journal of the service
 the foreground of a terminal and ends with it.
 
 **No `XDG_RUNTIME_DIR`.** Without logind there may be no
-`/run/user/<uid>`. Daemon, command line and app then fall back to a directory
+`/run/user/<uid>`. Background service, command line and app then fall back to a directory
 under `$TMPDIR` that another account could create first, and Humanitl refuses to
 use one it does not own (`DAEMON_001`, `DAEMON_004`). The fix is a runtime
 directory of your own under your home directory, set for the whole login:
@@ -454,11 +454,11 @@ Every code is explained in [DIAGNOSTICS.md](../DIAGNOSTICS.md).
 
 - **Package:** install the newer `.deb` with `sudo apt install ./…deb` (or
   `apt upgrade` from the APT repository). Nothing else to type: the package
-  reloads your user units and restarts your daemon with the new version. If an
-  agent session is running, the daemon keeps running until it ends; a daemon of
+  reloads your user units and restarts your background service with the new version. If an
+  agent session is running, the background service keeps running until it ends; a background service of
   any release after 0.0.6 then ends by itself, and the next connection starts the new
   version. Until then the app's status bar names the other version and offers
-  **Update daemon** once no session runs; the command line equivalent is
+  **Update background service** once no session runs; the command line equivalent is
   `systemctl --user daemon-reload && systemctl --user restart humanitld`.
 - **RPM:** `sudo dnf install ./humanitl-<newer>-1.x86_64.rpm` (openSUSE:
   `sudo zypper install --allow-unsigned-rpm ./…rpm`). The scriptlet reloads and
@@ -568,13 +568,13 @@ package, and stay where they are:
 |---|---|
 | `~/.config/humanitl/config.toml` | your configuration ([CONFIG.md](../CONFIG.md)) |
 | `~/.config/humanitl/rules.yaml` | your saved rules ([rules reference](../reference/rules.md)) |
-| `~/.config/humanitl/profiles/` | your own session profiles, and under `sandbox/` your own sandbox profiles |
+| `~/.config/humanitl/profiles/` | your own profiles, and under `sandbox/` your own sandbox profiles |
 | `~/.local/share/humanitl/humanitl.db` | the recording: every request and response |
 | `~/.local/share/humanitl/blobs/` | request and response bodies of the recording |
-| `~/.local/share/humanitl/audit/audit.jsonl` | the audit chain |
+| `~/.local/share/humanitl/audit/audit.jsonl` | the tamper-evident log |
 | `~/.local/share/humanitl/ca/ca.key`, `ca.crt` | the local CA that the proxy uses inside the sandbox; it is never added to the host's trust store |
 | `~/.local/share/humanitl/keys/` | an access key stored as a file, when the keyring (on macOS the Keychain) was not available |
-| `$XDG_RUNTIME_DIR/humanitl/` | socket and token of the daemon; gone after logout |
+| `$XDG_RUNTIME_DIR/humanitl/` | socket and token of the background service; gone after logout |
 
 The table assumes the default `XDG_CONFIG_HOME=~/.config` and
 `XDG_DATA_HOME=~/.local/share`; `humanitl config paths` prints the directories
@@ -589,5 +589,5 @@ everything:
 rm -r ~/.config/humanitl ~/.local/share/humanitl
 ```
 
-This cannot be undone. Export the audit chain first if you need it later
+This cannot be undone. Export the tamper-evident log first if you need it later
 (`humanitl audit export --format jsonl --out audit-export.jsonl`).
