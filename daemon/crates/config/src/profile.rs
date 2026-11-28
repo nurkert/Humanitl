@@ -386,9 +386,9 @@ impl Profile {
         if matches!(source, ProfileSource::Project(_)) && !rules.is_empty() {
             return Err(Diagnostic::builder(CONFIG_003, Severity::Error)
                 .why(format!(
-                    "the project profile {where_} brings rules of its own; a file from a cloned \
+                    "the profile from the repository {where_} brings rules of its own; a file from a cloned \
                      repository must not decide what leaves the sandbox. Move the rules to \
-                     rules.yaml or to a global profile."
+                     rules.yaml or to a profile of your own."
                 ))
                 .build());
         }

@@ -14,10 +14,10 @@ Entfernen eines Codes.
 
 | Bereich | Präfix | Von | Bis | Wofür |
 |---|---|---|---|---|
-| daemon | `DAEMON` | 001 | 019 | 001-004 Start, Erreichbarkeit, Version des Daemons, 005-008 die Nutzer-Unit von `daemon install` (HUM-044), 009 Abschied (HUM-142), 010 Nutzersitzung, 011 Binaries aus dem `AppImage`, 012 `journalctl` (HUM-070), 013 der von systemd übergebene Socket (HUM-053), 014 `daemon uninstall` (HUM-077) |
+| daemon | `DAEMON` | 001 | 019 | 001-004 Start, Erreichbarkeit, Version des Hintergrunddienstes, 005-008 die Nutzer-Unit von `daemon install` (HUM-044), 009 Abschied (HUM-142), 010 Nutzersitzung, 011 Binaries aus dem `AppImage`, 012 `journalctl` (HUM-070), 013 der von systemd übergebene Socket (HUM-053), 014 `daemon uninstall` (HUM-077) |
 | ipc | `IPC` | 001 | 009 | gRPC-Schnittstelle, Token, Aufrufe gegen den Zustand |
-| config | `CONFIG` | 001 | 029 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Projektwahl (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550) |
-| sandbox | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Wegwerf-Sandbox (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Kernel-Stufe (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Kernel-Stufe (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Kernel-Stufe (HUM-486) |
+| config | `CONFIG` | 001 | 029 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550) |
+| sandbox | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Stufe Eigener Kernel (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe Eigener Kernel (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe Eigener Kernel (HUM-486) |
 | proxy | `PROXY` | 001 | 019 | Anfragen, Caps, Protokoll, 010-011 Grenzen der Verbindung (HUM-120), 012-019 Entscheidungs-Proxy hinter Humanitl (HUM-511) |
 | tls | `TLS` | 001 | 009 | CA, Zertifikate, Handschlag |
 | llm | `LLM` | 001 | 019 | LLM-Endpunkt und seine Antworten, 009 der Zugangsschlüssel (HUM-140), 010-011 Inferenz bei einem Anbieter außerhalb dieses Rechners (HUM-516, Bereich dafür bis 019 erweitert) |
@@ -27,11 +27,11 @@ Entfernen eines Codes.
 | terminal | `TERM` | 001 | 009 | Terminal-Anbindung des Agenten |
 | recorder | `RECORDER` | 001 | 009 | Datenbank und Blob-Speicher |
 | limits | `LIMIT` | 001 | 009 | Budgets und Zeitgrenzen |
-| audit | `AUDIT` | 001 | 009 | Hash-Kette und Export |
+| audit | `AUDIT` | 001 | 009 | manipulationserkennbares Protokoll und Export |
 | doctor | `DOCTOR` | 001 | 019 | Selbsttest der Installation |
 | cli | `CLI` | 001 | 009 | Kommandozeile und ihre Vorbedingungen |
 | ui | `UI` | 001 | 009 | Oberflaeche und was ihr die Arbeitsumgebung verweigert |
-| agent | `AGENT` | 001 | 029 | 001-007 Agent-Adapter: Startkommando, Vorlagen, Vorprüfung vor dem Start; 008-029 Agent-Depot (ADR-0023, HUM-518 bis HUM-520) |
+| agent | `AGENT` | 001 | 029 | 001-007 Agent-Adapter: Startkommando, Vorlagen, Vorprüfung vor dem Start; 008-029 isoliert installierte Agenten (ADR-0023, HUM-518 bis HUM-520) |
 | edit | `EDIT` | 001 | 009 | Die bearbeitete Anfrage einer `AllowEdited`-Entscheidung (HUM-047) |
 | hold | `HOLD` | 001 | 009 | Was eine Freigabe verweigert, obwohl ein Mensch sie wollte: 004 ein bestätigtes Geheimnis unter `hold.hard_block_checksum_secrets` (HUM-049); 001-003 sind nicht vergeben |
 | update | `UPDATE` | 001 | 009 | Updates of Humanitl itself (HUM-382): asking GitHub for the latest release, the signed manifest, the download and the exchange of the app bundle |
@@ -42,17 +42,17 @@ Entfernen eines Codes.
 
 #### DAEMON_001
 
-Daemon nicht erreichbar
+Hintergrunddienst nicht erreichbar
 
 **Auslöser.** Der Client findet keinen Socket oder kein Token unter dem Laufzeitpfad, oder die Verbindung dorthin scheitert. Oder Laufzeitverzeichnis und Token gehören nicht dem eigenen Konto, sind ein Symlink oder für Gruppe und Andere offen; dann liest der Client das Token nicht (HUM-212).
 
-**Fix.** Ohne Unit richtet `InstallService` sie ein (`humanitl daemon install`); mit der Unit aus `daemon install` startet `CopyCommand` sie (`systemctl --user start humanitld.service`), mit dem Paket (Dienst und Socket, nicht aus einem `AppImage`) seinen Socket (`systemctl --user start humanitld.socket`); liegen Paket und Unit des Nutzers zugleich da, verdeckt diese das Paket, und `InstallService` räumt es auf. `humanitld` im Vordergrund ist der Weg für die Fehlersuche und steht in der Dokumentation, nicht im Vorschlag (HUM-189). Bei offenen Rechten `CopyCommand` mit `chmod go-rwx`; bei fremdem Besitzer oder Symlink kein Fix. Nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Sitzung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung.
+**Fix.** Ohne Unit richtet `InstallService` sie ein (`humanitl daemon install`); mit der Unit aus `daemon install` startet `CopyCommand` sie (`systemctl --user start humanitld.service`), mit dem Paket (Dienst und Socket, nicht aus einem `AppImage`) seinen Socket (`systemctl --user start humanitld.socket`); liegen Paket und Unit des Nutzers zugleich da, verdeckt diese das Paket, und `InstallService` räumt es auf. `humanitld` im Vordergrund ist der Weg für die Fehlersuche und steht in der Dokumentation, nicht im Vorschlag (HUM-189). Bei offenen Rechten `CopyCommand` mit `chmod go-rwx`; bei fremdem Besitzer oder Symlink kein Fix. Nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Anmeldung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung.
 
 #### DAEMON_002
 
 Proto-Version inkompatibel
 
-**Auslöser.** Der Daemon meldet eine andere Hauptversion des Vertrags als die Kommandozeile spricht.
+**Auslöser.** Der Hintergrunddienst meldet eine andere Hauptversion des Vertrags als die Kommandozeile spricht.
 
 **Fix.** `CopyCommand`: beide Seiten auf denselben Stand bringen.
 
@@ -60,7 +60,7 @@ Proto-Version inkompatibel
 
 Socket bereits belegt
 
-**Auslöser.** Auf dem Socket lauscht schon ein Daemon, oder eine verwaiste Datei liegt darauf.
+**Auslöser.** Auf dem Socket lauscht schon ein Hintergrunddienst, oder eine verwaiste Datei liegt darauf.
 
 **Fix.** Kein Fix-Knopf: Der Text nennt die laufende Instanz und den Pfad.
 
@@ -70,7 +70,7 @@ Laufzeitverzeichnis oder Socket nicht anlegbar
 
 **Auslöser.** Das Laufzeitverzeichnis fehlt, ist nicht privat, lässt sich nicht anlegen, oder der Socket-Pfad ist länger als `sun_path` erlaubt.
 
-**Fix.** Meist ohne Fix — der Text nennt Pfad und Grund; beim zu langen Pfad `SetEnv` für ein kürzeres `XDG_RUNTIME_DIR`. Gehört das Laufzeitverzeichnis einem anderen Konto oder ist es ein Symlink (HUM-212), ohne Fix; nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Sitzung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung.
+**Fix.** Meist ohne Fix — der Text nennt Pfad und Grund; beim zu langen Pfad `SetEnv` für ein kürzeres `XDG_RUNTIME_DIR`. Gehört das Laufzeitverzeichnis einem anderen Konto oder ist es ein Symlink (HUM-212), ohne Fix; nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Anmeldung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung.
 
 #### DAEMON_005
 
@@ -108,23 +108,23 @@ systemd hat die Unit nicht übernommen
 
 Aufgaben beim Abschied abgebrochen
 
-**Auslöser.** Beim Beenden liefen nach der Frist noch Aufgaben des Daemons; der Prozess endet trotzdem.
+**Auslöser.** Beim Beenden liefen nach der Frist noch Aufgaben des Hintergrunddienstes; der Prozess endet trotzdem.
 
-**Fix.** Kein Fix für Nutzer: Der Text nennt die Frist; ein Bericht mit dem Protokoll dieses Laufs hilft weiter.
+**Fix.** Kein Fix für Nutzer: Der Text nennt die Frist; ein Bericht mit dem Log dieses Starts hilft weiter.
 
 #### DAEMON_010
 
 Keine systemd-Nutzersitzung
 
-**Auslöser.** `XDG_RUNTIME_DIR` fehlt, oder `systemctl --user` findet den Bus der Sitzung nicht, und der Befehl braucht die Nutzersitzung.
+**Auslöser.** `XDG_RUNTIME_DIR` fehlt, oder `systemctl --user` findet den Bus der Nutzersitzung nicht, und der Befehl braucht die Nutzersitzung.
 
-**Fix.** `CopyCommand`: `loginctl enable-linger $USER`, damit die Sitzung auch ohne Anmeldung steht.
+**Fix.** `CopyCommand`: `loginctl enable-linger $USER`, damit die Nutzersitzung auch ohne Anmeldung steht.
 
 #### DAEMON_011
 
 AppImage-Kopie nicht ablegbar
 
-**Auslöser.** `daemon install` aus einem `AppImage` kann Daemon, Shim, Katalog und Profil nicht nach `~/.local/lib/humanitl/<version>.<stempel>/` kopieren oder `current` nicht umhängen, oder Katalog oder Profil fehlen im Bild.
+**Auslöser.** `daemon install` aus einem `AppImage` kann Hintergrunddienst, Shim, Katalog und Profil nicht nach `~/.local/lib/humanitl/<version>.<stempel>/` kopieren oder `current` nicht umhängen, oder Katalog oder Profil fehlen im Bild.
 
 **Fix.** `CopyCommand` mit `ls -ln` auf das Verzeichnis; der Text nennt den Grund. Fehlen Katalog oder Profil im Bild, `OpenUrl` auf die Veröffentlichungen: Nur ein vollständiges `AppImage` hilft.
 
@@ -158,9 +158,9 @@ Deinstallation unvollständig
 
 Ungültiges Token
 
-**Auslöser.** Das Sitzungs-Token fehlt, ist unlesbar oder passt nicht zu dem des Daemons.
+**Auslöser.** Das Session-Token fehlt, ist unlesbar oder passt nicht zu dem des Hintergrunddienstes.
 
-**Fix.** In der Kommandozeile `CopyCommand` mit `humanitld`, der das Token neu schreibt; im Daemon ohne Fix.
+**Fix.** In der Kommandozeile `CopyCommand` mit `humanitld`, der das Token neu schreibt; im Hintergrunddienst ohne Fix.
 
 #### IPC_002
 
@@ -196,17 +196,17 @@ Rules-Anfrage ungültig
 
 #### IPC_006
 
-Fähigkeit in diesem Daemon nicht verfügbar
+Fähigkeit in diesem Hintergrunddienst nicht verfügbar
 
-**Auslöser.** Dieser Daemon hat die Fähigkeit nicht, nach der gefragt wurde — keine Sandbox, keine Aufzeichnung, keine Endpunkt-Probe; oder er endet gerade und startet deshalb keine Sandbox mehr.
+**Auslöser.** Dieser Hintergrunddienst hat die Fähigkeit nicht, nach der gefragt wurde — keine Sandbox, keine Aufzeichnung, keine Endpunkt-Probe; oder er endet gerade und startet deshalb keine Sandbox mehr.
 
-**Fix.** Kein Fix: Es ist eine Aussage über diesen Daemon, nicht über die Anfrage. Endet er gerade, hilft ein neuer Start, sobald er wieder läuft.
+**Fix.** Kein Fix: Es ist eine Aussage über diesen Hintergrunddienst, nicht über die Anfrage. Endet er gerade, hilft ein neuer Start, sobald er wieder läuft.
 
 #### IPC_007
 
-Intercept-Anfrage ohne Operation
+Pause-Anfrage ohne Operation
 
-**Auslöser.** Eine `Intercept`-Anfrage nennt weder `status` noch `pause` noch `resume`; meist ein Client, der älter oder neuer ist als der Daemon.
+**Auslöser.** Eine `Intercept`-Anfrage nennt weder `status` noch `pause` noch `resume`; meist ein Client, der älter oder neuer ist als der Hintergrunddienst.
 
 **Fix.** `CopyCommand` mit `humanitl intercept status`, das den Stand liest; sonst ohne Fix.
 
@@ -232,15 +232,15 @@ Unbekannter Schlüssel
 
 Wert außerhalb des Bereichs
 
-**Auslöser.** Ein Wert liegt außerhalb seines Bereichs, hat den falschen Typ, ein Profil hat die falsche Form, oder ein Projekt-Profil setzt einen Schlüssel, der ihm nicht gehört.
+**Auslöser.** Ein Wert liegt außerhalb seines Bereichs, hat den falschen Typ, ein Profil hat die falsche Form, oder das Profil aus dem Repository setzt einen Schlüssel, der ihm nicht gehört.
 
-**Fix.** `ChangeSetting` auf die Vorgabe, oder `-` für ein Feld ohne Vorgabe, wo es einen Schreibweg gibt und `humanitl config set` den Schlüssel kennt (HUM-507); beim Projekt-Profil bewusst keiner, ebenso bei einer Linker-Variablen in `sandbox.env` oder `[env]`: der Text nennt die Variable, die wegmuss.
+**Fix.** `ChangeSetting` auf die Vorgabe, oder `-` für ein Feld ohne Vorgabe, wo es einen Schreibweg gibt und `humanitl config set` den Schlüssel kennt (HUM-507); beim Profil aus dem Repository bewusst keiner, ebenso bei einer Linker-Variablen in `sandbox.env` oder `[env]`: der Text nennt die Variable, die wegmuss.
 
 #### CONFIG_004
 
 Laufzeitverzeichnis ist ein Ersatz
 
-**Auslöser.** `XDG_RUNTIME_DIR` fehlt, und der Daemon weicht auf ein geteiltes Verzeichnis aus.
+**Auslöser.** `XDG_RUNTIME_DIR` fehlt, und der Hintergrunddienst weicht auf ein geteiltes Verzeichnis aus.
 
 **Fix.** `SetEnv` für `XDG_RUNTIME_DIR`.
 
@@ -262,9 +262,9 @@ Alter und neuer Schlüssel gesetzt
 
 #### CONFIG_007
 
-Projekt-Profil gehört einem anderen Konto
+Profil aus dem Repository gehört einem anderen Konto
 
-**Auslöser.** Das Projekt-Profil gehört einem anderen Konto als dem, das den Daemon fährt.
+**Auslöser.** Das Profil aus dem Repository gehört einem anderen Konto als dem, das den Hintergrunddienst fährt.
 
 **Fix.** Kein Fix: Es gilt weiter nur, was ein Projekt setzen darf.
 
@@ -304,7 +304,7 @@ Test-Wurzel ohne Flag oder Flag ohne Test-Wurzel
 
 Test-Wurzel ohne absoluten Pfad
 
-**Auslöser.** `resolver.test_ca` ist kein absoluter Pfad und hinge damit am Startverzeichnis des Daemons; schon das Laden der Konfiguration und `humanitl config set` lehnen ihn ab.
+**Auslöser.** `resolver.test_ca` ist kein absoluter Pfad und hinge damit am Startverzeichnis des Hintergrunddienstes; schon das Laden der Konfiguration und `humanitl config set` lehnen ihn ab.
 
 **Fix.** Kein Fix: Der Text verlangt einen absoluten Pfad und nennt ein Beispiel; den Pfad kennt nur der Mensch (HUM-507).
 
@@ -312,13 +312,13 @@ Test-Wurzel ohne absoluten Pfad
 
 Kein Projektordner gewählt
 
-**Auslöser.** Niemand hat einen Projektordner gewählt; der Client meldet es, nicht der Daemon.
+**Auslöser.** Niemand hat einen Projektordner gewählt; der Client meldet es, nicht der Hintergrunddienst.
 
 **Fix.** Kein Fix-Knopf: Der Ordner wird im Setup gewählt.
 
 #### CONFIG_014
 
-Einstellung nicht über den Daemon setzbar
+Einstellung nicht über den Hintergrunddienst setzbar
 
 **Auslöser.** `SetConfig` bekommt einen Schlüssel außerhalb des Formulars oder eine Variable unter `sandbox.env`, deren Wert nicht das Zertifikat in der Sandbox ist.
 
@@ -376,7 +376,7 @@ Zugangsschlüssel nicht gespeichert
 
 Modellserver nicht geändert
 
-**Auslöser.** `LlmServers` oder `humanitl llm server` bekommt einen ungültigen, doppelten oder unbekannten Namen, einen Endpunkt, der keiner ist, oder soll den aktiven Server ohne Nachfolger oder während einer Sitzung entfernen; `LlmKey` trifft einen Server, der sich beim Ablegen geändert hat oder dessen Verweis ein anderer trägt; `SetConfig` nennt einen Server, der nicht mehr aktiv ist; oder beim Laden gibt es keinen gültigen aktiven Server, einen geteilten Verweis oder einen Endpunkt, der nicht vom aktiven Server kommt; oder `llm.server` aus Lauf, Projekt oder Profil nennt einen Server, der nicht gespeichert ist, und die Sitzung startet nicht (HUM-400).
+**Auslöser.** `LlmServers` oder `humanitl llm server` bekommt einen ungültigen, doppelten oder unbekannten Namen, einen Endpunkt, der keiner ist, oder soll den aktiven Server ohne Nachfolger oder während einer Session entfernen; `LlmKey` trifft einen Server, der sich beim Ablegen geändert hat oder dessen Verweis ein anderer trägt; `SetConfig` nennt einen Server, der nicht mehr aktiv ist; oder beim Laden gibt es keinen gültigen aktiven Server, einen geteilten Verweis oder einen Endpunkt, der nicht vom aktiven Server kommt; oder `llm.server` aus Session, Projekt oder Profil nennt einen Server, der nicht gespeichert ist, und die Session startet nicht (HUM-400).
 
 **Fix.** `CopyCommand`: `humanitl llm server ls` zeigt die Namen; beim Entfernen des aktiven Servers `--use NAME` mit dem Nachfolger; bei einem nicht gespeicherten `llm.server` `humanitl llm server add NAME URL`, oder den Schlüssel an der genannten Stelle entfernen.
 
@@ -384,7 +384,7 @@ Modellserver nicht geändert
 
 Server des Projekts nicht bestätigt
 
-**Auslöser.** `.humanitl/profile.toml` im Projektordner nennt mit `llm.server` einen gespeicherten Server, der nicht der Standard ist, und für diesen Ordner und diesen Server liegt keine Bestätigung vor. Die Sitzung startet nicht; kein Endpunkt bekommt einen Schlüssel.
+**Auslöser.** `.humanitl/profile.toml` im Projektordner nennt mit `llm.server` einen gespeicherten Server, der nicht der Standard ist, und für diesen Ordner und diesen Server liegt keine Bestätigung vor. Die Session startet nicht; kein Endpunkt bekommt einen Schlüssel.
 
 **Fix.** `CopyCommand` mit `humanitl llm server confirm NAME --project ORDNER`; die App fragt beim Start einmal nach. Wer den Server nicht will, entfernt `llm.server` aus `.humanitl/profile.toml`.
 
@@ -392,15 +392,15 @@ Server des Projekts nicht bestätigt
 
 Setting value retired
 
-**Auslöser.** `sandbox.podman.runtime` (from `config.toml`, a profile, the environment or the start of a session) names the runtime of the kernel level that the container engine no longer offers. The kernel level is a backend of its own now; the configuration does not load until the value is gone.
+**Auslöser.** `sandbox.podman.runtime` (from `config.toml`, a profile, the environment or the start of a session) names the runtime of the isolation level Own kernel that the container engine no longer offers. Own kernel is a backend of its own now; the configuration does not load until the value is gone.
 
-**Fix.** `ChangeSetting` on `sandbox.backend` = `qemu`, the backend of the kernel level, and remove `sandbox.podman.runtime`.
+**Fix.** `ChangeSetting` on `sandbox.backend` = `qemu`, the backend of the isolation level Own kernel, and remove `sandbox.podman.runtime`.
 
 #### CONFIG_024
 
-Project choice not allowed
+Setting for this project not allowed
 
-**Auslöser.** The project choice is the per-project layer the daemon keeps on the host, written only through `Projects.save_choice`. It may carry exactly the keys of the first-start screen (`agent.adapter`, `sandbox.mode`, `sandbox.work_mode`, `sandbox.backend`, `sandbox.min_isolation`, `hold.ask_mode`, `llm.server`, `sandbox.profile`); it may not lower `sandbox.min_isolation` below what `config.toml`, a profile or the project profile require, and it may not set a value a company policy locks. The sentence names the key; nothing was saved, or the start stopped.
+**Auslöser.** The setting level This project is the per-project layer the background service keeps on the host, written only through `Projects.save_choice`. It may carry exactly the keys of the first-start screen (`agent.adapter`, `sandbox.mode`, `sandbox.work_mode`, `sandbox.backend`, `sandbox.min_isolation`, `hold.ask_mode`, `llm.server`, `sandbox.profile`); it may not lower `sandbox.min_isolation` below what `config.toml`, a profile or the profile from the repository require, and it may not set a value a company lock locks. The sentence names the key; nothing was saved, or the start stopped.
 
 **Fix.** Save the choice again without the named key (`Projects.save_choice`), or raise `sandbox.min_isolation` instead of lowering it; a locked value is decided by the policy.
 
@@ -418,7 +418,7 @@ Data location not printable
 
 bwrap nicht gefunden
 
-**Auslöser.** `bwrap` liegt nicht im `PATH` des Daemons.
+**Auslöser.** `bwrap` liegt nicht im `PATH` des Hintergrunddienstes.
 
 **Fix.** `CopyCommand` mit dem Installationsbefehl.
 
@@ -482,7 +482,7 @@ Argumentliste des Starters unerwartet
 
 Platzhalter nicht anlegbar
 
-**Auslöser.** Ein Platzhalter oder Verzeichnis für den Lauf lässt sich nicht anlegen, oder der Schnappschuss des Projekts kann nicht gelesen werden.
+**Auslöser.** Ein Platzhalter oder Verzeichnis für die Session lässt sich nicht anlegen, oder der Schnappschuss des Projekts kann nicht gelesen werden.
 
 **Fix.** Meist ohne Fix — der Text nennt Pfad und Fehler; fehlt der Shim, `CopyCommand` zum Bauen.
 
@@ -508,7 +508,7 @@ Isolation-Check 1: Netzwerk-Interface vorhanden
 
 **Auslöser.** Check 1: In der Sandbox steht mehr als `lo` als Netzwerkschnittstelle.
 
-**Fix.** Kein Fix: Der Daemon beendet die Sandbox.
+**Fix.** Kein Fix: Der Hintergrunddienst beendet die Sandbox.
 
 #### SANDBOX_015
 
@@ -516,7 +516,7 @@ Isolation-Check 2: mehr als eine Tür
 
 **Auslöser.** Check 2: In der Sandbox steht mehr als der eine erlaubte Unix-Socket.
 
-**Fix.** Kein Fix: Der Daemon beendet die Sandbox.
+**Fix.** Kein Fix: Der Hintergrunddienst beendet die Sandbox.
 
 #### SANDBOX_016
 
@@ -524,7 +524,7 @@ Isolation-Check 3: seccomp unwirksam
 
 **Auslöser.** Check 3: Der seccomp-Filter ist nicht aktiv oder lässt zu viel durch.
 
-**Fix.** Kein Fix: Der Daemon beendet die Sandbox.
+**Fix.** Kein Fix: Der Hintergrunddienst beendet die Sandbox.
 
 #### SANDBOX_020
 
@@ -554,7 +554,7 @@ Symlink zeigt aus dem Projekt hinaus
 
 Mögliche Geheimnisse im Projekt
 
-**Auslöser.** Im Projekt stehen nach dem Lauf Zeichenketten, die wie Geheimnisse aussehen.
+**Auslöser.** Im Projekt stehen nach der Session Zeichenketten, die wie Geheimnisse aussehen.
 
 **Fix.** Kein Fix: Der Bericht nennt Datei und Fundzahl.
 
@@ -584,11 +584,11 @@ Datei im Projekt, die der Rechner ausführt
 
 #### SANDBOX_027
 
-Keine Zusammenfassung zu diesem Lauf
+Keine Zusammenfassung zu dieser Session
 
 **Auslöser.** Zu dieser Sandbox ist keine Zusammenfassung aufgezeichnet.
 
-**Fix.** Kein Fix: Entweder lief sie hier nie, oder der Lauf hat keine hinterlassen.
+**Fix.** Kein Fix: Entweder lief sie hier nie, oder die Session hat keine hinterlassen.
 
 #### SANDBOX_028
 
@@ -616,35 +616,35 @@ Verweigerte Verbindungsversuche werden nicht gemeldet
 
 #### SANDBOX_030
 
-Disposable sandbox not possible
+Working copy not possible
 
-**Auslöser.** The start asked for a disposable sandbox, and one of its conditions is missing: bubblewrap 0.11 or newer, a runtime directory on tmpfs, a writable view of the project folder, or no changes of an earlier disposable run still pending. On macOS the project must be clonable: an APFS volume shared with the runtime directory and every file readable. A container-engine backend has no disposable sandbox at all: the engine resolves the project path itself, so its lower layer cannot be tied to the checked folder.
+**Auslöser.** The start asked for a working copy, and one of its conditions is missing: bubblewrap 0.11 or newer, a runtime directory on tmpfs, a writable view of the project folder, or no changes of an earlier session with a working copy still pending. On macOS the project must be clonable: an APFS volume shared with the runtime directory and every file readable. A container-engine backend has no working copy at all: the engine resolves the project path itself, so its lower layer cannot be tied to the checked folder.
 
 **Fix.** `CopyCommand` with the install command for a newer bubblewrap, `ChangeSetting` on `sandbox.work_mode` = `rw`, `SetEnv` for `XDG_RUNTIME_DIR` = `/run/user/<uid>`, `CopyCommand` with `humanitl sandbox changes` for pending changes, on macOS `ChangeSetting` on `sandbox.mode` = `direct`, or under a container-engine backend `ChangeSetting` on `sandbox.backend` to a backend that has one.
 
 #### SANDBOX_031
 
-Change of a disposable run not applied
+Change from a working copy not applied
 
-**Auslöser.** Applying the changes of a disposable run stopped at a path: the project file changed since the start, the change is not something Humanitl writes to the host (a symbolic link out of the project, a device, FIFO or socket), a parent in the project is a symbolic link now, there are no pending changes, or the write failed.
+**Auslöser.** Applying the changes of a session with a working copy stopped at a path: the project file changed since the start, the change is not something Humanitl writes to the host (a symbolic link out of the project, a device, FIFO or socket), a parent in the project is a symbolic link now, there are no pending changes, or the write failed.
 
 **Fix.** `CopyCommand` with `humanitl sandbox apply --overwrite` after a look at the conflicting file, `CopyCommand` with `humanitl sandbox apply` and a smaller selection, or `CopyCommand` with `humanitl sandbox discard`.
 
 #### SANDBOX_032
 
-Disposable layer full
+Working copy full
 
-**Auslöser.** The changes of a disposable run grew over the cap of the upper layer in RAM (bytes or entries), and the daemon stopped the sandbox so the agent cannot fill the memory.
+**Auslöser.** The changes of a session with a working copy grew over the cap of the upper layer in RAM (bytes or entries), and the background service stopped the sandbox so the agent cannot fill the memory.
 
-**Fix.** No fix for the run; the changes so far wait under `humanitl sandbox changes`. A task that needs more space runs without `--disposable`.
+**Fix.** No fix for the session; the changes so far wait under `humanitl sandbox changes`. A task that needs more space runs without `--disposable`.
 
 #### SANDBOX_033
 
-Disposable sandbox not available, running direct
+Working copy not available, writing directly
 
-**Auslöser.** The default `sandbox.mode = "auto"` asks for a disposable sandbox where the system allows one, and this system does not: bubblewrap is older than 0.11, the runtime directory is not on tmpfs, the project folder is mounted read-only, on macOS the project cannot be cloned, or the backend is a container engine, which has no disposable sandbox. This run writes to the project folder directly.
+**Auslöser.** The default `sandbox.mode = "auto"` asks for a working copy where the system allows one, and this system does not: bubblewrap is older than 0.11, the runtime directory is not on tmpfs, the project folder is mounted read-only, on macOS the project cannot be cloned, or the backend is a container engine, which has no working copy. This session writes to the project folder directly.
 
-**Fix.** The fix of the cause (install command for a newer bubblewrap, `SetEnv` for `XDG_RUNTIME_DIR`, `ChangeSetting` on `sandbox.work_mode` = `rw`, `ChangeSetting` on `sandbox.backend` to a backend with a disposable sandbox under a container-engine backend), or `sandbox.mode = "direct"` to choose direct mode and silence this notice.
+**Fix.** The fix of the cause (install command for a newer bubblewrap, `SetEnv` for `XDG_RUNTIME_DIR`, `ChangeSetting` on `sandbox.work_mode` = `rw`, `ChangeSetting` on `sandbox.backend` to a backend with a working copy under a container-engine backend), or `sandbox.mode = "direct"` to choose direct mode and silence this notice.
 
 #### SANDBOX_034
 
@@ -658,7 +658,7 @@ Selected sandbox backend not available
 
 Sandbox backend below the isolation floor
 
-**Auslöser.** The backend chosen by `sandbox.backend` isolates at a lower level than `sandbox.min_isolation` demands. The floor is the strictest value of all layers; a project profile may raise it but never lower it.
+**Auslöser.** The backend chosen by `sandbox.backend` isolates at a lower level than `sandbox.min_isolation` demands. The floor is the strictest value of all layers; the profile from the repository may raise it but never lower it.
 
 **Fix.** `CopyCommand` with `humanitl config get --origin sandbox.min_isolation`, which names the layer that set the floor. Lowering it there, or choosing a backend that reaches it, is the person's decision; there is no button for it.
 
@@ -690,9 +690,9 @@ Podman too old or without a needed capability
 
 Podman not rootless or not local
 
-**Auslöser.** The sandbox needs rootless Podman that runs on this machine, started by the daemon itself. The found Podman runs as root, or it talks to a remote service such as a Podman machine; neither sees the descriptors and files the daemon hands over.
+**Auslöser.** The sandbox needs rootless Podman that runs on this machine, started by the background service itself. The found Podman runs as root, or it talks to a remote service such as a Podman machine; neither sees the descriptors and files the background service hands over.
 
-**Fix.** `ChangeSetting` on `sandbox.backend` = `auto`, the way back to the backend of this system; installing does not help here. Run the daemon as the user, without a remote connection, to use Podman.
+**Fix.** `ChangeSetting` on `sandbox.backend` = `auto`, the way back to the backend of this system; installing does not help here. Run the background service as the user, without a remote connection, to use Podman.
 
 #### SANDBOX_039
 
@@ -714,7 +714,7 @@ Container limits cannot be enforced
 
 Container of an earlier session found
 
-**Auslöser.** A container that carries the label of this daemon outlived its session, for example after a crash of the daemon. The daemon removes such containers when it starts; the sentence says whether that worked.
+**Auslöser.** A container that carries the label of this background service outlived its session, for example after a crash of the background service. The background service removes such containers when it starts; the sentence says whether that worked.
 
 **Fix.** None when it was removed; otherwise `CopyCommand` with the command that removes it by hand.
 
@@ -740,13 +740,13 @@ Mount table differs from the plan
 
 **Auslöser.** The shim compared the mounts inside the sandbox with the table the launcher planned, entry by entry with type, source, read-only and the flags `nosuid`, `nodev` and `noexec`, and found a difference: an extra mount (for example one that a configuration file of the container engine adds), a missing one, or a second mount stacked onto a planned one. The agent did not start; the sentence names the missing and the extra entries.
 
-**Fix.** The sentence names each extra mount point. Another backend does not help: the sandbox takes such a mount from the mount namespace it starts in. When the mount is the cover that `ProtectKernelModules` in the daemon's service unit of Humanitl 0.4.0 lays over `/usr/lib/modules` (the daemon runs as a service and sees a mode `000` directory there, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`). A mount from a configuration of the container engine (`mounts.conf`, `containers.conf`): remove it there. Otherwise `OpenUrl` to this entry; find what mounts at the named point and report the sentence.
+**Fix.** The sentence names each extra mount point. Another backend does not help: the sandbox takes such a mount from the mount namespace it starts in. When the mount is the cover that `ProtectKernelModules` in the service unit of the background service of Humanitl 0.4.0 lays over `/usr/lib/modules` (the background service runs as a service and sees a mode `000` directory there, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`). A mount from a configuration of the container engine (`mounts.conf`, `containers.conf`): remove it there. Otherwise `OpenUrl` to this entry; find what mounts at the named point and report the sentence.
 
 #### SANDBOX_043
 
 Sandbox image missing or not the pinned one
 
-**Auslöser.** The root of the sandbox is an image of the container engine, named with its digest. Before every start the daemon asks the engine for exactly that digest; the image is missing, the local image under that name has another digest, or its environment sets a variable the shim reads. A start never pulls an image; pulling is a separate step the person asks for, and it uses the network directly, not through the proxy. The same code ends a pull that failed, or that the person cancelled (HUM-457).
+**Auslöser.** The root of the sandbox is an image of the container engine, named with its digest. Before every start the background service asks the engine for exactly that digest; the image is missing, the local image under that name has another digest, or its environment sets a variable the shim reads. A start never pulls an image; pulling is a separate step the person asks for, and it uses the network directly, not through the proxy. The same code ends a pull that failed, or that the person cancelled (HUM-457).
 
 **Fix.** `CopyCommand` with `humanitl sandbox image pull <reference>` when the image is missing or another digest is present; `ChangeSetting` back to the host root when the image itself cannot be used.
 
@@ -754,45 +754,45 @@ Sandbox image missing or not the pinned one
 
 User service manager unreachable
 
-**Auslöser.** The daemon runs under its hardened user unit, where a rootless container engine cannot map its user namespace. It therefore starts the engine as a transient unit of the user's service manager instead of loosening its own hardening, and that manager did not answer, is older than systemd 254, or `systemd-run` or `systemctl` is missing. The start stops and never takes another backend.
+**Auslöser.** The background service runs under its hardened user unit, where a rootless container engine cannot map its user namespace. It therefore starts the engine as a transient unit of the user's service manager instead of loosening its own hardening, and that manager did not answer, is older than systemd 254, or `systemd-run` or `systemctl` is missing. The start stops and never takes another backend.
 
 **Fix.** `CopyCommand` with `systemctl --user status`, which shows whether the user's service manager runs and answers.
 
 #### SANDBOX_045
 
-Kernel level prerequisite missing
+Own kernel: prerequisite missing
 
-**Auslöser.** The kernel level starts a micro VM with a guest kernel of its own and needs on this host: `/dev/kvm` readable and writable for this user, the machine emulator with the machine type and vsock device it uses, the file system daemon with `--readonly`, `--fd` and `--cache`, the vsock device with `--uds-path` and `--groups`, bubblewrap with `--bind-fd` and `--size`, a readable kernel image with virtiofs built in (`CONFIG_VIRTIO_FS=y` in the configuration beside the image, `config-<release>` beside `vmlinuz-<release>`) and the module directory of that kernel. The sentence names the first one that is missing; nothing starts, and no other backend takes over.
+**Auslöser.** The isolation level Own kernel starts a micro VM with a guest kernel of its own and needs on this host: `/dev/kvm` readable and writable for this user, the machine emulator with the machine type and vsock device it uses, the file system server of the guest with `--readonly`, `--fd` and `--cache`, the vsock device with `--uds-path` and `--groups`, bubblewrap with `--bind-fd` and `--size`, a readable kernel image with virtiofs built in (`CONFIG_VIRTIO_FS=y` in the configuration beside the image, `config-<release>` beside `vmlinuz-<release>`) and the module directory of that kernel. The sentence names the first one that is missing; nothing starts, and no other backend takes over.
 
-**Fix.** `CopyCommand` with the package that brings the missing piece (for `/dev/kvm` the command that adds this user to the group `kvm`), or, for a configured kernel image that is not there, `ChangeSetting` that removes `sandbox.qemu.kernel` (`-`, the running kernel's); where only the person knows the right path, the sentence names the setting and there is no fix (HUM-507). When the running kernel's image or modules are gone while those of another kernel are installed, an upgrade removed its package: `CopyCommand` with `systemctl reboot` into an installed kernel, since installing the package again changes nothing. When the module directory is hidden from the daemon (its service unit of Humanitl 0.4.0 set `ProtectKernelModules`, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`).
+**Fix.** `CopyCommand` with the package that brings the missing piece (for `/dev/kvm` the command that adds this user to the group `kvm`), or, for a configured kernel image that is not there, `ChangeSetting` that removes `sandbox.qemu.kernel` (`-`, the running kernel's); where only the person knows the right path, the sentence names the setting and there is no fix (HUM-507). When the running kernel's image or modules are gone while those of another kernel are installed, an upgrade removed its package: `CopyCommand` with `systemctl reboot` into an installed kernel, since installing the package again changes nothing. When the module directory is hidden from the background service (its service unit of Humanitl 0.4.0 set `ProtectKernelModules`, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`).
 
 #### SANDBOX_046
 
-Kernel level door not set up
+Own kernel: door not set up
 
-**Auslöser.** The only way out of the micro VM is one vsock port that the daemon forwards to the proxy socket of the session. The vsock device process of the session did not come up, or the daemon could not open its one listener behind it. The session does not start.
+**Auslöser.** The only way out of the micro VM is one vsock port that the background service forwards to the proxy socket of the session. The vsock device process of the session did not come up, or the background service could not open its one listener behind it. The session does not start.
 
-**Fix.** No automatic fix; the sentence names the step that failed. `humanitl doctor` checks the prerequisites of the kernel level.
+**Fix.** No automatic fix; the sentence names the step that failed. `humanitl doctor` checks the prerequisites of the isolation level Own kernel.
 
 #### SANDBOX_047
 
 Host check of the VM monitor failed
 
-**Auslöser.** After the start the daemon checks the processes of the session from the host: each sees only `lo`, the monitor holds only the descriptors of the plan, and the runtime directory of the session holds only the declared sockets. One of these did not hold; the session was stopped.
+**Auslöser.** After the start the background service checks the processes of the session from the host: each sees only `lo`, the monitor holds only the descriptors of the plan, and the runtime directory of the session holds only the declared sockets. One of these did not hold; the session was stopped.
 
 **Fix.** No automatic fix; the sentence names what was found. `ChangeSetting` on `sandbox.backend` = `auto` and report the sentence.
 
 #### SANDBOX_051
 
-Writable extension not possible at the kernel level
+Writable extension not possible at the isolation level Own kernel
 
-**Auslöser.** The sandbox profile lists folders under `mounts.extra_rw`, and the backend is the kernel level. Its guest gets the folders of the host through a read-only share of the root and one writable share for the project at `/work`; a writable extension would be another writable way to the host that nothing reviews. The start stops instead of mounting the folder read-only without saying so.
+**Auslöser.** The sandbox profile lists folders under `mounts.extra_rw`, and the backend is the isolation level Own kernel. Its guest gets the folders of the host through a read-only share of the root and one writable share for the project at `/work`; a writable extension would be another writable way to the host that nothing reviews. The start stops instead of mounting the folder read-only without saying so.
 
 **Fix.** `ChangeSetting` on `sandbox.backend` = `auto` for a session that needs the folder writable; otherwise move the entry from `mounts.extra_rw` to `mounts.extra_ro` in the sandbox profile, or put the folder into the project.
 
 #### SANDBOX_052
 
-Kernel level limits cannot be enforced
+Own kernel: limits cannot be enforced
 
 **Auslöser.** The unit of a kernel-level session binds at most a fixed amount of memory and a fixed number of processes and threads (`MemoryMax`, `MemorySwapMax`, `TasksMax`), and the cgroup v2 controllers `memory` and `pids` are not delegated to the user's service manager, its cgroup cannot be read, or the running unit's cgroup does not carry the planned `memory.max`, `memory.swap.max` and `pids.max` (a slice in between withholds a controller). systemd would ignore the limits without saying so; a session without its limits does not start, and the agent never runs.
 
@@ -802,7 +802,7 @@ Kernel level limits cannot be enforced
 
 Start without a project folder
 
-**Auslöser.** The start names no project folder: the request carries no `work_dir`, and `sandbox.work_dir` names none. The daemon does not take its own working directory or the home directory instead, because a launcher of the desktop starts it there and the agent would see a folder nobody chose. Nothing started, and the project register has no entry for it.
+**Auslöser.** The start names no project folder: the request carries no `work_dir`, and `sandbox.work_dir` names none. The background service does not take its own working directory or the home directory instead, because a launcher of the desktop starts it there and the agent would see a folder nobody chose. Nothing started, and the project register has no entry for it.
 
 **Fix.** Choose a folder: open the start window of the app (`humanitl app`), run `humanitl go` or `humanitl run` inside the project folder, or pass `--work DIR`; `CopyCommand` with `humanitl run --work <dir>`.
 
@@ -810,17 +810,17 @@ Start without a project folder
 
 Cleanup plan in use or out of date
 
-**Auslöser.** Cleanup deletes only a plan the daemon listed item by item and a person confirmed. `Projects.cleanup` computes the plan again in the deleting transaction and compares its digest, which binds the identity and version of every item (session and flow ids, blob hashes, the id of the waiting layer, project id with version, the hash of the project choice). A difference, a running session or changes that wait without the explicit choice stop it, and nothing is deleted. The project folder and the audit chain are never part of a plan.
+**Auslöser.** Cleanup deletes only a plan the background service listed item by item and a person confirmed. `Projects.cleanup` computes the plan again in the deleting transaction and compares its digest, which binds the identity and version of every item (session and flow ids, blob hashes, the id of the waiting layer, project id with version, the hash of the settings for this project). A difference, a running session or changes that wait without the explicit choice stop it, and nothing is deleted. The project folder and the tamper-evident log are never part of a plan.
 
 **Fix.** Show the plan again (`humanitl projects clean` or `humanitl projects forget`) and confirm the new one; stop the running session first (`humanitl sandbox stop`), or decide the waiting changes (`humanitl sandbox changes`, `apply`, `discard`) or include them explicitly with `--include-waiting-changes`.
 
 #### SANDBOX_055
 
-Kernel level vsock device silent
+Own kernel: vsock device silent
 
-**Auslöser.** The daemon reaches the guest of the kernel level only through the vsock device of the session. The guest had said on the door that it listens, a line that travels through the device's queues, and then a `CONNECT` of the daemon to the guest's report port got no answer at all for ten seconds; a working device answers within milliseconds, with `OK` or a refusal. Version 0.3.0 of the vsock device program behaves like this after its event thread has ended (a request that reached it while the guest's driver was still setting up its queues; fixed in the upstream repository after 0.3.0); the process lives on and answers nothing. Without the report the guarantees are unproven, and the session does not start. A guest kernel that hangs right after its ready line looks the same from the host; the sentence names the stage and the time waited.
+**Auslöser.** The background service reaches the guest of the isolation level Own kernel only through the vsock device of the session. The guest had said on the door that it listens, a line that travels through the device's queues, and then a `CONNECT` of the background service to the guest's report port got no answer at all for ten seconds; a working device answers within milliseconds, with `OK` or a refusal. Version 0.3.0 of the vsock device program behaves like this after its event thread has ended (a request that reached it while the guest's driver was still setting up its queues; fixed in the upstream repository after 0.3.0); the process lives on and answers nothing. Without the report the guarantees are unproven, and the session does not start. A guest kernel that hangs right after its ready line looks the same from the host; the sentence names the stage and the time waited.
 
-**Fix.** No automatic fix: start the session again. If it repeats, install a vsock device program newer than 0.3.0, or point the setting of the kernel level that names it at a build from the upstream repository that carries the fix, and report the sentence.
+**Fix.** No automatic fix: start the session again. If it repeats, install a vsock device program newer than 0.3.0, or point the setting of the isolation level Own kernel that names it at a build from the upstream repository that carries the fix, and report the sentence.
 
 ### Bereich proxy
 
@@ -878,7 +878,7 @@ Anfrage ist keine Meta-Anfrage
 
 **Auslöser.** Ein Fluss soll als vom Proxy selbst beantwortet gelten, ging aber nicht an `humanitl.internal`.
 
-**Fix.** Kein Fix: Es ist ein Fehler im Daemon, keine Eingabe des Nutzers.
+**Fix.** Kein Fix: Es ist ein Fehler im Hintergrunddienst, keine Eingabe des Nutzers.
 
 #### PROXY_010
 
@@ -900,7 +900,7 @@ Anfrage-Rumpf ist stehengeblieben
 
 Decision proxy unreachable
 
-**Auslöser.** `egress.proxy` is set, so every allowed request of the agent leaves through that proxy, and the daemon could not open a connection to it within `limits.connect_timeout_secs`. The request did not go out directly instead; the agent got `502`.
+**Auslöser.** `egress.proxy` is set, so every allowed request of the agent leaves through that proxy, and the background service could not open a connection to it within `limits.connect_timeout_secs`. The request did not go out directly instead; the agent got `502`.
 
 **Fix.** `CopyCommand` with `humanitl egress check` once the proxy runs; otherwise set `egress.proxy` to the address it listens on (`humanitl config set egress.proxy URL`), or remove it with `-` to leave without it.
 
@@ -940,9 +940,9 @@ Local name refused before the decision proxy
 
 Decision proxy settings unusable
 
-**Auslöser.** `egress.proxy` is set, and a setting it needs cannot be used: `egress.proxy_ca` cannot be read or holds no certificate, or the keyring does not hand out the credentials `egress.proxy_auth_ref` names. The daemon read them at its start; every allowed request fails with this finding and nothing leaves directly.
+**Auslöser.** `egress.proxy` is set, and a setting it needs cannot be used: `egress.proxy_ca` cannot be read or holds no certificate, or the keyring does not hand out the credentials `egress.proxy_auth_ref` names. The background service read them at its start; every allowed request fails with this finding and nothing leaves directly.
 
-**Fix.** `EditSetting` on the named key (on `egress.proxy` when there is no decision proxy to check): the app opens the field, the command line prints `humanitl egress auth set` or `humanitl config set KEY <value>` (HUM-507); then restart the daemon (`humanitl daemon restart`).
+**Fix.** `EditSetting` on the named key (on `egress.proxy` when there is no decision proxy to check): the app opens the field, the command line prints `humanitl egress auth set` or `humanitl config set KEY <value>` (HUM-507); then restart the background service (`humanitl daemon restart`).
 
 #### PROXY_018
 
@@ -950,7 +950,7 @@ TLS through the decision proxy failed
 
 **Auslöser.** Through the tunnel of the decision proxy, Humanitl speaks TLS with the name of the target. The handshake failed for another reason than an unknown CA, such as a certificate that names another host, or it did not finish within `limits.header_timeout_secs`. The sentence names the proxy, the target and the reason; the agent got `502`.
 
-**Fix.** `CopyCommand` with `humanitl egress check`, and check that the proxy intercepts this host with a certificate for its name.
+**Fix.** `CopyCommand` with `humanitl egress check`, and check that the proxy terminates TLS for this host with a certificate for its name.
 
 #### PROXY_019
 
@@ -1010,7 +1010,7 @@ LLM-Endpoint nicht erreichbar
 
 **Auslöser.** Der Endpunkt antwortet nicht, löst nicht auf, die Frist läuft ab, oder sein Zertifikat stammt von einer Stelle, der dieser Rechner nicht vertraut.
 
-**Fix.** Bei der Probe `CopyCommand` mit einem `curl`, das dasselbe versucht; bei unbekannter Stelle wie `PROXY_003`. Im Lauf `ChangeSetting` auf `llm.endpoint` mit der geltenden Adresse, ohne sie `EditSetting` auf das Feld (HUM-507).
+**Fix.** Bei der Probe `CopyCommand` mit einem `curl`, das dasselbe versucht; bei unbekannter Stelle wie `PROXY_003`. In der Session `ChangeSetting` auf `llm.endpoint` mit der geltenden Adresse, ohne sie `EditSetting` auf das Feld (HUM-507).
 
 #### LLM_002
 
@@ -1040,7 +1040,7 @@ Kein Modell konfiguriert
 
 Funde in einer durchgereichten Anfrage
 
-**Auslöser.** Eine durchgereichte Anfrage an das Sprachmodell trägt Funde, vor denen in diesem Lauf am selben Endpunkt noch nicht oder vor mindestens 15 Minuten gewarnt wurde: Geheimnisse oder personenbezogene Daten. Funde, vor denen kürzlich gewarnt wurde, lösen keine neue Warnung aus, stehen aber weiter an jeder Anfrage in der Aufzeichnung.
+**Auslöser.** Eine durchgereichte Anfrage an das Sprachmodell trägt Funde, vor denen in dieser Session am selben Endpunkt noch nicht oder vor mindestens 15 Minuten gewarnt wurde: Geheimnisse oder personenbezogene Daten. Funde, vor denen kürzlich gewarnt wurde, lösen keine neue Warnung aus, stehen aber weiter an jeder Anfrage in der Aufzeichnung.
 
 **Fix.** Kein Fix: Die Anfrage ist bereits gesendet; der Befund macht es sichtbar.
 
@@ -1080,7 +1080,7 @@ Zugangsschlüssel nicht verfügbar
 
 Inference goes to a provider outside this machine
 
-**Auslöser.** The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the daemon.
+**Auslöser.** The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service.
 
 **Fix.** No fix needed; to keep inference on this machine or in your network, set `llm.endpoint` to a local server, or mark a saved server of your own network with `llm.servers.NAME.local = true`.
 
@@ -1112,7 +1112,7 @@ Agent has no own-provider mode
 
 Cloud inference locked
 
-**Auslöser.** `llm.cloud` is `block` on some level (global, project, profile, session or a company policy; the strictest level wins, so no other level switches it off), and the inference would leave this machine or network: the model server is not local, or the agent uses its own providers. Nothing was done; a confirmation of the cloud inference notice does not lift the lock. The sentence names the level that set the lock.
+**Auslöser.** `llm.cloud` is `block` on some level (Mine, This project, a profile, the session or a company lock; the strictest level wins, so no other level switches it off), and the inference would leave this machine or network: the model server is not local, or the agent uses its own providers. Nothing was done; a confirmation of the cloud inference notice does not lift the lock. The sentence names the level that set the lock.
 
 **Fix.** Choose a model server on this machine or in your network (`humanitl llm server use NAME`, or a saved server marked `local = true`), or `agents.<id>.inference = "model-server"`. Only the level that set the lock can switch it off.
 
@@ -1256,7 +1256,7 @@ Rangliste nicht lesbar
 
 Zweiter schreibender Terminal-Client abgelehnt
 
-**Auslöser.** Ein zweiter schreibender Terminal-Client meldet sich an derselben Sitzung an.
+**Auslöser.** Ein zweiter schreibender Terminal-Client meldet sich an derselben Session an.
 
 **Fix.** `CopyCommand` mit `humanitl sandbox attach --read-only`: zusehen geht, schreiben nicht.
 
@@ -1264,9 +1264,9 @@ Zweiter schreibender Terminal-Client abgelehnt
 
 Terminal der Sandbox nicht erreichbar
 
-**Auslöser.** Das Terminal der Sandbox ist nicht erreichbar; der Lauf hat keines oder es ist schon zu.
+**Auslöser.** Das Terminal der Sandbox ist nicht erreichbar; die Session hat keines oder es ist schon zu.
 
-**Fix.** Kein Fix: Der Text nennt die Sitzung.
+**Fix.** Kein Fix: Der Text nennt die Session.
 
 #### TERM_003
 
@@ -1282,7 +1282,7 @@ Terminal unsuitable for a full-screen view
 
 Aufzeichnung nicht verfügbar
 
-**Auslöser.** Die Aufzeichnung ist nicht verfügbar: Datenbank fehlt, ist gesperrt oder unlesbar — oder dieser Daemon läuft ohne Aufzeichnung.
+**Auslöser.** Die Aufzeichnung ist nicht verfügbar: Datenbank fehlt, ist gesperrt oder unlesbar — oder dieser Hintergrunddienst läuft ohne Aufzeichnung.
 
 **Fix.** Wo es einen gibt, nennt der Fix den Pfad der Datenbank.
 
@@ -1300,7 +1300,7 @@ Aufzeichnung konnte nicht schreiben
 
 **Auslöser.** Die Aufzeichnung konnte nicht schreiben; der Fluss bleibt unvollständig.
 
-**Fix.** Wo der Schreiber steht, `CopyCommand` zum Neustart des Daemons; sonst nennt der Text nur den Fehler.
+**Fix.** Wo der Schreiber steht, `CopyCommand` zum Neustart des Hintergrunddienstes; sonst nennt der Text nur den Fehler.
 
 #### RECORDER_004
 
@@ -1322,7 +1322,7 @@ Aufzeichnung läuft wieder
 
 #### LIMIT_001
 
-Rumpf über der Haltegrenze
+Rumpf über der Größengrenze für Entscheidungen
 
 **Auslöser.** Eine Anfrage ist größer als `limits.hold_body_cap_bytes`: angekündigt über `Content-Length` oder beim Puffern bemerkt.
 
@@ -1372,11 +1372,11 @@ Ereignis-Puffer übergelaufen
 
 #### AUDIT_001
 
-Hash-Kette gebrochen
+Manipulationserkennbares Protokoll gebrochen
 
-**Auslöser.** Die Prüfung von `audit.jsonl` findet einen Record, der nicht zu Vorgänger, Hash, MAC oder Anker passt, oder die Datei endet vor einem Anker; beim Start ist es der letzte Record, an den der Schreiber anhängen soll. Beim Export steht im Log eine Zeile, die kein Record ist, auch eine leere; der Export bricht dann ab und schreibt nichts. Eine Kette, deren Records nicht zusammenpassen, exportiert er dagegen unverändert, den Bruch meldet erst die Prüfung.
+**Auslöser.** Die Prüfung von `audit.jsonl` findet einen Record, der nicht zu Vorgänger, Hash, MAC oder Anker passt, oder die Datei endet vor einem Anker; beim Start ist es der letzte Record, hinter den der Schreiber den nächsten setzt. Beim Export steht im Log eine Zeile, die kein Record ist, auch eine leere; der Export bricht dann ab und schreibt nichts. Ein Log, dessen Records nicht zusammenpassen, exportiert er dagegen unverändert, den Bruch meldet erst die Prüfung.
 
-**Fix.** `CopyCommand`, der die Datei samt Zeitstempel beiseitelegt; sie bleibt als Beleg liegen, und die Kette beginnt neu. Beim Export ein `CopyCommand` mit `humanitl audit verify --file` auf das Log.
+**Fix.** `CopyCommand`, der die Datei samt Zeitstempel beiseitelegt; sie bleibt als Beleg liegen, und das Protokoll beginnt neu. Beim Export ein `CopyCommand` mit `humanitl audit verify --file` auf das Log.
 
 #### AUDIT_002
 
@@ -1384,7 +1384,7 @@ Unvollständige letzte Zeile beiseitegelegt
 
 **Auslöser.** Beim Start endet `audit.jsonl` nicht mit einem Zeilenumbruch; der Rest hinter dem letzten vollständigen Record wurde in eine eigene Datei verschoben.
 
-**Fix.** Kein Fix nötig: Der Text nennt die Datei mit dem Rest, und die Kette läuft weiter.
+**Fix.** Kein Fix nötig: Der Text nennt die Datei mit dem Rest, und das Protokoll läuft weiter.
 
 #### AUDIT_003
 
@@ -1396,11 +1396,11 @@ Audit-Daten nicht kanonisch
 
 #### AUDIT_004
 
-Audit-Log von einem anderen Daemon belegt
+Audit-Log von einem anderen Hintergrunddienst belegt
 
 **Auslöser.** Beim Start hält ein anderer Prozess die exklusive Sperre auf `audit.jsonl`.
 
-**Fix.** `CopyCommand` mit `humanitl daemon status`: den laufenden Daemon finden und beenden.
+**Fix.** `CopyCommand` mit `humanitl daemon status`: den laufenden Hintergrunddienst finden und beenden.
 
 #### AUDIT_005
 
@@ -1420,11 +1420,11 @@ Audit-Log nicht schreibbar
 
 #### AUDIT_007
 
-Audit-Kette hinter dem letzten Anker fortgesetzt
+Manipulationserkennbares Protokoll hinter dem letzten Anker fortgesetzt
 
-**Auslöser.** Beim Start endet `audit.jsonl` vor einem Anker aus `audit_anchors`; die Kette läuft hinter diesem Anker weiter, und die Prüfung meldet die Lücke weiter als Bruch.
+**Auslöser.** Beim Start endet `audit.jsonl` vor einem Anker aus `audit_anchors`; das Protokoll läuft hinter diesem Anker weiter, und die Prüfung meldet die Lücke weiter als Bruch.
 
-**Fix.** Kein Fix nötig: Der Text nennt, wo das Log endete und hinter welchem Anker die Kette weiterläuft.
+**Fix.** Kein Fix nötig: Der Text nennt, wo das Log endete und hinter welchem Anker das Protokoll weiterläuft.
 
 #### AUDIT_008
 
@@ -1480,15 +1480,15 @@ Laufzeitverzeichnis fehlt oder ist nicht privat
 
 Keine systemd-Nutzersitzung
 
-**Auslöser.** Es gibt keine systemd-Nutzersitzung, in der der Daemon laufen könnte.
+**Auslöser.** Es gibt keine systemd-Nutzersitzung, in der der Hintergrunddienst starten könnte.
 
 **Fix.** `CopyCommand` je nach Lage: `humanitld` von Hand, `systemctl --user --failed` oder `loginctl enable-linger`.
 
 #### DOCTOR_006
 
-Daemon nicht erreichbar oder anderer Vertrag
+Hintergrunddienst nicht erreichbar oder anderer Vertrag
 
-**Auslöser.** Der Daemon antwortet nicht oder spricht einen anderen Vertrag.
+**Auslöser.** Der Hintergrunddienst antwortet nicht oder spricht einen anderen Vertrag.
 
 **Fix.** `CopyCommand` mit dem Startbefehl.
 
@@ -1496,9 +1496,9 @@ Daemon nicht erreichbar oder anderer Vertrag
 
 Agent-Kommando nicht im PATH
 
-**Auslöser.** Das Agent-Kommando liegt weder im `PATH` des Daemons noch in `~/.opencode/bin`, `~/.local/bin` oder `~/bin` (HUM-278).
+**Auslöser.** Das Agent-Kommando liegt weder im `PATH` des Hintergrunddienstes noch in `~/.opencode/bin`, `~/.local/bin` oder `~/bin` (HUM-278).
 
-**Fix.** `CopyCommand` mit `humanitl config set agent.command`, der Pfad ist ein Platzhalter, und der Installationsbefehl steht im Text; bei einem Adapter, dessen Programm ein Skript ist (pi, HUM-274), der Installationsbefehl des Adapters selbst, weil der Daemon ein Skript nie einbindet.
+**Fix.** `CopyCommand` mit `humanitl config set agent.command`, der Pfad ist ein Platzhalter, und der Installationsbefehl steht im Text; bei einem Adapter, dessen Programm ein Skript ist (pi, HUM-274), der Installationsbefehl des Adapters selbst, weil der Hintergrunddienst ein Skript nie einbindet.
 
 #### DOCTOR_008
 
@@ -1558,19 +1558,19 @@ Probe start of the sandbox backend failed
 
 #### DOCTOR_015
 
-Probe start of the kernel level failed
+Probe start of the isolation level Own kernel failed
 
-**Auslöser.** `humanitl doctor --probe` started an empty session of the kernel level with the shim as init of the guest and `true` as the command, and either the micro VM did not start, it ended without the shim's report, or one of the three guarantees did not hold, from the guest's `CHECK` lines or from the host check of the VM monitor. A real session under this level would be refused the same way.
+**Auslöser.** `humanitl doctor --probe` started an empty session at the isolation level Own kernel with the shim as init of the guest and `true` as the command, and either the micro VM did not start, it ended without the shim's report, or one of the three guarantees did not hold, from the guest's `CHECK` lines or from the host check of the VM monitor. A real session under this level would be refused the same way.
 
-**Fix.** The fix of the inner finding when it has one (a package, a setting of the kernel level); otherwise `OpenUrl` on this page.
+**Fix.** The fix of the inner finding when it has one (a package, a setting of the isolation level Own kernel); otherwise `OpenUrl` on this page.
 
 ### Bereich cli
 
 #### CLI_001
 
-Aufruf am Daemon abgelehnt
+Aufruf am Hintergrunddienst abgelehnt
 
-**Auslöser.** Ein Aufruf ist am Daemon gescheitert, oder eine Ausgabe ließ sich nicht schreiben.
+**Auslöser.** Ein Aufruf ist am Hintergrunddienst gescheitert, oder eine Ausgabe ließ sich nicht schreiben.
 
 **Fix.** Kein Fix: Der Text nennt den Aufruf und den Grund.
 
@@ -1578,7 +1578,7 @@ Aufruf am Daemon abgelehnt
 
 `--ask terminal` ist hier nicht möglich
 
-**Auslöser.** `--ask terminal` ist für diesen Lauf nicht möglich, etwa bei einem Vollbild-Agenten.
+**Auslöser.** `--ask terminal` ist für diese Session nicht möglich, etwa bei einem Vollbild-Agenten.
 
 **Fix.** Kein Fix: Der Text nennt die beiden Modi, die gehen.
 
@@ -1608,17 +1608,17 @@ Die Laufzeit liess sich nicht starten
 
 #### CLI_005
 
-Es läuft schon eine Sitzung
+Es läuft schon eine Session
 
-**Auslöser.** In diesem Daemon läuft schon eine Sitzung.
+**Auslöser.** In diesem Hintergrunddienst läuft schon eine Session.
 
-**Fix.** `CopyCommand` `humanitl go --dir ORDNER` mit dem Ordner der laufenden Sitzung, sonst `humanitl sandbox attach`: Beide hängen sich an sie an. Beendet wird sie, wo sie gestartet wurde.
+**Fix.** `CopyCommand` `humanitl go --dir ORDNER` mit dem Ordner der laufenden Session, sonst `humanitl sandbox attach`: Beide hängen sich an sie an. Beendet wird sie, wo sie gestartet wurde.
 
 #### CLI_007
 
 Desktop app not installed or not starting
 
-**Auslöser.** `humanitl app` hands the folder to a desktop app that is connected to the daemon, and otherwise starts the app: `humanitl-app` next to the own program or on `PATH`, on macOS `open -a Humanitl`. No app was connected, and the app was not found there or did not start; the text names where it looked and what the system said.
+**Auslöser.** `humanitl app` hands the folder to a desktop app that is connected to the background service, and otherwise starts the app: `humanitl-app` next to the own program or on `PATH`, on macOS `open -a Humanitl`. No app was connected, and the app was not found there or did not start; the text names where it looked and what the system said.
 
 **Fix.** `OpenUrl` on the installation guide; the desktop app comes with the package `humanitl` (Linux) or the `Humanitl.app` from the release (macOS).
 
@@ -1648,7 +1648,7 @@ Agent-Kommando nicht gefunden
 
 **Auslöser.** Das Agent-Kommando ist weder im `PATH`, in `~/.opencode/bin`, `~/.local/bin`, `~/bin` noch über `agent.command` gesetzt (HUM-278).
 
-**Fix.** `CopyCommand` mit `humanitl config set agent.command`, der Pfad ist ein Platzhalter, und der Installationsbefehl steht im Text; bei einem Adapter, dessen Programm ein Skript ist (pi, HUM-274), der Installationsbefehl des Adapters selbst, weil der Daemon ein Skript nie einbindet.
+**Fix.** `CopyCommand` mit `humanitl config set agent.command`, der Pfad ist ein Platzhalter, und der Installationsbefehl steht im Text; bei einem Adapter, dessen Programm ein Skript ist (pi, HUM-274), der Installationsbefehl des Adapters selbst, weil der Hintergrunddienst ein Skript nie einbindet.
 
 #### AGENT_002
 
@@ -1700,57 +1700,57 @@ pi web extension not installed
 
 #### AGENT_008
 
-Agent not installed in the depot
+Agent not installed in the isolated installation
 
-**Auslöser.** The source of this agent is the depot, and the depot holds no installed version of it: there is no `current` link, or the version it names has no directory or no `manifest.json`. A session never falls back to a program on the host.
+**Auslöser.** The source of this agent is the copy installed in isolation, and the isolated installation holds no installed version of it: there is no `current` link, or the version it names has no directory or no `manifest.json`. A session never falls back to a program on the host.
 
 **Fix.** `CopyCommand` with `humanitl agents install <id>` (HUM-519); or, without a company lock, `CopyCommand` with `humanitl agents source <id> host`.
 
 #### AGENT_009
 
-Agent in the depot not logged in
+Agent installed in isolation not logged in
 
-**Auslöser.** The depot of this agent holds an installed version and no stored login. The agent starts and asks for a login itself; a login made in a session goes back into the depot only through the guard of the write-back, and only where the adapter declares the format of its credential file. `humanitl agents login <id>` logs in once for every session.
+**Auslöser.** The isolated installation of this agent holds an installed version and no stored login. The agent starts and asks for a login itself; a login made in a session goes back into the isolated installation only through the guard of the write-back, and only where the adapter declares the format of its credential file. `humanitl agents login <id>` logs in once for every session.
 
 **Fix.** `CopyCommand` with `humanitl agents login <id>` (HUM-520).
 
 #### AGENT_010
 
-Agent source fixed by a company policy
+Agent source fixed by a company lock
 
-**Auslöser.** A company policy fixes the source of this agent to the depot. Starting it from the host and setting its source back to `host` are refused, on every way: a start, `humanitl agents source`, `humanitl config set`, the settings of the app and `ChangeSetting`. A policy may only name the depot; one that names the host is refused itself. The same code refuses a write of any other setting a company policy fixes to one value, through `SetConfig` or `humanitl config set`; such a setting is read only in every client, and the sentence names the key and the policy.
+**Auslöser.** A company lock fixes the source of this agent to the isolated installation. Starting it from the host and setting its source back to `host` are refused, on every way: a start, `humanitl agents source`, `humanitl config set`, the settings of the app and `ChangeSetting`. A policy may only name the isolated installation; one that names the host is refused itself. The same code refuses a write of any other setting a company lock fixes to one value, through `SetConfig` or `humanitl config set`; such a setting is read only in every client, and the sentence names the key and the policy.
 
 **Fix.** None. The policy decides; ask whoever manages it.
 
 #### AGENT_013
 
-Agent depot unusable
+Isolated agent installation unusable
 
-**Auslöser.** The daemon checks the depot each time it opens it: owner (this user or root), no write permission for other users, no symbolic link out of the depot, in a version directory only regular files, directories and relative links inside it, a readable `manifest.json`, and at most 64 MiB of configuration and credentials to copy into a session. The sentence names the first path that failed.
+**Auslöser.** The background service checks the isolated installation each time it opens it: owner (this user or root), no write permission for other users, no symbolic link out of the isolated installation, in a version directory only regular files, directories and relative links inside it, a readable `manifest.json`, and at most 64 MiB of configuration and credentials to copy into a session. The sentence names the first path that failed.
 
 **Fix.** `CopyCommand` with `humanitl agents remove <id>` and a new install, or with `chmod go-w` on the named path when only its mode is wrong.
 
 #### AGENT_015
 
-Adapter or backend without depot support
+Adapter or backend without support for installing in isolation
 
-**Auslöser.** The source of this agent is the depot, and either its adapter declares no depot recipe yet, or the chosen sandbox backend cannot bind the depot into a session. The setting is valid and kept; loading the configuration says so as a notice, and a start stops here.
+**Auslöser.** The source of this agent is the copy installed in isolation, and either its adapter declares no recipe for installing in isolation yet, or the chosen sandbox backend cannot bind the isolated installation into a session. The setting is valid and kept; loading the configuration says so as a notice, and a start stops here.
 
-**Fix.** `CopyCommand` with `humanitl agents source <id> host` when no company policy fixes the source; or `ChangeSetting` on `sandbox.backend` = `auto` when the backend is the reason.
+**Fix.** `CopyCommand` with `humanitl agents source <id> host` when no company lock fixes the source; or `ChangeSetting` on `sandbox.backend` = `auto` when the backend is the reason.
 
 #### AGENT_017
 
-Command names a host program of a depot agent
+Command names a host program of an agent installed in isolation
 
-**Auslöser.** The source of this agent is the depot, or a company policy fixes it there, and the command of the session names a program of the host: a path on the host, a wrapper or a symbolic link whose target an adapter recognises as its agent, or a bind of such a program. A command may add arguments and may name the depot program by its bare name (`claude --model x`); nothing else of that agent starts.
+**Auslöser.** The source of this agent is the copy installed in isolation, or a company lock fixes it there, and the command of the session names a program of the host: a path on the host, a wrapper or a symbolic link whose target an adapter recognises as its agent, or a bind of such a program. A command may add arguments and may name the program installed in isolation by its bare name (`claude --model x`); nothing else of that agent starts.
 
-**Fix.** `ChangeSetting` on `agent.command` with the bare program name, or `CopyCommand` with `humanitl run -- <name>`; without a company policy also `CopyCommand` with `humanitl agents source <id> host`.
+**Fix.** `ChangeSetting` on `agent.command` with the bare program name, or `CopyCommand` with `humanitl run -- <name>`; without a company lock also `CopyCommand` with `humanitl agents source <id> host`.
 
 #### AGENT_018
 
-Agent depot in use
+Isolated agent installation in use
 
-**Auslöser.** The running session took this agent from the depot; its program directory and its configuration are bound into the sandbox. The depot is removed only when no session uses it.
+**Auslöser.** The running session took this agent from the isolated installation; its program directory and its configuration are bound into the sandbox. The isolated installation is removed only when no session uses it.
 
 **Fix.** `CopyCommand` with `humanitl sandbox stop`, then remove again.
 
@@ -1758,7 +1758,7 @@ Agent depot in use
 
 Agent install or update failed
 
-**Auslöser.** Install and update of a depot agent run in a sandbox, and the daemon takes the result over only when every check passes: the version is the one asked for and only an update changes an installed one; where the vendor signs, the daemon itself verified its own copy of the vendor's manifest with the host's `gpg` and the key the adapter fixes, and the program's SHA-256 matches that manifest (the run only downloads, and no verdict of it counts); the program tree holds only regular files, directories and relative links inside it, no socket, FIFO, device, hard link, set-ID bit or name that is not UTF-8, within its caps. A missing `gpg` is a failure, never an unsigned install. The sentence names the step that failed; the depot is as it was before.
+**Auslöser.** Install and update of an agent installed in isolation run in a sandbox, and the background service takes the result over only when every check passes: the version is the one asked for and only an update changes an installed one; where the vendor signs, the background service itself verified its own copy of the vendor's manifest with the host's `gpg` and the key the adapter fixes, and the program's SHA-256 matches that manifest (the session only downloads, and no verdict of it counts); the program tree holds only regular files, directories and relative links inside it, no socket, FIFO, device, hard link, set-ID bit or name that is not UTF-8, within its caps. A missing `gpg` is a failure, never an unsigned install. The sentence names the step that failed; the isolated installation is as it was before.
 
 **Fix.** `CopyCommand` with `humanitl agents install <id>` to run again after a failed download; `humanitl agents update <id>` when a version is installed already; install `gnupg` on the host when `gpg` is missing. A failed signature, checksum or tree check has no fix to go around it.
 
@@ -1766,7 +1766,7 @@ Agent install or update failed
 
 Credential write-back refused
 
-**Auslöser.** Only one file goes from a session back into the depot, the credential file the adapter names, and only checked: opened without following a link, a regular file of at most 64 KiB, a JSON object with only the keys of the adapter's format, every value of its type and form, every required key present; after the first login also exactly the keys of the stored file. This file failed a check, and the stored login stays as it was. Nothing else a session writes ever reaches the depot.
+**Auslöser.** Only one file goes from a session back into the isolated installation, the credential file the adapter names, and only checked: opened without following a link, a regular file of at most 64 KiB, a JSON object with only the keys of the adapter's format, every value of its type and form, every required key present; after the first login also exactly the keys of the stored file. This file failed a check, and the stored login stays as it was. Nothing else a session writes ever reaches the isolated installation.
 
 **Fix.** `CopyCommand` with `humanitl agents login <id>` when the stored login no longer works; otherwise none, the session keeps its own copy until it ends.
 
@@ -1774,7 +1774,7 @@ Credential write-back refused
 
 Agent login failed
 
-**Auslöser.** The login of a depot agent runs in a sandbox, and only the credential file it leaves, checked by the guard of the write-back, reaches the depot. The login failed, left no such file, or the adapter declares no login run or credential format yet, so nothing would be taken back. A callback URL pasted from the browser is delivered inside the run only when it is exactly the agent's callback on its own loopback, and only on a backend whose sandbox has a loopback of its own; under Seatbelt on macOS only the device flow works.
+**Auslöser.** The login of an agent installed in isolation runs in a sandbox, and only the credential file it leaves, checked by the guard of the write-back, reaches the isolated installation. The login failed, left no such file, or the adapter declares no login run or credential format yet, so nothing would be taken back. A callback URL pasted from the browser is delivered inside the session only when it is exactly the agent's callback on its own loopback, and only on a backend whose sandbox has a loopback of its own; under Seatbelt on macOS only the device flow works.
 
 **Fix.** `CopyCommand` with `humanitl agents login <id>` to try again; where the device flow is off at the vendor, the sentence names the setting that turns it on.
 
@@ -1782,7 +1782,7 @@ Agent login failed
 
 Credential of another account or older
 
-**Auslöser.** Two sessions can renew the same login, and some vendors swap the refresh token on each renewal. The daemon never writes an older token over a newer one: the file of this session expires earlier than the stored one, or, where the format carries no expiry, another session stored a file after this session started. Or the file names another account than the one logged in; only a login run changes the account. The stored login stays as it was.
+**Auslöser.** Two sessions can renew the same login, and some vendors swap the refresh token on each renewal. The background service never writes an older token over a newer one: the file of this session expires earlier than the stored one, or, where the format carries no expiry, another session stored a file after this session started. Or the file names another account than the one logged in; only a login run changes the account. The stored login stays as it was.
 
 **Fix.** `CopyCommand` with `humanitl agents login <id>` when the agent asks for a login again.
 
@@ -1790,7 +1790,7 @@ Credential of another account or older
 
 Configuration run not taken over
 
-**Auslöser.** The configuration of a depot agent changes only through a configuration run that the person confirms: the agent runs on a writable copy without a project, the daemon lists every changed file and highlights the keys that run commands, and only a confirmation replaces `config/` of the depot, in one step. This run, or its confirmation, did not get that far, and `config/` is as it was.
+**Auslöser.** The configuration of an agent installed in isolation changes only through a configuration run that the person confirms: the agent runs on a writable copy without a project, the background service lists every changed file and highlights the keys that run commands, and only a confirmation replaces `config/` of the isolated installation, in one step. This session, or its confirmation, did not get that far, and `config/` is as it was.
 
 **Fix.** `CopyCommand` with `humanitl agents config <id>` to run it again.
 
@@ -1798,7 +1798,7 @@ Configuration run not taken over
 
 Credential encryption not possible
 
-**Auslöser.** With agents.encrypt_credentials = true the credential files of the depot lie encrypted with ChaCha20-Poly1305, and the key lies only in the system keyring (Secret Service on Linux, the login Keychain on macOS), never in a file next to the data. Either the keyring did not answer, so the setting was refused, or an encrypted file did not open with the key from the keyring: another key, a damaged file or a format this daemon does not know. Nothing was changed, and no file was written in plain text instead.
+**Auslöser.** With agents.encrypt_credentials = true the credential files of the isolated installation lie encrypted with ChaCha20-Poly1305, and the key lies only in the system keyring (Secret Service on Linux, the login Keychain on macOS), never in a file next to the data. Either the keyring did not answer, so the setting was refused, or an encrypted file did not open with the key from the keyring: another key, a damaged file or a format this background service does not know. Nothing was changed, and no file was written in plain text instead.
 
 **Fix.** `CopyCommand` with the package of `secret-tool` when it is missing, or `humanitl agents login <id>` when a file does not open with the stored key; otherwise none, unlock the keyring and try again.
 
@@ -1876,7 +1876,7 @@ Downloaded update refused
 
 Update cannot be installed here
 
-**Auslöser.** `Apply` was asked on Linux, where the package manager installs updates, or the daemon does not run from a `Humanitl.app`, runs from a disk image under `/Volumes` or from App Translocation, or may not write the folder that holds the app.
+**Auslöser.** `Apply` was asked on Linux, where the package manager installs updates, or the background service does not run from a `Humanitl.app`, runs from a disk image under `/Volumes` or from App Translocation, or may not write the folder that holds the app.
 
 **Fix.** Under Linux `CopyCommand` with the upgrade command of the package manager (apt, dnf, AUR); on macOS `OpenUrl` on the releases page, or move Humanitl.app to /Applications first.
 

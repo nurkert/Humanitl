@@ -22,12 +22,12 @@ import 'harness.dart';
 const Diagnostic waitingRefusal = Diagnostic(
   code: 'SANDBOX_030',
   severity: Severity.blocking,
-  title: 'Disposable sandbox not possible',
+  title: 'Working copy not possible',
   why:
-      'the changes of the disposable sandbox 0b5e4f1a still wait for apply or '
-      'discard; a new disposable run would put them out of reach, and a run '
-      'that falls back to direct would write under them (only an explicit '
-      '--direct leaves them waiting)',
+      'the changes of the working copy 0b5e4f1a still wait for apply or '
+      'discard; a new session with a working copy would put them out of '
+      'reach, and a session that falls back to direct would write under them '
+      '(only an explicit --direct leaves them waiting)',
   fix: FixAction.copyCommand(command: 'humanitl sandbox changes'),
 );
 
@@ -35,7 +35,7 @@ const Diagnostic waitingRefusal = Diagnostic(
 const Diagnostic oldBubblewrap = Diagnostic(
   code: 'SANDBOX_030',
   severity: Severity.blocking,
-  title: 'Disposable sandbox not possible',
+  title: 'Working copy not possible',
   why: 'bubblewrap 0.9.0 cannot stack an overlay; 0.11 or newer can',
   fix: FixAction.copyCommand(command: 'sudo apt install bubblewrap'),
 );
@@ -82,7 +82,7 @@ void main() {
     expect(find.textContaining('out of reach'), findsNothing);
     // Und eine Überschrift, die sagt, was ist, statt „nicht möglich".
     expect(find.text('Changes are waiting for you'), findsOneWidget);
-    expect(find.text('Disposable sandbox not possible'), findsNothing);
+    expect(find.text('Working copy not possible'), findsNothing);
   });
 
   testWidgets('Review changes opens the panel the person had closed', (
@@ -128,7 +128,7 @@ void main() {
     expect(find.text(plainWhy), findsNothing);
     expect(find.text(oldBubblewrap.why), findsOneWidget);
     expect(find.text('Changes are waiting for you'), findsNothing);
-    expect(find.text('Disposable sandbox not possible'), findsOneWidget);
+    expect(find.text('Working copy not possible'), findsOneWidget);
     expect(find.text('sudo apt install bubblewrap'), findsOneWidget);
   });
 }

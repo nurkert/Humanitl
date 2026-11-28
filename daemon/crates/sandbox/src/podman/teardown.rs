@@ -524,7 +524,7 @@ pub(crate) fn snapshot(
 fn not_listed(why: &str) -> Diagnostic {
     Diagnostic::builder(SANDBOX_041, Severity::Warning)
         .why(format!(
-            "the containers of earlier sessions of this daemon could not be listed ({why}); \
+            "the containers of earlier sessions of this background service could not be listed ({why}); \
              containers a crash left behind may still be there"
         ))
         .fix(FixAction::CopyCommand(format!(
@@ -554,7 +554,7 @@ pub(crate) fn remove(engine: &ContainerStop, found: &[Leftover]) -> Vec<Diagnost
             if exists {
                 builder
                     .why(format!(
-                        "the container {name} of an earlier session of this daemon is still \
+                        "the container {name} of an earlier session of this background service is still \
                          there and could not be removed"
                     ))
                     .fix(FixAction::CopyCommand(format!(
@@ -566,7 +566,7 @@ pub(crate) fn remove(engine: &ContainerStop, found: &[Leftover]) -> Vec<Diagnost
             } else {
                 builder
                     .why(format!(
-                        "the container {name} of an earlier session of this daemon was still \
+                        "the container {name} of an earlier session of this background service was still \
                          there and has been removed"
                     ))
                     .build()

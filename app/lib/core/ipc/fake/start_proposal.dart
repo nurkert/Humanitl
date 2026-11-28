@@ -138,7 +138,7 @@ mixin FakeStartProposal on FakeProjects {
           Diagnostic(
             code: 'CONFIG_003',
             severity: Severity.error,
-            why: 'no project "$projectId" is known to this daemon',
+            why: 'no project "$projectId" is known to this background service',
           ),
         );
       }

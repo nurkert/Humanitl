@@ -541,8 +541,8 @@ pub fn check_override_key(path: &str) -> Result<(), Diagnostic> {
         format!(
             "{path} is a setting, but a client does not set it for a session: it would decide \
              what the sandbox mounts, what runs inside it or where the traffic really goes. \
-             Write it in config.toml or in a global profile, where a person wrote it and the \
-             daemon reads it. A session may set: {}",
+             Write it in config.toml or in a profile of your own, where a person wrote it and the \
+             background service reads it. A session may set: {}",
             SESSION_OVERRIDE_KEYS.join(", ")
         )
     } else {
@@ -737,7 +737,7 @@ fn llm_passthrough_rules(config: &Config, diagnostics: &mut Vec<Diagnostic>) -> 
             Diagnostic::builder(codes::CONFIG_003, Severity::Warning)
                 .why(format!(
                     "agent.adapter is {:?}, and no adapter of that name exists; the LLM \
-                     endpoint gets no passthrough rule and every inference will be held. \
+                     endpoint gets no passthrough rule and every inference will wait for a decision. \
                      Known adapters: {}",
                     config.agent.adapter,
                     registry.ids().join(", ")
@@ -779,7 +779,7 @@ fn read_rule_file(path: &Path, session: SessionId) -> (Vec<Rule>, Vec<Diagnostic
                     .why(format!(
                         "the profile names the rule file {source}, and it cannot be read: \
                          {error}. The session starts without those rules; without a rule every \
-                         request is held."
+                         request waits for a decision."
                     ))
                     .build(),
             ],

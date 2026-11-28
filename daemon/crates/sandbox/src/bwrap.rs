@@ -383,7 +383,7 @@ impl BwrapBackend {
             Some(DisposableLayer::Clone(clone)) => {
                 Err(Diagnostic::builder(SANDBOX_030, Severity::Blocking)
                     .why(format!(
-                        "a disposable sandbox under bubblewrap is an overlay over the project, \
+                        "a working copy under bubblewrap is an overlay over the project, \
                          not the clone {}; the caller chose the layer of another backend",
                         clone.display()
                     ))
@@ -402,7 +402,7 @@ impl BwrapBackend {
         if self.version < crate::disposable::MIN_OVERLAY_VERSION {
             return Err(Diagnostic::builder(SANDBOX_030, Severity::Blocking)
                 .why(format!(
-                    "{} is bubblewrap {}; a disposable sandbox needs --overlay, which came \
+                    "{} is bubblewrap {}; a working copy needs --overlay, which came \
                      with bubblewrap {}",
                     self.program.display(),
                     self.version,
@@ -482,7 +482,7 @@ impl BwrapBackend {
         {
             return Err(Diagnostic::builder(SANDBOX_005, Severity::Blocking)
                 .why(format!(
-                    "the project directory {shown} is not writable, but sandbox.work_mode is rw"
+                    "the project folder {shown} is not writable, but sandbox.work_mode is rw"
                 ))
                 .fix(FixAction::RemountReadOnly(work.to_path_buf()))
                 .build());
@@ -547,7 +547,7 @@ impl BwrapBackend {
         if mode & 0o077 != 0 {
             return Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
                 .why(format!(
-                    "proxy socket {shown} has mode {mode:04o}; the one door into the sandbox must be 0600, owned by the daemon's user"
+                    "proxy socket {shown} has mode {mode:04o}; the one door into the sandbox must be 0600, owned by the background service's user"
                 ))
                 .build());
         }
@@ -718,7 +718,7 @@ impl BwrapBackend {
         if let Some(first) = inside.first() {
             return Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
                 .why(format!(
-                    "the agent adapter wants to write {} into the project directory {WORK_DST}; \
+                    "the agent adapter wants to write {} into the project folder {WORK_DST}; \
                      adapter files live outside it",
                     first.display()
                 ))
@@ -1657,7 +1657,7 @@ impl PinnedMounts {
         {
             return Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
                 .why(format!(
-                    "the project directory {} was checked at {}, but once opened it lies at {}; \
+                    "the project folder {} was checked at {}, but once opened it lies at {}; \
                      a symbolic link in its path leads elsewhere now, so it is not mounted",
                     session.work_src.display(),
                     approved.display(),
@@ -1670,7 +1670,7 @@ impl PinnedMounts {
             let stat = rustix::fs::fstat(work.fd()).map_err(|err| {
                 Diagnostic::builder(SANDBOX_006, Severity::Blocking)
                     .why(format!(
-                        "the opened project directory {} cannot be inspected ({err})",
+                        "the opened project folder {} cannot be inspected ({err})",
                         session.work_src.display()
                     ))
                     .build()
@@ -1684,7 +1684,7 @@ impl PinnedMounts {
             if found != (Some(dev), Some(ino)) {
                 return Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
                     .why(format!(
-                        "the project directory {} is not the folder that was opened before the \
+                        "the project folder {} is not the folder that was opened before the \
                          start (another directory took its path), so it is not mounted",
                         session.work_src.display()
                     ))
@@ -2390,7 +2390,7 @@ pub(crate) fn read_only_work(profile: &SandboxProfile, session: &SessionContext)
     if session.work_mode == WorkMode::Ro {
         return builder
             .why(
-                "a disposable sandbox shows the agent a writable project folder and keeps \
+                "a working copy shows the agent a writable project folder and keeps \
                  its changes apart, but the project folder is mounted read-only here \
                  (sandbox.work_mode = \"ro\")",
             )
@@ -2401,7 +2401,7 @@ pub(crate) fn read_only_work(profile: &SandboxProfile, session: &SessionContext)
             .build();
     }
     let builder = builder.why(format!(
-        "a disposable sandbox shows the agent a writable project folder and keeps its changes \
+        "a working copy shows the agent a writable project folder and keeps its changes \
          apart, but the sandbox profile {:?} mounts the project folder read-only \
          (mounts.work.mode = \"ro\" in profiles/sandbox/{}.toml)",
         profile.name, profile.name

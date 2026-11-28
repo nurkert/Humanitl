@@ -99,7 +99,7 @@ fn answer_op(
             if in_use == Some(agent.id) {
                 return Err(Diagnostic::builder(AGENT_018, Severity::Error)
                     .why(format!(
-                        "the running session has the depot of {} bound; it is not removed",
+                        "the running session has the isolated installation of {} bound; it is not removed",
                         agent.display_name
                     ))
                     .fix(FixAction::CopyCommand("humanitl sandbox stop".to_owned()))
@@ -223,7 +223,7 @@ pub fn encryption(
     let mut findings = Vec::new();
     if !keyring {
         findings.push(seal::unavailable(
-            "this system has no keyring the daemon can ask (on Linux secret-tool of \
+            "this system has no keyring the background service can ask (on Linux secret-tool of \
              libsecret-tools), and the key lies only there, never in a file next to the data",
             (!cfg!(target_os = "macos"))
                 .then(|| FixAction::CopyCommand("sudo apt-get install libsecret-tools".to_owned())),
@@ -233,8 +233,8 @@ pub fn encryption(
         findings.push(
             Diagnostic::builder(AGENT_020, Severity::Warning)
                 .why(format!(
-                    "config.toml says {} = {configured}, and the credential files of the depot \
-                     are {}; the next start of a session from the depot follows config.toml, or \
+                    "config.toml says {} = {configured}, and the credential files of the isolated installation \
+                     are {}; the next start of a session from the isolated installation follows config.toml, or \
                      switch it now",
                     seal::SETTING,
                     if enabled {
@@ -524,7 +524,7 @@ pub fn wanted_version(version: &str) -> Option<String> {
 pub fn no_sandbox_service() -> Diagnostic {
     Diagnostic::builder(IPC_006, Severity::Error)
         .why(
-            "this daemon runs no sandboxes, so it cannot install or update an agent in the depot"
+            "this background service runs no sandboxes, so it cannot install or update an agent in the isolated installation"
                 .to_owned(),
         )
         .build()
@@ -599,7 +599,7 @@ fn refused(why: &str) -> Diagnostic {
 fn no_recipe(agent: &KnownAgent) -> Diagnostic {
     Diagnostic::builder(AGENT_015, Severity::Warning)
         .why(format!(
-            "the source of {} is the depot, and its adapter brings no recipe for the depot yet",
+            "the source of {} is the copy installed in isolation, and its adapter brings no recipe for the isolated installation yet",
             agent.display_name
         ))
         .fix(FixAction::CopyCommand(format!(
@@ -612,7 +612,7 @@ fn no_recipe(agent: &KnownAgent) -> Diagnostic {
 fn not_logged_in(agent: &KnownAgent) -> Diagnostic {
     Diagnostic::builder(AGENT_009, Severity::Warning)
         .why(format!(
-            "the depot holds {} and no login for it; the agent asks for one in the session",
+            "the isolated installation holds {} and no login for it; the agent asks for one in the session",
             agent.display_name
         ))
         .fix(FixAction::CopyCommand(format!(

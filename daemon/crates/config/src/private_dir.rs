@@ -194,8 +194,8 @@ pub fn check_private(path: &Path, entry: Entry, uid: u32) -> Result<(), Refusal>
         let fix = (!bytes.contains(&b'\n') && !bytes.contains(&b'\r'))
             .then(|| FixAction::CopyCommand(format!("chmod go-rwx {}", shell_path(path))));
         let builder = Diagnostic::builder(codes::DAEMON_001, Severity::Blocking).why(format!(
-            "{} is mode {mode:04o}; the daemon keeps its runtime directory at 0700 and \
-             the token at 0600, so an open one was not made by your daemon",
+            "{} is mode {mode:04o}; the background service keeps its runtime directory at 0700 and \
+             the token at 0600, so an open one was not made by your background service",
             path.display()
         ));
         let diagnostic = match fix {

@@ -270,8 +270,8 @@ pub(crate) fn check_info(
         return Err(Diagnostic::builder(SANDBOX_038, Severity::Blocking)
             .why(format!(
                 "{} is {what}; the sandbox needs rootless Podman on this machine, started by the \
-                 daemon itself, so that the container sees the same files and the descriptors the \
-                 daemon hands over",
+                 background service itself, so that the container sees the same files and the descriptors the \
+                 background service hands over",
                 program.display()
             ))
             .fix(FixAction::ChangeSetting {

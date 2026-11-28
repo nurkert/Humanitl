@@ -109,7 +109,10 @@ pub trait DaemonApi: Send + Sync + 'static {
             humanitl_core::diagnostics::codes::IPC_006,
             humanitl_core::Severity::Error,
         )
-        .why("this daemon runs no sandbox, so there is nothing to open a shell in".to_owned())
+        .why(
+            "this background service runs no sandbox, so there is nothing to open a shell in"
+                .to_owned(),
+        )
         .build())
     }
 
@@ -134,7 +137,7 @@ pub trait DaemonApi: Send + Sync + 'static {
                 humanitl_core::diagnostics::codes::UPDATE_004,
                 humanitl_core::Severity::Error,
             )
-            .why("this daemon installs no updates".to_owned())
+            .why("this background service installs no updates".to_owned())
             .build()),
             None => Err(Diagnostic::builder(
                 humanitl_core::diagnostics::codes::IPC_006,
@@ -260,7 +263,7 @@ pub trait DaemonApi: Send + Sync + 'static {
             humanitl_core::diagnostics::codes::IPC_006,
             humanitl_core::Severity::Error,
         )
-        .why("this daemon runs no sandbox, so it lists no sandbox backends".to_owned())
+        .why("this background service runs no sandbox, so it lists no sandbox backends".to_owned())
         .build())
     }
 
@@ -278,7 +281,7 @@ pub trait DaemonApi: Send + Sync + 'static {
             humanitl_core::diagnostics::codes::IPC_006,
             humanitl_core::Severity::Error,
         )
-        .why("this daemon has no egress to describe".to_owned())
+        .why("this background service has no egress to describe".to_owned())
         .build())
     }
 
@@ -294,7 +297,7 @@ pub trait DaemonApi: Send + Sync + 'static {
             humanitl_core::diagnostics::codes::IPC_006,
             humanitl_core::Severity::Error,
         )
-        .why("this daemon has no agent depot".to_owned())
+        .why("this background service has no agents installed in isolation".to_owned())
         .build())
     }
 
@@ -313,7 +316,7 @@ pub trait DaemonApi: Send + Sync + 'static {
             humanitl_core::diagnostics::codes::IPC_006,
             humanitl_core::Severity::Error,
         )
-        .why("this daemon keeps no project register".to_owned())
+        .why("this background service keeps no project register".to_owned())
         .build())
     }
 }

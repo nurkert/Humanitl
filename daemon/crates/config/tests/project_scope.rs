@@ -129,7 +129,7 @@ fn assert_denied(diagnostic: &Diagnostic, key: &str, profile: &std::path::Path) 
     assert!(
         diagnostic
             .why
-            .contains("move this setting to the global config or profile"),
+            .contains("move this setting to config.toml or to a profile of your own"),
         "{}",
         diagnostic.why
     );

@@ -1565,7 +1565,7 @@ impl SandboxHandle {
             return Err(Diagnostic::builder(TERM_002, Severity::Error)
                 .why(format!(
                     "cannot open another shell in sandbox {}: it was not started at the \
-                     daemon's terminal, so it has no door for further shells",
+                     background service's terminal, so it has no door for further shells",
                     self.id
                 ))
                 .build());

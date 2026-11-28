@@ -1743,7 +1743,8 @@ fn a_swapped_upper_layer_is_refused() {
     let err = layer.open_upper().expect_err("work in place of upper");
     assert_eq!(err.code.as_str(), "SANDBOX_031");
     assert!(
-        err.why.contains("not the tree the daemon created"),
+        err.why
+            .contains("not the tree the background service created"),
         "{}",
         err.why
     );
@@ -1753,7 +1754,8 @@ fn a_swapped_upper_layer_is_refused() {
     fs::create_dir(layer.upper()).unwrap();
     let err = layer.open_upper().expect_err("a new upper");
     assert!(
-        err.why.contains("not the tree the daemon created"),
+        err.why
+            .contains("not the tree the background service created"),
         "{}",
         err.why
     );
@@ -1763,7 +1765,8 @@ fn a_swapped_upper_layer_is_refused() {
     let err = layer.open_upper().expect_err("no upper");
     assert_eq!(err.code.as_str(), "SANDBOX_031");
     assert!(
-        err.why.contains("not the tree the daemon created"),
+        err.why
+            .contains("not the tree the background service created"),
         "{}",
         err.why
     );

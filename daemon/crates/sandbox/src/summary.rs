@@ -810,7 +810,7 @@ impl SessionSummary {
         self.truncated.then(|| {
             Diagnostic::builder(SANDBOX_024, Severity::Info)
                 .why(
-                    "a budget cut this session short: the walk over the project directory, one of \
+                    "a budget cut this session short: the walk over the project folder, one of \
                      the lists here, or the scan for secrets stopped before the end. What you see \
                      is what fits, not everything that changed"
                         .to_owned(),

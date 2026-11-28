@@ -224,7 +224,10 @@ pub(crate) fn prepare_at(
 ) -> Result<Maintenance, Diagnostic> {
     let agent = super::recipe::known(request.agent).ok_or_else(|| {
         Diagnostic::builder(AGENT_015, Severity::Error)
-            .why(format!("{:?} is no agent of the depot", request.agent))
+            .why(format!(
+                "{:?} is no agent of the isolated installation",
+                request.agent
+            ))
             .build()
     })?;
     prepare_for(request, agent, depot, platform)
@@ -269,7 +272,7 @@ pub(crate) fn prepare_for(
         .ok_or_else(|| {
             Diagnostic::builder(AGENT_015, Severity::Error)
                 .why(format!(
-                    "the vendor of {} builds for no platform the daemon runs on ({:?})",
+                    "the vendor of {} builds for no platform the background service runs on ({:?})",
                     agent.display_name, platform
                 ))
                 .build()
@@ -347,7 +350,7 @@ fn pinned(
         (MaintenanceTask::Update, None) => {
             return Err(Diagnostic::builder(AGENT_008, Severity::Error)
                 .why(format!(
-                    "the depot holds no version of {} to update",
+                    "the isolated installation holds no version of {} to update",
                     agent.display_name
                 ))
                 .fix(FixAction::CopyCommand(format!(
@@ -1158,9 +1161,12 @@ pub(crate) fn prune_unused(depot: &Depot, keep: &[&str], previous: Option<&str>)
 
 fn no_install_recipe(agent: &KnownAgent) -> Diagnostic {
     let why = match agent.recipe.and_then(|recipe| recipe.install_refused) {
-        Some(reason) => format!("the depot installs no {}: {reason}", agent.display_name),
+        Some(reason) => format!(
+            "{} cannot be installed in isolation: {reason}",
+            agent.display_name
+        ),
         None => format!(
-            "the adapter of {} brings no install recipe for the depot yet; nothing is installed",
+            "the adapter of {} brings no recipe for installing in isolation yet; nothing is installed",
             agent.display_name
         ),
     };

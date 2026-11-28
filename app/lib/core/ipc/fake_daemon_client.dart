@@ -3471,7 +3471,7 @@ class FakeDaemonClient
       ? const Diagnostic(
           code: 'SANDBOX_030',
           severity: Severity.blocking,
-          title: 'Disposable sandbox not possible',
+          title: 'Working copy not possible',
           why:
               'the changes of an earlier disposable run still wait for a '
               'decision',
@@ -3501,7 +3501,7 @@ class FakeDaemonClient
   static Diagnostic _notApplied(String why, {String? command}) => Diagnostic(
     code: 'SANDBOX_031',
     severity: Severity.error,
-    title: 'Change of a disposable run not applied',
+    title: 'Change from a working copy not applied',
     why: why,
     fix: command == null ? null : FixAction.copyCommand(command: command),
   );
@@ -5493,7 +5493,7 @@ Diagnostic fakeAuditBrokenDiagnostic({
   return Diagnostic(
     code: DiagnosticCodes.auditChainBroken,
     severity: Severity.error,
-    title: 'Hash-Kette gebrochen',
+    title: 'Manipulationserkennbares Protokoll gebrochen',
     why: '$path: $detail; $held records before it hold',
     // Der Aufruf von `date` gehört der Shell, nicht Dart: Der Backslash hält
     // ihn aus der Interpolation heraus, der Pfad geht durch sie hindurch.
@@ -6835,7 +6835,10 @@ mixin FakeProjects {
         return (projectFolders[projectId] ?? entry.path, null);
       }
     }
-    return (null, refused('no project "$projectId" is known to this daemon'));
+    return (
+      null,
+      refused('no project "$projectId" is known to this background service'),
+    );
   }
 
   /// The stored folder of a project where it differs from the path the list
@@ -6864,8 +6867,9 @@ mixin FakeProjects {
 
   /// The fixed line of the daemon (`projects::NOT_DELETED`).
   static const String notDeletedLine =
-      'Not deleted: the project folder, the audit log, rules, the global '
-      'configuration and the agent depot (humanitl agents remove).';
+      'Not deleted: the project folder, the audit log, rules, your own '
+      'configuration and the agents installed in isolation (humanitl agents '
+      'remove).';
 
   /// `Projects(list)`.
   Future<List<ProjectEntry>> listProjects() async {

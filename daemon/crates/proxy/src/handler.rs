@@ -2422,7 +2422,7 @@ pub fn idle_request_body(idle: Duration, since_last: u64) -> Diagnostic {
          answered with 408 and its connection closed. {since_last} request bodies timed out since \
          the last report. The limit measures the silence between two chunks, never the total \
          duration: a large upload may take as long as it takes. Until the body is complete there \
-         is no request to decide about, so nothing was held and nothing left the host."
+         is no request to decide about, so nothing waited for a decision and nothing left the host."
     );
     Diagnostic::builder(PROXY_011, Severity::Warning)
         .why(why)

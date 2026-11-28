@@ -554,7 +554,7 @@ impl DaemonApi for FakeDaemon {
         };
         Err(Diagnostic::builder(codes::IPC_006, Severity::Error)
             .why(format!(
-                "the fake daemon keeps no audit log, so Audit({operation}) has nothing to \
+                "the fake background service keeps no audit log, so Audit({operation}) has nothing to \
                  check, list or write"
             ))
             .build())
@@ -925,7 +925,10 @@ impl DaemonApi for FakeDaemon {
             }
             Some(v1::egress_request::Op::SetAuth(_) | v1::egress_request::Op::RemoveAuth(_)) => {
                 Err(Diagnostic::builder(codes::IPC_006, Severity::Error)
-                    .why("the fake daemon has no keyring for proxy credentials".to_owned())
+                    .why(
+                        "the fake background service has no keyring for proxy credentials"
+                            .to_owned(),
+                    )
                     .build())
             }
             None => Err(crate::egress::no_operation()),
@@ -967,7 +970,10 @@ impl DaemonApi for FakeDaemon {
                 ))
             }
             Some(_) => Err(Diagnostic::builder(codes::IPC_006, Severity::Error)
-                .why("the fake daemon has no agent depot to change".to_owned())
+                .why(
+                    "the fake background service has no agents installed in isolation to change"
+                        .to_owned(),
+                )
                 .build()),
             None => Err(Diagnostic::builder(codes::CONFIG_003, Severity::Error)
                 .why("the request names no operation".to_owned())
@@ -1992,7 +1998,7 @@ fn fake_image_pull(reference: &str, pull_id: &str) -> v1::SandboxEvent {
         _ => v1::sandbox_event::Event::Diagnostic(diagnostic_to_proto(
             &Diagnostic::builder(codes::CONFIG_003, Severity::Error)
                 .why(format!(
-                    "{reference:?} is not pinned by digest; the fake daemon pulls nothing, and an \
+                    "{reference:?} is not pinned by digest; the fake background service pulls nothing, and an \
                      image is only ever named as NAME@sha256: and 64 hex digits"
                 ))
                 .build(),

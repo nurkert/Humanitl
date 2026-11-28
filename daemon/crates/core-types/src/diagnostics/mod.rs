@@ -339,7 +339,7 @@ mod tests {
             .build();
         assert_eq!(
             diagnostic.to_string(),
-            "DAEMON_001: Daemon nicht erreichbar: no socket at /run/user/1000/humanitl/daemon.sock"
+            "DAEMON_001: Hintergrunddienst nicht erreichbar: no socket at /run/user/1000/humanitl/daemon.sock"
         );
     }
 

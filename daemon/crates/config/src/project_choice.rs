@@ -246,7 +246,7 @@ pub fn check_source_lock(choice: &ProjectChoice, lock: &SourceLock) -> Result<()
             // schreiben ihn unter der Sperre gar nicht erst.
             return Err(Diagnostic::builder(CONFIG_024, Severity::Error)
                 .why(format!(
-                    "the project choice sets {key} = {value:?}, and the company policy {} fixes \
+                    "the setting for this project sets {key} = {value:?}, and the company lock {} fixes \
                      the source of the agent {agent} to {}; a locked key is read only and stays \
                      out of the choice",
                     locked.by,

@@ -554,7 +554,7 @@ mod tests {
 
         let other = status_diagnostic(&Status::internal("boom"), "GetFlow");
         assert_eq!(other.code.as_str(), "CLI_001");
-        assert_eq!(other.title, "Aufruf am Daemon abgelehnt");
+        assert_eq!(other.title, "Aufruf am Hintergrunddienst abgelehnt");
     }
 
     /// Ein `Unavailable` heißt „kein Daemon", und der Vorschlag richtet den

@@ -122,7 +122,7 @@ pub fn refuse_locked_write(key: &str, locks: &PolicyLocks) -> Result<(), Diagnos
     };
     Err(Diagnostic::builder(AGENT_010, Severity::Blocking)
         .why(format!(
-            "the company policy {} fixes {what}; writing it is refused",
+            "the company lock {} fixes {what}; writing it is refused",
             locked.by
         ))
         .build())

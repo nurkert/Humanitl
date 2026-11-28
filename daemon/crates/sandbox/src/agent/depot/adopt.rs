@@ -110,7 +110,7 @@ pub(crate) fn failed(agent: &str, step: Step, what: &str) -> Diagnostic {
     let mut found = Diagnostic::builder(AGENT_011, Severity::Error)
         .why(format!(
             "the install or update of {agent} failed at the step {}: {what}; nothing was taken \
-             over, the depot is as it was",
+             over, the isolated installation is as it was",
             step.as_str()
         ))
         .build();

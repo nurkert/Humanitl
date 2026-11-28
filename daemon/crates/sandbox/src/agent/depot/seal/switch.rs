@@ -308,7 +308,7 @@ fn turn_around(
     let mut found = failed.clone();
     found.why = match reverted {
         Ok(_) => format!(
-            "{}; the switch was turned back, and the depot and config.toml are as before",
+            "{}; the switch was turned back, and the isolated installation and config.toml are as before",
             found.why
         ),
         Err(again) => format!(

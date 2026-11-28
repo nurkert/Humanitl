@@ -40,6 +40,14 @@ compares or matches it (`== "held"`, a match arm, a `json!` or map key, an
 attribute such as `#[arg(value_parser = ["host", "depot"])]`). Any other
 literal is text: `println!("daemon")` fails.
 
+A Rust surface with `select = "why"` reads only the literals that become
+the `why` of a diagnostic (#141): the argument of `.why(…)`, with a
+`format!` in it, the value bound by `let why = …;` or by the variable a
+`.why(name)` of the same file passes on, the value assigned by
+`x.why = …;`, and the field `why: …` of a struct literal. In the diagnostics register the area
+of an entry (`DAEMON_001 => "daemon", …`) and the fields `area` and `prefix`
+are names, not texts.
+
 A `pending` surface is counted and printed and never fails.
 
 Usage:
@@ -84,6 +92,11 @@ PLAIN_WORD = re.compile(r"[a-z]+")
 COMPARED_BEFORE = re.compile(r"(?:==|!=|\"\s*\|)\s*$")
 # What stands after one: a match arm, an alternative, a comparison, a key.
 COMPARED_AFTER = re.compile(r"\s*(?:=>|\||==|!=|:(?!:))")
+# The area of the diagnostics register, in an entry (`DAEMON_001 =>
+# "daemon", "Title", …`) and in the table of areas (`area: "daemon",
+# prefix: "DAEMON"`): the name of the area and the prefix of its codes, not a
+# text.
+REGISTER_AREA = re.compile(r"(?:\b[A-Z][A-Z0-9]*_[0-9]{3}\s*=>|\b(?:area|prefix)\s*:)\s*$")
 # Inflected forms of a single old word, per language: "detached", "daemons".
 INFLECTIONS = {"en": "(?:s|es|ed|d|ing)?", "de": "(?:s|es|e|en|n)?"}
 # The commands of `humanitl`, from the generated reference page.
@@ -132,6 +145,9 @@ class Surface:
     include_keys: tuple[str, ...] = ("*",)
     exclude_keys: tuple[str, ...] = ()
     keep: tuple[tuple[str, str, str], ...] = ()
+    # Rust only: `"why"` reads just the literals that become the `why` of a
+    # diagnostic (see `why_regions`); `"all"` reads every literal.
+    select: str = "all"
 
 
 @dataclass
@@ -333,6 +349,9 @@ def load_surfaces(path: Path) -> list[Surface]:
         key_options = ("keep", "include_keys", "exclude_keys")
         if kind != "arb" and any(option in entry for option in key_options):
             raise SystemExit(f"check_terms: {path}: surface {name}: {', '.join(key_options)} are for ARB files")
+        select = entry.get("select", "all")
+        if select not in ("all", "why") or (select != "all" and kind != "rust"):
+            raise SystemExit(f"check_terms: {path}: surface {name}: select must be all or, for Rust files, why")
         kept = []
         for key, entry_keep in keep.items():
             word = entry_keep.get("word") if isinstance(entry_keep, dict) else None
@@ -352,6 +371,7 @@ def load_surfaces(path: Path) -> list[Surface]:
             include_keys=tuple(entry.get("include_keys", ("*",))),
             exclude_keys=tuple(entry.get("exclude_keys", ())),
             keep=tuple(kept),
+            select=select,
         ))
     return surfaces
 
@@ -424,10 +444,21 @@ class RustScan:
     # The indexes in `strings` of literals the code compares or matches, or
     # that stand in an attribute: identifiers, not texts.
     compared: set[int]
+    # The indexes in `strings` of the areas and prefixes of the diagnostics
+    # register: names whatever their case.
+    names: set[int]
+    # Per entry of `strings`, the source offset where the literal (or the
+    # doc comment) begins.
+    starts: list[int] = field(default_factory=list)
+    # The source with every literal, char literal and comment blanked out,
+    # so that brackets and keywords can be found in the code alone.
+    code: str = ""
 
     def is_identifier(self, index: int) -> bool:
         """Whether the literal at [index] is an identifier, not a text."""
         text, _, is_doc = self.strings[index]
+        if index in self.names:
+            return True
         if is_doc or not IDENTIFIER_LITERAL.fullmatch(text):
             return False
         return not PLAIN_WORD.fullmatch(text) or index in self.compared
@@ -439,6 +470,70 @@ class RustScan:
             if not self.is_identifier(index)
             and (not entry[2] or any(s <= entry[1][0] < e for s, e in self.clap_items if entry[1]))
         ]
+
+    def why_texts(self) -> list[tuple[str, list[int], bool]]:
+        """The string literals that become the `why` of a diagnostic."""
+        regions = why_regions(self.code)
+        return [
+            entry for index, entry in enumerate(self.strings)
+            if not entry[2] and not self.is_identifier(index)
+            and any(s <= self.starts[index] < e for s, e in regions)
+        ]
+
+
+# Where a `why` begins: the argument of `.why(…)`; the value bound to a
+# variable named `why` (`let why = format!(…);`, `let mut why = match …;`) or
+# to the variable a `.why(…)` of the same file passes on (`.why(reason)`,
+# `.why(detail.to_owned())`); the value assigned to a field `why`
+# (`diagnostic.why = format!(…);`); and the field `why` in a struct literal
+# (`Diagnostic { why: format!(…), … }`).
+WHY_CALL = re.compile(r"\.\s*why\s*\(")
+WHY_ARGUMENT = re.compile(r"\.\s*why\s*\(\s*&?([a-z_][a-z0-9_]*)\s*(?:\.\s*(?:to_owned|to_string|into|clone)\s*\(\s*\)\s*)?\)")
+WHY_ASSIGNMENT = re.compile(r"\.\s*why\s*(?:\+=|=(?![=>]))")
+# `why:` as a field, not `why::` (a path) and not inside `{why:?}` (blanked).
+WHY_FIELD = re.compile(r"(?<![\w.])why\s*:(?!:)")
+OPENING = "([{"
+CLOSING = ")]}"
+
+
+def why_regions(code: str) -> list[tuple[int, int]]:
+    """The source ranges whose literals become a `why`, in [code] with the
+    literals and comments blanked out: the argument of each `.why(…)` up to
+    its closing parenthesis; the value of each `let why = …;` (or of the
+    variable a `.why(name)` passes) and of each `x.why = …;` up to the
+    semicolon outside any bracket; the value of a field `why: …` up to the
+    comma or the bracket that ends it. A field `why: String` of a type
+    declaration holds no literal and costs nothing."""
+    regions = []
+    for match in WHY_CALL.finditer(code):
+        regions.append((match.end(), bracket_end(code, match.end(), 1)))
+    names = {"why"} | {m.group(1) for m in WHY_ARGUMENT.finditer(code)}
+    binding = re.compile(rf"\blet\s+(?:mut\s+)?(?:{'|'.join(sorted(names))})\b[^=;{{}}]*=(?!=)")
+    for match in binding.finditer(code):
+        regions.append((match.end(), bracket_end(code, match.end(), 0)))
+    for match in WHY_ASSIGNMENT.finditer(code):
+        regions.append((match.end(), bracket_end(code, match.end(), 0)))
+    for match in WHY_FIELD.finditer(code):
+        regions.append((match.end(), bracket_end(code, match.end(), 0, comma=True)))
+    return regions
+
+
+def bracket_end(code: str, start: int, depth: int, comma: bool = False) -> int:
+    """Where the expression from [start] ends: at the bracket that closes
+    the [depth] already open; with none open, at a `;` (with [comma] also a
+    `,`) outside brackets or at a bracket that closes one opened before."""
+    floor = depth
+    for i in range(start, len(code)):
+        char = code[i]
+        if char in OPENING:
+            depth += 1
+        elif char in CLOSING:
+            depth -= 1
+            if depth < floor or (floor and depth == 0):
+                return i
+        elif depth == floor == 0 and (char == ";" or (comma and char == ",")):
+            return i
+    return len(code)
 
 
 CLAP_DERIVE = re.compile(r"#\[derive\([^\]]*\b(?:Parser|Args|Subcommand|ValueEnum)\b")
@@ -470,14 +565,20 @@ def scan_rust(source: str) -> RustScan:
     clap_open: list[tuple[int, int]] = []  # (start, depth) of open clap items
     clap_items: list[tuple[int, int]] = []
     compared: set[int] = set()
+    names: set[int] = set()
+    starts: list[int] = []
+    blanked: list[tuple[int, int]] = []  # literals and comments, for `code`
     attribute = 0  # bracket depth inside `#[…]`, 0 outside
 
     def literal(text: str, offsets: list[int], start: int, end: int) -> None:
         """Record a string literal from [start] to [end] (quotes included)."""
-        before = source[max(0, start - 12):start]
-        if attribute or COMPARED_BEFORE.search(before) or COMPARED_AFTER.match(source, end):
+        before = source[max(0, start - 40):start]
+        if REGISTER_AREA.search(before):
+            names.add(len(strings))
+        if attribute or COMPARED_BEFORE.search(before[-12:]) or COMPARED_AFTER.match(source, end):
             compared.add(len(strings))
         strings.append((text, offsets, False))
+        starts.append(start)
 
     def ident_before(pos: int) -> bool:
         return pos > 0 and (source[pos - 1].isalnum() or source[pos - 1] == "_")
@@ -496,11 +597,14 @@ def scan_rust(source: str) -> RustScan:
                     strings[-1] = (text + "\n" + source[i + 3:end], offsets + [i] + list(range(i + 3, end)), True)
                 else:
                     strings.append((source[i + 3:end], list(range(i + 3, end)), True))
+                    starts.append(i)
                 last_doc_end = end
+            blanked.append((i, end))
             i = end
             continue
         if two == "/*":
             nest = 1
+            begin = i
             i += 2
             while i < n and nest:
                 if source.startswith("/*", i):
@@ -511,6 +615,7 @@ def scan_rust(source: str) -> RustScan:
                     i += 2
                 else:
                     i += 1
+            blanked.append((begin, i))
             continue
         raw = re.match(r'(?:b|c)?r(#*)"', source[i:i + 260]) if char in "bcr" and not ident_before(i) else None
         if raw:
@@ -520,6 +625,7 @@ def scan_rust(source: str) -> RustScan:
             close = n if close < 0 else close
             if skip_until is None:
                 literal(source[begin:close], list(range(begin, close)), i, close + 1 + len(hashes))
+            blanked.append((i, close + 1 + len(hashes)))
             i = close + 1 + len(hashes)
             continue
         if char == '"' or (char in "bc" and source[i + 1:i + 2] == '"' and not ident_before(i)):
@@ -530,14 +636,18 @@ def scan_rust(source: str) -> RustScan:
             if skip_until is None:
                 text, offsets = decode_string(source, begin, j)
                 literal(text, offsets, i, j + 1)
+            blanked.append((i, j + 1))
             i = j + 1
             continue
         if char == "'":
             if source.startswith("\\", i + 1):
                 close = source.find("'", i + 3)
-                i = (close + 1) if close > 0 else i + 1
+                end = (close + 1) if close > 0 else i + 1
+                blanked.append((i, end))
+                i = end
                 continue
             if i + 2 < n and source[i + 2] == "'":
+                blanked.append((i, i + 3))
                 i += 3
                 continue
             i += 1  # a lifetime
@@ -586,7 +696,10 @@ def scan_rust(source: str) -> RustScan:
                 clap_start = None
             boundary = i + 1
         i += 1
-    return RustScan(strings, test_modules, clap_items, compared)
+    code = list(source)
+    for start, end in blanked:
+        code[start:end] = " " * (min(end, n) - start)
+    return RustScan(strings, test_modules, clap_items, compared, names, starts, "".join(code))
 
 
 def module_dir(path: Path) -> Path:
@@ -614,7 +727,8 @@ def rust_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segme
         if any(path == t or t in path.parents for t in test_paths):
             continue
         starts = line_starts(source)
-        for text, offsets, is_doc in scan.help_texts():
+        texts = scan.why_texts() if surface.select == "why" else scan.help_texts()
+        for text, offsets, is_doc in texts:
             lines = [bisect.bisect_right(starts, o) for o in offsets]
             segments.append(Segment(relative.as_posix(), text, lines, placeholders=not is_doc))
     return segments

@@ -15,10 +15,10 @@ import '../../harness/settings_harness.dart';
 const Diagnostic fellBack = Diagnostic(
   code: 'SANDBOX_033',
   severity: Severity.warning,
-  title: 'Disposable sandbox not available, running direct',
+  title: 'Working copy not available, writing directly',
   why:
       '/run/user/1000/humanitl/disposable is not on tmpfs; sandbox.mode is '
-      'not set (auto), so this run writes to the project folder directly',
+      'not set (auto), so this session writes to the project folder directly',
 );
 
 FakeDaemonClient clientWith({

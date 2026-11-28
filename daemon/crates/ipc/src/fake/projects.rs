@@ -56,7 +56,7 @@ pub(super) fn answer(
         }
         Some(v1::projects_request::Op::SaveChoice(_)) => {
             Err(Diagnostic::builder(codes::IPC_006, Severity::Error)
-                .why("the fake daemon keeps no project register to write to".to_owned())
+                .why("the fake background service keeps no project register to write to".to_owned())
                 .build())
         }
         // HUM-533: Das eine Projekt des Fakes läuft; ein Plan nennt deshalb
@@ -84,7 +84,7 @@ pub(super) fn answer(
         }),
         Some(v1::projects_request::Op::Cleanup(_)) => {
             Err(Diagnostic::builder(codes::IPC_006, Severity::Error)
-                .why("the fake daemon keeps no recording to clean up".to_owned())
+                .why("the fake background service keeps no recording to clean up".to_owned())
                 .build())
         }
         Some(v1::projects_request::Op::Proposal(asked)) => proposal(project, &asked),
@@ -141,7 +141,10 @@ fn proposal(
                 locked_by: None,
                 host: Ok(()),
                 depot: Err(Diagnostic::builder(codes::AGENT_008, Severity::Error)
-                    .why("the fake daemon has no agent depot".to_owned())
+                    .why(
+                        "the fake background service has no agents installed in isolation"
+                            .to_owned(),
+                    )
                     .build()),
                 cloud: crate::cloud::status(&paths, &with_agent),
             }

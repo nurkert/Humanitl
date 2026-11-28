@@ -193,7 +193,7 @@ pub struct DisposableRecord {
 pub fn unsupported() -> Diagnostic {
     Diagnostic::builder(SANDBOX_030, Severity::Blocking)
         .why(
-            "this sandbox backend has no disposable mode: the overlay of bubblewrap exists \
+            "this sandbox backend has no working copy: the overlay of bubblewrap exists \
              only on Linux, and on macOS the mode comes from the Seatbelt backend",
         )
         .fix(FixAction::ChangeSetting {
@@ -273,8 +273,8 @@ pub fn resolve_mode(
 #[must_use]
 pub fn fallback_notice(reason: &Diagnostic) -> Diagnostic {
     let builder = Diagnostic::builder(SANDBOX_033, Severity::Warning).why(format!(
-        "{}; sandbox.mode is auto, so this run writes to the project folder directly. Fix \
-         the cause for a disposable sandbox, or set sandbox.mode = \"direct\" to silence this",
+        "{}; sandbox.mode is auto, so this session writes to the project folder directly. Fix \
+         the cause for a working copy, or set sandbox.mode = \"direct\" to silence this",
         reason.why.trim_end_matches('.')
     ));
     match &reason.fix {

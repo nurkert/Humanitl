@@ -157,7 +157,7 @@ pub fn finding(adapter: &dyn AgentAdapter, ctx: &AgentContext) -> Option<Diagnos
                     .why(format!(
                         "{key} is own, and Humanitl knows no own providers for {program} yet: \
                          it cannot name the hosts and paths a passthrough would need, so every \
-                         request to the model would be held. Nothing started. Set {key} to \
+                         request to the model would wait for a decision. Nothing started. Set {key} to \
                          model-server{}.",
                         if adapter.uses_model_server() {
                             " and choose a model server"

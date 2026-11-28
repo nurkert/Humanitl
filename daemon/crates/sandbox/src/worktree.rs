@@ -197,7 +197,7 @@ pub fn resolution_diagnostic() -> Option<Diagnostic> {
         Diagnostic::builder(SANDBOX_021, Severity::Info)
             .why(
                 "this kernel does not have openat2(2) (Linux 5.6 and newer), so the project \
-                 directory is walked with openat and O_NOFOLLOW per component; symlinks are still \
+                 folder is walked with openat and O_NOFOLLOW per component; symlinks are still \
                  never followed and nothing outside the project is opened, the walk only needs \
                  more system calls"
                     .to_owned(),
@@ -389,7 +389,7 @@ pub fn open_root(root: &Path) -> Result<OwnedFd, Diagnostic> {
     .map_err(|err| {
         Diagnostic::builder(SANDBOX_011, Severity::Error)
             .why(format!(
-                "the project directory {} could not be opened for the snapshot ({err})",
+                "the project folder {} could not be opened for the snapshot ({err})",
                 root.display()
             ))
             .build()
@@ -529,7 +529,7 @@ pub fn read_beneath(
 fn read_failed(rel: &Path, err: impl core::fmt::Display) -> Diagnostic {
     Diagnostic::builder(SANDBOX_011, Severity::Warning)
         .why(format!(
-            "{} could not be read below the project directory ({err}); it stays out of the \
+            "{} could not be read below the project folder ({err}); it stays out of the \
              session summary",
             rel.display()
         ))

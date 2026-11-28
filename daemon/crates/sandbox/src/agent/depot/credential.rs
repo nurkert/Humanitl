@@ -1449,7 +1449,7 @@ fn restore_files(depot: &Depot, file: &str, snapshot: &Snapshot) -> Result<(), S
 pub(crate) fn refused(agent: &str, what: &str) -> Diagnostic {
     Diagnostic::builder(AGENT_012, Severity::Warning)
         .why(format!(
-            "the credential file of {agent} was not taken back into the depot: {what}; the \
+            "the credential file of {agent} was not taken back into the isolated installation: {what}; the \
              stored login stays as it was"
         ))
         .fix(FixAction::CopyCommand(format!(
@@ -1462,7 +1462,7 @@ pub(crate) fn refused(agent: &str, what: &str) -> Diagnostic {
 fn other(agent: &str, what: &str) -> Diagnostic {
     Diagnostic::builder(AGENT_016, Severity::Warning)
         .why(format!(
-            "the credential file of {agent} was not taken back into the depot: {what}; the \
+            "the credential file of {agent} was not taken back into the isolated installation: {what}; the \
              stored login stays as it was"
         ))
         .fix(FixAction::CopyCommand(format!(

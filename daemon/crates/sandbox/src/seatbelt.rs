@@ -638,7 +638,7 @@ impl SeatbeltBackend {
             Some(DisposableLayer::Overlay(dirs)) => {
                 Err(Diagnostic::builder(SANDBOX_030, Severity::Blocking)
                     .why(format!(
-                        "a disposable sandbox under Seatbelt is a clone of the project, not \
+                        "a working copy under Seatbelt is a clone of the project, not \
                          the overlay {}; the caller chose the layer of another backend",
                         dirs.upper.display()
                     ))
@@ -791,8 +791,8 @@ impl SeatbeltBackend {
                 Severity::Blocking,
             )
             .why(
-                "the session is a maintenance run of the agent depot, and Seatbelt cannot give \
-                 it a work directory of its own in the place of a project yet"
+                "the session is a maintenance run of the isolated installation, and Seatbelt cannot give \
+                 it its own working folder in the place of a project yet"
                     .to_owned(),
             )
             .build());
@@ -807,7 +807,7 @@ impl SeatbeltBackend {
                 Severity::Blocking,
             )
             .why(format!(
-                "the project directory {} cannot be resolved: {err}",
+                "the project folder {} cannot be resolved: {err}",
                 session.work_src.display()
             ))
             .build()
@@ -821,7 +821,7 @@ impl SeatbeltBackend {
                 Severity::Blocking,
             )
             .why(format!(
-                "the project directory {} was checked at {}, but it lies at {} now; \
+                "the project folder {} was checked at {}, but it lies at {} now; \
                  a symbolic link in its path leads elsewhere, so it is not used",
                 session.work_src.display(),
                 approved.display(),

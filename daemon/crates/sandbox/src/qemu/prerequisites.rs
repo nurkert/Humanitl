@@ -554,8 +554,8 @@ fn virtio_fs_built_in(image: &Path) -> Result<String, Diagnostic> {
 fn missing(what: &str, fix: impl Into<Option<FixAction>>) -> Diagnostic {
     Diagnostic::builder(SANDBOX_045, Severity::Blocking)
         .why(format!(
-            "the kernel level needs {what}; nothing starts, and no other backend takes over. \
-             Start with --backend bwrap for the shared kernel"
+            "the isolation level Own kernel needs {what}; nothing starts, and no other backend takes over. \
+             Start with --backend bwrap for the level Namespaces"
         ))
         .maybe_fix(fix.into())
         .build()

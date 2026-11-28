@@ -410,12 +410,12 @@ impl Depot {
             Diagnostic::builder(AGENT_018, Severity::Error)
                 .why(if exclusive {
                     format!(
-                        "a session uses the depot of {}; it is not removed",
+                        "a session uses the isolated installation of {}; it is not removed",
                         self.agent
                     )
                 } else {
                     format!(
-                        "the depot of {} is being removed; the session does not start",
+                        "the isolated installation of {} is being removed; the session does not start",
                         self.agent
                     )
                 })
@@ -537,7 +537,7 @@ impl Depot {
     fn not_installed(&self, what: &str) -> Diagnostic {
         Diagnostic::builder(AGENT_008, Severity::Blocking)
             .why(format!(
-                "the source of {} is the depot, and {what} ({}); nothing of the host is started \
+                "the source of {} is the copy installed in isolation, and {what} ({}); nothing of the host is started \
                  instead",
                 self.agent,
                 self.root.display()
@@ -572,7 +572,7 @@ pub(crate) fn read_manifest(depot: &Depot, version: &str) -> Result<Manifest, Di
 pub(crate) fn unusable(agent: &str, path: &Path, what: &str) -> Diagnostic {
     Diagnostic::builder(AGENT_013, Severity::Blocking)
         .why(format!(
-            "the depot of {agent} is not usable: {} {what}",
+            "the isolated installation of {agent} is not usable: {} {what}",
             path.display()
         ))
         .fix(FixAction::CopyCommand(format!(

@@ -571,7 +571,7 @@ fn refuse_writable_extensions(profile: &SandboxProfile) -> Result<(), Diagnostic
     };
     Err(Diagnostic::builder(SANDBOX_051, Severity::Blocking)
         .why(format!(
-            "the sandbox profile lists {} under mounts.extra_rw, and the kernel level makes \
+            "the sandbox profile lists {} under mounts.extra_rw, and the isolation level Own kernel makes \
              only the project at {} writable in the guest",
             first.display(),
             profile.mounts.work.dst.display()
@@ -617,7 +617,7 @@ fn refuse_depot(session: &SessionContext) -> Result<(), Diagnostic> {
         Severity::Blocking,
     )
     .why(format!(
-        "{what}, and the kernel level cannot bind the depot or mask a host install yet"
+        "{what}, and the isolation level Own kernel cannot bind the isolated installation or mask a host install yet"
     ))
     .fix(FixAction::ChangeSetting {
         key: "sandbox.backend".to_owned(),
@@ -771,7 +771,7 @@ fn property_path(path: &Path) -> Result<String, Diagnostic> {
 fn unusable_path(path: &Path) -> Diagnostic {
     Diagnostic::builder(SANDBOX_006, Severity::Blocking)
         .why(format!(
-            "the kernel level writes {} into its unit or into an option of the machine, \
+            "the isolation level Own kernel writes {} into its unit or into an option of the machine, \
              and the path holds a space, a quote, a backslash, '%', ';', ',' or, for a \
              mask of /work, ':'; use a plain path or the bubblewrap backend",
             path.display()
@@ -1289,7 +1289,7 @@ impl SandboxBackend for VmBackend {
             .and_then(|state| state.downcast::<Pending>().ok())
         else {
             return Err(Diagnostic::builder(SANDBOX_012, Severity::Blocking)
-                .why("this plan of the kernel level was already started")
+                .why("this plan of the isolation level Own kernel was already started")
                 .build());
         };
         let ready = pending.ready();

@@ -204,9 +204,7 @@ pub fn assign_profile(paths: &Paths, name: &str, server: Option<&str>) -> Result
             (Some(_), Some(_)) => {}
             (None, _) => {
                 return Err(Diagnostic::builder(CONFIG_021, Severity::Error)
-                    .why(format!(
-                        "there is no session profile {name}; nothing was assigned"
-                    ))
+                    .why(format!("there is no profile {name}; nothing was assigned"))
                     .fix(FixAction::CopyCommand(
                         "humanitl config schema --profiles".to_owned(),
                     ))

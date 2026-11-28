@@ -133,7 +133,9 @@ impl Inner {
             .find(|known| known.id == agent.trim())
             .ok_or_else(|| {
                 Diagnostic::builder(codes::AGENT_015, Severity::Error)
-                    .why(format!("{agent:?} is no agent of the depot"))
+                    .why(format!(
+                        "{agent:?} is no agent of the isolated installation"
+                    ))
                     .build()
             })?;
         let Some(claim) = self.claim_start() else {
@@ -305,7 +307,7 @@ impl Inner {
         let home = std::fs::canonicalize(shape.home).map_err(|err| {
             Diagnostic::builder(codes::AGENT_011, Severity::Error)
                 .why(format!(
-                    "the work directory {} of the maintenance run cannot be resolved ({err})",
+                    "its own working folder {} of the maintenance run cannot be resolved ({err})",
                     shape.home.display()
                 ))
                 .build()

@@ -30,11 +30,12 @@ use super::{Context, blocking, find, lookup, parse_id, refused};
 use crate::{convert, v1};
 
 /// The fixed line every client shows with a plan.
-pub const NOT_DELETED: &str = "Not deleted: the project folder, the audit log, rules, the global \
-                               configuration and the agent depot (humanitl agents remove).";
+pub const NOT_DELETED: &str = "Not deleted: the project folder, the audit log, rules, your own \
+                               configuration and the agents installed in isolation (humanitl \
+                               agents remove).";
 
 /// The warning every client shows before it asks about waiting changes.
-pub const WAITING_WARNING: &str = "Changes of the disposable run that were not applied are lost \
+pub const WAITING_WARNING: &str = "Changes in the working copy that were not applied are lost \
                                    for good.";
 
 /// The longest age a selection takes, in days (100 years).
@@ -203,7 +204,7 @@ pub(crate) fn refuse_incomplete(scope: &CleanupScope, live: &LiveState) -> Resul
     }
     Err(Diagnostic::builder(SANDBOX_054, Severity::Error)
         .why(format!(
-            "the waiting changes of the disposable run {} could not be listed completely (the \
+            "the waiting changes of the session with a working copy {} could not be listed completely (the \
              list is cut off or part of the layer could not be read), so a cleanup would discard \
              changes nobody saw; nothing was deleted. Look at them with humanitl sandbox changes \
              and decide them with apply or discard, or clean up without \
@@ -541,7 +542,7 @@ async fn record(
         Diagnostic::builder(AUDIT_006, Severity::Warning)
             .why(
                 "the cleanup ran, but the audit log did not take its record projects.cleaned: \
-                 the audit writer has ended; the daemon log has the reason"
+                 the audit writer has ended; the background service log has the reason"
                     .to_owned(),
             )
             .fix(FixAction::CopyCommand("humanitl daemon restart".to_owned()))
@@ -553,7 +554,7 @@ async fn record(
 fn in_use(id: ProjectId, kept: &Kept) -> Diagnostic {
     let why = match kept.reason {
         KeptReason::Running => "its session runs",
-        KeptReason::ChangesWaiting => "changes of its disposable run wait for apply or discard",
+        KeptReason::ChangesWaiting => "changes of its working copy wait for apply or discard",
     };
     Diagnostic::builder(SANDBOX_054, Severity::Error)
         .why(format!(
@@ -576,7 +577,7 @@ fn stale(now: &CleanupPlan) -> Diagnostic {
     Diagnostic::builder(SANDBOX_054, Severity::Error)
         .why(format!(
             "the cleanup plan changed since it was shown (a new session or request, a changed \
-             project choice, a session that started, or changes that wait now){in_use}; nothing \
+             setting for this project, a session that started, or changes that wait now){in_use}; nothing \
              was deleted. Show the plan again and confirm the new one"
         ))
         .fix(FixAction::CopyCommand("humanitl projects clean".to_owned()))

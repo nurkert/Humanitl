@@ -269,7 +269,7 @@ fn attach(
             if !same {
                 return Err(Diagnostic::builder(CONFIG_021, Severity::Error)
                     .why(format!(
-                        "the access key was not attached: the server {server} changed while the \
+                        "the access key was not stored for the server: {server} changed while the \
                          key was being stored (it was removed, added again or got another \
                          endpoint); set the key again for the server as it is now"
                     ))

@@ -607,8 +607,8 @@ pub(crate) fn check_probe(
 pub(crate) fn unreachable_manager(why: &str) -> Diagnostic {
     Diagnostic::builder(SANDBOX_050, Severity::Blocking)
         .why(format!(
-            "under its hardened unit the daemon starts the container engine through the user's \
-             service manager (systemd-run --user), and {why}. The daemon's hardening stays as \
+            "under its hardened unit the background service starts the container engine through the user's \
+             service manager (systemd-run --user), and {why}. The background service's hardening stays as \
              it is; the start stops and never takes another backend"
         ))
         .fix(FixAction::CopyCommand(STATUS_COMMAND.to_owned()))

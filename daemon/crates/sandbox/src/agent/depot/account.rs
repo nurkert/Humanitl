@@ -187,7 +187,7 @@ pub(crate) fn prepare_in(
     let recipe = agent.recipe.ok_or_else(|| {
         Diagnostic::builder(AGENT_015, Severity::Error)
             .why(format!(
-                "the adapter of {} brings no recipe for the depot yet",
+                "the adapter of {} brings no recipe for the isolated installation yet",
                 agent.display_name
             ))
             .build()
@@ -206,7 +206,7 @@ pub(crate) fn prepare_in(
         return Err(Diagnostic::builder(AGENT_015, Severity::Error)
             .why(format!(
                 "{} keeps its configuration in the session's own home; no variable points it \
-                 at a copy from the depot, so a configuration run would change nothing a \
+                 at a copy from the isolated installation, so a configuration run would change nothing a \
                  session reads",
                 agent.display_name
             ))
@@ -234,7 +234,7 @@ pub(crate) fn prepare_in(
         if found.code == AGENT_008 {
             Diagnostic::builder(AGENT_008, Severity::Error)
                 .why(format!(
-                    "the depot holds no version of {} to {} with",
+                    "the isolated installation holds no version of {} to {} with",
                     agent.display_name,
                     if task == MaintenanceTask::Login {
                         "log in"
@@ -265,7 +265,7 @@ pub(crate) fn prepare_in(
         super::adopt::make_dir(&dir).map_err(|err| {
             Diagnostic::builder(AGENT_011, Severity::Error)
                 .why(format!(
-                    "the work directory {} of the run cannot be created ({err})",
+                    "its own working folder {} of the session cannot be created ({err})",
                     dir.display()
                 ))
                 .build()
@@ -301,7 +301,7 @@ pub fn login_declared(agent: &KnownAgent) -> bool {
 fn login_possible(agent: &KnownAgent, recipe: &DepotRecipe) -> Result<(), Diagnostic> {
     let why = if recipe.login == LoginFlow::ApiKeyOnly {
         Some(format!(
-            "{} takes an API key from Humanitl's keyring in the depot; there is no login to \
+            "{} takes an API key from Humanitl's keyring in the isolated installation; there is no login to \
              store, and the host's keyring and session bus never reach a sandbox",
             agent.display_name
         ))
@@ -1100,7 +1100,7 @@ impl KeyDiff {
 fn config_failed(agent: &str, what: &str) -> Diagnostic {
     Diagnostic::builder(AGENT_019, Severity::Error)
         .why(format!(
-            "the configuration run of {agent} was not taken over: {what}; config/ of the depot \
+            "the configuration run of {agent} was not taken over: {what}; config/ of the isolated installation \
              is as it was"
         ))
         .fix(FixAction::CopyCommand(format!(

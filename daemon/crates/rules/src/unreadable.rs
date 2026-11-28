@@ -257,18 +257,18 @@ fn diagnostic_for(
              `{action}` on exactly that match, without an end."
         ),
         Stand::Held(Some(host)) => format!(
-            "Until it is fixed, every request to `{host}` is held for you at its place, so no \
+            "Until it is fixed, every request to `{host}` waits for your decision at its place, so no \
              rule below it lets through what it may have stopped."
         ),
-        Stand::Held(None) => "Until it is fixed, every request that reaches its place is held \
-                              for you, whatever the host, so no rule below it lets through what \
+        Stand::Held(None) => "Until it is fixed, every request that reaches its place waits \
+                              for your decision, whatever the host, so no rule below it lets through what \
                               it may have stopped."
             .to_owned(),
     };
     Diagnostic::builder(code, Severity::Warning)
         .why(format!(
             "{reasons}. {} is left out and the other rules apply. {consequence} The entry stays \
-             in rules.yaml as it is, also when the daemon writes the file; fix or remove it and \
+             in rules.yaml as it is, also when the background service writes the file; fix or remove it and \
              reload the rules",
             place(index, line)
         ))

@@ -247,7 +247,7 @@ fn known_adapter(value: &serde_json::Value) -> Result<(), Diagnostic> {
     }
     Err(Diagnostic::builder(CONFIG_003, Severity::Error)
         .why(format!(
-            "agent.adapter = {} names no adapter of this daemon; known: {}",
+            "agent.adapter = {} names no adapter of this background service; known: {}",
             shown(&value.to_string()),
             registry.ids().join(", ")
         ))
@@ -693,7 +693,9 @@ fn lock_of(id: &str, scope: &CatalogScope) -> Option<v1::SettingLock> {
     agent_lock.map(|locked| v1::SettingLock {
         locked_by: humanitl_core::block::sanitize_note(&locked.by),
         read_only: true,
-        reason: "the company policy fixes the source of this agent to the depot".to_owned(),
+        reason:
+            "the company lock fixes the source of this agent to the copy installed in isolation"
+                .to_owned(),
     })
 }
 

@@ -196,8 +196,8 @@ impl crate::hold::EditCount for SecondScan {
 fn target_changed(original: &HttpRequest, edited: &HttpRequest) -> Diagnostic {
     Diagnostic::builder(EDIT_001, Severity::Error)
         .why(format!(
-            "the edited request goes to {}://{}, the held one to {}://{}; the target of a held \
-             request may not change, or the rule check that let it through would be worthless",
+            "the edited request goes to {}://{}, the waiting one to {}://{}; the target of a request \
+             that waits for a decision may not change, or the rule check that let it through would be worthless",
             edited.scheme, edited.authority, original.scheme, original.authority,
         ))
         .build()

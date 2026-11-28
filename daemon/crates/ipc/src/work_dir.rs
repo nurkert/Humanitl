@@ -190,8 +190,8 @@ fn named_file_refused(
         from,
         &format!(
             "it lies outside {}, and a folder outside your home directory counts as declared \
-             only in the daemon's config file {}, not in a config file other than the \
-             daemon's ({}); declare it there",
+             only in the config file of the background service {}, not in another \
+             config file ({}); declare it there",
             paths.home().display(),
             daemon_file.display(),
             named.display()
@@ -437,7 +437,7 @@ mod tests {
         let daemon_file = paths.config_path();
         assert!(
             refused.why.contains(&format!(
-                "only in the daemon's config file {}",
+                "only in the config file of the background service {}",
                 daemon_file.display()
             )),
             "{}",
@@ -457,7 +457,7 @@ mod tests {
         let own = WorkDirSource::ConfigFile(daemon_file.clone());
         let refused = check_requested(&paths, None, &outside, &own).expect_err("not declared");
         assert!(
-            !refused.why.contains("other than the daemon's"),
+            !refused.why.contains("not in another config file"),
             "{}",
             refused.why
         );
@@ -476,7 +476,7 @@ mod tests {
         let refused = check_requested(&paths, None, &outside, &WorkDirSource::ConfigFile(link))
             .expect_err("not declared");
         assert!(
-            !refused.why.contains("other than the daemon's"),
+            !refused.why.contains("not in another config file"),
             "{}",
             refused.why
         );

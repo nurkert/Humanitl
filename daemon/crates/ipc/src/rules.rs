@@ -403,7 +403,10 @@ fn rule_id(text: &str) -> Result<RuleId, Diagnostic> {
 #[must_use]
 pub fn no_store() -> Diagnostic {
     Diagnostic::builder(codes::IPC_005, Severity::Error)
-        .why("this daemon runs without a rule store; rules cannot be read or changed".to_owned())
+        .why(
+            "this background service runs without a rule store; rules cannot be read or changed"
+                .to_owned(),
+        )
         .build()
 }
 
