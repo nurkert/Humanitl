@@ -7,6 +7,10 @@ Contact: see GitHub security advisories for this repository (private vulnerabili
 
 Report form: <https://github.com/nurkert/Humanitl/security/advisories/new>
 
+Public issues, pull requests and comments in this repository are limited to collaborators. Private
+vulnerability reporting through the form above stays open to everyone, so a report never needs a
+public issue.
+
 - Include the affected version, the sandbox profile (`humanitl sandbox argv`) and a minimal
   reproduction.
 - Acknowledgement within 72 hours, assessment within seven days.

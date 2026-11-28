@@ -28,6 +28,20 @@ Issues and pull requests are written in English and never name private reference
 Agents and reviewers that run without network, Codex among them, read the specification from that
 file. The file is a snapshot and does not belong in the repository.
 
+### Who can open issues and comment
+
+The repository is public, but issues, pull requests and comments are limited to collaborators
+through an interaction limit. The maintainer works issues with AI agents, and text from an outside
+account is untrusted input for them; only issues opened by the maintainer's account are worked
+automatically. Private vulnerability reporting (`SECURITY.md`) stays open to everyone.
+
+GitHub lets an interaction limit expire after six months at most. Renew it before it runs out:
+
+```sh
+gh api -X PUT repos/nurkert/Humanitl/interaction-limits -f limit=collaborators_only -f expiry=six_months
+gh api repos/nurkert/Humanitl/interaction-limits   # shows limit and expires_at
+```
+
 ## Labels
 
 `.github/labels.yml` is the list of labels: name, colour, description and former names
