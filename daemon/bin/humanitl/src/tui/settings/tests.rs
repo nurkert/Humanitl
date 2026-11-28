@@ -587,7 +587,7 @@ fn the_list_shows_categories_in_catalog_order_with_origin_and_value() {
     assert_eq!(
         lines,
         [
-            " humanitl · Settings                                                     global",
+            " humanitl · Settings                                        Mine (all projects)",
             " Agent           │› Project folder         default         /home/u/p",
             " Sandbox         │  Where the agent writes global          Disposable",
             " Network         │",
@@ -1188,7 +1188,10 @@ fn an_edit_before_the_choice_has_loaded_sends_nothing() {
         "nothing before the choice is known"
     );
     let lines = shot(&mut screen, "project-not-loaded", (80, 14));
-    assert!(lines.join(" ").contains("has not loaded yet"), "{lines:#?}");
+    assert!(
+        lines.join(" ").contains("have not loaded yet"),
+        "{lines:#?}"
+    );
 
     for call in held {
         far.replies.send(fake.answer(call)).expect("listens");

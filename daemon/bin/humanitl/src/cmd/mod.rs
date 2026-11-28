@@ -387,7 +387,7 @@ pub fn status_diagnostic(status: &Status, what: &str) -> Diagnostic {
     match status.code() {
         Code::Unauthenticated => Diagnostic::builder(codes::IPC_001, Severity::Blocking)
             .why(format!(
-                "{what} was refused: {}; the session token does not match the running daemon",
+                "{what} was refused: {}; the session token does not match the running background service",
                 status.message()
             ))
             .fix(FixAction::CopyCommand("humanitld".to_owned()))

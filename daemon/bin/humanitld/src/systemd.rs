@@ -344,7 +344,7 @@ fn check_path(bound: &Path, expected: &Path) -> Result<(), Diagnostic> {
     }
     Err(Diagnostic::builder(codes::DAEMON_013, Severity::Blocking)
         .why(format!(
-            "systemd passed a socket at {}, but the clients of this daemon look for it at {}; \
+            "systemd passed a socket at {}, but the clients of this background service look for it at {}; \
              ListenStream of humanitld.socket and the runtime directory disagree",
             bound.display(),
             expected.display()
@@ -387,7 +387,7 @@ pub fn notify(state: &str) {
             %error,
             socket = %target.display(),
             state,
-            "cannot tell systemd about the state of the daemon"
+            "cannot tell systemd about the state of the background service"
         );
     }
 }

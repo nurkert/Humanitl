@@ -387,7 +387,8 @@ async fn ask(ctx: &Context, op: v1::sandbox_request::Op) -> Result<Vec<v1::Sandb
         return Err(Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
                 .why(format!(
-                    "the daemon speaks contract 1.{}, and the disposable sandbox needs 1.{DISPOSABLE_MINOR}",
+                    "the background service speaks contract 1.{}, and a working copy needs \
+                     1.{DISPOSABLE_MINOR}",
                     info.proto_minor
                 ))
                 .fix(FixAction::CopyCommand(
@@ -436,7 +437,7 @@ fn outcome_of(events: Vec<v1::SandboxEvent>) -> Result<v1::DisposableOutcome, Fa
 fn no_answer(what: &str) -> Failure {
     Failure::new(
         Diagnostic::builder(codes::CLI_004, Severity::Error)
-            .why(format!("the daemon answered without {what}"))
+            .why(format!("the background service answered without {what}"))
             .fix(FixAction::CopyCommand(
                 "humanitl sandbox changes".to_owned(),
             ))

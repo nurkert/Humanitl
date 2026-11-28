@@ -207,7 +207,7 @@ async fn ask_proposal(
         Failure::with_exit(
             Diagnostic::builder(codes::DAEMON_002, Severity::Error)
                 .why(
-                    "the daemon answered Projects(Proposal) without a start proposal, so the \
+                    "the background service answered Projects(Proposal) without a start proposal, so the \
                      first start in this folder cannot be shown or saved; nothing was started"
                         .to_owned(),
                 )

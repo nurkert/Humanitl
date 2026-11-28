@@ -266,7 +266,7 @@ fn daemon_answers(socket: &Path) -> bool {
 fn still_running(socket: &Path) -> Diagnostic {
     Diagnostic::builder(codes::DAEMON_014, Severity::Blocking)
         .why(format!(
-            "a daemon still answers on {} after the service was disabled; it may run from the \
+            "a background service still answers on {} after the service was disabled; it may run from the \
              copies --purge-binaries would remove, so nothing was removed. Stop it and run the \
              command again",
             socket.display()
@@ -312,7 +312,7 @@ fn purge_binaries(ctx: &Context, left: &mut Vec<Left>) -> Vec<PathBuf> {
         left.push(Left {
             path: base,
             why: format!(
-                "a daemon answers on {} again, so its copies stay",
+                "a background service answers on {} again, so its copies stay",
                 socket.display()
             ),
         });

@@ -299,7 +299,7 @@ fn daemon_binary(args: &InstallArgs) -> Result<PathBuf, Failure> {
         return Err(Failure::new(
             Diagnostic::builder(codes::DAEMON_007, Severity::Blocking)
                 .why(format!(
-                    "{} is missing or not executable; the launchd agent needs the daemon next to \
+                    "{} is missing or not executable; the launchd agent needs the background service next to \
                      the command line",
                     daemon.display()
                 ))
@@ -315,7 +315,7 @@ fn daemon_binary(args: &InstallArgs) -> Result<PathBuf, Failure> {
             Diagnostic::builder(codes::DAEMON_007, Severity::Blocking)
                 .why(format!(
                     "{} lies on a mounted disk image or in a translocated copy of the app, which \
-                     goes away; launchd would lose the daemon at the next login. Move \
+                     goes away; launchd would lose the background service at the next login. Move \
                      Humanitl.app to /Applications and open it from there",
                     daemon.display()
                 ))

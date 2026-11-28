@@ -17,6 +17,9 @@
 #   7. every relative link and #fragment in README*.md, SECURITY.md and docs/
 #      resolves (scripts/ci/check-doc-links.py, offline).
 #
+# Since #138 it also runs the term check (tools/check_terms.py): no old word of
+# the replacement table in docs/GLOSSARY.md on a surface that is swept.
+#
 # Extension point: HUM-009 adds the ADR heading check to this script.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -172,6 +175,11 @@ done
 #    gibt. Erst der Selbsttest, damit ein kaputter Prüfer nicht grün meldet.
 if ! python3 -I scripts/ci/check-doc-links.py --self-test; then fail=1; fi
 if ! python3 -I scripts/ci/check-doc-links.py; then fail=1; fi
+
+# 5. Die Begriffe des Glossars (#138): Auf einer Oberfläche, die
+#    `tools/terms-surfaces.toml` als `enforced` führt, steht kein altes Wort
+#    der Ersetzungstabelle mehr; die übrigen Oberflächen werden gezählt.
+if ! python3 -I tools/check_terms.py; then fail=1; fi
 
 if ((fail == 0)); then
   echo "lint-docs: ok (${#DOCS[@]} documents)"

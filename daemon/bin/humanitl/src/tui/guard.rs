@@ -243,7 +243,8 @@ impl TerminalGuard {
         let Some(raw) = RawMode::enter_exclusive() else {
             signals::screen_leave();
             return Err(io::Error::other(
-                "the terminal is held by another view of this process, or it no longer takes the raw mode",
+                "the terminal is in use by another view of this process, or it no longer takes the raw \
+                 mode",
             ));
         };
         self.raw = Some(raw);

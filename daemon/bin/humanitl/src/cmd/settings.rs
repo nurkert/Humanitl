@@ -205,10 +205,10 @@ async fn restart(ctx: &Context) -> String {
 
     match crate::cmd::daemon::retire::outcome(ctx).await {
         Retire::Busy | Retire::Unknown => {
-            "An agent session holds the daemon, or it did not answer; it was not restarted."
+            "An agent session holds the background service, or it did not answer; it was not restarted."
                 .to_owned()
         }
-        Retire::Unsupported => "This daemon does not know the safe restart; humanitl daemon \
+        Retire::Unsupported => "This background service does not know the safe restart; humanitl daemon \
                                 restart restarts it without asking."
             .to_owned(),
         Retire::Retired | Retire::NoDaemon => {

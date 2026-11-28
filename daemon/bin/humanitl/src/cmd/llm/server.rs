@@ -151,10 +151,7 @@ fn assign_target(target: &AssignTarget) -> Result<assign::Target, Failure> {
                 humanitl_core::diagnostics::codes::CLI_004,
                 humanitl_core::Severity::Error,
             )
-            .why(
-                "name a session profile with --profile or a project folder with --project"
-                    .to_owned(),
-            )
+            .why("name a profile with --profile or a project folder with --project".to_owned())
             .build(),
         )),
     }

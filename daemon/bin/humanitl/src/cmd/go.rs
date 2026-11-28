@@ -202,6 +202,7 @@ fn for_this_start(
     } else if args.rw {
         Some(("direct", "rw"))
     } else if args.disposable {
+        // terms: keep: the values of sandbox.mode and sandbox.work_mode
         Some(("disposable", "rw"))
     } else {
         None
@@ -253,7 +254,7 @@ fn agree(pairs: &[(String, String)], key: &str, value: &str, what: &str) -> Resu
     match pairs.iter().find(|(given, _)| given == key) {
         Some((_, given)) if given != value => Err(contradiction(
             &format!(
-                "{what} of humanitl go sets {key} = {value:?}, and a global switch sets it to \
+                "{what} of humanitl go sets {key} = {value:?}, and another switch sets it to \
                  {given:?}; name it once"
             ),
             "humanitl go --help",
@@ -302,7 +303,7 @@ fn project_dir(cwd: &Path, dir: &Path) -> Result<PathBuf, Failure> {
         Ok(path) if path.is_dir() => Ok(path),
         Ok(path) => Err(refused(
             format!(
-                "the project directory from --dir is {}: it is not a directory",
+                "the project folder from --dir is {}: it is not a directory",
                 path.display()
             ),
             path.parent().map(|parent| {
@@ -311,7 +312,7 @@ fn project_dir(cwd: &Path, dir: &Path) -> Result<PathBuf, Failure> {
         )),
         Err(err) => Err(refused(
             format!(
-                "the project directory from --dir is {}: it cannot be opened ({err})",
+                "the project folder from --dir is {}: it cannot be opened ({err})",
                 given.display()
             ),
             None,

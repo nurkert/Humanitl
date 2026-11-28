@@ -27,6 +27,7 @@ pub async fn run(ctx: &Context, cmd: &InterceptCmd) -> Result<u8, Failure> {
     let status = client
         .intercept(v1::InterceptRequest { op: Some(op) })
         .await
+        // terms: keep: the name of the RPC, not of the view
         .map_err(|status| Failure::new(status_diagnostic(&status, "Intercept")))?
         .into_inner();
     print_status(ctx, &status, matches!(cmd, InterceptCmd::Pause));
@@ -52,18 +53,18 @@ fn print_status(ctx: &Context, status: &v1::InterceptStatus, just_paused: bool) 
     }
     if !status.paused {
         ctx.render
-            .line("Intercept is ON: every request no rule decides waits for your decision.");
+            .line("Holding requests: on; every request no rule decides waits for your decision.");
         return;
     }
     ctx.render.line(&format!(
-        "Intercept is PAUSED since {}: requests that would wait for your decision go out at once.",
+        "Holding requests: paused since {}; requests that would wait for your decision go out at once.",
         since.as_deref().unwrap_or("now")
     ));
     if just_paused {
         ctx.render.note(
             "Block rules, the hard block on verified secrets, the sandbox and the recording stay. \
              Every request that passes is recorded with the reason \"paused\". The pause ends \
-             with `humanitl intercept resume`, with the next session and with the daemon.",
+             with `humanitl intercept resume`, with the next session and with the background service.",
         );
     } else {
         ctx.render.note("Resume with: humanitl intercept resume");

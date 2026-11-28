@@ -98,7 +98,8 @@ use crate::tui::Theme;
 
 /// Die Zeile nach dem Abhängen, auf `stderr` und auf einem gewöhnlichen
 /// Terminal.
-const DETACHED: &str = "Detached; the session keeps running. Attach again: humanitl sandbox attach";
+const DETACHED: &str =
+    "The session keeps running in the background. Open it again: humanitl sandbox attach";
 
 /// Wie lange der Befehl nach `close` darauf wartet, dass der Daemon den Strom
 /// schließt.
@@ -143,7 +144,8 @@ pub async fn run(
 /// Die Zeile nach dem Abhängen von einer weiteren Shell (HUM-299).
 pub(crate) fn shell_detached(shell: &str) -> String {
     format!(
-        "Detached; the shell keeps running. Attach again: humanitl sandbox attach --shell {shell}"
+        "The shell keeps running in the background. Open it again: humanitl sandbox attach \
+         --shell {shell}"
     )
 }
 

@@ -54,8 +54,8 @@ pub static TABLE: &[Binding] = &[
     Binding {
         key: b'd',
         action: PrefixAction::Detach,
-        en: "detach; the session keeps running",
-        de: "hängt ab und lässt die Sitzung laufen",
+        en: "keep the session running in the background",
+        de: "lässt die Session im Hintergrund weiterlaufen",
     },
     Binding {
         key: b',',
@@ -66,8 +66,9 @@ pub static TABLE: &[Binding] = &[
     Binding {
         key: b'i',
         action: PrefixAction::Interceptor,
-        en: "interceptor over the agent: decide held requests; Esc returns",
-        de: "Interceptor über dem Agenten, gehaltene Anfragen entscheiden, `Esc` kehrt zurück",
+        en: "Decisions: decide requests that wait for a decision; Esc returns",
+        de: "Entscheidungen über dem Agenten: Anfragen entscheiden, die auf Entscheidung \
+             warten, `Esc` kehrt zurück",
     },
     Binding {
         key: b'?',
@@ -137,7 +138,7 @@ pub fn schema_description() -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        "Die Präfixtaste im Terminal einer Sitzung (`humanitl sandbox attach`, `humanitl run \
+        "Die Präfixtaste im Terminal einer Session (`humanitl sandbox attach`, `humanitl run \
          -- CMD` an einem Terminal, `humanitl go`): `ctrl-a` bis `ctrl-z`, `ctrl-\\`, `ctrl-]`, \
          `ctrl-^`, `ctrl-_`, oder `none`, dann gibt es keine und jedes Byte geht an den \
          Agenten. Danach gilt eine feste Tabelle: {table}. Das Präfix zweimal oder sein \

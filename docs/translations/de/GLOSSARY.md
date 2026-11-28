@@ -1,6 +1,6 @@
 ---
 source: GLOSSARY.md
-source-sha256: 61b734244a61c081b7474bc750b2af89a07ca00c9f10218f2fa9f0f2b1e5ac43
+source-sha256: 4898cd0868ff76c79db74d3f894e5265cfdf8ad80f87f9bb28b52b26778f73a5
 lang: de
 ---
 # Glossar
@@ -91,7 +91,14 @@ Protokoll bleibt, wie es ist.
 | Der Ordner und seine Einstellungen | project | Projekt | Ein Projektordner zusammen mit den Einstellungen und Regeln, die für ihn gewählt sind. | `project`, `humanitl projects` |
 | Der Ordner | project folder | Projektordner | Der Ordner auf deinem Rechner, in dem der Agent arbeitet; in einer Sandbox mit Namensräumen oder eigenem Kernel erscheint er als `/work`, unter Seatbelt auf macOS unter seinem echten Pfad. | `sandbox.work_dir`, `/work` |
 | Eine benannte Datei mit Einstellungen | profile | Profil | Eine Datei mit Einstellungen und Regeln (`profiles/<name>.toml`), mit der eine Session startet, wenn du sie nennst, etwa `--profile llm-only`. | `--profile`, `profiles/` |
-| Ein mitgeliefertes Bündel von Einstellungen | preset | Preset | Ein benanntes Bündel von Einstellungswerten, das mit Humanitl kommt und beim ersten Start gewählt wird; jeder Wert, den es setzt, zeigt, dass er aus dem Preset kommt. Geplant mit dem ADR zum Einstellungsmodell (#80); auch seine Namen dürfen nicht mehr versprechen, als das Werkzeug tut. | noch keine |
+| Ein mitgeliefertes Bündel von Einstellungen | preset | Preset | Ein benanntes Bündel von Einstellungswerten, das mit Humanitl kommt und beim ersten Start gewählt wird; jeder Wert, den es setzt, zeigt, dass er aus dem Preset kommt, und jeder Wert, der auf einer Ebene gesetzt ist, schlägt es (ADR-0025 Punkt 5). Es gibt drei, Streng, Ausgewogen und Offen; ohne Wahl gilt Streng. Auch ihre Namen dürfen nicht mehr versprechen, als das Werkzeug tut. | `preset` |
+| Das Preset ab Werk | Strict | Streng | Der Agent schreibt in eine Arbeitskopie, läuft auf der höchsten Isolationsstufe, die dieser Rechner hat, erreicht ohne Nachfrage nur den gewählten gespeicherten Modellserver, und jede andere Anfrage wartet auf Entscheidung. | `preset = "strict"` |
+| Das mittlere Preset | Balanced | Ausgewogen | Wie Streng, aber auf der eigenen Isolationsstufe der Plattform ohne virtuelle Maschine (Namensräume unter Linux, Kernel-Richtlinie unter macOS); lesende Anfragen an die Paketregister der Werkzeugkette des Projekts gehen ohne Nachfrage hinaus, und pi darf seine Web-Erweiterung laden. | `preset = "balanced"` |
+| Das weiteste Preset | Open | Offen | Wie Ausgewogen, aber der Agent schreibt direkt in den Projektordner, und eine erlaubte Anfrage darf eine IBAN oder Kartennummer unverändert senden. | `preset = "open"` |
+| Wohin die Änderungen des Agenten gehen | folder mode; the choices "Working copy – review changes first", "Direct into the project folder", "Read only" | Ordnermodus; die Wahlen „Arbeitskopie – Änderungen erst prüfen", „Direkt in den Projektordner", „Nur lesen" | Eine sichtbare Einstellung für die beiden Schlüssel dahinter (ADR-0025 Punkt 4): eine Arbeitskopie, die du prüfst, bevor etwas den Projektordner erreicht, direktes Schreiben in den Projektordner oder nur Lesen. Eine Datei mit `sandbox.mode = "auto"` funktioniert weiter und zeigt „Arbeitskopie wo möglich, sonst direkt". | `sandbox.mode`, `sandbox.work_mode` |
+| Was mit einer Anfrage ohne Regel geschieht | network mode; the choices Ask, Block, Decision proxy | Netzmodus; die Wahlen Nachfragen, Blockieren, Entscheidungs-Proxy | Nachfragen: Die Anfrage wartet auf Entscheidung, in der App oder im Terminal (wo du entscheidest, ist eine zweite Angabe, kein Modus). Blockieren: Keine Anfrage wartet; eine ohne Regel wird sofort blockiert, `allow`-Regeln und die Durchleitung zum gewählten Modellserver gelten weiter. Entscheidungs-Proxy: Dein Entscheidungs-Proxy entscheidet (ADR-0025 Punkt 3). | `hold.ask_mode` (`ui`, `terminal`; `block`; `upstream`) |
+| Womit eine Session läuft, immer im Blick | status line | Statuszeile | Die unterste Zeile im Terminal einer Session, mit denselben Feldern, derselben Reihenfolge und denselben Wörtern wie die Chips über einer Session in der App: Anfragen, die auf Entscheidung warten, der Hintergrunddienst, die letzte Blockade, Isolationsstufe, Ordnermodus, Netzmodus, Modellserver, Agent und Änderungen (ADR-0026 Punkt 2). „Chip-Zeile" benennt ein Layout und ist kein Text der Oberfläche. | `terminal.status_line`, `ui.status_fields` |
+| Warum eine Anfrage nicht durchkam | "Why?" (button) | „Warum?" (Schaltfläche) | Öffnet die Schritte, die über eine Anfrage entschieden haben, mit der Diagnose und ihrer Abhilfe; `humanitl why` zeigt dasselbe im Terminal (ADR-0026 Punkt 3). | `Why`, `humanitl why` |
 
 „Sandbox-Profil" (`profiles/sandbox/<name>.toml`) und „Agent-Adapter" bleiben
 Begriffe der Entwicklerdokumentation; ein Text für Nutzer braucht sie nicht.
@@ -157,11 +164,11 @@ das sie ersetzen (HUM-086). Sandbox, Diagnostic und Finding bleiben unverändert
 | decision | Entscheidung | Die Antwort des Menschen auf eine Anfrage, die auf eine Entscheidung wartet |
 | request | Anfrage | Eine ausgehende HTTP-Anfrage des Agenten |
 | response | Antwort | Die Antwort des Ziels auf eine Anfrage |
-| flow | Fluss, Flow | Eine Anfrage mit ihrer Antwort und ihrem Zustand, wie der Daemon sie verfolgt |
+| flow | Fluss, Flow | Eine Anfrage mit ihrer Antwort und ihrem Zustand, wie der Hintergrunddienst sie verfolgt |
 | queue | Warteschlange | Die Liste der Flows, die auf eine Entscheidung warten |
 | history | Verlauf | Die aufgezeichneten Flows der Vergangenheit |
 | recording | Aufzeichnung | Was der Recorder über jeden Flow speichert |
-| tamper-evident log | manipulationserkennbares Protokoll | Die verketteten, mit Schlüssel versehenen Einträge zu Entscheidungen und Ereignissen der Flows; eine Prüfung zeigt Änderungen bis zum letzten Anker, keinen Schnitt dahinter, keine Ereignisse, die nie geschrieben wurden, und nicht, was ein unehrlicher Daemon schreibt. Sie verhindert nichts, und ein Angreifer, der als derselbe Benutzer läuft, ist nicht erfasst (`docs/SECURITY.md` Abschnitt 8, ADR-0008). Ersetzt „audit chain" und „hash chain" |
+| tamper-evident log | manipulationserkennbares Protokoll | Die verketteten, mit Schlüssel versehenen Einträge zu Entscheidungen und Ereignissen der Flows; eine Prüfung zeigt Änderungen bis zum letzten Anker, keinen Schnitt dahinter, keine Ereignisse, die nie geschrieben wurden, und nicht, was ein unehrlicher Hintergrunddienst schreibt. Sie verhindert nichts, und ein Angreifer, der als derselbe Benutzer läuft, ist nicht erfasst (`docs/SECURITY.md` Abschnitt 8, ADR-0008). Ersetzt „audit chain" und „hash chain" |
 | Finding | Fund, Befund | Ein erkanntes Secret oder ein Stück personenbezogener Daten in einer Anfrage; in Reviews ein gemeldeter Defekt |
 | secret | Secret, Geheimnis | Ein Zugangsnachweis wie ein API-Schlüssel oder ein Token |
 | personal data | personenbezogene Daten | PII im Sinne der DSGVO |
@@ -285,11 +292,11 @@ ersetzt.
 | 2 | hold timeout, hold budget, hold limit | Haltefrist, Haltegrenze | decision deadline; for the size limit "size limit for a decision" | Entscheidungsfrist; für die Größe „Größengrenze für Entscheidungen" | `hold.timeout_secs`, `limits.hold_body_cap_bytes`, `LIMIT_001` | 1 | 3 | 2 | 0 | 6 | 1 |
 | 3 | Intercept (name of the view) | Anhalten (rail label) | Decisions | Entscheidungen | `shellNavIntercept`, `features/intercept`, `humanitl intercept`; "Intercept" as the name of a function in Burp | 6 | 7 | 1 | 2 | 67 | – |
 | 4 | disposable, disposable sandbox, disposable layer | Wegwerf, Wegwerf-Sandbox, Wegwerf-Schicht | working copy | Arbeitskopie | `sandbox.mode = "disposable"`, `--disposable`, `SANDBOX_030` to `SANDBOX_033` | 6 | 19 | 19 | 13 | 186 | 61 |
-| 5 | run (as a noun for a session: "disposable run", "the last run") | Lauf, Wegwerf-Lauf | session; "session with a working copy" | Session; „Session mit Arbeitskopie" | the command `humanitl run`; the verb "run"; "configuration run" of an agent | 6 | 16 | 19 | 9 | 145 | 139 |
+| 5 | run (as a noun for a session: "disposable run", "the last run", "the run", "this run", "one run", "each run", "a sandbox run") | Lauf, Wegwerf-Lauf | session; "session with a working copy" | Session; „Session mit Arbeitskopie" | the command `humanitl run`; the verb "run"; "configuration run" of an agent | 6 | 16 | 19 | 9 | 145 | 139 |
 | 6 | depot, agent depot | Depot, Agent-Depot | Agents (installed in isolation); as a source "installed in isolation" | Agenten (isoliert installiert); als Quelle „isoliert installiert" | `depot`, `agents.<id>.source`, `humanitl agents`, `AGENT_008` and the other codes | 20 | 40 | 37 | 30 | 243 | 168 |
 | 7 | detach | abhängen | keep running in the background | im Hintergrund weiterlaufen lassen | `terminal.on_close = "detach"`, `Ctrl+B d` | 6 | 0 | 0 | 0 | 63 | 7 |
 | 8 | attach | anhängen | open again | wieder öffnen | `humanitl sandbox attach`, `startAttach` as a key; "attach" for mounts and files | 11 | 5 | 2 | 2 | 94 | 10 |
-| 9 | daemon | Daemon | background service | Hintergrunddienst | `humanitld`, `humanitl daemon …`, the codes `DAEMON_*`, `commonDaemon` as a key | 98 | 82 | 78 | 90 | 1346 | 774 |
+| 9 | daemon | Daemon | background service | Hintergrunddienst | `humanitld`, `humanitl daemon …`, the codes `DAEMON_*`, `commonDaemon` as a key; `daemon-reload`, a command of systemctl | 98 | 82 | 78 | 90 | 1346 | 774 |
 | 10 | audit chain, hash chain | Audit-Kette, Kette | tamper-evident log | manipulationserkennbares Protokoll | `audit.*`, `humanitl audit verify`, `AUDIT_*`, `auditChainTitle` as a key | 2 | 5 | 14 | 1 | 48 | 87 |
 | 11 | kernel policy over the real paths, policy level | Richtlinie des Kerns | Kernel policy (macOS, Seatbelt) | Kernel-Richtlinie (macOS, Seatbelt) | `policy`, `seatbelt` | 0 | 1 | 1 | 0 | 0 | 1 |
 | 12 | shared kernel, own namespaces, plain level | geteilter Kern, eigene Namensräume | Namespaces (shared kernel; bubblewrap, Podman) | Namensräume (geteilter Kernel; bubblewrap, Podman) | `namespaces`, `bwrap`, `podman` | 0 | 2 | 1 | 0 | 7 | 5 |

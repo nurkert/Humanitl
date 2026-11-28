@@ -88,16 +88,16 @@ pub fn field_label(id: &str) -> &str {
 /// Woher das Programm eines Agenten kommt, wie der Daemon die Quelle nennt.
 fn source_label(source: &str) -> &'static str {
     match source {
-        "depot" => "Program from the agent depot",
-        _ => "Program from the host",
+        "depot" => "Program installed in isolation",
+        _ => "Program on this computer",
     }
 }
 
 /// Der kurze Name einer Quelle.
 fn source_name(source: &str) -> &'static str {
     match source {
-        "depot" => "Agent depot",
-        _ => "Host",
+        "depot" => "Installed in isolation",
+        _ => "On this computer",
     }
 }
 
@@ -221,7 +221,7 @@ pub fn draw(screen: &FirstStartScreen, frame: &mut Frame<'_>, theme: Theme) {
     summary(screen, &mut body, theme);
     if screen.expanded {
         body.blank();
-        body.text("START CHOICE", theme.hint(), MARGIN);
+        body.text("SETTINGS FOR THIS PROJECT", theme.hint(), MARGIN);
         for (index, field) in screen.proposal.fields.iter().enumerate() {
             field_rows(screen, index, field, &mut body, theme);
         }
@@ -308,15 +308,15 @@ fn buttons(screen: &FirstStartScreen, theme: Theme) -> Vec<Span<'static>> {
 /// Warum „Start" gerade wartet, wenn es wartet.
 fn status(screen: &FirstStartScreen) -> Option<&'static str> {
     if screen.asking {
-        return Some("Asking the daemon for the new proposal…");
+        return Some("Asking the background service for the new proposal…");
     }
     if screen.failed {
-        return Some("Start waits: the daemon did not answer the last change; r asks again.");
+        return Some("Start waits: the service did not answer the last change; r asks again.");
     }
     if screen.can_start() {
         return None;
     }
-    Some("Start waits: the daemon refuses a start with these values, see below.")
+    Some("Start waits: the background service refuses a start with these values, see below.")
 }
 
 /// Ein Feld: Name und Optionen, darunter Quelle, Sperre und Gründe.
@@ -343,7 +343,7 @@ fn field_rows(
         spans.push(Span::raw(value));
         spans.push(Span::styled("(locked)", theme.hint()));
         body.spans(spans, MARGIN, " ");
-        let mut text = format!("Set by the company policy {}", clean(&lock.locked_by));
+        let mut text = format!("Locked by your company: {}", clean(&lock.locked_by));
         if !lock.reason.is_empty() {
             text = format!("{text}. {}", clean(&lock.reason));
         }

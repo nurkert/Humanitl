@@ -215,7 +215,7 @@ async fn reorder(ctx: &Context, id: &str, position: u32) -> Result<u8, Failure> 
     }
     if moved.position != position {
         ctx.render.note(&format!(
-            "the daemon keeps {id} at position {}, not {position}",
+            "the background service keeps {id} at position {}, not {position}",
             moved.position
         ));
     }
@@ -264,7 +264,7 @@ async fn dry_run(ctx: &Context, args: &RuleArgs, scan: u32) -> Result<u8, Failur
     ));
     if scanned == 0 {
         ctx.render
-            .note("the daemon has no recorded requests to scan");
+            .note("the background service has no recorded requests to scan");
     }
     if !response.dry_run_matches.is_empty() {
         // Dieselbe Breite der Spalte `ID` wie in `flows list`: gemessen an
@@ -290,7 +290,7 @@ async fn reload(ctx: &Context) -> Result<u8, Failure> {
     }
     if response.diagnostics.is_empty() {
         ctx.render.line(&format!(
-            "the daemon answered without a report of what changed; the rule set has {} rules",
+            "the background service answered without a report of what changed; the rule set has {} rules",
             response.rules.len()
         ));
         return Ok(EXIT_OK);
@@ -996,7 +996,7 @@ fn unknown_rule(id: &str) -> Failure {
     Failure::new(
         Diagnostic::builder(codes::IPC_005, Severity::Error)
             .why(format!(
-                "the daemon has no rule {id}; humanitl rules list --all shows the ids it has"
+                "the background service has no rule {id}; humanitl rules list --all shows the ids it has"
             ))
             .fix(FixAction::CopyCommand(
                 "humanitl rules list --all".to_owned(),
@@ -1032,7 +1032,7 @@ fn still_there(rule: &v1::Rule) -> Failure {
     Failure::new(
         Diagnostic::builder(codes::CLI_001, Severity::Error)
             .why(format!(
-                "the daemon still lists the rule {} after removing it",
+                "the background service still lists the rule {} after removing it",
                 rule.rule_id
             ))
             .build(),
@@ -1044,7 +1044,7 @@ fn not_reported(id: &str, what: &str) -> Failure {
     Failure::new(
         Diagnostic::builder(codes::CLI_001, Severity::Error)
             .why(format!(
-                "the daemon answered {what} the rule {id} without listing it; nothing is claimed \
+                "the background service answered {what} the rule {id} without listing it; nothing is claimed \
                  about it, humanitl rules list --all shows what there is"
             ))
             .fix(FixAction::CopyCommand(
@@ -1058,7 +1058,7 @@ fn not_reported(id: &str, what: &str) -> Failure {
 fn unknown_diagnostic(wire: &v1::Diagnostic) -> Diagnostic {
     Diagnostic::builder(codes::CLI_001, Severity::Error)
         .why(format!(
-            "the daemon reported {}: {}",
+            "the background service reported {}: {}",
             wire.code,
             crate::render::one_line(&wire.why)
         ))
@@ -1242,8 +1242,8 @@ fn unknown_action(action: i32) -> Failure {
     Failure::new(
         Diagnostic::builder(codes::CLI_001, Severity::Error)
             .why(format!(
-                "the daemon answered the rule probe with action {action}, which this command \
-                 line does not know; update humanitl to the version of the daemon"
+                "the background service answered the rule probe with action {action}, which this command \
+                 line does not know; update humanitl to the version of the background service"
             ))
             .build(),
     )
@@ -1258,7 +1258,7 @@ fn no_verdict() -> Failure {
     Failure::new(
         Diagnostic::builder(codes::CLI_001, Severity::Error)
             .why(
-                "the daemon answered the rule probe without a verdict; nothing here says what \
+                "the background service answered the rule probe without a verdict; nothing here says what \
                  would happen to this request"
                     .to_owned(),
             )

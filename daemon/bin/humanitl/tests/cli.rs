@@ -47,7 +47,7 @@ fn the_help_documents_the_exit_codes_and_every_config_key() {
     for line in [
         "0   the command did what it says",
         "1   user error",
-        "2   the daemon is not reachable",
+        "2   the background service is not reachable",
         "3   a sandbox isolation check failed",
     ] {
         assert!(text.contains(line), "{line} is missing from --help");
@@ -836,7 +836,7 @@ fn go_without_a_terminal_behaves_like_run_disposable() {
                 "json {json}: go wrote an escape to {stream}: {text:?}"
             );
             assert!(
-                !text.contains("starting a disposable session"),
+                !text.contains("starting a session with a working copy"),
                 "json {json}: the splash caption on {stream}"
             );
         }
@@ -1900,7 +1900,11 @@ fn intercept_pause_status_and_resume_go_through_the_rpc() {
 
     let paused = harness.run(["intercept", "pause"]);
     assert_eq!(code(&paused), 0, "{}", stderr(&paused));
-    assert!(stdout(&paused).contains("PAUSED"), "{}", stdout(&paused));
+    assert!(
+        stdout(&paused).contains("Holding requests: paused since"),
+        "{}",
+        stdout(&paused)
+    );
 
     let status = harness.run(["--json", "intercept", "status"]);
     let value = json_of(&status);
@@ -4005,8 +4009,8 @@ fn audit_verify_ok_exit_0() {
     let output = harness.run(["audit", "verify", "--file", &log.display().to_string()]);
     let text = stdout(&output);
     assert_eq!(code(&output), 0, "{}", stderr(&output));
-    assert!(text.contains("audit chain: OK"), "{text}");
-    assert!(text.contains("records:     4"), "{text}");
+    assert!(text.contains("tamper-evident log: OK"), "{text}");
+    assert!(text.contains("records:            4"), "{text}");
     assert!(text.contains("head:"), "{text}");
     // Die schwächere Prüfung sagt, dass sie die schwächere ist.
     assert!(text.contains("no HMAC key (file mode)"), "{text}");
@@ -4017,7 +4021,7 @@ fn audit_verify_ok_exit_0() {
     let fallback = harness.run(["audit", "verify"]);
     assert_eq!(code(&fallback), 0, "{}", stderr(&fallback));
     assert!(
-        stdout(&fallback).contains("audit chain: OK"),
+        stdout(&fallback).contains("tamper-evident log: OK"),
         "{}",
         stdout(&fallback)
     );
@@ -4061,7 +4065,7 @@ fn audit_verify_broken_exit_4() {
     let output = harness.run(["audit", "verify", "--file", &log.display().to_string()]);
     assert_eq!(code(&output), 4, "{}", stderr(&output));
     assert!(
-        stdout(&output).contains("audit chain: BROKEN at seq 2"),
+        stdout(&output).contains("tamper-evident log: BROKEN at seq 2"),
         "{}",
         stdout(&output)
     );
@@ -6040,12 +6044,15 @@ fn audit_verify_asks_the_daemon_for_key_and_anchors() {
     let output = harness.run(["audit", "verify"]);
     let text = stdout(&output);
     assert_eq!(code(&output), 0, "{}", stderr(&output));
-    assert!(text.contains("audit chain: OK"), "{text}");
+    assert!(text.contains("tamper-evident log: OK"), "{text}");
     assert!(
-        text.contains("hmac key:    checked by the daemon"),
+        text.contains("hmac key:           checked by the background service"),
         "{text}"
     );
-    assert!(text.contains("checked by:  daemon"), "{text}");
+    assert!(
+        text.contains("checked by:         background service"),
+        "{text}"
+    );
     assert!(!text.contains("file mode"), "the daemon checked it: {text}");
     // Der Kopf wie in HUM-070, mit dem Zeitpunkt der letzten Zeile (HUM-162).
     assert!(
@@ -6082,7 +6089,7 @@ fn audit_verify_through_the_daemon_sees_a_foreign_key() {
     let output = harness.run(["audit", "verify"]);
     assert_eq!(code(&output), 4, "{}", stderr(&output));
     assert!(
-        stdout(&output).contains("audit chain: BROKEN at seq 1 (mac_mismatch)"),
+        stdout(&output).contains("tamper-evident log: BROKEN at seq 1 (mac_mismatch)"),
         "{}",
         stdout(&output)
     );
@@ -6108,12 +6115,12 @@ fn audit_verify_through_the_daemon_reports_a_changed_line() {
     let output = harness.run(["audit", "verify"]);
     assert_eq!(code(&output), 4, "{}", stderr(&output));
     assert!(
-        stdout(&output).contains("audit chain: BROKEN at seq 2 (hash_mismatch)"),
+        stdout(&output).contains("tamper-evident log: BROKEN at seq 2 (hash_mismatch)"),
         "{}",
         stdout(&output)
     );
     assert!(
-        stdout(&output).contains("checked by:  daemon"),
+        stdout(&output).contains("checked by:         background service"),
         "{}",
         stdout(&output)
     );
@@ -6146,7 +6153,7 @@ fn audit_verify_does_not_replace_a_refusing_daemon_with_the_file() {
     assert_ne!(code(&output), 0, "{}", stdout(&output));
     assert!(stderr(&output).contains("[IPC_006]"), "{}", stderr(&output));
     assert!(
-        !stdout(&output).contains("audit chain"),
+        !stdout(&output).contains("tamper-evident log"),
         "no file-mode result stands in for the daemon: {}",
         stdout(&output)
     );
@@ -6283,7 +6290,7 @@ fn config_set_does_not_wake_a_sleeping_socket() {
     assert_eq!(code(&output), 0, "{}", stderr(&output));
     assert!(!woken, "config set woke the daemon behind the socket");
     assert!(
-        stderr(&output).contains("no daemon is running, so it reads it when it starts"),
+        stderr(&output).contains("no background service is running, so it reads it when it starts"),
         "{}",
         stderr(&output)
     );
@@ -6330,7 +6337,7 @@ fn config_set_counts_a_daemon_only_when_it_answers() {
     drop(clients);
     assert_eq!(code(&output), 0, "{}", stderr(&output));
     assert!(
-        stderr(&output).contains("no daemon is running, so it reads it when it starts"),
+        stderr(&output).contains("no background service is running, so it reads it when it starts"),
         "{}",
         stderr(&output)
     );

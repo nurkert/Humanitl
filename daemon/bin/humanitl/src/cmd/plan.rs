@@ -231,9 +231,9 @@ fn preview_values(
         return Err(Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
                 .why(format!(
-                    "the daemon speaks contract 1.{minor}, and a preview with {} needs \
+                    "the background service speaks contract 1.{minor}, and a preview with {} needs \
                          1.{needed}; it would show a plan without them that the start does not \
-                         get. Restart the daemon, or preview without these values",
+                         get. Restart the background service, or preview without these values",
                     unseen.join(", ")
                 ))
                 .fix(FixAction::CopyCommand(
@@ -272,7 +272,7 @@ async fn collect(
     status.ok_or_else(|| {
         Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
-                .why("the daemon answered the plan without a snapshot".to_owned())
+                .why("the background service answered the plan without a snapshot".to_owned())
                 .fix(FixAction::CopyCommand("humanitl daemon status".to_owned()))
                 .build(),
         )
@@ -293,12 +293,13 @@ pub fn decided_by_line(status: &v1::sandbox_event::Status, minor: u32) -> String
     let route = status.egress.clone().unwrap_or_default();
     let text = match status.ask_mode.as_str() {
         "ui" => "asked in the app".to_owned(),
-        "terminal" => "asked in the terminal of the run".to_owned(),
+        "terminal" => "asked in the terminal of the session".to_owned(),
         "none" => "refused at once".to_owned(),
         "upstream" if route.proxy.is_empty() => {
             // Der Start lehnt das ab (`CONFIG_003`); die Zeile sagt es,
             // statt einen Proxy zu nennen, den es nicht gibt.
-            "the decision proxy, but this daemon goes direct: the start refuses".to_owned()
+            "the decision proxy, but this background service goes direct: the start refuses"
+                .to_owned()
         }
         "upstream" if route.resolve == "humanitl" => format!(
             "decided by {}; Humanitl resolves and checks every address first, so the name \
@@ -310,7 +311,7 @@ pub fn decided_by_line(status: &v1::sandbox_event::Status, minor: u32) -> String
              network is its to refuse",
             route.proxy
         ),
-        _ if minor < ASK_MODE_MINOR => format!("unknown (daemon 1.{minor})"),
+        _ if minor < ASK_MODE_MINOR => format!("unknown (background service 1.{minor})"),
         other => format!("unknown ({other})"),
     };
     format!("without a rule: {text}")
@@ -325,14 +326,14 @@ pub fn llm_server_pair(ctx: &Context) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// Woher die Wahl kommt, als Satzteil: `this run`, `the project profile
-/// PATH`, `the profile NAME` oder `llm.active`.
+/// Woher die Wahl kommt, als Satzteil: `this session`, `this project, from
+/// the repository: PATH`, `the profile NAME` oder `llm.active`.
 #[must_use]
 pub fn source_text(choice: &v1::LlmServerChoice) -> String {
     use v1::llm_server_choice::Source;
     match Source::try_from(choice.source).unwrap_or(Source::Unspecified) {
-        Source::Run => "this run".to_owned(),
-        Source::Project => format!("the project profile {}", choice.detail),
+        Source::Run => "this session".to_owned(),
+        Source::Project => format!("this project, from the repository: {}", choice.detail),
         Source::Profile => format!("the profile {}", choice.detail),
         // `llm.server` in `config.toml` travels as the default with this
         // detail (HUM-400); without it the default is `llm.active`.
@@ -349,7 +350,7 @@ pub fn source_text(choice: &v1::LlmServerChoice) -> String {
 #[must_use]
 pub fn server_line(choice: Option<&v1::LlmServerChoice>, minor: u32) -> String {
     if choice.is_none() && minor < SERVER_CHOICE_MINOR {
-        return format!("llm server: unknown (daemon 1.{minor})");
+        return format!("llm server: unknown (background service 1.{minor})");
     }
     match choice {
         Some(choice) if choice.refusal.is_some() => format!(
@@ -425,7 +426,7 @@ fn plan_json(status: &v1::sandbox_event::Status) -> serde_json::Value {
 fn old_daemon(minor: u32) -> Diagnostic {
     Diagnostic::builder(codes::CLI_004, Severity::Error)
         .why(format!(
-            "the daemon speaks contract 1.{minor}, and choosing a saved server for one run needs \
+            "the background service speaks contract 1.{minor}, and choosing a saved server for one session needs \
              1.{SERVER_CHOICE_MINOR}"
         ))
         .fix(FixAction::CopyCommand(
@@ -485,7 +486,7 @@ mod tests {
         status.ask_mode = String::new();
         assert_eq!(
             super::decided_by_line(&status, 41),
-            "without a rule: unknown (daemon 1.41)"
+            "without a rule: unknown (background service 1.41)"
         );
     }
 
@@ -497,7 +498,8 @@ mod tests {
                 Some(&choice(Source::Project, "/p/.humanitl/profile.toml")),
                 28
             ),
-            "llm server: work (chosen by the project profile /p/.humanitl/profile.toml)"
+            "llm server: work (chosen by this project, from the repository: \
+             /p/.humanitl/profile.toml)"
         );
         assert_eq!(
             server_line(Some(&choice(Source::Profile, "team")), 28),
@@ -505,7 +507,7 @@ mod tests {
         );
         assert_eq!(
             server_line(Some(&choice(Source::Run, "")), 28),
-            "llm server: work (chosen by this run)"
+            "llm server: work (chosen by this session)"
         );
         assert_eq!(
             server_line(Some(&choice(Source::Default, "")), 28),
@@ -523,7 +525,10 @@ mod tests {
             server_line(Some(&choice(Source::Default, "config.toml")), 28),
             "llm server: work (chosen by llm.server in config.toml)"
         );
-        assert_eq!(server_line(None, 27), "llm server: unknown (daemon 1.27)");
+        assert_eq!(
+            server_line(None, 27),
+            "llm server: unknown (background service 1.27)"
+        );
         assert_eq!(server_line(None, 28), "llm server: none saved applies");
     }
 

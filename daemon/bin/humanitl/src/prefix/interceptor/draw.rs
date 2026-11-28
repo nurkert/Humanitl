@@ -86,7 +86,10 @@ pub fn draw(screen: &mut InterceptorScreen, frame: &mut Frame<'_>, theme: Theme)
         RuleStep::Target | RuleStep::Duration(_) => CHOICE_KEYS,
         RuleStep::Confirm { .. } => CONFIRM_KEYS,
     };
-    let mut context = format!("{} held", screen.rows.len());
+    let mut context = match screen.rows.len() {
+        1 => "1 waits for a decision".to_owned(),
+        count => format!("{count} wait for a decision"),
+    };
     if screen.read_only {
         context = format!("read-only · {context}");
     }
@@ -96,7 +99,7 @@ pub fn draw(screen: &mut InterceptorScreen, frame: &mut Frame<'_>, theme: Theme)
         context = format!("no live updates · {context}");
     }
     let body = ScreenFrame {
-        title: "Interceptor",
+        title: "Decisions",
         context: &context,
         keys,
         search: None,
@@ -120,7 +123,7 @@ fn rows(screen: &InterceptorScreen, frame: &mut Frame<'_>, area: Rect, theme: Th
         let text = if screen.loaded {
             " No request is waiting for you."
         } else {
-            " Loading the held requests from the daemon..."
+            " Loading the requests that wait for a decision..."
         };
         frame.render_widget(Paragraph::new(text), area);
         return;

@@ -509,7 +509,7 @@ impl Moderation {
             }
         };
         let Some(request) = detail.request.as_ref() else {
-            self.tell("[humanitl] this request cannot be edited: the daemon sent no request\r\n");
+            self.tell("[humanitl] this request cannot be edited: the background service sent no request\r\n");
             self.draw();
             return;
         };
@@ -863,7 +863,7 @@ pub(crate) fn rule_for(
         3 => {
             if held.apex.is_empty() {
                 return Err(rule_refused(
-                    "the daemon does not name an apex for this host (an address, or a suffix the \
+                    "the background service does not name an apex for this host (an address, or a suffix the \
                      list does not know); take the host instead",
                 ));
             }

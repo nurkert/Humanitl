@@ -62,7 +62,7 @@ const ENTER: &str = "\x1b[?1049h\x1b[?25l\x1b[2J";
 pub const RESTORE: &str = "\x1b[0m\x1b[?25h\x1b[?1049l";
 
 /// Die Zeile unter der Faust.
-const CAPTION: &str = "humanitl · starting a disposable session";
+const CAPTION: &str = "humanitl · starting a session with a working copy";
 
 /// Ob die Animation erscheinen soll.
 ///
@@ -358,7 +358,7 @@ mod tests {
         let out = screen(&model, Duration::ZERO, 80, 24, Palette::Mono);
         assert!(!out.contains("\x1b[38;"), "{out:?}");
         assert!(!out.contains("\x1b[48;"), "{out:?}");
-        assert!(out.contains("starting a disposable session"));
+        assert!(out.contains("starting a session with a working copy"));
         let coloured = screen(&model, Duration::ZERO, 80, 24, Palette::TrueColor);
         assert!(coloured.contains("\x1b[38;2;"), "colour without NO_COLOR");
     }
@@ -419,7 +419,7 @@ mod tests {
         let text = String::from_utf8(seen.0.lock().unwrap().clone()).unwrap();
         assert!(text.starts_with(super::ENTER), "{text:?}");
         assert!(text.ends_with(super::RESTORE), "{text:?}");
-        assert!(text.contains("starting a disposable session"));
+        assert!(text.contains("starting a session with a working copy"));
     }
 
     /// Ein Terminal, das nichts annimmt, hält `stop` höchstens

@@ -520,7 +520,9 @@ async fn restart_service(
             Ok(()) => String::new(),
             Err(error) => format!("; systemctl --user daemon-reload failed ({error})"),
         };
-        format!("the unit this run created is gone again with its enablement, and {stop}{reload}")
+        format!(
+            "the unit this command created is gone again with its enablement, and {stop}{reload}"
+        )
     } else {
         // Ohne `daemon-reload` hielte systemd noch die gescheiterte Unit im
         // Speicher; ein Neustart liefe dann auf ihr.
@@ -718,9 +720,11 @@ fn report_refresh_skip(ctx: &Context, skip: &RefreshSkip) {
         RefreshSkip::UpToDate(version) => {
             format!("--refresh: the installed copy is already {version}; nothing to do")
         }
-        RefreshSkip::SessionHolds => "--refresh: an agent session holds the daemon; the copy \
+        RefreshSkip::SessionHolds => {
+            "--refresh: an agent session holds the background service; the copy \
                                       is refreshed on the next start after the session"
-            .to_owned(),
+                .to_owned()
+        }
     });
 }
 
@@ -1697,7 +1701,7 @@ fn report(ctx: &Context, result: &InstallReport<'_>) {
     if let Some(ready) = result.ready {
         let answered = !ready.starts_with("no answer");
         rows.push(vec![
-            "daemon".to_owned(),
+            "background service".to_owned(),
             format!("{} {ready}", tick(answered)),
         ]);
     }
@@ -1771,7 +1775,7 @@ async fn status(ctx: &Context) -> Result<u8, Failure> {
             "unit".to_owned(),
             unit_state.unwrap_or_else(|| "-".to_owned()),
         ],
-        vec!["daemon".to_owned(), info.daemon_version.clone()],
+        vec!["background service".to_owned(), info.daemon_version.clone()],
         vec![
             "proto".to_owned(),
             format!("{}.{}", info.proto_major, info.proto_minor),
@@ -1832,7 +1836,7 @@ pub fn check_proto(info: &v1::Info) -> Result<(), Failure> {
     Err(Failure::new(
         Diagnostic::builder(codes::DAEMON_002, Severity::Blocking)
             .why(format!(
-                "the daemon speaks contract {}.{}, this humanitl speaks {PROTO_MAJOR}.{PROTO_MINOR}",
+                "the background service speaks contract {}.{}, this humanitl speaks {PROTO_MAJOR}.{PROTO_MINOR}",
                 info.proto_major, info.proto_minor
             ))
             .fix(FixAction::CopyCommand(

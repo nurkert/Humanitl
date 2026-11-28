@@ -104,11 +104,20 @@ enum Source {
 }
 
 impl Source {
-    /// Das Wort für die Ausgabe.
+    /// Das Wort für `--json`: ein Bezeichner des Protokolls, kein Text.
     fn as_str(&self) -> String {
         match self {
+            // terms: keep: the value of `checked_by` in --json, a protocol word
             Self::Daemon => "daemon".to_owned(),
             Self::File(path) => format!("file:{}", path.display()),
+        }
+    }
+
+    /// Das Wort für die Textausgabe, mit den Begriffen des Glossars.
+    fn label(&self) -> String {
+        match self {
+            Self::Daemon => "background service".to_owned(),
+            Self::File(_) => self.as_str(),
         }
     }
 }
@@ -207,9 +216,13 @@ fn fallback_warning(failure: &Failure) -> String {
     let why = plain(&failure.diagnostic.why);
     match failure.diagnostic.code.as_str() {
         "DAEMON_001" | "DAEMON_002" | "IPC_001" => {
-            format!("the daemon is not reachable ({why}), so this is the file-mode check")
+            format!(
+                "the background service is not reachable ({why}), so this is the file-mode check"
+            )
         }
-        _ => format!("the daemon does not answer Audit ({why}), so this is the file-mode check"),
+        _ => format!(
+            "the background service does not answer Audit ({why}), so this is the file-mode check"
+        ),
     }
 }
 
@@ -232,7 +245,7 @@ async fn verify_over_rpc(ctx: &Context) -> Result<Summary, Refusal> {
             .unwrap_or_else(|| {
                 Diagnostic::builder(codes::AUDIT_001, Severity::Error)
                     .why(format!(
-                        "the daemon reports a break at seq {}",
+                        "the background service reports a break at seq {}",
                         answer.first_bad_seq
                     ))
                     .build()
@@ -351,14 +364,14 @@ fn report(ctx: &Context, summary: &Summary) {
 
     let mut rows: Vec<(&str, String)> = Vec::new();
     match summary.broken.as_ref() {
-        None => rows.push(("audit chain", "OK".to_owned())),
+        None => rows.push(("tamper-evident log", "OK".to_owned())),
         Some(broken) => {
             let reason = broken
                 .reason
                 .as_ref()
                 .map_or_else(String::new, |reason| format!(" ({reason})"));
             rows.push((
-                "audit chain",
+                "tamper-evident log",
                 format!("BROKEN at seq {}{reason}", broken.first_bad_seq),
             ));
         }
@@ -370,7 +383,7 @@ fn report(ctx: &Context, summary: &Summary) {
     rows.push((
         "hmac key",
         if summary.full() {
-            "checked by the daemon".to_owned()
+            "checked by the background service".to_owned()
         } else {
             "not checked".to_owned()
         },
@@ -379,7 +392,7 @@ fn report(ctx: &Context, summary: &Summary) {
     if !summary.warnings.is_empty() {
         rows.push(("warnings", summary.warnings.join("; ")));
     }
-    rows.push(("checked by", summary.source.as_str()));
+    rows.push(("checked by", summary.source.label()));
     ctx.render.line(labeled(&rows).trim_end());
 
     if let Some(broken) = summary.broken.as_ref() {
@@ -393,13 +406,13 @@ fn anchors_line(summary: &Summary) -> String {
         return "not checked".to_owned();
     }
     match summary.anchors.as_ref() {
-        None => "checked by the daemon".to_owned(),
+        None => "checked by the background service".to_owned(),
         Some(anchors) => {
             let mut line = anchors.count.to_string();
             if let Some(at) = anchors.last_at.as_ref() {
                 let _ = write!(line, " (last at {at})");
             }
-            line.push_str(", checked by the daemon");
+            line.push_str(", checked by the background service");
             line
         }
     }
@@ -593,6 +606,7 @@ async fn export(
                 if std::fs::symlink_metadata(&absolute).is_err() {
                     return Err(Failure::new(not_visible(&absolute)));
                 }
+                // terms: keep: the value of `source` in --json, a protocol word
                 written(ctx, count, out, "daemon");
                 return Ok(EXIT_OK);
             }
@@ -622,8 +636,8 @@ async fn export(
 fn not_visible(out: &Path) -> Diagnostic {
     Diagnostic::builder(codes::AUDIT_008, Severity::Error)
         .why(format!(
-            "the daemon reports {} as written, but it is not there for this command; the \
-             daemon sees another file system here, for example its own /tmp under PrivateTmp",
+            "the background service reports {} as written, but it is not there for this \
+             command; the service sees another file system here, for example its own /tmp under PrivateTmp",
             out.display()
         ))
         .fix(FixAction::CopyCommand(
@@ -678,7 +692,7 @@ async fn export_over_rpc(
             .unwrap_or_else(|| {
                 Diagnostic::builder(codes::AUDIT_008, Severity::Error)
                     .why(format!(
-                        "the daemon did not write {} and did not say why",
+                        "the background service did not write {} and did not say why",
                         out.display()
                     ))
                     .build()

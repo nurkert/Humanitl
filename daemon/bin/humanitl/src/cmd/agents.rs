@@ -125,7 +125,9 @@ pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
     {
         return Err(Failure::new(
             Diagnostic::builder(codes::CONFIG_003, Severity::Error)
-                .why(format!("{agent:?} is no agent of the depot"))
+                .why(format!(
+                    "{agent:?} is no agent Humanitl can install in isolation"
+                ))
                 .fix(FixAction::CopyCommand("humanitl agents status".to_owned()))
                 .build(),
         ));
@@ -160,7 +162,7 @@ impl Task {
     fn question(self, agent: &str) -> String {
         match self {
             Self::Install | Self::Update => format!(
-                "{} {agent} in the depot? It runs in a sandbox without your project; only the \
+                "{} {agent} in isolation? It runs in a sandbox without your project; only the \
                  vendor's hosts pass without a hold, and nothing downloaded runs on this machine. \
                  [y/N] ",
                 if self == Self::Install {
@@ -170,9 +172,9 @@ impl Task {
                 }
             ),
             Self::Login { .. } => format!(
-                "Log {agent} in? Its depot program runs in a sandbox without your project; only \
-                 its login hosts pass without a hold, and only its checked credential file goes \
-                 back into the depot. [y/N] "
+                "Log {agent} in? Its program installed in isolation runs in a sandbox without your \
+                 project; only its login hosts pass without a hold, and only its checked \
+                 credential file goes back into the isolated installation. [y/N] "
             ),
             Self::Config => format!(
                 "Run {agent} on a copy of its configuration? It runs in a sandbox without your \
@@ -197,7 +199,10 @@ async fn maintain(
             ctx,
             &task.question(agent),
             &format!("humanitl agents {} {agent} --yes", task.word()),
-            &format!("nothing was started; the answer was not yes, so the depot of {agent} stays"),
+            &format!(
+                "nothing was started; the answer was not yes, so the isolated installation of \
+                 {agent} stays"
+            ),
         )?;
     }
     // Vor der Verbindung: Ein unlesbares Präfix soll nicht erst nach dem
@@ -265,7 +270,8 @@ async fn attended(
             Attached::Terminal(Ending::Stream(_)) => {}
             Attached::Terminal(Ending::Detached) => {
                 ctx.render.note(&format!(
-                    "Detached; the run keeps going. Its result: humanitl agents status {agent}"
+                    "The maintenance run keeps going in the background. Its result: humanitl agents \
+                     status {agent}"
                 ));
                 return Ok(Attended::Detached);
             }
@@ -329,7 +335,7 @@ async fn decide_config(ctx: &Context, agent: &str, accept: bool) -> Result<u8, F
             .value(&json!({ "agent": agent, "accepted": accept }));
     } else if accept {
         ctx.render.line(&format!(
-            "{agent}: the changed configuration is in the depot now"
+            "{agent}: the changed configuration is in its isolated installation now"
         ));
     } else {
         ctx.render.line(&format!(
@@ -531,7 +537,7 @@ fn maintenance_of(status: &v1::AgentsStatus, agent: &str) -> Result<v1::AgentMai
             Failure::new(
                 Diagnostic::builder(codes::IPC_006, Severity::Error)
                     .why(format!(
-                        "the daemon answered without a maintenance run of {agent}; it may be \
+                        "the background service answered without a maintenance run of {agent}; it may be \
                          older than this command (protocol 1.52)"
                     ))
                     .build(),
@@ -581,7 +587,7 @@ async fn wait_for_outcome(
             return Err(Failure::new(
                 Diagnostic::builder(codes::IPC_006, Severity::Error)
                     .why(format!(
-                        "the maintenance run of {agent} ended, and the daemon named no result \
+                        "the maintenance run of {agent} ended, and the background service named no result \
                          within {} s",
                         OUTCOME_WAIT.as_secs()
                     ))
@@ -642,16 +648,16 @@ fn report(ctx: &Context, agent: &str, outcome: &v1::AgentMaintenance) -> Result<
 fn outcome_line(agent: &str, outcome: &v1::AgentMaintenance) -> String {
     if outcome.task == "login" {
         return format!(
-            "{agent}: logged in; the depot keeps the checked credential file, and every session \
+            "{agent}: logged in; the isolated installation keeps the checked credential file, and every session \
              starts with it"
         );
     }
     if outcome.task == "config" {
-        return format!("{agent}: the run changed nothing in the configuration");
+        return format!("{agent}: nothing changed in the configuration");
     }
     if outcome.previous.is_empty() {
         format!(
-            "{agent}: version {} installed in the depot",
+            "{agent}: version {} installed in isolation",
             outcome.version
         )
     } else if outcome.previous == outcome.version {
@@ -676,7 +682,7 @@ fn confirm(ctx: &Context, agent: &str) -> Result<(), Failure> {
         return Err(Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
                 .why(format!(
-                    "removing the depot of {agent} deletes its program, configuration and login \
+                    "removing the isolated installation of {agent} deletes its program, configuration and login \
                      and cannot be undone, so it asks first, and there is no terminal to ask on"
                 ))
                 .fix(FixAction::CopyCommand(format!(
@@ -688,7 +694,8 @@ fn confirm(ctx: &Context, agent: &str) -> Result<(), Failure> {
     let mut stderr = std::io::stderr();
     let _ = write!(
         stderr,
-        "Remove the depot of {agent} with its program, configuration and login? [y/N] "
+        "Remove the isolated installation of {agent} with its program, configuration and login? \
+         [y/N] "
     );
     let _ = stderr.flush();
     let mut answer = String::new();
@@ -699,7 +706,8 @@ fn confirm(ctx: &Context, agent: &str) -> Result<(), Failure> {
     Err(Failure::new(
         Diagnostic::builder(codes::CLI_004, Severity::Info)
             .why(format!(
-                "nothing was removed; the answer was not yes, so the depot of {agent} stays"
+                "nothing was removed; the answer was not yes, so the isolated installation of {agent} \
+                 stays"
             ))
             .build(),
     ))
@@ -715,7 +723,7 @@ fn ask(ctx: &Context, question: &str, with_yes: &str, declined: &str) -> Result<
         return Err(Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
                 .why(
-                    "a maintenance run starts a sandbox that downloads an agent into the depot, \
+                    "a maintenance run starts a sandbox that installs an agent in isolation, \
                      so it asks first, and there is no terminal to ask on"
                         .to_owned(),
                 )
@@ -843,6 +851,16 @@ fn encryption_line(state: &v1::CredentialEncryption) -> String {
     }
 }
 
+/// Die Quelle eines Agenten in den Wörtern des Glossars; der Wert
+/// (`host`, `depot`) bleibt `agents.<id>.source` und `--json` vorbehalten.
+fn source_label(source: &str) -> &str {
+    match source {
+        "host" => "on this computer",
+        "depot" => "installed in isolation",
+        other => other,
+    }
+}
+
 /// Eine Zeile je Agent: Quelle mit Herkunft oder Sperre, dann das Depot.
 fn line(entry: &v1::AgentDepot) -> String {
     let origin = if entry.locked_by.is_empty() {
@@ -870,8 +888,11 @@ fn line(entry: &v1::AgentDepot) -> String {
         )
     };
     format!(
-        "{} ({}): source {} ({origin}); depot {depot}; {} bytes",
-        entry.display_name, entry.agent, entry.source, entry.size_bytes
+        "{} ({}): source {} ({origin}); isolated installation: {depot}; {} bytes",
+        entry.display_name,
+        entry.agent,
+        source_label(&entry.source),
+        entry.size_bytes
     )
 }
 
@@ -895,8 +916,9 @@ mod tests {
         };
         assert_eq!(
             line(&entry),
-            "Claude Code (claude): source depot (fixed by your company: \
-             /etc/humanitl/policy.toml); depot 2.1.0 (verified), not logged in; 0 bytes"
+            "Claude Code (claude): source installed in isolation (fixed by your company: \
+             /etc/humanitl/policy.toml); isolated installation: 2.1.0 (verified), not logged \
+             in; 0 bytes"
         );
     }
 
@@ -916,8 +938,8 @@ mod tests {
         };
         assert_eq!(
             line(&entry),
-            "Claude Code (claude): source depot (agent); depot 2.1.0 (verified), logged in, \
-             encrypted; 0 bytes"
+            "Claude Code (claude): source installed in isolation (agent); isolated installation: \
+             2.1.0 (verified), logged in, encrypted; 0 bytes"
         );
         let on = v1::CredentialEncryption {
             enabled: true,
@@ -938,7 +960,7 @@ mod tests {
         };
         assert_eq!(
             outcome_line("claude", &run("2.1.89", "")),
-            "claude: version 2.1.89 installed in the depot"
+            "claude: version 2.1.89 installed in isolation"
         );
         assert_eq!(
             outcome_line("claude", &run("2.1.90", "2.1.89")),

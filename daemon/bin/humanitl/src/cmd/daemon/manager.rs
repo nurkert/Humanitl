@@ -294,7 +294,7 @@ pub(super) fn not_asked(names: &[&str], undone: &str) -> Diagnostic {
     Diagnostic::builder(codes::DAEMON_008, Severity::Blocking)
         .why(format!(
             "systemctl --user is-enabled gave no answer for {}, so a failed start could leave \
-             enablement links behind that this run could not take back through systemd; nothing \
+             enablement links behind that this command could not take back through systemd; nothing \
              was enabled, {undone}",
             names.join(", ")
         ))

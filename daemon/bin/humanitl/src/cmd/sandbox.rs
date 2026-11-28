@@ -452,7 +452,7 @@ fn passthrough_of(
             Failure::new(
                 Diagnostic::builder(codes::CONFIG_021, Severity::Error)
                     .why(format!(
-                        "the daemon's passthrough to the language model cannot be read ({error}); \
+                        "the background service's passthrough to the language model cannot be read ({error}); \
                          without it this command cannot tell whether the proxy lets the agent's \
                          server through"
                     ))
@@ -514,9 +514,9 @@ fn session_server_gate(
     );
     Err(Diagnostic::builder(codes::CONFIG_021, Severity::Error)
         .why(format!(
-            "{chosen} sets up the agent for {}, and the daemon passes model traffic to {}; \
+            "{chosen} sets up the agent for {}, and the background service passes model traffic to {}; \
              humanitl sandbox run starts the sandbox in this process and cannot give the \
-             daemon's session another server, so the agent would talk to one server while the \
+             background service's session another server, so the agent would talk to one server while the \
              proxy lets another through. Start the session with humanitl run, which resolves \
              its own server",
             describe_passthrough(&wanted),
@@ -736,7 +736,7 @@ impl Throwaway {
             humanitl_sandbox::disposable::scan(upper.as_fd(), self.lower.as_fd(), &self.baseline)
         };
         ctx.render.note(&format!(
-            "disposable: {} change(s) discarded, the project folder is untouched{}",
+            "working copy: {} change(s) discarded, the project folder is untouched{}",
             set.changes.len(),
             if set.truncated {
                 " (list cut short)"
@@ -761,7 +761,7 @@ impl Drop for Throwaway {
             && let Err((layer, diagnostic)) = layer.discard()
         {
             eprintln!(
-                "the upper layer {} stays until the daemon starts again: {}",
+                "the upper layer {} stays until the background service starts again: {}",
                 layer.dir().display(),
                 diagnostic.why
             );
@@ -1591,7 +1591,7 @@ fn placeholder() -> Result<Placeholder, Failure> {
 
     let work = dir.path().join("work");
     std::fs::create_dir_all(&work)
-        .map_err(|error| placeholder_failed("the work directory", &error))?;
+        .map_err(|error| placeholder_failed("the placeholder of the project folder", &error))?;
 
     let socket_dir = paths.proxy_socket_dir();
     std::fs::create_dir_all(&socket_dir)

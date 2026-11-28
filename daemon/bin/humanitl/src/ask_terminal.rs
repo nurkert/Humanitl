@@ -374,7 +374,7 @@ fn head_line(position: (usize, usize), left: u64, width: usize) -> String {
     let room = width.saturating_sub(clock.chars().count() + 4);
     let title = clamp(
         &format!(
-            " humanitl · request held ({} of {}) ",
+            " humanitl · request waits for a decision ({} of {}) ",
             position.0, position.1
         ),
         room,

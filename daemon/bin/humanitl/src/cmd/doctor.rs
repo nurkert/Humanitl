@@ -139,6 +139,7 @@ impl Source {
     /// Der Kurzname für die Ausgabe.
     const fn as_str(self) -> &'static str {
         match self {
+            // terms: keep: the value of `source` in --json, a protocol word
             Self::Daemon => "daemon",
             Self::Local => "local",
         }
@@ -170,7 +171,10 @@ pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
         Ok(Err(failure)) => (None, Some(failure.diagnostic)),
         Err(_elapsed) => (
             None,
-            Some(timed_out("the daemon socket", WAKE_CONNECT_TIMEOUT)),
+            Some(timed_out(
+                "the background service socket",
+                WAKE_CONNECT_TIMEOUT,
+            )),
         ),
     };
     let daemon = daemon_facts(&socket, client.as_mut(), refused).await;
@@ -186,7 +190,7 @@ pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
             Ok(Ok(response)) => (response.into_inner(), Source::Daemon),
             Ok(Err(status)) => {
                 ctx.render.note(&format!(
-                    "the daemon refused Doctor ({}); running the checks in this process instead",
+                    "the background service refused Doctor ({}); running the checks in this process instead",
                     status.code().description()
                 ));
                 (
@@ -203,7 +207,7 @@ pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
             }
             Err(_elapsed) => {
                 ctx.render.note(&format!(
-                    "the daemon did not answer Doctor within {} ms; running the checks in this \
+                    "the background service did not answer Doctor within {} ms; running the checks in this \
                      process instead",
                     wait.as_millis()
                 ));
@@ -240,7 +244,7 @@ pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
         && let Some(minor) = older_than_backends(&daemon)
     {
         ctx.render.note(&format!(
-            "the daemon speaks contract {PROTO_MAJOR}.{minor}, which has no backend lines \
+            "the background service speaks contract {PROTO_MAJOR}.{minor}, which has no backend lines \
              (1.{BACKENDS_MINOR}); the backend lines come from this process"
         ));
         report.backends = local_backends(ctx, &config, args.probe).await;
@@ -275,7 +279,10 @@ async fn daemon_facts(
                 humanitl_core::diagnostics::codes::DAEMON_001,
                 humanitl_core::Severity::Blocking,
             )
-            .why(format!("no daemon answered on {}", socket.display()))
+            .why(format!(
+                "no background service answered on {}",
+                socket.display()
+            ))
             .build()
         });
         // Nur der Vorschlag geht, der Grund bleibt. Der Verbindungsversuch
@@ -477,8 +484,8 @@ async fn probe_llm(
         return CheckOutcome::unmeasured(
             CheckId::Llm,
             format!(
-                "{endpoint} was not contacted: the endpoint probe lives in the daemon, and no \
-                 daemon answered"
+                "{endpoint} was not contacted: the endpoint probe lives in the background service, \
+                 and no background service answered"
             ),
             &["humanitl", "doctor", "--probe-llm"],
         );
@@ -496,7 +503,7 @@ async fn probe_llm(
             return CheckOutcome::unmeasured(
                 CheckId::Llm,
                 format!(
-                    "the daemon did not answer ProbeLlm for {endpoint} within {} ms",
+                    "the background service did not answer ProbeLlm for {endpoint} within {} ms",
                     PROBE_TIMEOUT.as_millis()
                 ),
                 &["humanitl", "doctor", "--probe-llm"],

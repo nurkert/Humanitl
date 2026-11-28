@@ -129,7 +129,7 @@ fn package(ctx: &Context, status: &v1::UpdateStatus) -> u8 {
     let wanted = &status.upgrade_command;
     if *wanted != apt_command() && *wanted != dnf_command() {
         ctx.render.note(&format!(
-            "the daemon named an upgrade command this client does not run: {}",
+            "the background service named an upgrade command this client does not run: {}",
             wanted.join(" ")
         ));
         return EXIT_USER;
@@ -144,7 +144,7 @@ fn package(ctx: &Context, status: &v1::UpdateStatus) -> u8 {
             ctx.render
                 .line(&format!("Humanitl {} is installed.", status.latest_version));
             ctx.render.note(
-                "The daemon restarts with: humanitl daemon retire-if-idle, then \
+                "The background service restarts with: humanitl daemon retire-if-idle, then \
                  systemctl --user restart humanitld.service",
             );
             EXIT_OK
@@ -216,7 +216,7 @@ async fn install(
                         installed.version, installed.app_path
                     ));
                     ctx.render.note(
-                        "Restart the app; the daemon follows with humanitl daemon \
+                        "Restart the app; the background service follows with humanitl daemon \
                          retire-if-idle and humanitl daemon restart (macOS) or systemctl \
                          --user restart humanitld.service (Linux).",
                     );

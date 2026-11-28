@@ -109,7 +109,7 @@ fn print_status(ctx: &Context, status: &v1::EgressStatus) {
     ));
     if configured != active {
         ctx.render.note(&format!(
-            "The running daemon still goes {active}; config.toml takes effect after `humanitl \
+            "The running background service still goes {active}; config.toml takes effect after `humanitl \
              daemon restart`."
         ));
     }
