@@ -131,7 +131,7 @@ async fn current(ctx: &Context) -> Result<u8, Failure> {
 }
 
 /// Was am Terminal einer laufenden Sitzung hängt, als Teil der Zeile
-/// (GitHub #13): „no terminal attached" für eine Sitzung, deren Terminal
+/// (GitHub #13): „open in no terminal" für eine Sitzung, deren Terminal
 /// geschlossen wurde und die weiterläuft, sonst die Zahl der Clients. Leer
 /// ohne laufende Sandbox und an einem Daemon, der nicht zählt (vor 1.62):
 /// Dort hieße eine 0 nichts.
@@ -140,11 +140,11 @@ fn terminal_part(status: &v1::sandbox_event::Status, minor: u32) -> String {
         return String::new();
     }
     match status.terminal_clients {
-        0 => ", no terminal attached; humanitl go in its folder or humanitl sandbox attach \
-              attaches"
+        0 => ", open in no terminal; humanitl go in its folder or humanitl sandbox attach \
+              opens it again"
             .to_owned(),
-        1 => ", 1 terminal attached".to_owned(),
-        clients => format!(", {clients} terminals attached"),
+        1 => ", open in 1 terminal".to_owned(),
+        clients => format!(", open in {clients} terminals"),
     }
 }
 
@@ -402,15 +402,15 @@ mod tests {
         };
         assert!(
             terminal_part(&status(v1::SandboxState::Running, 0), 62)
-                .starts_with(", no terminal attached")
+                .starts_with(", open in no terminal")
         );
         assert_eq!(
             terminal_part(&status(v1::SandboxState::Running, 1), 62),
-            ", 1 terminal attached"
+            ", open in 1 terminal"
         );
         assert_eq!(
             terminal_part(&status(v1::SandboxState::Running, 2), 62),
-            ", 2 terminals attached"
+            ", open in 2 terminals"
         );
         assert_eq!(terminal_part(&status(v1::SandboxState::Running, 0), 61), "");
         assert_eq!(terminal_part(&status(v1::SandboxState::Stopped, 0), 62), "");

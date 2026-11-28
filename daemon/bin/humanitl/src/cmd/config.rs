@@ -347,7 +347,7 @@ fn one(ctx: &Context, resolved: &Resolved, key: &str) -> Result<u8, Failure> {
         // überraschende Sandbox nicht zu erklären (HUM-066). In eine Pipe
         // gerät sie trotzdem nicht; dort steht nur der Wert.
         ctx.render.note(&format!(
-            "{path} comes from {origin}; {} sets it for one run",
+            "{path} comes from {origin}; {} sets it for one session",
             flag_for(&path)
         ));
     }
@@ -674,11 +674,13 @@ async fn set_encryption(ctx: &Context, path: &str, value: &Value) -> Result<u8, 
     ctx.render
         .line(&format!("{path} = {enabled} ({})", Scope::Global.as_str()));
     ctx.render.note(&if enabled {
-        "[humanitl] The credential files of the depot are encrypted now; the key lies in the \
-         system keyring, and the daemon decrypts only into the copy of each session."
+        "[humanitl] The credential files of the agents installed in isolation are encrypted \
+         now; the key lies in the system keyring, and the background service decrypts only into the copy of each session."
             .to_owned()
     } else {
-        "[humanitl] The credential files of the depot are not encrypted any more.".to_owned()
+        "[humanitl] The credential files of the agents installed in isolation are not \
+         encrypted any more."
+            .to_owned()
     });
     Ok(EXIT_OK)
 }
@@ -799,14 +801,14 @@ async fn reach(ctx: &Context, file: &Path) -> String {
         Ok(Some(_))
     ) {
         format!(
-            "{} carries the value; the running daemon uses it from the next sandbox start on, \
+            "{} carries the value; the running background service uses it from the next sandbox start on, \
              and settings of the proxy, the recording and the limits after `{}`",
             file.display(),
             humanitl_core::diagnostics::RESTART_DAEMON_COMMAND
         )
     } else {
         format!(
-            "{} carries the value; no daemon is running, so it reads it when it starts",
+            "{} carries the value; no background service is running, so it reads it when it starts",
             file.display()
         )
     }

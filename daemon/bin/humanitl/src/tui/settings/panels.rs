@@ -147,7 +147,10 @@ pub fn lines(screen: &SettingsScreen, panel: Panel) -> Vec<[String; 3]> {
             .map(|agent| {
                 let mut extra = Vec::new();
                 if !agent.version.is_empty() {
-                    extra.push(format!("depot {}", model::clean(&agent.version)));
+                    extra.push(format!(
+                        "installed in isolation {}",
+                        model::clean(&agent.version)
+                    ));
                 }
                 if agent.logged_in {
                     extra.push("logged in".to_owned());
@@ -390,12 +393,13 @@ fn agent_key(screen: &mut SettingsScreen, key: &KeyEvent, cursor: usize) {
         return;
     }
     let actions = agent.actions.unwrap_or_default();
-    let mut host = Opt::new("host", "This machine");
+    let mut host = Opt::new("host", "On this computer");
     host.enabled = actions.source_host || agent.source == "host";
-    let mut depot = Opt::new("depot", "Depot");
+    // terms: keep: the value of agents.<id>.source, shown beside its label
+    let mut depot = Opt::new("depot", "Installed in isolation");
     depot.enabled = actions.source_depot || agent.source == "depot";
     if !agent.depot_supported {
-        "no depot for this agent".clone_into(&mut depot.reason);
+        "this agent cannot be installed in isolation".clone_into(&mut depot.reason);
     }
     screen.overlay = Some(Overlay::Picker(Picker::new(
         format!("Source of {}", model::clean(&agent.display_name)),

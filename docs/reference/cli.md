@@ -20,17 +20,17 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl sandbox argv`](#humanitl-sandbox-argv) Print the bwrap command line for the current profile without starting it
 - [`humanitl sandbox check`](#humanitl-sandbox-check) Start a short-lived sandbox and show the three isolation guarantees
 - [`humanitl sandbox backends`](#humanitl-sandbox-backends) List the sandbox backends of this system: the isolation level each offers, whether a start with it would pass, which one sandbox.backend chooses, and what is missing
-- [`humanitl sandbox plan`](#humanitl-sandbox-plan) Show what a start in this project would get, without starting: profile, project folder, mode, and the saved model server with the place its choice comes from (this run, the project, a profile or llm.active)
-- [`humanitl sandbox attach`](#humanitl-sandbox-attach) Attach this terminal to the running session
+- [`humanitl sandbox plan`](#humanitl-sandbox-plan) Show what a start in this project would get, without starting: profile, project folder, mode, and the saved model server with the place its choice comes from (this session, the project, a profile or llm.active)
+- [`humanitl sandbox attach`](#humanitl-sandbox-attach) Open the running session again in this terminal
 - [`humanitl sandbox exec`](#humanitl-sandbox-exec) Open a further shell in the running sandbox, next to the agent
-- [`humanitl sandbox changes`](#humanitl-sandbox-changes) Show what a disposable run changed: files changed, created and deleted, with a diff for text files and size and hash for others
-- [`humanitl sandbox apply`](#humanitl-sandbox-apply) Write the changes of a disposable run to the project folder and discard the rest
-- [`humanitl sandbox discard`](#humanitl-sandbox-discard) Drop all changes of a disposable run. Asks first
+- [`humanitl sandbox changes`](#humanitl-sandbox-changes) Show what a session with a working copy changed: files changed, created and deleted, with a diff for text files and size and hash for others
+- [`humanitl sandbox apply`](#humanitl-sandbox-apply) Write the changes of a session with a working copy to the project folder and discard the rest
+- [`humanitl sandbox discard`](#humanitl-sandbox-discard) Drop all changes of a session with a working copy. Asks first
 - [`humanitl sandbox image`](#humanitl-sandbox-image) The image a container sandbox starts from, when its root is an image
 - [`humanitl sandbox image pull`](#humanitl-sandbox-image-pull) Pull an image into the local storage of the container engine, pinned by its digest
 - [`humanitl rules`](#humanitl-rules) List, add, change, reorder, dry-run and reload rules
 - [`humanitl rules list`](#humanitl-rules-list) List the rules in the order in which they are evaluated
-- [`humanitl rules add`](#humanitl-rules-add) Add a rule. The daemon checks it and answers with the whole set
+- [`humanitl rules add`](#humanitl-rules-add) Add a rule. The background service checks it and answers with the whole set
 - [`humanitl rules update`](#humanitl-rules-update) Change one rule. What is not given stays as it is
 - [`humanitl rules remove`](#humanitl-rules-remove) Remove one rule
 - [`humanitl rules reorder`](#humanitl-rules-reorder) Move one rule to another place inside its own group
@@ -43,25 +43,25 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl flows list`](#humanitl-flows-list) List flows, newest first; --asc turns the order around
 - [`humanitl flows show`](#humanitl-flows-show) Show one flow, or one of its bodies
 - [`humanitl flows decide`](#humanitl-flows-decide) Decide one waiting flow: allow it or block it
-- [`humanitl sessions`](#humanitl-sessions) The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a sandbox run
-- [`humanitl sessions summary`](#humanitl-sessions-summary) Show what a sandbox run changed in the project
-- [`humanitl audit`](#humanitl-audit) Verify and export the audit chain
-- [`humanitl audit verify`](#humanitl-audit-verify) Check the hash chain: every record, its predecessor and the anchors
+- [`humanitl sessions`](#humanitl-sessions) The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a session
+- [`humanitl sessions summary`](#humanitl-sessions-summary) Show what a session in a sandbox changed in the project
+- [`humanitl audit`](#humanitl-audit) Verify and export the tamper-evident log
+- [`humanitl audit verify`](#humanitl-audit-verify) Check the tamper-evident log: every record, its predecessor and the anchors
 - [`humanitl audit export`](#humanitl-audit-export) Write the records to a file, as JSON lines or as CSV
 - [`humanitl config`](#humanitl-config) The resolved configuration and its schema
 - [`humanitl config get`](#humanitl-config-get) Print the resolved value of one key, or of every key without one
 - [`humanitl config set`](#humanitl-config-set) Write one key into config.toml, after checking it against the schema
 - [`humanitl config schema`](#humanitl-config-schema) Print the JSON schema of the configuration, or the list of profiles
 - [`humanitl config edit`](#humanitl-config-edit) Open config.toml in $VISUAL or $EDITOR and check it afterwards
-- [`humanitl config catalog`](#humanitl-config-catalog) Print the settings catalog of the running daemon: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
-- [`humanitl config paths`](#humanitl-config-paths) Print where Humanitl keeps your data: configuration, recordings, the project register, the agent depot and the audit chain
+- [`humanitl config catalog`](#humanitl-config-catalog) Print the settings catalog of the running background service: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
+- [`humanitl config paths`](#humanitl-config-paths) Print where Humanitl keeps your data: configuration, recordings, the project register, the agents installed in isolation and the tamper-evident log
 - [`humanitl daemon`](#humanitl-daemon) The background service
-- [`humanitl daemon status`](#humanitl-daemon-status) Ask the daemon who it is
-- [`humanitl daemon install`](#humanitl-daemon-install) Write the systemd user unit that starts the daemon at login
-- [`humanitl daemon logs`](#humanitl-daemon-logs) Show the journal of the daemon: journalctl --user -u humanitld
+- [`humanitl daemon status`](#humanitl-daemon-status) Ask the background service who it is
+- [`humanitl daemon install`](#humanitl-daemon-install) Write the systemd user unit that starts the background service at login
+- [`humanitl daemon logs`](#humanitl-daemon-logs) Show the journal of the background service: journalctl --user -u humanitld
 - [`humanitl daemon restart`](#humanitl-daemon-restart) Restart the background service: launchctl kickstart on macOS, systemctl --user restart on Linux
-- [`humanitl daemon uninstall`](#humanitl-daemon-uninstall) Stop and disable the service and remove the unit daemon install wrote
-- [`humanitl daemon retire-if-idle`](#humanitl-daemon-retire-if-idle) Ask the daemon to end now if no agent session holds it (after an upgrade)
+- [`humanitl daemon uninstall`](#humanitl-daemon-uninstall) Stop and disable the service and remove the unit `humanitl daemon install` wrote
+- [`humanitl daemon retire-if-idle`](#humanitl-daemon-retire-if-idle) Ask the background service to end now if no agent session holds it (after an upgrade)
 - [`humanitl doctor`](#humanitl-doctor) Check this machine: one line per precondition, with a fix
 - [`humanitl update`](#humanitl-update) Check for a newer Humanitl and install it
 - [`humanitl update check`](#humanitl-update-check) Ask GitHub now whether a newer release exists
@@ -80,36 +80,36 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl llm server rename`](#humanitl-llm-server-rename) Rename a server. Its key stays where it is
 - [`humanitl llm server rm`](#humanitl-llm-server-rm) Remove a server and, unless --keep-key, its key from the keyring
 - [`humanitl llm server edit`](#humanitl-llm-server-edit) Change the address or the models of a saved server without making it the default. Its key stays and goes only to its own address
-- [`humanitl llm server assign`](#humanitl-llm-server-assign) Let a session profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
-- [`humanitl llm server unassign`](#humanitl-llm-server-unassign) Remove the server a session profile or a project uses; it then uses the default
+- [`humanitl llm server assign`](#humanitl-llm-server-assign) Let a profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
+- [`humanitl llm server unassign`](#humanitl-llm-server-unassign) Remove the server a profile or a project uses; it then uses the default
 - [`humanitl llm server confirm`](#humanitl-llm-server-confirm) Confirm the saved server the project in a folder chooses, so that a session there starts with it
-- [`humanitl intercept`](#humanitl-intercept) Pause intercepting, resume it, or show whether it is paused
-- [`humanitl intercept status`](#humanitl-intercept-status) Show whether intercepting is on or paused, and since when
-- [`humanitl intercept pause`](#humanitl-intercept-pause) Pause intercepting until you resume it, the next session starts or the daemon stops
-- [`humanitl intercept resume`](#humanitl-intercept-resume) Resume intercepting: every request no rule decides waits again
+- [`humanitl intercept`](#humanitl-intercept) Pause holding requests, resume it, or show whether it is paused
+- [`humanitl intercept status`](#humanitl-intercept-status) Show whether holding is on or paused, and since when
+- [`humanitl intercept pause`](#humanitl-intercept-pause) Pause holding until you resume it, the next session starts or the background service stops
+- [`humanitl intercept resume`](#humanitl-intercept-resume) Resume holding: every request no rule decides waits again
 - [`humanitl egress`](#humanitl-egress) The decision proxy behind Humanitl (`egress.proxy`): show it, check the connection, store its credentials
-- [`humanitl egress status`](#humanitl-egress-status) Show the decision proxy as config.toml names it, the way out the running daemon takes, and whether credentials are stored
+- [`humanitl egress status`](#humanitl-egress-status) Show the decision proxy as config.toml names it, the way out the running background service takes, and whether credentials are stored
 - [`humanitl egress check`](#humanitl-egress-check) Open a tunnel through `egress.proxy` to a fixed target (example.com:443) and the TLS handshake in it, as config.toml says now. Sends no request, so nobody has to decide anything at the proxy
 - [`humanitl egress auth`](#humanitl-egress-auth) Store or remove the credentials of the decision proxy
 - [`humanitl egress auth set`](#humanitl-egress-auth-set) Store USER:PASSWORD in the system keyring and set `egress.proxy_auth_ref`. Read from stdin, never from the command line; at a terminal the input is hidden
 - [`humanitl egress auth remove`](#humanitl-egress-auth-remove) Remove the credentials and `egress.proxy_auth_ref`
-- [`humanitl agents`](#humanitl-agents) The agent depot: where each agent comes from (host or depot), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove a depot
-- [`humanitl agents status`](#humanitl-agents-status) Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. Nothing from the depot is started for this
-- [`humanitl agents source`](#humanitl-agents-source) Set where an agent comes from: `host` or `depot` (`agents.<id>.source`). Switching back to `host` keeps the depot
-- [`humanitl agents remove`](#humanitl-agents-remove) Remove the depot of an agent with its program, configuration and login; refused while a session uses it. The source stays as it is
-- [`humanitl agents install`](#humanitl-agents-install) Install an agent into the depot in a maintenance sandbox: no project, only the vendor's hosts without a hold, nothing downloaded runs on the host. Attaches to the run's terminal. The version is pinned; only `update` changes it
-- [`humanitl agents update`](#humanitl-agents-update) Update an agent in the depot in a maintenance sandbox, or switch back to a version the depot still holds (`--version`). Running sessions keep their version; the next one starts the new
-- [`humanitl agents login`](#humanitl-agents-login) Log an agent of the depot in, in a maintenance sandbox with the depot program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the depot. Attaches to the run's terminal; every session after it starts logged in
+- [`humanitl agents`](#humanitl-agents) Agents installed in isolation: where each agent comes from (this computer or installed in isolation), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove the isolated installation of an agent
+- [`humanitl agents status`](#humanitl-agents-status) Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. No agent installed in isolation is started for this
+- [`humanitl agents source`](#humanitl-agents-source) Set where an agent comes from: `host` (on this computer) or `depot` (installed in isolation), the key `agents.<id>.source`. Switching back to `host` keeps the isolated installation
+- [`humanitl agents remove`](#humanitl-agents-remove) Remove the isolated installation of an agent with its program, configuration and login; refused while a session uses it. The source stays as it is
+- [`humanitl agents install`](#humanitl-agents-install) Install an agent in isolation, in a maintenance sandbox: no project, only the vendor's hosts without a hold, nothing downloaded runs on the host. Shows the terminal of the installation. The version is pinned; only `update` changes it
+- [`humanitl agents update`](#humanitl-agents-update) Update an agent installed in isolation, in a maintenance sandbox, or switch back to a version its isolated installation still holds (`--version`). Running sessions keep their version; the next one starts the new
+- [`humanitl agents login`](#humanitl-agents-login) Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in
 - [`humanitl agents callback`](#humanitl-agents-callback) Deliver the callback URL from the browser's address bar into the running login, where the agent waits for it on its own loopback. Only exactly the agent's callback (`http://localhost:<port><path>?...`) is delivered, inside the sandbox; no port is forwarded. Not under Seatbelt (macOS): there only the device flow works
 - [`humanitl agents config`](#humanitl-agents-config) Change an agent's configuration: the agent runs on a writable copy of its configuration without a project; afterwards the changed files are listed, keys that run commands highlighted, and taken over only after confirmation
-- [`humanitl projects`](#humanitl-projects) The project register: the projects the daemon knows with their last start, agent and runs, and what was chosen for one of them
-- [`humanitl projects ls`](#humanitl-projects-ls) List the known projects, the latest start first: name, folder, agent, last start, runs, and whether a session runs or changes wait
-- [`humanitl projects show`](#humanitl-projects-show) Show one project by its folder: its entry and every key of its project choice with the chosen value, the value that applies and its origin
-- [`humanitl projects clean`](#humanitl-projects-clean) Clean up: the daemon lists every item it would delete (recorded requests with their bodies, waiting changes of a disposable run, project choices, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
-- [`humanitl projects forget`](#humanitl-projects-forget) Forget a project: its stored project choice and its register entry, shown as a plan and asked first. Recorded requests stay
+- [`humanitl projects`](#humanitl-projects) The project register: the projects the background service knows with their last start, agent and sessions, and what was chosen for one of them
+- [`humanitl projects ls`](#humanitl-projects-ls) List the known projects, the latest start first: name, folder, agent, last start, sessions, and whether a session runs or changes wait
+- [`humanitl projects show`](#humanitl-projects-show) Show one project by its folder: its entry and every key set for this project with the chosen value, the value that applies and its origin
+- [`humanitl projects clean`](#humanitl-projects-clean) Clean up: the background service lists every item it would delete (recorded requests with their bodies, waiting changes of a session with a working copy, project settings, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
+- [`humanitl projects forget`](#humanitl-projects-forget) Forget a project: its stored project settings and its register entry, shown as a plan and asked first. Recorded requests stay
 - [`humanitl projects proposal`](#humanitl-projects-proposal) Show the start proposal for a folder: every field of the first-start screen (agent and its source, folder mode, isolation, ask mode, model server, profile) with its options, the default, and why an option is not available. The defaults are the start that would happen without a screen. Nothing is saved
 - [`humanitl app`](#humanitl-app) Open the start window of the desktop app, with a folder preselected
-- [`humanitl settings`](#humanitl-settings) Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by a company policy read only
+- [`humanitl settings`](#humanitl-settings) Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by your company read only
 
 ## Configuration flags
 
@@ -233,19 +233,19 @@ Commands:
   sandbox    Start, plan and check the sandbox
   rules      List, add, change, reorder, dry-run and reload rules
   flows      The flows of this and earlier sessions
-  sessions   The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a sandbox run
-  audit      Verify and export the audit chain
+  sessions   The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a session
+  audit      Verify and export the tamper-evident log
   config     The resolved configuration and its schema
   daemon     The background service
   doctor     Check this machine: one line per precondition, with a fix
   update     Check for a newer Humanitl and install it
   llm        Find LLM servers in the local network
-  intercept  Pause intercepting, resume it, or show whether it is paused
+  intercept  Pause holding requests, resume it, or show whether it is paused
   egress     The decision proxy behind Humanitl (`egress.proxy`): show it, check the connection, store its credentials
-  agents     The agent depot: where each agent comes from (host or depot), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove a depot
-  projects   The project register: the projects the daemon knows with their last start, agent and runs, and what was chosen for one of them
+  agents     Agents installed in isolation: where each agent comes from (this computer or installed in isolation), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove the isolated installation of an agent
+  projects   The project register: the projects the background service knows with their last start, agent and sessions, and what was chosen for one of them
   app        Open the start window of the desktop app, with a folder preselected
-  settings   Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by a company policy read only
+  settings   Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by your company read only
   help       Print this message or the help of the given subcommand(s)
 
 Options:
@@ -262,7 +262,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -273,11 +273,11 @@ Options:
 Exit codes:
   0   the command did what it says
   1   user error; the diagnostic on stderr says what and why
-  2   the daemon is not reachable
+  2   the background service is not reachable
   3   a sandbox isolation check failed
   4   a security violation, for example an authority mismatch
   10  rules test: the request would be blocked
-  11  rules test: the request would be held for a decision
+  11  rules test: the request would wait for a decision
 
 A failing command writes a diagnostic block to stderr, or with --json one line
 of JSON to stdout.
@@ -296,7 +296,7 @@ Arguments:
 
 Options:
       --disposable
-          Keep the project folder untouched: it lies read-only under a layer (in RAM on Linux, an APFS clone on macOS), and after the run `humanitl sandbox changes` shows what the agent changed, `apply` writes it and `discard` drops it. The same as sandbox.mode = "disposable" for this run: where the system cannot do it, the start refuses instead of writing to the folder. Without this flag and without --direct the run follows sandbox.mode, by default "auto": disposable where the system allows it, otherwise direct with a notice
+          Keep the project folder untouched: the agent writes into a working copy (in RAM on Linux, an APFS clone on macOS), and after the session `humanitl sandbox changes` shows what the agent changed, `apply` writes it and `discard` drops it. The same as sandbox.mode = "disposable" for this session: where the system cannot do it, the start refuses instead of writing to the folder. Without this flag and without --direct the session follows sandbox.mode, by default "auto": a working copy where the system allows it, otherwise direct with a notice
 
       --json
           Machine-readable output: one JSON value on stdout, diagnostics included
@@ -305,7 +305,7 @@ Options:
           Read this config file instead of the one in the user's config directory
 
       --direct
-          Let the agent write to the project folder directly, as without the disposable sandbox. The same as sandbox.mode = "direct" for this run
+          Let the agent write to the project folder directly, without a working copy. The same as sandbox.mode = "direct" for this session
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -317,7 +317,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -328,13 +328,13 @@ Options:
 ```text
 Start an agent in a project folder and land in its terminal; afterwards choose what to keep.
 
-`humanitl go claude` starts Claude Code in the current folder. A known project starts with its project choice. The first start in a new project shows one screen with the defaults of the start proposal: Enter starts with them, `a` customizes, Esc or q cancels (nothing is saved or started, exit 130); the choice is kept for the project, and the next start shows no screen. With --yes, --json or without a terminal there is no screen: one line on stderr names the defaults, they are saved, and the agent starts. The agent word and the switches hold for this start only and never change the stored project choice. This terminal is handed to the agent as soon as the session runs. While the session starts, a rotating fist is shown for at least one second (off with `terminal.splash = false`, without colour with `NO_COLOR`, never with --json or without a terminal). When the agent ends and changes wait in the disposable layer, the command lists them and asks whether to apply, discard or keep them for later.
+`humanitl go claude` starts Claude Code in the current folder. A known project starts with the settings of this project. The first start in a new project shows one screen with the defaults of the start proposal: Enter starts with them, `a` customizes, Esc or q cancels (nothing is saved or started, exit 130); the choice is kept for the project, and the next start shows no screen. With --yes, --json or without a terminal there is no screen: one line on stderr names the defaults, they are saved, and the agent starts. The agent word and the switches hold for this start only and never change the stored settings of the project. This terminal is handed to the agent as soon as the session runs. While the session starts, a rotating fist is shown for at least one second (off with `terminal.splash = false`, without colour with `NO_COLOR`, never with --json or without a terminal). When the agent ends and changes wait in the working copy, the command lists them and asks whether to apply, discard or keep them for later.
 
 Usage: humanitl go [OPTIONS] [AGENT] [-- <CMD>...]
 
 Arguments:
   [AGENT]
-          The agent to start, by the id of its adapter as `humanitl agents status` lists them (opencode, pi, claude, codex, agy); its program comes from the host or the agent depot as `agents.source` says. Without it, the agent of the project choice, for a new project the default. Always the agent: a folder of the same name is chosen with --dir
+          The agent to start, by the id of its adapter as `humanitl agents status` lists them (opencode, pi, claude, codex, agy); its program comes from this computer or is installed in isolation, as `agents.source` says. Without it, the agent chosen for this project, for a new project the default. Always the agent: a folder of the same name is chosen with --dir
 
   [CMD]...
           The command to run in the sandbox, after `--`. With an AGENT these are arguments for the agent (`humanitl go claude -- --resume`); without one, the command replaces the agent
@@ -350,7 +350,7 @@ Options:
           Read this config file instead of the one in the user's config directory
 
       --disposable
-          Keep the project folder untouched for this start: the agent writes into a disposable layer, and afterwards you choose what to keep
+          Keep the project folder untouched for this start: the agent writes into a working copy, and afterwards you choose what to keep
 
       --rw
           Let the agent write to the project folder directly for this start
@@ -365,13 +365,13 @@ Options:
           Let the agent only read the project folder for this start
 
       --kernel
-          Start at the kernel level (an own guest kernel) for this start: raises `sandbox.min_isolation` to "kernel" like --sandbox-min-isolation kernel. Where the kernel level is not available the start is refused with its finding; it never falls back to a weaker level
+          Start at the isolation level Own kernel (a guest kernel of its own) for this start: raises `sandbox.min_isolation` to "kernel" like --sandbox-min-isolation kernel. Where that level is not available the start is refused with its finding; it never falls back to a weaker level
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
       --yes
-          Start a new project without the first-start screen: one line on stderr names the defaults of the start proposal, they are saved as the project choice, and the agent starts. Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference) either; the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with --json nobody is asked: the notice is one line on stderr and the next start shows it again
+          Start a new project without the first-start screen: one line on stderr names the defaults of the start proposal, they are saved as the settings of this project, and the agent starts. Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference) either; the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with --json nobody is asked: the notice is one line on stderr and the next start shows it again
 
   -h, --help
           Print help (see a summary with '-h')
@@ -389,12 +389,12 @@ Commands:
   argv      Print the bwrap command line for the current profile without starting it
   check     Start a short-lived sandbox and show the three isolation guarantees
   backends  List the sandbox backends of this system: the isolation level each offers, whether a start with it would pass, which one sandbox.backend chooses, and what is missing
-  plan      Show what a start in this project would get, without starting: profile, project folder, mode, and the saved model server with the place its choice comes from (this run, the project, a profile or llm.active)
-  attach    Attach this terminal to the running session
+  plan      Show what a start in this project would get, without starting: profile, project folder, mode, and the saved model server with the place its choice comes from (this session, the project, a profile or llm.active)
+  attach    Open the running session again in this terminal
   exec      Open a further shell in the running sandbox, next to the agent
-  changes   Show what a disposable run changed: files changed, created and deleted, with a diff for text files and size and hash for others
-  apply     Write the changes of a disposable run to the project folder and discard the rest
-  discard   Drop all changes of a disposable run. Asks first
+  changes   Show what a session with a working copy changed: files changed, created and deleted, with a diff for text files and size and hash for others
+  apply     Write the changes of a session with a working copy to the project folder and discard the rest
+  discard   Drop all changes of a session with a working copy. Asks first
   image     The image a container sandbox starts from, when its root is an image
   help      Print this message or the help of the given subcommand(s)
 
@@ -412,7 +412,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -440,10 +440,10 @@ Options:
           Read this config file instead of the one in the user's config directory
 
       --disposable
-          Run with the project folder read-only under a layer (in RAM on Linux, an APFS clone on macOS); at the end the changes are listed and discarded (this command keeps no layer; `humanitl run --disposable` keeps them for apply). Without this flag the run is direct unless sandbox.mode is "disposable": the default "auto" means direct here, because nothing could apply the changes afterwards
+          Run with a working copy of the project folder (in RAM on Linux, an APFS clone on macOS); at the end the changes are listed and discarded (this command keeps no working copy; `humanitl run --disposable` keeps them for apply). Without this flag the session is direct unless `sandbox.mode` is `disposable`: the default "auto" means direct here, because nothing could apply the changes afterwards
 
       --direct
-          Run direct even if sandbox.mode is "disposable"
+          Run direct even if `sandbox.mode` is `disposable`
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -455,7 +455,7 @@ Options:
           Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference); the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with --json the notice is one line on stderr and nobody is asked
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -491,7 +491,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -518,7 +518,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -529,7 +529,7 @@ Options:
 ```text
 List the sandbox backends of this system: the isolation level each offers, whether a start with it would pass, which one sandbox.backend chooses, and what is missing.
 
-Asks the daemon (`SandboxBackends`) and starts nothing; `humanitl doctor` makes the probe start. A backend that is not available is never replaced by another one: choose it with `--backend NAME` on `humanitl run` or `humanitl sandbox run`, and the start fails with the reason shown here.
+Asks the background service (`SandboxBackends`) and starts nothing; `humanitl doctor` makes the probe start. A backend that is not available is never replaced by another one: choose it with `--backend NAME` on `humanitl run` or `humanitl sandbox run`, and the start fails with the reason shown here.
 
 Usage: humanitl sandbox backends [OPTIONS]
 
@@ -547,7 +547,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -556,9 +556,9 @@ Options:
 ## humanitl sandbox plan
 
 ```text
-Show what a start in this project would get, without starting: profile, project folder, mode, and the saved model server with the place its choice comes from (this run, the project, a profile or llm.active).
+Show what a start in this project would get, without starting: profile, project folder, mode, and the saved model server with the place its choice comes from (this session, the project, a profile or llm.active).
 
-Takes the flags of `humanitl run`: `--profile NAME` is the session profile here (not the profile of the sandbox backend; that is `--sandbox-profile`), and `--llm NAME` shows the server a `humanitl run --llm NAME` would get. Asks the daemon (Sandbox Plan); while a session runs, it shows that session's server.
+Takes the flags of `humanitl run`: `--profile NAME` is the profile of the session here (not the profile of the sandbox backend; that is `--sandbox-profile`), and `--llm NAME` shows the server a `humanitl run --llm NAME` would get. Asks the background service (Sandbox Plan); while a session runs, it shows that session's server.
 
 Usage: humanitl sandbox plan [OPTIONS]
 
@@ -576,7 +576,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -585,15 +585,15 @@ Options:
 ## humanitl sandbox attach
 
 ```text
-Attach this terminal to the running session.
+Open the running session again in this terminal.
 
-One client writes, any number watch. Ctrl+C goes to the session's terminal as byte 0x03, which interrupts its foreground program, as in any terminal; this terminal itself never reaches the sandbox. The session keeps running after a detach, and a later attach shows it.
+One client writes, any number watch. Ctrl+C goes to the session's terminal as byte 0x03, which interrupts its foreground program, as in any terminal; this terminal itself never reaches the sandbox. Ctrl+B d keeps the session running in the background, and humanitl sandbox attach opens it again.
 
 The prefix key (terminal.prefix, default Ctrl+B as in tmux, --prefix for one call) is followed by a fixed table. The same table works in humanitl run -- CMD at a terminal and in humanitl go:
 
-  Ctrl+B d  detach; the session keeps running
+  Ctrl+B d  keep the session running in the background
   Ctrl+B ,  settings over the agent; Esc returns to it
-  Ctrl+B i  interceptor over the agent: decide held requests; Esc returns
+  Ctrl+B i  Decisions: decide requests that wait for a decision; Esc returns
   Ctrl+B ?  this help
   Ctrl+B Ctrl+B or Ctrl+B b  send Ctrl+B once to the agent
             (a tmux in the sandbox, readline's one character back)
@@ -610,18 +610,18 @@ Options:
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --read-only
-          Watch without sending anything. Ctrl+B d detaches here too, and so does Ctrl+C
+          Watch without sending anything. Ctrl+B d leaves the view here too, and so does Ctrl+C
 
       --config <PATH>
           Read this config file instead of the one in the user's config directory
 
       --prefix <SPEC>
-          The prefix key: ctrl-a to ctrl-z (not ctrl-h, ctrl-i, ctrl-j, ctrl-m: Backspace, Tab and Enter send them), ctrl-\, ctrl-], ctrl-^, ctrl-_, or none for no prefix key, so that every byte goes to the agent. Default from `terminal.prefix`, which is ctrl-b. The old name --detach-keys still works
+          The prefix key: ctrl-a to ctrl-z (not ctrl-h, ctrl-i, ctrl-j, ctrl-m: Backspace, Tab and Enter send them), ctrl-\, ctrl-], ctrl-^, ctrl-_, or none for no prefix key, so that every byte goes to the agent. Default from `terminal.prefix`, which is ctrl-b. The old name `--detach-keys` still works
 
           [alias: --detach-keys]
 
       --shell <ID>
-          Attach to a further shell from `humanitl sandbox exec` instead of the agent's terminal
+          Open a further shell from `humanitl sandbox exec` again instead of the agent's terminal
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -630,7 +630,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -641,7 +641,7 @@ Options:
 ```text
 Open a further shell in the running sandbox, next to the agent.
 
-Like docker exec: the shell gets a terminal of its own, the agent keeps running and keeps its terminal. The shell carries the same limits as the agent (filter, mounts, network through the proxy, rules) and sees the same project folder. It ends when its process exits or when the sandbox stops; at most four live at a time. Detach with Ctrl+B d, attach again with `humanitl sandbox attach --shell ID`. Without a terminal on stdin the command only watches the output.
+Like docker exec: the shell gets a terminal of its own, the agent keeps running and keeps its terminal. The shell carries the same limits as the agent (filter, mounts, network through the proxy, rules) and sees the same project folder. It ends when its process exits or when the sandbox stops; at most four live at a time. Ctrl+B d keeps it running in the background, `humanitl sandbox attach --shell ID` opens it again. Without a terminal on stdin the command only watches the output.
 
 Usage: humanitl sandbox exec [OPTIONS] [-- <CMD>...]
 
@@ -654,7 +654,7 @@ Options:
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --prefix <SPEC>
-          The prefix key, as for `humanitl sandbox attach`; the old name --detach-keys still works
+          The prefix key, as for `humanitl sandbox attach`; the old name `--detach-keys` still works
 
           [alias: --detach-keys]
 
@@ -668,7 +668,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -677,7 +677,7 @@ Options:
 ## humanitl sandbox changes
 
 ```text
-Show what a disposable run changed: files changed, created and deleted, with a diff for text files and size and hash for others.
+Show what a session with a working copy changed: files changed, created and deleted, with a diff for text files and size and hash for others.
 
 Each row starts with the id that `humanitl sandbox apply` takes. A conflict means the file changed in the project since the start; a change marked "never applied" (a symbolic link out of the project, a device, FIFO or socket) is not written to the host.
 
@@ -700,7 +700,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -709,7 +709,7 @@ Options:
 ## humanitl sandbox apply
 
 ```text
-Write the changes of a disposable run to the project folder and discard the rest.
+Write the changes of a session with a working copy to the project folder and discard the rest.
 
 Without IDs all changes; with IDs only those. Asks before it writes. Nothing is written when one of the chosen changes cannot be applied as it is; the changes keep waiting then.
 
@@ -739,7 +739,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -748,7 +748,7 @@ Options:
 ## humanitl sandbox discard
 
 ```text
-Drop all changes of a disposable run. Asks first
+Drop all changes of a session with a working copy. Asks first
 
 Usage: humanitl sandbox discard [OPTIONS]
 
@@ -769,7 +769,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -800,7 +800,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -813,7 +813,7 @@ Pull an image into the local storage of the container engine, pinned by its dige
 
 Pulling uses the network directly: the container engine downloads the image from the registry its name names, not through the Humanitl proxy, without its rules and without the proxy variables of this shell. No start ever pulls; a start whose image is missing or holds another digest stops with `SANDBOX_043` and names this command. Says so and asks first.
 
-The pull goes to the backend a start would take: `--backend NAME` or `HUMANITL_SANDBOX__BACKEND` as with `humanitl run`, otherwise sandbox.backend of the daemon.
+The pull goes to the backend a start would take: `--backend NAME` or `HUMANITL_SANDBOX__BACKEND` as with `humanitl run`, otherwise sandbox.backend of the background service.
 
 Usage: humanitl sandbox image pull [OPTIONS] [REFERENCE]
 
@@ -838,7 +838,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -853,7 +853,7 @@ Usage: humanitl rules [OPTIONS] <COMMAND>
 
 Commands:
   list     List the rules in the order in which they are evaluated
-  add      Add a rule. The daemon checks it and answers with the whole set
+  add      Add a rule. The background service checks it and answers with the whole set
   update   Change one rule. What is not given stays as it is
   remove   Remove one rule
   reorder  Move one rule to another place inside its own group
@@ -878,7 +878,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -908,7 +908,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -917,7 +917,7 @@ Options:
 ## humanitl rules add
 
 ```text
-Add a rule. The daemon checks it and answers with the whole set
+Add a rule. The background service checks it and answers with the whole set
 
 Usage: humanitl rules add [OPTIONS]
 
@@ -951,7 +951,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
       --scheme <S>
           Only requests with this scheme
@@ -1025,7 +1025,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
       --scheme <S>
           Only requests with this scheme
@@ -1083,7 +1083,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1117,7 +1117,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1160,7 +1160,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
       --scheme <S>
           Only requests with this scheme
@@ -1190,7 +1190,7 @@ Options:
           [possible values: true, false]
 
       --scan <N>
-          How many of the most recently recorded requests to check; 0 means the daemon's default
+          How many of the most recently recorded requests to check; 0 means the background service's default
 
           [default: 0]
 
@@ -1223,7 +1223,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1254,7 +1254,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1281,7 +1281,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1322,7 +1322,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1355,7 +1355,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1366,7 +1366,7 @@ Options:
 ```text
 List flows, newest first; --asc turns the order around.
 
-SIZE is request plus response in bytes, MS the duration in milliseconds, PATH shortened in the middle to 40 characters. What the daemon does not know stays a dash.
+SIZE is request plus response in bytes, MS the duration in milliseconds, PATH shortened in the middle to 40 characters. What the background service does not know stays a dash.
 
 ID is the end of the flow id, as many characters as it takes to tell the rows of this page apart and at least eight; `flows show` takes it as it stands. DECISION reads `aborted` where the client gave up its TLS connection to the proxy before there was anything to decide (nobody blocked it; `flows show` names the cause), `passthrough` for the requests to the model endpoint, which only --passthrough lists, and `forward` for a request the decision proxy decided (`hold.ask_mode = "upstream"`); STATUS is its answer.
 
@@ -1374,14 +1374,14 @@ Usage: humanitl flows list [OPTIONS] [FILTER]...
 
 Arguments:
   [FILTER]...
-          The filter, for example `host:github.com state:blocked`. Several words are joined with one space and passed to the daemon unchanged
+          The filter, for example `host:github.com state:blocked`. Several words are joined with one space and passed to the background service unchanged
 
 Options:
       --json
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --limit <N>
-          At most this many rows; 0 means the daemon's default
+          At most this many rows; 0 means the background service's default
 
           [default: 0]
 
@@ -1407,7 +1407,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1446,7 +1446,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1498,7 +1498,7 @@ Options:
           Path glob of the rule, or a regular expression when it starts with `~`
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
       --remember-expires <WHEN>
           never, session, or a point in time in RFC 3339. Without it: session
@@ -1513,14 +1513,14 @@ Options:
 ## humanitl sessions
 
 ```text
-The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a sandbox run.
+The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a session.
 
 Without a subcommand: the running session, or the one a start here would get, its state and the mode line: who decides a request without a rule, with `hold.ask_mode = "upstream"` the decision proxy as `HOST:PORT` and who resolves names.
 
 Usage: humanitl sessions [OPTIONS] [COMMAND]
 
 Commands:
-  summary  Show what a sandbox run changed in the project
+  summary  Show what a session in a sandbox changed in the project
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1537,7 +1537,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1546,9 +1546,9 @@ Options:
 ## humanitl sessions summary
 
 ```text
-Show what a sandbox run changed in the project.
+Show what a session in a sandbox changed in the project.
 
-Changed files, possible secrets and symlinks that leave the project. ID is the sandbox id from the log line of the run or from `humanitl sandbox` in the window; it is the only value this command needs.
+Changed files, possible secrets and symlinks that leave the project. ID is the sandbox id from the log line of the session or from `humanitl sandbox` in the window; it is the only value this command needs.
 
 Every path comes from the agent and is shown, never reopened: two different names can look the same, so each row carries the first 16 hex characters of the sha256 of the real name.
 
@@ -1572,7 +1572,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1581,12 +1581,12 @@ Options:
 ## humanitl audit
 
 ```text
-Verify and export the audit chain
+Verify and export the tamper-evident log
 
 Usage: humanitl audit [OPTIONS] <COMMAND>
 
 Commands:
-  verify  Check the hash chain: every record, its predecessor and the anchors
+  verify  Check the tamper-evident log: every record, its predecessor and the anchors
   export  Write the records to a file, as JSON lines or as CSV
   help    Print this message or the help of the given subcommand(s)
 
@@ -1604,7 +1604,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1613,13 +1613,13 @@ Options:
 ## humanitl audit verify
 
 ```text
-Check the hash chain: every record, its predecessor and the anchors
+Check the tamper-evident log: every record, its predecessor and the anchors
 
 Usage: humanitl audit verify [OPTIONS]
 
 Options:
       --file <PATH>
-          Verify this file instead of asking the daemon; without key and anchors, so the answer is weaker and says so
+          Verify this file instead of asking the background service; without key and anchors, so the answer is weaker and says so
 
       --json
           Machine-readable output: one JSON value on stdout, diagnostics included
@@ -1634,7 +1634,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1675,10 +1675,10 @@ Options:
           Only records before this point in time (RFC 3339)
 
       --file <PATH>
-          Export this file instead of asking the daemon
+          Export this file instead of asking the background service
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1696,8 +1696,8 @@ Commands:
   set      Write one key into config.toml, after checking it against the schema
   schema   Print the JSON schema of the configuration, or the list of profiles
   edit     Open config.toml in $VISUAL or $EDITOR and check it afterwards
-  catalog  Print the settings catalog of the running daemon: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
-  paths    Print where Humanitl keeps your data: configuration, recordings, the project register, the agent depot and the audit chain
+  catalog  Print the settings catalog of the running background service: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
+  paths    Print where Humanitl keeps your data: configuration, recordings, the project register, the agents installed in isolation and the tamper-evident log
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1714,7 +1714,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1748,7 +1748,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1773,7 +1773,7 @@ Options:
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --project
-          Write into the profile of this project instead of the global file
+          Write into the profile of this project (level This project) instead of your own `config.toml` for all projects (level Mine)
 
       --config <PATH>
           Read this config file instead of the one in the user's config directory
@@ -1785,7 +1785,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1815,7 +1815,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1842,7 +1842,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1851,7 +1851,7 @@ Options:
 ## humanitl config catalog
 
 ```text
-Print the settings catalog of the running daemon: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
+Print the settings catalog of the running background service: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
 
 Usage: humanitl config catalog [OPTIONS]
 
@@ -1860,7 +1860,7 @@ Options:
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --project <PATH>
-          Resolve as a start in this project folder would, with its project choice
+          Resolve as a start in this project folder would, with the settings of this project
 
       --config <PATH>
           Read this config file instead of the one in the user's config directory
@@ -1875,7 +1875,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1884,7 +1884,7 @@ Options:
 ## humanitl config paths
 
 ```text
-Print where Humanitl keeps your data: configuration, recordings, the project register, the agent depot and the audit chain.
+Print where Humanitl keeps your data: configuration, recordings, the project register, the agents installed in isolation and the tamper-evident log.
 
 One line per directory, NAME and PATH: `config` and `data`, on macOS also `support` (Application Support) and `logs`. --json gives the same as a list. A project folder is never among them. This is the list `uninstall.sh --purge` deletes from; the command itself opens and creates no file.
 
@@ -1904,7 +1904,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1918,12 +1918,12 @@ The background service
 Usage: humanitl daemon [OPTIONS] <COMMAND>
 
 Commands:
-  status          Ask the daemon who it is
-  install         Write the systemd user unit that starts the daemon at login
-  logs            Show the journal of the daemon: journalctl --user -u humanitld
+  status          Ask the background service who it is
+  install         Write the systemd user unit that starts the background service at login
+  logs            Show the journal of the background service: journalctl --user -u humanitld
   restart         Restart the background service: launchctl kickstart on macOS, systemctl --user restart on Linux
-  uninstall       Stop and disable the service and remove the unit daemon install wrote
-  retire-if-idle  Ask the daemon to end now if no agent session holds it (after an upgrade)
+  uninstall       Stop and disable the service and remove the unit `humanitl daemon install` wrote
+  retire-if-idle  Ask the background service to end now if no agent session holds it (after an upgrade)
   help            Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1940,7 +1940,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1949,7 +1949,7 @@ Options:
 ## humanitl daemon status
 
 ```text
-Ask the daemon who it is
+Ask the background service who it is
 
 Usage: humanitl daemon status [OPTIONS]
 
@@ -1967,7 +1967,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -1976,7 +1976,7 @@ Options:
 ## humanitl daemon install
 
 ```text
-Write the systemd user unit that starts the daemon at login
+Write the systemd user unit that starts the background service at login
 
 Usage: humanitl daemon install [OPTIONS]
 
@@ -1993,7 +1993,7 @@ Options:
       --no-start
           Write the unit, but do not tell systemd about it.
 
-          Without this, the command runs `systemctl --user daemon-reload` and `systemctl --user enable --now humanitld.service` after writing. Never with sudo: the daemon is a user service.
+          Without this, the command runs `systemctl --user daemon-reload` and `systemctl --user enable --now humanitld.service` after writing. Never with sudo: the background service is a user service.
 
       --bin-dir <DIR>
           Take humanitld and humanitl-shim from this directory instead of from the directory of the running humanitl.
@@ -2007,12 +2007,12 @@ Options:
           Only the result, no notes
 
       --refresh
-          Only from an `AppImage`, and only when daemon install ran before: if the installed copy is another version, copy this one and restart the service. Otherwise do nothing.
+          Only from an `AppImage`, and only when `humanitl daemon install` ran before: if the installed copy is another version, copy this one and restart the service. Otherwise do nothing.
 
           The `AppImage` runs this at every start (`AppRun`, HUM-077); the first install stays a click in the setup or `--cli daemon install`.
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2021,7 +2021,7 @@ Options:
 ## humanitl daemon logs
 
 ```text
-Show the journal of the daemon: journalctl --user -u humanitld
+Show the journal of the background service: journalctl --user -u humanitld
 
 Usage: humanitl daemon logs [OPTIONS]
 
@@ -2045,7 +2045,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2072,7 +2072,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2081,7 +2081,7 @@ Options:
 ## humanitl daemon uninstall
 
 ```text
-Stop and disable the service and remove the unit daemon install wrote
+Stop and disable the service and remove the unit `humanitl daemon install` wrote
 
 Usage: humanitl daemon uninstall [OPTIONS]
 
@@ -2102,7 +2102,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2111,7 +2111,7 @@ Options:
 ## humanitl daemon retire-if-idle
 
 ```text
-Ask the daemon to end now if no agent session holds it (after an upgrade)
+Ask the background service to end now if no agent session holds it (after an upgrade)
 
 Usage: humanitl daemon retire-if-idle [OPTIONS]
 
@@ -2129,7 +2129,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2149,7 +2149,7 @@ Options:
       --probe-llm
           Contact llm.endpoint as part of the report; without this, doctor opens no connection at all.
 
-          The endpoint is named on stderr before it is contacted. The probe runs in the daemon (ProbeLlm): GET requests for the model list of the endpoint (and /api/tags first on a plain Ollama server without a path prefix), no credentials, no redirects.
+          The endpoint is named on stderr before it is contacted. The probe runs in the background service (ProbeLlm): GET requests for the model list of the endpoint (and /api/tags first on a plain Ollama server without a path prefix), no credentials, no redirects.
 
       --config <PATH>
           Read this config file instead of the one in the user's config directory
@@ -2166,7 +2166,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2198,7 +2198,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2209,7 +2209,7 @@ Options:
 ```text
 Ask GitHub now whether a newer release exists.
 
-The daemon fetches the release's update manifest and checks its Ed25519 signature against the key built into Humanitl before it believes the version. It asks even when update.check is off.
+The background service fetches the release's update manifest and checks its Ed25519 signature against the key built into Humanitl before it believes the version. It asks even when update.check is off.
 
 Usage: humanitl update check [OPTIONS]
 
@@ -2227,7 +2227,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2238,7 +2238,7 @@ Options:
 ```text
 Install the newer release this installation can take.
 
-macOS app, unpacked archive or `AppImage`: the daemon downloads the file the signed manifest names, checks size and SHA-256, unpacks, checks and swaps it, keeping the previous version until the swap succeeded. A package from the apt or dnf repository: runs `pkexec apt-get install --only-upgrade -y humanitl` or `pkexec dnf upgrade -y humanitl`. Anything else (AUR, a package without repository) prints the command to run.
+macOS app, unpacked archive or `AppImage`: the background service downloads the file the signed manifest names, checks size and SHA-256, unpacks, checks and swaps it, keeping the previous version until the swap succeeded. A package from the apt or dnf repository: runs `pkexec apt-get install --only-upgrade -y humanitl` or `pkexec dnf upgrade -y humanitl`. Anything else (AUR, a package without repository) prints the command to run.
 
 Usage: humanitl update apply [OPTIONS]
 
@@ -2256,7 +2256,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2290,7 +2290,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2325,7 +2325,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2336,7 +2336,7 @@ Options:
 ```text
 Ask one endpoint what it is: which API answered, its models, how long.
 
-GET requests in the daemon for the model list of the endpoint (and /api/tags first on a plain Ollama server without a path prefix), no credentials and no redirects. Nothing goes through the sandbox.
+GET requests in the background service for the model list of the endpoint (and /api/tags first on a plain Ollama server without a path prefix), no credentials and no redirects. Nothing goes through the sandbox.
 
 Usage: humanitl llm test [OPTIONS] <URL>
 
@@ -2349,13 +2349,13 @@ Options:
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --timeout-ms <N>
-          Deadline for the whole probe; without it the daemon's default
+          Deadline for the whole probe; without it the background service's default
 
       --config <PATH>
           Read this config file instead of the one in the user's config directory
 
       --with-key
-          Send the stored access key along, if URL has the origin of llm.endpoint; the daemon never gives it to another address
+          Send the stored access key along, if URL has the origin of llm.endpoint; the background service never gives it to another address
 
       --server <NAME>
           With --with-key: the key of this saved server instead of the active one, sent only if URL has the origin of that server
@@ -2367,7 +2367,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2405,7 +2405,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2435,7 +2435,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2465,7 +2465,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2495,7 +2495,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2517,8 +2517,8 @@ Commands:
   rename    Rename a server. Its key stays where it is
   rm        Remove a server and, unless --keep-key, its key from the keyring
   edit      Change the address or the models of a saved server without making it the default. Its key stays and goes only to its own address
-  assign    Let a session profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
-  unassign  Remove the server a session profile or a project uses; it then uses the default
+  assign    Let a profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
+  unassign  Remove the server a profile or a project uses; it then uses the default
   confirm   Confirm the saved server the project in a folder chooses, so that a session there starts with it
   help      Print this message or the help of the given subcommand(s)
 
@@ -2536,7 +2536,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2563,7 +2563,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2608,7 +2608,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2639,7 +2639,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2673,7 +2673,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2710,7 +2710,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2755,7 +2755,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2764,7 +2764,7 @@ Options:
 ## humanitl llm server assign
 
 ```text
-Let a session profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
+Let a profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
 
 Usage: humanitl llm server assign [OPTIONS] <--profile <PROFILE>|--project [<DIR>]> <NAME>
 
@@ -2777,7 +2777,7 @@ Options:
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --profile <PROFILE>
-          A session profile (`profiles/<name>.toml`)
+          A profile (`profiles/<name>.toml`)
 
       --config <PATH>
           Read this config file instead of the one in the user's config directory
@@ -2798,7 +2798,7 @@ Options:
 ## humanitl llm server unassign
 
 ```text
-Remove the server a session profile or a project uses; it then uses the default
+Remove the server a profile or a project uses; it then uses the default
 
 Usage: humanitl llm server unassign [OPTIONS] <--profile <PROFILE>|--project [<DIR>]>
 
@@ -2807,7 +2807,7 @@ Options:
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --profile <PROFILE>
-          A session profile (`profiles/<name>.toml`)
+          A profile (`profiles/<name>.toml`)
 
       --config <PATH>
           Read this config file instead of the one in the user's config directory
@@ -2853,7 +2853,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2862,14 +2862,14 @@ Options:
 ## humanitl intercept
 
 ```text
-Pause intercepting, resume it, or show whether it is paused
+Pause holding requests, resume it, or show whether it is paused
 
 Usage: humanitl intercept [OPTIONS] <COMMAND>
 
 Commands:
-  status  Show whether intercepting is on or paused, and since when
-  pause   Pause intercepting until you resume it, the next session starts or the daemon stops
-  resume  Resume intercepting: every request no rule decides waits again
+  status  Show whether holding is on or paused, and since when
+  pause   Pause holding until you resume it, the next session starts or the background service stops
+  resume  Resume holding: every request no rule decides waits again
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -2886,7 +2886,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2895,7 +2895,7 @@ Options:
 ## humanitl intercept status
 
 ```text
-Show whether intercepting is on or paused, and since when
+Show whether holding is on or paused, and since when
 
 Usage: humanitl intercept status [OPTIONS]
 
@@ -2913,7 +2913,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2922,9 +2922,9 @@ Options:
 ## humanitl intercept pause
 
 ```text
-Pause intercepting until you resume it, the next session starts or the daemon stops.
+Pause holding until you resume it, the next session starts or the background service stops.
 
-While paused, a request that would wait for your decision goes out at once instead of being held, and is recorded with the reason "paused". Without a hold deadline (--ask none) nothing waits, and the pause changes nothing. Block rules, the hard block on verified secrets, the sandbox and the recording stay. The agent in the sandbox is not told. No setting makes the pause permanent.
+While paused, a request that would wait for your decision goes out at once instead of waiting, and is recorded with the reason "paused". When nobody is asked (--ask none) nothing waits, and the pause changes nothing. Block rules, the hard block on verified secrets, the sandbox and the recording stay. The agent in the sandbox is not told. No setting makes the pause permanent.
 
 Usage: humanitl intercept pause [OPTIONS]
 
@@ -2942,7 +2942,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2951,7 +2951,7 @@ Options:
 ## humanitl intercept resume
 
 ```text
-Resume intercepting: every request no rule decides waits again
+Resume holding: every request no rule decides waits again
 
 Usage: humanitl intercept resume [OPTIONS]
 
@@ -2969,7 +2969,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -2983,7 +2983,7 @@ The decision proxy behind Humanitl (`egress.proxy`): show it, check the connecti
 Usage: humanitl egress [OPTIONS] <COMMAND>
 
 Commands:
-  status  Show the decision proxy as config.toml names it, the way out the running daemon takes, and whether credentials are stored
+  status  Show the decision proxy as config.toml names it, the way out the running background service takes, and whether credentials are stored
   check   Open a tunnel through `egress.proxy` to a fixed target (example.com:443) and the TLS handshake in it, as config.toml says now. Sends no request, so nobody has to decide anything at the proxy
   auth    Store or remove the credentials of the decision proxy
   help    Print this message or the help of the given subcommand(s)
@@ -3002,7 +3002,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3011,7 +3011,7 @@ Options:
 ## humanitl egress status
 
 ```text
-Show the decision proxy as config.toml names it, the way out the running daemon takes, and whether credentials are stored
+Show the decision proxy as config.toml names it, the way out the running background service takes, and whether credentials are stored
 
 Usage: humanitl egress status [OPTIONS]
 
@@ -3029,7 +3029,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3056,7 +3056,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3088,7 +3088,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3115,7 +3115,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3142,7 +3142,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3151,17 +3151,17 @@ Options:
 ## humanitl agents
 
 ```text
-The agent depot: where each agent comes from (host or depot), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove a depot
+Agents installed in isolation: where each agent comes from (this computer or installed in isolation), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove the isolated installation of an agent
 
 Usage: humanitl agents [OPTIONS] <COMMAND>
 
 Commands:
-  status    Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. Nothing from the depot is started for this
-  source    Set where an agent comes from: `host` or `depot` (`agents.<id>.source`). Switching back to `host` keeps the depot
-  remove    Remove the depot of an agent with its program, configuration and login; refused while a session uses it. The source stays as it is
-  install   Install an agent into the depot in a maintenance sandbox: no project, only the vendor's hosts without a hold, nothing downloaded runs on the host. Attaches to the run's terminal. The version is pinned; only `update` changes it
-  update    Update an agent in the depot in a maintenance sandbox, or switch back to a version the depot still holds (`--version`). Running sessions keep their version; the next one starts the new
-  login     Log an agent of the depot in, in a maintenance sandbox with the depot program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the depot. Attaches to the run's terminal; every session after it starts logged in
+  status    Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. No agent installed in isolation is started for this
+  source    Set where an agent comes from: `host` (on this computer) or `depot` (installed in isolation), the key `agents.<id>.source`. Switching back to `host` keeps the isolated installation
+  remove    Remove the isolated installation of an agent with its program, configuration and login; refused while a session uses it. The source stays as it is
+  install   Install an agent in isolation, in a maintenance sandbox: no project, only the vendor's hosts without a hold, nothing downloaded runs on the host. Shows the terminal of the installation. The version is pinned; only `update` changes it
+  update    Update an agent installed in isolation, in a maintenance sandbox, or switch back to a version its isolated installation still holds (`--version`). Running sessions keep their version; the next one starts the new
+  login     Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in
   callback  Deliver the callback URL from the browser's address bar into the running login, where the agent waits for it on its own loopback. Only exactly the agent's callback (`http://localhost:<port><path>?...`) is delivered, inside the sandbox; no port is forwarded. Not under Seatbelt (macOS): there only the device flow works
   config    Change an agent's configuration: the agent runs on a writable copy of its configuration without a project; afterwards the changed files are listed, keys that run commands highlighted, and taken over only after confirmation
   help      Print this message or the help of the given subcommand(s)
@@ -3180,7 +3180,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3189,7 +3189,7 @@ Options:
 ## humanitl agents status
 
 ```text
-Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. Nothing from the depot is started for this
+Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. No agent installed in isolation is started for this
 
 Usage: humanitl agents status [OPTIONS] [AGENT]
 
@@ -3211,7 +3211,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3220,7 +3220,7 @@ Options:
 ## humanitl agents source
 
 ```text
-Set where an agent comes from: `host` or `depot` (`agents.<id>.source`). Switching back to `host` keeps the depot
+Set where an agent comes from: `host` (on this computer) or `depot` (installed in isolation), the key `agents.<id>.source`. Switching back to `host` keeps the isolated installation
 
 Usage: humanitl agents source [OPTIONS] <AGENT> <SOURCE>
 
@@ -3247,7 +3247,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3256,7 +3256,7 @@ Options:
 ## humanitl agents remove
 
 ```text
-Remove the depot of an agent with its program, configuration and login; refused while a session uses it. The source stays as it is
+Remove the isolated installation of an agent with its program, configuration and login; refused while a session uses it. The source stays as it is
 
 Usage: humanitl agents remove [OPTIONS] <AGENT>
 
@@ -3281,7 +3281,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3290,7 +3290,7 @@ Options:
 ## humanitl agents install
 
 ```text
-Install an agent into the depot in a maintenance sandbox: no project, only the vendor's hosts without a hold, nothing downloaded runs on the host. Attaches to the run's terminal. The version is pinned; only `update` changes it
+Install an agent in isolation, in a maintenance sandbox: no project, only the vendor's hosts without a hold, nothing downloaded runs on the host. Shows the terminal of the installation. The version is pinned; only `update` changes it
 
 Usage: humanitl agents install [OPTIONS] <AGENT>
 
@@ -3318,7 +3318,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3327,7 +3327,7 @@ Options:
 ## humanitl agents update
 
 ```text
-Update an agent in the depot in a maintenance sandbox, or switch back to a version the depot still holds (`--version`). Running sessions keep their version; the next one starts the new
+Update an agent installed in isolation, in a maintenance sandbox, or switch back to a version its isolated installation still holds (`--version`). Running sessions keep their version; the next one starts the new
 
 Usage: humanitl agents update [OPTIONS] <AGENT>
 
@@ -3355,7 +3355,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3364,7 +3364,7 @@ Options:
 ## humanitl agents login
 
 ```text
-Log an agent of the depot in, in a maintenance sandbox with the depot program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the depot. Attaches to the run's terminal; every session after it starts logged in
+Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in
 
 Usage: humanitl agents login [OPTIONS] <AGENT>
 
@@ -3392,7 +3392,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3426,7 +3426,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3466,10 +3466,10 @@ Options:
           Only the result, no notes
 
       --yes
-          Do not ask before the run, and take its changes over without asking
+          Do not ask before the configuration run, and take its changes over without asking
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3478,15 +3478,15 @@ Options:
 ## humanitl projects
 
 ```text
-The project register: the projects the daemon knows with their last start, agent and runs, and what was chosen for one of them
+The project register: the projects the background service knows with their last start, agent and sessions, and what was chosen for one of them
 
 Usage: humanitl projects [OPTIONS] <COMMAND>
 
 Commands:
-  ls        List the known projects, the latest start first: name, folder, agent, last start, runs, and whether a session runs or changes wait
-  show      Show one project by its folder: its entry and every key of its project choice with the chosen value, the value that applies and its origin
-  clean     Clean up: the daemon lists every item it would delete (recorded requests with their bodies, waiting changes of a disposable run, project choices, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
-  forget    Forget a project: its stored project choice and its register entry, shown as a plan and asked first. Recorded requests stay
+  ls        List the known projects, the latest start first: name, folder, agent, last start, sessions, and whether a session runs or changes wait
+  show      Show one project by its folder: its entry and every key set for this project with the chosen value, the value that applies and its origin
+  clean     Clean up: the background service lists every item it would delete (recorded requests with their bodies, waiting changes of a session with a working copy, project settings, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
+  forget    Forget a project: its stored project settings and its register entry, shown as a plan and asked first. Recorded requests stay
   proposal  Show the start proposal for a folder: every field of the first-start screen (agent and its source, folder mode, isolation, ask mode, model server, profile) with its options, the default, and why an option is not available. The defaults are the start that would happen without a screen. Nothing is saved
   help      Print this message or the help of the given subcommand(s)
 
@@ -3504,7 +3504,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3513,7 +3513,7 @@ Options:
 ## humanitl projects ls
 
 ```text
-List the known projects, the latest start first: name, folder, agent, last start, runs, and whether a session runs or changes wait
+List the known projects, the latest start first: name, folder, agent, last start, sessions, and whether a session runs or changes wait
 
 Usage: humanitl projects ls [OPTIONS]
 
@@ -3531,7 +3531,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3540,7 +3540,7 @@ Options:
 ## humanitl projects show
 
 ```text
-Show one project by its folder: its entry and every key of its project choice with the chosen value, the value that applies and its origin
+Show one project by its folder: its entry and every key set for this project with the chosen value, the value that applies and its origin
 
 Usage: humanitl projects show [OPTIONS] <PATH>
 
@@ -3562,7 +3562,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3571,7 +3571,7 @@ Options:
 ## humanitl projects clean
 
 ```text
-Clean up: the daemon lists every item it would delete (recorded requests with their bodies, waiting changes of a disposable run, project choices, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
+Clean up: the background service lists every item it would delete (recorded requests with their bodies, waiting changes of a session with a working copy, project settings, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
 
 Usage: humanitl projects clean [OPTIONS] [PATHS]...
 
@@ -3590,7 +3590,7 @@ Options:
           Read this config file instead of the one in the user's config directory
 
       --include-waiting-changes
-          Also discard changes of a disposable run that wait for apply or discard. Changes not applied are lost for good
+          Also discard changes of a session with a working copy that wait for apply or discard. Changes not applied are lost for good
 
       --unassigned
           Only the sessions that belong to no project
@@ -3605,7 +3605,7 @@ Options:
           Delete without asking
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3614,7 +3614,7 @@ Options:
 ## humanitl projects forget
 
 ```text
-Forget a project: its stored project choice and its register entry, shown as a plan and asked first. Recorded requests stay
+Forget a project: its stored project settings and its register entry, shown as a plan and asked first. Recorded requests stay
 
 Usage: humanitl projects forget [OPTIONS] <PATH>
 
@@ -3639,7 +3639,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3670,7 +3670,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help
@@ -3681,9 +3681,9 @@ Options:
 ```text
 Open the start window of the desktop app, with a folder preselected.
 
-When an app is connected to the daemon, the daemon hands it the folder and the app brings its window forward; otherwise this starts the app (`humanitl-app --project PATH` next to this program or on PATH, on macOS `open -a Humanitl`). A known project is marked under "Recent", a new folder gets the first-start screen. Nothing starts before "Start" in the window.
+When an app is connected to the background service, the service hands it the folder and the app brings its window forward; otherwise this starts the app (`humanitl-app --project PATH` next to this program or on PATH, on macOS `open -a Humanitl`). A known project is marked under "Recent", a new folder gets the first-start screen. Nothing starts before "Start" in the window.
 
-Limits: on macOS an app that already runs without a daemon connection only comes forward, without the folder preselected; on Linux such an app is not seen, and a second one starts.
+Limits: on macOS an app that already runs without a connection to the background service only comes forward, without the folder preselected; on Linux such an app is not seen, and a second one starts.
 
 Usage: humanitl app [OPTIONS] [PATH]
 
@@ -3705,7 +3705,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')
@@ -3714,9 +3714,9 @@ Options:
 ## humanitl settings
 
 ```text
-Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by a company policy read only.
+Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by your company read only.
 
-Rendered from the daemon's settings catalog and written through the same calls as the app. With --project, the values a start in that folder would get; there only the keys of the project choice can be changed. Secrets (access key, proxy credentials) are typed without echo and sent once. Without a terminal, or with --json, there is no view: use `humanitl config get` and `humanitl config set`.
+Rendered from the background service's settings catalog and written through the same calls as the app. With --project, the values a start in that folder would get; there only the keys of the level This project can be changed. Secrets (access key, proxy credentials) are typed without echo and sent once. Without a terminal, or with --json, there is no view: use `humanitl config get` and `humanitl config set`.
 
 Usage: humanitl settings [OPTIONS]
 
@@ -3725,7 +3725,7 @@ Options:
           Machine-readable output: one JSON value on stdout, diagnostics included
 
       --project <PATH>
-          Show and change the project choice of this folder instead of the global settings; relative to the current directory
+          Show and change the settings of this project (level This project) instead of your own for all projects (level Mine); relative to the current directory
 
       --config <PATH>
           Read this config file instead of the one in the user's config directory
@@ -3737,7 +3737,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no session profile exists
+          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
 
   -h, --help
           Print help (see a summary with '-h')

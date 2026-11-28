@@ -887,7 +887,7 @@ fn outcome(exit: Option<i32>, failure: Option<Failure>) -> Result<u8, Failure> {
         Failure::new(
             Diagnostic::builder(codes::CLI_001, Severity::Error)
                 .why(
-                    "the session ended without the agent reporting an exit code; the daemon log \
+                    "the session ended without the agent reporting an exit code; the background service log \
                      says why",
                 )
                 .fix(FixAction::CopyCommand(
@@ -1238,7 +1238,7 @@ fn handle(ctx: &Context, event: v1::SandboxEvent, minor: u32) -> Option<Failure>
         // führt zu den Befehlen; Diff und Auswahl gehören zu ihnen.
         Event::Changes(changes) => {
             ctx.render.note(&format!(
-                "{} change(s) wait in the disposable layer of sandbox {}; the project folder \
+                "{} change(s) wait in the working copy of sandbox {}; the project folder \
                  is untouched. Review: humanitl sandbox changes   Apply: humanitl sandbox apply   \
                  Discard: humanitl sandbox discard",
                 changes.changes.len(),
@@ -1349,7 +1349,7 @@ const fn state_name(state: i32) -> &'static str {
 fn where_decisions_happen(config: &Config) -> String {
     match config.hold.ask_mode {
         AskMode::Ui => "[humanitl] a request without a rule waits for a decision in the app; \
-                        without one it is blocked when the hold timeout is over"
+                        without one it is blocked when the decision deadline passes"
             .to_owned(),
         AskMode::None => {
             "[humanitl] nobody is asked: a request without a rule is blocked right away".to_owned()
@@ -1360,7 +1360,7 @@ fn where_decisions_happen(config: &Config) -> String {
         // yet" -- eine Auskunft, die der Lauf im selben Atemzug widerlegte,
         // weil er die Frage danach stellte.
         AskMode::Terminal => "[humanitl] a request without a rule is asked right here; \
-                              without an answer it is blocked when the hold timeout is over"
+                              without an answer it is blocked when the decision deadline passes"
             .to_owned(),
         AskMode::Upstream => {
             let proxy = config
@@ -1378,7 +1378,7 @@ fn where_decisions_happen(config: &Config) -> String {
                 }
             };
             format!(
-                "[humanitl] without a rule: decided by {proxy}; nothing is held here, block rules \
+                "[humanitl] without a rule: decided by {proxy}; nothing waits for a decision here, block rules \
                  still stop a request before it; {resolves}"
             )
         }
@@ -1460,7 +1460,7 @@ fn refuse_terminal_ask(config: &Config, args: &RunArgs, on_terminal: bool) -> Re
             Diagnostic::builder(codes::CLI_002, Severity::Error)
                 .why(
                     "--ask terminal needs a terminal on standard input and on standard error, \
-                     and this run has none. Use --ask ui and decide in the app, or --ask none \
+                     and this session has none. Use --ask ui and decide in the app, or --ask none \
                      and let every request without a rule be blocked.",
                 )
                 .fix(FixAction::CopyCommand("humanitl run --ask ui".to_owned()))
@@ -1686,8 +1686,8 @@ fn floor_reaches_the_daemon(
     Err(Failure::new(
         Diagnostic::builder(codes::CLI_004, Severity::Error)
             .why(format!(
-                "the daemon speaks contract 1.{minor}, and {SANDBOX_MIN_ISOLATION_KEY} = {:?} for \
-                 this run needs 1.{SESSION_FLOOR_MINOR}; restart the daemon so that it applies \
+                "the background service speaks contract 1.{minor}, and {SANDBOX_MIN_ISOLATION_KEY} = {:?} for \
+                 this session needs 1.{SESSION_FLOOR_MINOR}; restart the background service so that it applies \
                  the floor, or set the floor in config.toml",
                 floor.value
             ))
@@ -1726,8 +1726,8 @@ pub(crate) fn agent_reaches_the_daemon(
     Err(Failure::new(
         Diagnostic::builder(codes::CLI_004, Severity::Error)
             .why(format!(
-                "the daemon speaks contract 1.{minor}, and the agent {:?} for this run needs \
-                 1.{SESSION_AGENT_MINOR}; restart the daemon so that it takes this agent",
+                "the background service speaks contract 1.{minor}, and the agent {:?} for this session needs \
+                 1.{SESSION_AGENT_MINOR}; restart the background service so that it takes this agent",
                 agent.value
             ))
             .fix(FixAction::CopyCommand(
@@ -1751,7 +1751,7 @@ fn run_server(ctx: &Context, minor: u32) -> Result<String, Failure> {
         return Err(Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
                 .why(format!(
-                    "the daemon speaks contract 1.{minor}, and --llm {server} needs 1.{}; it \
+                    "the background service speaks contract 1.{minor}, and --llm {server} needs 1.{}; it \
                      would start with another server",
                     crate::cmd::plan::SERVER_CHOICE_MINOR
                 ))
@@ -1777,7 +1777,7 @@ fn session_lines(resolved: &humanitl_config::Resolved, args: &RunArgs) -> String
     let config = &resolved.config;
     let mut lines = vec![format!("profiles: {}", chain(resolved))];
     lines.push(format!("ask mode: {:?}", config.hold.ask_mode));
-    lines.push(format!("hold timeout: {} s", config.hold.timeout_secs));
+    lines.push(format!("decision deadline: {} s", config.hold.timeout_secs));
     lines.push(format!("sandbox profile: {}", config.sandbox.profile));
     lines.push(format!("work mode: {:?}", config.sandbox.work_mode));
     lines.push(format!(

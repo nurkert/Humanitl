@@ -311,7 +311,7 @@ async fn clean(
     if !yes {
         if ctx.render.is_json() || !std::io::stdin().is_terminal() {
             let why = "nothing was deleted: there is no terminal to ask on; run the same command \
-                       with --yes to delete what the daemon then lists";
+                       with --yes to delete what the background service then lists";
             ctx.render.value(&json!({
                 "plan": plan_json(&plan),
                 "deleted": false,
@@ -670,7 +670,7 @@ fn unseen_session_values(
     Some(
         Diagnostic::builder(codes::CLI_004, Severity::Warning)
             .why(format!(
-                "the daemon speaks contract 1.{minor}, and a proposal with the session values \
+                "the background service speaks contract 1.{minor}, and a proposal with the session values \
                  of this command line and environment ({values}) needs \
                  1.{PROPOSAL_OVERRIDES_MINOR}; it shows a start without them, while a run with \
                  them would apply them, a raised sandbox.min_isolation above all. The preview \

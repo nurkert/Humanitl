@@ -80,7 +80,7 @@ pub fn system_clock() -> i64 {
 pub const RULE_DURATIONS: [&str; 3] = ["[1] once", "[2] this session", "[3] forever"];
 
 /// Die Zeile, wenn ein lesender Anschluss entscheiden will.
-pub const READ_ONLY: &str = "read-only attach: decide in the writing terminal, in the app or with humanitl run --ask terminal";
+pub const READ_ONLY: &str = "read-only view: decide in the writing terminal, in the app or with humanitl run --ask terminal";
 
 /// Die Zeile, wenn eine Taste entscheiden soll, aber nichts gewählt ist.
 const NOTHING_SELECTED: &str = "nothing selected: choose a request with the arrow keys";
@@ -302,10 +302,10 @@ impl InterceptorScreen {
     fn send_decision(&mut self, request: Box<v1::DecideRequest>, verb: &str) {
         let flow_id = request.flow_ids.first().cloned().unwrap_or_default();
         if self.link.send(Request::Decide(request)) {
-            self.status = Some(format!("{verb} sent; the daemon confirms it"));
+            self.status = Some(format!("{verb} sent; the background service confirms it"));
             self.sent = Some(flow_id);
         } else {
-            self.status = Some("the connection to the daemon is gone".to_owned());
+            self.status = Some("the connection to the background service is gone".to_owned());
         }
     }
 
@@ -453,7 +453,7 @@ impl InterceptorScreen {
                     let why = refused
                         .diagnostic
                         .as_ref()
-                        .map_or("the daemon did not apply it", |diagnostic| {
+                        .map_or("the background service did not apply it", |diagnostic| {
                             diagnostic.why.as_str()
                         });
                     self.status = Some(format!("not decided: {}", display_text(why)));

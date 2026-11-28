@@ -1,0 +1,779 @@
+#!/usr/bin/env python3
+"""Keep the old words of the glossary out of the texts users read (#138).
+
+`docs/GLOSSARY.md` fixes one word per concept, and its section "Replacement
+table" lists the old words still in use: "held", "daemon", "disposable" and
+seventeen more. The terminology sweep (#86, item 1.1) replaces them surface by
+surface; this check keeps a swept surface clean afterwards.
+
+The table is read from the glossary itself, columns "Old (en)", "Old (de)",
+"New (en)", "New (de)" and "Stays", so a change of a term happens in one
+place. The surfaces (where the texts are, in which language, how they are
+read) stand in `tools/terms-surfaces.toml`.
+
+On an `enforced` surface every whole-word, case-insensitive occurrence of an
+old word of the surface's language fails, its inflected forms included
+("detached", "daemons"), except
+
+* inside backticks (a quoted identifier: "background service (`humanitld`)"),
+* inside an identifier the "Stays" column names, when that identifier is
+  longer than the old word (`--disposable`, `FlowState::Held`). An entry as
+  short as the old word, like the bare `held`, exempts nothing; such a use
+  needs backticks.
+* inside a command line: a `humanitl …` entry of the "Stays" column exempts
+  only a real command, one that `docs/reference/cli.md` lists. A command with
+  its subcommand counts wherever it stands ("humanitl daemon install
+  writes"); a bare group only before the end of the text, punctuation, a
+  flag or an argument, never before a plain word ("The humanitl daemon
+  crashed" fails),
+* inside a format placeholder (`{daemon}`),
+* on a source line that carries the marker `terms: keep` with a reason.
+
+A Rust string literal that is one lower-case token is an identifier when it
+contains more than letters (`"daemon.sock"`, `"state:held"`) or when the code
+compares or matches it (`== "held"`, a match arm, a `json!` or map key, an
+attribute such as `#[arg(value_parser = ["host", "depot"])]`). Any other
+literal is text: `println!("daemon")` fails.
+
+A `pending` surface is counted and printed and never fails.
+
+Usage:
+  python3 tools/check_terms.py            # check, print the pending counts
+  python3 tools/check_terms.py --counts   # the table per row and surface
+"""
+
+from __future__ import annotations
+
+import argparse
+import bisect
+import json
+import re
+import sys
+import tomllib
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+GLOSSARY = Path("docs/GLOSSARY.md")
+SURFACES = Path("tools/terms-surfaces.toml")
+TABLE_HEADING = "## Replacement table"
+
+# Quotation marks of both languages: "…", “…”, „…".
+QUOTED = re.compile(r'["“„]([^"“”„]+)["”“]')
+BACKTICKED = re.compile(r"`([^`]+)`")
+# `{name}`, `{name:>8}`, `{0}`: names of values, not words.
+PLACEHOLDER = re.compile(r"\{[A-Za-z_0-9][\w.]*(?::[^{}]*)?\}")
+BACKTICK_SPAN = re.compile(r"(`+)(.+?)\1", re.DOTALL)
+MARKER = re.compile(r"terms:\s*keep\b[\s:;,.\-–—]*(.*)")
+# A string literal of one lower-case token. With more than letters in it
+# (`daemon.sock`, `state:held`) it is a name; a plain word only where the code
+# compares or matches it (see `identifier_context`).
+IDENTIFIER_LITERAL = re.compile(r"[a-z0-9_.:/*<>=+@-]*")
+PLAIN_WORD = re.compile(r"[a-z]+")
+# What stands before an identifier literal: a comparison or a match
+# alternative after another literal (`"a" | "b"`); a closure (`|| "a"`,
+# `|x| "a"`) returns a text.
+COMPARED_BEFORE = re.compile(r"(?:==|!=|\"\s*\|)\s*$")
+# What stands after one: a match arm, an alternative, a comparison, a key.
+COMPARED_AFTER = re.compile(r"\s*(?:=>|\||==|!=|:(?!:))")
+# Inflected forms of a single old word, per language: "detached", "daemons".
+INFLECTIONS = {"en": "(?:s|es|ed|d|ing)?", "de": "(?:s|es|e|en|n)?"}
+# The commands of `humanitl`, from the generated reference page.
+CLI_REFERENCE = Path("docs/reference/cli.md")
+COMMAND_LINE = re.compile(r"humanitl(?:[ \t]+[a-z][\w-]*){1,3}")
+# What may follow a command in a text: the end, punctuation, a flag, an
+# argument; not a plain lower-case word, which makes it prose.
+AFTER_COMMAND = re.compile(r"\s*(?:$|[.,;:()\]'\"`!?]|--?\w|[A-Z{<\[/~\d.]|\S*[=/])")
+
+
+@dataclass(frozen=True)
+class Row:
+    """One row of the replacement table."""
+
+    number: str
+    old: dict[str, tuple[str, ...]]
+    new: dict[str, str]
+    stays: tuple[str, ...]
+
+    def pattern(self, language: str) -> re.Pattern[str] | None:
+        words = self.old.get(language, ())
+        if not words:
+            return None
+        # Longest first, so "disposable sandbox" is one occurrence, not a
+        # "disposable" with a word after it.
+        alternatives = sorted(words, key=len, reverse=True)
+        inflection = INFLECTIONS.get(language, "")
+        body = "|".join(
+            r"\s+".join(map(re.escape, w.split())) + (inflection if " " not in w else "")
+            for w in alternatives
+        )
+        return re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Surface:
+    name: str
+    status: str
+    language: str
+    kind: str
+    include: tuple[str, ...]
+    exclude: tuple[str, ...]
+
+
+@dataclass
+class Segment:
+    """A piece of text users read, with the source line of each character."""
+
+    path: str
+    text: str
+    lines: list[int]
+    placeholders: bool = False
+
+
+@dataclass
+class Occurrence:
+    path: str
+    line: int
+    word: str
+    row: Row
+    note: str = ""
+
+
+@dataclass
+class Result:
+    occurrences: dict[str, list[Occurrence]] = field(default_factory=dict)
+
+
+# --- The glossary -----------------------------------------------------------
+
+
+def split_cell(cell: str) -> list[str]:
+    """Split a cell at the commas that are not inside parentheses or quotes."""
+    parts: list[str] = []
+    depth = 0
+    quoted = False
+    current: list[str] = []
+    for char in cell:
+        if char in "\"“":
+            quoted = not quoted
+        elif char == "„":
+            quoted = True
+        elif char == "”":
+            quoted = False
+        elif char == "(" and not quoted:
+            depth += 1
+        elif char == ")" and not quoted:
+            depth -= 1
+        if char in ",;" and depth == 0 and not quoted:
+            parts.append("".join(current))
+            current = []
+            continue
+        current.append(char)
+    parts.append("".join(current))
+    return [part.strip() for part in parts if part.strip()]
+
+
+def old_words(cell: str) -> tuple[str, ...]:
+    """The searchable words of an "Old" cell.
+
+    `held` is a word; `Intercept (name of the view)` is `Intercept`, the
+    parenthesis only explains; `run (as a noun for a session: "disposable
+    run", "the last run")` is the quoted phrases, because the bare word
+    "run" also is a verb and a command that stay.
+    """
+    cell = cell.strip()
+    if cell in ("", "–", "-"):
+        return ()
+    words: list[str] = []
+    for item in split_cell(cell):
+        paren = re.search(r"\((.*)\)", item)
+        if paren:
+            quoted = QUOTED.findall(paren.group(1))
+            if quoted:
+                words.extend(q.strip() for q in quoted)
+                continue
+            item = (item[: paren.start()] + item[paren.end():]).strip()
+        if item:
+            words.append(item)
+    return tuple(dict.fromkeys(words))
+
+
+def stays_items(cell: str) -> tuple[str, ...]:
+    """The identifiers and phrases of a "Stays" cell, in backticks or quotes."""
+    items = BACKTICKED.findall(cell) + QUOTED.findall(cell)
+    cleaned = []
+    for item in items:
+        item = item.replace("…", "").strip()
+        if item:
+            cleaned.append(item)
+    return tuple(dict.fromkeys(cleaned))
+
+
+def table_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def load_rows(glossary: Path) -> list[Row]:
+    lines = glossary.read_text(encoding="utf-8").splitlines()
+    try:
+        start = lines.index(TABLE_HEADING)
+    except ValueError:
+        raise SystemExit(f"check_terms: {glossary}: no heading '{TABLE_HEADING}'")
+    header: list[str] | None = None
+    rows: list[Row] = []
+    for line in lines[start + 1:]:
+        if line.startswith("## "):
+            break
+        if not line.startswith("|"):
+            if header is not None and rows:
+                break
+            continue
+        cells = table_cells(line)
+        if header is None:
+            header = cells
+            missing = {"#", "Old (en)", "Old (de)", "New (en)", "New (de)", "Stays"} - set(header)
+            if missing:
+                raise SystemExit(f"check_terms: {glossary}: replacement table lacks {sorted(missing)}")
+            continue
+        if set(line.replace("|", "").strip()) <= set("-: "):
+            continue
+        cell = dict(zip(header, cells))
+        if not cell.get("#"):
+            continue
+        rows.append(Row(
+            number=cell["#"],
+            old={"en": old_words(cell["Old (en)"]), "de": old_words(cell["Old (de)"])},
+            new={"en": cell["New (en)"], "de": cell["New (de)"]},
+            stays=stays_items(cell["Stays"]),
+        ))
+    if not rows:
+        raise SystemExit(f"check_terms: {glossary}: the replacement table has no rows")
+    return rows
+
+
+def stays_pattern(rows: list[Row]) -> re.Pattern[str] | None:
+    """One pattern for every identifier of the "Stays" column.
+
+    `*` stands for the rest of a dotted or underscored name (`hold.*`,
+    `DAEMON_*`), `<id>` for one name segment (`agents.<id>.source`).
+    """
+    alternatives = []
+    for item in {i for row in rows for i in row.stays if not i.startswith("humanitl ")}:
+        regex = re.escape(item)
+        regex = regex.replace(r"\*", r"[\w.*-]*").replace("<id>", r"[\w-]+")
+        regex = regex.replace(r"\ ", r"\s+")
+        alternatives.append(regex)
+    if not alternatives:
+        return None
+    alternatives.sort(key=len, reverse=True)
+    return re.compile("|".join(f"(?:{a})" for a in alternatives), re.IGNORECASE)
+
+
+def known_commands(root: Path) -> frozenset[str]:
+    """Every `humanitl …` command the generated reference page names."""
+    path = root / CLI_REFERENCE
+    if not path.is_file():
+        return frozenset()
+    text = path.read_text(encoding="utf-8")
+    return frozenset(re.findall(r"`(humanitl(?: [a-z][\w-]*)+)`", text))
+
+
+def command_spans(text: str, commands: frozenset[str]) -> list[tuple[int, int, bool]]:
+    """The command lines in [text] that name a real command, as spans."""
+    spans = []
+    for match in COMMAND_LINE.finditer(text):
+        words = match.group(0).split()
+        # The longest known command at the start of the line.
+        for n in range(len(words), 1, -1):
+            candidate = " ".join(words[:n])
+            if candidate not in commands:
+                continue
+            end = match.start()
+            for word in words[:n]:
+                end = text.index(word, end) + len(word)
+            # A command with its subcommand (`humanitl daemon install`) is a
+            # command line whatever follows; a bare group (`humanitl daemon`)
+            # only before the end, punctuation, a flag or an argument.
+            if n >= 3 or AFTER_COMMAND.match(text, end):
+                spans.append((match.start(), end, False))
+            break
+    return spans
+
+
+# --- The surfaces -----------------------------------------------------------
+
+
+def load_surfaces(path: Path) -> list[Surface]:
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    surfaces = []
+    for name, entry in data.get("surfaces", {}).items():
+        status = entry.get("status")
+        if status not in ("enforced", "pending"):
+            raise SystemExit(f"check_terms: {path}: surface {name}: status must be enforced or pending")
+        kind = entry.get("kind")
+        if kind not in EXTRACTORS:
+            raise SystemExit(f"check_terms: {path}: surface {name}: unknown kind {kind!r}")
+        surfaces.append(Surface(
+            name=name,
+            status=status,
+            language=entry["language"],
+            kind=kind,
+            include=tuple(entry.get("include", ())),
+            exclude=tuple(entry.get("exclude", ())),
+        ))
+    return surfaces
+
+
+def glob_all(root: Path, patterns: tuple[str, ...]) -> set[Path]:
+    found: set[Path] = set()
+    for pattern in patterns:
+        found.update(p for p in root.glob(pattern) if p.is_file())
+    return found
+
+
+def surface_files(root: Path, surface: Surface) -> list[Path]:
+    return sorted(glob_all(root, surface.include) - glob_all(root, surface.exclude))
+
+
+# --- Rust -------------------------------------------------------------------
+
+ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
+
+
+def decode_string(source: str, start: int, end: int) -> tuple[str, list[int]]:
+    """The text of a normal string literal between [start] and [end], with
+    the source offset of each decoded character."""
+    text: list[str] = []
+    offsets: list[int] = []
+    i = start
+    while i < end:
+        char = source[i]
+        if char != "\\":
+            text.append(char)
+            offsets.append(i)
+            i += 1
+            continue
+        nxt = source[i + 1] if i + 1 < end else ""
+        if nxt == "\n":
+            # Line continuation: the newline and the indentation vanish.
+            i += 2
+            while i < end and source[i] in " \t\n\r":
+                i += 1
+            continue
+        if nxt == "u" and i + 2 < end and source[i + 2] == "{":
+            close = source.index("}", i)
+            try:
+                text.append(chr(int(source[i + 3:close], 16)))
+            except ValueError:
+                text.append(" ")
+            offsets.append(i)
+            i = close + 1
+            continue
+        if nxt == "x":
+            text.append(" ")
+            offsets.append(i)
+            i += 4
+            continue
+        text.append(ESCAPES.get(nxt, " "))
+        offsets.append(i)
+        i += 2
+    return "".join(text), offsets
+
+
+@dataclass
+class RustScan:
+    """What one pass over a Rust file found."""
+
+    strings: list[tuple[str, list[int], bool]]  # text, offsets, is_doc
+    test_modules: list[str]
+    # Source ranges of the items clap derives from: their `///` comments are
+    # the help texts.
+    clap_items: list[tuple[int, int]]
+    # The indexes in `strings` of literals the code compares or matches, or
+    # that stand in an attribute: identifiers, not texts.
+    compared: set[int]
+
+    def is_identifier(self, index: int) -> bool:
+        """Whether the literal at [index] is an identifier, not a text."""
+        text, _, is_doc = self.strings[index]
+        if is_doc or not IDENTIFIER_LITERAL.fullmatch(text):
+            return False
+        return not PLAIN_WORD.fullmatch(text) or index in self.compared
+
+    def help_texts(self) -> list[tuple[str, list[int], bool]]:
+        """The string literals, and the doc comments that clap shows."""
+        return [
+            entry for index, entry in enumerate(self.strings)
+            if not self.is_identifier(index)
+            and (not entry[2] or any(s <= entry[1][0] < e for s, e in self.clap_items if entry[1]))
+        ]
+
+
+CLAP_DERIVE = re.compile(r"#\[derive\([^\]]*\b(?:Parser|Args|Subcommand|ValueEnum)\b")
+
+
+# `#[cfg(test)]` and `#[cfg(all(test, …))]`; `#[cfg(not(test))]` is code.
+TEST_CFG = re.compile(r"#\[\s*cfg\s*\(\s*(?:test\s*\)\s*\]|all\s*\(\s*test\s*,)")
+
+
+def scan_rust(source: str) -> RustScan:
+    """Lex a Rust file just far enough to find its string literals.
+
+    Comments, char literals and lifetimes are told apart from strings; items
+    under `#[cfg(test)]` are skipped with their braces. `///` comments are
+    returned as well, with the ranges of the items clap derives from, because
+    clap makes help texts of the comments there.
+    """
+    strings: list[tuple[str, list[int], bool]] = []
+    test_modules: list[str] = []
+    n = len(source)
+    i = 0
+    depth = 0
+    pending_test = False  # a `#[cfg(test)]` waits for its item
+    pending_from = 0
+    skip_until: int | None = None  # depth at which a skipped item ends
+    last_doc_end = -1
+    boundary = 0  # the last `{`, `}` or `;`: where the next item begins
+    clap_start: int | None = None  # a clap derive waits for its item's body
+    clap_open: list[tuple[int, int]] = []  # (start, depth) of open clap items
+    clap_items: list[tuple[int, int]] = []
+    compared: set[int] = set()
+    attribute = 0  # bracket depth inside `#[…]`, 0 outside
+
+    def literal(text: str, offsets: list[int], start: int, end: int) -> None:
+        """Record a string literal from [start] to [end] (quotes included)."""
+        before = source[max(0, start - 12):start]
+        if attribute or COMPARED_BEFORE.search(before) or COMPARED_AFTER.match(source, end):
+            compared.add(len(strings))
+        strings.append((text, offsets, False))
+
+    def ident_before(pos: int) -> bool:
+        return pos > 0 and (source[pos - 1].isalnum() or source[pos - 1] == "_")
+
+    while i < n:
+        char = source[i]
+        two = source[i:i + 2]
+        if two == "//":
+            end = source.find("\n", i)
+            end = n if end < 0 else end
+            if skip_until is None and source.startswith("///", i) and not source.startswith("////", i):
+                # Consecutive `///` lines are one help text: a quote in
+                # backticks may run over a line break.
+                if strings and strings[-1][2] and not source[last_doc_end:i].strip():
+                    text, offsets, _ = strings[-1]
+                    strings[-1] = (text + "\n" + source[i + 3:end], offsets + [i] + list(range(i + 3, end)), True)
+                else:
+                    strings.append((source[i + 3:end], list(range(i + 3, end)), True))
+                last_doc_end = end
+            i = end
+            continue
+        if two == "/*":
+            nest = 1
+            i += 2
+            while i < n and nest:
+                if source.startswith("/*", i):
+                    nest += 1
+                    i += 2
+                elif source.startswith("*/", i):
+                    nest -= 1
+                    i += 2
+                else:
+                    i += 1
+            continue
+        raw = re.match(r'(?:b|c)?r(#*)"', source[i:i + 260]) if char in "bcr" and not ident_before(i) else None
+        if raw:
+            hashes = raw.group(1)
+            begin = i + raw.end()
+            close = source.find('"' + hashes, begin)
+            close = n if close < 0 else close
+            if skip_until is None:
+                literal(source[begin:close], list(range(begin, close)), i, close + 1 + len(hashes))
+            i = close + 1 + len(hashes)
+            continue
+        if char == '"' or (char in "bc" and source[i + 1:i + 2] == '"' and not ident_before(i)):
+            begin = i + (1 if char == '"' else 2)
+            j = begin
+            while j < n and source[j] != '"':
+                j += 2 if source[j] == "\\" else 1
+            if skip_until is None:
+                text, offsets = decode_string(source, begin, j)
+                literal(text, offsets, i, j + 1)
+            i = j + 1
+            continue
+        if char == "'":
+            if source.startswith("\\", i + 1):
+                close = source.find("'", i + 3)
+                i = (close + 1) if close > 0 else i + 1
+                continue
+            if i + 2 < n and source[i + 2] == "'":
+                i += 3
+                continue
+            i += 1  # a lifetime
+            continue
+        if two == "#[":
+            # The attribute is lexed like code, because clap's `help = "…"`
+            # and `about = "…"` are texts users read; only its start decides
+            # whether a test item or a clap item follows.
+            test_cfg = TEST_CFG.match(source, i)
+            if skip_until is None and test_cfg:
+                pending_test = True
+                pending_from = test_cfg.end()
+            if CLAP_DERIVE.match(source, i):
+                clap_start = boundary
+            attribute = 1
+            i += 2
+            continue
+        if attribute and char == "[":
+            attribute += 1
+        elif attribute and char == "]":
+            attribute -= 1
+        if char == "{":
+            if pending_test and skip_until is None:
+                skip_until = depth
+                pending_test = False
+            if clap_start is not None:
+                clap_open.append((clap_start, depth))
+                clap_start = None
+            depth += 1
+            boundary = i + 1
+        elif char == "}":
+            depth -= 1
+            if skip_until is not None and depth == skip_until:
+                skip_until = None
+            if clap_open and clap_open[-1][1] == depth:
+                clap_items.append((clap_open.pop()[0], i + 1))
+            boundary = i + 1
+        elif char == ";":
+            if pending_test and skip_until is None:
+                declared = re.search(r"\bmod\s+(\w+)\s*$", source[pending_from:i])
+                if declared:
+                    test_modules.append(declared.group(1))
+                pending_test = False
+            if clap_start is not None:
+                clap_items.append((clap_start, i + 1))
+                clap_start = None
+            boundary = i + 1
+        i += 1
+    return RustScan(strings, test_modules, clap_items, compared)
+
+
+def module_dir(path: Path) -> Path:
+    if path.name in ("mod.rs", "main.rs", "lib.rs"):
+        return path.parent
+    return path.parent / path.stem
+
+
+def rust_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segment]:
+    scans: dict[Path, tuple[str, RustScan]] = {}
+    test_paths: set[Path] = set()
+    for path in files:
+        source = path.read_text(encoding="utf-8")
+        scan = scan_rust(source)
+        scans[path] = (source, scan)
+        for name in scan.test_modules:
+            base = module_dir(path)
+            test_paths.add(base / f"{name}.rs")
+            test_paths.add(base / name)
+    segments = []
+    for path, (source, scan) in scans.items():
+        relative = path.relative_to(root)
+        if "tests" in relative.parts[:-1]:
+            continue
+        if any(path == t or t in path.parents for t in test_paths):
+            continue
+        starts = line_starts(source)
+        for text, offsets, is_doc in scan.help_texts():
+            lines = [bisect.bisect_right(starts, o) for o in offsets]
+            segments.append(Segment(relative.as_posix(), text, lines, placeholders=not is_doc))
+    return segments
+
+
+# --- ARB and Markdown ------------------------------------------------------
+
+
+def line_starts(source: str) -> list[int]:
+    starts = [0]
+    starts.extend(m.end() for m in re.finditer("\n", source))
+    return starts
+
+
+def arb_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segment]:
+    segments = []
+    for path in files:
+        source = path.read_text(encoding="utf-8")
+        relative = path.relative_to(root).as_posix()
+        lines = source.splitlines()
+        index = {}
+        for number, line in enumerate(lines, start=1):
+            key = re.match(r'\s*"([^"@][^"]*)"\s*:', line)
+            if key:
+                index.setdefault(key.group(1), number)
+        for key, value in json.loads(source).items():
+            if key.startswith("@") or not isinstance(value, str):
+                continue
+            line = index.get(key, 1)
+            segments.append(Segment(relative, value, [line] * len(value), placeholders=True))
+    return segments
+
+
+def markdown_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segment]:
+    segments = []
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        fenced = False
+        german = False
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            stripped = line.strip()
+            if stripped.startswith(("```", "~~~")):
+                fenced = not fenced
+                continue
+            if stripped == "<!-- lang: de -->":
+                german = True
+                continue
+            if stripped == "<!-- /lang -->":
+                german = False
+                continue
+            if fenced or (german and surface.language != "de"):
+                continue
+            segments.append(Segment(relative, line, [number] * len(line)))
+    return segments
+
+
+EXTRACTORS = {"rust": rust_segments, "arb": arb_segments, "markdown": markdown_segments}
+
+
+# --- The check --------------------------------------------------------------
+
+
+def exempt_spans(
+    segment: Segment, stays: re.Pattern[str] | None, commands: frozenset[str]
+) -> list[tuple[int, int, bool]]:
+    """(start, end, strict) spans of the segment no old word may be reported
+    in; a strict span (a "Stays" identifier) exempts only a shorter match."""
+    spans = [(m.start(), m.end(), False) for m in BACKTICK_SPAN.finditer(segment.text)]
+    if segment.placeholders:
+        spans += [(m.start(), m.end(), False) for m in PLACEHOLDER.finditer(segment.text)]
+    if stays is not None:
+        spans += [(m.start(), m.end(), True) for m in stays.finditer(segment.text)]
+    spans += command_spans(segment.text, commands)
+    return spans
+
+
+def is_exempt(start: int, end: int, spans: list[tuple[int, int, bool]]) -> bool:
+    for s, e, strict in spans:
+        if s <= start and end <= e and (not strict or e - s > end - start):
+            return True
+    return False
+
+
+COMMENT_LINE = re.compile(r"\s*(?://|#|<!--)")
+
+
+def marker(source_lines: list[str], line: int) -> tuple[bool, str]:
+    """Whether the line carries `terms: keep`, and its reason.
+
+    The marker may also stand in a comment line of its own directly above,
+    where a formatter keeps it: `// terms: keep: the name of the RPC`.
+    """
+    if not 0 < line <= len(source_lines):
+        return False, ""
+    found = MARKER.search(source_lines[line - 1])
+    if not found and line > 1 and COMMENT_LINE.match(source_lines[line - 2]):
+        found = MARKER.search(source_lines[line - 2])
+    if not found:
+        return False, ""
+    return True, found.group(1).strip()
+
+
+def check(root: Path, glossary: Path, surfaces_file: Path) -> tuple[list[Row], list[Surface], Result]:
+    rows = load_rows(root / glossary)
+    surfaces = load_surfaces(root / surfaces_file)
+    stays = stays_pattern(rows)
+    commands = known_commands(root)
+    result = Result()
+    sources: dict[str, list[str]] = {}
+    for surface in surfaces:
+        files = surface_files(root, surface)
+        segments = EXTRACTORS[surface.kind](root, surface, files)
+        patterns = [(row, row.pattern(surface.language)) for row in rows]
+        found: list[Occurrence] = []
+        for segment in segments:
+            spans = exempt_spans(segment, stays, commands)
+            for row, pattern in patterns:
+                if pattern is None:
+                    continue
+                for match in pattern.finditer(segment.text):
+                    if is_exempt(match.start(), match.end(), spans):
+                        continue
+                    line = segment.lines[match.start()]
+                    if segment.path not in sources:
+                        sources[segment.path] = (root / segment.path).read_text(encoding="utf-8").splitlines()
+                    marked, reason = marker(sources[segment.path], line)
+                    if marked and reason:
+                        continue
+                    note = "the marker `terms: keep` needs a reason" if marked else ""
+                    found.append(Occurrence(segment.path, line, " ".join(match.group(0).split()), row, note))
+        result.occurrences[surface.name] = found
+    return rows, surfaces, result
+
+
+def print_counts(rows: list[Row], surfaces: list[Surface], result: Result) -> None:
+    names = [s.name for s in surfaces]
+    counts = {name: Counter(o.row.number for o in result.occurrences[name]) for name in names}
+    print("| # | Old (en) | " + " | ".join(names) + " |")
+    print("|---|---|" + "---|" * len(names))
+    for row in rows:
+        old = ", ".join(row.old["en"]) or ", ".join(row.old["de"])
+        cells = [str(counts[name][row.number]) for name in names]
+        print(f"| {row.number} | {old} | " + " | ".join(cells) + " |")
+    totals = [str(sum(counts[name].values())) for name in names]
+    print("| | **Total** | " + " | ".join(f"**{t}**" for t in totals) + " |")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--glossary", type=Path, default=GLOSSARY)
+    parser.add_argument("--surfaces", type=Path, default=SURFACES)
+    parser.add_argument("--counts", action="store_true",
+                        help="print the occurrences per row and surface")
+    args = parser.parse_args(argv)
+
+    rows, surfaces, result = check(args.root, args.glossary, args.surfaces)
+    if args.counts:
+        print_counts(rows, surfaces, result)
+        return 0
+
+    failed = 0
+    for surface in surfaces:
+        found = result.occurrences[surface.name]
+        if surface.status != "enforced":
+            continue
+        for o in found:
+            language = surface.language
+            hint = f"; {o.note}" if o.note else ""
+            print(
+                f"{o.path}:{o.line}: old word \"{o.word}\" ({surface.name}); "
+                f"use \"{o.row.new[language]}\" (docs/GLOSSARY.md, replacement table row {o.row.number}){hint}",
+                file=sys.stderr,
+            )
+        failed += len(found)
+    summary = ", ".join(
+        f"{s.name} {len(result.occurrences[s.name])}" for s in surfaces if s.status == "pending"
+    )
+    enforced = ", ".join(s.name for s in surfaces if s.status == "enforced") or "none"
+    if failed:
+        print(f"check_terms: {failed} old words on enforced surfaces ({enforced}); "
+              "replace them, quote an identifier in backticks, or mark the line "
+              "with `terms: keep` and a reason", file=sys.stderr)
+    else:
+        print(f"check_terms: ok (enforced: {enforced})")
+    if summary:
+        print(f"check_terms: pending surfaces, old words left: {summary}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -130,7 +130,7 @@ async fn list(
     print_flows(&page.flows, &searched);
     if !page.next_cursor.is_empty() {
         ctx.render.note(&format!(
-            "{} of {} flows; --limit 0 asks the daemon for its default page",
+            "{} of {} flows; --limit 0 asks the background service for its default page",
             page.flows.len(),
             page.total
         ));
@@ -196,7 +196,7 @@ async fn show(
             Failure::new(
                 Diagnostic::builder(codes::IPC_003, Severity::Error)
                     .why(format!(
-                        "the daemon answered GetFlow for {id} without a flow"
+                        "the background service answered GetFlow for {id} without a flow"
                     ))
                     .build(),
             )
@@ -274,7 +274,7 @@ async fn show_body(
     let complete = u64::try_from(bytes.len()).unwrap_or(u64::MAX) == reference.size;
     if !complete {
         ctx.render.note(&format!(
-            "the daemon sent {} of {} bytes",
+            "the background service sent {} of {} bytes",
             bytes.len(),
             reference.size
         ));
@@ -390,7 +390,7 @@ async fn decide(
         Failure::new(
             Diagnostic::builder(codes::IPC_003, Severity::Error)
                 .why(format!(
-                    "the daemon answered Decide for {id} without a result"
+                    "the background service answered Decide for {id} without a result"
                 ))
                 .build(),
         )
@@ -405,7 +405,7 @@ async fn decide(
             .and_then(from_proto)
             .unwrap_or_else(|| {
                 Diagnostic::builder(codes::IPC_003, Severity::Error)
-                    .why(format!("the daemon did not decide {id}"))
+                    .why(format!("the background service did not decide {id}"))
                     .build()
             });
         return Err(Failure::new(diagnostic));

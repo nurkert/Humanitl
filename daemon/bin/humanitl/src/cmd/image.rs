@@ -56,7 +56,7 @@ const EXIT_INTERRUPTED: u8 = 130;
 
 /// Was vor jedem Ziehen dasteht.
 pub const NETWORK_NOTE: &str = "Pulling downloads the image from the registry its name \
-     names, directly over the network of the daemon: not through the Humanitl proxy, without \
+     names, directly over the network of the background service: not through the Humanitl proxy, without \
      its rules and its record, and without the proxy variables of this shell. Only the digest \
      decides which image is accepted.";
 
@@ -164,7 +164,7 @@ pub async fn pull(ctx: &Context, reference: Option<&str>, yes: bool) -> Result<u
     let image = pulled.ok_or_else(|| {
         Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
-                .why("the daemon answered without the pulled image")
+                .why("the background service answered without the pulled image")
                 .fix(FixAction::CopyCommand(
                     humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
                 ))
@@ -199,7 +199,7 @@ fn check_minor(minor: u32, overrides: &[v1::sandbox_request::CliOverride]) -> Re
         return Err(Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
                 .why(format!(
-                    "the daemon speaks contract 1.{minor}, and pulling an image needs 1.{IMAGE_MINOR}"
+                    "the background service speaks contract 1.{minor}, and pulling an image needs 1.{IMAGE_MINOR}"
                 ))
                 .fix(FixAction::CopyCommand(
                     humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
@@ -220,8 +220,8 @@ fn check_minor(minor: u32, overrides: &[v1::sandbox_request::CliOverride]) -> Re
         return Err(Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
                 .why(format!(
-                    "the daemon speaks contract 1.{minor}, and pulling with {} needs \
-                     1.{needed}; this daemon would pull for another backend than the start \
+                    "the background service speaks contract 1.{minor}, and pulling with {} needs \
+                     1.{needed}; this background service would pull for another backend than the start \
                      takes",
                     named.join(", ")
                 ))
@@ -332,9 +332,9 @@ fn refuse_without_choice(minor: u32, chosen: &[String]) -> Result<(), Failure> {
     Err(Failure::new(
         Diagnostic::builder(codes::CLI_004, Severity::Error)
             .why(format!(
-                "the daemon speaks contract 1.{minor}, and the saved project choice of this \
-                 folder ({}) needs 1.{CHOICE_MINOR} to reach a pull; this daemon would pull \
-                 for another backend than the start takes",
+                "the background service speaks contract 1.{minor}, and the saved settings of this \
+                 project ({}) need 1.{CHOICE_MINOR} to reach a pull; this background service \
+                 would pull for another backend than the start takes",
                 chosen.join(", ")
             ))
             .fix(FixAction::CopyCommand(
@@ -433,7 +433,7 @@ async fn cancel(
         ctx.render.diagnostic(
             &Diagnostic::builder(codes::CLI_004, Severity::Warning)
                 .why(
-                    "this daemon cannot cancel a pull, so it keeps pulling after this command \
+                    "this background service cannot cancel a pull, so it keeps pulling after this command \
                      ended",
                 )
                 .fix(FixAction::CopyCommand(
@@ -492,7 +492,7 @@ async fn cancel(
     }
     Err(Failure::new(
         Diagnostic::builder(codes::CLI_004, Severity::Error)
-            .why("the daemon answered the cancel of the pull without saying whether it ended")
+            .why("the background service answered the cancel of the pull without saying whether it ended")
             .fix(FixAction::CopyCommand(
                 humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
             ))

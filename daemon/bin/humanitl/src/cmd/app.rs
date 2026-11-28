@@ -155,7 +155,7 @@ fn launch(ctx: &Context, folder: Option<&Path>) -> Result<PathBuf, Failure> {
         .and_then(|exe| exe.parent().map(Path::to_path_buf));
     let Some(program) = find_app(own_dir.as_deref(), ctx.env.get("PATH")) else {
         return Err(not_installed(format!(
-            "no desktop app is connected to the daemon, and {APP_PROGRAM} is neither next to \
+            "no desktop app is connected to the background service, and {APP_PROGRAM} is neither next to \
              this program nor on PATH"
         )));
     };
@@ -168,7 +168,7 @@ fn launch(ctx: &Context, folder: Option<&Path>) -> Result<PathBuf, Failure> {
         .spawn()
         .map_err(|err| {
             not_installed(format!(
-                "no desktop app is connected to the daemon, and {} did not start: {err}",
+                "no desktop app is connected to the background service, and {} did not start: {err}",
                 program.display()
             ))
         })?;
@@ -194,7 +194,7 @@ fn launch(_ctx: &Context, folder: Option<&Path>) -> Result<PathBuf, Failure> {
         .map_err(|err| not_installed(format!("{OPEN} -a Humanitl did not run: {err}")))?;
     if !output.status.success() {
         return Err(not_installed(format!(
-            "no desktop app is connected to the daemon, and {OPEN} -a Humanitl failed: {}",
+            "no desktop app is connected to the background service, and {OPEN} -a Humanitl failed: {}",
             crate::render::one_line(&String::from_utf8_lossy(&output.stderr))
         )));
     }

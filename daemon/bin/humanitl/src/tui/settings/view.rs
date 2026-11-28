@@ -114,7 +114,7 @@ pub fn draw(screen: &SettingsScreen, frame: &mut Frame<'_>, theme: Theme) {
         (None, None) => BROWSE_KEYS,
     };
     let mut context = screen.project.as_ref().map_or_else(
-        || "global".to_owned(),
+        || "Mine (all projects)".to_owned(),
         |scope| format!("project {}", model::clean(&scope.path)),
     );
     if screen.live_ended {
@@ -156,7 +156,9 @@ pub fn draw(screen: &SettingsScreen, frame: &mut Frame<'_>, theme: Theme) {
 fn loading(screen: &SettingsScreen, frame: &mut Frame<'_>, area: Rect, theme: Theme) {
     let lines = match screen.load_error.as_ref() {
         Some(diagnostic) => refusal_lines(diagnostic, theme),
-        None => vec![Line::raw(" Loading the settings from the daemon…")],
+        None => vec![Line::raw(
+            " Loading the settings from the background service…",
+        )],
     };
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: true }), area);
 }

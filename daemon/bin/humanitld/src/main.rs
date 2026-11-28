@@ -234,7 +234,7 @@ fn shutdown_runtime(runtime: tokio::runtime::Runtime, grace: Duration) -> Option
     (took >= grace).then(|| {
         Diagnostic::builder(codes::DAEMON_009, Severity::Warning)
             .why(format!(
-                "tasks of this daemon were still running {} s after the farewell began, so they \
+                "tasks of this background service were still running {} s after the farewell began, so they \
                  were dropped and the process ended anyway",
                 grace.as_secs_f32()
             ))
@@ -587,7 +587,7 @@ async fn farewell_sandbox(sandbox: SandboxService) {
             // hat (D-Zustand). Der Daemon endet ohne ihn.
             tracing::warn!(
                 deadline_secs = SANDBOX_FAREWELL.as_secs(),
-                "the sandbox did not end within the deadline; the daemon goes on without it"
+                "the sandbox did not end within the deadline; the background service goes on without it"
             );
         }
     }
@@ -666,7 +666,9 @@ fn retirement(
     let sandbox = sandbox.clone();
     Box::pin(async move {
         sandbox.retired().await;
-        tracing::info!("no session holds this daemon and it was asked to retire; ending");
+        tracing::info!(
+            "no session holds this background service and it was asked to retire; ending"
+        );
         replaced::REASON
     })
 }
@@ -1382,7 +1384,7 @@ async fn purge_daily(recorder: Recorder, audit: AuditHandle, audit_retention: Au
         let (handle, retention) = (audit.clone(), audit_retention.clone());
         let now = SystemTime::now();
         match tokio::task::spawn_blocking(move || retention.run_once(&handle, now)).await {
-            Ok(Ok(None)) => tracing::debug!("the audit chain keeps every record"),
+            Ok(Ok(None)) => tracing::debug!("the tamper-evident log keeps every record"),
             Ok(Ok(Some(outcome))) => {
                 if let Some(report) = &outcome.cut {
                     tracing::info!(
@@ -1390,7 +1392,7 @@ async fn purge_daily(recorder: Recorder, audit: AuditHandle, audit_retention: Au
                         records = report.records,
                         bytes = report.bytes,
                         size = outcome.size,
-                        "audit chain pruned"
+                        "tamper-evident log pruned"
                     );
                 } else {
                     tracing::debug!(size = outcome.size, "nothing to prune");
@@ -1411,7 +1413,7 @@ async fn purge_daily(recorder: Recorder, audit: AuditHandle, audit_retention: Au
             Ok(Err(diagnostic)) => tracing::warn!(
                 code = diagnostic.code.as_str(),
                 why = %diagnostic.why,
-                "the audit chain was not pruned"
+                "the tamper-evident log was not pruned"
             ),
             Err(error) => tracing::warn!(%error, "the audit retention run failed"),
         }
@@ -1914,7 +1916,7 @@ fn test_ca_roots(allow: bool, resolver: &ResolverConfig) -> Result<TestCa, Diagn
     };
     if !allow {
         return Ok(half(
-            "resolver.test_ca is set but the daemon was started without --allow-test-ca; the root is ignored",
+            "resolver.test_ca is set but the background service was started without --allow-test-ca; the root is ignored",
             Some(FixAction::CopyCommand(
                 "humanitld --allow-test-ca".to_owned(),
             )),
@@ -2552,7 +2554,7 @@ const ADVICE_DAEMON_SOCKET: &str = "stop it or pass --socket with another path";
 ///
 /// Für ihn gibt es keinen zweiten Pfad: er ist der eine Socket, den der
 /// Launcher in die Sandbox einhängt (HUM-011).
-const ADVICE_PROXY_SOCKET: &str = "stop the running daemon before starting another one";
+const ADVICE_PROXY_SOCKET: &str = "stop the running background service before starting another one";
 
 /// Woher der gRPC-Socket dieses Laufs kommt (HUM-053).
 ///
@@ -2589,7 +2591,7 @@ fn free_socket(path: &Path, advice: &str) -> Result<(), Diagnostic> {
     if std::os::unix::net::UnixStream::connect(path).is_ok() {
         return Err(Diagnostic::builder(codes::DAEMON_003, Severity::Blocking)
             .why(format!(
-                "a daemon is already listening on {}; {advice}",
+                "a background service is already listening on {}; {advice}",
                 path.display()
             ))
             .build());
@@ -2611,7 +2613,7 @@ async fn serve(daemon: FakeDaemon, paths: &Runtime) -> Result<(), Diagnostic> {
     auth::write_token(&paths.token, &token)?;
     let result = serve_bound(daemon, paths, token).await;
     let _ = fs::remove_file(&paths.token);
-    tracing::info!("fake daemon stopped, socket and token removed");
+    tracing::info!("fake background service stopped, socket and token removed");
     result
 }
 
@@ -2622,7 +2624,7 @@ async fn serve_bound(daemon: FakeDaemon, paths: &Runtime, token: String) -> Resu
         socket = %paths.socket.display(),
         token = %paths.token.display(),
         dir = %paths.dir.display(),
-        "fake daemon listening"
+        "fake background service listening"
     );
     let result = serve_listener(daemon, paths, listener, token).await;
     let _ = fs::remove_file(&paths.socket);
@@ -2715,11 +2717,14 @@ fn sweep_disposable_layers(paths: &XdgPaths, sandbox: &humanitl_config::SandboxR
     if swept.removed > 0 {
         tracing::warn!(
             layers = swept.removed,
-            "discarded the upper layers of disposable sandboxes an earlier daemon left behind"
+            "discarded the working copies an earlier background service left behind"
         );
     }
     for failed in &swept.failed {
-        tracing::error!(why = %failed.why, "a disposable layer of an earlier daemon stays on disk");
+        tracing::error!(
+            why = %failed.why,
+            "a working copy of an earlier background service stays on disk"
+        );
     }
 }
 
@@ -2739,12 +2744,15 @@ fn sweep_left_sandboxes(paths: &XdgPaths, sandbox: &humanitl_config::SandboxRef)
                 tracing::warn!(
                     code = %diagnostic.code,
                     why = %diagnostic.why,
-                    "a sandbox of an earlier session of this daemon was left behind"
+                    "a sandbox of an earlier session of this background service was left behind"
                 );
             }
         });
     if let Err(error) = spawned {
-        tracing::warn!(%error, "cannot look for sandboxes an earlier daemon left behind");
+        tracing::warn!(
+            %error,
+            "cannot look for sandboxes an earlier background service left behind"
+        );
     }
 }
 

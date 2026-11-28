@@ -40,11 +40,11 @@ pub const EXIT_CODES_HELP: &str = "\
 Exit codes:
   0   the command did what it says
   1   user error; the diagnostic on stderr says what and why
-  2   the daemon is not reachable
+  2   the background service is not reachable
   3   a sandbox isolation check failed
   4   a security violation, for example an authority mismatch
   10  rules test: the request would be blocked
-  11  rules test: the request would be held for a decision
+  11  rules test: the request would wait for a decision
 
 A failing command writes a diagnostic block to stderr, or with --json one line
 of JSON to stdout.";
@@ -103,7 +103,7 @@ pub struct GlobalOpts {
     pub quiet: bool,
 
     /// Use this profile for the session; falls back to the sandbox profile of
-    /// that name when no session profile exists.
+    /// that name when no profile of that name exists.
     #[arg(long = "profile", global = true, value_name = "NAME")]
     pub profile: Option<String>,
 }
@@ -118,18 +118,18 @@ pub enum Cmd {
     /// choose what to keep.
     ///
     /// `humanitl go claude` starts Claude Code in the current folder. A known
-    /// project starts with its project choice. The first start in a new
+    /// project starts with the settings of this project. The first start in a new
     /// project shows one screen with the defaults of the start proposal:
     /// Enter starts with them, `a` customizes, Esc or q cancels (nothing is
     /// saved or started, exit 130); the choice is kept for the project, and
     /// the next start shows no screen. With --yes, --json or without a
     /// terminal there is no screen: one line on stderr names the defaults,
     /// they are saved, and the agent starts. The agent word and the switches
-    /// hold for this start only and never change the stored project choice. This terminal is handed to the agent as soon as the
+    /// hold for this start only and never change the stored settings of the project. This terminal is handed to the agent as soon as the
     /// session runs. While the session starts, a rotating fist is shown for at
     /// least one second (off with `terminal.splash = false`, without colour
     /// with `NO_COLOR`, never with --json or without a terminal). When the agent ends
-    /// and changes wait in the disposable layer, the command lists them and
+    /// and changes wait in the working copy, the command lists them and
     /// asks whether to apply, discard or keep them for later.
     Go(GoArgs),
 
@@ -155,7 +155,7 @@ pub enum Cmd {
     },
 
     /// The session and who decides a request without a rule; with a
-    /// subcommand, what the agent left in the project during a sandbox run.
+    /// subcommand, what the agent left in the project during a session.
     ///
     /// Without a subcommand: the running session, or the one a start here
     /// would get, its state and the mode line: who decides a request without
@@ -168,9 +168,9 @@ pub enum Cmd {
         cmd: Option<SessionsCmd>,
     },
 
-    /// Verify and export the audit chain.
+    /// Verify and export the tamper-evident log.
     Audit {
-        /// Was mit der Audit-Kette geschehen soll.
+        /// Was mit dem manipulationserkennbaren Protokoll geschehen soll.
         #[command(subcommand)]
         cmd: AuditCmd,
     },
@@ -206,7 +206,7 @@ pub enum Cmd {
         cmd: LlmCmd,
     },
 
-    /// Pause intercepting, resume it, or show whether it is paused.
+    /// Pause holding requests, resume it, or show whether it is paused.
     Intercept {
         /// Was mit dem Abfangen geschehen soll.
         #[command(subcommand)]
@@ -221,17 +221,19 @@ pub enum Cmd {
         cmd: EgressCmd,
     },
 
-    /// The agent depot: where each agent comes from (host or depot), its
-    /// installed version and login; set the source, install or update an
-    /// agent in a maintenance sandbox, remove a depot.
+    /// Agents installed in isolation: where each agent comes from (this
+    /// computer or installed in isolation), its installed version and login;
+    /// set the source, install or update an agent in a maintenance sandbox,
+    /// remove the isolated installation of an agent.
     Agents {
-        /// Was mit dem Depot geschehen soll.
+        /// Was mit den isoliert installierten Agenten geschehen soll.
         #[command(subcommand)]
         cmd: AgentsCmd,
     },
 
-    /// The project register: the projects the daemon knows with their last
-    /// start, agent and runs, and what was chosen for one of them.
+    /// The project register: the projects the background service knows with
+    /// their last start, agent and sessions, and what was chosen for one of
+    /// them.
     Projects {
         /// Was mit dem Register geschehen soll.
         #[command(subcommand)]
@@ -240,25 +242,25 @@ pub enum Cmd {
 
     /// Open the start window of the desktop app, with a folder preselected.
     ///
-    /// When an app is connected to the daemon, the daemon hands it the folder
-    /// and the app brings its window forward; otherwise this starts the app
+    /// When an app is connected to the background service, the service hands
+    /// it the folder and the app brings its window forward; otherwise this starts the app
     /// (`humanitl-app --project PATH` next to this program or on PATH, on macOS
     /// `open -a Humanitl`). A known project is marked under "Recent", a new
     /// folder gets the first-start screen. Nothing starts before "Start" in
     /// the window.
     ///
-    /// Limits: on macOS an app that already runs without a daemon connection
-    /// only comes forward, without the folder preselected; on Linux such an
+    /// Limits: on macOS an app that already runs without a connection to the
+    /// background service only comes forward, without the folder preselected; on Linux such an
     /// app is not seen, and a second one starts.
     App(AppArgs),
 
     /// Every setting as a full-screen view in the terminal: categories, search
-    /// with `/`, the origin of each value, values locked by a company policy
-    /// read only.
+    /// with `/`, the origin of each value, values locked by your company read
+    /// only.
     ///
-    /// Rendered from the daemon's settings catalog and written through the
+    /// Rendered from the background service's settings catalog and written through the
     /// same calls as the app. With --project, the values a start in that
-    /// folder would get; there only the keys of the project choice can be
+    /// folder would get; there only the keys of the level This project can be
     /// changed. Secrets (access key, proxy credentials) are typed without echo
     /// and sent once. Without a terminal, or with --json, there is no view:
     /// use `humanitl config get` and `humanitl config set`.
@@ -268,8 +270,9 @@ pub enum Cmd {
 /// Die Argumente von `humanitl settings` (GitHub #7).
 #[derive(Debug, Args)]
 pub struct SettingsArgs {
-    /// Show and change the project choice of this folder instead of the
-    /// global settings; relative to the current directory.
+    /// Show and change the settings of this project (level This project)
+    /// instead of your own for all projects (level Mine); relative to the
+    /// current directory.
     #[arg(long, value_name = "PATH")]
     pub project: Option<PathBuf>,
 }
@@ -286,18 +289,18 @@ pub struct AppArgs {
 #[derive(Debug, Subcommand)]
 pub enum ProjectsCmd {
     /// List the known projects, the latest start first: name, folder, agent,
-    /// last start, runs, and whether a session runs or changes wait.
+    /// last start, sessions, and whether a session runs or changes wait.
     Ls,
-    /// Show one project by its folder: its entry and every key of its
-    /// project choice with the chosen value, the value that applies and its
+    /// Show one project by its folder: its entry and every key set for this
+    /// project with the chosen value, the value that applies and its
     /// origin.
     Show {
         /// The project folder; relative to the current directory.
         path: std::path::PathBuf,
     },
-    /// Clean up: the daemon lists every item it would delete (recorded
-    /// requests with their bodies, waiting changes of a disposable run,
-    /// project choices, register entries) with size, and asks. Without a
+    /// Clean up: the background service lists every item it would delete
+    /// (recorded requests with their bodies, waiting changes of a session with
+    /// a working copy, project settings, register entries) with size, and asks. Without a
     /// folder every project except what is in use. The project folder and the
     /// audit log are never deleted. Without a terminal it deletes only with
     /// --yes and otherwise ends with exit 1 and the plan.
@@ -309,7 +312,7 @@ pub enum ProjectsCmd {
         /// of projects not started for so long.
         #[arg(long, value_name = "DAYS")]
         older_than: Option<u32>,
-        /// Also discard changes of a disposable run that wait for apply or
+        /// Also discard changes of a session with a working copy that wait for apply or
         /// discard. Changes not applied are lost for good.
         #[arg(long)]
         include_waiting_changes: bool,
@@ -320,7 +323,7 @@ pub enum ProjectsCmd {
         #[arg(long)]
         yes: bool,
     },
-    /// Forget a project: its stored project choice and its register entry,
+    /// Forget a project: its stored project settings and its register entry,
     /// shown as a plan and asked first. Recorded requests stay.
     Forget {
         /// The project folder; relative to the current directory.
@@ -346,13 +349,14 @@ pub enum ProjectsCmd {
 pub enum AgentsCmd {
     /// Show every agent, or one: its source with origin or company lock, the
     /// installed version and signature, whether it is logged in, its size.
-    /// Nothing from the depot is started for this.
+    /// No agent installed in isolation is started for this.
     Status {
         /// Only this agent, such as `claude`.
         agent: Option<String>,
     },
-    /// Set where an agent comes from: `host` or `depot`
-    /// (`agents.<id>.source`). Switching back to `host` keeps the depot.
+    /// Set where an agent comes from: `host` (on this computer) or `depot`
+    /// (installed in isolation), the key `agents.<id>.source`. Switching back
+    /// to `host` keeps the isolated installation.
     Source {
         /// The agent, such as `claude`.
         agent: String,
@@ -360,7 +364,7 @@ pub enum AgentsCmd {
         #[arg(value_parser = ["host", "depot"])]
         source: String,
     },
-    /// Remove the depot of an agent with its program, configuration and
+    /// Remove the isolated installation of an agent with its program, configuration and
     /// login; refused while a session uses it. The source stays as it is.
     Remove {
         /// The agent, such as `claude`.
@@ -369,9 +373,9 @@ pub enum AgentsCmd {
         #[arg(long)]
         yes: bool,
     },
-    /// Install an agent into the depot in a maintenance sandbox: no
-    /// project, only the vendor's hosts without a hold, nothing downloaded
-    /// runs on the host. Attaches to the run's terminal. The version is
+    /// Install an agent in isolation, in a maintenance sandbox: no project,
+    /// only the vendor's hosts without a hold, nothing downloaded runs on the
+    /// host. Shows the terminal of the installation. The version is
     /// pinned; only `update` changes it.
     Install {
         /// The agent, such as `claude`.
@@ -383,8 +387,9 @@ pub enum AgentsCmd {
         #[arg(long)]
         yes: bool,
     },
-    /// Update an agent in the depot in a maintenance sandbox, or switch back
-    /// to a version the depot still holds (`--version`). Running sessions
+    /// Update an agent installed in isolation, in a maintenance sandbox, or
+    /// switch back to a version its isolated installation still holds
+    /// (`--version`). Running sessions
     /// keep their version; the next one starts the new.
     Update {
         /// The agent, such as `claude`.
@@ -396,10 +401,10 @@ pub enum AgentsCmd {
         #[arg(long)]
         yes: bool,
     },
-    /// Log an agent of the depot in, in a maintenance sandbox with the depot
-    /// program and no project: only its login hosts pass without a hold, and
-    /// only the credential file, checked by the guard, goes back into the
-    /// depot. Attaches to the run's terminal; every session after it starts
+    /// Log an agent installed in isolation in, in a maintenance sandbox with
+    /// that program and no project: only its login hosts pass without a hold,
+    /// and only the credential file, checked by the guard, goes back into the
+    /// isolated installation. Shows the terminal of the login; every session after it starts
     /// logged in.
     Login {
         /// The agent, such as `claude`.
@@ -443,8 +448,8 @@ pub enum AgentsCmd {
         /// confirmation.
         #[arg(long)]
         discard: bool,
-        /// Do not ask before the run, and take its changes over without
-        /// asking.
+        /// Do not ask before the configuration run, and take its changes over
+        /// without asking.
         #[arg(long)]
         yes: bool,
     },
@@ -454,7 +459,7 @@ pub enum AgentsCmd {
 #[derive(Debug, Subcommand)]
 pub enum EgressCmd {
     /// Show the decision proxy as config.toml names it, the way out the
-    /// running daemon takes, and whether credentials are stored.
+    /// running background service takes, and whether credentials are stored.
     Status,
     /// Open a tunnel through `egress.proxy` to a fixed target (example.com:443)
     /// and the TLS handshake in it, as config.toml says now. Sends no
@@ -482,20 +487,20 @@ pub enum EgressAuthCmd {
 /// Die Unterkommandos von `humanitl intercept` (HUM-407).
 #[derive(Debug, Subcommand)]
 pub enum InterceptCmd {
-    /// Show whether intercepting is on or paused, and since when.
+    /// Show whether holding is on or paused, and since when.
     Status,
-    /// Pause intercepting until you resume it, the next session starts or
-    /// the daemon stops.
+    /// Pause holding until you resume it, the next session starts or
+    /// the background service stops.
     ///
     /// While paused, a request that would wait for your decision goes out
-    /// at once instead of being held, and is recorded with the reason
-    /// "paused". Without a hold deadline (--ask none) nothing waits, and the
+    /// at once instead of waiting, and is recorded with the reason
+    /// "paused". When nobody is asked (--ask none) nothing waits, and the
     /// pause changes nothing.
     /// Block rules, the hard block on verified secrets, the sandbox and the
     /// recording stay. The agent in the sandbox is not told. No setting
     /// makes the pause permanent.
     Pause,
-    /// Resume intercepting: every request no rule decides waits again.
+    /// Resume holding: every request no rule decides waits again.
     Resume,
 }
 
@@ -519,7 +524,7 @@ pub enum LlmCmd {
 
     /// Ask one endpoint what it is: which API answered, its models, how long.
     ///
-    /// GET requests in the daemon for the model list of the endpoint (and
+    /// GET requests in the background service for the model list of the endpoint (and
     /// /api/tags first on a plain Ollama server without a path prefix), no
     /// credentials and no redirects. Nothing goes through the sandbox.
     Test {
@@ -527,12 +532,12 @@ pub enum LlmCmd {
         #[arg(value_name = "URL")]
         url: String,
 
-        /// Deadline for the whole probe; without it the daemon's default.
+        /// Deadline for the whole probe; without it the background service's default.
         #[arg(long = "timeout-ms", value_name = "N")]
         timeout_ms: Option<u32>,
 
         /// Send the stored access key along, if URL has the origin of
-        /// llm.endpoint; the daemon never gives it to another address.
+        /// llm.endpoint; the background service never gives it to another address.
         #[arg(long = "with-key")]
         with_key: bool,
 
@@ -671,19 +676,19 @@ pub enum ServerCmd {
         local: Option<bool>,
     },
 
-    /// Let a session profile or a project use a saved server. A project's
+    /// Let a profile or a project use a saved server. A project's
     /// choice made here counts as confirmed for that folder.
     Assign {
         /// The saved server.
         #[arg(value_name = "NAME")]
         name: String,
 
-        /// What uses it: a session profile or a project folder.
+        /// What uses it: a profile or a project folder.
         #[command(flatten)]
         target: AssignTarget,
     },
 
-    /// Remove the server a session profile or a project uses; it then uses
+    /// Remove the server a profile or a project uses; it then uses
     /// the default.
     Unassign {
         /// What uses a server now.
@@ -708,7 +713,7 @@ pub enum ServerCmd {
 #[derive(Debug, clap::Args)]
 #[group(required = true, multiple = false)]
 pub struct AssignTarget {
-    /// A session profile (`profiles/<name>.toml`).
+    /// A profile (`profiles/<name>.toml`).
     #[arg(long, value_name = "PROFILE")]
     pub profile: Option<String>,
 
@@ -733,7 +738,7 @@ pub enum KeyCmd {
 
 /// Die Argumente von `humanitl doctor`.
 ///
-/// `--json` steht schon global bereit; hier bleiben der Schalter, der eine
+/// `--json` steht schon für alle Unterkommandos bereit; hier bleiben der Schalter, der eine
 /// Verbindung ins Netz auslöst, und der, der je Backend eine Sandbox startet
 /// (HUM-436).
 #[derive(Debug, Args)]
@@ -747,7 +752,7 @@ pub struct DoctorArgs {
     /// no connection at all.
     ///
     /// The endpoint is named on stderr before it is contacted. The probe runs
-    /// in the daemon (ProbeLlm): GET requests for the model list of the
+    /// in the background service (ProbeLlm): GET requests for the model list of the
     /// endpoint (and /api/tags first on a plain Ollama server without a path
     /// prefix), no credentials, no redirects.
     #[arg(long)]
@@ -777,19 +782,20 @@ pub struct RunArgs {
     #[arg(last = true, value_name = "CMD")]
     pub cmd: Vec<OsString>,
 
-    /// Keep the project folder untouched: it lies read-only under a layer (in
-    /// RAM on Linux, an APFS clone on macOS), and after the run `humanitl sandbox changes` shows what the agent
-    /// changed, `apply` writes it and `discard` drops it. The same as
-    /// sandbox.mode = "disposable" for this run: where the system cannot do
-    /// it, the start refuses instead of writing to the folder. Without this
-    /// flag and without --direct the run follows sandbox.mode, by default
-    /// "auto": disposable where the system allows it, otherwise direct with a
-    /// notice.
+    /// Keep the project folder untouched: the agent writes into a working copy
+    /// (in RAM on Linux, an APFS clone on macOS), and after the session
+    /// `humanitl sandbox changes` shows what the agent changed, `apply` writes
+    /// it and `discard` drops it. The same as sandbox.mode = "disposable" for
+    /// this session: where the system cannot do it, the start refuses instead
+    /// of writing to the folder. Without this flag and without --direct the
+    /// session follows sandbox.mode, by default
+    /// "auto": a working copy where the system allows it, otherwise direct
+    /// with a notice.
     #[arg(long, conflicts_with = "direct")]
     pub disposable: bool,
 
-    /// Let the agent write to the project folder directly, as without the
-    /// disposable sandbox. The same as sandbox.mode = "direct" for this run.
+    /// Let the agent write to the project folder directly, without a working
+    /// copy. The same as sandbox.mode = "direct" for this session.
     #[arg(long)]
     pub direct: bool,
 
@@ -816,8 +822,9 @@ pub struct RunArgs {
 pub struct GoArgs {
     /// The agent to start, by the id of its adapter as `humanitl agents
     /// status` lists them (opencode, pi, claude, codex, agy); its program
-    /// comes from the host or the agent depot as `agents.source` says.
-    /// Without it, the agent of the project choice, for a new project the
+    /// comes from this computer or is installed in isolation, as
+    /// `agents.source` says. Without it, the agent chosen for this project,
+    /// for a new project the
     /// default. Always the agent: a folder of the same name is chosen with
     /// --dir.
     #[arg(value_name = "AGENT")]
@@ -829,7 +836,7 @@ pub struct GoArgs {
     pub dir: Option<PathBuf>,
 
     /// Keep the project folder untouched for this start: the agent writes
-    /// into a disposable layer, and afterwards you choose what to keep.
+    /// into a working copy, and afterwards you choose what to keep.
     #[arg(long, conflicts_with_all = ["rw", "ro"])]
     pub disposable: bool,
 
@@ -841,16 +848,17 @@ pub struct GoArgs {
     #[arg(long)]
     pub ro: bool,
 
-    /// Start at the kernel level (an own guest kernel) for this start: raises
-    /// `sandbox.min_isolation` to "kernel" like --sandbox-min-isolation kernel.
-    /// Where the kernel level is not available the start is refused with its
-    /// finding; it never falls back to a weaker level.
+    /// Start at the isolation level Own kernel (a guest kernel of its own)
+    /// for this start: raises `sandbox.min_isolation` to "kernel" like
+    /// --sandbox-min-isolation kernel. Where that level is not available the
+    /// start is refused with its finding; it never falls back to a weaker
+    /// level.
     #[arg(long)]
     pub kernel: bool,
 
     /// Start a new project without the first-start screen: one line on
     /// stderr names the defaults of the start proposal, they are saved as the
-    /// project choice, and the agent starts. Do not ask before the first
+    /// settings of this project, and the agent starts. Do not ask before the first
     /// start of an agent whose model provider lies outside this machine
     /// (cloud inference) either; the notice still goes to stderr, and this
     /// counts as confirmed for that agent and provider. Without a terminal or
@@ -868,8 +876,8 @@ pub struct GoArgs {
 
 /// Die Unterkommandos von `humanitl audit`.
 ///
-/// Beide gehen zuerst an den Daemon. Nur `verify` prüft die Kette: Der Daemon
-/// prüft mit dem HMAC-Schlüssel und den Ankern, und nur diese Prüfung ist die
+/// Beide gehen zuerst an den Hintergrunddienst. Nur `verify` prüft die Kette:
+/// Der Dienst prüft mit dem HMAC-Schlüssel und den Ankern, und nur diese Prüfung ist die
 /// ganze. `--file` ist die schwächere Fassung für eine Datei, die woanders
 /// herkommt; sie prüft Kette und Kanonik und sagt in ihrer Ausgabe, was sie
 /// nicht geprüft hat (HUM-070). `export` prüft nicht: Er verweigert eine
@@ -878,9 +886,10 @@ pub struct GoArgs {
 /// (HUM-214).
 #[derive(Debug, Subcommand)]
 pub enum AuditCmd {
-    /// Check the hash chain: every record, its predecessor and the anchors.
+    /// Check the tamper-evident log: every record, its predecessor and the
+    /// anchors.
     Verify {
-        /// Verify this file instead of asking the daemon; without key and
+        /// Verify this file instead of asking the background service; without key and
         /// anchors, so the answer is weaker and says so.
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
@@ -904,7 +913,7 @@ pub enum AuditCmd {
         #[arg(long, value_name = "TS")]
         until: Option<String>,
 
-        /// Export this file instead of asking the daemon.
+        /// Export this file instead of asking the background service.
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
     },
@@ -918,15 +927,16 @@ pub enum SandboxCmd {
         /// Host directory mounted at /tests/escape of the `test` profile.
         #[arg(long, value_name = "DIR")]
         tests_dir: Option<PathBuf>,
-        /// Run with the project folder read-only under a layer (in RAM on
-        /// Linux, an APFS clone on macOS); at the end the changes are listed and discarded (this command keeps no
-        /// layer; `humanitl run --disposable` keeps them for apply). Without
-        /// this flag the run is direct unless sandbox.mode is "disposable":
+        /// Run with a working copy of the project folder (in RAM on Linux, an
+        /// APFS clone on macOS); at the end the changes are listed and
+        /// discarded (this command keeps no working copy; `humanitl run
+        /// --disposable` keeps them for apply). Without this flag the session
+        /// is direct unless `sandbox.mode` is `disposable`:
         /// the default "auto" means direct here, because nothing could apply
         /// the changes afterwards.
         #[arg(long, conflicts_with = "direct")]
         disposable: bool,
-        /// Run direct even if sandbox.mode is "disposable".
+        /// Run direct even if `sandbox.mode` is `disposable`.
         #[arg(long)]
         direct: bool,
         /// Do not ask before the first start of an agent whose model provider
@@ -964,7 +974,7 @@ pub enum SandboxCmd {
     /// offers, whether a start with it would pass, which one sandbox.backend
     /// chooses, and what is missing.
     ///
-    /// Asks the daemon (`SandboxBackends`) and starts nothing; `humanitl
+    /// Asks the background service (`SandboxBackends`) and starts nothing; `humanitl
     /// doctor` makes the probe start. A backend that is not available is never
     /// replaced by another one: choose it with `--backend NAME` on `humanitl
     /// run` or `humanitl sandbox run`, and the start fails with the reason
@@ -973,34 +983,34 @@ pub enum SandboxCmd {
 
     /// Show what a start in this project would get, without starting:
     /// profile, project folder, mode, and the saved model server with the
-    /// place its choice comes from (this run, the project, a profile or
+    /// place its choice comes from (this session, the project, a profile or
     /// llm.active).
     ///
-    /// Takes the flags of `humanitl run`: `--profile NAME` is the session
-    /// profile here (not the profile of the sandbox backend; that is
+    /// Takes the flags of `humanitl run`: `--profile NAME` is the profile of
+    /// the session here (not the profile of the sandbox backend; that is
     /// `--sandbox-profile`), and
     /// `--llm NAME` shows the server a `humanitl run --llm NAME` would get.
-    /// Asks the daemon (Sandbox Plan); while a session runs, it shows that
+    /// Asks the background service (Sandbox Plan); while a session runs, it shows that
     /// session's server.
     Plan,
 
-    /// Attach this terminal to the running session.
+    /// Open the running session again in this terminal.
     // Der lange Text entsteht aus der Tabelle der Präfixtaste (GitHub #10),
     // damit Hilfe, `docs/reference/cli.md` und `?` nicht auseinanderlaufen.
     #[command(long_about = crate::prefix::attach_help())]
     Attach {
-        /// Watch without sending anything. Ctrl+B d detaches here too, and so
-        /// does Ctrl+C.
+        /// Watch without sending anything. Ctrl+B d leaves the view here too,
+        /// and so does Ctrl+C.
         #[arg(long)]
         read_only: bool,
         /// The prefix key: ctrl-a to ctrl-z (not ctrl-h, ctrl-i, ctrl-j,
         /// ctrl-m: Backspace, Tab and Enter send them), ctrl-\, ctrl-],
         /// ctrl-^, ctrl-_, or none for no prefix key, so that every byte goes
         /// to the agent. Default from `terminal.prefix`, which is ctrl-b.
-        /// The old name --detach-keys still works.
+        /// The old name `--detach-keys` still works.
         #[arg(long, value_name = "SPEC", visible_alias = "detach-keys")]
         prefix: Option<String>,
-        /// Attach to a further shell from `humanitl sandbox exec` instead of
+        /// Open a further shell from `humanitl sandbox exec` again instead of
         /// the agent's terminal.
         #[arg(long, value_name = "ID")]
         shell: Option<String>,
@@ -1012,12 +1022,13 @@ pub enum SandboxCmd {
     /// keeps running and keeps its terminal. The shell carries the same
     /// limits as the agent (filter, mounts, network through the proxy, rules)
     /// and sees the same project folder. It ends when its process exits or
-    /// when the sandbox stops; at most four live at a time. Detach with
-    /// Ctrl+B d, attach again with `humanitl sandbox attach --shell ID`.
+    /// when the sandbox stops; at most four live at a time. Ctrl+B d keeps it
+    /// running in the background, `humanitl sandbox attach --shell ID` opens
+    /// it again.
     /// Without a terminal on stdin the command only watches the output.
     Exec {
         /// The prefix key, as for `humanitl sandbox attach`; the old name
-        /// --detach-keys still works.
+        /// `--detach-keys` still works.
         #[arg(long, value_name = "SPEC", visible_alias = "detach-keys")]
         prefix: Option<String>,
         /// The command to run, after `--`; without it an interactive bash,
@@ -1026,7 +1037,7 @@ pub enum SandboxCmd {
         cmd: Vec<OsString>,
     },
 
-    /// Show what a disposable run changed: files changed, created and
+    /// Show what a session with a working copy changed: files changed, created and
     /// deleted, with a diff for text files and size and hash for others.
     ///
     /// Each row starts with the id that `humanitl sandbox apply` takes. A
@@ -1039,7 +1050,7 @@ pub enum SandboxCmd {
         stat: bool,
     },
 
-    /// Write the changes of a disposable run to the project folder and
+    /// Write the changes of a session with a working copy to the project folder and
     /// discard the rest.
     ///
     /// Without IDs all changes; with IDs only those. Asks before it writes.
@@ -1057,7 +1068,7 @@ pub enum SandboxCmd {
         yes: bool,
     },
 
-    /// Drop all changes of a disposable run. Asks first.
+    /// Drop all changes of a session with a working copy. Asks first.
     Discard {
         /// Do not ask; for scripts.
         #[arg(long)]
@@ -1086,7 +1097,7 @@ pub enum ImageCmd {
     ///
     /// The pull goes to the backend a start would take: `--backend NAME` or
     /// `HUMANITL_SANDBOX__BACKEND` as with `humanitl run`, otherwise
-    /// sandbox.backend of the daemon.
+    /// sandbox.backend of the background service.
     Pull {
         /// NAME@sha256:<64 hex digits>, with the registry in the name
         /// (docker.io/library/debian@sha256:...). Without it the image from
@@ -1105,13 +1116,13 @@ pub enum ImageCmd {
 pub enum UpdateCmd {
     /// Ask GitHub now whether a newer release exists.
     ///
-    /// The daemon fetches the release's update manifest and checks its
+    /// The background service fetches the release's update manifest and checks its
     /// Ed25519 signature against the key built into Humanitl before it
     /// believes the version. It asks even when update.check is off.
     Check,
     /// Install the newer release this installation can take.
     ///
-    /// macOS app, unpacked archive or `AppImage`: the daemon downloads the
+    /// macOS app, unpacked archive or `AppImage`: the background service downloads the
     /// file the signed manifest names, checks size and SHA-256, unpacks,
     /// checks and swaps it, keeping the previous version until the swap
     /// succeeded. A package from the apt or dnf repository: runs
@@ -1124,10 +1135,10 @@ pub enum UpdateCmd {
 /// Die Unterkommandos von `humanitl sessions`.
 #[derive(Debug, Subcommand)]
 pub enum SessionsCmd {
-    /// Show what a sandbox run changed in the project.
+    /// Show what a session in a sandbox changed in the project.
     ///
     /// Changed files, possible secrets and symlinks that leave the project.
-    /// ID is the sandbox id from the log line of the run or from
+    /// ID is the sandbox id from the log line of the session or from
     /// `humanitl sandbox` in the window; it is the only value this command
     /// needs.
     ///
@@ -1148,7 +1159,7 @@ pub enum FlowsCmd {
     ///
     /// SIZE is request plus response in bytes, MS the duration in
     /// milliseconds, PATH shortened in the middle to 40 characters. What the
-    /// daemon does not know stays a dash.
+    /// background service does not know stays a dash.
     ///
     /// ID is the end of the flow id, as many characters as it takes to tell
     /// the rows of this page apart and at least eight; `flows show` takes it
@@ -1160,11 +1171,11 @@ pub enum FlowsCmd {
     /// (`hold.ask_mode = "upstream"`); STATUS is its answer.
     List {
         /// The filter, for example `host:github.com state:blocked`. Several
-        /// words are joined with one space and passed to the daemon
+        /// words are joined with one space and passed to the background service
         /// unchanged.
         #[arg(value_name = "FILTER")]
         filter: Vec<String>,
-        /// At most this many rows; 0 means the daemon's default.
+        /// At most this many rows; 0 means the background service's default.
         #[arg(long, default_value_t = 0, value_name = "N")]
         limit: u32,
         /// The column to sort by.
@@ -1222,7 +1233,7 @@ pub enum FlowsCmd {
 
 /// Die Methoden, über die eine Regel geschrieben werden kann.
 ///
-/// `METHOD_OTHER` steht nicht darunter: eine Regel über allem, was der Daemon
+/// `METHOD_OTHER` steht nicht darunter: eine Regel über allem, was der Hintergrunddienst
 /// nicht kennt, wäre eine Regel über etwas, das niemand nachlesen kann
 /// (`humanitl_ipc::convert::rule_from_proto`).
 pub const RULE_METHODS: [&str; 9] = [
@@ -1231,7 +1242,7 @@ pub const RULE_METHODS: [&str; 9] = [
 
 /// Die Unterkommandos von `humanitl rules`.
 ///
-/// Jedes davon ist genau ein `Rules`-Aufruf am Daemon (ADR-018). Ob eine Regel
+/// Jedes davon ist genau ein `Rules`-Aufruf am Hintergrunddienst (ADR-018). Ob eine Regel
 /// gültig ist, entscheidet der Dienst; die Kommandozeile baut nur die
 /// Wire-Form und gibt den Befund wieder, den sie zurückbekommt.
 #[derive(Debug, Subcommand)]
@@ -1243,7 +1254,7 @@ pub enum RulesCmd {
         all: bool,
     },
 
-    /// Add a rule. The daemon checks it and answers with the whole set.
+    /// Add a rule. The background service checks it and answers with the whole set.
     Add {
         /// Die Felder der neuen Regel; --action und --host sind Pflicht.
         #[command(flatten)]
@@ -1284,7 +1295,7 @@ pub enum RulesCmd {
         #[command(flatten)]
         rule: RuleArgs,
         /// How many of the most recently recorded requests to check; 0 means
-        /// the daemon's default.
+        /// the background service's default.
         #[arg(long, default_value_t = 0, value_name = "N")]
         scan: u32,
     },
@@ -1331,7 +1342,7 @@ pub enum RulesCmd {
 /// bei `update` nur die Felder, die sich ändern sollen. Deshalb ist hier alles
 /// wahlfrei; dass `--action` und `--host` bei `add` und `dry-run` da sein
 /// müssen, prüft [`crate::cmd::rules`] und meldet es als Befund. Alles andere
-/// prüft der Daemon, und sein Befund nennt Zeile und Feld.
+/// prüft der Hintergrunddienst, und sein Befund nennt Zeile und Feld.
 #[derive(Debug, Clone, Args)]
 pub struct RuleArgs {
     /// What happens to a matching request.
@@ -1502,7 +1513,8 @@ pub enum ConfigCmd {
         #[arg(value_name = "VALUE", allow_hyphen_values = true)]
         value: String,
 
-        /// Write into the profile of this project instead of the global file.
+        /// Write into the profile of this project (level This project) instead
+        /// of your own `config.toml` for all projects (level Mine).
         #[arg(long)]
         project: bool,
     },
@@ -1517,12 +1529,12 @@ pub enum ConfigCmd {
     /// Open config.toml in $VISUAL or $EDITOR and check it afterwards.
     Edit,
 
-    /// Print the settings catalog of the running daemon: categories, titles,
+    /// Print the settings catalog of the running background service: categories, titles,
     /// controls, origin and lock of every setting, the source the app and the
     /// settings TUI draw from.
     Catalog {
-        /// Resolve as a start in this project folder would, with its project
-        /// choice.
+        /// Resolve as a start in this project folder would, with the settings
+        /// of this project.
         #[arg(long, value_name = "PATH")]
         project: Option<PathBuf>,
 
@@ -1532,7 +1544,8 @@ pub enum ConfigCmd {
     },
 
     /// Print where Humanitl keeps your data: configuration, recordings, the
-    /// project register, the agent depot and the audit chain.
+    /// project register, the agents installed in isolation and the
+    /// tamper-evident log.
     ///
     /// One line per directory, NAME and PATH: `config` and `data`, on macOS
     /// also `support` (Application Support) and `logs`. --json gives the same
@@ -1545,23 +1558,24 @@ pub enum ConfigCmd {
 /// Die Unterkommandos von `humanitl daemon`.
 #[derive(Debug, Subcommand)]
 pub enum DaemonCmd {
-    /// Ask the daemon who it is.
+    /// Ask the background service who it is.
     Status,
 
-    /// Write the systemd user unit that starts the daemon at login.
+    /// Write the systemd user unit that starts the background service at login.
     Install(InstallArgs),
 
-    /// Show the journal of the daemon: journalctl --user -u humanitld.
+    /// Show the journal of the background service: journalctl --user -u humanitld.
     Logs(LogsArgs),
 
     /// Restart the background service: launchctl kickstart on macOS,
     /// systemctl --user restart on Linux.
     Restart,
 
-    /// Stop and disable the service and remove the unit daemon install wrote.
+    /// Stop and disable the service and remove the unit `humanitl daemon
+    /// install` wrote.
     Uninstall(UninstallArgs),
 
-    /// Ask the daemon to end now if no agent session holds it (after an upgrade).
+    /// Ask the background service to end now if no agent session holds it (after an upgrade).
     RetireIfIdle,
 }
 
@@ -1616,7 +1630,7 @@ pub struct InstallArgs {
     ///
     /// Without this, the command runs `systemctl --user daemon-reload` and
     /// `systemctl --user enable --now humanitld.service` after writing. Never
-    /// with sudo: the daemon is a user service.
+    /// with sudo: the background service is a user service.
     #[arg(long)]
     pub no_start: bool,
 
@@ -1629,7 +1643,7 @@ pub struct InstallArgs {
     #[arg(long = "bin-dir", value_name = "DIR")]
     pub bin_dir: Option<PathBuf>,
 
-    /// Only from an `AppImage`, and only when daemon install ran before: if the
+    /// Only from an `AppImage`, and only when `humanitl daemon install` ran before: if the
     /// installed copy is another version, copy this one and restart the
     /// service. Otherwise do nothing.
     ///

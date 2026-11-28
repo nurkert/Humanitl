@@ -394,9 +394,14 @@ fn ctrl_b_d_detaches_and_gives_the_terminal_back() {
         pty.modes()
     );
     let said = String::from_utf8_lossy(&pty.read()).into_owned();
-    assert!(said.contains("Detach: Ctrl+B d"), "{said:?}");
     assert!(
-        said.contains("Detached; the session keeps running. Attach again: humanitl sandbox attach"),
+        said.contains("Keep running in the background: Ctrl+B d"),
+        "{said:?}"
+    );
+    assert!(
+        said.contains(
+            "The session keeps running in the background. Open it again: humanitl sandbox attach"
+        ),
         "{said:?}"
     );
     let inputs = server.terminal_inputs();
@@ -458,7 +463,10 @@ fn the_new_prefix_is_announced_once() {
     );
     let said = String::from_utf8_lossy(&pty.read()[seen..]).into_owned();
     assert!(!said.contains(LINE), "{said:?}");
-    assert!(said.contains("Detach: Ctrl+A d"), "{said:?}");
+    assert!(
+        said.contains("Keep running in the background: Ctrl+A d"),
+        "{said:?}"
+    );
 }
 
 /// `--read-only --prefix none` liest keine Tastatur und setzt keinen
@@ -543,7 +551,10 @@ fn ctrl_b_twice_reaches_the_agent() {
     pty.write(&[0x04]);
     assert_eq!(wait_for_exit(&mut child, &pty), 0);
     let said = String::from_utf8_lossy(&pty.read()).into_owned();
-    assert!(!said.contains("Detached;"), "{said:?}");
+    assert!(
+        !said.contains("keeps running in the background."),
+        "{said:?}"
+    );
 }
 
 /// `--read-only` hängt mit derselben Taste ab (HUM-279) und gibt das
@@ -615,7 +626,7 @@ fn a_session_that_reads_nothing_still_lets_go() {
     );
     let said = String::from_utf8_lossy(&pty.read()).into_owned();
     assert!(
-        said.contains("Detached; the session keeps running."),
+        said.contains("The session keeps running in the background."),
         "{said:?}"
     );
 }
@@ -656,7 +667,10 @@ fn detach_keys_none_forwards_ctrl_b_d() {
     pty.write(&[0x04]);
     assert_eq!(wait_for_exit(&mut child, &pty), 0);
     let said = String::from_utf8_lossy(&pty.read()).into_owned();
-    assert!(!said.contains("Detach: "), "{said:?}");
+    assert!(
+        !said.contains("Keep running in the background: "),
+        "{said:?}"
+    );
 }
 
 /// `--ask terminal -- opencode` ist der Vollbild-Agent und wird abgelehnt,
@@ -726,9 +740,12 @@ fn run_with_a_command_at_a_terminal_attaches() {
         pty.modes()
     );
     let said = String::from_utf8_lossy(&pty.read()).into_owned();
-    assert!(said.contains("Detach: Ctrl+B d"), "{said:?}");
     assert!(
-        said.contains("Detached; the session keeps running"),
+        said.contains("Keep running in the background: Ctrl+B d"),
+        "{said:?}"
+    );
+    assert!(
+        said.contains("The session keeps running in the background"),
         "{said:?}"
     );
     let inputs = server.terminal_inputs();
@@ -812,7 +829,8 @@ fn sandbox_exec_opens_a_shell_and_attaches_to_its_terminal() {
     assert!(said.contains("Shell 1 in sandbox fake"), "{said:?}");
     assert!(
         said.contains(
-            "Detached; the shell keeps running. Attach again: humanitl sandbox attach --shell 1"
+            "The shell keeps running in the background. Open it again: humanitl sandbox attach \
+             --shell 1"
         ),
         "{said:?}"
     );
@@ -906,7 +924,7 @@ fn go_shows_the_splash_for_a_second_and_gives_the_terminal_back() {
         .find("no network interface")
         .expect("the checks are shown");
     let detach = said
-        .find("Detach: Ctrl+B d")
+        .find("Keep running in the background: Ctrl+B d")
         .expect("the attach is announced");
     assert!(leave < check && leave < detach, "{said:?}");
     assert_eq!(server.terminal_inputs().first(), Some(&"open"));
@@ -1041,7 +1059,7 @@ fn go_first_start_enter_saves_and_the_second_go_shows_no_screen() {
         "nothing starts under the screen"
     );
     pty.write(b"\r");
-    wait_for_text(&mut child, &pty, "Detach: Ctrl+B d");
+    wait_for_text(&mut child, &pty, "Keep running in the background: Ctrl+B d");
     pty.write(b"\x02d");
     assert_eq!(wait_for_exit(&mut child, &pty), 0);
     assert_eq!(termios(&pty), before, "the terminal is as before");
@@ -1055,7 +1073,7 @@ fn go_first_start_enter_saves_and_the_second_go_shows_no_screen() {
 
     let pty = sized_pty();
     let mut child = go_first(&harness, &pty);
-    wait_for_text(&mut child, &pty, "Detach: Ctrl+B d");
+    wait_for_text(&mut child, &pty, "Keep running in the background: Ctrl+B d");
     pty.write(b"\x02d");
     assert_eq!(wait_for_exit(&mut child, &pty), 0);
     let said = String::from_utf8_lossy(&pty.read()).into_owned();
@@ -1170,7 +1188,7 @@ fn go_first_start_a_second_enter_during_the_save_reaches_nobody() {
         std::thread::sleep(Duration::from_millis(10));
     }
     pty.write(b"y\r");
-    wait_for_text(&mut child, &pty, "Detach: Ctrl+B d");
+    wait_for_text(&mut child, &pty, "Keep running in the background: Ctrl+B d");
     // Was durchgereicht würde, käme gleich nach dem Anschluss; eine kurze,
     // feste Frist reicht, ihn zu sehen.
     let settle = Instant::now() + Duration::from_millis(500);
@@ -1512,7 +1530,7 @@ fn ctrl_b_i_opens_the_interceptor_and_the_agent_stands_after_esc() {
 
     let before = pty.read().len();
     pty.write(b"\x02i");
-    let opened = wait_for_after(&mut child, &pty, before, "Interceptor");
+    let opened = wait_for_after(&mut child, &pty, before, "Decisions");
     settle(&pty, Duration::from_millis(300));
     pty.write(b"jab");
     settle(&pty, Duration::from_millis(300));
@@ -1674,7 +1692,7 @@ fn sighup_detaches_go_and_a_second_go_attaches() {
     assert_eq!(wait_for_exit(&mut again, &pty), 0);
     let said = String::from_utf8_lossy(&pty.read()).into_owned();
     assert!(
-        said.contains("Attached to the running session in work"),
+        said.contains("Opened the running session in work again"),
         "{said:?}"
     );
     assert!(
@@ -1904,7 +1922,7 @@ fn a_rejoined_go_never_stops_the_session() {
         let mut again = go_at(&harness, &pty, extra, None);
         wait_for_raw(&mut again, &pty);
         let said = String::from_utf8_lossy(&pty.read()).into_owned();
-        assert!(said.contains("Attached to the running session"), "{said:?}");
+        assert!(said.contains("Opened the running session in"), "{said:?}");
         signal(&again, number);
         assert_eq!(
             exit_within(&mut again, &pty, Duration::from_secs(2)),

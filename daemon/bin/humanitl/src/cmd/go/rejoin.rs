@@ -122,7 +122,7 @@ pub(crate) async fn rejoin(
             .map(Some);
         }
         ctx.render.note(
-            "[humanitl] a session runs in this folder; humanitl go attaches to it only at a \
+            "[humanitl] a session runs in this folder; humanitl go opens it again only at a \
              terminal and without --json. From anywhere: humanitl sandbox attach",
         );
     } else if !entry.running && entry.changes_waiting && here.asking {
@@ -188,7 +188,7 @@ async fn attach_running(
             &entry.display_name
         };
         ctx.render.note(&format!(
-            "Attached to the running session in {}",
+            "Opened the running session in {} again",
             sanitize_note(name)
         ));
         if here.wishes {

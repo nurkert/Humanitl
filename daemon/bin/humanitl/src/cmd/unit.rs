@@ -483,7 +483,7 @@ impl Enablement {
         Err(unwritable(
             dir,
             &format!(
-                "still holds the enablement links this run created: {}",
+                "still holds the enablement links this command created: {}",
                 left.join(", ")
             ),
         ))
@@ -742,7 +742,7 @@ fn unwritable(path: &Path, why: &str) -> Diagnostic {
 fn missing_daemon(path: &Path, why: &str) -> Diagnostic {
     Diagnostic::builder(DAEMON_007, Severity::Blocking)
         .why(format!(
-            "the unit would start {}, but {why}; ExecStart names the daemon next to the running \
+            "the unit would start {}, but {why}; ExecStart names the background service next to the running \
              humanitl and never one from PATH",
             path.display()
         ))

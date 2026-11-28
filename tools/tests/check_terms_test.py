@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""Tests for tools/check_terms.py (run: python3 tools/tests/check_terms_test.py)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import check_terms  # noqa: E402  (the path above makes it importable)
+
+# A replacement table in the shape of docs/GLOSSARY.md, with the rows the
+# tests need: plain words, a phrase list, a parenthesis that only explains,
+# quoted phrases instead of a bare word, identifiers that stay.
+GLOSSARY = """# Glossary
+
+## Replacement table
+
+Some prose.
+
+<!-- lang: de -->
+| # | Old (en) | Old (de) | New (en) | New (de) | Stays | CLI |
+|---|---|---|---|---|---|---|
+| 1 | held | angehalten | waits for a decision | wartet auf Entscheidung | `held`, `FlowState::Held`, `hold.*`; "Held to the Seatbelt profile" | 5 |
+| 3 | Intercept (name of the view) | Anhalten (rail label) | Decisions | Entscheidungen | `humanitl intercept` | 6 |
+| 4 | disposable, disposable sandbox | Wegwerf | working copy | Arbeitskopie | `sandbox.mode = "disposable"`, `--disposable` | 6 |
+| 5 | run (as a noun for a session: "disposable run", "the last run", "the run", "this run") | Lauf | session | Session | the command `humanitl run` | 6 |
+| 7 | detach | abhängen | keep running in the background | im Hintergrund weiterlaufen lassen | `terminal.on_close = "detach"` | 6 |
+| 8 | attach | anhängen | open again | wieder öffnen | `humanitl sandbox attach` | 11 |
+| 9 | daemon | Daemon | background service | Hintergrunddienst | `humanitld`, `humanitl daemon …`, the codes `DAEMON_*` | 98 |
+| 17 | – | Sitzung | – | Session | – | – |
+| | **Total** | | | | | **170** |
+<!-- /lang -->
+
+## Deviations
+
+| not | a | table | we | read |
+"""
+
+SURFACES = """
+[surfaces.cli]
+status = "enforced"
+language = "en"
+kind = "rust"
+include = ["src/**/*.rs"]
+exclude = []
+
+[surfaces.docs-de]
+status = "pending"
+language = "de"
+kind = "markdown"
+include = ["de/**/*.md"]
+exclude = []
+"""
+
+# The commands the generated reference page names.
+CLI_REFERENCE = """# CLI
+
+- [`humanitl run`](#humanitl-run)
+- [`humanitl daemon`](#humanitl-daemon)
+- [`humanitl daemon status`](#humanitl-daemon-status)
+- [`humanitl daemon install`](#humanitl-daemon-install)
+- [`humanitl intercept`](#humanitl-intercept)
+- [`humanitl intercept status`](#humanitl-intercept-status)
+- [`humanitl sandbox attach`](#humanitl-sandbox-attach)
+"""
+
+FAILURES: list[str] = []
+
+
+def expect(condition: bool, what: str) -> None:
+    if not condition:
+        FAILURES.append(what)
+
+
+def tree(files: dict[str, str], surfaces: str = SURFACES) -> Path:
+    """A throwaway repository with a glossary, the surfaces and [files]."""
+    root = Path(tempfile.mkdtemp(prefix="terms-"))
+    files = {
+        "docs/GLOSSARY.md": GLOSSARY,
+        "tools/terms-surfaces.toml": surfaces,
+        "docs/reference/cli.md": CLI_REFERENCE,
+        **files,
+    }
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+def run(root: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "check_terms.py"), "--root", str(root), *extra],
+        capture_output=True, text=True, check=False,
+    )
+
+
+def found(root: Path) -> list[tuple[str, int, str]]:
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    return [(o.path, o.line, o.word.lower()) for o in result.occurrences["cli"]]
+
+
+def test_the_table_is_read_from_the_glossary() -> None:
+    root = tree({})
+    rows = {row.number: row for row in check_terms.load_rows(root / "docs/GLOSSARY.md")}
+    expect(sorted(rows) == ["1", "17", "3", "4", "5", "7", "8", "9"], f"rows: {sorted(rows)}")
+    expect(rows["3"].old["en"] == ("Intercept",), f"row 3: {rows['3'].old}")
+    expect(rows["3"].old["de"] == ("Anhalten",), f"row 3 de: {rows['3'].old}")
+    expect(rows["5"].old["en"] == ("disposable run", "the last run", "the run", "this run"),
+           f"a parenthesis with quotes names the phrases: {rows['5'].old}")
+    expect(rows["4"].old["en"] == ("disposable", "disposable sandbox"), f"row 4: {rows['4'].old}")
+    expect(rows["17"].old["en"] == (), f"a dash is no word: {rows['17'].old}")
+    expect("humanitl daemon" in rows["9"].stays, f"the ellipsis goes: {rows['9'].stays}")
+    expect("Held to the Seatbelt profile" in rows["1"].stays, f"quotes stay: {rows['1'].stays}")
+
+
+def test_an_old_word_in_a_help_text_fails_with_file_line_and_replacement() -> None:
+    root = tree({"src/cli.rs": (
+        "#[derive(Debug, Subcommand)]\n"
+        "pub enum Cmd {\n"
+        "    /// List the held requests.\n"
+        "    List,\n"
+        "}\n"
+        "fn note() -> &'static str {\n"
+        "    \"the daemon is not reachable\"\n"
+        "}\n"
+    )})
+    output = run(root)
+    expect(output.returncode == 1, f"exit {output.returncode}: {output.stderr}")
+    expect('src/cli.rs:3: old word "held"' in output.stderr, output.stderr)
+    expect('use "waits for a decision"' in output.stderr, output.stderr)
+    expect("replacement table row 1" in output.stderr, output.stderr)
+    expect('src/cli.rs:7: old word "daemon"' in output.stderr, output.stderr)
+
+
+def test_a_help_string_in_an_attribute_is_read() -> None:
+    root = tree({"src/cli.rs": (
+        "#[derive(Debug, Parser)]\n"
+        "#[command(about = \"Decide the held requests\")]\n"
+        "pub struct Cli {\n"
+        "    #[arg(long, help = \"Ask the daemon [y/N]\", conflicts_with = \"daemon\")]\n"
+        "    pub x: bool,\n"
+        "}\n"
+        "#[cfg(not(test))]\n"
+        "fn shown() -> &'static str { \"the daemon\" }\n"
+    )})
+    expect(found(root) == [("src/cli.rs", 2, "held"), ("src/cli.rs", 4, "daemon"),
+                           ("src/cli.rs", 8, "daemon")],
+           f"attribute texts: {found(root)}")
+
+
+def test_backticks_stays_and_placeholders_are_not_reported() -> None:
+    root = tree({"src/cmd.rs": (
+        "fn a() {\n"
+        "    let _ = \"run `humanitl daemon install` and `held` first\";\n"
+        "    let _ = \"start with --disposable or sandbox.mode = \\\"disposable\\\" now\";\n"
+        "    let _ = format!(\"FlowState::Held is {daemon} and DAEMON_001 here\");\n"
+        "    let _ = \"Held to the Seatbelt profile, see humanitl daemon status\";\n"
+        "    let _ = \"see humanitl intercept status\";\n"
+        "}\n"
+    )})
+    expect(found(root) == [], f"exempt uses were reported: {found(root)}")
+
+
+def test_a_bare_identifier_in_the_stays_column_exempts_only_quoted_uses() -> None:
+    root = tree({"src/cmd.rs": "fn a() {\n    let _ = \"2 held, 1 decided\";\n}\n"})
+    expect(found(root) == [("src/cmd.rs", 2, "held")], f"bare held: {found(root)}")
+
+
+def test_test_modules_and_their_files_are_not_reported() -> None:
+    root = tree({
+        "src/lib.rs": (
+            "fn shown() {}\n"
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    fn t() { assert_eq!(x, \"held request\"); let _ = '{'; }\n"
+            "}\n"
+            "#[cfg(test)]\n"
+            "mod more;\n"
+            "fn after() -> &'static str { \"the daemon answered\" }\n"
+        ),
+        "src/more.rs": "fn t() { let _ = \"the daemon\"; }\n",
+        "src/more/deeper.rs": "fn t() { let _ = \"the daemon\"; }\n",
+        "src/tests/fixture.rs": "fn t() { let _ = \"the daemon\"; }\n",
+    })
+    expect(found(root) == [("src/lib.rs", 8, "daemon")],
+           f"only the literal after the test module counts: {found(root)}")
+
+
+def test_a_german_word_on_an_english_surface_is_not_reported() -> None:
+    root = tree({
+        "src/cmd.rs": "fn a() { let _ = \"die Sitzung und die Wegwerf-Sandbox\"; }\n",
+        "de/page.md": "Die Sitzung läuft in der Wegwerf-Sandbox.\n\n```\nSitzung im Code\n```\n",
+    })
+    expect(found(root) == [], f"German on the English surface: {found(root)}")
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    words = sorted(o.word for o in result.occurrences["docs-de"])
+    expect(words == ["Sitzung", "Wegwerf"], f"the German surface counts German words: {words}")
+
+
+def test_the_marker_needs_a_reason() -> None:
+    root = tree({"src/cmd.rs": (
+        "fn a() {\n"
+        "    status(\"Intercept\"); // terms: keep: the name of the RPC\n"
+        "    // terms: keep: the name of the RPC, on the line above\n"
+        "    status(\"Intercept\");\n"
+        "    status(\"Intercept\"); // terms: keep\n"
+        "}\n"
+    )})
+    expect(found(root) == [("src/cmd.rs", 5, "intercept")], f"marker: {found(root)}")
+    output = run(root)
+    expect("needs a reason" in output.stderr, output.stderr)
+
+
+def test_identifier_literals_and_comments_outside_clap_are_skipped() -> None:
+    root = tree({"src/cmd.rs": (
+        "/// The daemon, a doc comment of no clap item.\n"
+        "fn a() {\n"
+        "    // the daemon in a comment\n"
+        "    match x { \"daemon\" => 1, \"held\" => 2, \"daemon.sock\" => 3 }\n"
+        "    let _ = r#\"a raw \"held\" string\"#;\n"
+        "}\n"
+    )})
+    expect(found(root) == [("src/cmd.rs", 5, "held")], f"skips: {found(root)}")
+
+
+def test_a_backtick_quote_may_run_over_doc_lines() -> None:
+    root = tree({"src/cli.rs": (
+        "#[derive(Args)]\n"
+        "pub struct A {\n"
+        "    /// Remove the unit `humanitl daemon\n"
+        "    /// install` wrote, after `held\n"
+        "    /// requests` are gone.\n"
+        "    pub x: bool,\n"
+        "}\n"
+    )})
+    expect(found(root) == [], f"a quote over two lines: {found(root)}")
+
+
+def test_a_pending_surface_counts_and_never_fails() -> None:
+    root = tree({"de/page.md": "Die Sitzung.\n"})
+    output = run(root)
+    expect(output.returncode == 0, f"exit {output.returncode}: {output.stderr}")
+    expect("docs-de 1" in output.stdout, output.stdout)
+    counts = run(root, "--counts")
+    expect("| 17 | Sitzung | 0 | 1 |" in counts.stdout, counts.stdout)
+
+
+def test_run_as_a_noun_fails_and_the_verb_and_command_stay() -> None:
+    root = tree({"src/cmd.rs": (
+        "fn a() {\n"
+        "    let _ = \"after the run the changes wait\";\n"
+        "    let _ = \"the same as sandbox.mode = direct for this run\";\n"
+        "    let _ = \"run the agent; the running session; commands that run\";\n"
+        "    let _ = \"start it with humanitl run --direct\";\n"
+        "    let _ = \"the configuration run of claude\";\n"
+        "}\n"
+    )})
+    expect(found(root) == [("src/cmd.rs", 2, "the run"), ("src/cmd.rs", 3, "this run")],
+           f"run as a noun: {found(root)}")
+
+
+def test_a_plain_word_literal_is_text_unless_the_code_compares_it() -> None:
+    root = tree({"src/cmd.rs": (
+        "fn a(x: &str) {\n"
+        "    println!(\"daemon\");\n"
+        "    let label = || \"global\".to_owned();\n"
+        "    if x == \"daemon\" {}\n"
+        "    match x { \"held\" | \"depot\" => {}, _ => {} }\n"
+        "    let _ = json!({ \"daemon\": 1 });\n"
+        "    let _ = [\"daemon.sock\", \"state:held\"];\n"
+        "}\n"
+        "#[derive(Args)]\n"
+        "pub struct A {\n"
+        "    #[arg(value_parser = [\"host\", \"depot\"])]\n"
+        "    pub source: String,\n"
+        "}\n"
+    ), "docs/GLOSSARY.md": GLOSSARY.replace(
+        "| 17 | – | Sitzung |",
+        "| 14 | global (a setting level) | global | Mine (all projects) | Meins | `Origin::Global` | 1 |\n"
+        "| 6 | depot | Depot | installed in isolation | isoliert installiert | `agents.<id>.source` | 20 |\n"
+        "| 17 | – | Sitzung |",
+    )})
+    expect(found(root) == [("src/cmd.rs", 2, "daemon"), ("src/cmd.rs", 3, "global")],
+           f"plain word literals: {found(root)}")
+
+
+def test_a_command_exempts_only_a_command_line() -> None:
+    root = tree({"src/cmd.rs": (
+        "fn a() {\n"
+        "    let _ = \"The humanitl daemon crashed\";\n"
+        "    let _ = \"humanitl daemon install writes the unit\";\n"
+        "    let _ = \"Open it again: humanitl sandbox attach\";\n"
+        "    let _ = \"ask humanitl daemon --json or humanitl daemon status\";\n"
+        "    let _ = \"humanitl daemon\";\n"
+        "    let _ = \"see humanitl daemon helper for it\";\n"
+        "}\n"
+    )})
+    expect(found(root) == [("src/cmd.rs", 2, "daemon"), ("src/cmd.rs", 7, "daemon")],
+           f"command lines: {found(root)}")
+
+
+def test_inflected_forms_fail_too() -> None:
+    root = tree({"src/cmd.rs": (
+        "fn a() {\n"
+        "    let _ = \"Detached; two daemons\";\n"
+        "    let _ = \"one terminal attached, it attaches\";\n"
+        "    let _ = \"a detachment of the daemonic\";\n"
+        "}\n"
+    )})
+    expect(sorted(found(root)) == [("src/cmd.rs", 2, "daemons"), ("src/cmd.rs", 2, "detached"),
+                                   ("src/cmd.rs", 3, "attached"), ("src/cmd.rs", 3, "attaches")],
+           f"inflections: {found(root)}")
+
+
+def main() -> int:
+    tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
+    for test in tests:
+        test()
+    if FAILURES:
+        for failure in FAILURES:
+            print(f"FAIL: {failure}", file=sys.stderr)
+        return 1
+    print(f"check_terms_test: ok ({len(tests)} tests)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -67,14 +67,14 @@ pub fn read_only(screen: &SettingsScreen, entry: &v1::SettingsEntry) -> Option<S
     let scope = screen.project.as_ref()?;
     if !entry.in_project_choice {
         return Some(
-            "Not part of the project choice, so read only here; without --project it is a \
-             global setting."
+            "Not a setting of a single project, so read only here; without --project it is \
+             your own setting for all projects (Mine)."
                 .to_owned(),
         );
     }
     if !scope.loaded {
-        let mut text = "The project choice of this folder has not loaded yet; nothing is \
-                        written before it has."
+        let mut text = "The settings of this project have not loaded yet; nothing is \
+                        written before they have."
             .to_owned();
         if let Some(super::Note::Refused(found)) = screen.notes.get(super::PROJECT_ROW) {
             text.push(' ');
@@ -83,7 +83,9 @@ pub fn read_only(screen: &SettingsScreen, entry: &v1::SettingsEntry) -> Option<S
         return Some(text);
     }
     if scope.saving.is_some() {
-        return Some("A change of the project choice is still on its way; wait for it.".to_owned());
+        return Some(
+            "A change of the settings of this project is still on its way; wait for it.".to_owned(),
+        );
     }
     None
 }
@@ -222,9 +224,10 @@ fn special(screen: &mut SettingsScreen, entry: &v1::SettingsEntry, current: &str
         }
         RESTART => {
             screen.overlay = Some(Overlay::Confirm(Confirm {
-                question: "Restart the background service now? The daemon refuses while an \
+                question:
+                    "Restart the background service now? The background service refuses while an \
                            agent session holds it."
-                    .to_owned(),
+                        .to_owned(),
                 target: Target::Restart,
             }));
         }
@@ -256,7 +259,7 @@ fn backend(screen: &mut SettingsScreen, entry: &v1::SettingsEntry, current: &str
     let Some(list) = screen.specials.backends.as_ref() else {
         screen.notes.insert(
             entry.id.clone(),
-            Note::Info("The daemon has not listed its backends yet.".to_owned()),
+            Note::Info("The background service has not listed its backends yet.".to_owned()),
         );
         return;
     };

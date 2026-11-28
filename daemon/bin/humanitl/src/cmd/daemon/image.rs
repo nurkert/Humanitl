@@ -101,7 +101,7 @@ pub(super) fn check(source: &Path) -> Result<(), Failure> {
 fn incomplete_image(file: &Path) -> Diagnostic {
     Diagnostic::builder(codes::DAEMON_011, Severity::Blocking)
         .why(format!(
-            "{} is missing in the AppImage; without it the copied daemon would run with an \
+            "{} is missing in the AppImage; without it the copied background service would run with an \
              empty domain catalog or without a sandbox profile, so nothing was copied and no \
              unit was written. The AppImage is incomplete; download it again",
             file.display()

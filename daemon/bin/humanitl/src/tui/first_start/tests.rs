@@ -310,7 +310,9 @@ fn enter_starts_with_the_defaults_of_the_proposal() {
     );
     assert_eq!(lines[10], " [ Start ]  [ Customize… ▸ ]");
     assert!(
-        !lines.iter().any(|line| line.contains("START CHOICE")),
+        !lines
+            .iter()
+            .any(|line| line.contains("SETTINGS FOR THIS PROJECT")),
         "{lines:#?}"
     );
     assert_eq!(lines[17], " Enter start  a customize  Esc cancel");
@@ -333,19 +335,19 @@ fn customize_shows_every_field_with_reasons_and_locks() {
     let lines = shot(&mut screen, "expanded", (90, 30));
     let text = lines.join("\n");
     assert!(text.contains("[ Customize… ▾ ]"), "{text}");
-    assert!(text.contains(" START CHOICE"), "{text}");
+    assert!(text.contains(" SETTINGS FOR THIS PROJECT"), "{text}");
     let agent = lines
         .iter()
         .find(|line| line.starts_with(" Agent"))
         .expect("the agent row");
     assert_eq!(agent, " Agent         [OpenCode]  Claude Code  ×Codex");
     for expected in [
-        "               Program from the host",
-        "               Agent depot: the agent depot has no OpenCode",
+        "               Program on this computer",
+        "               Installed in isolation: the agent depot has no OpenCode",
         "               × Codex: codex is neither on the host nor in the agent depot",
         " Folder        [Disposable]  Direct   Read-only",
         " Isolation     Shared kernel (locked)",
-        "               Set by the company policy /etc/humanitl/policy.toml. Your company sets",
+        "               Locked by your company: /etc/humanitl/policy.toml. Your company sets the",
         " Questions     [In the app] ×In this terminal",
         "               × In this terminal: humanitl go hands this terminal to the agent",
     ] {
@@ -400,7 +402,10 @@ fn enter_in_a_field_never_starts_before_the_daemon_answered() {
         "Start waits for the answer"
     );
     let waiting = shot(&mut screen, "asking", (80, 18)).join("\n");
-    assert!(waiting.contains("Asking the daemon"), "{waiting}");
+    assert!(
+        waiting.contains("Asking the background service"),
+        "{waiting}"
+    );
 
     answer(&far, row, proposal("opencode", "read_only"));
     assert!(screen.changed());
@@ -689,7 +694,7 @@ fn with_source_field() -> v1::StartProposal {
 /// Quellen dann nicht noch einmal als Hinweis.
 ///
 /// Mutation proof: dropping `!source_field` in `field_rows` puts "Program
-/// from the agent depot" under the agent row again, and the test is red.
+/// installed in isolation" under the agent row again, and the test is red.
 #[test]
 fn the_source_field_chooses_the_source_and_replaces_the_notes() {
     let (link, mut far) = link::pair();
@@ -703,8 +708,9 @@ fn the_source_field_chooses_the_source_and_replaces_the_notes() {
             .any(|line| line == " Source         host  [agent depot]"),
         "{text}"
     );
-    assert!(!text.contains("Program from the"), "{text}");
-    assert!(!text.contains("Agent depot:"), "{text}");
+    assert!(!text.contains("Program installed in"), "{text}");
+    assert!(!text.contains("Program on this"), "{text}");
+    assert!(!text.contains("Installed in isolation:"), "{text}");
 
     press(&mut screen, KeyCode::Down);
     press(&mut screen, KeyCode::Down);
@@ -738,7 +744,7 @@ fn a_locked_source_is_read_only_with_the_policy() {
         "{text}"
     );
     assert!(
-        text.contains("Set by the company policy /etc/humanitl/policy.toml"),
+        text.contains("Locked by your company: /etc/humanitl/policy.toml"),
         "{text}"
     );
     press(&mut screen, KeyCode::Down);

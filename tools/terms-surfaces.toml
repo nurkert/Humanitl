@@ -1,0 +1,83 @@
+# The surfaces of the term check (`python3 tools/check_terms.py`, #138).
+#
+# Each surface is one place where users read text, with the language of its
+# text and the way the check reads it:
+#
+# - `rust`: string literals in Rust files, outside `#[cfg(test)]` items and
+#   the files of `#[cfg(test)] mod x;`, and the `///` doc comments of the
+#   items that derive `Parser`, `Args`, `Subcommand` or `ValueEnum`, because
+#   clap turns them into help texts. A literal that is one lower-case word
+#   without spaces (`"daemon"`, `"held"`, `"daemon.sock"`) is an identifier
+#   and is skipped.
+# - `arb`: the message values of an ARB file, not the `@` metadata.
+# - `markdown`: every line outside fenced code blocks; on an English surface
+#   also outside `<!-- lang: de -->` blocks.
+#
+# `status = "enforced"` fails on every occurrence of an old word of the
+# replacement table in `docs/GLOSSARY.md`; `status = "pending"` only counts.
+# Each part of the terminology sweep (#86, items 1.1b to 1.1f) switches its
+# own surface to `enforced` in the same pull request.
+
+[surfaces.cli]
+status = "enforced"
+language = "en"
+kind = "rust"
+include = [
+  "daemon/bin/humanitl/src/**/*.rs",
+  "daemon/bin/humanitld/src/**/*.rs",
+  # The table of the prefix key: its English texts are the help behind `?`
+  # and of `humanitl sandbox attach`.
+  "daemon/crates/config/src/prefix.rs",
+]
+exclude = []
+
+[surfaces.arb-en]
+status = "pending"
+language = "en"
+kind = "arb"
+include = ["app/l10n/app_en.arb"]
+exclude = []
+
+[surfaces.arb-de]
+status = "pending"
+language = "de"
+kind = "arb"
+include = ["app/l10n/app_de.arb"]
+exclude = []
+
+[surfaces.diagnostics]
+status = "pending"
+language = "en"
+kind = "rust"
+include = ["daemon/crates/core-types/src/diagnostics/codes.rs"]
+exclude = []
+
+[surfaces.docs-en]
+status = "pending"
+language = "en"
+kind = "markdown"
+include = ["README.md", "docs/**/*.md"]
+exclude = [
+  "docs/translations/**",
+  "docs/adr/**",
+  "docs/GLOSSARY.md",
+  "docs/CONFIG.md",
+  "docs/DIAGNOSTICS.md",
+  "docs/reference/parity.md",
+]
+
+[surfaces.docs-de]
+status = "pending"
+language = "de"
+kind = "markdown"
+include = [
+  "README.de.md",
+  "docs/translations/de/**/*.md",
+  "docs/CONFIG.md",
+  "docs/DIAGNOSTICS.md",
+  "docs/reference/parity.md",
+]
+exclude = [
+  "docs/translations/de/adr/**",
+  "docs/translations/de/GLOSSARY.md",
+]

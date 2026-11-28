@@ -66,23 +66,24 @@ impl Keys {
         matches!(self.prefix, DetachKeys::Disabled)
     }
 
-    /// Der Hinweis beim Anhängen: `Detach: Ctrl+B d, help: Ctrl+B ?`.
+    /// Der Hinweis beim Anhängen: `Keep running in the background: Ctrl+B d, help:
+    /// Ctrl+B ?`.
     /// `None` ohne Präfix.
     pub fn hint(self) -> Option<String> {
         self.prefix
             .label()
-            .map(|label| format!("Detach: {label} d, help: {label} ?"))
+            .map(|label| format!("Keep running in the background: {label} d, help: {label} ?"))
     }
 }
 
 /// Der lange Hilfetext von `humanitl sandbox attach`, mit der Tabelle.
 pub fn attach_help() -> String {
     format!(
-        "Attach this terminal to the running session.\n\n\
+        "Open the running session again in this terminal.\n\n\
          One client writes, any number watch. Ctrl+C goes to the session's terminal as byte \
          0x03, which interrupts its foreground program, as in any terminal; this terminal \
-         itself never reaches the sandbox. The session keeps running after a detach, and a \
-         later attach shows it.\n\n\
+         itself never reaches the sandbox. Ctrl+B d keeps the session running in the \
+         background, and humanitl sandbox attach opens it again.\n\n\
          The prefix key (terminal.prefix, default Ctrl+B as in tmux, --prefix for one call) \
          is followed by a fixed table. The same table works in humanitl run -- CMD at a \
          terminal and in humanitl go:\n\n{}",

@@ -107,14 +107,14 @@ pub async fn retire_when_replaced(
         }
         if sandbox.retire_if_idle() {
             tracing::info!(
-                "the program of this daemon was replaced and no session runs; ending so that \
+                "the program of this background service was replaced and no session runs; ending so that \
                  socket activation starts the new one"
             );
             return REASON;
         }
         if !announced {
             tracing::info!(
-                "the program of this daemon was replaced; it ends once the running session ends"
+                "the program of this background service was replaced; it ends once the running session ends"
             );
             announced = true;
         }

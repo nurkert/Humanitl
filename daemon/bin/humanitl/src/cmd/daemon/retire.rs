@@ -70,13 +70,13 @@ impl Outcome {
     /// Die Zeile für Menschen.
     const fn sentence(self) -> &'static str {
         match self {
-            Self::Retired => "no session holds the daemon; it ends now",
-            Self::Busy => "an agent session holds the daemon; it keeps running",
+            Self::Retired => "no session holds the background service; it ends now",
+            Self::Busy => "an agent session holds the background service; it keeps running",
             Self::Unsupported => {
-                "this daemon is older than contract 1.19 and does not know the request"
+                "this background service is older than contract 1.19 and does not know the request"
             }
-            Self::NoDaemon => "no daemon is running",
-            Self::Unknown => "the daemon did not answer readably; treat it as busy",
+            Self::NoDaemon => "no background service is running",
+            Self::Unknown => "the background service did not answer readably; treat it as busy",
         }
     }
 
