@@ -1090,15 +1090,16 @@ fn open_log(path: &Path) -> Result<File, Diagnostic> {
 fn lock(file: &File, path: &Path) -> Result<(), Diagnostic> {
     match rustix::fs::flock(file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => Ok(()),
-        Err(errno) if errno == rustix::io::Errno::WOULDBLOCK => {
-            Err(Diagnostic::builder(AUDIT_004, Severity::Blocking)
-                .why(format!(
-                    "another process holds the lock on {}; two daemons never write one chain",
-                    path.display()
-                ))
-                .fix(FixAction::CopyCommand("humanitl daemon status".to_owned()))
-                .build())
-        }
+        Err(errno) if errno == rustix::io::Errno::WOULDBLOCK => Err(Diagnostic::builder(
+            AUDIT_004,
+            Severity::Blocking,
+        )
+        .why(format!(
+            "another process holds the lock on {}; two background services never write one chain",
+            path.display()
+        ))
+        .fix(FixAction::CopyCommand("humanitl daemon status".to_owned()))
+        .build()),
         Err(errno) => Err(not_writable(path, &format!("cannot lock it: {errno}"))),
     }
 }

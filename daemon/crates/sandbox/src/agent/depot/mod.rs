@@ -409,7 +409,7 @@ fn mount_for(
 fn no_recipe(agent: &KnownAgent) -> Diagnostic {
     Diagnostic::builder(AGENT_015, Severity::Blocking)
         .why(format!(
-            "the source of {} is the depot, and its adapter brings no recipe for the depot yet; \
+            "the source of {} is the copy installed in isolation, and its adapter brings no recipe for the isolated installation yet; \
              nothing of the host is started instead",
             agent.display_name
         ))
@@ -425,8 +425,8 @@ pub(crate) fn host_program(agent: &str, named: &OsStr) -> Diagnostic {
     let program = recipe::known(agent).map_or(agent, |known| known.program);
     Diagnostic::builder(AGENT_017, Severity::Blocking)
         .why(format!(
-            "the source of {agent} is the depot, and the command names {}, a program of the \
-             host; only the depot program, by its bare name {program}, starts",
+            "the source of {agent} is the copy installed in isolation, and the command names {}, a program of the \
+             host; only the copy installed in isolation, by its bare name {program}, starts",
             named.to_string_lossy()
         ))
         .maybe_fix(crate::agent::command_fix(program))
@@ -448,8 +448,8 @@ pub fn load_notices(config: &Config) -> Vec<Diagnostic> {
 pub(crate) fn host_bind(agent: &str, src: &Path, dst: &Path) -> Diagnostic {
     Diagnostic::builder(AGENT_017, Severity::Blocking)
         .why(format!(
-            "the source of {agent} is the depot, and the plan binds {} at {}, which is or holds \
-             a host install of it; only the depot program starts",
+            "the source of {agent} is the copy installed in isolation, and the plan binds {} at {}, which is or holds \
+             a host install of it; only the copy installed in isolation starts",
             src.display(),
             dst.display()
         ))

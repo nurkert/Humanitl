@@ -151,7 +151,7 @@ impl Inner {
         let Some(recorder) = self.recorder.as_ref() else {
             return Err(Diagnostic::builder(IPC_006, Severity::Error)
                 .why(
-                    "this daemon runs without a recording, so it keeps no project register to \
+                    "this background service runs without a recording, so it keeps no project register to \
                      start a project id from"
                         .to_owned(),
                 )
@@ -297,7 +297,7 @@ fn folder_swapped(was: &ProjectIdentity, now: Option<&ProjectIdentity>) -> Diagn
     Diagnostic::builder(SANDBOX_042, Severity::Blocking)
         .why(format!(
             "the project folder {} changed while the session started: its device and inode were \
-             {}:{} when its project choice was loaded and are {} now; the session was stopped",
+             {}:{} when the settings for this project were loaded and are {} now; the session was stopped",
             was.path.display(),
             was.dev,
             was.ino,
@@ -333,7 +333,7 @@ fn no_project_folder() -> Diagnostic {
     Diagnostic::builder(SANDBOX_053, Severity::Blocking)
         .why(
             "the start names no project folder: the request has no work_dir and sandbox.work_dir \
-             is not set; the daemon does not take its own working directory or your home \
+             is not set; the background service does not take its own working directory or your home \
              directory instead. Choose a folder in the start window of the app, run humanitl go \
              or humanitl run inside the project, or pass --work DIR"
                 .to_owned(),

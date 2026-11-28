@@ -317,17 +317,13 @@ fn a_disposable_sandbox_is_refused_with_its_reason_and_auto_runs_direct() {
     let err = crate::disposable::resolve_mode(SandboxMode::Disposable, support)
         .expect_err("disposable never falls back");
     assert_eq!(err.code.as_str(), "SANDBOX_030", "{}", err.why);
-    assert!(err.why.contains("no disposable sandbox"), "{}", err.why);
+    assert!(err.why.contains("no working copy"), "{}", err.why);
     assert!(err.fix.is_some(), "a refusal names a way out");
     let auto = crate::disposable::resolve_mode(SandboxMode::Auto, support).expect("auto");
     assert_eq!(auto.mode, SandboxMode::Direct);
     let notice = auto.notice.expect("SANDBOX_033");
     assert_eq!(notice.code.as_str(), "SANDBOX_033");
-    assert!(
-        notice.why.contains("no disposable sandbox"),
-        "{}",
-        notice.why
-    );
+    assert!(notice.why.contains("no working copy"), "{}", notice.why);
     assert!(notice.fix.is_some());
 }
 

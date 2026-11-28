@@ -827,7 +827,7 @@ fn refuse_linked_moves(
                 Severity::Blocking,
             )
             .why(format!(
-                "an agent's source is the depot, and the bind at {} names {}, which leads \
+                "the source of an agent is the copy installed in isolation, and the bind at {} names {}, which leads \
                  through the symbolic link {} of a user to {}; the container engine mounts by \
                  path, so only a source without such links is bound",
                 dst.display(),
@@ -1109,9 +1109,9 @@ fn disposable_unsupported() -> Diagnostic {
     Diagnostic::builder(SANDBOX_030, Severity::Blocking)
         // Gemessen in HUM-292 P10 und P13 (2026-11-12); siehe Modulbeschreibung.
         .why(
-            "this backend has no disposable sandbox: the container engine resolves the project \
+            "this backend has no working copy: the container engine resolves the project \
              path itself, so its lower layer cannot be tied to the checked folder. Use the \
-             bubblewrap backend for a disposable sandbox, or set sandbox.mode = \"direct\"",
+             bubblewrap backend for a working copy, or set sandbox.mode = \"direct\"",
         )
         .fix(FixAction::ChangeSetting {
             key: "sandbox.backend".to_owned(),

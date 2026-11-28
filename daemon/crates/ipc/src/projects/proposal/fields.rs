@@ -288,7 +288,7 @@ fn option(
 fn locked_reason(path: &str, value: &str, by: &str) -> Diagnostic {
     Diagnostic::builder(CONFIG_003, Severity::Blocking)
         .why(format!(
-            "the company policy {} fixes {path} to {value}; this option is not available",
+            "the company lock {} fixes {path} to {value}; this option is not available",
             sanitize_note(by)
         ))
         .build()

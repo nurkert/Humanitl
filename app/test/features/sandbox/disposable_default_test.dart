@@ -16,10 +16,10 @@ import 'harness.dart';
 const Diagnostic fellBack = Diagnostic(
   code: 'SANDBOX_033',
   severity: Severity.warning,
-  title: 'Disposable sandbox not available, running direct',
+  title: 'Working copy not available, writing directly',
   why:
-      'the sandbox backend is version 0.9.0; a disposable sandbox needs '
-      '--overlay; sandbox.mode is not set (auto), so this run writes to the '
+      'the sandbox backend is version 0.9.0; a working copy needs '
+      '--overlay; sandbox.mode is not set (auto), so this session writes to the '
       'project folder directly',
 );
 

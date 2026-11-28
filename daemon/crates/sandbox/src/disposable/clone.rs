@@ -121,7 +121,7 @@ fn volume_kind(fd: BorrowedFd<'_>) -> Result<String, Errno> {
 /// lehnt damit ab, die Vorgabe `auto` läuft direkt mit `SANDBOX_033`.
 pub(crate) fn refused(why: &str) -> Diagnostic {
     Diagnostic::builder(SANDBOX_030, Severity::Blocking)
-        .why(format!("{why}; the disposable sandbox does not start"))
+        .why(format!("{why}; the working copy does not start"))
         .fix(FixAction::ChangeSetting {
             key: "sandbox.mode".to_owned(),
             value: "direct".to_owned(),

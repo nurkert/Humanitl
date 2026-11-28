@@ -111,7 +111,7 @@ impl fmt::Display for WorkDirSource {
 pub fn work_dir_refused(dir: &Path, from: &WorkDirSource, why: &str) -> Diagnostic {
     Diagnostic::builder(SANDBOX_006, Severity::Blocking)
         .why(format!(
-            "the project directory from {from} is {}: {why}",
+            "the project folder from {from} is {}: {why}",
             dir.display()
         ))
         .fix(choose_folder_fix())
@@ -147,7 +147,7 @@ pub fn check_project_dir(
     if dir.as_os_str().is_empty() {
         return Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
             .why(format!(
-                "no project directory is chosen, and {from} is not one the sandbox mounts"
+                "no project folder is chosen, and {from} is not one the sandbox mounts"
             ))
             .fix(choose_folder_fix())
             .build());
@@ -231,7 +231,7 @@ mod tests {
             (dir.path().join("missing"), "cannot be read as a directory"),
             (file, "is not a directory"),
             (PathBuf::from("relative"), "is not an absolute path"),
-            (PathBuf::new(), "no project directory is chosen"),
+            (PathBuf::new(), "no project folder is chosen"),
         ] {
             let refused =
                 check_project_dir(&policy, &path, &WorkDirSource::CurrentDir).expect_err("refused");

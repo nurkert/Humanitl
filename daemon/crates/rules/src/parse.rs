@@ -150,7 +150,7 @@ pub fn refused_finding(diagnostics: &[Diagnostic]) -> Diagnostic {
     )
     .why(format!(
         "rules.yaml could not be read: {reason}. None of your persistent rules apply, and the \
-         daemon does not write the file until it can be read again; fix it and reload the rules"
+         background service does not write the file until it can be read again; fix it and reload the rules"
     ))
     .fix(FixAction::CopyCommand("humanitl rules reload".to_owned()))
     .build()

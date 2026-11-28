@@ -677,7 +677,7 @@ fn not_executable(command: &OsString, from_caller: bool, default_command: &str) 
     let named = command.to_string_lossy();
     let finding = Diagnostic::builder(AGENT_002, Severity::Warning).why(if from_caller {
         format!(
-            "the command {named:?} of this run is not an executable file on this machine; the \
+            "the command {named:?} of this session is not an executable file on this machine; the \
              sandbox will still start, because the path inside it can be a different one"
         )
     } else {

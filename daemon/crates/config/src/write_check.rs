@@ -169,7 +169,7 @@ pub fn blocking_key(
 pub fn blocked_write(set_key: &str, finding: &Diagnostic) -> Diagnostic {
     Diagnostic::builder(finding.code, finding.severity)
         .why(format!(
-            "{}; the daemon does not start with this file, so {set_key} is not written until \
+            "{}; the background service does not start with this file, so {set_key} is not written until \
              that is repaired",
             finding.why
         ))

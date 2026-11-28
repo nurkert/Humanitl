@@ -19,10 +19,10 @@ removed.
 
 | Area | Prefix | From | To | For |
 |---|---|---|---|---|
-| daemon | `DAEMON` | 001 | 019 | 001-004 start, reachability and version of the daemon, 005-008 the user unit of `daemon install` (HUM-044), 009 shutdown (HUM-142), 010 user session, 011 binaries from the `AppImage`, 012 `journalctl` (HUM-070), 013 the socket handed over by systemd (HUM-053), 014 `daemon uninstall` (HUM-077) |
+| daemon | `DAEMON` | 001 | 019 | 001-004 start, reachability and version of the background service, 005-008 the user unit of `daemon install` (HUM-044), 009 shutdown (HUM-142), 010 user session, 011 binaries from the `AppImage`, 012 `journalctl` (HUM-070), 013 the socket handed over by systemd (HUM-053), 014 `daemon uninstall` (HUM-077) |
 | ipc | `IPC` | 001 | 009 | gRPC interface, token, calls against the state |
 | config | `CONFIG` | 001 | 029 | 001-006 file, keys, value ranges, 007-009 profiles (HUM-066), 010-012 test root and its flag (HUM-087), 013 the project folder of the setup (HUM-044), 017-018 editor and group keys (HUM-070), 019-020 the access key of the model (HUM-140, range extended to 029 for it), 021 the saved model servers (HUM-289) |
-| sandbox | `SANDBOX` | 001 | 032 | 001-006 launcher and profile, 007 bridge direction, 010-012 start errors, 019 refused attempts not reported (HUM-138), 020-025 /work hardening (HUM-043), 030-032 disposable sandbox (HUM-350) |
+| sandbox | `SANDBOX` | 001 | 032 | 001-006 launcher and profile, 007 bridge direction, 010-012 start errors, 019 refused attempts not reported (HUM-138), 020-025 /work hardening (HUM-043), 030-032 working copy (HUM-350) |
 | proxy | `PROXY` | 001 | 019 | requests, caps, protocol, 010-011 limits of the connection (HUM-120) |
 | tls | `TLS` | 001 | 009 | CA, certificates, handshake |
 | llm | `LLM` | 001 | 009 | LLM endpoint and its answers, 009 the access key (HUM-140) |
@@ -32,7 +32,7 @@ removed.
 | terminal | `TERM` | 001 | 009 | terminal connection of the agent |
 | recorder | `RECORDER` | 001 | 009 | database and blob store |
 | limits | `LIMIT` | 001 | 009 | budgets and time limits |
-| audit | `AUDIT` | 001 | 009 | hash chain and export |
+| audit | `AUDIT` | 001 | 009 | tamper-evident log and export |
 | doctor | `DOCTOR` | 001 | 019 | self-test of the installation |
 | cli | `CLI` | 001 | 009 | command line and its preconditions |
 | ui | `UI` | 001 | 009 | interface and what the desktop environment refuses it |
@@ -56,7 +56,7 @@ Background service not reachable
 
 Incompatible protocol version
 
-**Trigger.** The daemon reports a different major version of the contract than the command line speaks.
+**Trigger.** The background service reports a different major version of the contract than the command line speaks.
 
 **Fix.** `CopyCommand`: bring both sides to the same version.
 
@@ -64,7 +64,7 @@ Incompatible protocol version
 
 Socket already in use
 
-**Trigger.** A daemon is already listening on the socket, or an orphaned file lies on it.
+**Trigger.** A background service is already listening on the socket, or an orphaned file lies on it.
 
 **Fix.** No fix button: the text names the running instance and the path.
 
@@ -112,9 +112,9 @@ systemd did not take the unit
 
 Tasks cancelled on shutdown
 
-**Trigger.** On shutdown, tasks of the daemon were still running after the deadline; the process ends anyway.
+**Trigger.** On shutdown, tasks of the background service were still running after the deadline; the process ends anyway.
 
-**Fix.** No fix for users: the text names the deadline; a report with the log of this run helps further.
+**Fix.** No fix for users: the text names the deadline; a report with the log of this session helps further.
 
 #### DAEMON_010
 
@@ -128,7 +128,7 @@ No systemd user session
 
 Programs from the AppImage cannot be stored
 
-**Trigger.** `daemon install` from an `AppImage` cannot copy the daemon, shim, catalogue and profile to `~/.local/lib/humanitl/<version>.<stempel>/` or cannot repoint `current`, or the catalogue or profile is missing in the image.
+**Trigger.** `daemon install` from an `AppImage` cannot copy the background service, shim, catalogue and profile to `~/.local/lib/humanitl/<version>.<stempel>/` or cannot repoint `current`, or the catalogue or profile is missing in the image.
 
 **Fix.** `CopyCommand` with `ls -ln` on the directory; the text names the reason. If the catalogue or profile is missing in the image, `OpenUrl` to the releases: only a complete `AppImage` helps.
 
@@ -162,9 +162,9 @@ Uninstall incomplete
 
 Invalid token
 
-**Trigger.** The session token is missing, unreadable or does not match the daemon's.
+**Trigger.** The session token is missing, unreadable or does not match the background service's.
 
-**Fix.** On the command line, `CopyCommand` with `humanitld`, which writes the token anew; in the daemon no fix.
+**Fix.** On the command line, `CopyCommand` with `humanitld`, which writes the token anew; in the background service no fix.
 
 #### IPC_002
 
@@ -176,9 +176,9 @@ Sending an edited version needs exactly one request
 
 #### IPC_003
 
-Request no longer held
+Request no longer waits for a decision
 
-**Trigger.** The named flow is no longer waiting: decided, timed out or never held.
+**Trigger.** The named flow is no longer waiting: decided, timed out or never waited for a decision.
 
 **Fix.** No fix: the queue shows the current state.
 
@@ -200,11 +200,11 @@ Invalid rules request
 
 #### IPC_006
 
-Not available in this daemon
+Not available in this background service
 
-**Trigger.** This daemon does not have the capability that was asked for — no sandbox, no recording, no endpoint probe; or it is shutting down and therefore starts no more sandboxes.
+**Trigger.** This background service does not have the capability that was asked for — no sandbox, no recording, no endpoint probe; or it is shutting down and therefore starts no more sandboxes.
 
-**Fix.** No fix: it is a statement about this daemon, not about the request. If it is shutting down, a new start helps as soon as it runs again.
+**Fix.** No fix: it is a statement about this background service, not about the request. If it is shutting down, a new start helps as soon as it runs again.
 
 ### Area config
 
@@ -228,15 +228,15 @@ Unknown key
 
 Value out of range
 
-**Trigger.** A value lies outside its range, has the wrong type, a profile has the wrong shape, or a project profile sets a key that does not belong to it.
+**Trigger.** A value lies outside its range, has the wrong type, a profile has the wrong shape, or the profile from the repository sets a key that does not belong to it.
 
-**Fix.** `ChangeSetting` where there is a way to write it; for the project profile deliberately none.
+**Fix.** `ChangeSetting` where there is a way to write it; for the profile from the repository deliberately none.
 
 #### CONFIG_004
 
 Runtime directory is a fallback
 
-**Trigger.** `XDG_RUNTIME_DIR` is missing, and the daemon falls back to a shared directory.
+**Trigger.** `XDG_RUNTIME_DIR` is missing, and the background service falls back to a shared directory.
 
 **Fix.** `SetEnv` for `XDG_RUNTIME_DIR`.
 
@@ -258,9 +258,9 @@ Old and new key both set
 
 #### CONFIG_007
 
-Project profile belongs to another account
+Profile from the repository belongs to another account
 
-**Trigger.** The project profile belongs to a different account than the one running the daemon.
+**Trigger.** The profile from the repository belongs to a different account than the one running the background service.
 
 **Fix.** No fix: only what a project may set still applies.
 
@@ -300,7 +300,7 @@ Test root and its flag do not match
 
 Test root without an absolute path
 
-**Trigger.** `resolver.test_ca` is not an absolute path and would therefore depend on the daemon's start directory.
+**Trigger.** `resolver.test_ca` is not an absolute path and would therefore depend on the background service's start directory.
 
 **Fix.** `ChangeSetting` to an absolute path.
 
@@ -308,13 +308,13 @@ Test root without an absolute path
 
 No project folder chosen
 
-**Trigger.** Nobody has chosen a project folder; the client reports it, not the daemon.
+**Trigger.** Nobody has chosen a project folder; the client reports it, not the background service.
 
 **Fix.** No fix button: the folder is chosen in the setup.
 
 #### CONFIG_014
 
-Setting cannot be changed through the daemon
+Setting cannot be changed through the background service
 
 **Trigger.** `SetConfig` receives a key outside the form or a variable under `sandbox.env` whose value is not the certificate in the sandbox.
 
@@ -382,7 +382,7 @@ Model servers not changed
 
 Sandbox tool not found
 
-**Trigger.** `bwrap` is not on the daemon's `PATH`.
+**Trigger.** `bwrap` is not on the background service's `PATH`.
 
 **Fix.** `CopyCommand` with the install command.
 
@@ -446,7 +446,7 @@ Unexpected launcher arguments
 
 Placeholder cannot be created
 
-**Trigger.** A placeholder or directory for the run cannot be created, or the snapshot of the project cannot be read.
+**Trigger.** A placeholder or directory for the session cannot be created, or the snapshot of the project cannot be read.
 
 **Fix.** Mostly without a fix — the text names the path and the error; if the shim is missing, `CopyCommand` to build it.
 
@@ -472,7 +472,7 @@ Isolation check 1: a network interface exists
 
 **Trigger.** Check 1: in the sandbox there is more than `lo` as a network interface.
 
-**Fix.** No fix: the daemon ends the sandbox.
+**Fix.** No fix: the background service ends the sandbox.
 
 #### SANDBOX_015
 
@@ -480,7 +480,7 @@ Isolation check 2: more than one socket
 
 **Trigger.** Check 2: in the sandbox there is more than the one allowed Unix socket.
 
-**Fix.** No fix: the daemon ends the sandbox.
+**Fix.** No fix: the background service ends the sandbox.
 
 #### SANDBOX_016
 
@@ -488,7 +488,7 @@ Isolation check 3: seccomp not in effect
 
 **Trigger.** Check 3: the seccomp filter is not active or lets too much through.
 
-**Fix.** No fix: the daemon ends the sandbox.
+**Fix.** No fix: the background service ends the sandbox.
 
 #### SANDBOX_020
 
@@ -518,7 +518,7 @@ Symlink points out of the project
 
 Possible secrets in the project
 
-**Trigger.** After the run, the project contains strings that look like secrets.
+**Trigger.** After the session, the project contains strings that look like secrets.
 
 **Fix.** No fix: the report names the file and the number of findings.
 
@@ -548,11 +548,11 @@ A file in the project that this computer runs
 
 #### SANDBOX_027
 
-No summary for this run
+No summary for this session
 
 **Trigger.** No summary is recorded for this sandbox.
 
-**Fix.** No fix: either it never ran here, or the run left none.
+**Fix.** No fix: either it never ran here, or the session left none.
 
 #### SANDBOX_028
 
@@ -580,27 +580,27 @@ Refused connection attempts are not reported
 
 #### SANDBOX_030
 
-Disposable sandbox not possible
+Working copy not possible
 
-**Trigger.** The start asked for a disposable sandbox, and one of its conditions is missing: bubblewrap 0.11 or newer, a runtime directory on tmpfs, a writable view of the project folder, or no changes of an earlier disposable run still pending.
+**Trigger.** The start asked for a working copy, and one of its conditions is missing: bubblewrap 0.11 or newer, a runtime directory on tmpfs, a writable view of the project folder, or no changes of an earlier session with a working copy still pending.
 
 **Fix.** `CopyCommand` with the install command for a newer bubblewrap, `ChangeSetting` on `sandbox.work_mode` = `rw`, `SetEnv` for `XDG_RUNTIME_DIR` = `/run/user/<uid>`, or `CopyCommand` with `humanitl sandbox changes` for pending changes.
 
 #### SANDBOX_031
 
-Change of a disposable run not applied
+Change from a working copy not applied
 
-**Trigger.** Applying the changes of a disposable run stopped at a path: the project file changed since the start, the change is not something Humanitl writes to the host (a symbolic link out of the project, a device, FIFO or socket), a parent in the project is a symbolic link now, there are no pending changes, or the write failed.
+**Trigger.** Applying the changes of a session with a working copy stopped at a path: the project file changed since the start, the change is not something Humanitl writes to the host (a symbolic link out of the project, a device, FIFO or socket), a parent in the project is a symbolic link now, there are no pending changes, or the write failed.
 
 **Fix.** `CopyCommand` with `humanitl sandbox apply --overwrite` after a look at the conflicting file, `CopyCommand` with `humanitl sandbox apply` and a smaller selection, or `CopyCommand` with `humanitl sandbox discard`.
 
 #### SANDBOX_032
 
-Disposable layer full
+Working copy full
 
-**Trigger.** The changes of a disposable run grew over the cap of the upper layer in RAM (bytes or entries), and the daemon stopped the sandbox so the agent cannot fill the memory.
+**Trigger.** The changes of a session with a working copy grew over the cap of the upper layer in RAM (bytes or entries), and the background service stopped the sandbox so the agent cannot fill the memory.
 
-**Fix.** No fix for the run; the changes so far wait under `humanitl sandbox changes`. A task that needs more space runs without `--disposable`.
+**Fix.** No fix for the session; the changes so far wait under `humanitl sandbox changes`. A task that needs more space runs without `--disposable`.
 
 ### Area proxy
 
@@ -658,7 +658,7 @@ Not a meta request
 
 **Trigger.** A flow is to count as answered by the proxy itself, but did not go to `humanitl.internal`.
 
-**Fix.** No fix: it is an error in the daemon, not an input of the user.
+**Fix.** No fix: it is an error in the background service, not an input of the user.
 
 #### PROXY_010
 
@@ -726,7 +726,7 @@ LLM endpoint not reachable
 
 **Trigger.** The endpoint does not answer, does not resolve, the deadline runs out, or its certificate comes from an authority this computer does not trust.
 
-**Fix.** For the probe, `CopyCommand` with a `curl` that tries the same; for an unknown authority as with `PROXY_003`. During the run, `ChangeSetting` to `llm.endpoint`.
+**Fix.** For the probe, `CopyCommand` with a `curl` that tries the same; for an unknown authority as with `PROXY_003`. During the session, `ChangeSetting` to `llm.endpoint`.
 
 #### LLM_002
 
@@ -756,7 +756,7 @@ No model configured
 
 Findings in a passthrough request
 
-**Trigger.** A passthrough request to the language model carries findings that have not yet been warned about in this run at the same endpoint, or were last warned about at least 15 minutes ago: secrets or personal data. Findings that were warned about recently do not trigger a new warning, but they still appear on every request in the recording.
+**Trigger.** A passthrough request to the language model carries findings that have not yet been warned about in this session at the same endpoint, or were last warned about at least 15 minutes ago: secrets or personal data. Findings that were warned about recently do not trigger a new warning, but they still appear on every request in the recording.
 
 **Fix.** No fix: the request has already been sent; the finding makes it visible.
 
@@ -940,7 +940,7 @@ A second writing terminal client was refused
 
 Sandbox terminal not reachable
 
-**Trigger.** The sandbox terminal is not reachable; the run has none or it is already closed.
+**Trigger.** The sandbox terminal is not reachable; the session has none or it is already closed.
 
 **Fix.** No fix: the text names the session.
 
@@ -950,7 +950,7 @@ Sandbox terminal not reachable
 
 Recording not available
 
-**Trigger.** The recording is not available: the database is missing, locked or unreadable — or this daemon runs without recording.
+**Trigger.** The recording is not available: the database is missing, locked or unreadable — or this background service runs without recording.
 
 **Fix.** Where there is one, the fix names the path of the database.
 
@@ -968,7 +968,7 @@ Recording could not write
 
 **Trigger.** The recording could not write; the flow stays incomplete.
 
-**Fix.** Where the writer stands, `CopyCommand` to restart the daemon; otherwise the text names only the error.
+**Fix.** Where the writer stands, `CopyCommand` to restart the background service; otherwise the text names only the error.
 
 #### RECORDER_004
 
@@ -990,7 +990,7 @@ Recording works again
 
 #### LIMIT_001
 
-Request body over the hold limit
+Request body over the size limit for a decision
 
 **Trigger.** A request is larger than `limits.hold_body_cap_bytes`: announced via `Content-Length` or noticed while buffering.
 
@@ -1000,9 +1000,9 @@ Request body over the hold limit
 
 Queue full
 
-**Trigger.** A new request was to be held while the queue already holds `limits.hold_max_flows` flows or `limits.hold_max_bytes` bytes, or a body no longer fits into `limits.hold_max_bytes` while buffering.
+**Trigger.** A new request was to wait for a decision while the queue already holds `limits.hold_max_flows` flows or `limits.hold_max_bytes` bytes, or a body no longer fits into `limits.hold_max_bytes` while buffering.
 
-**Fix.** No fix button: work through the queue. A higher limit only helps if the held requests are really needed.
+**Fix.** No fix button: work through the queue. A higher limit only helps if the waiting requests are really needed.
 
 #### LIMIT_003
 
@@ -1040,7 +1040,7 @@ Event buffer overflowed
 
 #### AUDIT_001
 
-Audit chain broken
+Tamper-evident log broken
 
 **Trigger.** The check of `audit.jsonl` finds a record that does not match its predecessor, hash, MAC or anchor, or the file ends before an anchor; at the start it is the last record the writer is to append to. On export there is a line in the log that is not a record, an empty one included; the export then aborts and writes nothing. A chain whose records do not fit together, on the other hand, it exports unchanged; only the check reports the break.
 
@@ -1064,11 +1064,11 @@ Audit data not canonical
 
 #### AUDIT_004
 
-Audit log held by another daemon
+Audit log in use by another background service
 
 **Trigger.** At the start, another process holds the exclusive lock on `audit.jsonl`.
 
-**Fix.** `CopyCommand` with `humanitl daemon status`: find the running daemon and end it.
+**Fix.** `CopyCommand` with `humanitl daemon status`: find the running background service and end it.
 
 #### AUDIT_005
 
@@ -1088,7 +1088,7 @@ Audit log not writable
 
 #### AUDIT_007
 
-Audit chain continued past the last anchor
+Tamper-evident log continued past the last anchor
 
 **Trigger.** At the start, `audit.jsonl` ends before an anchor from `audit_anchors`; the chain continues after this anchor, and the check keeps reporting the gap as a break.
 
@@ -1148,15 +1148,15 @@ Runtime directory missing or not private
 
 No systemd user session
 
-**Trigger.** There is no systemd user session in which the daemon could run.
+**Trigger.** There is no systemd user session in which the background service could run.
 
 **Fix.** `CopyCommand` depending on the situation: `humanitld` by hand, `systemctl --user --failed` or `loginctl enable-linger`.
 
 #### DOCTOR_006
 
-Daemon not reachable or on another protocol
+Background service not reachable or on another protocol
 
-**Trigger.** The daemon does not answer or speaks a different contract.
+**Trigger.** The background service does not answer or speaks a different contract.
 
 **Fix.** `CopyCommand` with the start command.
 
@@ -1164,9 +1164,9 @@ Daemon not reachable or on another protocol
 
 Agent command not on PATH
 
-**Trigger.** The agent command is neither on the daemon's `PATH` nor in `~/.opencode/bin`, `~/.local/bin` or `~/bin` (HUM-278).
+**Trigger.** The agent command is neither on the background service's `PATH` nor in `~/.opencode/bin`, `~/.local/bin` or `~/bin` (HUM-278).
 
-**Fix.** `CopyCommand` with `humanitl config set agent.command`, the path is a placeholder, and the install command is in the text; for an adapter whose program is a script (pi, HUM-274), the install command of the adapter itself, because the daemon never mounts a script.
+**Fix.** `CopyCommand` with `humanitl config set agent.command`, the path is a placeholder, and the install command is in the text; for an adapter whose program is a script (pi, HUM-274), the install command of the adapter itself, because the background service never mounts a script.
 
 #### DOCTOR_008
 
@@ -1220,9 +1220,9 @@ Language model not contacted
 
 #### CLI_001
 
-Call refused by the daemon
+Call refused by the background service
 
-**Trigger.** A call failed at the daemon, or an output could not be written.
+**Trigger.** A call failed at the background service, or an output could not be written.
 
 **Fix.** No fix: the text names the call and the reason.
 
@@ -1230,7 +1230,7 @@ Call refused by the daemon
 
 `--ask terminal` is not possible here
 
-**Trigger.** `--ask terminal` is not possible for this run, for example with a full-screen agent.
+**Trigger.** `--ask terminal` is not possible for this session, for example with a full-screen agent.
 
 **Fix.** No fix: the text names the two modes that work.
 
@@ -1262,7 +1262,7 @@ The runtime could not start
 
 A session is already running
 
-**Trigger.** A session is already running in this daemon.
+**Trigger.** A session is already running in this background service.
 
 **Fix.** No fix: whoever started it ends it there.
 
@@ -1292,7 +1292,7 @@ Agent command not found
 
 **Trigger.** The agent command is neither on the `PATH`, in `~/.opencode/bin`, `~/.local/bin`, `~/bin` nor set via `agent.command` (HUM-278).
 
-**Fix.** `CopyCommand` with `humanitl config set agent.command`, the path is a placeholder, and the install command is in the text; for an adapter whose program is a script (pi, HUM-274), the install command of the adapter itself, because the daemon never mounts a script.
+**Fix.** `CopyCommand` with `humanitl config set agent.command`, the path is a placeholder, and the install command is in the text; for an adapter whose program is a script (pi, HUM-274), the install command of the adapter itself, because the background service never mounts a script.
 
 #### AGENT_002
 
@@ -1348,7 +1348,7 @@ pi web extension not installed
 
 Target of the edited request differs
 
-**Trigger.** The host, port or scheme of the edited request differ from the held one after normalisation.
+**Trigger.** The host, port or scheme of the edited request differ from the waiting one after normalisation.
 
 **Fix.** No fix: whoever wants a different upstream makes a new request; nobody decided about this one for that upstream.
 

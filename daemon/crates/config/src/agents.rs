@@ -272,8 +272,8 @@ impl SourceLock {
         if source != Locked::SOURCE {
             return Err(Diagnostic::builder(AGENT_010, Severity::Error)
                 .why(format!(
-                    "the company policy {by} fixes an agent source to {}; a policy may only fix \
-                     it to the depot, so this lock is refused",
+                    "the company lock {by} fixes an agent source to {}; a policy may only fix \
+                     it to the isolated installation, so this lock is refused",
                     source.as_str()
                 ))
                 .build());
@@ -388,7 +388,7 @@ pub fn effective_source(agent: &str, config: &Config, lock: &SourceLock) -> Effe
 pub fn locked_refusal(agent: &str, locked: &Locked, what: &str) -> Diagnostic {
     Diagnostic::builder(AGENT_010, Severity::Blocking)
         .why(format!(
-            "the company policy {} fixes the source of the agent {agent} to the depot; {what} is \
+            "the company lock {} fixes the source of the agent {agent} to the isolated installation; {what} is \
              refused",
             locked.by
         ))
@@ -463,8 +463,8 @@ pub fn depot_notices(config: &Config, has_recipe: impl Fn(&str) -> bool) -> Vec<
         .map(|agent| {
             Diagnostic::builder(AGENT_015, Severity::Warning)
                 .why(format!(
-                    "agents.{agent}.source is depot, and the adapter of {agent} brings no recipe \
-                     for the depot yet; a start with this agent stops with AGENT_015"
+                    "agents.{agent}.source is `depot`, and the adapter of {agent} brings no recipe \
+                     for the isolated installation yet; a start with this agent stops with AGENT_015"
                 ))
                 .fix(FixAction::CopyCommand(format!(
                     "humanitl agents source {agent} host"
@@ -555,7 +555,9 @@ mod tests {
             .unwrap_err();
         assert_eq!(refused.code, AGENT_010);
         assert!(
-            refused.why.contains("only fix it to the depot"),
+            refused
+                .why
+                .contains("only fix it to the isolated installation"),
             "{}",
             refused.why
         );

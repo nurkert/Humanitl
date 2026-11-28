@@ -652,7 +652,7 @@ impl Merge {
                 Some(floor) => self.diagnostics.push(
                     Diagnostic::builder(CONFIG_003, Severity::Warning)
                         .why(format!(
-                            "the company policy {by} fixes {} to {:?}, below {floor:?}, \
+                            "the company lock {by} fixes {} to {:?}, below {floor:?}, \
                              which a layer beneath it requires; the stricter value applies",
                             entry.path,
                             entry.value.as_str().unwrap_or_default()
@@ -886,7 +886,7 @@ pub(crate) fn retired_value(path: &str, value: Option<&str>, shown: &str) -> Opt
     Some(
         Diagnostic::builder(CONFIG_023, Severity::Error)
             .why(format!(
-                "{shown} = {RETIRED_KERNEL_RUNTIME:?} is gone: the kernel level is no runtime of \
+                "{shown} = {RETIRED_KERNEL_RUNTIME:?} is gone: the isolation level Own kernel is no runtime of \
                  the container engine any more but a backend of its own, sandbox.backend = \
                  \"qemu\" (ADR-0021). Remove {path}, and choose that backend where a guest \
                  kernel of its own is wanted"
@@ -997,7 +997,7 @@ fn ignored_project_choice(project: &Profile, layers: &[ProfileSource]) -> Option
     Some(
         Diagnostic::builder(CONFIG_009, Severity::Warning)
             .why(format!(
-                "the project profile asks for the profile {wish}, and it does not apply; {applied} \
+                "the profile from the repository asks for the profile {wish}, and it does not apply; {applied} \
                  applies instead. A project may only choose a bundled profile, and a name on the \
                  command line goes first."
             ))
@@ -1054,7 +1054,7 @@ fn foreign_owner(path: &Path, uid: u32) -> Option<Diagnostic> {
     Some(
         Diagnostic::builder(CONFIG_007, Severity::Warning)
             .why(format!(
-                "the project profile {} belongs to uid {owner}, not to you (uid {uid}); it may \
+                "the profile from the repository {} belongs to uid {owner}, not to you (uid {uid}); it may \
                  still set only the keys that x-project-scope allows, but check who put it there",
                 path.display()
             ))
@@ -1083,7 +1083,7 @@ pub(crate) fn is_mount_key(path: &str) -> bool {
 fn project_mount_refused(entry: &Entry) -> Diagnostic {
     Diagnostic::builder(CONFIG_003, Severity::Error)
         .why(format!(
-            "{} (from {}) tries to mount host paths from a project profile. Only global \
+            "{} (from {}) tries to mount host paths from the profile in the repository. Only your own \
              profiles may do that: mounts live in the sandbox profile under profiles/sandbox/, \
              and a cloned repository does not get to bring host paths into the sandbox.",
             entry.written_as, entry.origin
@@ -1106,9 +1106,9 @@ fn project_scope_denied(entry: &Entry) -> Diagnostic {
     };
     Diagnostic::builder(CONFIG_003, Severity::Error)
         .why(format!(
-            "{key} (from {}) may not be set by a project profile: the file is part of the \
-             repository and cannot decide trust-relevant settings; move this setting to the \
-             global config or profile",
+            "{key} (from {}) may not be set by the profile from the repository: the file is part of the \
+             repository and cannot decide trust-relevant settings; move this setting to \
+             config.toml or to a profile of your own",
             entry.origin
         ))
         .build()

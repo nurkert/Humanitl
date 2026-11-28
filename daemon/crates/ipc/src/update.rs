@@ -208,7 +208,7 @@ pub fn detect(exe: &Path, appimage: Option<&Path>, host: &Host) -> Install {
     }
     if exe.to_string_lossy().contains("/.local/lib/humanitl/") {
         return Install::Manual(Box::new(not_here(
-            "this daemon is the copy an AppImage installed; the AppImage itself is updated \
+            "this background service is the copy an AppImage installed; the AppImage itself is updated \
              from the app it starts"
                 .to_owned(),
             releases_page(),
@@ -222,7 +222,7 @@ pub fn detect(exe: &Path, appimage: Option<&Path>, host: &Host) -> Install {
         None => Install::Manual(Box::new(not_here(
             format!(
                 "{} is neither an installed package nor an unpacked release archive, so there \
-                 is nothing this daemon may replace",
+                 is nothing this background service may replace",
                 exe.display()
             ),
             releases_page(),
@@ -328,7 +328,8 @@ fn package(host: &Host) -> Install {
         };
     }
     Install::Manual(Box::new(not_here(
-        "Humanitl lies under /usr, but no package manager this daemon knows claims it".to_owned(),
+        "Humanitl lies under /usr, but no package manager this background service knows claims it"
+            .to_owned(),
         releases_page(),
     )))
 }
@@ -1039,7 +1040,7 @@ fn install_reporting(
             Ok(file.clone())
         }
         Install::Apt | Install::Dnf | Install::Manual(_) => Err(not_here(
-            "this installation is not updated by the daemon itself".to_owned(),
+            "this installation is not updated by the background service itself".to_owned(),
             releases_page(),
         )),
     }

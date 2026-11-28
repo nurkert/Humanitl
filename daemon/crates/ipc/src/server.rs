@@ -292,7 +292,7 @@ impl IpcServer {
                 tracing::warn!(
                     code = %diagnostic.code,
                     why = %diagnostic.why,
-                    "updates are not available in this daemon"
+                    "updates are not available in this background service"
                 );
             })
             .ok()
@@ -302,7 +302,7 @@ impl IpcServer {
             tracing::warn!(
                 code = %diagnostic.code,
                 why = %diagnostic.why,
-                "the LLM endpoint probe is not available in this daemon"
+                "the LLM endpoint probe is not available in this background service"
             );
         }
         Self {
@@ -1486,7 +1486,7 @@ pub(crate) fn unknown_summary(sandbox: SandboxId) -> Diagnostic {
     Diagnostic::builder(codes::SANDBOX_027, Severity::Error)
         .why(format!(
             "no summary is recorded for sandbox {sandbox}; either this machine never ran it, or \
-             the run left none — a project mounted read-only cannot change, and a daemon without \
+             the session left none — a project mounted read-only cannot change, and a background service without \
              a recording keeps nothing"
         ))
         .build()
@@ -1660,7 +1660,7 @@ fn decode_cursor(text: &str) -> Result<Cursor, Diagnostic> {
     let refuse = || {
         Diagnostic::builder(codes::IPC_005, Severity::Error)
             .why(format!(
-                "{text:?} is not a cursor from this daemon; ask again without a cursor to \
+                "{text:?} is not a cursor from this background service; ask again without a cursor to \
                  start at the first page"
             ))
             .build()
@@ -1941,7 +1941,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             diagnostic_to_status(
                 &Diagnostic::builder(codes::RECORDER_001, Severity::Error)
                     .why(
-                        "this daemon runs without a recording; bodies are only kept while the \
+                        "this background service runs without a recording; bodies are only kept while the \
                          request is in flight"
                             .to_owned(),
                     )
@@ -1999,7 +1999,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             diagnostic_to_status(
                 &Diagnostic::builder(codes::IPC_006, Severity::Error)
                     .why(
-                        "this daemon runs without a sandbox, so it cannot say what an agent \
+                        "this background service runs without a sandbox, so it cannot say what an agent \
                          would get or start one"
                             .to_owned(),
                     )
@@ -2026,14 +2026,16 @@ impl v1::humanitl_server::Humanitl for IpcServer {
     ) -> Result<Response<Self::TerminalStream>, Status> {
         let sandbox = self.sandbox.clone();
         let input = crate::server_stub::plain_stream(request.into_inner());
-        let open = move |wanted: &v1::terminal_input::Open| match sandbox.as_ref() {
+        let open = move |wanted: &v1::terminal_input::Open| {
+            match sandbox.as_ref() {
             Some(sandbox) => sandbox.terminal_for(wanted),
             None => Err(Diagnostic::builder(codes::IPC_006, Severity::Error)
                 .why(
-                    "this daemon runs without a sandbox, so there is no terminal to attach to"
+                    "this background service runs without a sandbox, so there is no terminal to open again"
                         .to_owned(),
                 )
                 .build()),
+        }
         };
         Ok(Response::new(Box::pin(
             crate::terminal::serve(open, input).map(Ok),
@@ -2055,7 +2057,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             return Err(diagnostic_to_status(
                 &Diagnostic::builder(codes::IPC_006, Severity::Error)
                     .why(
-                        "this daemon runs without an audit log, so there is no chain to check, \
+                        "this background service runs without an audit log, so there is no chain to check, \
                          list or write"
                             .to_owned(),
                     )
@@ -2201,7 +2203,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
         let socket = setup.paths.daemon_socket();
         let daemon = humanitl_sandbox::doctor::DaemonFacts::NotTried {
             socket,
-            why: "this report comes from the daemon itself, which cannot tell whether a client \
+            why: "this report comes from the background service itself, which cannot tell whether a client \
                   reaches it"
                 .to_owned(),
         };
@@ -2802,7 +2804,10 @@ impl v1::humanitl_server::Humanitl for IpcServer {
         let Some(self_update) = self.self_update.clone() else {
             return Err(diagnostic_to_status(
                 &Diagnostic::builder(codes::UPDATE_001, Severity::Error)
-                    .why("this daemon could not build its connection to GitHub".to_owned())
+                    .why(
+                        "this background service could not build its connection to GitHub"
+                            .to_owned(),
+                    )
                     .build(),
             ));
         };
@@ -2838,7 +2843,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             return Err(diagnostic_to_status(
                 &Diagnostic::builder(codes::IPC_006, Severity::Error)
                     .why(
-                        "this daemon runs without a sandbox, so there is nothing to open a shell \
+                        "this background service runs without a sandbox, so there is nothing to open a shell \
                          in"
                         .to_owned(),
                     )
@@ -2869,7 +2874,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             diagnostic_to_status(
                 &Diagnostic::builder(codes::RECORDER_001, Severity::Error)
                     .why(
-                        "this daemon runs without a recording, so no summary of an earlier \
+                        "this background service runs without a recording, so no summary of an earlier \
                          sandbox run was kept"
                             .to_owned(),
                     )
@@ -2947,7 +2952,7 @@ impl IpcServer {
         } else {
             Err(Diagnostic::builder(codes::UPDATE_004, Severity::Error)
                 .why(
-                    "the AppImage named in the request is not the one this daemon was installed \
+                    "the AppImage named in the request is not the one this background service was installed \
                      from; start Humanitl from its AppImage once, then update"
                         .to_owned(),
                 )
@@ -3120,7 +3125,7 @@ fn build_self_update(
 fn no_probe() -> Diagnostic {
     Diagnostic::builder(codes::IPC_006, Severity::Error)
         .why(
-            "this daemon runs without an endpoint probe; llm.endpoint cannot be tested here"
+            "this background service runs without an endpoint probe; llm.endpoint cannot be tested here"
                 .to_owned(),
         )
         .build()

@@ -457,7 +457,7 @@ pub fn test_ca_is_absolute(path: &Path) -> Result<(), Diagnostic> {
     Err(Diagnostic::builder(CONFIG_012, Severity::Error)
         .why(format!(
             "resolver.test_ca is {}, which is not an absolute path; it would be resolved against \
-             the directory the daemon was started in, so that directory would decide which root \
+             the directory the background service was started in, so that directory would decide which root \
              is trusted; set an absolute path there, for example /etc/humanitl/test-ca.crt",
             path.display()
         ))

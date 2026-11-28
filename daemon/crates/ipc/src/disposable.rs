@@ -69,7 +69,7 @@ pub(crate) struct Applied {
 pub fn nothing_pending() -> Diagnostic {
     Diagnostic::builder(codes::SANDBOX_031, Severity::Warning)
         .why(
-            "no disposable sandbox has changes waiting; changes wait after a run with \
+            "no working copy has changes waiting; changes wait after a session with \
              sandbox.mode = \"disposable\" until they are applied or discarded",
         )
         .fix(FixAction::CopyCommand(
@@ -83,8 +83,8 @@ pub fn nothing_pending() -> Diagnostic {
 pub(crate) fn pending_blocks_start(sandbox: SandboxId) -> Diagnostic {
     Diagnostic::builder(codes::SANDBOX_030, Severity::Blocking)
         .why(format!(
-            "the changes of the disposable sandbox {sandbox} still wait for apply or discard; \
-             a new disposable run would put them out of reach, and a run that falls back to \
+            "the changes of the working copy {sandbox} still wait for apply or discard; \
+             a new session with a working copy would put them out of reach, and a session that falls back to \
              direct would write under them (only an explicit --direct leaves them waiting)"
         ))
         .fix(FixAction::CopyCommand(
@@ -165,7 +165,7 @@ pub(crate) fn parse_mode(text: &str) -> Result<Option<SandboxMode>, Diagnostic> 
     SandboxMode::parse(text).map(Some).ok_or_else(|| {
         Diagnostic::builder(codes::CONFIG_003, Severity::Blocking)
             .why(format!(
-                "sandbox_mode {:?} is none of \"auto\", \"direct\" and \"disposable\"",
+                "sandbox_mode {:?} is none of `auto`, `direct` and `disposable`",
                 text.trim()
             ))
             .fix(FixAction::ChangeSetting {

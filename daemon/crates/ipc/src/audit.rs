@@ -381,7 +381,7 @@ pub fn refuse_private_tmp(out: &Path, mountinfo: &str) -> Result<(), Diagnostic>
         if out.starts_with(dir) && private_tmp(mountinfo, dir) {
             return Err(Diagnostic::builder(codes::AUDIT_008, Severity::Error)
                 .why(format!(
-                    "{} lies under {dir}, and this daemon runs with PrivateTmp: its {dir} is a \
+                    "{} lies under {dir}, and this background service runs with PrivateTmp: its {dir} is a \
                      directory of its own under /tmp/systemd-private-*, so the export would \
                      not be where you look for it; nothing was written",
                     out.display()
@@ -423,14 +423,14 @@ pub fn refuse_linked_parent(out: &Path) -> Result<(), Diagnostic> {
     };
     let resolved = std::fs::canonicalize(parent).map_err(|error| {
         refused(format!(
-            "the directory {} for the export is not usable ({error}); the daemon creates no \
+            "the directory {} for the export is not usable ({error}); the background service creates no \
              directories, nothing was written",
             parent.display()
         ))
     })?;
     if resolved != parent {
         return Err(refused(format!(
-            "the path to {} goes through a symbolic link (it resolves to {}); the daemon writes \
+            "the path to {} goes through a symbolic link (it resolves to {}); the background service writes \
              an export only where the named path leads, nothing was written",
             parent.display(),
             resolved.display()
@@ -471,7 +471,7 @@ pub fn parse(request: &v1::AuditRequest) -> Result<AuditOp, Diagnostic> {
                 "" => None,
                 text => Some(text.parse::<u64>().map_err(|_| {
                     invalid(format!(
-                        "the cursor {text:?} is not one this daemon handed out; start again \
+                        "the cursor {text:?} is not one this background service handed out; start again \
                          with an empty cursor"
                     ))
                 })?),
@@ -496,7 +496,7 @@ pub fn parse(request: &v1::AuditRequest) -> Result<AuditOp, Diagnostic> {
             let out = PathBuf::from(&export.out_path);
             if !out.is_absolute() {
                 return Err(invalid(format!(
-                    "the export path {:?} is not absolute; the daemon runs in another directory \
+                    "the export path {:?} is not absolute; the background service runs in another directory \
                      than its caller and would write somewhere else",
                     export.out_path
                 )));
@@ -537,7 +537,7 @@ fn instant(at: &prost_types::Timestamp) -> Result<Timestamp, Diagnostic> {
         .and_then(|nanos| humanitl_core::time::from_unix_parts(at.seconds, nanos))
         .ok_or_else(|| {
             invalid(format!(
-                "the time {}s + {}ns is not a point in time this daemon can compare",
+                "the time {}s + {}ns is not a point in time this background service can compare",
                 at.seconds, at.nanos
             ))
         })

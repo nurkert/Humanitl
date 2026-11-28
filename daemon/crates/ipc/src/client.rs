@@ -160,9 +160,9 @@ pub async fn token_or_wake(paths: &Paths, limit: Duration) -> Result<String, Dia
 fn woke_nobody(socket: &Path, token: &Path, limit: Duration) -> Diagnostic {
     Diagnostic::builder(codes::DAEMON_001, Severity::Blocking)
         .why(format!(
-            "{} accepted a connection, but no daemon wrote the session token {} within {} ms; \
+            "{} accepted a connection, but no background service wrote the session token {} within {} ms; \
              whatever holds the socket, such as humanitld.socket, did not start a working \
-             daemon",
+             background service",
             socket.display(),
             token.display(),
             limit.as_millis()
@@ -294,7 +294,7 @@ pub async fn channel(socket: &Path) -> Result<Channel, Diagnostic> {
         .await
         .map_err(|error| {
             unreachable(format!(
-                "cannot reach the daemon on {}: {error}",
+                "cannot reach the background service on {}: {error}",
                 socket.display()
             ))
         })

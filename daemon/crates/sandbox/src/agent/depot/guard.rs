@@ -146,8 +146,8 @@ fn check_maintenance(request: &PlanRequest<'_>) -> Result<(), Diagnostic> {
     let refused = |what: &str| {
         Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
             .why(format!(
-                "a maintenance run of the agent depot {what}; it runs with its own work \
-                 directory and nothing else of the host"
+                "a maintenance run of the isolated installation {what}; it runs with its own working \
+                 folder and nothing else of the host"
             ))
             .build())
     };
@@ -220,8 +220,8 @@ pub fn work_place(
     }
     Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
         .why(format!(
-            "the work place {} of a maintenance run is not its own work directory under \
-             agents/{MAINTENANCE_PARENT}/ of the daemon's data directory",
+            "the work place {} of a maintenance run is not its own working folder under \
+             agents/{MAINTENANCE_PARENT}/ of the background service's data directory",
             place.display()
         ))
         .build())

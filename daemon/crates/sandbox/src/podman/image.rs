@@ -285,7 +285,7 @@ pub(super) fn check_pull_reference(reference: &str) -> Result<(), Diagnostic> {
         return Err(Diagnostic::builder(CONFIG_003, Severity::Error)
             .why(format!(
                 "{reference:?} names no registry; a short name would be resolved by a search \
-                 list the daemon does not write. Name the registry, for example \
+                 list the background service does not write. Name the registry, for example \
                  docker.io/library/{name}"
             ))
             .fix(FixAction::CopyCommand(pull_command_text(&format!(

@@ -679,7 +679,7 @@ ScriptedEvent timeoutAfter(FlowId id, Duration after) => ScriptedEvent(
 String llm005Why(String host, int fresh, int total) =>
     'this request to your language model at $host carries potential '
     'secret(s) or personal data: $fresh new, $total in total. Findings '
-    'already warned about in this run repeat only after 15 minutes; every '
+    'already warned about in this session repeat only after 15 minutes; every '
     'finding stays recorded with its request. It was sent because the LLM '
-    'endpoint is a declared trust boundary: traffic to it is logged, never '
-    'held.';
+    'endpoint is a declared trust boundary: traffic to it is logged, it never '
+    'waits for a decision.';

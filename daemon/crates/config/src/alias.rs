@@ -149,7 +149,7 @@ pub static RETIRED: &[Retired] = &[
     Retired {
         path: "experimental.ws_hold",
         since: "HUM-121",
-        why: "no upgrade was ever held by it: a WebSocket upgrade is decided by the rule alone, and the proxy never read the switch",
+        why: "no upgrade ever waited for a decision because of it: a WebSocket upgrade is decided by the rule alone, and the proxy never read the switch",
         shape: RetiredShape::Scalar,
     },
     Retired {

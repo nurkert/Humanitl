@@ -913,9 +913,9 @@ impl HoldQueue {
         Diagnostic::builder(LIMIT_002, Severity::Warning)
             .why(format!(
                 "the request bodies in work already take {bytes} of {max_bytes} bytes \
-                 (limits.hold_max_bytes: bodies being received, held and sent), so this request \
-                 was blocked with 503 after {buffered} bytes of its body. Requests that are held \
-                 count as well; deciding them makes room.",
+                 (limits.hold_max_bytes: bodies being received, waiting for a decision and sent), \
+                 so this request was blocked with 503 after {buffered} bytes of its body. Requests \
+                 that wait for a decision count as well; deciding them makes room.",
                 bytes = self.queue_bytes(),
                 max_bytes = self.max_bytes,
             ))

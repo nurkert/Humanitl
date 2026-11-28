@@ -519,7 +519,7 @@ fn host_program(env: &Env, config: &Config, program: &str) -> Result<(), Diagnos
     }
     Err(Diagnostic::builder(AGENT_001, Severity::Blocking)
         .why(format!(
-            "{} is not on this computer: neither in the PATH of the daemon nor in the program \
+            "{} is not on this computer: neither in the PATH of the background service nor in the program \
              folders of the user",
             sanitize_note(command)
         ))
@@ -539,7 +539,7 @@ fn depot_state(
     let Some(agent) = known.filter(|agent| agent.recipe.is_some()) else {
         return Err(Diagnostic::builder(AGENT_015, Severity::Blocking)
             .why(format!(
-                "the adapter of {} brings no recipe for the depot yet",
+                "the adapter of {} brings no recipe for the isolated installation yet",
                 known.map_or(id, |agent| agent.display_name)
             ))
             .build());
@@ -552,7 +552,7 @@ fn depot_state(
     Ok(vec![
         Diagnostic::builder(AGENT_009, Severity::Warning)
             .why(format!(
-                "the depot holds {} and no login for it; the agent asks for one in the session",
+                "the isolated installation holds {} and no login for it; the agent asks for one in the session",
                 agent.display_name
             ))
             .fix(FixAction::CopyCommand(format!(

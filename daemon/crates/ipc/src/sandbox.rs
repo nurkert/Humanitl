@@ -4352,7 +4352,7 @@ impl Inner {
         let wanted = sandbox_id.trim();
         if !wanted.is_empty() && wanted != running.sandbox().to_string() {
             return Err(no_terminal(format!(
-                "this daemon runs sandbox {}, not {wanted}",
+                "this background service runs sandbox {}, not {wanted}",
                 running.sandbox()
             )));
         }
@@ -5691,9 +5691,9 @@ pub fn second_start_refused(sandbox_id: &str, work_dir: Option<&Path>) -> Diagno
         );
     Diagnostic::builder(codes::CLI_005, Severity::Blocking)
         .why(format!(
-            "a session is already running in this daemon (sandbox {sandbox_id}{place}); it keeps \
-             its own project directory, and a second one would not get it. humanitl go at a \
-             terminal in its folder attaches to it; humanitl sandbox attach does from anywhere, \
+            "a session is already running in this background service (sandbox {sandbox_id}{place}); it keeps \
+             its own project folder, and a second one would not get it. humanitl go at a \
+             terminal in its folder opens it again; humanitl sandbox attach does from anywhere, \
              also without a terminal. End it where it was started, or watch it in the app."
         ))
         .fix(FixAction::CopyCommand(fix))
@@ -5709,8 +5709,8 @@ pub fn second_start_refused(sandbox_id: &str, work_dir: Option<&Path>) -> Diagno
 fn leaving_daemon() -> Diagnostic {
     Diagnostic::builder(codes::IPC_006, Severity::Blocking)
         .why(
-            "this daemon is shutting down and starts no new sandbox; a session that began now \
-             would not get an orderly end. Start it again once the daemon runs."
+            "this background service is shutting down and starts no new sandbox; a session that began now \
+             would not get an orderly end. Start it again once the background service runs."
                 .to_owned(),
         )
         .build()
@@ -5727,8 +5727,8 @@ fn upstream_without_active_proxy() -> Diagnostic {
     Diagnostic::builder(codes::CONFIG_003, Severity::Blocking)
         .why(
             "hold.ask_mode = \"upstream\" hands every request without a rule to the decision \
-             proxy, but the running daemon still sends requests directly; egress.proxy takes \
-             effect only after the daemon restarts",
+             proxy, but the running background service still sends requests directly; egress.proxy takes \
+             effect only after the background service restarts",
         )
         .fix(FixAction::CopyCommand(
             humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
@@ -6120,8 +6120,8 @@ fn pinned_path(lower: &std::os::fd::OwnedFd) -> Result<PathBuf, Diagnostic> {
     humanitl_sandbox::disposable::fd_path(std::os::fd::AsFd::as_fd(lower)).map_err(|err| {
         Diagnostic::builder(codes::SANDBOX_030, Severity::Blocking)
             .why(format!(
-                "where the opened project folder lies cannot be read ({err}); the disposable \
-                 sandbox needs it to clone exactly that folder"
+                "where the opened project folder lies cannot be read ({err}); the working \
+                 copy needs it to clone exactly that folder"
             ))
             .build()
     })
@@ -6135,8 +6135,8 @@ fn pinned_path(lower: &std::os::fd::OwnedFd) -> Result<PathBuf, Diagnostic> {
     std::fs::read_link(format!("/proc/self/fd/{}", lower.as_raw_fd())).map_err(|err| {
         Diagnostic::builder(codes::SANDBOX_030, Severity::Blocking)
             .why(format!(
-                "where the opened project folder lies cannot be read ({err}); the disposable \
-                 sandbox needs it to mount exactly that folder"
+                "where the opened project folder lies cannot be read ({err}); the working \
+                 copy needs it to mount exactly that folder"
             ))
             .build()
     })
@@ -10284,7 +10284,7 @@ mod tests {
         );
         assert!(
             refused.why.contains(&format!(
-                "only in the daemon's config file {}",
+                "only in the config file of the background service {}",
                 daemon_file.display()
             )),
             "{}",

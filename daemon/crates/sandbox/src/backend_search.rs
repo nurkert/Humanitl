@@ -229,7 +229,7 @@ pub(crate) fn still_searching(name: &str, running: Duration, words: &[&str]) -> 
 pub(crate) fn pending_reason(name: &str, running: Duration) -> String {
     format!(
         "still being checked: the search for the backend {name} has run for {} ms, longer than \
-         this answer waits; it goes on in the daemon, and the next answer has its result",
+         this answer waits; it goes on in the background service, and the next answer has its result",
         running.as_millis()
     )
 }

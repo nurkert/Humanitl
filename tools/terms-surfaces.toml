@@ -8,7 +8,10 @@
 #   items that derive `Parser`, `Args`, `Subcommand` or `ValueEnum`, because
 #   clap turns them into help texts. A literal that is one lower-case word
 #   without spaces (`"daemon"`, `"held"`, `"daemon.sock"`) is an identifier
-#   and is skipped.
+#   and is skipped. `select = "why"` narrows a Rust surface to the literals
+#   that become the `why` of a diagnostic: the argument of `.why(…)` and the
+#   value of `let why = …;` or of the variable a `.why(name)` passes on. The
+#   areas and prefixes of the diagnostics register are names, not texts.
 # - `arb`: the message values of an ARB file, not the `@` metadata. The globs
 #   `include_keys` and `exclude_keys` choose the message keys of a surface;
 #   the table `keep` names, per key, the one old word that stays (`word`) and
@@ -60,7 +63,7 @@ exclude_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
 commonHold = { word = "Anhalten", reason = "the glossary term for the verb hold, not the name of the view" }
 
 [surfaces.arb-diag-en]
-status = "pending"
+status = "enforced"
 language = "en"
 kind = "arb"
 include = ["app/l10n/app_en.arb"]
@@ -68,18 +71,37 @@ exclude = []
 include_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
 
 [surfaces.arb-diag-de]
-status = "pending"
+status = "enforced"
 language = "de"
 kind = "arb"
 include = ["app/l10n/app_de.arb"]
 exclude = []
 include_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
 
+# The texts of the diagnostics (#141). The register holds titles, triggers
+# and fix hints in both languages (the older entries German, the newer
+# English), so it is read with the old words of both; the `why` sentences are
+# built where a diagnostic arises, in every crate and binary, and are English.
 [surfaces.diagnostics]
-status = "pending"
+status = "enforced"
 language = "en"
 kind = "rust"
 include = ["daemon/crates/core-types/src/diagnostics/codes.rs"]
+exclude = []
+
+[surfaces.diagnostics-de]
+status = "enforced"
+language = "de"
+kind = "rust"
+include = ["daemon/crates/core-types/src/diagnostics/codes.rs"]
+exclude = []
+
+[surfaces.diagnostics-why]
+status = "enforced"
+language = "en"
+kind = "rust"
+select = "why"
+include = ["daemon/crates/**/*.rs", "daemon/bin/**/*.rs"]
 exclude = []
 
 [surfaces.docs-en]

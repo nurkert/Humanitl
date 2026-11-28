@@ -305,7 +305,7 @@ impl Layer {
     fn swapped(&self) -> Diagnostic {
         Diagnostic::builder(SANDBOX_031, Severity::Error)
             .why(format!(
-                "the layer in {} is not the tree the daemon created any more, so nothing is \
+                "the layer in {} is not the tree the background service created any more, so nothing is \
                  read or applied from it",
                 self.dir.display()
             ))
@@ -546,7 +546,7 @@ fn start_of(fields: &[&str]) -> Option<u64> {
 fn still_running(why: &str) -> Diagnostic {
     Diagnostic::builder(SANDBOX_031, Severity::Error)
         .why(format!(
-            "{why}; the changes of a disposable sandbox are read and applied only after \
+            "{why}; the changes of a working copy are read and applied only after \
              every process of it has ended"
         ))
         .fix(FixAction::CopyCommand("humanitl sandbox stop".to_owned()))
@@ -756,7 +756,7 @@ pub fn require_tmpfs(dir: &Path) -> Result<(), Diagnostic> {
     }
     Err(Diagnostic::builder(SANDBOX_030, Severity::Blocking)
         .why(format!(
-            "{} is not on tmpfs, so the upper layer of a disposable sandbox would \
+            "{} is not on tmpfs, so the upper layer of a working copy would \
              not live in RAM and could outlive the session on disk",
             dir.display()
         ))
@@ -841,7 +841,7 @@ pub fn probe_layer_dir(dir: &Path) -> Result<(), Diagnostic> {
 
 fn not_possible(why: &str) -> Diagnostic {
     Diagnostic::builder(SANDBOX_030, Severity::Blocking)
-        .why(format!("{why}; the disposable sandbox does not start"))
+        .why(format!("{why}; the working copy does not start"))
         .fix(FixAction::ChangeSetting {
             key: "sandbox.mode".to_owned(),
             value: "direct".to_owned(),

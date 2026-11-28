@@ -393,13 +393,14 @@ impl Inner {
                 )))
                 .build()
         };
-        let run = lock(&self.maintenance)
-            .get(agent)
-            .cloned()
-            .ok_or_else(|| refused(format!("no login run of {agent:?} runs in this daemon")))?;
+        let run = lock(&self.maintenance).get(agent).cloned().ok_or_else(|| {
+            refused(format!(
+                "no login run of {agent:?} runs in this background service"
+            ))
+        })?;
         if run.task != MaintenanceTask::Login.as_str() || run.state != STATE_RUNNING {
             return Err(refused(format!(
-                "no login run of {agent} runs in this daemon; the last run is a {} run in \
+                "no login run of {agent} runs in this background service; the last maintenance run is a {} run in \
                  state {}",
                 run.task, run.state
             )));

@@ -147,7 +147,10 @@ pub async fn answer(
 ) -> Result<v1::ProjectsResponse, Diagnostic> {
     let Some(recorder) = ctx.recorder.clone() else {
         return Err(Diagnostic::builder(IPC_006, Severity::Error)
-            .why("this daemon runs without a recording, so it keeps no project register".to_owned())
+            .why(
+                "this background service runs without a recording, so it keeps no project register"
+                    .to_owned(),
+            )
             .build());
     };
     match request.op {
@@ -256,7 +259,7 @@ pub fn check_for(
     {
         return Err(Diagnostic::builder(CONFIG_024, Severity::Error)
             .why(format!(
-                "the project choice leaves a backend below the isolation floor: {}",
+                "the setting for this project leaves a backend below the isolation floor: {}",
                 found.why
             ))
             .build());
@@ -684,7 +687,7 @@ pub(crate) fn parse_id(text: &str) -> Result<ProjectId, Diagnostic> {
 
 pub(crate) fn unknown(what: &str) -> Diagnostic {
     refused(format!(
-        "no project {what:?} is known to this daemon; humanitl projects ls lists them"
+        "no project {what:?} is known to this background service; humanitl projects ls lists them"
     ))
 }
 

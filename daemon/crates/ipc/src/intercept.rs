@@ -40,7 +40,7 @@ pub fn operation(request: &v1::InterceptRequest) -> Result<Operation, Diagnostic
         )),
         None => Err(Diagnostic::builder(IPC_007, Severity::Error)
             .why(
-                "Intercept changed nothing: the request names no operation (status, pause or \
+                "`Intercept` changed nothing: the request names no operation (status, pause or \
                  resume)"
                     .to_owned(),
             )
@@ -63,7 +63,7 @@ pub fn answer(
     let Some(pause) = pause else {
         return Err(Diagnostic::builder(IPC_006, Severity::Error)
             .why(
-                "this daemon runs no proxy session, so there is nothing to intercept or pause"
+                "this background service runs no proxy session, so there is nothing to hold or pause"
                     .to_owned(),
             )
             .build());

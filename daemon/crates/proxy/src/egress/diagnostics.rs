@@ -55,7 +55,7 @@ pub(crate) fn unusable(key: &str, detail: &str) -> Diagnostic {
     Diagnostic::builder(PROXY_017, Severity::Error)
         .why(format!(
             "{key} cannot be used: {detail}. Every request of the agent fails with this finding \
-             until it is fixed and the daemon restarted; nothing leaves directly."
+             until it is fixed and the background service restarted; nothing leaves directly."
         ))
         // Das Feld: Welcher Proxy, welche CA oder welche Zugangsdaten
         // richtig sind, weiß nur der Mensch (HUM-507).
@@ -94,7 +94,7 @@ pub fn tls_failed(proxy: &str, authority: &Authority, detail: &str) -> Diagnosti
         .why(format!(
             "the TLS handshake with {authority} through the decision proxy at {proxy} failed: \
              {detail}. The proxy presents a certificate of its own for every target; one that \
-             does not name {host} usually means the proxy does not intercept this host as \
+             does not name {host} usually means the proxy does not terminate TLS for this host as \
              expected.",
             host = authority.host.display()
         ))

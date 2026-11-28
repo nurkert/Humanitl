@@ -211,7 +211,7 @@ pub fn runtime_fits_backend(
     }
     Err(Diagnostic::builder(SANDBOX_034, Severity::Blocking)
         .why(format!(
-            "sandbox.podman.runtime = {:?} was asked for this run, and sandbox.backend chose \
+            "sandbox.podman.runtime = {:?} was asked for this session, and sandbox.backend chose \
              {name:?}, which has no such runtime; the start does not run another isolation \
              level than the one asked for. Start with --backend {PODMAN_BACKEND} for that \
              runtime, or without --podman-runtime",

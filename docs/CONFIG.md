@@ -344,7 +344,7 @@ einzigen Warnung.
 | Schlüssel | Entfallen mit | Form | Grund (Text des Befunds) |
 |---|---|---|---|
 | `experimental.upstream_port_map` | HUM-088 | Tabelle | the proxy never redirected a port, and no shipped test needs one: they bind the real port inside their own network namespace or address the ephemeral port directly |
-| `experimental.ws_hold` | HUM-121 | Wert | no upgrade was ever held by it: a WebSocket upgrade is decided by the rule alone, and the proxy never read the switch |
+| `experimental.ws_hold` | HUM-121 | Wert | no upgrade ever waited for a decision because of it: a WebSocket upgrade is decided by the rule alone, and the proxy never read the switch |
 | `limits.idle_timeout_secs` | HUM-101 | Wert | it described the same span as limits.header_timeout_secs, the one idle clock of the connection to the agent |
 | `ui.sound` | HUM-121 | Wert | there is no sound the switch could have turned off: nothing in the user interface ever played one |
 

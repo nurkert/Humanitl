@@ -383,6 +383,79 @@ def test_an_arb_keep_needs_word_reason_and_a_message_that_carries_it() -> None:
     output = run(tree({}, surfaces))
     expect(output.returncode != 0 and "are for ARB files" in output.stderr, output.stderr)
 
+WHY_SURFACES = """
+[surfaces.cli]
+status = "enforced"
+language = "en"
+kind = "rust"
+select = "why"
+include = ["src/**/*.rs"]
+exclude = []
+"""
+
+
+def test_a_why_surface_reads_only_the_sentences_of_a_diagnostic() -> None:
+    root = tree({"src/lib.rs": (
+        "fn a() -> Diagnostic {\n"
+        "    println!(\"the daemon is up\");\n"
+        "    Diagnostic::builder(X, S)\n"
+        "        .why(format!(\"the daemon {} is gone\", name))\n"
+        "        .fix(FixAction::CopyCommand(\"restart the daemon\".into()))\n"
+        "        .build()\n"
+        "}\n"
+        "fn b() {\n"
+        "    let why = match x { A => \"the last run\", B => \"plain\" };\n"
+        "    let reason = format!(\"the daemon is locked\");\n"
+        "    let note = \"a held request\";\n"
+        "    builder.why(why).why(reason.to_owned());\n"
+        "    builder.why(\"(\"); let other = \"the daemon after a paren\";\n"
+        "}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    fn t() { b.why(\"the daemon in a test\"); }\n"
+        "}\n"
+    )}, WHY_SURFACES)
+    expect(found(root) == [("src/lib.rs", 4, "daemon"), ("src/lib.rs", 9, "the last run"),
+                           ("src/lib.rs", 10, "daemon")],
+           f"only the why sentences count: {found(root)}")
+
+
+def test_a_why_assigned_or_set_as_a_field_is_read_too() -> None:
+    root = tree({"src/lib.rs": (
+        "struct Refusal { why: String, note: String }\n"
+        "fn a(mut diag: Diagnostic) {\n"
+        "    diag.why = format!(\"{} (from {}): the daemon ignores it\", x, y);\n"
+        "    diag.why += \"; the last run too\";\n"
+        "    let r = Refusal { why: \"the daemon refused\".into(), note: \"the daemon\".into() };\n"
+        "    let same = diag.why == \"the daemon\";\n"
+        "    let note = \"a held request\";\n"
+        "}\n"
+    )}, WHY_SURFACES)
+    expect(found(root) == [("src/lib.rs", 3, "daemon"), ("src/lib.rs", 4, "the last run"),
+                           ("src/lib.rs", 5, "daemon")],
+           f"assignments and fields count, the next field and a comparison do not: {found(root)}")
+
+
+def test_the_areas_of_the_register_are_names() -> None:
+    root = tree({"src/codes.rs": (
+        "static AREAS: &[AreaInfo] = &[AreaInfo { area: \"daemon\", prefix: \"DAEMON\" }];\n"
+        "registry! {\n"
+        "    DAEMON_001 => \"daemon\", \"Daemon not reachable\", \"#daemon_001\",\n"
+        "        \"The client finds no socket.\",\n"
+        "        \"Start it.\";\n"
+        "}\n"
+    )})
+    expect(found(root) == [("src/codes.rs", 3, "daemon")], f"only the title counts: {found(root)}")
+
+
+def test_select_is_for_rust_surfaces_only() -> None:
+    surfaces = SURFACES.replace('kind = "markdown"\n', 'kind = "markdown"\nselect = "why"\n')
+    output = run(tree({}, surfaces))
+    expect(output.returncode != 0 and "select must be" in output.stderr, output.stderr)
+    output = run(tree({}, WHY_SURFACES.replace('select = "why"', 'select = "fix"')))
+    expect(output.returncode != 0 and "select must be" in output.stderr, output.stderr)
+
+
 def main() -> int:
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:

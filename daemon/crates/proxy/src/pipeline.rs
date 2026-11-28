@@ -607,9 +607,9 @@ impl RulesPipeline {
 fn llm_warning_sentence(host: &str, new: usize, total: usize) -> String {
     format!(
         "this request to your language model at {host} carries potential secret(s) or personal \
-         data: {new} new, {total} in total. Findings already warned about in this run repeat only \
+         data: {new} new, {total} in total. Findings already warned about in this session repeat only \
          after 15 minutes; every finding stays recorded with its request. It was sent because \
-         the LLM endpoint is a declared trust boundary: traffic to it is logged, never held."
+         the LLM endpoint is a declared trust boundary: traffic to it is logged, it never waits for a decision."
     )
 }
 
@@ -725,10 +725,10 @@ mod tests {
         assert_eq!(
             super::llm_warning_sentence("192.168.1.50", 2, 6),
             "this request to your language model at 192.168.1.50 carries potential secret(s) \
-             or personal data: 2 new, 6 in total. Findings already warned about in this run \
+             or personal data: 2 new, 6 in total. Findings already warned about in this session \
              repeat only after 15 minutes; every finding stays recorded with its request. It \
              was sent because the LLM endpoint is a declared trust boundary: traffic to it is \
-             logged, never held."
+             logged, it never waits for a decision."
         );
     }
 }

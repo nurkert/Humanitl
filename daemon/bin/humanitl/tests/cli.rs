@@ -5968,7 +5968,7 @@ fn config_set_is_not_refused_by_a_value_that_looks_like_a_key() {
     let text = stderr(&output);
     assert_eq!(code(&output), 1, "{text}");
     assert!(
-        text.contains("the daemon does not start with this file"),
+        text.contains("the background service does not start with this file"),
         "{text}"
     );
     assert!(text.contains("ui.theme"), "{text}");

@@ -127,7 +127,7 @@ pub(crate) fn refuse_case_folding_probed(
         Diagnostic::builder(SANDBOX_030, Severity::Blocking)
             .why(format!(
                 "{why}, so a path that differs from the mask {} only in case would reach \
-                 the masked path in the project; the disposable sandbox does not start",
+                 the masked path in the project; the working copy does not start",
                 mask.display()
             ))
             .fix(FixAction::ChangeSetting {

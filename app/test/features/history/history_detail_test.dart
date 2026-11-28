@@ -581,7 +581,7 @@ void main() {
     expect(
       find.descendant(
         of: row,
-        matching: find.text('Request body over the hold limit'),
+        matching: find.text('Request body over the size limit for a decision'),
       ),
       findsOneWidget,
     );

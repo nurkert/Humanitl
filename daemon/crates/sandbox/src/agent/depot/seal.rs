@@ -434,7 +434,7 @@ fn not_a_key() -> Diagnostic {
 pub fn unavailable(why: &str, fix: Option<FixAction>) -> Diagnostic {
     Diagnostic::builder(AGENT_020, Severity::Error)
         .why(format!(
-            "the credential files of the depot cannot be encrypted or opened: {why}; nothing was \
+            "the credential files of the isolated installation cannot be encrypted or opened: {why}; nothing was \
              changed"
         ))
         .maybe_fix(fix)

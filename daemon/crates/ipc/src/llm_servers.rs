@@ -171,7 +171,7 @@ pub fn target(assign: &v1::llm_servers_request::Assign) -> Result<Target<'_>, Di
         }
         _ => Err(Diagnostic::builder(CONFIG_021, Severity::Error)
             .why(
-                "the assignment names neither a session profile nor a project folder; nothing \
+                "the assignment names neither a profile nor a project folder; nothing \
                  was assigned"
                     .to_owned(),
             )
