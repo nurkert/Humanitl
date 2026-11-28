@@ -18,6 +18,11 @@ enum HoverLabelSide {
   /// Below, flush with the right edge: controls at the right end of the
   /// window, where a label to the right would leave the screen (HUM-255).
   below,
+
+  /// Above, flush with the right edge: the status bar at the bottom of the
+  /// window, where a label below or to the right would leave the screen
+  /// (#140).
+  above,
 }
 
 /// Shows [label] beside [child] after a short hover.
@@ -107,7 +112,7 @@ class _HoverLabelState extends State<HoverLabel> {
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
-    final bool below = widget.side == HoverLabelSide.below;
+    final HoverLabelSide side = widget.side;
     return CompositedTransformTarget(
       link: _link,
       child: MouseRegion(
@@ -118,17 +123,27 @@ class _HoverLabelState extends State<HoverLabel> {
           overlayChildBuilder: (BuildContext context) =>
               CompositedTransformFollower(
                 link: _link,
-                targetAnchor: below
-                    ? Alignment.bottomRight
-                    : Alignment.centerRight,
-                followerAnchor: below
-                    ? Alignment.topRight
-                    : Alignment.centerLeft,
-                offset: below
-                    ? Offset(0, tokens.spacing.x1)
-                    : Offset(tokens.spacing.x2, 0),
+                targetAnchor: switch (side) {
+                  HoverLabelSide.right => Alignment.centerRight,
+                  HoverLabelSide.below => Alignment.bottomRight,
+                  HoverLabelSide.above => Alignment.topRight,
+                },
+                followerAnchor: switch (side) {
+                  HoverLabelSide.right => Alignment.centerLeft,
+                  HoverLabelSide.below => Alignment.topRight,
+                  HoverLabelSide.above => Alignment.bottomRight,
+                },
+                offset: switch (side) {
+                  HoverLabelSide.right => Offset(tokens.spacing.x2, 0),
+                  HoverLabelSide.below => Offset(0, tokens.spacing.x1),
+                  HoverLabelSide.above => Offset(0, -tokens.spacing.x1),
+                },
                 child: Align(
-                  alignment: below ? Alignment.topRight : Alignment.centerLeft,
+                  alignment: switch (side) {
+                    HoverLabelSide.right => Alignment.centerLeft,
+                    HoverLabelSide.below => Alignment.topRight,
+                    HoverLabelSide.above => Alignment.bottomRight,
+                  },
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(

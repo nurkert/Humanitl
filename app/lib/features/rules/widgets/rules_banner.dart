@@ -73,13 +73,11 @@ class _RulesBannerViewState extends ConsumerState<RulesBannerView> {
                 code: diagnostic.code,
                 severityLabel: ruleSeverityLabel(l10n, diagnostic.severity),
                 color: ruleSeverityColor(tokens, diagnostic.severity),
-                title: diagnostic.title.isEmpty
-                    ? diagnostic.code
-                    : diagnostic.title,
+                title: _texts(diagnostic, l10n).title,
                 // The daemon's own sentence, with the field and the line it
                 // names. The app writes the title, never the reason
                 // (`docs/UX.md` 4.4).
-                why: DiagnosticL10n.resolve(diagnostic, l10n).cause,
+                why: _texts(diagnostic, l10n).cause,
                 original: UntranslatedWording.forDiagnostic(diagnostic, l10n),
                 docsUrl: diagnostic.docsUrl,
                 width: double.infinity,
@@ -120,6 +118,15 @@ class _RulesBannerViewState extends ConsumerState<RulesBannerView> {
     );
   }
 }
+
+/// Title and cause of [diagnostic] in the language of [l10n] (#140).
+///
+/// Der Titel ist der ARB-Titel des Codes. Den Registertitel des Daemons
+/// (Deutsch, `codes.rs`) zeigt das Banner nie: Ein Code, den diese Fassung
+/// nicht kennt, etwa von einem neueren Daemon, steht mit seinem Code da,
+/// nicht mit einer leeren Karte und nicht mit einem Titel in fremder Sprache.
+DiagnosticText _texts(Diagnostic diagnostic, AppLocalizations l10n) =>
+    DiagnosticL10n.resolve(diagnostic.copyWith(title: ''), l10n);
 
 /// "Rule removed · Undo", for [HMotion.undoWindow].
 ///

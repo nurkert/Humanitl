@@ -128,8 +128,12 @@ void main() {
     );
     expect(outcome, isA<DaemonRestartFailed>());
     expect(
-      (outcome as DaemonRestartFailed).detail,
-      contains('humanitl daemon restart'),
+      (outcome as DaemonRestartFailed).failure,
+      isA<CommandLineMissing>().having(
+        (CommandLineMissing f) => f.restart,
+        'restart',
+        'humanitl daemon restart',
+      ),
     );
   });
 }

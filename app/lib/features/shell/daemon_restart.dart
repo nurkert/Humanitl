@@ -32,6 +32,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/domain.dart';
 import '../../core/ui/fix_control.dart' show installServiceCandidate;
+import 'command_failure.dart';
+
+export 'command_failure.dart';
 
 /// Runs one program with its arguments, without a shell.
 typedef CommandRunner = Future<ProcessResult> Function(
@@ -129,13 +132,14 @@ final class DaemonSessionHolds extends DaemonRestart {
   const DaemonSessionHolds();
 }
 
-/// A step failed; [detail] names the command and what it wrote.
+/// A step failed; [failure] names the command and what it wrote.
 final class DaemonRestartFailed extends DaemonRestart {
   /// Creates the outcome.
-  const DaemonRestartFailed(this.detail);
+  const DaemonRestartFailed(this.failure);
 
-  /// The command that failed and what it wrote, untranslated.
-  final String detail;
+  /// The command that failed and what it wrote, put into words where it is
+  /// shown ([describeCommandFailure]).
+  final CommandFailure failure;
 }
 
 /// Runs the restart for a daemon that speaks contract minor [daemonMinor].
@@ -159,8 +163,10 @@ Future<DaemonRestart> restartUserDaemon(
   final bool mac = macOS ?? defaultTargetPlatform == TargetPlatform.macOS;
   if (mac && cli == null) {
     return const DaemonRestartFailed(
-      'no humanitl command line lies next to this app; run humanitl daemon '
-      'retire-if-idle, then humanitl daemon restart',
+      CommandLineMissing(
+        retire: _retireByHand,
+        restart: 'humanitl daemon restart',
+      ),
     );
   }
   final List<String> restart = mac
@@ -168,23 +174,24 @@ Future<DaemonRestart> restartUserDaemon(
       : daemonRestartCommand;
   if (!mac && reload) {
     final _Ran reloaded = await _run(run, daemonReloadCommand);
-    if (reloaded.failure case final String failure) {
+    if (reloaded.failure case final CommandFailure failure) {
       return DaemonRestartFailed(failure);
     }
   }
   if (daemonMinor >= daemonRetireMinor) {
     if (cli == null) {
       return const DaemonRestartFailed(
-        'no humanitl command line lies next to this app; run '
-        'humanitl daemon retire-if-idle, then systemctl --user restart '
-        'humanitld.service',
+        CommandLineMissing(
+          retire: _retireByHand,
+          restart: 'systemctl --user restart humanitld.service',
+        ),
       );
     }
     final _Ran retire = await _run(run, <String>[
       cli,
       ...daemonRetireArguments,
     ]);
-    if (retire.failure case final String failure) {
+    if (retire.failure case final CommandFailure failure) {
       return DaemonRestartFailed(failure);
     }
     switch (_outcome(retire.stdout)) {
@@ -194,10 +201,7 @@ Future<DaemonRestart> restartUserDaemon(
         // This window is connected to a daemon, and the command line found
         // none: they do not look at the same daemon. Restarting would be a
         // guess.
-        return const DaemonRestartFailed(
-          'humanitl daemon retire-if-idle found no running daemon, although '
-          'this window is connected to one',
-        );
+        return const DaemonRestartFailed(NoServiceFound(_retireByHand));
       case 'busy':
         return const DaemonSessionHolds();
       case 'unsupported':
@@ -252,7 +256,7 @@ Future<DaemonRestart> restartAfterStop(
 Future<DaemonRestart> _restart(CommandRunner run, List<String> command) async {
   final _Ran restart = await _run(run, command);
   return switch (restart.failure) {
-    final String failure => DaemonRestartFailed(failure),
+    final CommandFailure failure => DaemonRestartFailed(failure),
     null => const DaemonRestarted(),
   };
 }
@@ -271,11 +275,14 @@ String? _outcome(String stdout) {
   return null;
 }
 
-/// What one command did: its stdout, or the line that says why it failed.
-typedef _Ran = ({String stdout, String? failure});
+/// The command a person runs by hand to let the background service retire,
+/// as the failures name it.
+const String _retireByHand = 'humanitl daemon retire-if-idle';
+
+/// What one command did: its stdout, or why it failed.
+typedef _Ran = ({String stdout, CommandFailure? failure});
 
 Future<_Ran> _run(CommandRunner run, List<String> command) async {
-  final String line = command.join(' ');
   try {
     final ProcessResult result = await run(command.first, command.sublist(1));
     final Object? stdout = result.stdout;
@@ -283,18 +290,14 @@ Future<_Ran> _run(CommandRunner run, List<String> command) async {
     if (result.exitCode == 0) {
       return (stdout: out, failure: null);
     }
-    final Object? stderr = result.stderr;
-    final String detail = stderr is String ? stderr.trim() : '';
     return (
       stdout: out,
-      failure: detail.isEmpty
-          ? '$line exited with ${result.exitCode}'
-          : '$line exited with ${result.exitCode}: $detail',
+      failure: commandExited(command, result.exitCode, result.stderr),
     );
   } on ProcessException catch (error) {
     return (
       stdout: '',
-      failure: '$line could not be started: ${error.message}',
+      failure: CommandNotStarted(command.join(' '), error.message),
     );
   }
 }
