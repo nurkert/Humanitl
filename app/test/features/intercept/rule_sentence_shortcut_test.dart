@@ -349,7 +349,7 @@ void main() {
       );
       expect(
         find.text(
-          'The rule changed while you held · nothing was sent, hold again',
+          'The rule changed while you were holding · nothing was sent, hold again',
         ),
         findsOneWidget,
       );

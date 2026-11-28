@@ -105,7 +105,7 @@ void main() {
     );
     expect(
       textOf(tester, 'settings-sandbox-backend-level-container'),
-      'container: shared kernel, own namespaces',
+      'Namespaces (shared kernel) · container',
     );
 
     await tapSegment(tester, control, 'container');
@@ -207,7 +207,7 @@ void main() {
     expect(segment(tester, kernel).enabled, isTrue);
     expect(
       textOf(tester, 'settings-sandbox-backend-level-$kernel'),
-      '$kernel: own kernel in a micro VM',
+      'Own kernel (micro-VM) · $kernel',
     );
     await tapSegment(tester, control, kernel);
     expect(client.configWrites.last, (FormKeys.sandboxBackend, kernel));

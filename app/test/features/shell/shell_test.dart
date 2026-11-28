@@ -37,7 +37,7 @@ void main() {
     // Der Setup-Bildschirm ist seit HUM-044 der sechste Abschnitt: Er liegt im
     // `IndexedStack` der Shell und ersetzt sie nicht mehr.
     expect(find.byType(RailEntry), findsNWidgets(Section.values.length));
-    expect(headerTitle(tester), 'Intercept');
+    expect(headerTitle(tester), 'Decisions');
 
     await pressCtrl(tester, LogicalKeyboardKey.digit2);
     expect(headerTitle(tester), 'History');
@@ -91,7 +91,7 @@ void main() {
 
     // Nach dem Schließen hat die Shell den Fokus wieder: Ctrl+1 wirkt.
     await pressCtrl(tester, LogicalKeyboardKey.digit1);
-    expect(headerTitle(tester), 'Intercept');
+    expect(headerTitle(tester), 'Decisions');
   });
 
   testWidgets('palette arrow keys move the selection and Escape closes', (
@@ -100,7 +100,7 @@ void main() {
     await pumpApp(tester, client: FakeDaemonClient());
     await pressCtrl(tester, LogicalKeyboardKey.keyK);
 
-    // Ohne Filter: erste Zeile ist "Go to Intercept"; Pfeil runter wählt
+    // Ohne Filter: erste Zeile ist "Go to Decisions"; Pfeil runter wählt
     // History, Enter führt aus.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
@@ -192,14 +192,14 @@ void main() {
     );
     await pumpApp(tester, client: client);
     final HTokens tokens = HTheme.of(tester.element(find.byType(IconRail)));
-    expect(heldBadge(tester), '0 held');
+    expect(heldBadge(tester), '0 waiting');
     expect(heldBadgeColor(tester), tokens.colors.fg1);
 
     // Drei Anfragen laufen ein und werden gehalten.
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
     await tester.pump();
-    expect(heldBadge(tester), '3 held');
+    expect(heldBadge(tester), '3 waiting');
     expect(heldBadgeColor(tester), tokens.state.held);
 
     // Eine Entscheidung nimmt eine aus der Queue, und der Zaehler folgt.
@@ -210,14 +210,14 @@ void main() {
     await client.decide(first, const Decision.allow());
     await tester.pump();
     await tester.pump();
-    expect(heldBadge(tester), '2 held');
+    expect(heldBadge(tester), '2 waiting');
   });
 
   testWidgets('status bar shows daemon version and fake tag', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, client: FakeDaemonClient());
-    expect(find.text('Daemon 0.0.0-fake'), findsOneWidget);
+    expect(find.text('Service 0.0.0-fake'), findsOneWidget);
     expect(find.text('fake'), findsOneWidget);
     expect(find.text('Session 018f0001'), findsOneWidget);
   });

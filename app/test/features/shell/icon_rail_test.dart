@@ -123,7 +123,7 @@ void main() {
 
   testWidgets('labels show only when expanded', (WidgetTester tester) async {
     await tester.pumpWidget(railHarness());
-    for (final String name in <String>['Intercept', 'Rules', 'Setup']) {
+    for (final String name in <String>['Decisions', 'Rules', 'Setup']) {
       expect(
         find.descendant(of: rail, matching: find.text(name)),
         findsNothing,
@@ -137,7 +137,7 @@ void main() {
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     for (final (String name, int digit) in <(String, int)>[
-      ('Intercept', 1),
+      ('Decisions', 1),
       ('History', 2),
       ('Rules', 3),
       ('Sandbox', 4),

@@ -96,7 +96,7 @@ void main() {
     expect(containerOf(tester).read(selectedFlowIdProvider), testFlowId(2));
     expect(
       find.text(
-        'A request that may open a WebSocket connection stays held · '
+        'A request that may open a WebSocket connection keeps waiting · '
         'decide it on its own card',
       ),
       findsOneWidget,

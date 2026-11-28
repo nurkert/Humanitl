@@ -208,7 +208,7 @@ Widget encryption(GoldenVariant variant) => goldenFrame(
 void main() {
   goldenVariants(
     'settings_agents_cards',
-    constraints: const BoxConstraints.tightFor(width: 900, height: 1720),
+    constraints: const BoxConstraints.tightFor(width: 900, height: 1780),
     builder: (GoldenVariant variant) => cards(variant, <AgentDepot>[
       notInstalled(),
       installed(),
@@ -219,7 +219,7 @@ void main() {
 
   goldenVariants(
     'settings_agents_encryption',
-    constraints: const BoxConstraints.tightFor(width: 900, height: 980),
+    constraints: const BoxConstraints.tightFor(width: 900, height: 1020),
     builder: encryption,
   );
 

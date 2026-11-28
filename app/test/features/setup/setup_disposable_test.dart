@@ -36,8 +36,8 @@ void main() {
     expect(startEnabled(tester), isFalse);
     expect(
       find.text(
-        'The last disposable run waits for a decision on its changes '
-        '(SANDBOX_030).',
+        'The last session with a working copy waits for a decision on its '
+        'changes (SANDBOX_030).',
       ),
       findsOneWidget,
     );

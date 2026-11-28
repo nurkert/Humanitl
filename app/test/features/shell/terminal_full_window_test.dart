@@ -194,7 +194,7 @@ void main() {
     await tester.tap(find.byKey(const Key('sandbox-terminal-full-window')));
     await settle(tester);
     expectLayout(tester);
-    expect(headerTitle(tester), 'Intercept');
+    expect(headerTitle(tester), 'Decisions');
   }, variant: linux);
 
   testWidgets('the_palette_lists_the_whole_window_and_a_section_ends_it', (
@@ -236,7 +236,7 @@ void main() {
     await pumpApp(tester, client: client);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
-    expect(heldBadge(tester), '1 held');
+    expect(heldBadge(tester), '1 waiting');
 
     // Fokus in die Warteschlange, Auswahl scharf (`HMotion.rearm`).
     await tester.tap(find.byType(QueuePane));
@@ -251,12 +251,12 @@ void main() {
       await settle(tester);
       expect(client.decisions, isEmpty, reason: '${key.keyLabel} decided');
       expectFullWindow(tester);
-      expect(heldBadge(tester), '1 held');
+      expect(heldBadge(tester), '1 waiting');
 
       await pressFullWindow(tester, key: key);
       await settle(tester);
       expectLayout(tester);
-      expect(headerTitle(tester), 'Intercept');
+      expect(headerTitle(tester), 'Decisions');
       await tester.tap(find.byType(QueuePane));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump();

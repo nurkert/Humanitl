@@ -194,7 +194,7 @@ das sie ersetzen (HUM-086). Sandbox, Diagnostic und Finding bleiben unverändert
 
 | Begriff | en | de | ARB-Schlüssel | Hinweis |
 |---|---|---|---|---|
-| angehalten (Zustand) | Held | Angehalten | `stateHeld` | nie „abgefangen" |
+| wartet auf Entscheidung (Zustand) | Waits for a decision | Wartet auf Entscheidung | `stateHeld` | nie „abgefangen"; der Schlüssel bleibt |
 | anhalten (Verb) | Hold | Anhalten | `commonHold` | |
 | senden (Knopf an der Anfrage) | Allow | Senden | `interceptAllowButton` | Der Knopf nennt, was passiert. Englisch „Allow" statt „Send" nach `docs/UX.md` 4.6 |
 | erlauben (Regelaktion) | Allow | Erlauben | `rulesActionAllow` | nur in Regeln |
@@ -230,7 +230,7 @@ das sie ersetzen (HUM-086). Sandbox, Diagnostic und Finding bleiben unverändert
 | Host und Methode | Host and method | Host und Methode | `rulesTargetHostMethod` | |
 | Warteschlange | Queue | Warteschlange | `interceptQueueTitle` | |
 | Verlauf | History | Verlauf | `shellNavHistory` | |
-| Anhalten (Bildschirmname) | Intercept | Anhalten | `shellNavIntercept` | Beschriftung in der Leiste |
+| Entscheidungen (Bildschirmname) | Decisions | Entscheidungen | `shellNavIntercept` | Beschriftung in der Leiste; der Schlüssel bleibt |
 | Sandbox | Sandbox | Sandbox | `shellNavSandbox` | |
 | Isolationsprüfung | Isolation check | Isolationsprüfung | `sandboxIsolationCheck` | |
 | kein Netzwerk-Interface | No network interface | Kein Netzwerk-Interface | `sandboxGuaranteeNoInterface` | |
@@ -240,10 +240,10 @@ das sie ersetzen (HUM-086). Sandbox, Diagnostic und Finding bleiben unverändert
 | eine Tür | Exactly one door, to Humanitl | Genau eine Tür, zu Humanitl | `sandboxGuaranteeOneDoorMacos` | Garantie 2 unter macOS |
 | an das Profil gehalten | Held to the Seatbelt profile | An das Seatbelt-Profil gehalten | `sandboxGuaranteeProfileMacos` | Garantie 3 unter macOS |
 | Projektordner | Project folder | Projektordner | `setupCheckProject` | |
-| Arbeitsverzeichnis | Work directory | Arbeitsverzeichnis | `sandboxWorkDirectory` | `/work` bleibt |
+| Projektordner (in der Sandbox) | Project folder | Projektordner | `sandboxWorkDirectory` | `/work` bleibt; der Schlüssel bleibt |
 | Agent wartet | The agent is waiting for you | Der Agent wartet auf dich | `commonAgentWaiting` | „du"-Form |
-| Daemon | Daemon | Daemon | `commonDaemon` | |
-| Audit-Kette | Audit chain | Audit-Kette | `auditChainTitle` | |
+| Hintergrunddienst | Background service | Hintergrunddienst | `commonDaemon` | `humanitld`; der Schlüssel bleibt |
+| manipulationserkennbares Protokoll | Tamper-evident log | Manipulationserkennbares Protokoll | `auditChainTitle` | der Schlüssel bleibt |
 | verifiziert | Verified | Verifiziert | `auditStatusOk` | |
 | gebrochen ab | Broken at sequence {seq} | Gebrochen ab Sequenz {seq} | `auditBrokenAtSequence` | |
 | Aufbewahrung | Retention | Aufbewahrung | `auditRetentionTitle` | |
@@ -299,7 +299,7 @@ ersetzt.
 | 9 | daemon | Daemon | background service | Hintergrunddienst | `humanitld`, `humanitl daemon …`, the codes `DAEMON_*`, `commonDaemon` as a key; `daemon-reload`, a command of systemctl | 98 | 82 | 78 | 90 | 1346 | 774 |
 | 10 | audit chain, hash chain | Audit-Kette, Kette | tamper-evident log | manipulationserkennbares Protokoll | `audit.*`, `humanitl audit verify`, `AUDIT_*`, `auditChainTitle` as a key | 2 | 5 | 14 | 1 | 48 | 87 |
 | 11 | kernel policy over the real paths, policy level | Richtlinie des Kerns | Kernel policy (macOS, Seatbelt) | Kernel-Richtlinie (macOS, Seatbelt) | `policy`, `seatbelt` | 0 | 1 | 1 | 0 | 0 | 1 |
-| 12 | shared kernel, own namespaces, plain level | geteilter Kern, eigene Namensräume | Namespaces (shared kernel; bubblewrap, Podman) | Namensräume (geteilter Kernel; bubblewrap, Podman) | `namespaces`, `bwrap`, `podman` | 0 | 2 | 1 | 0 | 7 | 5 |
+| 12 | shared kernel, own namespaces, plain level | geteilter Kern, eigene Namensräume | Namespaces (shared kernel; bubblewrap, Podman) | Namensräume (geteilter Kernel; bubblewrap, Podman) | `namespaces`, `bwrap`, `podman`; "Namespaces (shared kernel)", the start of the new name | 0 | 2 | 1 | 0 | 7 | 5 |
 | 13 | kernel level, own kernel in a micro VM | Kernel-Stufe | Own kernel (micro-VM, QEMU) | Eigener Kernel (Micro-VM, QEMU) | `kernel`, `qemu`, `--kernel` | 0 | 11 | 10 | 16 | 64 | 67 |
 | 14 | global (a setting level) | global | Mine (all projects) | Meins (alle Projekte) | `Origin::Global`; "global" in other senses | 1 | 0 | 0 | 0 | 28 | 27 |
 | 15 | project profile, project choice, start choice | Projekt-Profil, Projektwahl | This project; for values from the file "from the repository" | Dieses Projekt; für Werte aus der Datei „aus dem Repository" | `.humanitl/profile.toml`, `Origin::ProjectChoice`, `Origin::ProfileProject`, `--project` | 3 | 7 | 3 | 5 | 107 | 105 |

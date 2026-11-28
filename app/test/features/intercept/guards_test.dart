@@ -432,7 +432,9 @@ void main() {
       await playScript(tester);
 
       expect(
-        find.text('Held: a github API key was found in the body'),
+        find.text(
+          'Waits for a decision: a github API key was found in the body',
+        ),
         findsOneWidget,
       );
       expect(

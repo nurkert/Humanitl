@@ -109,7 +109,7 @@ void main() {
         en,
         const AttentionState(tray: TrayIconState.held, held: 3),
       );
-      expect(face.title, '3 requests held');
+      expect(face.title, '3 requests wait for a decision');
       expect(face.count, 3);
       expect(trayFaceLabelOf(face), '3');
     });
@@ -119,7 +119,7 @@ void main() {
         en,
         const AttentionState(tray: TrayIconState.held, held: 12),
       );
-      expect(face.title, '12 requests held');
+      expect(face.title, '12 requests wait for a decision');
       expect(trayFaceLabelOf(face), '9+');
     });
 
@@ -132,7 +132,7 @@ void main() {
           timedOutAway: 1,
         ),
       );
-      expect(face.title, '2 requests held');
+      expect(face.title, '2 requests wait for a decision');
       expect(face.detail, '1 request was blocked after its time ran out');
     });
 
@@ -141,7 +141,7 @@ void main() {
         en,
         const AttentionState(tray: TrayIconState.offline),
       );
-      expect(face.title, 'The daemon does not answer');
+      expect(face.title, 'The background service does not answer');
       expect(face.detail, contains('unknown'));
       expect(face.count, 0);
       expect(trayFaceLabelOf(face), '?');

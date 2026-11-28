@@ -87,7 +87,7 @@ void main() {
   ) async {
     final FakeDaemonClient client = FakeDaemonClient();
     await pumpApp(tester, client: client);
-    expect(pillText(tester), 'Intercept ON');
+    expect(pillText(tester), 'Decisions ON');
     expect(tester.widget<HBadge>(find.byKey(pill)).onTap, isNull);
     await tester.tap(find.byKey(pill), warnIfMissed: false);
     await tester.pumpAndSettle();
@@ -136,7 +136,7 @@ void main() {
     await pauseThroughTheDialog(tester);
 
     expect(client.interceptCalls, contains(InterceptOp.pause));
-    expect(pillText(tester), 'Intercept PAUSED');
+    expect(pillText(tester), 'Decisions PAUSED');
     final HTokens tokens = HTheme.of(tester.element(find.byKey(pill)));
     expect(
       tester.widget<HBadge>(find.byKey(pill)).color,
@@ -170,7 +170,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(modal), findsNothing, reason: 'no question to resume');
     expect(client.interceptCalls.last, InterceptOp.resume);
-    expect(pillText(tester), 'Intercept ON');
+    expect(pillText(tester), 'Decisions ON');
     expect(find.byKey(tape), findsNothing);
   });
 
@@ -185,7 +185,7 @@ void main() {
     // nur über den Ereignisstrom.
     await client.intercept(InterceptOp.pause);
     await tester.pumpAndSettle();
-    expect(pillText(tester), 'Intercept PAUSED');
+    expect(pillText(tester), 'Decisions PAUSED');
     expect(find.byKey(tape), findsOneWidget);
   });
 
@@ -196,7 +196,10 @@ void main() {
     await pumpApp(tester, client: client);
     final SemanticsHandle semantics = tester.ensureSemantics();
     expect(
-      find.bySemanticsLabel('Intercept ON. Pause intercepting …'),
+      find.bySemanticsLabel(
+        'Decisions ON. Pause decisions: requests then go out without '
+        'waiting for a decision …',
+      ),
       findsOneWidget,
     );
     semantics.dispose();
@@ -230,11 +233,11 @@ void main() {
       infoOf(oldDaemon, InterceptStatus(instance: oldDaemon)),
     );
     await pumpApp(tester, client: client, heartbeat: beat);
-    expect(pillText(tester), 'Intercept ON');
+    expect(pillText(tester), 'Decisions ON');
 
     client.current = infoOf(oldDaemon, pausedAt(1, oldDaemon));
     await nextBeat(tester);
-    expect(pillText(tester), 'Intercept PAUSED');
+    expect(pillText(tester), 'Decisions PAUSED');
     expect(find.byKey(tape), findsOneWidget);
   });
 
@@ -247,11 +250,11 @@ void main() {
       infoOf(oldDaemon, InterceptStatus(revision: 4, instance: oldDaemon)),
     );
     await pumpApp(tester, client: client, heartbeat: beat);
-    expect(pillText(tester), 'Intercept ON');
+    expect(pillText(tester), 'Decisions ON');
 
     client.current = infoOf(newDaemon, pausedAt(1, newDaemon));
     await nextBeat(tester);
-    expect(pillText(tester), 'Intercept PAUSED');
+    expect(pillText(tester), 'Decisions PAUSED');
     expect(find.byKey(tape), findsOneWidget);
   });
 
@@ -267,7 +270,7 @@ void main() {
     await pumpApp(tester, client: client);
     await pauseThroughTheDialog(tester);
     expect(client.interceptCalls, contains(InterceptOp.pause));
-    expect(pillText(tester), 'Intercept ON');
+    expect(pillText(tester), 'Decisions ON');
     expect(find.byKey(tape), findsNothing);
   });
 
@@ -281,7 +284,7 @@ void main() {
     await pumpApp(tester, client: client);
     client.announceIntercept(pausedAt(5, ''));
     await tester.pumpAndSettle();
-    expect(pillText(tester), 'Intercept ON');
+    expect(pillText(tester), 'Decisions ON');
     expect(find.byKey(tape), findsNothing);
   });
 
@@ -295,7 +298,7 @@ void main() {
     )..pauseReply = pausedAt(1, newDaemon);
     await pumpApp(tester, client: client);
     await pauseThroughTheDialog(tester);
-    expect(pillText(tester), 'Intercept PAUSED');
+    expect(pillText(tester), 'Decisions PAUSED');
     expect(find.byKey(tape), findsOneWidget);
   });
 
@@ -324,14 +327,14 @@ void main() {
   ) async {
     final _Beating client = _Beating(infoOf(newDaemon, pausedAt(1, newDaemon)));
     await pumpApp(tester, client: client, heartbeat: beat);
-    expect(pillText(tester), 'Intercept PAUSED');
+    expect(pillText(tester), 'Decisions PAUSED');
     expect(find.byKey(tape), findsOneWidget);
 
     client.current = FakeDaemonClient.defaultInfo.copyWith(
       sessionId: newDaemon,
     );
     await nextBeat(tester);
-    expect(pillText(tester), 'Intercept ON');
+    expect(pillText(tester), 'Decisions ON');
     expect(find.byKey(tape), findsNothing);
   });
 }

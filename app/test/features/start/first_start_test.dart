@@ -257,22 +257,25 @@ void main() {
     );
   });
 
-  testWidgets('"Start choice…" on a recent project opens the screen for it, '
-      'and Start saves by its id and starts it', (WidgetTester tester) async {
-    final FakeDaemonClient client = _client();
-    await _pump(tester, client);
+  testWidgets(
+    '"Project settings…" on a recent project opens the screen for it, '
+    'and Start saves by its id and starts it',
+    (WidgetTester tester) async {
+      final FakeDaemonClient client = _client();
+      await _pump(tester, client);
 
-    await tester.tap(find.byKey(const Key('start-choice-p-api')));
-    await _settle(tester);
-    expect(find.byKey(const Key('first-start')), findsOneWidget);
-    expect(client.proposalCalls.single.$2, 'p-api');
+      await tester.tap(find.byKey(const Key('start-choice-p-api')));
+      await _settle(tester);
+      expect(find.byKey(const Key('first-start')), findsOneWidget);
+      expect(client.proposalCalls.single.$2, 'p-api');
 
-    await tester.tap(find.byKey(const Key('first-start-start')));
-    await _settle(tester);
-    expect(client.savedChoices.single.$1, 'p-api');
-    expect(client.savedChoices.single.$2, isNull);
-    expect(client.startProjectIds, <String?>['p-api']);
-  });
+      await tester.tap(find.byKey(const Key('first-start-start')));
+      await _settle(tester);
+      expect(client.savedChoices.single.$1, 'p-api');
+      expect(client.savedChoices.single.$2, isNull);
+      expect(client.startProjectIds, <String?>['p-api']);
+    },
+  );
 
   testWidgets('cloud inference asks first; cancel starts nothing, confirm '
       'acknowledges, saves and starts', (WidgetTester tester) async {
@@ -352,8 +355,8 @@ void main() {
           ),
         )
         .data!;
-    expect(note('host'), 'Program from the host');
-    expect(note('depot'), startsWith('Agent depot: '));
+    expect(note('host'), 'Program on this computer');
+    expect(note('depot'), startsWith('Installed in isolation: '));
     expect(note('depot'), contains('not installed in the agent depot'));
   });
 

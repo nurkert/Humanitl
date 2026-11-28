@@ -65,7 +65,7 @@ void main() {
 
     expect(tester.widget<HSegmented<String>>(row).selected, 'auto');
     expect(
-      find.text('On this system the next start is disposable.'),
+      find.text('On this system the next start uses a working copy.'),
       findsOneWidget,
     );
     expect(find.byKey(const Key('settings-sandbox-mode-reason')), findsNothing);
@@ -118,7 +118,7 @@ void main() {
 
     final Finder disposable = find.descendant(
       of: row,
-      matching: find.text('Disposable'),
+      matching: find.text('Working copy'),
     );
     await tester.ensureVisible(disposable);
     await tester.pumpAndSettle();
@@ -126,7 +126,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(client.configWrites.last, ('sandbox.mode', 'disposable'));
     expect(
-      find.text('On this system the next start is disposable.'),
+      find.text('On this system the next start uses a working copy.'),
       findsOneWidget,
     );
     expect(find.byKey(const Key('settings-sandbox-mode-reason')), findsNothing);

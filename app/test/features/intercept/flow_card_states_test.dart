@@ -158,7 +158,7 @@ void main() {
       WidgetTester tester,
     ) async {
       await show(tester, timedOut(budget: null));
-      expect(banner(tester), 'Held, then blocked (timeout)');
+      expect(banner(tester), 'Waited for a decision, then blocked (timeout)');
     });
   });
 
@@ -306,7 +306,7 @@ void main() {
       expect(
         find.text(
           'Opens a lasting connection to ws.example.com. Messages after '
-          'that are recorded, not held.',
+          'that are recorded and do not wait for a decision.',
         ),
         findsOneWidget,
       );

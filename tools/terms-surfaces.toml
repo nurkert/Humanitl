@@ -9,7 +9,10 @@
 #   clap turns them into help texts. A literal that is one lower-case word
 #   without spaces (`"daemon"`, `"held"`, `"daemon.sock"`) is an identifier
 #   and is skipped.
-# - `arb`: the message values of an ARB file, not the `@` metadata.
+# - `arb`: the message values of an ARB file, not the `@` metadata. The globs
+#   `include_keys` and `exclude_keys` choose the message keys of a surface;
+#   the table `keep` names, per key, the one old word that stays (`word`) and
+#   why (`reason`), since a JSON value cannot carry the marker `terms: keep`.
 # - `markdown`: every line outside fenced code blocks; on an English surface
 #   also outside `<!-- lang: de -->` blocks.
 #
@@ -31,19 +34,46 @@ include = [
 ]
 exclude = []
 
+# The words of the app (#139). The keys of a diagnostic code
+# (`diagSANDBOX030Title`, `diagAGENT013Why`) are the texts of the diagnostics
+# and are swept with them (#141), as the surfaces `arb-diag-*`; the glob needs
+# the three digits of a code, so `diagSeverity…` and `diagnostic…` stay here.
 [surfaces.arb-en]
+status = "enforced"
+language = "en"
+kind = "arb"
+include = ["app/l10n/app_en.arb"]
+exclude = []
+exclude_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
+
+[surfaces.arb-de]
+status = "enforced"
+language = "de"
+kind = "arb"
+include = ["app/l10n/app_de.arb"]
+exclude = []
+exclude_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
+
+[surfaces.arb-de.keep]
+# The verb stays (docs/GLOSSARY.md, "Project terms", row "hold"), and the
+# table "UI terms" asks for it under this key; only the old rail label goes.
+commonHold = { word = "Anhalten", reason = "the glossary term for the verb hold, not the name of the view" }
+
+[surfaces.arb-diag-en]
 status = "pending"
 language = "en"
 kind = "arb"
 include = ["app/l10n/app_en.arb"]
 exclude = []
+include_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
 
-[surfaces.arb-de]
+[surfaces.arb-diag-de]
 status = "pending"
 language = "de"
 kind = "arb"
 include = ["app/l10n/app_de.arb"]
 exclude = []
+include_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
 
 [surfaces.diagnostics]
 status = "pending"
