@@ -100,7 +100,10 @@ void main() {
 
     expect(switchOn(tester), isFalse);
     expect(switchHint(tester), contains('version 0.9.0'));
-    expect(switchHint(tester), startsWith('Disposable is not available here'));
+    expect(
+      switchHint(tester),
+      startsWith('A working copy is not available here'),
+    );
 
     // Wer selbst wählt, braucht den Grund nicht mehr.
     await tester.tap(find.byKey(const Key('sandbox-disposable')));

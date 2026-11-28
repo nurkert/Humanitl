@@ -130,7 +130,7 @@ void main() {
     expect(desktop.window.titles.last, '(2) Humanitl');
     expect(desktop.tray.face.state, TrayIconState.held);
     expect(desktop.tray.face.count, 2);
-    expect(desktop.tray.face.title, '2 requests held');
+    expect(desktop.tray.face.title, '2 requests wait for a decision');
   });
 
   testWidgets('a_failed_request_for_notifications_shows_the_system_sentence', (

@@ -28,6 +28,11 @@ old word of the surface's language fails, its inflected forms included
   crashed" fails),
 * inside a format placeholder (`{daemon}`),
 * on a source line that carries the marker `terms: keep` with a reason.
+  JSON has no comments, so an ARB message is kept by its key instead: the
+  surface's table `keep` names, per key, the one old word that stays in
+  that message and the reason; every other old word in it still fails. `include_keys` and
+  `exclude_keys` (globs) split one ARB file into surfaces, so the `diag…`
+  keys can be swept apart from the rest.
 
 A Rust string literal that is one lower-case token is an identifier when it
 contains more than letters (`"daemon.sock"`, `"state:held"`) or when the code
@@ -46,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import fnmatch
 import json
 import re
 import sys
@@ -120,6 +126,12 @@ class Surface:
     kind: str
     include: tuple[str, ...]
     exclude: tuple[str, ...]
+    # ARB only: the message keys read and left out, as globs, and per key the
+    # one old word kept, with its reason, because a JSON value cannot carry
+    # the marker: (key, word, reason).
+    include_keys: tuple[str, ...] = ("*",)
+    exclude_keys: tuple[str, ...] = ()
+    keep: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass
@@ -130,6 +142,8 @@ class Segment:
     text: str
     lines: list[int]
     placeholders: bool = False
+    # Old words this segment may carry (an ARB `keep`), compared without case.
+    kept_words: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -315,6 +329,19 @@ def load_surfaces(path: Path) -> list[Surface]:
         kind = entry.get("kind")
         if kind not in EXTRACTORS:
             raise SystemExit(f"check_terms: {path}: surface {name}: unknown kind {kind!r}")
+        keep = entry.get("keep", {})
+        key_options = ("keep", "include_keys", "exclude_keys")
+        if kind != "arb" and any(option in entry for option in key_options):
+            raise SystemExit(f"check_terms: {path}: surface {name}: {', '.join(key_options)} are for ARB files")
+        kept = []
+        for key, entry_keep in keep.items():
+            word = entry_keep.get("word") if isinstance(entry_keep, dict) else None
+            reason = entry_keep.get("reason") if isinstance(entry_keep, dict) else None
+            if not isinstance(word, str) or not word.strip():
+                raise SystemExit(f"check_terms: {path}: surface {name}: keep {key!r} needs the word it keeps")
+            if not isinstance(reason, str) or not reason.strip():
+                raise SystemExit(f"check_terms: {path}: surface {name}: keep {key!r} needs a reason")
+            kept.append((key, word.strip(), reason.strip()))
         surfaces.append(Surface(
             name=name,
             status=status,
@@ -322,6 +349,9 @@ def load_surfaces(path: Path) -> list[Surface]:
             kind=kind,
             include=tuple(entry.get("include", ())),
             exclude=tuple(entry.get("exclude", ())),
+            include_keys=tuple(entry.get("include_keys", ("*",))),
+            exclude_keys=tuple(entry.get("exclude_keys", ())),
+            keep=tuple(kept),
         ))
     return surfaces
 
@@ -610,11 +640,28 @@ def arb_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segmen
             key = re.match(r'\s*"([^"@][^"]*)"\s*:', line)
             if key:
                 index.setdefault(key.group(1), number)
-        for key, value in json.loads(source).items():
+        messages = json.loads(source)
+        kept: dict[str, set[str]] = {}
+        for key, word, _ in surface.keep:
+            value = messages.get(key)
+            if not isinstance(value, str):
+                raise SystemExit(f"check_terms: {relative}: surface {surface.name}: keep names no message {key!r}")
+            if not re.search(rf"(?<!\w){re.escape(word)}(?!\w)", value, re.IGNORECASE):
+                raise SystemExit(
+                    f"check_terms: {relative}: surface {surface.name}: keep {key!r}: "
+                    f"the message no longer carries {word!r}"
+                )
+            kept.setdefault(key, set()).add(word.lower())
+        for key, value in messages.items():
             if key.startswith("@") or not isinstance(value, str):
                 continue
+            if not any(fnmatch.fnmatchcase(key, glob) for glob in surface.include_keys):
+                continue
+            if any(fnmatch.fnmatchcase(key, glob) for glob in surface.exclude_keys):
+                continue
             line = index.get(key, 1)
-            segments.append(Segment(relative, value, [line] * len(value), placeholders=True))
+            segments.append(Segment(relative, value, [line] * len(value), placeholders=True,
+                                    kept_words=frozenset(kept.get(key, ()))))
     return segments
 
 
@@ -706,6 +753,8 @@ def check(root: Path, glossary: Path, surfaces_file: Path) -> tuple[list[Row], l
                     continue
                 for match in pattern.finditer(segment.text):
                     if is_exempt(match.start(), match.end(), spans):
+                        continue
+                    if match.group(0).lower() in segment.kept_words:
                         continue
                     line = segment.lines[match.start()]
                     if segment.path not in sources:

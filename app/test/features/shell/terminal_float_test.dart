@@ -167,7 +167,7 @@ void main() {
 
     await pressFloat(tester);
     expect(floating, findsOneWidget);
-    expect(headerTitle(tester), 'Intercept', reason: 'the section stays');
+    expect(headerTitle(tester), 'Decisions', reason: 'the section stays');
     expectOneView();
     expect(
       find.descendant(of: floating, matching: find.byType(TerminalView)),
@@ -600,7 +600,7 @@ void main() {
     await tester.tap(find.byKey(const Key('palette-toggle-terminal-float')));
     await settle(tester);
     expect(floating, findsOneWidget);
-    expect(headerTitle(tester), 'Intercept');
+    expect(headerTitle(tester), 'Decisions');
   }, variant: linux);
 
   // --- Review-Runde 1 ---------------------------------------------------------
@@ -1010,7 +1010,7 @@ void main() {
         uiState: state,
       );
       await pressFloat(tester);
-      expect(headerTitle(tester), 'Intercept');
+      expect(headerTitle(tester), 'Decisions');
       await pullGripFar(tester, anchor);
       grown[anchor] = tester.getSize(floating);
       await tester.pumpWidget(const SizedBox.shrink());

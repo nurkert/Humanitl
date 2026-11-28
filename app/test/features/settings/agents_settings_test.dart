@@ -144,7 +144,7 @@ void main() {
       );
       expect(
         _text(tester, 'agent-meaning-codex'),
-        'No depot recipe for this agent yet, so its program comes from this machine.',
+        'No recipe to install this agent in isolation yet, so its program comes from this computer.',
       );
     }, variant: _desktops);
 
@@ -180,12 +180,12 @@ void main() {
       await _open(tester, client);
       expect(
         _text(tester, 'agent-lock-claude'),
-        'Set by your organisation: $_policy',
+        'Locked by your company ($_policy)',
       );
       await tapSegment(
         tester,
         const ValueKey<String>('agent-source-claude'),
-        'Host',
+        'On this computer',
       );
       expect(
         client.agentsCalls.where(
@@ -255,7 +255,7 @@ void main() {
     await tapSegment(
       tester,
       const ValueKey<String>('agent-source-claude'),
-      'Depot',
+      'Installed in isolation',
     );
     expect(
       client.agentsCalls.last,
@@ -263,7 +263,7 @@ void main() {
     );
     expect(
       _text(tester, 'agent-meaning-claude'),
-      'Sessions start the copy in the depot, never one on this machine.',
+      'Sessions start the copy installed in isolation, never one on this computer.',
     );
   }, variant: _desktops);
 
@@ -583,7 +583,7 @@ void main() {
       await tapSegment(
         tester,
         const ValueKey<String>('agent-source-opencode'),
-        'Depot',
+        'Installed in isolation',
       );
       expect(
         client.agentsCalls.last,
@@ -592,8 +592,8 @@ void main() {
       // Der Satz folgt der Quelle: mit Depot bricht eine Sitzung ab.
       expect(
         _text(tester, 'agent-meaning-opencode'),
-        'No depot recipe for this agent yet: sessions with the source Depot '
-        'stop with AGENT_015 until there is one.',
+        'No recipe to install this agent in isolation yet: sessions with the '
+        'source Installed in isolation stop with AGENT_015 until there is one.',
       );
     }, variant: _desktops);
 

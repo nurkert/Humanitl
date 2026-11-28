@@ -104,7 +104,7 @@ void main() {
           const TrayFace(
             state: TrayIconState.held,
             count: 3,
-            title: '3 requests held',
+            title: '3 requests wait for a decision',
             detail: '',
             menuShow: 'Show Humanitl',
             menuQuit: 'Quit',

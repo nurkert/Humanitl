@@ -44,15 +44,16 @@ void main() {
     // mit `audit.pruned`, den die Prüfung als dokumentierten Anfang anerkennt.
     expect(
       en['auditRetentionChain'],
-      'The audit chain keeps every record unless {key} sets a number of '
-      'days; older records are then deleted and the cut is recorded in the '
-      'chain, so the check still holds.',
+      'The tamper-evident log keeps every record unless {key} sets a number '
+      'of days; older records are then deleted and the cut is recorded in '
+      'the log, so the check still holds.',
     );
     expect(
       de['auditRetentionChain'],
-      'Die Audit-Kette behält jeden Record, sofern {key} keine Zahl von '
-      'Tagen nennt; dann werden ältere Records gelöscht, und die Kette '
-      'vermerkt den Schnitt, sodass die Prüfung weiter hält.',
+      'Das manipulationserkennbare Protokoll behält jeden Record, sofern '
+      '{key} keine Zahl von Tagen nennt; dann werden ältere Records '
+      'gelöscht, und das Protokoll vermerkt den Schnitt, sodass die Prüfung '
+      'weiter hält.',
     );
   });
 

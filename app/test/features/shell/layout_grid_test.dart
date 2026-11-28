@@ -199,7 +199,7 @@ void main() {
     expect(find.byKey(const Key('intercept-queue-header')), findsOneWidget);
     expect(find.byKey(const Key('intercept-card-header')), findsOneWidget);
     expect(find.byKey(const Key('intercept-domain-header')), findsOneWidget);
-    _expectOneGrid(tester, 'Intercept', Section.intercept);
+    _expectOneGrid(tester, 'Decisions', Section.intercept);
   });
 
   // Die Einstellungen sind seit HUM-404 kein Blatt im Raster mehr, sondern

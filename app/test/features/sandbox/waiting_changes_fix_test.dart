@@ -41,8 +41,8 @@ const Diagnostic oldBubblewrap = Diagnostic(
 );
 
 const String plainWhy =
-    'A previous disposable run still has changes waiting for you. Review '
-    'them and apply or discard them, then start again.';
+    'A previous session with a working copy still has changes waiting for '
+    'you. Review them and apply or discard them, then start again.';
 
 final Finder review = find.byKey(
   const Key('sandbox-diagnostic-review-changes'),

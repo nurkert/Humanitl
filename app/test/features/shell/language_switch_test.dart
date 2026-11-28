@@ -58,10 +58,10 @@ void main() {
         .set(AppLanguage.de);
     await tester.pump();
 
-    // Der Knopf heißt „Senden“ (docs/GLOSSARY.md), der Abschnitt „Anhalten“.
+    // Der Knopf heißt „Senden“ (docs/GLOSSARY.md), der Abschnitt „Entscheidungen“.
     expect(find.text('Senden'), findsWidgets);
     expect(find.text(en.interceptAllowButton), findsNothing);
-    expect(headerTitle(tester), 'Anhalten');
+    expect(headerTitle(tester), 'Entscheidungen');
     // Ohne Neustart: dieselbe Anfrage steht noch da, niemand hat entschieden.
     expect(find.byType(QueueRow), findsOneWidget);
     expect(client.decisions, isEmpty);
@@ -71,7 +71,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await pumpApp(tester, client: FakeDaemonClient());
-    expect(headerTitle(tester), 'Intercept');
+    expect(headerTitle(tester), 'Decisions');
 
     await pressCtrl(tester, LogicalKeyboardKey.keyK);
     await tester.enterText(find.byKey(const Key('palette-input')), 'Deutsch');
@@ -80,7 +80,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
 
-    expect(headerTitle(tester), 'Anhalten');
+    expect(headerTitle(tester), 'Entscheidungen');
 
     await pressCtrl(tester, LogicalKeyboardKey.keyK);
     await tester.enterText(find.byKey(const Key('palette-input')), 'English');
@@ -89,7 +89,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
 
-    expect(headerTitle(tester), 'Intercept');
+    expect(headerTitle(tester), 'Decisions');
   }, variant: linux);
 
   testWidgets('a German desktop gets German without a choice', (
@@ -101,7 +101,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await pumpApp(tester, client: FakeDaemonClient());
 
-    expect(headerTitle(tester), 'Anhalten');
+    expect(headerTitle(tester), 'Entscheidungen');
   }, variant: linux);
 
   testWidgets('any other desktop language falls back to English', (
@@ -116,7 +116,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await pumpApp(tester, client: FakeDaemonClient());
 
-    expect(headerTitle(tester), 'Intercept');
+    expect(headerTitle(tester), 'Decisions');
   }, variant: linux);
 
   testWidgets('the app registers the words of the component library', (

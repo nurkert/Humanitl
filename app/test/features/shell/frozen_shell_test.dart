@@ -760,15 +760,15 @@ void main() {
   ) async {
     final FakeDaemonClient client = fake();
     await pumpQueue(tester, client: client);
-    expect(find.text('Intercept ON'), findsOneWidget);
+    expect(find.text('Decisions ON'), findsOneWidget);
     final Color? on = tester
         .widget<HBadge>(find.byKey(const Key('header-intercept-badge')))
         .color;
 
     await breakConnection(tester, client);
 
-    expect(find.text('Intercept ON'), findsNothing);
-    expect(find.text('Intercept: no connection'), findsOneWidget);
+    expect(find.text('Decisions ON'), findsNothing);
+    expect(find.text('Decisions: no connection'), findsOneWidget);
     expect(
       tester
           .widget<HBadge>(find.byKey(const Key('header-intercept-badge')))

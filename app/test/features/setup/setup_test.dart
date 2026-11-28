@@ -146,7 +146,7 @@ void main() {
     expect(find.byType(SetupScreen), findsOneWidget);
     expect(find.byType(ShellScreen), findsNothing);
     expect(find.text(DiagnosticCodes.daemonUnreachable), findsOneWidget);
-    expect(find.text('Daemon not reachable'), findsOneWidget);
+    expect(find.text('Background service not reachable'), findsOneWidget);
     // Die Detailzeile nennt den Socket.
     expect(find.textContaining(FakeDaemonClient.defaultSocket), findsOneWidget);
     // Der Fix ist der Startbefehl des Fake-Daemons.
@@ -176,7 +176,7 @@ void main() {
 
     expect(find.byType(SetupScreen), findsOneWidget);
     expect(find.text(DiagnosticCodes.protoIncompatible), findsOneWidget);
-    expect(find.text('Incompatible daemon'), findsOneWidget);
+    expect(find.text('Incompatible background service'), findsOneWidget);
     expect(find.textContaining('proto 2.0'), findsOneWidget);
   });
 
@@ -609,13 +609,13 @@ void main() {
     expect(find.byType(SetupScreen), findsOneWidget);
 
     // Die Kopfzeile steht weiter, und sie zählt, was wirklich wartet.
-    expect(heldBadge(tester), '3 held');
+    expect(heldBadge(tester), '3 waiting');
 
     await pressCtrl(tester, LogicalKeyboardKey.digit1);
     await tester.pump();
     expect(containerOf(tester).read(navigationProvider), Section.intercept);
     expect(find.byType(InterceptScreen), findsOneWidget);
-    expect(heldBadge(tester), '3 held');
+    expect(heldBadge(tester), '3 waiting');
   });
 
   /// Das Ziel des Issues: Die App startet in den Setup-Screen, wenn eine der

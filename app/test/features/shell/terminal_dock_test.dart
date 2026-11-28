@@ -174,7 +174,7 @@ void main() {
 
       await pressCtrl(tester, LogicalKeyboardKey.digit1);
       await settle(tester);
-      expect(headerTitle(tester), 'Intercept', reason: 'Ctrl+1 still works');
+      expect(headerTitle(tester), 'Decisions', reason: 'Ctrl+1 still works');
     }, variant: linux);
   });
 
@@ -189,7 +189,7 @@ void main() {
 
       await tester.tap(go);
       await settle(tester);
-      expect(headerTitle(tester), 'Intercept', reason: 'the section stays');
+      expect(headerTitle(tester), 'Decisions', reason: 'the section stays');
       expect(floating, findsOneWidget);
       expect(placement(tester), TerminalPlacement.floating);
       expect(

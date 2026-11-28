@@ -193,7 +193,7 @@ void main() {
         reason: '$clients client(s)',
       );
       if (badge) {
-        expect(find.text('No terminal attached'), findsOneWidget);
+        expect(find.text('No terminal open'), findsOneWidget);
       }
     }
   });

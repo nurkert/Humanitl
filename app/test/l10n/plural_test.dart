@@ -24,7 +24,7 @@ void main() {
 
   test('an apostrophe survives use-escaping', () {
     expect(en.sandboxStopBody, contains("agent's terminal"));
-    expect(en.setupIntro, contains("daemon's answer"));
+    expect(en.setupIntro, contains("background service's answer"));
     expect(en.editorHeaderInvalidName('x'), contains(r"!#$%&'*+-.^_`|~"));
   });
 }

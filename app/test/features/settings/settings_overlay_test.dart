@@ -682,7 +682,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Restart daemon'), findsOneWidget);
+    expect(find.text('Restart background service'), findsOneWidget);
     for (final String language in const <String>['en', 'de']) {
       final SettingsView view = await fakeSettingsView(
         language: language,

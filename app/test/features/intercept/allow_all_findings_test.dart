@@ -69,7 +69,7 @@ void main() {
     expect(request.withheld, 1);
     expect(
       find.text(
-        '1 request with an unresolved finding stays held. '
+        '1 request with an unresolved finding keeps waiting for a decision. '
         'Send it from its card.',
       ),
       findsOneWidget,

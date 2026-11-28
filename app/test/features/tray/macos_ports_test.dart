@@ -28,7 +28,7 @@ const DesktopNotification message = DesktopNotification(
 TrayFace face({
   TrayIconState state = TrayIconState.held,
   int count = 3,
-  String title = '3 requests held',
+  String title = '3 requests wait for a decision',
   String detail = '',
 }) => TrayFace(
   state: state,
@@ -144,8 +144,11 @@ void main() {
         expect(call.method, 'show');
         final Map<Object?, Object?> sent =
             call.arguments as Map<Object?, Object?>;
-        expect(sent['title'], '3 requests held');
-        expect(sent['tooltip'], '3 requests held\n1 request was blocked');
+        expect(sent['title'], '3 requests wait for a decision');
+        expect(
+          sent['tooltip'],
+          '3 requests wait for a decision\n1 request was blocked',
+        );
         expect(sent['menuShow'], 'Show Humanitl');
         expect(sent['menuQuit'], 'Quit');
         expect(sent['badge'], '3');
@@ -171,7 +174,7 @@ void main() {
       await tray.show(face(state: TrayIconState.idle, count: 0, title: 'open'));
       expect(badge(), '');
 
-      await tray.show(face(count: 12, title: '12 held'));
+      await tray.show(face(count: 12, title: '12 waiting'));
       expect(badge(), '9+');
 
       // Unbekannt, nicht null: Die letzte Zahl stehen zu lassen wäre gelogen.

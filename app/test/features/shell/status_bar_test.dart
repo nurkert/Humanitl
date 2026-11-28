@@ -481,7 +481,7 @@ void main() {
         tester,
         FakeDaemonClient.empty(),
       );
-      expect(find.text('Update daemon'), findsOneWidget);
+      expect(find.text('Update'), findsOneWidget);
       expect(enabled(tester), isTrue);
       expect(find.byKey(blocked), findsNothing);
 
@@ -758,7 +758,7 @@ void main() {
         ..sandbox = defaultSandbox_().copyWith(state: SandboxState.running);
       await pumpRestart(tester, client, locale: const Locale('de'));
       await click(tester);
-      expect(find.text('Sitzung beenden, neu starten'), findsOneWidget);
+      expect(find.text('Session beenden, neu starten'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

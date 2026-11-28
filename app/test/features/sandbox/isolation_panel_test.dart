@@ -231,8 +231,8 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('sandbox-isolation-exception')))
           .data,
-      'Exception: LLM at http://192.168.1.50:11434 -- passthrough, logged, '
-      'never held.',
+      'Exception: LLM at http://192.168.1.50:11434 -- passthrough, recorded, '
+      'never waits for a decision.',
     );
   });
 

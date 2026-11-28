@@ -93,7 +93,7 @@ void main() {
     // Der Titel ist der Rahmen der Anwendung, der Satz gehört dem Daemon
     // (`docs/UX.md` 4.4). Rot, sobald jemand den Satz umformuliert oder
     // übersetzt.
-    expect(find.text('The daemon reports'), findsOneWidget);
+    expect(find.text('The background service reports'), findsOneWidget);
     expect(find.text(scenarioWhy), findsOneWidget);
     expect(find.text('Set CURL_CA_BUNDLE'), findsOneWidget);
     expect(
@@ -643,7 +643,7 @@ void main() {
         code: 'TLS_001',
         severityLabel: 'Warning',
         color: HColors.held,
-        title: 'The daemon reports',
+        title: 'The background service reports',
         why: longestTlsWhy,
       ),
       width: 280,
@@ -826,7 +826,7 @@ void main() {
         code: 'TLS_001',
         severityLabel: 'Warning',
         color: HColors.held,
-        title: 'The daemon reports',
+        title: 'The background service reports',
         why: scenarioWhy,
       ),
       width: 280,

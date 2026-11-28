@@ -189,7 +189,7 @@ void main() {
     final DBusStruct tooltip = properties['ToolTip']! as DBusStruct;
     expect(
       (tooltip.children.toList()[2] as DBusString).value,
-      '3 requests held',
+      '3 requests wait for a decision',
     );
 
     // Und was er liest, wenn er das Menü öffnet.

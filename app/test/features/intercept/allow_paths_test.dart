@@ -273,7 +273,7 @@ void main() {
     // Der Grund ist das ausgebliebene Detail, kein WebSocket (Review).
     expect(
       find.text(
-        'The detail of a request did not arrive in time · it stays held',
+        'The detail of a request did not arrive in time · it keeps waiting',
       ),
       findsOneWidget,
     );

@@ -318,6 +318,71 @@ def test_inflected_forms_fail_too() -> None:
            f"inflections: {found(root)}")
 
 
+ARB_SURFACES = """
+[surfaces.arb-de]
+status = "enforced"
+language = "de"
+kind = "arb"
+include = ["l10n/app_de.arb"]
+exclude = []
+exclude_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
+
+[surfaces.arb-de.keep]
+commonHold = { word = "Anhalten", reason = "the verb stays" }
+
+[surfaces.arb-diag-de]
+status = "pending"
+language = "de"
+kind = "arb"
+include = ["l10n/app_de.arb"]
+exclude = []
+include_keys = ["diag[A-Z]*[0-9][0-9][0-9]*"]
+"""
+
+ARB_DE = """{
+  "@@locale": "de",
+  "commonHold": "Anhalten, nicht beim Daemon",
+  "shellNavIntercept": "Anhalten",
+  "setupConnecting": "Verbinde mit dem {daemon}",
+  "diagDAEMON001Title": "Daemon nicht erreichbar",
+  "trayTooltipOffline": "Der Daemon antwortet nicht",
+  "diagSeverityError": "Daemon-Fehler",
+  "diagnosticUntranslated": "Wortlaut des Daemon"
+}
+"""
+
+
+def test_arb_keys_are_split_by_the_code_glob_and_keep_spares_one_word() -> None:
+    root = tree({"l10n/app_de.arb": ARB_DE}, ARB_SURFACES)
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    app = sorted((o.line, o.word) for o in result.occurrences["arb-de"])
+    # Line 3: the kept "Anhalten" is spared, the "Daemon" beside it is not.
+    # Lines 8 and 9: diagSeverity… and diagnostic… carry no code and stay.
+    expect(app == [(3, "Daemon"), (4, "Anhalten"), (7, "Daemon"), (8, "Daemon"), (9, "Daemon")],
+           f"app keys: {app}")
+    diag = [(o.line, o.word) for o in result.occurrences["arb-diag-de"]]
+    expect(diag == [(6, "Daemon")], f"only the code keys are their own surface: {diag}")
+    output = run(root)
+    expect(output.returncode == 1, f"exit {output.returncode}")
+    expect("l10n/app_de.arb:4:" in output.stderr and "l10n/app_de.arb:3:" in output.stderr, output.stderr)
+
+
+def test_an_arb_keep_needs_word_reason_and_a_message_that_carries_it() -> None:
+    keep = 'commonHold = { word = "Anhalten", reason = "the verb stays" }'
+    for broken, says in (
+        ('commonHold = { word = "Anhalten", reason = " " }', "needs a reason"),
+        ('commonHold = { reason = "the verb stays" }', "needs the word it keeps"),
+        ('commonHold = "the verb stays"', "needs the word it keeps"),
+        ('commonGone = { word = "Anhalten", reason = "x" }', "keep names no message 'commonGone'"),
+        ('commonHold = { word = "Wegwerf", reason = "x" }', "no longer carries 'Wegwerf'"),
+    ):
+        output = run(tree({"l10n/app_de.arb": ARB_DE}, ARB_SURFACES.replace(keep, broken)))
+        expect(output.returncode != 0 and says in output.stderr, f"{broken}: {output.stderr}")
+    surfaces = SURFACES.replace('exclude = []\n\n[surfaces.docs-de]',
+                                'exclude = []\nexclude_keys = ["diag*"]\n\n[surfaces.docs-de]')
+    output = run(tree({}, surfaces))
+    expect(output.returncode != 0 and "are for ARB files" in output.stderr, output.stderr)
+
 def main() -> int:
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:

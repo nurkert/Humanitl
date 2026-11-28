@@ -146,7 +146,7 @@ void main() {
 
     expect(
       find.text(
-        'Fixed by the company policy /etc/humanitl/policy.toml; read only.',
+        'Locked by your company (/etc/humanitl/policy.toml); read only.',
       ),
       findsOneWidget,
     );
@@ -260,7 +260,7 @@ void main() {
     );
     expect(
       find.text(
-        'Fixed by the company policy /etc/humanitl/policy.toml; read only.',
+        'Locked by your company (/etc/humanitl/policy.toml); read only.',
       ),
       findsWidgets,
     );

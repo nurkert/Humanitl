@@ -10,6 +10,7 @@ import '../../../core/ipc/config_providers.dart';
 import '../../../core/ipc/connection.dart';
 import '../../../core/recorder/recorder_health.dart';
 import '../../../core/text/format.dart';
+import '../../../core/ui/hover_label.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../../about/about_dialog.dart' as about show appVersion;
@@ -116,10 +117,21 @@ class StatusBar extends ConsumerWidget {
                         ),
                       ),
                       SizedBox(width: tokens.spacing.x2),
-                      Text(
-                        l10n.shellStatusDaemon(info.daemonVersion),
-                        key: const Key('status-daemon-version'),
-                        style: style,
+                      // Die Leiste trägt die Kurzform; der volle Begriff und
+                      // der Programmname stehen im Hover-Label und für den
+                      // Screenreader (#139).
+                      HoverLabel(
+                        label: l10n.shellStatusDaemonTooltip(
+                          info.daemonVersion,
+                        ),
+                        child: Text(
+                          l10n.shellStatusDaemon(info.daemonVersion),
+                          key: const Key('status-daemon-version'),
+                          semanticsLabel: l10n.shellStatusDaemonTooltip(
+                            info.daemonVersion,
+                          ),
+                          style: style,
+                        ),
                       ),
                       if (_otherBuild) ...<Widget>[
                         SizedBox(width: tokens.spacing.x2),

@@ -253,7 +253,7 @@ void main() {
             find.byKey(const Key('sandbox-backend-level-container')),
           )
           .data,
-      'container: shared kernel, own namespaces',
+      'Namespaces (shared kernel) · container',
     );
 
     // Ohne Wahl kein Eintrag in `cli_overrides`.
@@ -341,7 +341,7 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('sandbox-backend-minimum')))
           .data,
-      'Minimum isolation: own kernel in a micro VM',
+      'Minimum isolation level: Own kernel (micro-VM)',
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
@@ -366,7 +366,7 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('sandbox-backend-level-$kernel')))
           .data,
-      '$kernel: own kernel in a micro VM',
+      'Own kernel (micro-VM) · $kernel',
     );
     expect(
       find.byKey(const Key('sandbox-backend-reason-$kernel')),
@@ -392,7 +392,7 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('sandbox-backend-level-$kernel')))
           .data,
-      '$kernel: own kernel in a micro VM',
+      'Own kernel (micro-VM) · $kernel',
     );
     expect(
       tester
@@ -455,7 +455,7 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('sandbox-backend-level-seatbelt')))
           .data,
-      'seatbelt: kernel policy over the real paths',
+      'Kernel policy (macOS) · seatbelt',
     );
     expect(find.byKey(const Key('sandbox-backend-minimum')), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
@@ -544,13 +544,13 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('sandbox-backend-current')))
           .data,
-      'container: shared kernel, own namespaces',
+      'Namespaces (shared kernel) · container',
     );
     expect(
       tester
           .widget<HBadge>(find.byKey(const Key('sandbox-backend-badge')))
           .text,
-      'container · namespaces',
+      'Namespaces · container',
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 

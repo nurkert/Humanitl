@@ -447,7 +447,10 @@ void main() {
     await playScript(tester);
 
     // Ohne Raster steht der Haltegrund da und keine Regel.
-    expect(find.text('Held: no rule matches · default: ask'), findsOneWidget);
+    expect(
+      find.text('Waits for a decision: no rule matches · default: ask'),
+      findsOneWidget,
+    );
 
     // `2` ist die Session, `Shift+3` die registrierbare Domain.
     await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
@@ -503,7 +506,7 @@ void main() {
     // Sobald der Daemon den Fund beschreibt, nennt der Grund Art und Ort in
     // Klartext; der `kind`-Bezeichner steht nie auf dem Schirm (docs/UX.md 4.3).
     expect(
-      find.text('Held: a github API key was found in the body'),
+      find.text('Waits for a decision: a github API key was found in the body'),
       findsOneWidget,
     );
   });
