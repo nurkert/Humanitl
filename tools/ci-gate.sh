@@ -85,6 +85,20 @@
 #   HUMANITL_CI_MAY_SKIP  Jobnamen, durch Leerzeichen getrennt, die unter
 #                         HUMANITL_CI_EVERY_JOB=1 uebersprungen sein duerfen,
 #                         etwa `release` im Probelauf.
+#   HUMANITL_CI_SETTLE    Sekunden, bevor das Tor die Jobliste eines gruenen
+#                         Laufs erneut holt, in der ein Job noch `queued` oder
+#                         `in_progress` steht, Vorgabe 30 (#165, siehe unten).
+#                         Gegen die echte API gilt mindestens 1; 0 nimmt das
+#                         Skript nur mit HUMANITL_CI_FETCH, also im Test.
+#
+# Nachlaufende Jobs (#165): GitHub meldet einen Lauf manchmal schon als
+# fertig, bevor der Status seines letzten Jobs (meist `ci-ok`) nachgezogen
+# ist, und die oeffentliche API liefert mit `cache-control: max-age=60` bis zu
+# einer Minute lang dieselbe alte Jobliste. Ein solcher Job ist deshalb kein
+# Grund fuer Rot: Das Tor wartet HUMANITL_CI_SETTLE Sekunden und holt die
+# Liste erneut, mit einem frischen Abfrageparameter an jedem Cache vorbei.
+# Rot wird ein gruener Lauf nur durch einen fertigen Job, der nicht gruen
+# endete, oder durch einen Job, der bei Ablauf der Frist noch nicht fertig ist.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -134,6 +148,13 @@ fi
 
 first_wait="${HUMANITL_CI_FIRST_WAIT:-300}"
 [[ "$first_wait" =~ ^[0-9]+$ ]] || { echo "ci-gate: HUMANITL_CI_FIRST_WAIT ist keine Zahl: $first_wait" >&2; exit 2; }
+settle="${HUMANITL_CI_SETTLE:-30}"
+[[ "$settle" =~ ^[0-9]+$ ]] || { echo "ci-gate: HUMANITL_CI_SETTLE ist keine Zahl: $settle" >&2; exit 2; }
+# Gegen die echte API nie ohne Pause erneut fragen; 0 gilt nur mit einer
+# nachgestellten Abfrage (HUMANITL_CI_FETCH), also im Test.
+if [[ -z "${HUMANITL_CI_FETCH:-}" ]] && ((settle < 1)); then
+  settle=1
+fi
 token="${HUMANITL_CI_TOKEN:-${GITHUB_TOKEN:-}}"
 
 # Abfrage mit curl nach dem Vertrag von HUMANITL_CI_FETCH (siehe oben). Die
@@ -244,6 +265,10 @@ for j in sorted(jobs, key=lambda j: j.get("name", "")):
 # `skip <job>` mit success lief. HUMANITL_CI_MAY_SKIP gilt nur unter
 # HUMANITL_CI_EVERY_JOB=1. Exit 4, wenn die Liste leer ist.
 #
+# Ein Job ohne Ergebnis, dessen Status noch nicht `completed` ist (`queued`,
+# `in_progress`, ...), steht als `wait <job>: <status>` da, nicht als `bad`
+# (#165): Ob er rot ist, entscheidet erst eine spaetere Abfrage.
+#
 # Rueckfall-Paare (HUM-531), nur unter HUMANITL_CI_EVERY_JOB=1: Zu einem Job
 # `<job>` gibt es einen Job `<job>-fallback`. Das Paar ist gruen, wenn genau
 # einer von beiden mit success endete und der andere uebersprungen wurde oder
@@ -267,12 +292,17 @@ if len(changes) == 1 and changes[0].get("conclusion") == "success":
 fine = ("success",) if every else ("success", "neutral")
 def result(j):
     return j.get("conclusion") or j.get("status") or "-"
+def unfinished(j):
+    return not j.get("conclusion") and (j.get("status") or "completed") != "completed"
 def stood_aside(j):
     c = result(j)
     if c == "skipped":
         return True
     return c == "cancelled" and not (j.get("runner_name") or "") \
         and not any(s.get("started_at") for s in j.get("steps") or [])
+def terminal(j):
+    c = result(j)
+    return c in ("failure", "timed_out") or (c == "cancelled" and not stood_aside(j))
 by_name = {}
 for j in jobs:
     by_name.setdefault(j.get("name", "?"), []).append(j)
@@ -287,6 +317,16 @@ if every:
             print("bad %s/%s: mehrere Jobs dieses Namens" % (base, fb))
             continue
         a, b = by_name[base][0], by_name[fb][0]
+        if unfinished(a) or unfinished(b):
+            # Ein fertig roter Job des Paars entscheidet sofort (#165).
+            if any(terminal(j) for j in (a, b) if not unfinished(j)):
+                print("bad %s/%s: %s/%s, ein Job ist rot, der andere noch nicht fertig"
+                      % (base, fb, result(a), result(b)))
+                continue
+            for j in (a, b):
+                if unfinished(j):
+                    print("wait %s: %s" % (j.get("name", "?"), j.get("status")))
+            continue
         if result(a) == "success" and stood_aside(b):
             continue
         if result(b) == "success" and stood_aside(a):
@@ -298,6 +338,9 @@ for j in sorted(jobs, key=lambda j: j.get("name", "")):
     name = j.get("name", "?")
     conclusion = j.get("conclusion") or j.get("status") or "-"
     if name in paired:
+        continue
+    if unfinished(j):
+        print("wait %s: %s" % (name, j.get("status")))
         continue
     if conclusion in fine:
         continue
@@ -397,38 +440,101 @@ echo "ci-gate: Lauf $run_id: $conclusion ($html)"
 # HUMANITL_CI_EVERY_JOB); eine erreichte Ratengrenze (Exit 75) ist dann wie in
 # der Schleife oben kein Fehler, sondern ein Grund zu warten, solange die
 # Frist reicht.
-jobs_ok=0
+#
+# Unfertige Jobs (#165): Steht in der Liste eines gruenen Laufs kein fertig
+# roter, aber ein unfertiger Job, holt die Schleife unten sie nach
+# HUMANITL_CI_SETTLE Sekunden erneut, mit einem frischen Parameter an der
+# Adresse; der Cache der API (max-age=60) gilt je Adresse. Vor jeder erneuten
+# Abfrage zaehlt die Frist. Ist sie abgelaufen, ist das Urteil rot, mit der
+# zuletzt gesehenen Liste; das gilt auch, wenn eine erneute Abfrage scheitert
+# oder an die Ratengrenze stoesst. Die Jobliste steht nur einmal in der
+# Ausgabe, in ihrer letzten Fassung: tools/release.sh liest sie dort
+# (explain_red_tag_run).
+jobs_url="$api/repos/$repo/actions/runs/$run_id/jobs?per_page=100"
+settles=0
+unsettled=""
+listing=""
+
+red_unsettled() {
+  [[ -z "$listing" ]] || echo "$listing"
+  echo "ci-gate: rot; der Lauf ist gruen, aber bei Ablauf der Frist (${limit}s) ist nicht jeder Job fertig:" >&2
+  sed 's/^/  /' <<< "$unsettled" >&2
+  exit 1
+}
+
+# Wartet auf die naechste Abfrage der Jobliste oder urteilt rot, wenn die
+# Frist vorher oder waehrend des Wartens ablaeuft. Ein Jobname darf
+# Leerzeichen tragen; getrennt wird am letzten ": ".
+settle_or_red() {
+  local job waiting=""
+  (($(date +%s) - start < limit)) || red_unsettled
+  while IFS= read -r job; do
+    waiting+="${waiting:+, }job ${job%: *} still ${job##*: }"
+  done <<< "$unsettled"
+  echo "ci-gate: run green, $waiting; checking again in ${settle}s"
+  nap "$settle"
+  (($(date +%s) - start < limit)) || red_unsettled
+  settles=$((settles + 1))
+  jobs_url="$api/repos/$repo/actions/runs/$run_id/jobs?per_page=100&fresh=$(date +%s)-$settles"
+}
+
 while :; do
-  frc=0
-  jobs_body="$(fetch "$api/repos/$repo/actions/runs/$run_id/jobs?per_page=100")" || frc=$?
-  if ((frc == 75)) && [[ "$conclusion" == success ]] && (($(date +%s) - start < limit)); then
-    [[ "$jobs_body" =~ ^[0-9]+$ ]] || jobs_body=60
-    echo "ci-gate: Ratengrenze der API erreicht, warte ${jobs_body}s auf die Jobliste" >&2
-    nap "$jobs_body"
+  jobs_ok=0
+  while :; do
+    frc=0
+    jobs_body="$(fetch "$jobs_url")" || frc=$?
+    if ((frc == 75)) && [[ "$conclusion" == success ]] && (($(date +%s) - start < limit)); then
+      [[ "$jobs_body" =~ ^[0-9]+$ ]] || jobs_body=60
+      echo "ci-gate: Ratengrenze der API erreicht, warte ${jobs_body}s auf die Jobliste" >&2
+      nap "$jobs_body"
+      continue
+    fi
+    break
+  done
+  # Eine erneute Abfrage scheitert: Die zuletzt gesehene Liste gilt weiter.
+  if [[ -n "$unsettled" ]] && ((frc != 0)); then
+    echo "ci-gate: erneute Abfrage der Jobliste gescheitert" >&2
+    settle_or_red
     continue
+  fi
+  if ((frc == 0)); then
+    if listing="$(report_jobs <<< "$jobs_body")"; then
+      jobs_ok=1
+    else
+      listing=""
+      echo "ci-gate: Jobliste nicht lesbar" >&2
+    fi
+  else
+    echo "ci-gate: Jobs des Laufs $run_id nicht lesbar; Einzelheiten auf $html" >&2
+  fi
+  if [[ "$conclusion" == success ]] && ((jobs_ok)); then
+    verdict="$(judge_jobs <<< "$jobs_body" 2> /dev/null)" || verdict=""
+    # Ein fertig roter Job entscheidet sofort, auch wenn ein anderer noch
+    # laeuft; das Urteil faellt dann unten.
+    if ! grep -q '^bad ' <<< "$verdict"; then
+      unsettled_now="$(sed -n 's/^wait //p' <<< "$verdict")"
+      if [[ -n "$unsettled_now" ]]; then
+        unsettled="$unsettled_now"
+        settle_or_red
+        continue
+      fi
+    fi
   fi
   break
 done
-if ((frc == 0)); then
-  if report_jobs <<< "$jobs_body"; then
-    jobs_ok=1
-  else
-    echo "ci-gate: Jobliste nicht lesbar" >&2
-  fi
-else
-  echo "ci-gate: Jobs des Laufs $run_id nicht lesbar; Einzelheiten auf $html" >&2
-fi
+[[ -z "$listing" ]] || echo "$listing"
 
 # Ein Lauf, in dem ein Job ohne Runner blieb, endet bei GitHub mit failure,
 # auch wenn sein Rueckfall gruen ist (HUM-531; so endete der Tag-Lauf von
 # v0.4.0). Unter HUMANITL_CI_EVERY_JOB=1 zaehlt er dann wie ein gruener, wenn
 # die Jobliste nichts anderes findet: jedes Rueckfall-Paar gruen, mindestens
-# ein Rueckfall gelaufen, jeder andere Job success.
+# ein Rueckfall gelaufen, jeder andere Job success. Ein noch unfertiger Job
+# rettet nichts; der Lauf bleibt dann rot wie vor #165.
 if [[ "$every_job" == 1 && ("$conclusion" == failure || "$conclusion" == cancelled) ]] && ((jobs_ok)); then
   rescue="$(judge_jobs <<< "$jobs_body" 2> /dev/null)" || rescue=""
   rescued="$(sed -n 's/^fallback //p' <<< "$rescue" | tr '\n' ' ')"
   rescued="${rescued% }"
-  if [[ -n "$rescued" ]] && ! grep -qE '^(bad|path) ' <<< "$rescue"; then
+  if [[ -n "$rescued" ]] && ! grep -qE '^(bad|path|wait) ' <<< "$rescue"; then
     echo "ci-gate: der Lauf ist $conclusion nur, weil ein Job keinen Runner bekam; gruen ist der Rueckfall fuer: $rescued"
     conclusion=success
   fi
@@ -436,7 +542,8 @@ fi
 
 # Fuer einen gruenen Lauf entscheidet auch die Jobliste. Ohne sie gibt es
 # kein Urteil: Ein gruener Lauf, dessen Jobs niemand gesehen hat, koennte
-# lauter uebersprungene sein.
+# lauter uebersprungene sein. Unfertige Jobs stehen hier nicht mehr in der
+# Liste; die Schleife oben laesst sie nur ohne `wait` oder mit `bad` durch.
 if [[ "$conclusion" == success ]]; then
   if ((!jobs_ok)); then
     echo "ci-gate: kein Urteil; die Jobliste des Laufs $run_id fehlt, und ohne sie ist kein uebersprungener Job zu pruefen ($html)" >&2

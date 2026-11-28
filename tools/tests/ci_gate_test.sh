@@ -20,8 +20,10 @@ fails=0
 
 # Die nachgestellte API: Abfragen der Laeufe bekommen runs-1.json,
 # runs-2.json, ... in dieser Reihenfolge, die letzte Datei bleibt stehen;
-# Abfragen der Jobs bekommen jobs.json. Wo runs-N.fail liegt, scheitert die
-# N-te Abfrage wie curl bei einem HTTP-Fehler.
+# Abfragen der Jobs bekommen jobs.json, die n-te ab der zweiten jobs-n.json,
+# wo es eine gibt (sonst die naechst fruehere); wo jobs-n.rate liegt, trifft
+# die n-te die Ratengrenze mit dessen Inhalt als Sekunden. Wo runs-N.fail liegt,
+# scheitert die N-te Abfrage wie curl bei einem HTTP-Fehler.
 cat > "$work/fetch" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -45,7 +47,11 @@ case "$1" in
       echo 0
       exit 75
     fi
-    cat "$dir/jobs.json"
+    n=$(($(cat "$dir/jobs-count" 2> /dev/null || echo 0) + 1))
+    echo "$n" > "$dir/jobs-count"
+    [[ -f "$dir/jobs-$n.rate" ]] && { cat "$dir/jobs-$n.rate"; exit 75; }
+    while [[ ! -f "$dir/jobs-$n.json" && $n -gt 1 ]]; do n=$((n - 1)); done
+    if [[ $n -gt 1 ]]; then cat "$dir/jobs-$n.json"; else cat "$dir/jobs.json"; fi
     ;;
   *) exit 22 ;;
 esac
@@ -85,13 +91,20 @@ case_() {
     i=$((i + 1))
   done
   printf '%s' "${JOBS:-$jobs_green}" > "$dir/jobs.json"
+  [[ -z "${JOBS_LATER:-}" ]] || printf '%s' "$JOBS_LATER" > "$dir/jobs-2.json"
+  # JOBS_RATE_FROM=n: die Abfragen n und n+1 der Jobs treffen die Ratengrenze.
+  if [[ -n "${JOBS_RATE_FROM:-}" ]]; then
+    printf 5 > "$dir/jobs-$JOBS_RATE_FROM.rate"
+    printf 5 > "$dir/jobs-$((JOBS_RATE_FROM + 1)).rate"
+  fi
   [[ -z "${JOBS_FAIL:-}" ]] || : > "$dir/jobs.fail"
   [[ -z "${JOBS_RATE:-}" ]] || : > "$dir/jobs.rate"
   local out rc=0
   out="$(CI_GATE_FAKE="$dir" HUMANITL_CI_FETCH="$work/fetch" HUMANITL_CI_REPO=owner/name \
-    HUMANITL_CI_POLL=0 HUMANITL_CI_FIRST_WAIT="${FIRST_WAIT:-0}" HUMANITL_CI_BRANCH="${BRANCH:-}" \
+    HUMANITL_CI_POLL=0 HUMANITL_CI_FIRST_WAIT="${FIRST_WAIT:-0}" HUMANITL_CI_BRANCH="${BRANCH:-}" HUMANITL_CI_SETTLE="${SETTLE:-0}" \
     HUMANITL_CI_EVERY_JOB="${EVERY:-0}" HUMANITL_CI_MAY_SKIP="${SKIP:-}" HUMANITL_CI_EVENT="${EVENT:-}" \
     "$gate" "${REF:-$sha}" "$limit" 2>&1)" || rc=$?
+  printf '%s\n' "$out" > "$dir/out"
   if [[ "$rc" -ne "$want" ]]; then
     echo "FAIL $name: exit $rc, erwartet $want"
     sed 's/^/    /' <<< "$out"
@@ -278,6 +291,88 @@ EVERY=1 JOBS="$(path_jobs success skipped skipped)" case_ every_job_unexplained_
 jobs_ci_ok_skipped='{"jobs": [{"name": "lint", "conclusion": "success", "steps": []},
   {"name": "ci-ok", "conclusion": "skipped", "steps": []}]}'
 JOBS="$jobs_ci_ok_skipped" case_ ci_ok_skipped_is_red 1 'ci-ok: skipped' 60 -- "$green_run"
+# #165: Der Lauf ist schon success, ci-ok steht in der (gecachten) Jobliste
+# aber noch auf in_progress. Das Tor wartet, holt die Liste mit frischem
+# Parameter neu und endet gruen, sobald ci-ok fertig ist. Die kurze Frist
+# begrenzt eine Kopie ohne neue Abfrage (Mutationsbeweis) auf wenige Sekunden.
+jobs_ci_ok_running='{"jobs": [{"name": "lint", "conclusion": "success", "steps": []},
+  {"name": "ci-ok", "status": "in_progress", "conclusion": null, "steps": []}]}'
+jobs_ci_ok_green='{"jobs": [{"name": "lint", "conclusion": "success", "steps": []},
+  {"name": "ci-ok", "status": "completed", "conclusion": "success", "steps": []}]}'
+JOBS="$jobs_ci_ok_running" JOBS_LATER="$jobs_ci_ok_green" case_ settling_job_then_green 0 'gruen' 5 -- "$green_run"
+JOBS="$jobs_ci_ok_running" JOBS_LATER="$jobs_ci_ok_green" case_ settling_job_is_named 0 \
+  'run green, job ci-ok still in_progress; checking again in 0s' 5 -- "$green_run"
+JOBS="$jobs_ci_ok_running" JOBS_LATER="$jobs_ci_ok_green" EVERY=1 case_ settling_job_every_job_green 0 'gruen' 5 -- "$green_run"
+if grep -qE '/actions/runs/7/jobs\?per_page=100&fresh=[0-9]+-1$' "$work/settling_job_then_green/urls" \
+  && [[ "$(grep -c '/actions/runs/7/jobs' "$work/settling_job_then_green/urls")" -eq 2 ]]; then
+  echo "ok   settling_job_refetch_bypasses_cache"
+else
+  echo "FAIL settling_job_refetch_bypasses_cache"
+  sed 's/^/    /' "$work/settling_job_then_green/urls"
+  fails=$((fails + 1))
+fi
+# Die Jobliste steht nur einmal in der Ausgabe, in ihrer letzten Fassung;
+# tools/release.sh (explain_red_tag_run) liest sie dort.
+if [[ "$(grep -c '^  ci-ok: ' "$work/settling_job_then_green/out")" -eq 1 ]] \
+  && grep -q '^  ci-ok: success$' "$work/settling_job_then_green/out"; then
+  echo "ok   settling_job_listed_once"
+else
+  echo "FAIL settling_job_listed_once"
+  sed 's/^/    /' "$work/settling_job_then_green/out"
+  fails=$((fails + 1))
+fi
+# Die Frist laeuft waehrend des Wartens ab (Frist 2 s, Wartezeit 5 s, nap
+# kuerzt auf die Frist): rot ohne erneute Abfrage, auch wenn die naechste
+# Liste gruen waere.
+SETTLE=5 JOBS="$jobs_ci_ok_running" JOBS_LATER="$jobs_ci_ok_green" case_ settling_deadline_during_wait_is_red 1 \
+  '^  ci-ok: in_progress$' 2 -- "$green_run"
+if [[ "$(grep -c '/actions/runs/7/jobs' "$work/settling_deadline_during_wait_is_red/urls")" -eq 1 ]]; then
+  echo "ok   settling_deadline_no_refetch"
+else
+  echo "FAIL settling_deadline_no_refetch"
+  sed 's/^/    /' "$work/settling_deadline_during_wait_is_red/urls"
+  fails=$((fails + 1))
+fi
+# Die erneute Abfrage trifft bis nach der Frist die Ratengrenze: rot mit der
+# zuletzt gesehenen Liste, nicht Exit 3.
+JOBS_RATE_FROM=2 JOBS="$jobs_ci_ok_running" case_ settling_rate_limit_past_deadline_is_red 1 \
+  '^  ci-ok: in_progress$' 2 -- "$green_run"
+# Bleibt ci-ok bis zur Frist unfertig, ist das rot, mit Grund.
+JOBS="$jobs_ci_ok_running" case_ settling_job_past_the_limit_is_red 1 \
+  'bei Ablauf der Frist \(0s\) ist nicht jeder Job fertig' 0 -- "$green_run"
+JOBS="$jobs_ci_ok_running" case_ settling_job_past_the_limit_names_it 1 '^  ci-ok: in_progress$' 0 -- "$green_run"
+# Ein fertiger roter Job macht den Lauf sofort rot, auch wenn ci-ok noch laeuft.
+jobs_red_and_running='{"jobs": [{"name": "lint", "conclusion": "failure", "steps": []},
+  {"name": "ci-ok", "status": "queued", "conclusion": null, "steps": []}]}'
+JOBS="$jobs_red_and_running" JOBS_LATER="$jobs_ci_ok_green" case_ finished_red_job_is_red_at_once 1 \
+  'lint: failure' 60 -- "$green_run"
+if [[ "$(grep -c '/actions/runs/7/jobs' "$work/finished_red_job_is_red_at_once/urls")" -eq 1 ]]; then
+  echo "ok   finished_red_job_no_refetch"
+else
+  echo "FAIL finished_red_job_no_refetch"
+  fails=$((fails + 1))
+fi
+# Rueckfall-Paar unter HUMANITL_CI_EVERY_JOB=1: ein Job fertig rot, der
+# andere noch in der Schlange. Rot sofort, ohne erneute Abfrage.
+jobs_pair_red_queued='{"jobs": [{"name": "guard", "conclusion": "success", "steps": []},
+  {"name": "build-macos", "conclusion": "failure", "runner_name": "r", "steps": []},
+  {"name": "build-macos-fallback", "status": "queued", "conclusion": null, "steps": []}]}'
+jobs_pair_green='{"jobs": [{"name": "guard", "conclusion": "success", "steps": []},
+  {"name": "build-macos", "conclusion": "success", "runner_name": "r", "steps": []},
+  {"name": "build-macos-fallback", "conclusion": "skipped", "steps": []}]}'
+EVERY=1 JOBS="$jobs_pair_red_queued" JOBS_LATER="$jobs_pair_green" case_ pair_red_and_queued_is_red_at_once 1 \
+  'build-macos/build-macos-fallback: failure/queued' 5 -- "$green_run"
+if [[ "$(grep -c '/actions/runs/7/jobs' "$work/pair_red_and_queued_is_red_at_once/urls")" -eq 1 ]]; then
+  echo "ok   pair_red_and_queued_no_refetch"
+else
+  echo "FAIL pair_red_and_queued_no_refetch"
+  fails=$((fails + 1))
+fi
+# Ein unfertiger Job rettet unter HUMANITL_CI_EVERY_JOB=1 keinen roten Lauf.
+EVERY=1 JOBS='{"jobs": [{"name": "build-macos", "conclusion": "cancelled", "runner_name": "", "steps": []},
+  {"name": "build-macos-fallback", "conclusion": "success", "runner_name": "r", "steps": []},
+  {"name": "release", "status": "in_progress", "conclusion": null, "steps": []}]}' \
+  case_ settling_job_rescues_nothing 1 'rot \(failure\)' 60 -- "$red_run"
 # Ein neutraler Job zaehlt nur ohne HUMANITL_CI_EVERY_JOB als gruen.
 jobs_neutral='{"jobs": [{"name": "lint", "conclusion": "neutral", "steps": []}]}'
 JOBS="$jobs_neutral" case_ neutral_is_green 0 'gruen' 60 -- "$green_run"
