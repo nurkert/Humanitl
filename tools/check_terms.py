@@ -33,11 +33,20 @@ except
   definition, a URL, and the `src`, `srcset` and `href` of an HTML tag. A
   file name or an anchor is a name; the link text is prose and is checked,
 * on a source line that carries the marker `terms: keep` with a reason.
+
   JSON has no comments, so an ARB message is kept by its key instead: the
   surface's table `keep` names, per key, the one old word that stays in
   that message and the reason; every other old word in it still fails. `include_keys` and
   `exclude_keys` (globs) split one ARB file into surfaces, so the `diag…`
   keys can be swept apart from the rest.
+
+An old word marked `(noun)` in its cell counts only as that noun (#169):
+spelled as written, capital included, and without the inflections. A
+`(noun: „Lauf", „Laufs", „Läufe")` lists the forms that count instead of the
+word, so "Die Session läuft", "zum Laufen" and "Anfragen anhalten" pass while
+"der letzte Lauf" and the old rail label "Anhalten" fail. German verbs share
+their stems with such nouns; the inflections of a plain old word would report
+them.
 
 A Rust string literal that is one lower-case token is an identifier when it
 contains more than letters (`"daemon.sock"`, `"state:held"`) or when the code
@@ -110,6 +119,9 @@ COMPARED_AFTER = re.compile(r"\s*(?:=>|\||==|!=|:(?!:))")
 # prefix: "DAEMON"`): the name of the area and the prefix of its codes, not a
 # text.
 REGISTER_AREA = re.compile(r"(?:\b[A-Z][A-Z0-9]*_[0-9]{3}\s*=>|\b(?:area|prefix)\s*:)\s*$")
+# The note in an "Old" cell that makes a word count only as a noun, with its
+# forms in quotes or the word alone: `(noun)`, `(noun: „Lauf", „Läufe")`.
+NOUN_NOTE = re.compile(r"noun\b(?::(.*))?$", re.DOTALL)
 # Inflected forms of a single old word, per language: "detached", "daemons".
 INFLECTIONS = {"en": "(?:s|es|ed|d|ing)?", "de": "(?:s|es|e|en|n)?"}
 # The commands of `humanitl`, from the generated reference page.
@@ -128,6 +140,9 @@ class Row:
     old: dict[str, tuple[str, ...]]
     new: dict[str, str]
     stays: tuple[str, ...]
+    # The words of `old` that count only as written: the forms of a noun,
+    # matched with their case and without inflections (see `NOUN_NOTE`).
+    nouns: dict[str, frozenset[str]] = field(default_factory=dict)
 
     def pattern(self, language: str) -> re.Pattern[str] | None:
         words = self.old.get(language, ())
@@ -137,9 +152,18 @@ class Row:
         # "disposable" with a word after it.
         alternatives = sorted(words, key=len, reverse=True)
         inflection = INFLECTIONS.get(language, "")
-        # A phrase is inflected on its last word ("project profiles"), like
-        # a single word ("daemons").
-        body = "|".join(r"\s+".join(map(re.escape, w.split())) + inflection for w in alternatives)
+        nouns = self.nouns.get(language, frozenset())
+
+        def alternative(word: str) -> str:
+            phrase = r"\s+".join(map(re.escape, word.split()))
+            if word in nouns:
+                # A noun form counts as written: "Lauf", never "laufen".
+                return f"(?-i:{phrase})"
+            # A phrase is inflected on its last word ("project profiles"),
+            # like a single word ("daemons").
+            return phrase + inflection
+
+        body = "|".join(alternative(w) for w in alternatives)
         return re.compile(rf"(?<!\w)(?:{body})(?!\w)", re.IGNORECASE)
 
 
@@ -225,23 +249,43 @@ def old_words(cell: str) -> tuple[str, ...]:
     `held` is a word; `Intercept (name of the view)` is `Intercept`, the
     parenthesis only explains; `run (as a noun for a session: "disposable
     run", "the last run")` is the quoted phrases, because the bare word
-    "run" also is a verb and a command that stay.
+    "run" also is a verb and a command that stay. A word with the note
+    `noun` (`Anhalten (noun; rail label)`, `Lauf (noun: „Lauf", „Läufe")`)
+    is its noun forms; `noun_words` names them.
     """
+    return old_cell(cell)[0]
+
+
+def noun_words(cell: str) -> frozenset[str]:
+    """The words of an "Old" cell that count only as written nouns."""
+    return old_cell(cell)[1]
+
+
+def old_cell(cell: str) -> tuple[tuple[str, ...], frozenset[str]]:
     cell = cell.strip()
     if cell in ("", "–", "-"):
-        return ()
+        return (), frozenset()
     words: list[str] = []
+    nouns: set[str] = set()
     for item in split_cell(cell):
         paren = re.search(r"\((.*)\)", item)
         if paren:
+            bare = (item[: paren.start()] + item[paren.end():]).strip()
+            notes = [note.strip() for note in paren.group(1).split(";")]
+            noun = next((m for m in map(NOUN_NOTE.match, notes) if m), None)
+            if noun is not None:
+                forms = [q.strip() for q in QUOTED.findall(noun.group(1) or "")] or [bare]
+                words.extend(forms)
+                nouns.update(forms)
+                continue
             quoted = QUOTED.findall(paren.group(1))
             if quoted:
                 words.extend(q.strip() for q in quoted)
                 continue
-            item = (item[: paren.start()] + item[paren.end():]).strip()
+            item = bare
         if item:
             words.append(item)
-    return tuple(dict.fromkeys(words))
+    return tuple(dict.fromkeys(words)), frozenset(nouns)
 
 
 def stays_items(cell: str) -> tuple[str, ...]:
@@ -291,6 +335,7 @@ def load_rows(glossary: Path) -> list[Row]:
             old={"en": old_words(cell["Old (en)"]), "de": old_words(cell["Old (de)"])},
             new={"en": cell["New (en)"], "de": cell["New (de)"]},
             stays=stays_items(cell["Stays"]),
+            nouns={"en": noun_words(cell["Old (en)"]), "de": noun_words(cell["Old (de)"])},
         ))
     if not rows:
         raise SystemExit(f"check_terms: {glossary}: the replacement table has no rows")
