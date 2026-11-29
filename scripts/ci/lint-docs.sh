@@ -15,7 +15,9 @@
 #   5. README.md carries the twelve mandatory sections in order,
 #   6. SECURITY.md and docs/SECURITY.md carry the same reporting line,
 #   7. every relative link and #fragment in README*.md, SECURITY.md and docs/
-#      resolves (scripts/ci/check-doc-links.py, offline).
+#      resolves (scripts/ci/check-doc-links.py, offline); in a translation
+#      under docs/translations/ relative to its original, as the website
+#      resolves it (#171).
 #
 # Since #138 it also runs the term check (tools/check_terms.py): no old word of
 # the replacement table in docs/GLOSSARY.md on a surface that is swept.
@@ -103,8 +105,8 @@ fi
 #    Stand, für den sie gilt. Eine Seite ohne diese Zeile ist eine, die
 #    niemand gegen den Code abgeglichen hat. Ausgenommen ist
 #    docs/translations/ (HUM-346): Eine Übersetzung beginnt mit Front Matter,
-#    ihre Links und Anker gelten relativ zum Original, und
-#    website/scripts/check-translations.mjs prüft sie.
+#    website/scripts/check-translations.mjs prüft ihren Stand, und ihre Links
+#    und Anker prüft Schritt 4 relativ zum Original (#171).
 APPLIES_TO="Applies to: Humanitl 0.1"
 while IFS= read -r -d '' page; do
   first="$(sed -n 1p "$page")"

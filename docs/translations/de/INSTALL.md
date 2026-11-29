@@ -24,7 +24,7 @@ Ausgelieferter Code verlinkt auf drei Abschnitte dieser Seite (`#hardening`,
 `install.sh` im Wurzelverzeichnis des Repositorys ist das universelle Installationsskript hinter
 `curl -fsSL https://humanitl.de/install | sh` (HUM-528); der Bau der Website kopiert es Byte für
 Byte nach `/install` und erzeugt aus derselben Datei eine Leseseite. Was es je System tut und
-welche Optionen es kennt, steht in [der Installationsanleitung](guides/install.md#das-installationsskript).
+welche Optionen es kennt, steht in [der Installationsanleitung](guides/install.md#the-install-script).
 Unter Debian und Ubuntu richtet es das APT-Repository unten ein, mit demselben Schlüssel, derselben
 Quellzeile und denselben Dateinamen wie das Skript auf `apt.nurkert.de`; beide Skripte können also
 nacheinander laufen.

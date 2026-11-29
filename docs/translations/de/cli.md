@@ -345,7 +345,7 @@ Die Isolationsstufen:
   Linux auf x86-64 (ADR-0021), zugelassen seit HUM-449. Die drei Garantien
   trägt der Host, sodass sie auch mit Root im Gast halten; die Escape-Suite
   läuft mit Root im Gast im CI-Job `escape-tests-qemu` gegen sie
-  ([`SECURITY.md` Abschnitt 14](SECURITY.md#14-linux-qemu-micro-vm-stufe-eigener-kernel)).
+  ([`SECURITY.md` Abschnitt 14](SECURITY.md#14-linux-qemu-micro-vm-own-kernel)).
   Sie braucht `/dev/kvm` lesbar und schreibbar für dich, die Programme der
   Pakete `qemu-system-x86`, `virtiofsd` und `vhost-device-vsock`, bubblewrap
   mit `--bind-fd` und `--size` sowie einen lesbaren Gastkern mit eingebautem

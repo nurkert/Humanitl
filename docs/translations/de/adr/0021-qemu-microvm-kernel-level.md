@@ -204,7 +204,7 @@ eine Voraussetzung, lehnt der Start mit `SANDBOX_045` ab und weicht nie auf ein 
 aus. `humanitl sandbox backends` und die App nennen `qemu` mit der Stufe `kernel`; die App lässt es
 nur wählen, wenn der Daemon es verfügbar meldet, und zeigt sonst die fehlende Voraussetzung mit
 ihrer Abhilfe. Was die Stufe garantiert und was nicht, steht in
-[`SECURITY.md` Abschnitt 14](../SECURITY.md#14-linux-qemu-micro-vm-stufe-eigener-kernel); die
+[`SECURITY.md` Abschnitt 14](../SECURITY.md#14-linux-qemu-micro-vm-own-kernel); die
 Bedrohungen ihrer Bestandteile sind K-30 bis K-34 in
 [`THREAT-MODEL.md`](../THREAT-MODEL.md). Das `.deb` nennt `qemu-system-x86`, `virtiofsd` und
 `vhost-device-vsock` nur unter `Suggests` (Nachtrag aus HUM-447 in ADR-0010).

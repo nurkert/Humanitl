@@ -722,7 +722,7 @@ Runners, die einen gewöhnlichen Container erreichen und die Sandbox nicht.
 
 ### K-28 Das Abbild als Wurzel der Sandbox
 
-Unter Podman mit `rootfs = "image"` (HUM-439, [SECURITY.md Abschnitt 13](SECURITY.md#ein-abbild-als-wurzel-hum-439))
+Unter Podman mit `rootfs = "image"` (HUM-439, [SECURITY.md Abschnitt 13](SECURITY.md#an-image-as-the-root-hum-439))
 ist die Wurzel der Sandbox ein OCI-Abbild, und mit ihm kommen drei Dinge. **Herkunft:** Das Abbild
 ist Code, den jemand anderes gebaut hat, wie eine Abhängigkeit (Angreifer b), und es läuft als der
 Agent; wer seine Registry oder seinen Namen beherrscht, bestimmt, was ein späteres Ziehen bringt.
