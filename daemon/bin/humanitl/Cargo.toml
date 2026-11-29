@@ -45,6 +45,10 @@ serde_json.workspace = true
 # Bildschirms. Nur dieses Binary nennt die drei; Daemon und Shim linken sie
 # nicht (`tools/check-deps.sh`).
 ratatui.workspace = true
+# Die Breite der Statuszeile in Zellen des Terminals, nicht in Zeichen: ein
+# Host oder Modellname mit CJK-Zeichen oder Emoji belegt zwei Zellen je
+# Zeichen (GitHub #146).
+unicode-width.workspace = true
 crossterm.workspace = true
 signal-hook.workspace = true
 # `config set` schreibt genau einen Wert in die `config.toml` des Menschen:

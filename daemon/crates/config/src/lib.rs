@@ -106,7 +106,8 @@ pub use crate::model::{
     FindingsConfig, HoldConfig, IpPreference, Language, Limits, LlmCloud, LlmConfig, LlmServer,
     MinIsolation, OnClose, PiAgentConfig, PiWebAccess, PodmanConfig, PodmanRootfs, PodmanRuntime,
     ProxyResolve, PseudonymConfig, QemuConfig, RecorderConfig, ResolverConfig, SandboxBackendName,
-    SandboxMode, SandboxRef, TerminalConfig, Theme, TlsConfig, UiConfig, UpdateConfig, WorkMode,
+    SandboxMode, SandboxRef, StatusField, StatusLine, TerminalConfig, Theme, TlsConfig, UiConfig,
+    UpdateConfig, WorkMode,
 };
 pub use crate::origin::{Origin, Resolved, SESSION_SETTING_KEYS, SettingLevel, visible_level};
 pub use crate::paths::{

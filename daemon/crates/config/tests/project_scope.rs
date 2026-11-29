@@ -68,6 +68,8 @@ const DENIED_BY_CONVENTION: &[&str] = &[
     "limits.registry_max_finished_flows",
     "audit.*",
     "terminal.*",
+    // GitHub #146: Ein Repository nähme dem Menschen Felder der Statuszeile.
+    "ui.status_fields",
     "update.*",
 ];
 
@@ -487,6 +489,7 @@ fn a_cloned_project_cannot_take_the_prefix_key() {
         ("terminal.bell_on_hold", "false"),
         ("terminal.on_close", "\"stop\""),
         ("terminal.on_close", "\"detach\""),
+        ("terminal.status_line", "\"off\""),
     ] {
         let profile = scratch.project_profile(&format!("{key} = {value}"));
         let diagnostic = expect_err(&Sources {
@@ -503,6 +506,43 @@ fn a_cloned_project_cannot_take_the_prefix_key() {
     })
     .expect("the global profile may set the prefix key");
     assert_eq!(resolved.config.terminal.prefix, "none");
+}
+
+/// Die Felder der Statuszeile (GitHub #146): Ein Repository nimmt dem
+/// Menschen keines weg, `ui.status_fields` ist aus dem Projekt-Profil
+/// `CONFIG_003`. Aus dem globalen Profil gilt eine Liste ohne `holds` und
+/// `service`; ein unbekannter Name ist dort `CONFIG_003`.
+#[test]
+fn the_status_fields_belong_to_the_human() {
+    let scratch = Scratch::new();
+    let profile = scratch.project_profile("ui.status_fields = [\"agent\"]");
+    let diagnostic = expect_err(&Sources {
+        profile_project: Some(profile.clone()),
+        ..Sources::empty()
+    });
+    assert_denied(&diagnostic, "ui.status_fields", &profile);
+
+    let global = scratch.global_profile("ui.status_fields = [\"agent\"]");
+    let resolved = load(&Sources {
+        profiles: vec![ProfileSource::File(global)],
+        ..Sources::empty()
+    })
+    .expect("a list without holds and service is accepted");
+    assert_eq!(
+        resolved.config.ui.status_fields,
+        vec![humanitl_config::StatusField::Agent]
+    );
+
+    let nonsense = scratch.write(
+        "profiles/nonsense.toml",
+        "[config]\nui.status_fields = [\"nonsense\"]\n",
+    );
+    let diagnostic = expect_err(&Sources {
+        profiles: vec![ProfileSource::File(nonsense)],
+        ..Sources::empty()
+    });
+    assert_eq!(diagnostic.code.as_str(), "CONFIG_003", "{diagnostic}");
+    assert!(diagnostic.why.contains("nonsense"), "{}", diagnostic.why);
 }
 
 /// Die Sperre gilt in beide Richtungen: Auch ein Projekt, das den Schalter

@@ -94,4 +94,6 @@ no_own_inference = "the agent has no own-provider mode in Humanitl yet: only mod
 "terminal.on_close" = "terminal"
 "terminal.prefix" = "terminal"
 "terminal.splash" = "terminal"
+"terminal.status_line" = "terminal"
+"ui.status_fields" = "file_only"
 "ui.terminal_notices" = "terminal"

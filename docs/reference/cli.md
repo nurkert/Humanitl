@@ -45,7 +45,7 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl flows decide`](#humanitl-flows-decide) Decide one waiting flow: allow it or block it
 - [`humanitl sessions`](#humanitl-sessions) Show what every session is doing
 - [`humanitl sessions summary`](#humanitl-sessions-summary) Show what a session in a sandbox changed in the project
-- [`humanitl sessions watch`](#humanitl-sessions-watch) Follow the status of every session as it changes
+- [`humanitl sessions watch`](#humanitl-sessions-watch) Follow the status line of every session as it changes
 - [`humanitl audit`](#humanitl-audit) Verify and export the tamper-evident log
 - [`humanitl audit verify`](#humanitl-audit-verify) Check the tamper-evident log
 - [`humanitl audit export`](#humanitl-audit-export) Write the records to a file, as JSON lines or as CSV
@@ -1458,7 +1458,7 @@ Usage: humanitl sessions [OPTIONS] [COMMAND]
 
 Commands:
   summary  Show what a session in a sandbox changed in the project
-  watch    Follow the status of every session as it changes
+  watch    Follow the status line of every session as it changes
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1519,9 +1519,11 @@ Options:
 ## humanitl sessions watch
 
 ```text
-Follow the status of every session as it changes.
+Follow the status line of every session as it changes.
 
-Prints a new complete status whenever something in it changes, at most four times a second per session; with --json one JSON object per line, with the key `snapshot`, `daemon` or `ended_session_id`. A countdown is no change: the deadline stands in the status, and `server_time` corrects the clock. Ends when the background service closes the stream.
+At a terminal, one line per session at the terminal's width, rewritten in place on every change and once a second for the time left until the nearest decision deadline. Fields that do not fit switch to a short form first, then leave in a fixed order; the requests that wait for a decision and a problem of the background service always stay. `ui.status_fields` removes fields. With more than one session and no SESSION, each line starts with the name of the project folder. Colour only repeats what a word says; `NO_COLOR` or `TERM=dumb` turn it off.
+
+--plain (also `terminal.status_line = "plain"`, or when the output is no terminal): one line per change in long form, without colour and without moving the cursor, for screen readers and logs. --json: one JSON object per line, with the key `snapshot`, `daemon` or `ended_session_id`. Ends when the background service closes the stream; `DAEMON_001` when it goes away.
 
 Usage: humanitl sessions watch [OPTIONS] [SESSION]
 
@@ -1532,6 +1534,9 @@ Arguments:
 Options:
       --json
           Machine-readable output, one JSON value
+
+      --plain
+          One line per change, no colour, no cursor movement, no countdown
 
       --config <PATH>
           Read this config file instead of the usual one

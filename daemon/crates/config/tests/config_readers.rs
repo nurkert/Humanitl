@@ -237,6 +237,10 @@ const REGISTER: &[(&str, &str)] = &[
     // Gelesen in `humanitl go`, bevor die Ladeanimation startet
     // (`cmd/run.rs`, HUM-496). Daemon und Oberfläche lesen ihn nicht.
     ("terminal.splash", "effective"),
+    // Gelesen in `humanitl sessions watch` (`cmd/sessions/status.rs`,
+    // GitHub #146): `plain` schreibt eine Zeile je Änderung wie `--plain`.
+    // Die freie Zeile im Terminal einer Sitzung liest ihn mit 1.3b.
+    ("terminal.status_line", "effective"),
     // Gelesen in `humanitld` und `build_llm_probe` über
     // `TrustAnchors::configured`, bevor ein Verbindungsstapel steht (HUM-257).
     ("tls.trust_system_store", "effective"),
@@ -244,6 +248,9 @@ const REGISTER: &[(&str, &str)] = &[
     // Gelesen in der Oberfläche: `notificationsEnabled` folgt `configProvider`,
     // der `GetConfig` fragt (HUM-069).
     ("ui.notifications", "effective"),
+    // Gelesen in `humanitl sessions watch` (`cmd/sessions/status.rs`,
+    // GitHub #146): nimmt Felder aus der Statuszeile, ordnet nie um.
+    ("ui.status_fields", "effective"),
     // Gelesen in `SandboxService::launch`, wenn das Terminal der Sitzung
     // entsteht: `TerminalHub::notice` schweigt ohne diesen Schalter
     // (HUM-042).

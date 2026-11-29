@@ -1477,7 +1477,8 @@
         "direct_keys": true,
         "on_close": "detach",
         "prefix": "ctrl-b",
-        "splash": true
+        "splash": true,
+        "status_line": "row"
       },
       "description": "Das Terminal der Kommandozeile, wenn sie an einer Session hängt.",
       "properties": {
@@ -1526,6 +1527,29 @@
           "type": "boolean",
           "x-project-scope": "denied",
           "x-tier": "advanced"
+        },
+        "status_line": {
+          "default": "row",
+          "description": "Wie die Statuszeile einer Session im Terminal erscheint (ADR-0026 Punkt 2): `row` (Vorgabe) hält die unterste Zeile des Terminals frei und zeichnet sie an Ort und Stelle neu, `plain` schreibt ohne Farbe und ohne Bewegung des Cursors eine Zeile je Änderung, `off` zeigt keine. `humanitl sessions watch` folgt `plain` wie `--plain`, auch ohne den Schalter; `off` hält ein ausdrücklich aufgerufenes `sessions watch` nicht an.",
+          "oneOf": [
+            {
+              "const": "row",
+              "description": "Die unterste Zeile des Terminals, an Ort und Stelle neu gezeichnet.",
+              "type": "string"
+            },
+            {
+              "const": "plain",
+              "description": "Eine Zeile je Änderung, ohne Farbe und ohne Bewegung des Cursors.",
+              "type": "string"
+            },
+            {
+              "const": "off",
+              "description": "Keine Statuszeile.",
+              "type": "string"
+            }
+          ],
+          "x-project-scope": "denied",
+          "x-tier": "advanced"
         }
       },
       "type": "object",
@@ -1556,6 +1580,17 @@
       "default": {
         "language": "en",
         "notifications": true,
+        "status_fields": [
+          "holds",
+          "service",
+          "last_block",
+          "isolation",
+          "folder",
+          "network",
+          "model",
+          "agent",
+          "changes"
+        ],
         "terminal_notices": true,
         "theme": "dark"
       },
@@ -1585,6 +1620,73 @@
           "type": "boolean",
           "x-project-scope": "allowed",
           "x-tier": "advanced"
+        },
+        "status_fields": {
+          "default": [
+            "holds",
+            "service",
+            "last_block",
+            "isolation",
+            "folder",
+            "network",
+            "model",
+            "agent",
+            "changes"
+          ],
+          "description": "Welche Felder die Statuszeile einer Session zeigt (ADR-0026 Punkt 2): eine Auswahl aus `holds`, `service`, `last_block`, `isolation`, `folder`, `network`, `model`, `agent` und `changes`, Vorgabe alle neun. Die Einstellung nimmt Felder heraus und ordnet nie um: Die Reihenfolge ist immer die eben genannte, gleich, wie die Liste sortiert ist. `holds` und `service` lassen sich nicht herausnehmen; eine Liste ohne sie gilt, und beide stehen trotzdem da. Ein unbekannter Name ist `CONFIG_003`. Gilt für `humanitl sessions watch` und die Statuszeile im Terminal einer Session.",
+          "items": {
+            "description": "Ein Feld der Statuszeile einer Session (`ui.status_fields`, ADR-0026\nPunkt 2). Die Reihenfolge der Varianten ist die der Zeile; die\nKommandozeile (`status_text::ORDER`) und die App (1.4a) folgen ihr.",
+            "oneOf": [
+              {
+                "const": "holds",
+                "description": "Die Anfragen, die auf eine Entscheidung warten, mit der nächsten Frist.",
+                "type": "string"
+              },
+              {
+                "const": "service",
+                "description": "Ein Problem des Hintergrunddiensts, oder dass er nicht erreichbar ist.",
+                "type": "string"
+              },
+              {
+                "const": "last_block",
+                "description": "Die letzte Anfrage dieser Session, die Humanitl nicht zugestellt hat.",
+                "type": "string"
+              },
+              {
+                "const": "isolation",
+                "description": "Die Isolationsstufe.",
+                "type": "string"
+              },
+              {
+                "const": "folder",
+                "description": "Der Ordnermodus.",
+                "type": "string"
+              },
+              {
+                "const": "network",
+                "description": "Der Netzmodus.",
+                "type": "string"
+              },
+              {
+                "const": "model",
+                "description": "Der Modellserver und wo er liegt.",
+                "type": "string"
+              },
+              {
+                "const": "agent",
+                "description": "Der Agent mit Version und Quelle.",
+                "type": "string"
+              },
+              {
+                "const": "changes",
+                "description": "Die Änderungen der Arbeitskopie.",
+                "type": "string"
+              }
+            ]
+          },
+          "type": "array",
+          "x-project-scope": "denied",
+          "x-tier": "expert"
         },
         "terminal_notices": {
           "default": true,

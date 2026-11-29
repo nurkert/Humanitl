@@ -1069,6 +1069,7 @@ dependencies = [
  "toml",
  "toml_edit",
  "tonic",
+ "unicode-width 0.2.3",
  "uuid",
  "zeroize",
 ]

@@ -2346,9 +2346,36 @@ object per event and line: `{"snapshot": …}`, `{"daemon": …}` or `{"ended_se
 new complete snapshot comes whenever a field changes, at most four per second per session; a
 countdown is no change, so a client counts down from `holds.nearest_deadline` and corrects its clock
 with `server_time`. `revision` rises with every change of a session's status. `SESSION` limits the
-stream to one session. Without `--json` the command prints the long forms of each new snapshot; the
-status line and `--plain` follow with item 1.3a of sprint 9. `humanitl sessions summary ID` shows
-what a session left in the project.
+stream to one session.
+
+Without `--json` the command prints the status line of each session (GitHub #146, ADR-0026
+point 2): nine fields in a fixed order, `holds` (the requests that wait for a decision and the time
+left until the nearest decision deadline, `+N in other sessions`), `service` (only with a problem of
+the background service), `last_block`, `isolation`, `folder`, `network`, `model` (always with
+`local`, `LAN`, `CLOUD` or `not checked yet`), `agent` and `changes`. At a terminal the line is
+rewritten in place at the terminal's width on every snapshot and once a second for the countdown,
+which counts from `holds.nearest_deadline` corrected by `server_time`, never from a local timer.
+When the row is too narrow, every field switches to its short form first (`2 · 0:42`, `service !`,
+`blocked: deadline`, `namespaces`, `copy`, `ask`, `llama-lan LAN`, `claude`, `14 changes`); then
+fields leave in the order `agent`, `changes`, `model`, `folder`, `network`, `isolation`,
+`last_block`. `holds` and `service` never leave, and a passed decision deadline keeps
+`Blocked: HOST · deadline passed` in its long form for ten seconds. When even that is too wide,
+`holds` loses its inner separator (`1000 4:59`), then the host of the passed deadline is shortened
+in the middle (`Blocked: regist…js.org · deadline passed`), then it reads `blocked: deadline`,
+then `holds` shows only its count (`9999+` from ten thousand) and the passed deadline only
+`deadline passed`. Only after that is the end of the line cut, and never inside `holds` or
+`service`. `last_block` says `blocked:` only where Humanitl kept the request back, and `failed:`
+where it failed on the way (`failed: name not resolved`). Widths count terminal cells, so CJK
+characters and emoji count two; in place the line leaves the last cell free. Below 20 columns the
+line is empty. With a UTF-8 locale the fields are separated by ` · `, otherwise by ` | ` and only ASCII is
+written. Colour only repeats a word: a model server in the cloud, a problem of the background
+service, a deadline under 30 seconds; `NO_COLOR` and `TERM=dumb` turn it off. `ui.status_fields`
+removes fields and never reorders them; `holds` and `service` stay. With more than one session and
+no `SESSION`, each line starts with the name of the project folder. `--plain` (also
+`terminal.status_line = "plain"`, or when the output is no terminal) prints one line per change in
+long form, without colour, cursor movement or countdown ticks, for screen readers and logs. The
+command ends with exit code 0 when the background service closes the stream and with `DAEMON_001`
+when it goes away. `humanitl sessions summary ID` shows what a session left in the project.
 
 ## The switches of every subcommand
 

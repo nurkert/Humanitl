@@ -28,6 +28,14 @@ fn escape(text: &str) -> String {
 /// Die Spalte „Typ": Die Werte einer Auswahl sind Bezeichner und stehen in
 /// Backticks, damit kein Wert als Wort im Text gilt (#143).
 fn type_cell(label: &str) -> String {
+    // Eine Liste aus Werten einer Aufzählung (`ui.status_fields`): „list of"
+    // gehört vor die Werte, nicht in den ersten hinein.
+    if let Some(items) = label
+        .strip_prefix("list of ")
+        .filter(|items| items.contains(" | "))
+    {
+        return format!("list of {}", type_cell(items));
+    }
     if label.contains(" | ") {
         label
             .split(" | ")

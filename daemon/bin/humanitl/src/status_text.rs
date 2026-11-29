@@ -1,10 +1,11 @@
 //! Die Wörter des Status einer Sitzung (ADR-0026 Punkt 2, GitHub #144).
 //!
 //! Jedes Feld von `SessionStatus` in seiner langen Form, wie
-//! `humanitl sessions` sie zeigt; die kurzen Formen der Statuszeile kommen
-//! mit 1.3a hierher. Die Wörter sind die des Glossars (`docs/GLOSSARY.md`):
-//! Isolationsstufen, Ordnermodi, Netzmodi, Quellen eines Agenten, Ebenen
-//! einer Einstellung. Entschieden wird hier nichts (ADR-0018): Was der Status
+//! `humanitl sessions` sie zeigt; die Statuszeile mit langen und kurzen
+//! Formen, ihrer Reihenfolge und wie sie in eine Breite passt, steht in
+//! [`line`](mod@line) (GitHub #146). Die Wörter sind die des Glossars
+//! (`docs/GLOSSARY.md`): Isolationsstufen, Ordnermodi, Netzmodi, Quellen
+//! eines Agenten, Ebenen einer Einstellung. Entschieden wird hier nichts (ADR-0018): Was der Status
 //! sagt, sagt der Hintergrunddienst; hier wird es nur in Worte gefasst.
 //!
 //! Jeder Text, der vom Hintergrunddienst kommt (Host, Name, Marke), geht
@@ -14,6 +15,17 @@ use std::fmt::Write as _;
 
 use humanitl_core::block::sanitize_note;
 use humanitl_ipc::v1;
+
+mod line;
+
+pub use line::{MIN_COLUMNS, Snapshot, Style, fields, fit, middle, width};
+
+/// Die Felder der Statuszeile in ihrer festen Reihenfolge (ADR-0026 Punkt
+/// 2), mit den Namen von `ui.status_fields`. Die Chipreihe der App (1.4a)
+/// zeichnet dieselben Felder in derselben Reihenfolge und spiegelt diese
+/// Tabelle; wer sie ändert, ändert die App mit. Eine Einstellung nimmt
+/// Felder heraus, ordnet aber nie um.
+pub const ORDER: [humanitl_config::StatusField; 9] = humanitl_config::StatusField::ALL;
 
 /// Die lange Form jedes Felds einer Sitzung, in der Reihenfolge der
 /// Statuszeile, und davor die Kopfzeile. `others` sind die wartenden
@@ -98,19 +110,41 @@ pub fn service(daemon: &v1::DaemonStatus) -> String {
     format!("Background service {} · {state}", clean(&daemon.version))
 }
 
-/// „Blocked: registry.npmjs.org · deadline passed".
+/// „Blocked: registry.npmjs.org · deadline passed", für einen Ausgang, den
+/// nicht Humanitl entschied, „Failed: host · name not resolved".
 #[must_use]
 pub fn last_block(block: Option<&v1::LastBlock>) -> String {
     let Some(block) = block else {
         return "Nothing blocked in this session".to_owned();
     };
-    let outcome = v1::WhyOutcome::try_from(block.outcome).map_or("unknown", outcome);
+    let kind = v1::WhyOutcome::try_from(block.outcome).unwrap_or_default();
     let host = if block.host.is_empty() {
         "a request".to_owned()
     } else {
         clean(&block.host)
     };
-    format!("Blocked: {host} · {outcome}")
+    let verb = if refused(kind) { "Blocked" } else { "Failed" };
+    format!("{verb}: {host} · {}", outcome(kind))
+}
+
+/// Ob Humanitl die Anfrage nicht hinausließ („Blocked"), statt dass sie
+/// unterwegs scheiterte („Failed"): eine Person, eine Regel, der Netzmodus
+/// Block, die Entscheidungsfrist, ein Geheimnis, eine Grenze, eine private
+/// Adresse oder ein Host, der nicht zum Namen des TLS passt.
+#[must_use]
+pub const fn refused(outcome: v1::WhyOutcome) -> bool {
+    use v1::WhyOutcome as Outcome;
+    matches!(
+        outcome,
+        Outcome::BlockedByPerson
+            | Outcome::BlockedByRule
+            | Outcome::BlockedByNetworkMode
+            | Outcome::DeadlinePassed
+            | Outcome::SecretBlocked
+            | Outcome::Limit
+            | Outcome::PrivateAddress
+            | Outcome::AuthorityMismatch
+    )
 }
 
 /// Der Ausgang einer Anfrage in wenigen Wörtern.
@@ -127,7 +161,7 @@ pub const fn outcome(outcome: v1::WhyOutcome) -> &'static str {
         Outcome::DeadlinePassed => "deadline passed",
         Outcome::SecretBlocked => "a checksum-confirmed secret",
         Outcome::Limit => "a limit was reached",
-        Outcome::AuthorityMismatch => "host and TLS target differ",
+        Outcome::AuthorityMismatch => "host and TLS name differ",
         Outcome::ClientTlsRefused => "the agent refused the TLS handshake",
         Outcome::ClientGaveUp => "the agent's client gave up",
         Outcome::PrivateAddress => "the name resolved to a private address",
@@ -189,7 +223,8 @@ pub fn network(network: &v1::NetworkStatus) -> String {
         Ok(v1::NetworkMode::DecisionProxy) => "Decision proxy".to_owned(),
         _ => "Network mode unknown".to_owned(),
     };
-    if network.paused {
+    // Unter Block wird nicht gefragt; eine Pause des Fragens ändert dort nichts.
+    if network.paused && network.mode != v1::NetworkMode::Block as i32 {
         text.push_str(" · paused");
     }
     text
