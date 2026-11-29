@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-llm-server-rm 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-llm\-server\-rm \- Remove a server and, unless \-\-keep\-key, its key from the keyring
+.SH SYNOPSIS
+\fBhumanitl llm server rm\fR [\fB\-\-json\fR] [\fB\-\-use\fR] [\fB\-\-config\fR] [\fB\-\-keep\-key\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fINAME\fR> 
+.SH DESCRIPTION
+.PP
+Remove a server and, unless \-\-keep\-key, its key from the keyring
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-use\fR \fI<NEXT>\fR
+The server to use afterwards; required for the active server while there are others
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-keep\-key\fR
+Leave the key of the server in the keyring
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fINAME\fR>
+The saved server
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-llm\-server\fR(1)

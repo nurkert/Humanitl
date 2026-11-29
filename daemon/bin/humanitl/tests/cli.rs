@@ -36,37 +36,51 @@ use common::{
     stdout,
 };
 
+/// `--help` ist kurz und nennt keine Konfigurations-Flags; Exit-Codes und
+/// jedes Konfigurations-Flag stehen auf der Handbuchseite, die `--man` ausgibt
+/// (GitHub #137).
 #[test]
-fn the_help_documents_the_exit_codes_and_every_config_key() {
+fn the_manual_documents_the_exit_codes_and_every_config_key() {
     let harness = Harness::new();
     let output = harness.run(["--help"]);
-    let text = stdout(&output);
-
+    let help = stdout(&output);
     assert_eq!(code(&output), 0);
-    assert!(text.contains("Exit codes:"), "{text}");
-    for line in [
-        "0   the command did what it says",
-        "1   user error",
-        "2   the background service is not reachable",
-        "3   a sandbox isolation check failed",
-    ] {
-        assert!(text.contains(line), "{line} is missing from --help");
-    }
+    assert!(help.lines().count() <= 40, "{help}");
+    assert!(help.contains("man humanitl"), "{help}");
+
+    let output = harness.run(["--man"]);
+    let page = stdout(&output);
+    assert_eq!(code(&output), 0);
+    assert!(page.contains(".SH \"EXIT STATUS\""), "{page}");
     for flag in [
-        "--llm-endpoint",
-        "--hold-timeout-secs",
-        "--hold-ask-mode",
-        "--sandbox-profile",
-        "--sandbox-work-dir",
-        "--sandbox-work-mode",
-        "--agent-adapter",
-        "--agent-command",
-        "--recorder-retention-days",
-        "--ui-language",
-        "--ui-theme",
+        "llm\\-endpoint",
+        "hold\\-timeout\\-secs",
+        "hold\\-ask\\-mode",
+        "sandbox\\-profile",
+        "sandbox\\-work\\-dir",
+        "sandbox\\-work\\-mode",
+        "agent\\-adapter",
+        "agent\\-command",
+        "recorder\\-retention\\-days",
+        "ui\\-language",
+        "ui\\-theme",
     ] {
-        assert!(text.contains(flag), "{flag} is missing from --help");
+        let listed = format!("\\fB\\-\\-{flag}\\fR");
+        assert!(
+            !help.contains(&flag.replace('\\', "")),
+            "{flag} is in --help"
+        );
+        assert!(
+            page.contains(&listed),
+            "{listed} is missing from humanitl(1)"
+        );
     }
+
+    let output = harness.run(["--man", "sandbox", "check"]);
+    assert_eq!(code(&output), 0);
+    assert!(stdout(&output).starts_with(".ie"));
+    let output = harness.run(["--man", "no-such-command"]);
+    assert_eq!(code(&output), 1);
 }
 
 #[test]

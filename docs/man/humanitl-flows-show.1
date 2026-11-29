@@ -1,0 +1,42 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-flows-show 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-flows\-show \- Show one flow, or one of its bodies
+.SH SYNOPSIS
+\fBhumanitl flows show\fR [\fB\-\-body\fR] [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-\-raw\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIID\fR> 
+.SH DESCRIPTION
+.PP
+Show one flow, or one of its bodies
+.SH OPTIONS
+.TP
+\fB\-\-body\fR \fI<WHICH>\fR
+Print one of the two bodies instead of the fields
+
+Possible values: request, response.
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-raw\fR
+Write the body byte for byte instead of as text
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIID\fR>
+The id of the flow: the whole id, or its end as flows list prints it (at least eight characters), looked up among the last 1000 flows
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-flows\fR(1)

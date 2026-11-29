@@ -1,0 +1,39 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-agents-callback 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-agents\-callback \- Pass the login callback URL from the browser to the agent
+.SH SYNOPSIS
+\fBhumanitl agents callback\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIAGENT\fR> <\fIURL\fR> 
+.SH DESCRIPTION
+.PP
+Pass the login callback URL from the browser to the agent.
+.PP
+Deliver the callback URL from the browser\*(Aqs address bar into the running login, where the agent waits for it on its own loopback. Only exactly the agent\*(Aqs callback (\fBhttp://localhost:<port><path>?...\fR) is delivered, inside the sandbox; no port is forwarded. Not under Seatbelt (macOS): there only the device flow works.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIAGENT\fR>
+The agent, such as codex
+.TP
+<\fIURL\fR>
+The URL from the browser\*(Aqs address bar
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-agents\fR(1)

@@ -1,0 +1,43 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-flows 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-flows \- List and show recorded flows
+.SH SYNOPSIS
+\fBhumanitl flows\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+List and show recorded flows.
+.PP
+The flows of this and earlier sessions.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH SUBCOMMANDS
+.TP
+humanitl\-flows\-list(1)
+List flows, newest first; \-\-asc turns the order around
+.TP
+humanitl\-flows\-show(1)
+Show one flow, or one of its bodies
+.TP
+humanitl\-flows\-decide(1)
+Decide one waiting flow: allow it or block it
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

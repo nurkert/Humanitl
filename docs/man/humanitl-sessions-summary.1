@@ -1,0 +1,38 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-sessions-summary 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-sessions\-summary \- Show what a session in a sandbox changed in the project
+.SH SYNOPSIS
+\fBhumanitl sessions summary\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIID\fR> 
+.SH DESCRIPTION
+.PP
+Show what a session in a sandbox changed in the project.
+.PP
+Changed files, possible secrets and symlinks that leave the project. ID is the sandbox id from the log line of the session or from \fBhumanitl sandbox\fR in the window; it is the only value this command needs.
+.PP
+Every path comes from the agent and is shown, never reopened: two different names can look the same, so each row carries the first 16 hex characters of the sha256 of the real name.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIID\fR>
+The id of the sandbox run
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-sessions\fR(1)

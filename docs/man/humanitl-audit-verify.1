@@ -1,0 +1,36 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-audit-verify 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-audit\-verify \- Check the tamper\-evident log
+.SH SYNOPSIS
+\fBhumanitl audit verify\fR [\fB\-\-file\fR] [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Check the tamper\-evident log: every record, its predecessor and the anchors
+.SH OPTIONS
+.TP
+\fB\-\-file\fR \fI<PATH>\fR
+Verify this file without the background service.
+
+Verify this file instead of asking the background service; without key and anchors, so the answer is weaker and says so.
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-audit\fR(1)

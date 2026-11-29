@@ -1,0 +1,61 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-go 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-go \- Start an agent in a project folder and land in its terminal
+.SH SYNOPSIS
+\fBhumanitl go\fR [\fB\-\-dir\fR] [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-\-disposable\fR] [\fB\-\-rw\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-ro\fR] [\fB\-\-kernel\fR] [\fB\-\-profile\fR] [\fB\-\-yes\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIAGENT\fR] [\fICMD\fR] 
+.SH DESCRIPTION
+.PP
+Start an agent in a project folder and land in its terminal.
+.PP
+When the agent ends, you choose which changes to keep. \fBhumanitl go claude\fR starts Claude Code in the current folder. A known project starts with the settings of this project. The first start in a new project shows one screen with the defaults of the start proposal: Enter starts with them, \fBa\fR customizes, Esc or q cancels (nothing is saved or started, exit 130); the choice is kept for the project, and the next start shows no screen. With \-\-yes, \-\-json or without a terminal there is no screen: one line on stderr names the defaults, they are saved, and the agent starts. The agent word and the switches hold for this start only and never change the stored settings of the project. This terminal is handed to the agent as soon as the session runs. While the session starts, a rotating fist is shown for at least one second (off with \fBterminal.splash = false\fR, without colour with \fBNO_COLOR\fR, never with \-\-json or without a terminal). When the agent ends and changes wait in the working copy, the command lists them and asks whether to apply, discard or keep them for later.
+.SH OPTIONS
+.TP
+\fB\-\-dir\fR \fI<PATH>\fR
+The project folder; relative to the current directory. Without it, the current directory. Not together with \-\-work
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-disposable\fR
+Keep the project folder untouched for this start: the agent writes into a working copy, and afterwards you choose what to keep
+.TP
+\fB\-\-rw\fR
+Let the agent write to the project folder directly.
+
+Let the agent write to the project folder directly for this start.
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-ro\fR
+Let the agent only read the project folder.
+
+Let the agent only read the project folder for this start.
+.TP
+\fB\-\-kernel\fR
+Start at the isolation level "Own kernel" (a guest kernel of its own) for this start: raises sandbox.min_isolation to "kernel" like \-\-sandbox\-min\-isolation kernel. Where that level is not available the start is refused with its finding; it never falls back to a weaker level
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-\-yes\fR
+Start a new project without the first\-start screen: one line on stderr names the defaults of the start proposal, they are saved as the settings of this project, and the agent starts. Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference) either; the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with \-\-json nobody is asked: the notice is one line on stderr and the next start shows it again
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fIAGENT\fR]
+The agent to start, by the id of its adapter as humanitl agents status lists them (opencode, pi, claude, codex, agy); its program comes from this computer or is installed in isolation, as agents.source says. Without it, the agent chosen for this project, for a new project the default. Always the agent: a folder of the same name is chosen with \-\-dir
+.TP
+[\fICMD\fR]
+The command to run in the sandbox, after \-\-. With an AGENT these are arguments for the agent (humanitl go claude \-\- \-\-resume); without one, the command replaces the agent
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

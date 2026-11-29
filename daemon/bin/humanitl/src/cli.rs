@@ -25,29 +25,15 @@
 //! Begründung steht in `backlog/CONVENTIONS.md` 4.23.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use clap::builder::{PossibleValue, PossibleValuesParser};
+use clap::builder::{PossibleValue, PossibleValuesParser, StyledStr};
 use clap::{
     Arg, ArgAction, ArgMatches, Args, Command, CommandFactory, FromArgMatches, Parser, Subcommand,
 };
 use humanitl_config::schema;
-
-/// Was am Ende von `humanitl --help` steht: die Exit-Codes aus
-/// `backlog/CONVENTIONS.md` 3.8.
-pub const EXIT_CODES_HELP: &str = "\
-Exit codes:
-  0   the command did what it says
-  1   user error; the diagnostic on stderr says what and why
-  2   the background service is not reachable
-  3   a sandbox isolation check failed
-  4   a security violation, for example an authority mismatch
-  10  rules test: the request would be blocked
-  11  rules test: the request would wait for a decision
-
-A failing command writes a diagnostic block to stderr, or with --json one line
-of JSON to stdout.";
 
 /// Die Zweitnamen aus `CONVENTIONS.md` 3.8: `(Schema-Pfad, kurzes Flag)`.
 pub const SHORT_FLAGS: &[(&str, &str)] = &[
@@ -61,8 +47,27 @@ pub const SHORT_FLAGS: &[(&str, &str)] = &[
     ("sandbox.podman.runtime", "podman-runtime"),
 ];
 
-/// Die Überschrift, unter der `--help` die Konfigurations-Flags sammelt.
-const CONFIG_HEADING: &str = "Configuration (config.toml, HUMANITL_*, --json for the schema)";
+/// Die Gruppen, in denen `humanitl --help` die Unterkommandos zeigt
+/// (GitHub #137). Jedes sichtbare Unterkommando steht in genau einer Gruppe;
+/// der Test `every_command_is_in_one_group` hält das fest.
+pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
+    ("Start", &["go", "run", "app", "sandbox"]),
+    // terms: keep: the names of the subcommands
+    ("Decide", &["intercept", "rules", "egress"]),
+    (
+        "Inspect",
+        &["sessions", "flows", "audit", "projects", "doctor"],
+    ),
+    (
+        "Set up and maintain",
+        // terms: keep: the names of the subcommands
+        &["settings", "config", "llm", "agents", "daemon", "update"],
+    ),
+];
+
+/// Die letzte Zeile von `humanitl --help`: wo die lange Referenz steht.
+pub const MORE_HELP: &str = "More: man humanitl (without a man database: humanitl --man),\n      \
+                             humanitl help <command>, humanitl config schema";
 
 /// Human-in-the-loop network moderation for AI agents.
 #[derive(Debug, Parser)]
@@ -70,9 +75,7 @@ const CONFIG_HEADING: &str = "Configuration (config.toml, HUMANITL_*, --json for
     name = "humanitl",
     version,
     about = "Human-in-the-loop network moderation for AI agents",
-    long_about = None,
-    after_help = EXIT_CODES_HELP,
-    after_long_help = EXIT_CODES_HELP
+    long_about = None
 )]
 pub struct Cli {
     /// Die Schalter, die vor und nach dem Unterkommando stehen dürfen.
@@ -86,11 +89,11 @@ pub struct Cli {
 /// Die globalen Schalter.
 #[derive(Debug, Clone, Args)]
 pub struct GlobalOpts {
-    /// Machine-readable output: one JSON value on stdout, diagnostics included.
+    /// Machine-readable output, one JSON value.
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// Read this config file instead of the one in the user's config directory.
+    /// Read this config file instead of the usual one.
     #[arg(long, global = true, value_name = "PATH")]
     pub config: Option<PathBuf>,
 
@@ -102,8 +105,7 @@ pub struct GlobalOpts {
     #[arg(short = 'q', long, global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 
-    /// Use this profile for the session; falls back to the sandbox profile of
-    /// that name when no profile of that name exists.
+    /// Use this profile (or that sandbox profile).
     #[arg(long = "profile", global = true, value_name = "NAME")]
     pub profile: Option<String>,
 }
@@ -111,25 +113,28 @@ pub struct GlobalOpts {
 /// Die Unterkommandos.
 #[derive(Debug, Subcommand)]
 pub enum Cmd {
-    /// Start a session in the current directory, or show the session a profile resolves to.
+    /// Start a session here, or show what a profile resolves to.
+    ///
+    /// The session starts in the current directory.
     Run(RunArgs),
 
-    /// Start an agent in a project folder and land in its terminal; afterwards
-    /// choose what to keep.
+    /// Start an agent in a project folder and land in its terminal.
     ///
-    /// `humanitl go claude` starts Claude Code in the current folder. A known
-    /// project starts with the settings of this project. The first start in a new
+    /// When the agent ends, you choose which changes to keep. `humanitl go
+    /// claude` starts Claude Code in the current folder. A known project
+    /// starts with the settings of this project. The first start in a new
     /// project shows one screen with the defaults of the start proposal:
     /// Enter starts with them, `a` customizes, Esc or q cancels (nothing is
     /// saved or started, exit 130); the choice is kept for the project, and
     /// the next start shows no screen. With --yes, --json or without a
     /// terminal there is no screen: one line on stderr names the defaults,
     /// they are saved, and the agent starts. The agent word and the switches
-    /// hold for this start only and never change the stored settings of the project. This terminal is handed to the agent as soon as the
-    /// session runs. While the session starts, a rotating fist is shown for at
-    /// least one second (off with `terminal.splash = false`, without colour
-    /// with `NO_COLOR`, never with --json or without a terminal). When the agent ends
-    /// and changes wait in the working copy, the command lists them and
+    /// hold for this start only and never change the stored settings of the
+    /// project. This terminal is handed to the agent as soon as the session
+    /// runs. While the session starts, a rotating fist is shown for at least
+    /// one second (off with `terminal.splash = false`, without colour with
+    /// `NO_COLOR`, never with --json or without a terminal). When the agent
+    /// ends and changes wait in the working copy, the command lists them and
     /// asks whether to apply, discard or keep them for later.
     Go(GoArgs),
 
@@ -147,6 +152,8 @@ pub enum Cmd {
         cmd: RulesCmd,
     },
 
+    /// List and show recorded flows.
+    ///
     /// The flows of this and earlier sessions.
     Flows {
         /// Was mit den Flows geschehen soll.
@@ -154,13 +161,13 @@ pub enum Cmd {
         cmd: FlowsCmd,
     },
 
-    /// The session and who decides a request without a rule; with a
-    /// subcommand, what the agent left in the project during a session.
+    /// Show the session and who decides a request without a rule.
     ///
-    /// Without a subcommand: the running session, or the one a start here
-    /// would get, its state and the mode line: who decides a request without
-    /// a rule, with `hold.ask_mode = "upstream"` the decision proxy as
-    /// `HOST:PORT` and who resolves names.
+    /// With a subcommand, it shows what the agent left in the project during
+    /// a session. Without a subcommand: the running session, or the one a
+    /// start here would get, its state and the mode line: who decides a
+    /// request without a rule, with `hold.ask_mode = "upstream"` the decision
+    /// proxy as `HOST:PORT` and who resolves names.
     Sessions {
         /// Was mit den Läufen geschehen soll; ohne Unterkommando die
         /// Moduszeile der Sitzung (HUM-512).
@@ -175,6 +182,8 @@ pub enum Cmd {
         cmd: AuditCmd,
     },
 
+    /// Show, set and edit the configuration.
+    ///
     /// The resolved configuration and its schema.
     Config {
         /// Was mit der Konfiguration geschehen soll.
@@ -182,7 +191,7 @@ pub enum Cmd {
         cmd: ConfigCmd,
     },
 
-    /// The background service.
+    /// Install, check and restart the background service.
     Daemon {
         /// Was mit dem Dienst geschehen soll.
         #[command(subcommand)]
@@ -199,7 +208,10 @@ pub enum Cmd {
         cmd: UpdateCmd,
     },
 
-    /// Find LLM servers in the local network.
+    /// Find, test and choose model servers and their keys.
+    ///
+    /// Find LLM servers in the local network, test one, store its access key
+    /// and keep a list of saved servers.
     Llm {
         /// Was mit dem LLM-Server geschehen soll.
         #[command(subcommand)]
@@ -213,6 +225,8 @@ pub enum Cmd {
         cmd: InterceptCmd,
     },
 
+    /// Show and check the decision proxy behind Humanitl.
+    ///
     /// The decision proxy behind Humanitl (`egress.proxy`): show it, check
     /// the connection, store its credentials.
     Egress {
@@ -221,16 +235,20 @@ pub enum Cmd {
         cmd: EgressCmd,
     },
 
-    /// Agents installed in isolation: where each agent comes from (this
-    /// computer or installed in isolation), its installed version and login;
-    /// set the source, install or update an agent in a maintenance sandbox,
-    /// remove the isolated installation of an agent.
+    /// Show and manage agents installed in isolation.
+    ///
+    /// Where each agent comes from (this computer or installed in isolation),
+    /// its installed version and login; set the source, install or update an
+    /// agent in a maintenance sandbox, remove the isolated installation of an
+    /// agent.
     Agents {
         /// Was mit den isoliert installierten Agenten geschehen soll.
         #[command(subcommand)]
         cmd: AgentsCmd,
     },
 
+    /// List, show and clean up known projects.
+    ///
     /// The project register: the projects the background service knows with
     /// their last start, agent and sessions, and what was chosen for one of
     /// them.
@@ -243,23 +261,23 @@ pub enum Cmd {
     /// Open the start window of the desktop app, with a folder preselected.
     ///
     /// When an app is connected to the background service, the service hands
-    /// it the folder and the app brings its window forward; otherwise this starts the app
-    /// (`humanitl-app --project PATH` next to this program or on PATH, on macOS
-    /// `open -a Humanitl`). A known project is marked under "Recent", a new
+    /// it the folder and the app brings its window forward; otherwise this
+    /// starts the app (`humanitl-app --project PATH` next to this program or
+    /// on PATH, on macOS `open -a Humanitl`). A known project is marked under "Recent", a new
     /// folder gets the first-start screen. Nothing starts before "Start" in
     /// the window.
     ///
     /// Limits: on macOS an app that already runs without a connection to the
-    /// background service only comes forward, without the folder preselected; on Linux such an
-    /// app is not seen, and a second one starts.
+    /// background service only comes forward, without the folder preselected;
+    /// on Linux such an app is not seen, and a second one starts.
     App(AppArgs),
 
-    /// Every setting as a full-screen view in the terminal: categories, search
-    /// with `/`, the origin of each value, values locked by your company read
-    /// only.
+    /// Show and change every setting in a full-screen view.
     ///
-    /// Rendered from the background service's settings catalog and written through the
-    /// same calls as the app. With --project, the values a start in that
+    /// It shows categories, search with `/`, the origin of each value, and
+    /// values locked by your company read only. The view is rendered from the
+    /// background service's settings catalog and writes through the same calls
+    /// as the app. With --project, the values a start in that
     /// folder would get; there only the keys of the level This project can be
     /// changed. Secrets (access key, proxy credentials) are typed without echo
     /// and sent once. Without a terminal, or with --json, there is no view:
@@ -298,6 +316,8 @@ pub enum ProjectsCmd {
         /// The project folder; relative to the current directory.
         path: std::path::PathBuf,
     },
+    /// Delete recorded data of projects, after a plan.
+    ///
     /// Clean up: the background service lists every item it would delete
     /// (recorded requests with their bodies, waiting changes of a session with
     /// a working copy, project settings, register entries) with size, and asks. Without a
@@ -312,6 +332,8 @@ pub enum ProjectsCmd {
         /// of projects not started for so long.
         #[arg(long, value_name = "DAYS")]
         older_than: Option<u32>,
+        /// Also discard changes not yet applied.
+        ///
         /// Also discard changes of a session with a working copy that wait for apply or
         /// discard. Changes not applied are lost for good.
         #[arg(long)]
@@ -409,6 +431,8 @@ pub enum AgentsCmd {
     Login {
         /// The agent, such as `claude`.
         agent: String,
+        /// Open the login URL in a browser on this computer.
+        ///
         /// Open the login URL in the browser of this machine once the agent
         /// prints it. Only a URL to one of the adapter's login hosts is ever
         /// opened; any other is shown, never opened.
@@ -418,6 +442,8 @@ pub enum AgentsCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Pass the login callback URL from the browser to the agent.
+    ///
     /// Deliver the callback URL from the browser's address bar into the
     /// running login, where the agent waits for it on its own loopback. Only
     /// exactly the agent's callback (`http://localhost:<port><path>?...`) is
@@ -440,10 +466,14 @@ pub enum AgentsCmd {
         /// commands.
         #[arg(long, conflicts_with_all = ["accept", "discard", "yes"])]
         show: bool,
+        /// Take over the waiting changes of a configuration run.
+        ///
         /// Take over the changes of a configuration run that waits for a
         /// confirmation.
         #[arg(long, conflicts_with = "discard")]
         accept: bool,
+        /// Discard the waiting changes of a configuration run.
+        ///
         /// Discard the changes of a configuration run that waits for a
         /// confirmation.
         #[arg(long)]
@@ -476,6 +506,8 @@ pub enum EgressCmd {
 /// Die Unterkommandos von `humanitl egress auth` (HUM-511).
 #[derive(Debug, Subcommand)]
 pub enum EgressAuthCmd {
+    /// Store the proxy credentials in the system keyring.
+    ///
     /// Store USER:PASSWORD in the system keyring and set
     /// `egress.proxy_auth_ref`. Read from stdin, never from the command line;
     /// at a terminal the input is hidden.
@@ -541,6 +573,8 @@ pub enum LlmCmd {
         #[arg(long = "with-key")]
         with_key: bool,
 
+        /// With --with-key: use the key of this saved server.
+        ///
         /// With --with-key: the key of this saved server instead of the
         /// active one, sent only if URL has the origin of that server.
         #[arg(long, value_name = "NAME", requires = "with_key")]
@@ -579,6 +613,8 @@ pub enum ServerCmd {
     /// List the saved servers; the active one is marked.
     Ls,
 
+    /// Save a server; its key follows with `humanitl llm key set`.
+    ///
     /// Save a server. Its key follows with `humanitl llm key set --server NAME`.
     Add {
         /// 1 to 32 characters a-z, 0-9, - and _.
@@ -597,6 +633,8 @@ pub enum ServerCmd {
         #[arg(long = "use")]
         activate: bool,
 
+        /// Count it as local, though its name looks public.
+        ///
         /// Mark it as a server in your own network whose name looks public:
         /// it counts as local, also under `llm.cloud = block`.
         #[arg(
@@ -643,6 +681,8 @@ pub enum ServerCmd {
         keep_key: bool,
     },
 
+    /// Change the address or models of a saved server.
+    ///
     /// Change the address or the models of a saved server without making it
     /// the default. Its key stays and goes only to its own address.
     Edit {
@@ -663,6 +703,8 @@ pub enum ServerCmd {
         #[arg(long = "no-models")]
         no_models: bool,
 
+        /// Count it as local, though its name looks public.
+        ///
         /// Mark it as a server in your own network (`--local`) or remove the
         /// mark (`--local=false`); without it the mark stays while the
         /// address keeps its origin.
@@ -678,6 +720,12 @@ pub enum ServerCmd {
 
     /// Let a profile or a project use a saved server. A project's
     /// choice made here counts as confirmed for that folder.
+    // Die Zeile, die `clap` aus der Gruppe baut, ist breiter als 80 Spalten;
+    // zwei Zeilen sagen dasselbe (GitHub #137).
+    #[command(
+        override_usage = "humanitl llm server assign [OPTIONS] --profile <PROFILE> <NAME>\n       \
+                                humanitl llm server assign [OPTIONS] --project [<DIR>] <NAME>"
+    )]
     Assign {
         /// The saved server.
         #[arg(value_name = "NAME")]
@@ -690,6 +738,10 @@ pub enum ServerCmd {
 
     /// Remove the server a profile or a project uses; it then uses
     /// the default.
+    #[command(
+        override_usage = "humanitl llm server unassign [OPTIONS] --profile <PROFILE>\n       \
+                                humanitl llm server unassign [OPTIONS] --project [<DIR>]"
+    )]
     Unassign {
         /// What uses a server now.
         #[command(flatten)]
@@ -757,6 +809,8 @@ pub struct DoctorArgs {
     /// prefix), no credentials, no redirects.
     #[arg(long)]
     pub probe_llm: bool,
+    /// Also start an empty sandbox under each backend.
+    ///
     /// Start an empty sandbox with the shim and `true` under every admitted,
     /// available sandbox backend and check its five CHECK lines; without
     /// this, doctor starts nothing.
@@ -799,6 +853,8 @@ pub struct RunArgs {
     #[arg(long)]
     pub direct: bool,
 
+    /// Confirm cloud inference without asking.
+    ///
     /// Do not ask before the first start of an agent whose model provider
     /// lies outside this machine (cloud inference); the notice still goes to
     /// stderr, and this counts as confirmed for that agent and provider.
@@ -840,10 +896,14 @@ pub struct GoArgs {
     #[arg(long, conflicts_with_all = ["rw", "ro"])]
     pub disposable: bool,
 
+    /// Let the agent write to the project folder directly.
+    ///
     /// Let the agent write to the project folder directly for this start.
     #[arg(long, conflicts_with = "ro")]
     pub rw: bool,
 
+    /// Let the agent only read the project folder.
+    ///
     /// Let the agent only read the project folder for this start.
     #[arg(long)]
     pub ro: bool,
@@ -889,6 +949,8 @@ pub enum AuditCmd {
     /// Check the tamper-evident log: every record, its predecessor and the
     /// anchors.
     Verify {
+        /// Verify this file without the background service.
+        ///
         /// Verify this file instead of asking the background service; without key and
         /// anchors, so the answer is weaker and says so.
         #[arg(long, value_name = "PATH")]
@@ -897,6 +959,8 @@ pub enum AuditCmd {
 
     /// Write the records to a file, as JSON lines or as CSV.
     Export {
+        /// `jsonl` or `csv`.
+        ///
         /// `jsonl` keeps every record as it stands, `csv` is one row per record.
         #[arg(long, value_name = "FORMAT", value_parser = ["jsonl", "csv"])]
         format: String,
@@ -913,6 +977,8 @@ pub enum AuditCmd {
         #[arg(long, value_name = "TS")]
         until: Option<String>,
 
+        /// Export this file without the background service.
+        ///
         /// Export this file instead of asking the background service.
         #[arg(long, value_name = "PATH")]
         file: Option<PathBuf>,
@@ -924,6 +990,8 @@ pub enum AuditCmd {
 pub enum SandboxCmd {
     /// Start a sandbox with CMD as the agent and exit with its exit code.
     Run {
+        /// Host directory for the escape tests.
+        ///
         /// Host directory mounted at /tests/escape of the `test` profile.
         #[arg(long, value_name = "DIR")]
         tests_dir: Option<PathBuf>,
@@ -939,6 +1007,8 @@ pub enum SandboxCmd {
         /// Run direct even if `sandbox.mode` is `disposable`.
         #[arg(long)]
         direct: bool,
+        /// Confirm cloud inference without asking.
+        ///
         /// Do not ask before the first start of an agent whose model provider
         /// lies outside this machine (cloud inference); the notice still goes
         /// to stderr, and this counts as confirmed for that agent and
@@ -951,6 +1021,8 @@ pub enum SandboxCmd {
         cmd: Vec<OsString>,
     },
 
+    /// Print the command line of the sandbox without starting it.
+    ///
     /// Print the bwrap command line for the current profile without starting it.
     ///
     /// Environment values the sandbox screen withholds (anything written by
@@ -1010,6 +1082,8 @@ pub enum SandboxCmd {
         /// The old name `--detach-keys` still works.
         #[arg(long, value_name = "SPEC", visible_alias = "detach-keys")]
         prefix: Option<String>,
+        /// Open a shell from `humanitl sandbox exec` again.
+        ///
         /// Open a further shell from `humanitl sandbox exec` again instead of
         /// the agent's terminal.
         #[arg(long, value_name = "ID")]
@@ -1050,6 +1124,8 @@ pub enum SandboxCmd {
         stat: bool,
     },
 
+    /// Write the changes of a working copy to the project folder.
+    ///
     /// Write the changes of a session with a working copy to the project folder and
     /// discard the rest.
     ///
@@ -1060,6 +1136,8 @@ pub enum SandboxCmd {
         /// The ids from `humanitl sandbox changes`.
         #[arg(value_name = "ID")]
         ids: Vec<String>,
+        /// Also overwrite files changed in the project meanwhile.
+        ///
         /// Also write files that changed in the project since the start.
         #[arg(long)]
         overwrite: bool,
@@ -1189,6 +1267,8 @@ pub enum FlowsCmd {
         /// Ascending instead of descending: the oldest row first.
         #[arg(long)]
         asc: bool,
+        /// Include the requests to the model (passthrough).
+        ///
         /// Include the requests the passthrough let through to the model
         /// endpoint; DECISION reads `passthrough` for them.
         #[arg(long)]
@@ -1254,6 +1334,8 @@ pub enum RulesCmd {
         all: bool,
     },
 
+    /// Add a rule; the background service checks it first.
+    ///
     /// Add a rule. The background service checks it and answers with the whole set.
     Add {
         /// Die Felder der neuen Regel; --action und --host sind Pflicht.
@@ -1294,6 +1376,8 @@ pub enum RulesCmd {
         /// Die Felder der Regel; --action und --host sind Pflicht.
         #[command(flatten)]
         rule: RuleArgs,
+        /// How many recent requests to check.
+        ///
         /// How many of the most recently recorded requests to check; 0 means
         /// the background service's default.
         #[arg(long, default_value_t = 0, value_name = "N")]
@@ -1319,6 +1403,8 @@ pub enum RulesCmd {
 
     /// Evaluate one URL against the rule set; exit 10 block, 11 ask.
     Test {
+        /// The full URL.
+        ///
         /// The full URL, for example `https://api.github.com/repos/x`.
         #[arg(value_name = "URL")]
         url: String,
@@ -1362,6 +1448,8 @@ pub struct RuleArgs {
     )]
     pub method: Vec<String>,
 
+    /// Path glob, or a regular expression after `~`.
+    ///
     /// Path glob, or a regular expression when it starts with `~`.
     #[arg(long, value_name = "P")]
     pub path: Option<String>,
@@ -1390,6 +1478,8 @@ pub struct RuleArgs {
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     pub position: Option<u32>,
 
+    /// Allow private destinations.
+    ///
     /// Allow private destinations (RFC 1918, loopback, link-local, CGNAT).
     #[arg(
         long,
@@ -1521,6 +1611,8 @@ pub enum ConfigCmd {
 
     /// Print the JSON schema of the configuration, or the list of profiles.
     Schema {
+        /// List the profiles --profile can choose.
+        ///
         /// List the profiles --profile can choose instead of the schema.
         #[arg(long)]
         profiles: bool,
@@ -1561,6 +1653,8 @@ pub enum DaemonCmd {
     /// Ask the background service who it is.
     Status,
 
+    /// Write the user unit that starts the background service.
+    ///
     /// Write the systemd user unit that starts the background service at login.
     Install(InstallArgs),
 
@@ -1571,10 +1665,14 @@ pub enum DaemonCmd {
     /// systemctl --user restart on Linux.
     Restart,
 
+    /// Stop the background service and remove its unit.
+    ///
     /// Stop and disable the service and remove the unit `humanitl daemon
     /// install` wrote.
     Uninstall(UninstallArgs),
 
+    /// End the background service if no session runs.
+    ///
     /// Ask the background service to end now if no agent session holds it (after an upgrade).
     RetireIfIdle,
 }
@@ -1589,6 +1687,8 @@ pub enum DaemonCmd {
 pub struct UninstallArgs {
     // Der Text der Doc-Kommentare ist der Hilfetext von `clap` und deshalb
     // englisch (CONVENTIONS.md 3.9).
+    /// Also remove the programs an `AppImage` copied.
+    ///
     /// Also remove the copies an `AppImage` placed under `~/.local/lib/humanitl`.
     #[arg(long)]
     pub purge_binaries: bool,
@@ -1634,6 +1734,8 @@ pub struct InstallArgs {
     #[arg(long)]
     pub no_start: bool,
 
+    /// Take the programs from this directory.
+    ///
     /// Take humanitld and humanitl-shim from this directory instead of from
     /// the directory of the running humanitl.
     ///
@@ -1643,6 +1745,8 @@ pub struct InstallArgs {
     #[arg(long = "bin-dir", value_name = "DIR")]
     pub bin_dir: Option<PathBuf>,
 
+    /// Only from an `AppImage`: refresh an installed copy.
+    ///
     /// Only from an `AppImage`, and only when `humanitl daemon install` ran before: if the
     /// installed copy is another version, copy this one and restart the
     /// service. Otherwise do nothing.
@@ -1663,9 +1767,238 @@ pub struct Invocation {
 }
 
 /// Der vollständige `clap`-Befehl: Unterkommandos plus Konfigurations-Flags.
+///
+/// `humanitl --help` zeigt die Unterkommandos in den Gruppen aus
+/// [`COMMAND_GROUPS`] statt in einer Liste, dazu die globalen Schalter und
+/// eine Zeile, wo die lange Referenz steht (GitHub #137). Die
+/// Konfigurations-Flags sind verborgen ([`config_args`]).
 #[must_use]
 pub fn command() -> Command {
-    Cli::command().args(config_args())
+    let cmd = short_first_lines(Cli::command(), HELP_WIDTH);
+    let template = root_help_template(&cmd);
+    cmd.help_template(template).args(config_args())
+}
+
+/// Die Breite, in die jede Zeile der kurzen Hilfe (`-h`) passen muss.
+const HELP_WIDTH: usize = 80;
+
+/// Die breiteste Spalte der globalen Schalter, die jedes Unterkommando erbt:
+/// `    --profile <NAME>`.
+const GLOBAL_SPEC_WIDTH: usize = 20;
+
+/// Kürzt die erste Zeile jedes Befehls und jedes Schalters, die in der kurzen
+/// Hilfe nicht in [`HELP_WIDTH`] Spalten passt (GitHub #137).
+///
+/// `clap` bricht ohne das Merkmal `wrap_help` nicht um. Statt jeden
+/// Hilfetext von Hand auf die Breite seiner Spalte zu kürzen, bekommt ein zu
+/// langer Text hier als kurze Hilfe seinen ersten Satz oder Satzteil, der
+/// passt; der ganze Text wird die lange Hilfe (`--help`, die Handbuchseite),
+/// sofern es dort nicht schon einen eigenen gibt. Ein Text, der passt, bleibt
+/// unberührt. `about_room` ist der Platz, den die Liste des übergeordneten
+/// Befehls für die erste Zeile lässt.
+fn short_first_lines(cmd: Command, about_room: usize) -> Command {
+    let column = option_column(&cmd);
+    let mut cmd = cmd.mut_args(|arg| short_arg_help(arg, column));
+    if let Some(about) = cmd.get_about().map(ToString::to_string)
+        && let Some(short) = first_clause(&about, about_room)
+    {
+        let long = cmd.get_long_about().map_or(about, ToString::to_string);
+        cmd = cmd.about(short).long_about(long);
+    }
+    let names = cmd
+        .get_subcommands()
+        .map(|sub| sub.get_name().chars().count())
+        .max()
+        .unwrap_or_default()
+        .max("help".len());
+    let room = HELP_WIDTH.saturating_sub(2 + names + 2);
+    cmd.mut_subcommands(|sub| short_first_lines(sub, room))
+}
+
+/// Die kurze Hilfe eines Schalters, gekürzt wie in [`short_first_lines`].
+fn short_arg_help(arg: Arg, column: usize) -> Arg {
+    if arg.is_hide_set() {
+        return arg;
+    }
+    let Some(help) = arg.get_help().map(ToString::to_string) else {
+        return arg;
+    };
+    let mut arg = arg;
+    let mut long = arg
+        .get_long_help()
+        .map_or_else(|| help.clone(), ToString::to_string);
+    let mut extra = spec_values_width(&arg);
+    // Eine Liste erlaubter Werte, die allein die Zeile sprengt, steht nur in
+    // der langen Hilfe, als Satz am Ende.
+    if column + extra > HELP_WIDTH - 20 && arg.get_action().takes_values() {
+        let values: Vec<String> = arg
+            .get_possible_values()
+            .iter()
+            .filter(|value| !value.is_hide_set())
+            .map(|value| value.get_name().to_owned())
+            .collect();
+        if !values.is_empty() {
+            long = format!("{long}\n\nPossible values: {}.", values.join(", "));
+            arg = arg.hide_possible_values(true).long_help(long.clone());
+            extra = spec_values_width(&arg);
+        }
+    }
+    let room = HELP_WIDTH.saturating_sub(column + extra);
+    match first_clause(&help, room) {
+        Some(short) => arg.help(short).long_help(long),
+        None => arg,
+    }
+}
+
+/// Die Spalte, in der `clap` die Beschreibungen der Schalter eines Befehls
+/// beginnt, eher zu weit als zu knapp geschätzt.
+fn option_column(cmd: &Command) -> usize {
+    let widest = cmd
+        .get_arguments()
+        .filter(|arg| !arg.is_hide_set())
+        .map(spec_width)
+        .max()
+        .unwrap_or_default()
+        .max(GLOBAL_SPEC_WIDTH);
+    2 + widest + 2
+}
+
+/// Die Breite der Schreibweise eines Schalters: `-x, --name <WERT>...`.
+fn spec_width(arg: &Arg) -> usize {
+    let values: usize = if arg.get_action().takes_values() {
+        arg.get_value_names().map_or_else(
+            || arg.get_id().as_str().len() + 3,
+            |names| names.iter().map(|name| name.len() + 3).sum(),
+        ) + 3
+    } else {
+        3
+    };
+    match arg.get_long() {
+        Some(long) => 4 + 2 + long.len() + values,
+        None => values,
+    }
+}
+
+/// Was `clap` hinter die kurze Hilfe eines Schalters schreibt: Vorgabe,
+/// erlaubte Werte, Zweitnamen.
+fn spec_values_width(arg: &Arg) -> usize {
+    let mut width = 0;
+    if arg.get_action().takes_values() && !arg.is_hide_default_value_set() {
+        let defaults = arg.get_default_values();
+        if !defaults.is_empty() {
+            width += " [default: ]".len()
+                + defaults
+                    .iter()
+                    .map(|value| value.to_string_lossy().chars().count() + 1)
+                    .sum::<usize>();
+        }
+    }
+    if arg.get_action().takes_values() && !arg.is_hide_possible_values_set() {
+        let values: Vec<String> = arg
+            .get_possible_values()
+            .iter()
+            .filter(|value| !value.is_hide_set())
+            .map(|value| value.get_name().to_owned())
+            .collect();
+        if !values.is_empty() {
+            width += " [possible values: ]".len()
+                + values.iter().map(|value| value.len() + 2).sum::<usize>();
+        }
+    }
+    if let Some(aliases) = arg.get_visible_aliases() {
+        width += " [aliases: ]".len() + aliases.iter().map(|alias| alias.len() + 4).sum::<usize>();
+    }
+    width
+}
+
+/// Der erste Satz oder Satzteil von `text`, der in `room` Zeichen passt, ohne
+/// Satzzeichen am Ende; `None`, wenn der ganze Text passt.
+///
+/// Zuerst zählt ein Satzende, dann ein Semikolon oder Doppelpunkt, zuletzt
+/// eine Klammer, ein Komma oder ein Gedankenstrich. Gibt es keine solche
+/// Stelle, endet die Zeile am letzten ganzen Wort mit `…`.
+fn first_clause(text: &str, room: usize) -> Option<String> {
+    let text = text.trim();
+    if text.chars().count() <= room {
+        return None;
+    }
+    let tiers: [&[&str]; 3] = [&[". "], &["; ", ": "], &[" (", ", ", " - ", " \u{2014} "]];
+    let minimum = room / 3;
+    for marks in tiers {
+        let best = text
+            .char_indices()
+            .map(|(at, _)| at)
+            .filter(|&at| marks.iter().any(|mark| text[at..].starts_with(mark)))
+            .filter(|&at| {
+                let length = text[..at].chars().count();
+                length <= room && length >= minimum && balanced(&text[..at])
+            })
+            .max();
+        if let Some(at) = best {
+            return Some(tidy_clause(&text[..at]));
+        }
+    }
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if line.chars().count() + word.chars().count() + 2 > room && balanced(&line) {
+            break;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    Some(format!("{}\u{2026}", tidy_clause(&line)))
+}
+
+/// Ob ein Satzteil jede Klammer schließt, die er öffnet, und keinen
+/// Backtick offen lässt.
+fn balanced(clause: &str) -> bool {
+    clause.matches('(').count() == clause.matches(')').count()
+        && clause.matches('`').count().is_multiple_of(2)
+}
+
+/// Ein Satzteil ohne Satzzeichen und Leerzeichen am Ende.
+fn tidy_clause(clause: &str) -> String {
+    clause
+        .trim_end_matches([' ', ',', ';', ':', '.'])
+        .to_owned()
+}
+
+/// Die Vorlage von `humanitl --help`: Zweck, Aufruf, die Unterkommandos in
+/// Gruppen, die Schalter, der Verweis auf die lange Referenz.
+///
+/// `clap` kennt nur eine Überschrift für alle Unterkommandos; die Gruppen
+/// stehen deshalb als fertiger Text in der Vorlage, mit den Farben, die
+/// `clap` selbst für Überschriften und Namen nimmt. Ohne Terminal entfernt
+/// `clap` die Farben wieder.
+fn root_help_template(cmd: &Command) -> StyledStr {
+    let styles = cmd.get_styles();
+    let header = styles.get_header();
+    let literal = styles.get_literal();
+    let width = COMMAND_GROUPS
+        .iter()
+        .flat_map(|(_, names)| names.iter())
+        .map(|name| name.len())
+        .max()
+        .unwrap_or_default();
+    let mut text = String::from("{about-with-newline}\n{usage-heading} {usage}\n");
+    for (group, names) in COMMAND_GROUPS {
+        let _ = write!(text, "\n{header}{group}:{header:#}");
+        for name in *names {
+            let about = cmd
+                .find_subcommand(name)
+                .and_then(Command::get_about)
+                .map(ToString::to_string)
+                .unwrap_or_default();
+            let _ = write!(text, "\n  {literal}{name:<width$}{literal:#}  {about}");
+        }
+    }
+    let _ = write!(
+        text,
+        "\n\n{header}Options:{header:#}\n{{options}}\n\n{MORE_HELP}"
+    );
+    StyledStr::from(text)
 }
 
 /// Liest die Kommandozeile.
@@ -1746,7 +2079,10 @@ pub fn config_args() -> Vec<Arg> {
                 .global(true)
                 .help(flag.help.as_str())
                 .value_name(flag.value_name.as_str())
-                .help_heading(CONFIG_HEADING);
+                // Verborgen, nicht entfernt (GitHub #137): Jedes Flag liest
+                // sich wie zuvor, nur `--help` nennt es nicht mehr. Die
+                // Handbuchseite `humanitl(1)` führt jedes auf.
+                .hide(true);
             if let Some(short) = flag.short {
                 arg = arg.visible_alias(short);
             }
@@ -1837,10 +2173,13 @@ fn is_boolean(field: &schema::Field) -> bool {
         && field.types.iter().any(|kind| kind == "boolean")
 }
 
-/// Der Hilfetext eines Konfigurations-Flags: die Beschreibung aus dem Schema
-/// plus der Vorgabewert.
+/// Der Hilfetext eines Konfigurations-Flags: die englische Beschreibung
+/// ([`crate::man::config_en`], das Schema selbst ist deutsch) plus der
+/// Vorgabewert.
 fn help_text(field: &schema::Field) -> String {
-    let description = field.description.trim();
+    let description = crate::man::config_en::description(&field.path)
+        .unwrap_or_default()
+        .trim();
     let default = field.default_literal();
     if description.is_empty() {
         format!("{} [default: {default}]", field.path)
@@ -1865,11 +2204,12 @@ mod tests {
 
     use std::path::Path;
 
+    use clap::Command;
     use humanitl_config::schema;
 
     use super::{
-        AuditCmd, Cmd, ConfigCmd, EXIT_CODES_HELP, FlowsCmd, RulesCmd, SHORT_FLAGS, SandboxCmd,
-        command, flag_name, parse,
+        AuditCmd, COMMAND_GROUPS, Cmd, ConfigCmd, FlowsCmd, MORE_HELP, RulesCmd, SHORT_FLAGS,
+        SandboxCmd, command, flag_name, flags, parse,
     };
 
     #[test]
@@ -2133,17 +2473,196 @@ mod tests {
         assert!(parse(["humanitl", "--ask", "shout", "daemon", "status"]).is_err());
     }
 
-    #[test]
-    fn the_help_documents_the_exit_codes() {
-        let text = command().render_help().to_string();
+    /// `humanitl --help` so, wie ein Terminal ohne Farben es zeigt.
+    fn root_help() -> String {
+        let mut cmd = command();
+        cmd.render_help().to_string()
+    }
 
-        assert!(text.contains(EXIT_CODES_HELP.lines().next().unwrap_or_default()));
-        for line in ["0 ", "1 ", "2 ", "3 "] {
+    /// `humanitl --help` passt auf einen Bildschirm von 80x40 und zeigt genau
+    /// das: Zweck, Aufruf, Unterkommandos in Gruppen, Schalter, Verweis
+    /// (GitHub #137). Der Schnappschuss hält den Text fest; wer ihn ändert,
+    /// ändert ihn hier mit.
+    #[test]
+    fn the_root_help_is_one_screen() {
+        let text = root_help();
+        assert!(
+            text.lines().count() <= 40,
+            "{} lines:\n{text}",
+            text.lines().count()
+        );
+        for line in text.lines() {
             assert!(
-                text.contains(&format!("  {line}")),
-                "exit code {line} is missing from --help"
+                line.chars().count() <= 80,
+                "longer than 80 columns: {line:?}"
             );
         }
+        assert_eq!(text, ROOT_HELP);
+    }
+
+    /// `-h`, `--help` und `humanitl help` zeigen dieselbe kurze Hilfe.
+    #[test]
+    fn every_way_to_ask_for_help_shows_the_short_help() {
+        for argv in [
+            &["humanitl", "--help"][..],
+            &["humanitl", "-h"][..],
+            &["humanitl", "help"][..],
+        ] {
+            let error = parse(argv.iter().copied()).expect_err("help is no invocation");
+            assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
+            assert_eq!(error.to_string(), ROOT_HELP, "{argv:?}");
+        }
+    }
+
+    /// Der erwartete Text von `humanitl --help`.
+    const ROOT_HELP: &str = include_str!("../tests/fixtures/root_help.txt");
+
+    /// Jedes sichtbare Unterkommando steht in genau einer Gruppe von
+    /// `--help`, und jede Gruppe nennt nur Unterkommandos, die es gibt.
+    #[test]
+    fn every_command_is_in_one_group() {
+        let cmd = command();
+        let mut grouped: Vec<&str> = COMMAND_GROUPS
+            .iter()
+            .flat_map(|(_, names)| names.iter().copied())
+            .collect();
+        grouped.sort_unstable();
+        let mut visible: Vec<&str> = cmd
+            .get_subcommands()
+            .filter(|sub| !sub.is_hide_set())
+            .map(Command::get_name)
+            .collect();
+        visible.sort_unstable();
+        assert_eq!(grouped, visible);
+        assert!(root_help().ends_with(&format!("{MORE_HELP}\n")));
+    }
+
+    /// Die kurze Hilfe (`-h`) jedes Befehls passt in 80 Spalten: `clap`
+    /// bricht ohne das Merkmal `wrap_help` nicht um, also ist jede erste Zeile
+    /// eines Befehls und jedes Schalters kurz, und der Rest steht in der
+    /// langen Hilfe (GitHub #137). Die Überschrift der langen Hilfe ist
+    /// dieselbe kurze Zeile.
+    #[test]
+    fn every_short_help_fits_80_columns() {
+        fn walk(cmd: &mut Command, path: &str, long_lines: &mut Vec<String>) {
+            let short = cmd.render_help().to_string();
+            for line in short.lines() {
+                if line.chars().count() > 80 {
+                    long_lines.push(format!("{path} -h: {line}"));
+                }
+            }
+            if let Some(about) = cmd.get_about().map(ToString::to_string)
+                && about.chars().count() > 78
+            {
+                long_lines.push(format!("{path} about: {about}"));
+            }
+            for sub in cmd.get_subcommands_mut() {
+                let sub_path = format!("{path} {}", sub.get_name());
+                walk(sub, &sub_path, long_lines);
+            }
+        }
+        let mut cmd = command();
+        cmd.build();
+        let mut long_lines = Vec::new();
+        walk(&mut cmd, "humanitl", &mut long_lines);
+        assert!(
+            long_lines.is_empty(),
+            "{} lines over 80 columns:\n{}",
+            long_lines.len(),
+            long_lines.join("\n")
+        );
+    }
+
+    /// Druckt jede gekürzte erste Zeile mit dem Original (zum Durchsehen:
+    /// `cargo test -p humanitl --bin humanitl list_shortened -- --ignored
+    /// --nocapture`).
+    #[test]
+    #[ignore = "a listing for review, not a check"]
+    fn list_shortened() {
+        fn walk(cmd: &Command, path: &str) {
+            if let (Some(about), Some(long)) = (cmd.get_about(), cmd.get_long_about()) {
+                println!("CMD {path}: {about}");
+                let _ = long;
+            }
+            for arg in cmd.get_arguments() {
+                if let (Some(help), Some(_)) = (arg.get_help(), arg.get_long_help()) {
+                    println!("ARG {path} {}: {help}", arg.get_id());
+                }
+            }
+            for sub in cmd.get_subcommands() {
+                walk(sub, &format!("{path} {}", sub.get_name()));
+            }
+        }
+        walk(&command(), "humanitl");
+    }
+
+    /// Keine Hilfe irgendeines Befehls nennt ein Konfigurations-Flag, weder
+    /// in der kurzen noch in der langen Form, und keine ist deutsch.
+    #[test]
+    fn no_help_lists_a_config_flag() {
+        fn walk(cmd: &mut Command, path: &str) {
+            let short = cmd.render_help().to_string();
+            let long = cmd.render_long_help().to_string();
+            // Ein aufgeführter Schalter beginnt seine Zeile (`--x`, `-x, --x`);
+            // im Fließtext eines Hilfetexts darf ein Flag genannt werden.
+            // `clap` rückt einen Schalter um 2 oder 6 Leerzeichen ein, eine
+            // umbrochene Fortsetzung tiefer.
+            let listed: Vec<&str> = short
+                .lines()
+                .chain(long.lines())
+                .filter(|line| line.len() - line.trim_start().len() <= 6)
+                .map(str::trim_start)
+                .filter(|line| line.starts_with('-'))
+                .collect();
+            for flag in flags() {
+                for name in std::iter::once(flag.long.as_str()).chain(flag.short) {
+                    let option = format!("--{name}");
+                    // Nur der Kopf der Zeile, vor der Beschreibung (zwei
+                    // Leerzeichen), nennt den Schalter selbst.
+                    let hit = listed.iter().find(|line| {
+                        line.split("  ")
+                            .next()
+                            .unwrap_or_default()
+                            .split([' ', ',', '[', '='])
+                            .any(|word| word == option)
+                    });
+                    assert!(hit.is_none(), "`{path} --help` lists {option}: {hit:?}");
+                }
+            }
+            crate::man::assert_no_german(path, &short);
+            crate::man::assert_no_german(path, &long);
+            for sub in cmd.get_subcommands_mut() {
+                let sub_path = format!("{path} {}", sub.get_name());
+                walk(sub, &sub_path);
+            }
+        }
+        let mut cmd = command();
+        cmd.build();
+        walk(&mut cmd, "humanitl");
+    }
+
+    /// Ein verborgenes Konfigurations-Flag liest sich wie vorher, vor und nach
+    /// dem Unterkommando, mit seinem Zweitnamen und mit `=`.
+    #[test]
+    fn a_hidden_config_flag_still_parses() {
+        let hidden = command()
+            .get_arguments()
+            .filter(|arg| arg.get_long() == Some("sandbox-work-mode"))
+            .all(clap::Arg::is_hide_set);
+        assert!(hidden, "--sandbox-work-mode is hidden from --help");
+        for argv in [
+            &["humanitl", "--sandbox-work-mode", "ro", "run"][..],
+            &["humanitl", "run", "--sandbox-work-mode=ro"][..],
+            &["humanitl", "run", "--work-mode", "ro"][..],
+        ] {
+            let invocation = parse(argv.iter().copied()).expect("the hidden flag parses");
+            assert_eq!(
+                invocation.config,
+                vec![("sandbox.work_mode".to_owned(), "ro".to_owned())],
+                "{argv:?}"
+            );
+        }
+        assert!(parse(["humanitl", "run", "--sandbox-work-mode", "rx"]).is_err());
     }
 
     /// `audit export` nimmt beide Grenzen und das Ziel entgegen; `--format`

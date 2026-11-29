@@ -1,0 +1,46 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-rules-test 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-rules\-test \- Evaluate one URL against the rule set; exit 10 block, 11 ask
+.SH SYNOPSIS
+\fBhumanitl rules test\fR [\fB\-\-json\fR] [\fB\-\-method\fR] [\fB\-\-config\fR] [\fB\-\-upgrade\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIURL\fR> 
+.SH DESCRIPTION
+.PP
+Evaluate one URL against the rule set; exit 10 block, 11 ask
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-method\fR \fI<M>\fR
+The method of the imagined request
+
+Possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE.
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-upgrade\fR \fI<UPGRADE>\fR
+Whether the imagined request carries an upgrade
+
+Possible values: websocket.
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIURL\fR>
+The full URL.
+
+The full URL, for example https://api.github.com/repos/x.
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-rules\fR(1)

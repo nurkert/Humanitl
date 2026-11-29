@@ -1,0 +1,50 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-daemon 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-daemon \- Install, check and restart the background service
+.SH SYNOPSIS
+\fBhumanitl daemon\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+Install, check and restart the background service
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH SUBCOMMANDS
+.TP
+humanitl\-daemon\-status(1)
+Ask the background service who it is
+.TP
+humanitl\-daemon\-install(1)
+Write the user unit that starts the background service
+.TP
+humanitl\-daemon\-logs(1)
+Show the journal of the background service
+.TP
+humanitl\-daemon\-restart(1)
+Restart the background service
+.TP
+humanitl\-daemon\-uninstall(1)
+Stop the background service and remove its unit
+.TP
+humanitl\-daemon\-retire\-if\-idle(1)
+End the background service if no session runs
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

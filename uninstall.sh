@@ -320,12 +320,41 @@ detect() {
   fi
 }
 
+# canonical_prefix <path>: the path with every part that exists resolved
+# (`cd -P`, symbolic links and `..` included), the missing rest appended. A
+# missing rest with `.` or `..` in it cannot be resolved and fails. Sets
+# canonical.
+canonical_prefix() {
+  cp_path=$1
+  cp_rest=
+  while [ ! -d "$cp_path" ]; do
+    cp_rest="/${cp_path##*/}$cp_rest"
+    cp_path=${cp_path%/*}
+    [ -n "$cp_path" ] || cp_path=/
+  done
+  case $cp_rest in
+    */. | */./* | */.. | */../*) return 1 ;;
+  esac
+  cp_real=$(cd -P -- "$cp_path" 2>/dev/null && pwd -P) || return 1
+  canonical="${cp_real%/}$cp_rest"
+}
+
+# The prefix as it really is. A prefix that resolves to / (`/tmp/..`, a link
+# to /) is refused: the archive method would write to /lib and /bin, and the
+# uninstaller would remove from there.
+check_prefix() {
+  canonical_prefix "$prefix" || die "--prefix $prefix cannot be resolved; name an existing directory or one without . and .. in it"
+  [ -n "$canonical" ] || die "--prefix $prefix resolves to /, which is no place for Humanitl; name a directory, for example --prefix /opt/humanitl"
+  prefix=$canonical
+}
+
 found_any() {
   [ -n "$found_apt$found_rpm$found_aur$found_tarball$found_dmg" ]
 }
 
 # Reads INSTALLED-FILES and refuses anything install.sh never writes there:
-# the directory itself and the three links in $prefix/bin. Sets tb_links.
+# the directory itself, the three links in $prefix/bin and the links of the
+# manual pages in $prefix/share/man/man1 (GitHub #137). Sets tb_links.
 check_tarball_list() {
   tb_links=
   tb_dir_listed=0
@@ -334,6 +363,13 @@ check_tarball_list() {
       '' | '#'*) continue ;;
       "$found_tarball") tb_dir_listed=1 ;;
       "$prefix/bin/humanitl" | "$prefix/bin/humanitld" | "$prefix/bin/humanitl-app")
+        tb_links="$tb_links$tb_line
+"
+        ;;
+      "$prefix/share/man/man1/humanitl"*.1)
+        case ${tb_line#"$prefix/share/man/man1/"} in
+          */*) refuse "$found_tarball/INSTALLED-FILES names $tb_line, which install.sh never writes there; remove that installation by hand." ;;
+        esac
         tb_links="$tb_links$tb_line
 "
         ;;
@@ -682,7 +718,7 @@ step_aur() {
 # still point into the directory, then the directory with the list itself.
 step_tarball() {
   heading "Remove the archive installation in $prefix (the paths in INSTALLED-FILES):"
-  confirm "Remove $found_tarball and its links in $prefix/bin?"
+  confirm "Remove $found_tarball and its links in $prefix/bin and $prefix/share/man/man1?"
   while IFS= read -r st_link; do
     [ -n "$st_link" ] || continue
     if [ -L "$st_link" ]; then
@@ -860,6 +896,7 @@ main() {
   curl -fsSL https://humanitl.de/uninstall | sh -s -- --yes"
   fi
   prefix=${opt_prefix:-${HOME:?HOME is not set}/.local}
+  check_prefix
   package_bin=${HUMANITL_PACKAGE_BIN:-/usr/bin}
   package_bin=${package_bin%/}
   if [ -n "$opt_prefix" ] && [ -n "$opt_method" ] && [ "$opt_method" != tarball ]; then

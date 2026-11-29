@@ -9,9 +9,10 @@
 //!
 //! Gerendert wird der lange Hilfetext jedes Befehls, wie `--help` ihn zeigt,
 //! in Deklarationsreihenfolge und rekursiv. Die Konfigurations-Flags aus dem
-//! Schema (`cli::config_args`) stehen nicht unter jedem Unterkommando, sondern
-//! einmal als Tabelle: Sie sind global, und hundertfach wiederholt würden sie
-//! die Seite unlesbar machen. Ihre Bedeutung steht in `docs/CONFIG.md`.
+//! Schema (`cli::config_args`) stehen hier nicht: `--help` verbirgt sie, und
+//! ihre vollständige Liste mit Beschreibung hat seit GitHub #137 einen Ort,
+//! die Handbuchseite `humanitl(1)` ([`crate::man`]). Die Seite verweist
+//! dorthin, statt die Liste zu wiederholen.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -67,38 +68,11 @@ pub fn render() -> String {
     out.push_str(
         "Every leaf key of the configuration schema is also a flag of every command: `hold.timeout_secs`\n\
          becomes `--hold-timeout-secs`, and the environment variable `HUMANITL_HOLD__TIMEOUT_SECS`.\n\
-         A flag wins over the environment, which wins over profiles and `config.toml`. Types,\n\
-         defaults and the meaning of each key are in [`docs/CONFIG.md`](../CONFIG.md); the table\n\
-         below lists the flag names and their short aliases.\n\n",
+         A flag wins over the environment, which wins over profiles and `config.toml`. `--help` does\n\
+         not list these flags; the manual page `humanitl(1)` lists each of them with its description\n\
+         in the section CONFIGURATION OVERRIDES (`man humanitl`, or `humanitl --man` without a man\n\
+         database), and `humanitl config schema` prints the schema.\n\n",
     );
-    out.push_str("| Flag | Alias | Value | Key |\n|---|---|---|---|\n");
-    for flag in cli::flags() {
-        let alias = flag
-            .short
-            .map_or_else(|| "-".to_owned(), |short| format!("`--{short}`"));
-        let value = flag.allowed.as_ref().map_or_else(
-            || {
-                if flag.boolean {
-                    "`true`, `false`".to_owned()
-                } else {
-                    format!("`{}`", flag.value_name)
-                }
-            },
-            |allowed| {
-                allowed
-                    .iter()
-                    .map(|value| format!("`{value}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            },
-        );
-        let _ = writeln!(
-            out,
-            "| `--{}` | {alias} | {value} | `{}` |",
-            flag.long, flag.path
-        );
-    }
-    out.push('\n');
 
     render_command(&root, &mut out);
     out
@@ -148,13 +122,11 @@ fn render_command(cmd: &Command, out: &mut String) {
     }
 }
 
-/// Der lange Hilfetext ohne die Konfigurations-Flags, ohne Farbe und ohne
-/// Leerzeichen am Zeilenende.
+/// Der lange Hilfetext, ohne Farbe und ohne Leerzeichen am Zeilenende. Die
+/// Konfigurations-Flags sind verborgen ([`cli::config_args`]) und stehen
+/// deshalb nicht darin.
 fn help_text(cmd: &Command) -> String {
     let mut cmd = cmd.clone();
-    for flag in cli::flags() {
-        cmd = cmd.mut_arg(flag.path, |arg| arg.hide(true));
-    }
     let rendered = cmd.render_long_help().to_string();
     let mut text = String::new();
     for line in rendered.lines() {
@@ -219,9 +191,13 @@ mod tests {
                 "{path} not indexed"
             );
         }
-        // Die Konfigurations-Flags stehen einmal in der Tabelle und nicht im
-        // Hilfetext jedes Befehls.
-        assert!(page.contains("| `--hold-timeout-secs` |"));
+        // Die Konfigurations-Flags stehen weder als Tabelle noch im Hilfetext
+        // eines Befehls; die Seite verweist auf `humanitl(1)`.
+        assert!(page.contains("CONFIGURATION OVERRIDES"));
+        assert!(
+            !page.contains("| `--hold-timeout-secs` |"),
+            "the full flag list is back"
+        );
         assert!(
             !page.contains("--hold-timeout-secs <"),
             "config flag repeated in a help text"

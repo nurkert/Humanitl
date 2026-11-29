@@ -1,0 +1,39 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-sandbox-exec 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-sandbox\-exec \- Open a further shell in the running sandbox, next to the agent
+.SH SYNOPSIS
+\fBhumanitl sandbox exec\fR [\fB\-\-json\fR] [\fB\-\-prefix\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fICMD\fR] 
+.SH DESCRIPTION
+.PP
+Open a further shell in the running sandbox, next to the agent.
+.PP
+Like docker exec: the shell gets a terminal of its own, the agent keeps running and keeps its terminal. The shell carries the same limits as the agent (filter, mounts, network through the proxy, rules) and sees the same project folder. It ends when its process exits or when the sandbox stops; at most four live at a time. Ctrl+B d keeps it running in the background, \fBhumanitl sandbox attach \-\-shell ID\fR opens it again. Without a terminal on stdin the command only watches the output.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-prefix\fR \fI<SPEC>\fR
+The prefix key, as for humanitl sandbox attach; the old name \-\-detach\-keys still works
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fICMD\fR]
+The command to run, after \-\-; without it an interactive bash, or sh when the sandbox has no bash
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-sandbox\fR(1)

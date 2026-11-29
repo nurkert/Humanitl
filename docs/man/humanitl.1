@@ -1,0 +1,506 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl \- Human\-in\-the\-loop network moderation for AI agents
+.SH SYNOPSIS
+\fBhumanitl\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+Humanitl runs an AI agent in a sandbox and moderates its network traffic. Every request the agent sends goes through a local proxy of the background service (\fBhumanitld\fR). A rule allows it, blocks it or asks a person; a request without a rule waits for a decision.
+.PP
+\fBhumanitl\fR is a thin client of the background service: every command calls it or reads a local file, and formats the answer. The result goes to stdout, a diagnostic with what went wrong, why and how to fix it goes to stderr; with \fB\-\-json\fR both are one JSON value on stdout.
+.SS Sessions
+.PP
+A session is one agent in one project folder, inside a sandbox. \fBhumanitl go\fR starts an agent in a project folder and hands it this terminal; \fBhumanitl run\fR starts a session in the current directory. A project folder may be written directly or through a working copy (\fBsandbox.mode\fR): with a working copy, the changes of the agent wait after the session until you apply or discard them (\fBhumanitl sandbox changes\fR).
+.PP
+When the terminal of \fBhumanitl go\fR closes, the session keeps running in the background (\fBterminal.on_close\fR). \fBhumanitl go\fR in the same folder, \fBhumanitl sandbox attach\fR or the app open it again; \fBhumanitl sessions\fR shows it.
+.SS Decisions
+.PP
+A request that waits for a decision appears in the app, in the view Decisions over the agent\*(Aqs terminal (the prefix key, then \fBi\fR), and under \fBhumanitl intercept\fR. Allow sends it, block refuses it, and either can become a rule (\fBhumanitl rules\fR). A request nobody decides ends after \fBhold.timeout_secs\fR. Where the question is asked is \fBhold.ask_mode\fR.
+.PP
+Every request and every decision is recorded (\fBhumanitl flows\fR) and written to the tamper\-evident log (\fBhumanitl audit verify\fR).
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.SH SUBCOMMANDS
+.TP
+humanitl\-run(1)
+Start a session here, or show what a profile resolves to
+.TP
+humanitl\-go(1)
+Start an agent in a project folder and land in its terminal
+.TP
+humanitl\-sandbox(1)
+Start, plan and check the sandbox
+.TP
+humanitl\-rules(1)
+List, add, change, reorder, dry\-run and reload rules
+.TP
+humanitl\-flows(1)
+List and show recorded flows
+.TP
+humanitl\-sessions(1)
+Show the session and who decides a request without a rule
+.TP
+humanitl\-audit(1)
+Verify and export the tamper\-evident log
+.TP
+humanitl\-config(1)
+Show, set and edit the configuration
+.TP
+humanitl\-daemon(1)
+Install, check and restart the background service
+.TP
+humanitl\-doctor(1)
+Check this machine: one line per precondition, with a fix
+.TP
+humanitl\-update(1)
+Check for a newer Humanitl and install it
+.TP
+humanitl\-llm(1)
+Find, test and choose model servers and their keys
+.TP
+humanitl\-intercept(1)
+Pause holding requests, resume it, or show whether it is paused
+.TP
+humanitl\-egress(1)
+Show and check the decision proxy behind Humanitl
+.TP
+humanitl\-agents(1)
+Show and manage agents installed in isolation
+.TP
+humanitl\-projects(1)
+List, show and clean up known projects
+.TP
+humanitl\-app(1)
+Open the start window of the desktop app, with a folder preselected
+.TP
+humanitl\-settings(1)
+Show and change every setting in a full\-screen view
+.SH "CONFIGURATION OVERRIDES"
+.PP
+Every key of the configuration schema can be set for one invocation with a flag of its own: \fBhold.timeout_secs\fR becomes \fB\-\-hold\-timeout\-secs\fR. These flags work with every command, before or after it, and \fB\-\-help\fR does not list them. A boolean flag without a value means \fBtrue\fR; \fB\-\-KEY=false\fR switches it off.
+.PP
+A flag wins over the environment (\fBHUMANITL_*\fR, see ENVIRONMENT), which wins over a profile and \fBconfig.toml\fR, which win over the defaults. \fBhumanitl config get KEY \-\-origin\fR shows which source a value comes from, \fBhumanitl config schema\fR prints the schema with types and defaults. A table without fixed keys has no flag; it is set in \fBconfig.toml\fR or the environment.
+.SS agent
+.TP
+\fB\-\-agent\-adapter\fR \fIVALUE\fR
+Identifier of the adapter, for example \fBopencode\fR. Key \fBagent.adapter\fR, type string, default \fB"opencode"\fR, environment \fBHUMANITL_AGENT__ADAPTER\fR.
+.TP
+\fB\-\-agent\-briefing\-enabled\fR[=\fItrue|false\fR]
+Creates the agent\*(Aqs instruction file in the sandbox. Key \fBagent.briefing.enabled\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_AGENT__BRIEFING__ENABLED\fR.
+.TP
+\fB\-\-agent\-command\fR \fIVALUE\fR
+Replaces the adapter\*(Aqs command line entirely. Empty means: the adapter\*(Aqs own. Key \fBagent.command\fR, type list of string, optional, default \fB\-\fR, environment \fBHUMANITL_AGENT__COMMAND\fR.
+.TP
+\fB\-\-agent\-pi\-web\-access\fR \fIauto|on|off\fR
+Loads the pi extension \fBpi\-web\-access\fR (web search and fetching pages) when it is installed with \fBnpm install \-g\fR (\fBsudo npm install \-g \-\-ignore\-scripts pi\-web\-access\fR). \fBauto\fR loads it when the sandbox finds it, \fBon\fR does the same and reports \fBAGENT_007\fR when it is missing, \fBoff\fR never loads it. Every request of the extension goes through the proxy like any other. Locked in the profile in the repository: loading third\-party code into the agent is the user\*(Aqs decision. Key \fBagent.pi.web_access\fR, type auto | on | off, default \fB"auto"\fR, environment \fBHUMANITL_AGENT__PI__WEB_ACCESS\fR.
+.SS agents
+.TP
+\fB\-\-agents\-agy\-credential\-writeback\fR[=\fItrue|false\fR]
+Whether a session may write the agent\*(Aqs checked credential file back into the isolated installation, so that a renewed login outlasts the session. The guard lets only this one file through, in the adapter\*(Aqs format, never older and never from another account (HUM\-520); with \fBfalse\fR nothing of a session stays in the isolated installation. Locked in the profile in the repository. Key \fBagents.agy.credential_writeback\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_AGENTS__AGY__CREDENTIAL_WRITEBACK\fR.
+.TP
+\fB\-\-agents\-agy\-inference\fR \fImodel\-server|own\fR
+Where this agent sends its inference (GitHub #112). \fBmodel\-server\fR (the default) uses only the model server Humanitl configures (\fBllm.endpoint\fR); an agent that reaches a model only this way (\fBOpenCode\fR, pi) does not start without it (\fBLLM_012\fR). \fBown\fR lets the agent use its own providers, for \fBOpenCode\fR for example its provider \fBopencode\fR (\fBOpenCode Zen\fR) with its free models: Humanitl then writes neither provider nor model for it and passes only the inference paths of these providers through without a decision. Prompts and files the agent read then go to the provider, only after the notice about cloud inference (\fBLLM_010\fR) and a confirmation (\fBLLM_011\fR). Any other provider the agent contacts on its own waits for a decision like any other request. An agent without this mode in Humanitl does not start with \fBown\fR (\fBLLM_013\fR). Locked in the profile in the repository: where prompts and files go is the user\*(Aqs decision. Key \fBagents.agy.inference\fR, type model\-server | own, default \fB"model\-server"\fR, environment \fBHUMANITL_AGENTS__AGY__INFERENCE\fR.
+.TP
+\fB\-\-agents\-agy\-source\fR \fIhost|depot|null\fR
+Where this agent comes from, \fBhost\fR or \fBdepot\fR; unset, \fBagents.source\fR applies. Switching back to \fBhost\fR keeps the isolated installation until \fBhumanitl agents remove\fR removes it. Locked in the profile in the repository; the project settings of the first\-start screen may set it per project, but not against a lock of your company. Key \fBagents.agy.source\fR, type host | depot | null, default \fB\-\fR, environment \fBHUMANITL_AGENTS__AGY__SOURCE\fR.
+.TP
+\fB\-\-agents\-claude\-credential\-writeback\fR[=\fItrue|false\fR]
+Whether a session may write the agent\*(Aqs checked credential file back into the isolated installation, so that a renewed login outlasts the session. The guard lets only this one file through, in the adapter\*(Aqs format, never older and never from another account (HUM\-520); with \fBfalse\fR nothing of a session stays in the isolated installation. Locked in the profile in the repository. Key \fBagents.claude.credential_writeback\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_AGENTS__CLAUDE__CREDENTIAL_WRITEBACK\fR.
+.TP
+\fB\-\-agents\-claude\-inference\fR \fImodel\-server|own\fR
+Where this agent sends its inference (GitHub #112). \fBmodel\-server\fR (the default) uses only the model server Humanitl configures (\fBllm.endpoint\fR); an agent that reaches a model only this way (\fBOpenCode\fR, pi) does not start without it (\fBLLM_012\fR). \fBown\fR lets the agent use its own providers, for \fBOpenCode\fR for example its provider \fBopencode\fR (\fBOpenCode Zen\fR) with its free models: Humanitl then writes neither provider nor model for it and passes only the inference paths of these providers through without a decision. Prompts and files the agent read then go to the provider, only after the notice about cloud inference (\fBLLM_010\fR) and a confirmation (\fBLLM_011\fR). Any other provider the agent contacts on its own waits for a decision like any other request. An agent without this mode in Humanitl does not start with \fBown\fR (\fBLLM_013\fR). Locked in the profile in the repository: where prompts and files go is the user\*(Aqs decision. Key \fBagents.claude.inference\fR, type model\-server | own, default \fB"model\-server"\fR, environment \fBHUMANITL_AGENTS__CLAUDE__INFERENCE\fR.
+.TP
+\fB\-\-agents\-claude\-source\fR \fIhost|depot|null\fR
+Where this agent comes from, \fBhost\fR or \fBdepot\fR; unset, \fBagents.source\fR applies. Switching back to \fBhost\fR keeps the isolated installation until \fBhumanitl agents remove\fR removes it. Locked in the profile in the repository; the project settings of the first\-start screen may set it per project, but not against a lock of your company. Key \fBagents.claude.source\fR, type host | depot | null, default \fB\-\fR, environment \fBHUMANITL_AGENTS__CLAUDE__SOURCE\fR.
+.TP
+\fB\-\-agents\-codex\-credential\-writeback\fR[=\fItrue|false\fR]
+Whether a session may write the agent\*(Aqs checked credential file back into the isolated installation, so that a renewed login outlasts the session. The guard lets only this one file through, in the adapter\*(Aqs format, never older and never from another account (HUM\-520); with \fBfalse\fR nothing of a session stays in the isolated installation. Locked in the profile in the repository. Key \fBagents.codex.credential_writeback\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_AGENTS__CODEX__CREDENTIAL_WRITEBACK\fR.
+.TP
+\fB\-\-agents\-codex\-inference\fR \fImodel\-server|own\fR
+Where this agent sends its inference (GitHub #112). \fBmodel\-server\fR (the default) uses only the model server Humanitl configures (\fBllm.endpoint\fR); an agent that reaches a model only this way (\fBOpenCode\fR, pi) does not start without it (\fBLLM_012\fR). \fBown\fR lets the agent use its own providers, for \fBOpenCode\fR for example its provider \fBopencode\fR (\fBOpenCode Zen\fR) with its free models: Humanitl then writes neither provider nor model for it and passes only the inference paths of these providers through without a decision. Prompts and files the agent read then go to the provider, only after the notice about cloud inference (\fBLLM_010\fR) and a confirmation (\fBLLM_011\fR). Any other provider the agent contacts on its own waits for a decision like any other request. An agent without this mode in Humanitl does not start with \fBown\fR (\fBLLM_013\fR). Locked in the profile in the repository: where prompts and files go is the user\*(Aqs decision. Key \fBagents.codex.inference\fR, type model\-server | own, default \fB"model\-server"\fR, environment \fBHUMANITL_AGENTS__CODEX__INFERENCE\fR.
+.TP
+\fB\-\-agents\-codex\-source\fR \fIhost|depot|null\fR
+Where this agent comes from, \fBhost\fR or \fBdepot\fR; unset, \fBagents.source\fR applies. Switching back to \fBhost\fR keeps the isolated installation until \fBhumanitl agents remove\fR removes it. Locked in the profile in the repository; the project settings of the first\-start screen may set it per project, but not against a lock of your company. Key \fBagents.codex.source\fR, type host | depot | null, default \fB\-\fR, environment \fBHUMANITL_AGENTS__CODEX__SOURCE\fR.
+.TP
+\fB\-\-agents\-encrypt\-credentials\fR[=\fItrue|false\fR]
+Whether the credential files of agents installed in isolation are stored encrypted (ChaCha20\-Poly1305, HUM\-523). The key lives only in the system keyring, never in a file next to the data; without a reachable keyring the background service refuses \fBtrue\fR. Switch it with \fBhumanitl config set agents.encrypt_credentials\fR or the switch in the section Agents: the background service then encrypts or decrypts the existing files. The background service decrypts them into the working copy of each session. Locked in the profile in the repository. Key \fBagents.encrypt_credentials\fR, type boolean, default \fBfalse\fR, environment \fBHUMANITL_AGENTS__ENCRYPT_CREDENTIALS\fR.
+.TP
+\fB\-\-agents\-opencode\-credential\-writeback\fR[=\fItrue|false\fR]
+Whether a session may write the agent\*(Aqs checked credential file back into the isolated installation, so that a renewed login outlasts the session. The guard lets only this one file through, in the adapter\*(Aqs format, never older and never from another account (HUM\-520); with \fBfalse\fR nothing of a session stays in the isolated installation. Locked in the profile in the repository. Key \fBagents.opencode.credential_writeback\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_AGENTS__OPENCODE__CREDENTIAL_WRITEBACK\fR.
+.TP
+\fB\-\-agents\-opencode\-inference\fR \fImodel\-server|own\fR
+Where this agent sends its inference (GitHub #112). \fBmodel\-server\fR (the default) uses only the model server Humanitl configures (\fBllm.endpoint\fR); an agent that reaches a model only this way (\fBOpenCode\fR, pi) does not start without it (\fBLLM_012\fR). \fBown\fR lets the agent use its own providers, for \fBOpenCode\fR for example its provider \fBopencode\fR (\fBOpenCode Zen\fR) with its free models: Humanitl then writes neither provider nor model for it and passes only the inference paths of these providers through without a decision. Prompts and files the agent read then go to the provider, only after the notice about cloud inference (\fBLLM_010\fR) and a confirmation (\fBLLM_011\fR). Any other provider the agent contacts on its own waits for a decision like any other request. An agent without this mode in Humanitl does not start with \fBown\fR (\fBLLM_013\fR). Locked in the profile in the repository: where prompts and files go is the user\*(Aqs decision. Key \fBagents.opencode.inference\fR, type model\-server | own, default \fB"model\-server"\fR, environment \fBHUMANITL_AGENTS__OPENCODE__INFERENCE\fR.
+.TP
+\fB\-\-agents\-opencode\-source\fR \fIhost|depot|null\fR
+Where this agent comes from, \fBhost\fR or \fBdepot\fR; unset, \fBagents.source\fR applies. Switching back to \fBhost\fR keeps the isolated installation until \fBhumanitl agents remove\fR removes it. Locked in the profile in the repository; the project settings of the first\-start screen may set it per project, but not against a lock of your company. Key \fBagents.opencode.source\fR, type host | depot | null, default \fB\-\fR, environment \fBHUMANITL_AGENTS__OPENCODE__SOURCE\fR.
+.TP
+\fB\-\-agents\-pi\-credential\-writeback\fR[=\fItrue|false\fR]
+Whether a session may write the agent\*(Aqs checked credential file back into the isolated installation, so that a renewed login outlasts the session. The guard lets only this one file through, in the adapter\*(Aqs format, never older and never from another account (HUM\-520); with \fBfalse\fR nothing of a session stays in the isolated installation. Locked in the profile in the repository. Key \fBagents.pi.credential_writeback\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_AGENTS__PI__CREDENTIAL_WRITEBACK\fR.
+.TP
+\fB\-\-agents\-pi\-inference\fR \fImodel\-server|own\fR
+Where this agent sends its inference (GitHub #112). \fBmodel\-server\fR (the default) uses only the model server Humanitl configures (\fBllm.endpoint\fR); an agent that reaches a model only this way (\fBOpenCode\fR, pi) does not start without it (\fBLLM_012\fR). \fBown\fR lets the agent use its own providers, for \fBOpenCode\fR for example its provider \fBopencode\fR (\fBOpenCode Zen\fR) with its free models: Humanitl then writes neither provider nor model for it and passes only the inference paths of these providers through without a decision. Prompts and files the agent read then go to the provider, only after the notice about cloud inference (\fBLLM_010\fR) and a confirmation (\fBLLM_011\fR). Any other provider the agent contacts on its own waits for a decision like any other request. An agent without this mode in Humanitl does not start with \fBown\fR (\fBLLM_013\fR). Locked in the profile in the repository: where prompts and files go is the user\*(Aqs decision. Key \fBagents.pi.inference\fR, type model\-server | own, default \fB"model\-server"\fR, environment \fBHUMANITL_AGENTS__PI__INFERENCE\fR.
+.TP
+\fB\-\-agents\-pi\-source\fR \fIhost|depot|null\fR
+Where this agent comes from, \fBhost\fR or \fBdepot\fR; unset, \fBagents.source\fR applies. Switching back to \fBhost\fR keeps the isolated installation until \fBhumanitl agents remove\fR removes it. Locked in the profile in the repository; the project settings of the first\-start screen may set it per project, but not against a lock of your company. Key \fBagents.pi.source\fR, type host | depot | null, default \fB\-\fR, environment \fBHUMANITL_AGENTS__PI__SOURCE\fR.
+.TP
+\fB\-\-agents\-source\fR \fIhost|depot\fR
+Where the agents come from, for every agent that says nothing under \fBagents.<id>.source\fR: \fBhost\fR (the default) looks for the program on this computer, \fBdepot\fR takes program, configuration and login from the isolated installation under the data folder of the background service (\fBhumanitl agents status\fR). Locked in the profile in the repository. Key \fBagents.source\fR, type host | depot, default \fB"host"\fR, environment \fBHUMANITL_AGENTS__SOURCE\fR.
+.SS audit
+.TP
+\fB\-\-audit\-anchor\-every\fR \fIVALUE\fR
+How often a record is an anchor (every n\-th), in the file and in the database at the same time. Someone with access to the file can cut off records after the last anchor at the end without the verification noticing; a smaller value makes this window smaller. The background service always anchors when it shuts down. Key \fBaudit.anchor_every\fR, type integer, default \fB100\fR, environment \fBHUMANITL_AUDIT__ANCHOR_EVERY\fR.
+.TP
+\fB\-\-audit\-fsync\-every\fR \fIVALUE\fR
+After how many records the background service forces the audit log to disk (fsync). It happens anyway after one second at the latest and before every anchor. Key \fBaudit.fsync_every\fR, type integer, default \fB50\fR, environment \fBHUMANITL_AUDIT__FSYNC_EVERY\fR.
+.TP
+\fB\-\-audit\-max\-bytes\fR \fIVALUE\fR
+Upper limit for the size of the audit log in bytes; 0 means no limit, otherwise 2097152 (2 MiB) to 1099511627776 (1 TiB). The same pass as for \fBaudit.retention_days\fR, at start\-up and daily after that, deletes whole records at the beginning of the log, oldest first, until the file, including the record \fBaudit.pruned\fR and its anchor, is below the limit; between two passes it can grow beyond it. The newest record always stays; if it is longer than 1 MiB, the log can stay above the limit with it, and the background service reports this in its log. A log whose links do not hold is not shortened. The pass briefly needs space for a copy of the remainder next to the file; if that is missing, the log stays as it was and the next pass tries again. Key \fBaudit.max_bytes\fR, type integer, default \fB0\fR, environment \fBHUMANITL_AUDIT__MAX_BYTES\fR.
+.TP
+\fB\-\-audit\-retention\-days\fR \fIVALUE\fR
+Days a record is kept in the audit log; 0 means forever. A daily pass deletes the older records at the beginning of the log and documents the cut with a record \fBaudit.pruned\fR including an anchor; the verification accepts a beginning documented this way and keeps reporting a beginning without it as a break. A log whose links do not hold is not shortened. What the deleted records contained, the log no longer proves afterwards; the anchors in \fBaudit_anchors\fR stay. Key \fBaudit.retention_days\fR, type integer, default \fB0\fR, environment \fBHUMANITL_AUDIT__RETENTION_DAYS\fR.
+.SS egress
+.TP
+\fB\-\-egress\-proxy\fR \fIVALUE\fR
+Address of a decision proxy of the user as \fBhttp://HOST:PORT\fR (mitmproxy, for example). When set, every allowed request of the agent leaves the background service through this proxy; \fBhttps\fR goes as a \fBCONNECT\fR tunnel in which Humanitl builds TLS anew, \fBhttp\fR as a request in absolute form. Requests of the background service itself (the search for model servers, the update check) stay direct. The check for private addresses applies to the destination, never to this proxy; it may run on \fB127.0.0.1\fR. Empty means: no decision proxy, nothing changes. Takes effect after the background service restarts. Key \fBegress.proxy\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_EGRESS__PROXY\fR.
+.TP
+\fB\-\-egress\-proxy\-auth\-ref\fR \fIVALUE\fR
+Reference to the credentials of the decision proxy as \fBUSER:PASSWORD\fR (split at the first colon; the password may contain spaces) in the keyring or, when it does not answer, in a file with \fB0600\fR (\fBCONFIG_019\fR), never the credentials themselves: \fBsecret\-service:humanitl/egress\-proxy\fR, on macOS \fBkeychain:humanitl/egress\-proxy\fR, or \fBfile:egress\-proxy\fR. It is set with \fBhumanitl egress auth set\fR or in the settings; the background service sends them as \fBProxy\-Authorization: Basic\fR to this proxy only. Empty means: no login. Key \fBegress.proxy_auth_ref\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_EGRESS__PROXY_AUTH_REF\fR.
+.TP
+\fB\-\-egress\-proxy\-ca\fR \fIVALUE\fR
+Absolute path of the PEM file with the CA of the decision proxy, for mitmproxy \fB~/.mitmproxy/mitmproxy\-ca\-cert.pem\fR (written out, without \fB~\fR). It is trusted only on the way through \fBegress.proxy\fR, in addition to the anchors from \fBtls.trust_system_store\fR, never on a direct connection. Takes effect after the background service restarts. Key \fBegress.proxy_ca\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_EGRESS__PROXY_CA\fR.
+.TP
+\fB\-\-egress\-proxy\-resolve\fR \fIproxy|humanitl\fR
+Who resolves the name of the destination when \fBegress.proxy\fR is set. \fBproxy\fR (the default): Humanitl resolves nothing and sends \fBCONNECT host:port\fR, the decision proxy resolves after its decision; before that Humanitl refuses only private IP literals and local names (\fBlocalhost\fR, \fB*.localhost\fR, \fB*.local\fR, \fB*.internal\fR, \fB*.home.arpa\fR and every name without a dot, such as \fBmetadata\fR), with both values, before anything is resolved. A public name that points to a private address is then the decision proxy\*(Aqs business. \fBhumanitl\fR: Humanitl resolves after its decision, checks the address as without a decision proxy and sends \fBCONNECT IP:PORT\fR; the DNS query then leaves the computer before the decision proxy has decided. Key \fBegress.proxy_resolve\fR, type proxy | humanitl, default \fB"proxy"\fR, environment \fBHUMANITL_EGRESS__PROXY_RESOLVE\fR.
+.TP
+\fB\-\-egress\-proxy\-response\-timeout\-secs\fR \fIVALUE\fR
+Seconds the background service waits through \fBegress.proxy\fR for the head of the response, also after a streamed upload, because a person may decide there. \fBCONNECT\fR and the TLS handshake keep \fBlimits.connect_timeout_secs\fR and \fBlimits.header_timeout_secs\fR. When the time runs out, the agent gets \fB502\fR. Key \fBegress.proxy_response_timeout_secs\fR, type integer, default \fB300\fR, environment \fBHUMANITL_EGRESS__PROXY_RESPONSE_TIMEOUT_SECS\fR.
+.SS experimental
+.TP
+\fB\-\-experimental\-h2\-upstream\fR[=\fItrue|false\fR]
+Offers HTTP/2 to the upstream. In M1 the proxy speaks only HTTP/1.1 upstream. Key \fBexperimental.h2_upstream\fR, type boolean, default \fBfalse\fR, environment \fBHUMANITL_EXPERIMENTAL__H2_UPSTREAM\fR.
+.SS findings
+.TP
+\fB\-\-findings\-email\-allow\-domains\fR \fIVALUE\fR
+Domains whose email addresses are not a finding, for example your own company. Key \fBfindings.email_allow_domains\fR, type list of string, default \fB[]\fR, environment \fBHUMANITL_FINDINGS__EMAIL_ALLOW_DOMAINS\fR.
+.TP
+\fB\-\-findings\-enabled\fR[=\fItrue|false\fR]
+Switches detection off entirely. Off means: no highlights, no pseudonyms. Key \fBfindings.enabled\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_FINDINGS__ENABLED\fR.
+.TP
+\fB\-\-findings\-ignored\-hashes\fR \fIVALUE\fR
+Checksums (SHA\-256, hex) of individual values that never appear as a finding again. Key \fBfindings.ignored_hashes\fR, type list of string, default \fB[]\fR, environment \fBHUMANITL_FINDINGS__IGNORED_HASHES\fR.
+.TP
+\fB\-\-findings\-user\-terms\fR \fIVALUE\fR
+Your own terms that count as a finding, for example a project name or a client name. Key \fBfindings.user_terms\fR, type list of string, default \fB[]\fR, environment \fBHUMANITL_FINDINGS__USER_TERMS\fR.
+.SS hold
+.TP
+\fB\-\-hold\-ask\-mode\fR \fIui|terminal|none|upstream\fR, \fB\-\-ask\fR
+Where the question is asked: in the interface, in the terminal, not at all, or \fBupstream\fR: a request without a rule or with \fBask\fR does not wait here but goes to the decision proxy from \fBegress.proxy\fR, which decides there (only with \fBegress.proxy\fR). \fBblock\fR stays final, \fBredact\fR still waits here. Key \fBhold.ask_mode\fR, type ui | terminal | none | upstream, default \fB"ui"\fR, environment \fBHUMANITL_HOLD__ASK_MODE\fR.
+.TP
+\fB\-\-hold\-hard\-block\-checksum\-secrets\fR[=\fItrue|false\fR]
+Lets requests with checksum\-verified secrets out only when edited; no rule and no approval sends them unchanged. Key \fBhold.hard_block_checksum_secrets\fR, type boolean, default \fBfalse\fR, environment \fBHUMANITL_HOLD__HARD_BLOCK_CHECKSUM_SECRETS\fR.
+.TP
+\fB\-\-hold\-timeout\-secs\fR \fIVALUE\fR
+Seconds a request waits for a decision before it ends as timed out. Key \fBhold.timeout_secs\fR, type integer, default \fB300\fR, environment \fBHUMANITL_HOLD__TIMEOUT_SECS\fR.
+.SS limits
+.TP
+\fB\-\-limits\-body\-timeout\-secs\fR \fIVALUE\fR
+Seconds of silence between two chunks of a body, not its total duration. Applies in both directions: to the client\*(Aqs request body (after that 408) and to the upstream\*(Aqs streamed response body (after that the stream is aborted and the recording is marked as truncated). A large upload and a long model stream may therefore take as long as they like, as long as they do not fall silent. Key \fBlimits.body_timeout_secs\fR, type integer, default \fB300\fR, environment \fBHUMANITL_LIMITS__BODY_TIMEOUT_SECS\fR.
+.TP
+\fB\-\-limits\-connect\-timeout\-secs\fR \fIVALUE\fR
+Seconds until the connection to the upstream is established. Key \fBlimits.connect_timeout_secs\fR, type integer, default \fB10\fR, environment \fBHUMANITL_LIMITS__CONNECT_TIMEOUT_SECS\fR.
+.TP
+\fB\-\-limits\-event\-buffer\fR \fIVALUE\fR
+Length of the event queue per client. If it overflows, the background service reports \fBLagged\fR. Key \fBlimits.event_buffer\fR, type integer, default \fB1024\fR, environment \fBHUMANITL_LIMITS__EVENT_BUFFER\fR.
+.TP
+\fB\-\-limits\-header\-timeout\-secs\fR \fIVALUE\fR
+Seconds within which the client must have sent its request headers. On a keep\-alive connection this is also the deadline until the next request, and so the only idle limit of the connection to the agent; while a request waits for a decision, it does not run. Key \fBlimits.header_timeout_secs\fR, type integer, default \fB30\fR, environment \fBHUMANITL_LIMITS__HEADER_TIMEOUT_SECS\fR.
+.TP
+\fB\-\-limits\-hold\-body\-cap\-bytes\fR \fIVALUE\fR
+Largest request whose body is kept in memory for the decision. Above that the proxy answers with 413, unless a rule \fBallow\fR or \fBask\fR with \fBstream: true\fR matches the request and \fBhold.hard_block_checksum_secrets\fR is off: then the body goes out streamed and unchecked. Key \fBlimits.hold_body_cap_bytes\fR, type integer, default \fB33554432\fR, environment \fBHUMANITL_LIMITS__HOLD_BODY_CAP_BYTES\fR.
+.TP
+\fB\-\-limits\-hold\-max\-bytes\fR \fIVALUE\fR
+Largest sum of the bodies of all flows that wait for a decision. Above that the proxy answers with 503. Key \fBlimits.hold_max_bytes\fR, type integer, default \fB268435456\fR, environment \fBHUMANITL_LIMITS__HOLD_MAX_BYTES\fR.
+.TP
+\fB\-\-limits\-hold\-max\-flows\fR \fIVALUE\fR
+Largest number of flows that wait for a decision at the same time. Above that the proxy answers with 503. Key \fBlimits.hold_max_flows\fR, type integer, default \fB200\fR, environment \fBHUMANITL_LIMITS__HOLD_MAX_FLOWS\fR.
+.TP
+\fB\-\-limits\-max\-client\-connections\fR \fIVALUE\fR
+Largest number of simultaneous connections from the sandbox per session. Above that the proxy answers with 503 and closes; a clock per span alone does not stop a process from tying up the same resources over many connections. Key \fBlimits.max_client_connections\fR, type integer, default \fB256\fR, environment \fBHUMANITL_LIMITS__MAX_CLIENT_CONNECTIONS\fR.
+.TP
+\fB\-\-limits\-max\-decompress\-ratio\fR \fIVALUE\fR
+Highest permitted ratio of decompressed to compressed bytes of a preview. Key \fBlimits.max_decompress_ratio\fR, type integer, default \fB100\fR, environment \fBHUMANITL_LIMITS__MAX_DECOMPRESS_RATIO\fR.
+.TP
+\fB\-\-limits\-preview\-cap\-bytes\fR \fIVALUE\fR
+Largest amount of body that the interface receives as a preview. Key \fBlimits.preview_cap_bytes\fR, type integer, default \fB8388608\fR, environment \fBHUMANITL_LIMITS__PREVIEW_CAP_BYTES\fR.
+.TP
+\fB\-\-limits\-recorder\-max\-body\-bytes\fR \fIVALUE\fR
+Largest body that the recording stores as a blob. Everything above that is only noted with a checksum. Key \fBlimits.recorder_max_body_bytes\fR, type integer, default \fB33554432\fR, environment \fBHUMANITL_LIMITS__RECORDER_MAX_BODY_BYTES\fR.
+.TP
+\fB\-\-limits\-registry\-max\-finished\-flows\fR \fIVALUE\fR
+Largest number of finished flows the background service keeps in memory. Above that the oldest finished one drops out; the recording has had it for a long time by then. Waiting and running flows do not count and never drop out. Without a recording the list shows only these last flows. Key \fBlimits.registry_max_finished_flows\fR, type integer, default \fB10000\fR, environment \fBHUMANITL_LIMITS__REGISTRY_MAX_FINISHED_FLOWS\fR.
+.SS llm
+.TP
+\fB\-\-llm\-active\fR \fIVALUE\fR
+The name of the active entry from \fBllm.servers\fR. Only its endpoint gets the stored access key and counts as LLM passthrough. Empty as long as there are no entries. Key \fBllm.active\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_LLM__ACTIVE\fR.
+.TP
+\fB\-\-llm\-api\-key\-ref\fR \fIVALUE\fR
+Reference to the endpoint\*(Aqs access key, never the key itself: \fBsecret\-service:humanitl/llm\fR for the system keyring, on macOS \fBkeychain:humanitl/llm\fR, or \fBfile:llm\fR for a file with \fB0600\fR under \fB$XDG_DATA_HOME/humanitl/keys\fR. It is set with \fBhumanitl llm key set\fR or in the settings; the agent gets the key as a file in the sandbox, never via the command line. Empty means: no key. Key \fBllm.api_key_ref\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_LLM__API_KEY_REF\fR.
+.TP
+\fB\-\-llm\-cloud\fR \fIallow|block\fR
+Whether inference may leave this computer or your own network (GitHub #113). \fBallow\fR (the default) admits a model server outside and an agent\*(Aqs own providers (\fBagents.<id>.inference = "own"\fR), behind the notice about cloud inference (\fBLLM_010\fR, \fBLLM_011\fR). \fBblock\fR keeps inference local: a start whose agent would send it to a provider outside is refused with \fBLLM_014\fR, even with a confirmation; no passthrough to a host outside is set up, and \fBhumanitl llm server add\fR and \fBuse\fR as well as choosing a server in the app refuse a server outside. Local is what triggers no notice about cloud inference either: loopback, private addresses, names of your own network and a saved server with \fBlocal = true\fR. Across all levels the strictest value applies: the profile in the repository, the project settings, a profile, the environment and the session can switch the block on, never off when another level has set it. Humanitl\*(Aqs own update check is a separate switch (\fBupdate.check\fR) that the block does not touch. Key \fBllm.cloud\fR, type allow | block, default \fB"allow"\fR, environment \fBHUMANITL_LLM__CLOUD\fR.
+.TP
+\fB\-\-llm\-endpoint\fR \fIVALUE\fR, \fB\-\-llm\fR
+OpenAI\-compatible endpoint in the LAN. Traffic there never waits for a decision, but it is recorded. Key \fBllm.endpoint\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_LLM__ENDPOINT\fR.
+.TP
+\fB\-\-llm\-models\fR \fIVALUE\fR
+Models the endpoint offers. Empty means: the agent gets a placeholder model and a warning. Key \fBllm.models\fR, type list of string, default \fB[]\fR, environment \fBHUMANITL_LLM__MODELS\fR.
+.TP
+\fB\-\-llm\-passthrough\-paths\fR \fIVALUE\fR
+Path prefixes that count as LLM passthrough. A prefix should name one endpoint, not a whole API surface: the agent adapter therefore replaces \fB/v1/\fR and \fB/api/\fR with the endpoints that do inference, so that \fBPOST /api/pull\fR and \fBPOST /v1/files\fR do not go out without asking. A path that names more stays as it stands here. Key \fBllm.passthrough_paths\fR, type list of string, default \fB["/v1/","/api/"]\fR, environment \fBHUMANITL_LLM__PASSTHROUGH_PATHS\fR.
+.TP
+\fB\-\-llm\-server\fR \fIVALUE\fR
+The name of an entry from \fBllm.servers\fR that applies to the session instead of \fBllm.active\fR: set in the profile in the repository, in a profile or for one session (\fBhumanitl run \-\-llm NAME\fR). It only chooses among the saved servers and never defines an endpoint, a model or a key itself. Order: session before project before profile before \fBllm.active\fR. A name that does not exist keeps the session from starting. Key \fBllm.server\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_LLM__SERVER\fR.
+.TP
+\fBllm.servers\fR
+Saved model servers, one entry per name with \fBendpoint\fR, \fBmodels\fR and \fBapi_key_ref\fR (\fBsecret\-service:humanitl/NAME\fR, on macOS \fBkeychain:humanitl/NAME\fR). The entry that \fBllm.active\fR names supplies \fBllm.endpoint\fR, \fBllm.models\fR and \fBllm.api_key_ref\fR; the flat keys are its view. A name has 1 to 32 characters \fBa\-z\fR, \fB0\-9\fR, \fB\-\fR and \fB_\fR. The table is maintained with \fBhumanitl llm server\fR or in the settings; a change applies from the next session on. An entry with \fBlocal = true\fR is a server in your own network whose name looks public: sessions with it show no notice about cloud inference (HUM\-516), and under \fBllm.cloud = "block"\fR it can still be chosen. The mark is set and removed with \fBhumanitl llm server add|edit NAME \-\-local[=false]\fR or in the settings; a project never sets it (GitHub #115). Only in \fBconfig.toml\fR and the environment (\fBHUMANITL_LLM__SERVERS\fR); there is no flag.
+.SS pseudonyms
+.TP
+\fB\-\-pseudonyms\-max\-response\-bytes\fR \fIVALUE\fR
+Largest response that is buffered for swapping back. Everything above that passes through unchanged. Key \fBpseudonyms.max_response_bytes\fR, type integer, default \fB8388608\fR, environment \fBHUMANITL_PSEUDONYMS__MAX_RESPONSE_BYTES\fR.
+.TP
+\fB\-\-pseudonyms\-translate\-responses\fR[=\fItrue|false\fR]
+Replaces pseudonyms in text responses with the original value again. Key \fBpseudonyms.translate_responses\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_PSEUDONYMS__TRANSLATE_RESPONSES\fR.
+.SS recorder
+.TP
+\fB\-\-recorder\-inline\-max\-bytes\fR \fIVALUE\fR
+Bodies up to this size are stored in the database, larger ones as a file in the blob store. Key \fBrecorder.inline_max_bytes\fR, type integer, default \fB262144\fR, environment \fBHUMANITL_RECORDER__INLINE_MAX_BYTES\fR.
+.TP
+\fB\-\-recorder\-retention\-days\fR \fIVALUE\fR
+Days a recording (requests, responses, bodies) is kept; 0 means never delete. A daily pass deletes what is older and notes every deletion in the audit log (\fBrecorder.retention_applied\fR). The period implements the storage limitation of GDPR Art. 5(1)(e): personal data in requests does not stay around longer than necessary. This pass never deletes the tamper\-evident log. Key \fBrecorder.retention_days\fR, type integer, default \fB180\fR, environment \fBHUMANITL_RECORDER__RETENTION_DAYS\fR.
+.SS resolver
+.TP
+\fB\-\-resolver\-cache\-ttl\-secs\fR \fIVALUE\fR
+Seconds an answer stays in the cache. Key \fBresolver.cache_ttl_secs\fR, type integer, default \fB300\fR, environment \fBHUMANITL_RESOLVER__CACHE_TTL_SECS\fR.
+.TP
+\fB\-\-resolver\-nameserver\fR \fIVALUE\fR
+Name server as \fBIP:Port\fR; without a port, 53 applies. When set, the background service asks only this server after an approval, over UDP with TCP fallback, and neither \fB/etc/resolv.conf\fR nor \fB/etc/hosts\fR. Empty means: the system\*(Aqs name service. Key \fBresolver.nameserver\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_RESOLVER__NAMESERVER\fR.
+.TP
+\fBresolver.overrides\fR
+Fixed mappings from host name to address, before any query. When not empty, start\-up reports it as \fBCONFIG_016\fR, so that the test lever does not sit unnoticed in an everyday session. Only in \fBconfig.toml\fR and the environment (\fBHUMANITL_RESOLVER__OVERRIDES\fR); there is no flag.
+.TP
+\fB\-\-resolver\-prefer\fR \fIipv4|ipv6\fR
+Which address family is preferred when both are available. Key \fBresolver.prefer\fR, type ipv4 | ipv6, default \fB"ipv4"\fR, environment \fBHUMANITL_RESOLVER__PREFER\fR.
+.TP
+\fB\-\-resolver\-test\-ca\fR \fIVALUE\fR
+Additional CA for tests, as PEM and with an absolute path. Applies only when the background service was started with \fB\-\-allow\-test\-ca\fR; without the flag the key is not accepted. A path that is not absolute is refused on load, with and without the flag, instead of being resolved against the current directory. Set it only in test sessions, never in everyday use. Key \fBresolver.test_ca\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_RESOLVER__TEST_CA\fR.
+.SS sandbox
+.TP
+\fB\-\-sandbox\-backend\fR \fIauto|bwrap|podman|seatbelt|qemu\fR, \fB\-\-backend\fR
+Which sandbox backend starts. \fBauto\fR, the default, is bubblewrap on Linux and Seatbelt on macOS. A chosen backend never falls back to another: if it does not exist on this system, the start refuses with \fBSANDBOX_034\fR; if it lies below \fBsandbox.min_isolation\fR, with \fBSANDBOX_035\fR; if the sandbox profile asks for another one, with \fBSANDBOX_036\fR. \fBqemu\fR, the level "Own kernel" on Linux on x86\-64, is admitted since HUM\-449: a start with it runs in a micro\-VM with its own guest kernel, and when one of its preconditions is missing, it refuses with \fBSANDBOX_045\fR; macOS does not have it. Locked in the profile in the repository; a client may set the key for one session (\fBcli_overrides\fR), and the lower limit applies then too. Key \fBsandbox.backend\fR, type auto | bwrap | podman | seatbelt | qemu, default \fB"auto"\fR, environment \fBHUMANITL_SANDBOX__BACKEND\fR.
+.TP
+\fBsandbox.env\fR
+Additional environment variables for the sandbox; they override entries of the same name from the profile\*(Aqs \fB[env]\fR. The key can be set from the process environment and is therefore only as trustworthy as the shell Humanitl starts from; the dynamic linker\*(Aqs variables (\fBLD_PRELOAD\fR, \fBLD_AUDIT\fR, \fBLD_LIBRARY_PATH\fR) are therefore refused, as they would run before the shim\*(Aqs seccomp filter. Only in \fBconfig.toml\fR and the environment (\fBHUMANITL_SANDBOX__ENV\fR); there is no flag.
+.TP
+\fB\-\-sandbox\-min\-isolation\fR \fIpolicy|namespaces|kernel\fR
+The weakest isolation level a session may start with: \fBpolicy\fR (Kernel policy, Seatbelt), \fBnamespaces\fR (Namespaces (shared kernel); bubblewrap, Podman) or \fBkernel\fR (Own kernel: a guest kernel of its own in a micro\-VM, the backend \fBqemu\fR). If the chosen backend lies below it, the start refuses with \fBSANDBOX_035\fR instead of taking another one. Across all levels the strictest value applies, not the top one: a profile in the repository may raise the lower limit, and neither a project nor the environment nor the command line lowers it below what another level asks for. Key \fBsandbox.min_isolation\fR, type policy | namespaces | kernel, default \fB"policy"\fR, environment \fBHUMANITL_SANDBOX__MIN_ISOLATION\fR.
+.TP
+\fB\-\-sandbox\-mode\fR \fIauto|direct|disposable\fR
+Where the agent\*(Aqs changes go. \fBdirect\fR writes into the project folder; \fBdisposable\fR puts the project folder read\-only beneath a layer (in memory on Linux), and after the session the person decides which changes to keep (\fBhumanitl sandbox changes\fR, \fBapply\fR, \fBdiscard\fR). \fBauto\fR, the default, is \fBdisposable\fR where the system can do it (Linux, bubblewrap 0.11 or newer, runtime directory on tmpfs, project mounted writable), otherwise \fBdirect\fR, and the start then says why with \fBSANDBOX_033\fR (HUM\-357). A \fBdisposable\fR set explicitly never falls back: where it is not possible, the start refuses with \fBSANDBOX_030\fR. On macOS the layer is an APFS clone of the project instead of an overlay; if the clone fails, the same rule applies (HUM\-374). Key \fBsandbox.mode\fR, type auto | direct | disposable, default \fB"auto"\fR, environment \fBHUMANITL_SANDBOX__MODE\fR.
+.TP
+\fB\-\-sandbox\-podman\-cpus\fR \fIVALUE\fR
+Number of CPUs of the sandbox, at least 1 and at most the number of CPUs the background service may use. The start of this backend checks the upper limit (\fBCONFIG_003\fR), not the loading. Empty means: the start derives it from the host (half its CPUs, at least 1, at most 4). Key \fBsandbox.podman.cpus\fR, type integer, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__PODMAN__CPUS\fR.
+.TP
+\fB\-\-sandbox\-podman\-image\fR \fIVALUE\fR
+The image for \fBrootfs = "image"\fR, always with a digest (\fBname@sha256:\fR and 64 hex digits); required with \fBrootfs = "image"\fR. Before every start the background service checks that exactly this digest is in the local store (otherwise \fBSANDBOX_043\fR); a start never pulls, only \fBhumanitl sandbox image pull\fR does, and the pull uses the network directly, not through the proxy. Key \fBsandbox.podman.image\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__PODMAN__IMAGE\fR.
+.TP
+\fB\-\-sandbox\-podman\-memory\-mib\fR \fIVALUE\fR
+Memory of the sandbox in MiB, at least 256 and at most the memory of the host. The start of this backend checks the upper limit (\fBCONFIG_003\fR), not the loading: a value above this computer holds up no other backend. Empty means: the start derives it from the host (half its memory, at most 4096), so that the default holds on every computer. Key \fBsandbox.podman.memory_mib\fR, type integer, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__PODMAN__MEMORY_MIB\fR.
+.TP
+\fB\-\-sandbox\-podman\-pids\-limit\fR \fIVALUE\fR
+Largest number of processes and threads in the sandbox, at least 64. Key \fBsandbox.podman.pids_limit\fR, type integer, default \fB4096\fR, environment \fBHUMANITL_SANDBOX__PODMAN__PIDS_LIMIT\fR.
+.TP
+\fB\-\-sandbox\-podman\-program\fR \fIVALUE\fR
+The program \fBpodman\fR, as an absolute path. Empty means: the search in the \fBPATH\fR of the background service. Key \fBsandbox.podman.program\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__PODMAN__PROGRAM\fR.
+.TP
+\fB\-\-sandbox\-podman\-rootfs\fR \fIhost|image\fR
+The root of the sandbox: \fBhost\fR is an empty, read\-only directory with the mounts of the sandbox profile, \fBimage\fR a local OCI image from \fBsandbox.podman.image\fR, which a start never pulls. Key \fBsandbox.podman.rootfs\fR, type host | image, default \fB"host"\fR, environment \fBHUMANITL_SANDBOX__PODMAN__ROOTFS\fR.
+.TP
+\fB\-\-sandbox\-podman\-runtime\fR \fIcrun\fR, \fB\-\-podman\-runtime\fR
+The OCI runtime: \fBcrun\fR, which shares the kernel of the host (level \fBnamespaces\fR). Not Podman but the backend \fBqemu\fR starts its own guest kernel; loading refuses the earlier runtime for that with \fBCONFIG_023\fR. Key \fBsandbox.podman.runtime\fR, type crun, default \fB"crun"\fR, environment \fBHUMANITL_SANDBOX__PODMAN__RUNTIME\fR.
+.TP
+\fB\-\-sandbox\-podman\-start\-timeout\-secs\fR \fIVALUE\fR
+Seconds a start waits for the running sandbox before it gives up, 1 to 600. Key \fBsandbox.podman.start_timeout_secs\fR, type integer, default \fB30\fR, environment \fBHUMANITL_SANDBOX__PODMAN__START_TIMEOUT_SECS\fR.
+.TP
+\fB\-\-sandbox\-profile\fR \fIVALUE\fR
+Name of the profile under \fBprofiles/sandbox/\fR, without extension. Key \fBsandbox.profile\fR, type string, default \fB"default"\fR, environment \fBHUMANITL_SANDBOX__PROFILE\fR.
+.TP
+\fB\-\-sandbox\-qemu\-cpus\fR \fIVALUE\fR
+Number of virtual CPUs of the micro\-VM, at least 1 and at most the number of CPUs the background service may use. The start of this backend checks the upper limit (\fBCONFIG_003\fR), not the loading. Empty means: the start derives it from the host (half its CPUs, at least 1, at most 4). Key \fBsandbox.qemu.cpus\fR, type integer, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__QEMU__CPUS\fR.
+.TP
+\fB\-\-sandbox\-qemu\-kernel\fR \fIVALUE\fR
+The kernel image of the guest, as the absolute path of a readable file. Empty means: the kernel of the host, \fB/boot/vmlinuz\-\fR with the version from \fBuname \-r\fR. Key \fBsandbox.qemu.kernel\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__QEMU__KERNEL\fR.
+.TP
+\fB\-\-sandbox\-qemu\-memory\-mib\fR \fIVALUE\fR
+Memory of the micro\-VM in MiB, at least 256 and at most the memory of the host. The start of this backend checks the upper limit (\fBCONFIG_003\fR), not the loading: a value above this computer holds up no other backend. Empty means: the start derives it from the host (half its memory, at most 4096). Key \fBsandbox.qemu.memory_mib\fR, type integer, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__QEMU__MEMORY_MIB\fR.
+.TP
+\fB\-\-sandbox\-qemu\-modules\fR \fIVALUE\fR
+The directory of the modules of this kernel, as an absolute path; the guest loads the modules for vsock from it and then locks the loading of further ones. Empty means: \fB/usr/lib/modules/\fR with the version of the kernel. Key \fBsandbox.qemu.modules\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__QEMU__MODULES\fR.
+.TP
+\fB\-\-sandbox\-qemu\-qemu\fR \fIVALUE\fR
+The emulator of the machine (\fBqemu\-system\-x86_64\fR), as an absolute path. Empty means: the search in the \fBPATH\fR of the background service. Key \fBsandbox.qemu.qemu\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__QEMU__QEMU\fR.
+.TP
+\fB\-\-sandbox\-qemu\-start\-timeout\-secs\fR \fIVALUE\fR
+Seconds a start waits for the guest before it gives up, 1 to 600. Key \fBsandbox.qemu.start_timeout_secs\fR, type integer, default \fB30\fR, environment \fBHUMANITL_SANDBOX__QEMU__START_TIMEOUT_SECS\fR.
+.TP
+\fB\-\-sandbox\-qemu\-vhost\-device\-vsock\fR \fIVALUE\fR
+The vsock device of the door (\fBvhost\-device\-vsock\fR), as an absolute path. Empty means: the search in the \fBPATH\fR of the background service. Key \fBsandbox.qemu.vhost_device_vsock\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__QEMU__VHOST_DEVICE_VSOCK\fR.
+.TP
+\fB\-\-sandbox\-qemu\-virtiofsd\fR \fIVALUE\fR
+The service for the file systems of the guest (\fBvirtiofsd\fR), as an absolute path. Empty means: the search in the \fBPATH\fR of the background service, then \fB/usr/libexec/virtiofsd\fR. Key \fBsandbox.qemu.virtiofsd\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__QEMU__VIRTIOFSD\fR.
+.TP
+\fB\-\-sandbox\-work\-dir\fR \fIVALUE\fR, \fB\-\-work\fR
+Project folder that is mounted as \fB/work\fR. Empty means: the current directory. Key \fBsandbox.work_dir\fR, type string, optional, default \fB\-\fR, environment \fBHUMANITL_SANDBOX__WORK_DIR\fR.
+.TP
+\fB\-\-sandbox\-work\-mode\fR \fIro|rw\fR, \fB\-\-work\-mode\fR
+Whether the agent may write in the project folder. Key \fBsandbox.work_mode\fR, type ro | rw, default \fB"rw"\fR, environment \fBHUMANITL_SANDBOX__WORK_MODE\fR.
+.SS terminal
+.TP
+\fB\-\-terminal\-bell\-on\-hold\fR[=\fItrue|false\fR]
+A new request that waits for a decision rings in the terminal of the session (\fBhumanitl sandbox attach\fR, \fBhumanitl run \-\- CMD\fR at a terminal, \fBhumanitl go\fR): one \fBBEL\fR byte between two whole chunks of the agent\*(Aqs output, never inside a control sequence, at most one per second. The command line never writes text into the agent\*(Aqs terminal for it. While a view stands over the agent (settings, Decisions, help), nothing rings; the view Decisions shows the new request itself. \fBfalse\fR turns the bell off; the interface and the system notification still report the request. Key \fBterminal.bell_on_hold\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_TERMINAL__BELL_ON_HOLD\fR.
+.TP
+\fB\-\-terminal\-direct\-keys\fR[=\fItrue|false\fR]
+\fBCtrl+,\fR opens the settings without the prefix, but only while the agent has switched on the kitty keyboard protocol in the terminal (\fBCSI > flags u\fR, switched off with \fBCSI < u\fR): only then does the terminal send a sequence of its own for this key (\fBCSI 44 ; 5 u\fR). The command line never switches the protocol on itself. With \fBfalse\fR, or without a prefix (\fBterminal.prefix = "none"\fR), this sequence goes to the agent as well. Key \fBterminal.direct_keys\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_TERMINAL__DIRECT_KEYS\fR.
+.TP
+\fB\-\-terminal\-on\-close\fR \fIdetach|stop\fR
+What closing the terminal of \fBhumanitl go\fR does to the session (GitHub #13): \fBdetach\fR (the default) closes only this terminal, the session keeps running in the background, and a later \fBhumanitl go\fR in the same folder, \fBhumanitl sandbox attach\fR or the interface open it again; \fBhumanitl sessions\fR shows it without an open terminal. \fBstop\fR ends the session as before #13. The key applies to a session this \fBgo\fR started: a second \fBgo\fR that opened a running session again never stops it, not even on \fBSIGTERM\fR. Closed means \fBSIGHUP\fR, for example from a closed window or a dropped SSH connection; \fBSIGTERM\fR always stops a session this \fBgo\fR started. Applies to \fBhumanitl go\fR only: \fBhumanitl run\fR always stops its session when its terminal closes, the interface always leaves it running. A session in the background with waiting requests waits until someone decides or \fBhold.timeout_secs\fR runs out; its requests still stand in the interface, in Decisions of a terminal that opens it again, and under \fBhumanitl intercept\fR. Key \fBterminal.on_close\fR, type detach | stop, default \fB"detach"\fR, environment \fBHUMANITL_TERMINAL__ON_CLOSE\fR.
+.TP
+\fB\-\-terminal\-prefix\fR \fIVALUE\fR
+The prefix key in the terminal of a session (\fBhumanitl sandbox attach\fR, \fBhumanitl run \-\- CMD\fR at a terminal, \fBhumanitl go\fR): \fBctrl\-a\fR to \fBctrl\-z\fR, \fBctrl\-\\\fR, \fBctrl\-]\fR, \fBctrl\-^\fR, \fBctrl\-_\fR, or \fBnone\fR, in which case there is none and every byte goes to the agent. A fixed table follows: \fBd\fR keeps the session running in the background, \fB,\fR settings over the agent, \fBEsc\fR returns to it, \fBi\fR Decisions over the agent: decide the requests that wait for a decision, \fBEsc\fR returns, \fB?\fR shows this table. The prefix twice or its letter sends it once to the agent, so \fBCtrl+B\fR reaches a tmux in the sandbox and a shell for which it means one character back; any other key passes on unchanged together with the prefix. \fBctrl\-[\fR is excluded because every arrow key begins with this byte, and \fBctrl\-h\fR, \fBctrl\-i\fR, \fBctrl\-j\fR and \fBctrl\-m\fR because backspace, tab and enter send the same bytes. The old name \fBterminal.detach_prefix\fR still works. \fB\-\-prefix\fR (or \fB\-\-detach\-keys\fR) overrides the value for one invocation. Key \fBterminal.prefix\fR, type string, default \fB"ctrl\-b"\fR, environment \fBHUMANITL_TERMINAL__PREFIX\fR.
+.TP
+\fB\-\-terminal\-splash\fR[=\fItrue|false\fR]
+The loading animation of \fBhumanitl go\fR: a rotating fist from the logo while the session starts, at least one second and never longer than the start. It appears only when output and error output are a terminal and \fB\-\-json\fR is absent, without colour under \fBNO_COLOR\fR. \fBfalse\fR turns it off. Key \fBterminal.splash\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_TERMINAL__SPLASH\fR.
+.SS tls
+.TP
+\fB\-\-tls\-trust\-system\-store\fR[=\fItrue|false\fR]
+Trusts, for the destination, the roots from the system\*(Aqs certificate store (\fB/etc/ssl/certs\fR), like \fBcurl\fR and the browser: a company CA or a CA installed with \fBupdate\-ca\-certificates\fR is accepted. When off, only the public roots from \fBwebpki\-roots\fR apply. Takes effect after the background service restarts; the profile in the repository cannot set the key. Key \fBtls.trust_system_store\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_TLS__TRUST_SYSTEM_STORE\fR.
+.SS ui
+.TP
+\fB\-\-ui\-language\fR \fIen|de\fR
+Language of the interface. Key \fBui.language\fR, type en | de, default \fB"en"\fR, environment \fBHUMANITL_UI__LANGUAGE\fR.
+.TP
+\fB\-\-ui\-notifications\fR[=\fItrue|false\fR]
+System notification when a request is waiting and the window is not in front. Key \fBui.notifications\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_UI__NOTIFICATIONS\fR.
+.TP
+\fB\-\-ui\-terminal\-notices\fR[=\fItrue|false\fR]
+The notice line of the background service when one of the agent\*(Aqs requests waits for a decision or has been decided. It goes to every client as a frame of its own, never into the agent\*(Aqs byte stream: whoever sits at the terminal sees it in the footer of the settings over the agent; the command line does not write it into the agent\*(Aqs terminal (GitHub #12), where \fBterminal.bell_on_hold\fR rings instead; only when its output goes to a file or a pipe does it stand there between the bytes. The interface shows it in the strip above the terminal. The strip stays in any case, because it comes from the event stream; this switch only concerns the frame. Key \fBui.terminal_notices\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_UI__TERMINAL_NOTICES\fR.
+.TP
+\fB\-\-ui\-theme\fR \fIdark|light|system\fR
+Appearance of the interface. Key \fBui.theme\fR, type dark | light | system, default \fB"dark"\fR, environment \fBHUMANITL_UI__THEME\fR.
+.SS update
+.TP
+\fB\-\-update\-check\fR[=\fItrue|false\fR]
+Asks GitHub (\fBapi.github.com\fR, \fBgithub.com\fR) at most once a day whether there is a newer release, and checks its signed manifest. Only what every download sends is sent; nothing is installed without a click. When off, the background service asks only when someone checks explicitly (\fBhumanitl update check\fR, "Check now"). The profile in the repository cannot set the key. Key \fBupdate.check\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_UPDATE__CHECK\fR.
+.SH ENVIRONMENT
+.TP
+\fBHUMANITL_SECTION__KEY\fR
+Sets a configuration key, named as its path in capitals with \fB__\fR between the levels: \fBhold.timeout_secs\fR is \fBHUMANITL_HOLD__TIMEOUT_SECS\fR. A flag wins over it; it wins over a profile and \fBconfig.toml\fR. An unknown key in the environment is a warning, not an error.
+.TP
+\fBXDG_CONFIG_HOME, XDG_DATA_HOME, XDG_RUNTIME_DIR\fR
+Where the configuration, the data and the socket of the background service live (see FILES).
+.TP
+\fBVISUAL, EDITOR\fR
+The editor of \fBhumanitl config edit\fR.
+.TP
+\fBNO_COLOR\fR
+Output without colour, also the loading animation of \fBhumanitl go\fR.
+.SH FILES
+.TP
+\fB$XDG_CONFIG_HOME/humanitl/config.toml\fR
+The configuration.
+.TP
+\fB$XDG_CONFIG_HOME/humanitl/rules.yaml\fR
+The rules.
+.TP
+\fB$XDG_CONFIG_HOME/humanitl/profiles/NAME.toml\fR
+Your profiles (\fB\-\-profile NAME\fR).
+.TP
+\fBPROJECT/.humanitl/profile.toml\fR
+The profile in the repository of a project; it may set only the keys the schema admits for a project.
+.TP
+\fB$XDG_DATA_HOME/humanitl/\fR
+The recording (\fBhumanitl.db\fR, \fBblobs/\fR), the tamper\-evident log (\fBaudit/audit.jsonl\fR), the local CA (\fBca/\fR) and the agents installed in isolation.
+.TP
+\fB$XDG_RUNTIME_DIR/humanitl/daemon.sock\fR
+The socket of the background service; without \fBXDG_RUNTIME_DIR\fR, \fB/run/user/UID\fR applies.
+.PP
+\fBhumanitl config paths\fR prints the directories of this computer, on macOS under \fB~/Library\fR. \fBhumanitl daemon logs\fR shows the log of the background service.
+.SH "EXIT STATUS"
+.TP
+\fB0\fR
+The command did what it says.
+.TP
+\fB1\fR
+A user error; the diagnostic on stderr says what and why.
+.TP
+\fB2\fR
+The background service is not reachable.
+.TP
+\fB3\fR
+A sandbox isolation check failed.
+.TP
+\fB4\fR
+A security violation, for example an authority mismatch.
+.TP
+\fB10\fR
+\fBhumanitl rules test\fR: the request would be blocked.
+.TP
+\fB11\fR
+\fBhumanitl rules test\fR: the request would wait for a decision.
+.PP
+\fBhumanitl run\fR and \fBhumanitl go\fR pass on the exit code of the agent; a signal becomes 128 + n. A failing command writes a diagnostic block to stderr, or with \fB\-\-json\fR one line of JSON to stdout.
+.SH EXAMPLES
+.TP
+\fBhumanitl daemon install && humanitl sandbox check\fR
+Set up the background service and check the sandbox on this computer.
+.TP
+\fBhumanitl go claude\fR
+Start Claude Code in the current folder and land in its terminal.
+.TP
+\fBhumanitl run \-\-ask terminal \-\- bash\fR
+A shell in the sandbox; requests wait for a decision in this terminal.
+.TP
+\fBhumanitl \-\-hold\-timeout\-secs 60 run\fR
+A session whose requests wait at most one minute for a decision.
+.TP
+\fBhumanitl rules add \-\-action allow \-\-host \*(Aq**.github.com\*(Aq\fR
+Allow every request to GitHub from now on.
+.TP
+\fBhumanitl help sandbox\fR
+The short help of one command; \fBman humanitl\-sandbox\fR is the long one.
+.SH "SEE ALSO"
+.PP
+Each command has a page of its own, such as \fBhumanitl\-go\fR(1) and \fBhumanitl\-sandbox\-check\fR(1). Without a man database, as from the AppImage or on macOS, \fBhumanitl \-\-man [COMMAND ...]\fR prints a page as roff: \fBhumanitl \-\-man | man \-l \-\fR on Linux, \fBhumanitl \-\-man | mandoc \-a\fR on macOS. \fB\-\-man\fR must be the first argument: \fBhumanitl \-\-man sandbox check\fR prints \fBhumanitl\-sandbox\-check\fR(1).
+.PP
+The documentation of Humanitl: \fBhttps://github.com/nurkert/Humanitl/tree/main/docs\fR.

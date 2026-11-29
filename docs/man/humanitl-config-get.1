@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-config-get 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-config\-get \- Print the resolved value of one key, or of every key without one
+.SH SYNOPSIS
+\fBhumanitl config get\fR [\fB\-\-json\fR] [\fB\-\-origin\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIKEY\fR] 
+.SH DESCRIPTION
+.PP
+Print the resolved value of one key, or of every key without one
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-origin\fR
+Add the layer that set each value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fIKEY\fR]
+The path of the key, separated by dots; without it every leaf value
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-config\fR(1)

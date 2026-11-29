@@ -10,9 +10,23 @@ This document describes `humanitl run`, `humanitl go`, `humanitl doctor`, `human
 `humanitl audit` and the three `humanitl daemon` commands in full, `humanitl projects`,
 `humanitl app` and `humanitl settings` in short, and the
 remaining subcommands only as far as they concern `run`. Every flag of every
-command is in the [CLI reference](reference/cli.md). The canonical list of
-all subcommands is in `backlog/CONVENTIONS.md` 3.8, the schema of all
-configuration flags in `docs/CONFIG.md`.
+command, the configuration flags included, is on the manual page
+`humanitl(1)` and the pages of the commands (see below); the
+[CLI reference](reference/cli.md) collects the help texts. The canonical list of
+all subcommands is in `backlog/CONVENTIONS.md` 3.8.
+
+`humanitl --help` shows only the commands and the few switches of every
+command; `humanitl help COMMAND` shows the help of one command. The full
+reference is the manual: `man humanitl` describes sessions and decisions,
+lists every configuration flag (`--hold-timeout-secs` and the others, which
+`--help` does not show) with its description, the environment, the files and
+the exit codes, and `man humanitl-sandbox-check` and the other pages describe
+one command each. The pages are generated from the same definitions as
+`--help` into `docs/man/` (`make man`) and installed with every
+package. Without a man database, as from the AppImage or on macOS,
+`humanitl --man [COMMAND ...]` prints a page: `humanitl --man | man -l -` on
+Linux, `humanitl --man | mandoc -a` on macOS. `humanitl config schema` prints
+the configuration schema.
 
 ## `humanitl run`
 

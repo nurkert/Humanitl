@@ -1,0 +1,60 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-llm-server-edit 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-llm\-server\-edit \- Change the address or models of a saved server
+.SH SYNOPSIS
+\fBhumanitl llm server edit\fR [\fB\-\-json\fR] [\fB\-\-url\fR] [\fB\-\-config\fR] [\fB\-\-model\fR] [\fB\-\-no\-models\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-\-local\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fINAME\fR> 
+.SH DESCRIPTION
+.PP
+Change the address or models of a saved server.
+.PP
+Change the address or the models of a saved server without making it the default. Its key stays and goes only to its own address.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-url\fR \fI<URL>\fR
+The new address, as it would stand in llm.endpoint
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-model\fR \fI<MODEL>\fR
+The models, repeatable; the first is the default. Replaces the list; without it the models stay
+.TP
+\fB\-\-no\-models\fR
+Remove every model of the server
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-\-local\fR[=\fI<BOOL>\fR]
+Count it as local, though its name looks public.
+
+Mark it as a server in your own network (\-\-local) or remove the mark (\-\-local=false); without it the mark stays while the address keeps its origin.
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fINAME\fR>
+The saved server
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-llm\-server\fR(1)

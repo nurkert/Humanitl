@@ -15,6 +15,7 @@
 #   Humanitl.app/Contents/MacOS/profiles -> ../Resources/profiles
 #   Humanitl.app/Contents/Resources/share/humanitl/catalog/
 #   Humanitl.app/Contents/Resources/profiles/sandbox/default.toml
+#   Humanitl.app/Contents/Resources/share/man/man1/  Handbuchseiten (GitHub #137)
 #
 # Die Daten liegen unter Resources und nicht unter MacOS: codesign behandelt
 # jede Datei unter MacOS als Code und legt ihre Signatur in erweiterte
@@ -52,6 +53,10 @@ install -m 0755 "$bin/humanitld" "$bin/humanitl" "$bin/humanitl-shim" "$macos/bi
 install -m 0644 "$root/catalog/domains.yaml" "$root/catalog/ranks-top100k.csv.gz" \
   "$root/catalog/RANKS-LICENSE" "$resources/share/humanitl/catalog/"
 install -m 0644 "$root/profiles/sandbox/default.toml" "$resources/profiles/sandbox/"
+# Die Handbuchseiten (GitHub #137). `man` findet sie fuer MacOS/bin/humanitl
+# ueber MacOS/share/man, wenn MacOS/bin im PATH steht; sonst gibt
+# `humanitl --man` sie aus.
+"$root/packaging/release/install-man.sh" "$resources/share/man/man1"
 ln -s ../Resources/share "$macos/share"
 ln -s ../Resources/profiles "$macos/profiles"
 

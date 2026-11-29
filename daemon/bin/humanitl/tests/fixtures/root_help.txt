@@ -1,0 +1,38 @@
+Human-in-the-loop network moderation for AI agents
+
+Usage: humanitl [OPTIONS] <COMMAND>
+
+Start:
+  go         Start an agent in a project folder and land in its terminal
+  run        Start a session here, or show what a profile resolves to
+  app        Open the start window of the desktop app, with a folder preselected
+  sandbox    Start, plan and check the sandbox
+Decide:
+  intercept  Pause holding requests, resume it, or show whether it is paused
+  rules      List, add, change, reorder, dry-run and reload rules
+  egress     Show and check the decision proxy behind Humanitl
+Inspect:
+  sessions   Show the session and who decides a request without a rule
+  flows      List and show recorded flows
+  audit      Verify and export the tamper-evident log
+  projects   List, show and clean up known projects
+  doctor     Check this machine: one line per precondition, with a fix
+Set up and maintain:
+  settings   Show and change every setting in a full-screen view
+  config     Show, set and edit the configuration
+  llm        Find, test and choose model servers and their keys
+  agents     Show and manage agents installed in isolation
+  daemon     Install, check and restart the background service
+  update     Check for a newer Humanitl and install it
+
+Options:
+      --json            Machine-readable output, one JSON value
+      --config <PATH>   Read this config file instead of the usual one
+  -v, --verbose...      Explain what is happening; repeat for more
+  -q, --quiet           Only the result, no notes
+      --profile <NAME>  Use this profile (or that sandbox profile)
+  -h, --help            Print help
+  -V, --version         Print version
+
+More: man humanitl (without a man database: humanitl --man),
+      humanitl help <command>, humanitl config schema

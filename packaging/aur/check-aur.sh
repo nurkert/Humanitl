@@ -51,6 +51,11 @@ echo "== tools"
 # hierher: Die soll erst `pacman -U` aus depends aufloesen.
 pacman -Syu --noconfirm --needed namcap desktop-file-utils file xorg-server-xvfb xorg-xauth \
   xorg-xwininfo procps-ng python >/dev/null
+# Das Arch-Abbild fuer Container schliesst Man-Pages per NoExtract aus
+# (/etc/pacman.conf); dann fehlten die Seiten des Pakets, und `pacman -Qkk`
+# meldete sie als veraendert. Der Container ist ein Wegwerf-Container, eine
+# echte Installation extrahiert sie ohnehin (#137).
+sed -i '/^NoExtract.*usr\/share\/man/d' /etc/pacman.conf
 # makepkg baut nie als root, und die Anwendung startet nie als root.
 id builder >/dev/null 2>&1 || useradd --create-home builder
 id smoke >/dev/null 2>&1 || useradd --create-home smoke
@@ -123,7 +128,8 @@ pacman -Qkk humanitl-bin
 for need in /usr/lib/humanitl/humanitl /usr/lib/humanitl/lib/libapp.so /usr/lib/humanitl/data/icudtl.dat \
   /usr/lib/humanitl/bin/humanitld /usr/lib/humanitl/bin/humanitl /usr/lib/humanitl/bin/humanitl-shim \
   /usr/share/humanitl/catalog/domains.yaml /usr/share/humanitl/profiles/sandbox/default.toml \
-  /usr/share/licenses/humanitl-bin/LICENSE /usr/share/licenses/humanitl-bin/copyright; do
+  /usr/share/licenses/humanitl-bin/LICENSE /usr/share/licenses/humanitl-bin/copyright \
+  /usr/share/man/man1/humanitl.1.gz /usr/share/man/man1/humanitl-sandbox-check.1.gz; do
   [[ -f "$need" ]] || { echo "error: $need is missing" >&2; exit 1; }
 done
 [[ "$(readlink /usr/bin/humanitl)" == ../lib/humanitl/bin/humanitl ]] \

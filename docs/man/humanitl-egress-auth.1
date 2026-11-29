@@ -1,0 +1,38 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-egress-auth 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-egress\-auth \- Store or remove the credentials of the decision proxy
+.SH SYNOPSIS
+\fBhumanitl egress auth\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+Store or remove the credentials of the decision proxy
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH SUBCOMMANDS
+.TP
+humanitl\-egress\-auth\-set(1)
+Store the proxy credentials in the system keyring
+.TP
+humanitl\-egress\-auth\-remove(1)
+Remove the credentials and egress.proxy_auth_ref
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-egress\fR(1)

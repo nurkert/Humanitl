@@ -1,0 +1,83 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-rules-dry-run 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-rules\-dry\-run \- Show which of the last recorded requests a rule would have matched
+.SH SYNOPSIS
+\fBhumanitl rules dry\-run\fR [\fB\-\-action\fR] [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-\-host\fR] [\fB\-\-method\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-\-path\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-\-scheme\fR] [\fB\-\-port\fR] [\fB\-\-upgrade\fR] [\fB\-\-expires\fR] [\fB\-\-note\fR] [\fB\-\-position\fR] [\fB\-\-allow\-private\fR] [\fB\-\-scan\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Show which of the last recorded requests a rule would have matched
+.SH OPTIONS
+.TP
+\fB\-\-action\fR \fI<ACTION>\fR
+What happens to a matching request
+
+Possible values: allow, block, ask, redact.
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-host\fR \fI<PATTERN>\fR
+Host pattern: a label glob, ip:ADDRESS or cidr:ADDRESS/LEN
+.TP
+\fB\-\-method\fR \fI<M>\fR
+One HTTP method; repeat the flag for more. Without it, every method matches
+
+Possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE.
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-\-path\fR \fI<P>\fR
+Path glob, or a regular expression after ~.
+
+Path glob, or a regular expression when it starts with ~.
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-\-scheme\fR \fI<S>\fR
+Only requests with this scheme
+
+Possible values: http, https, ws, wss.
+.TP
+\fB\-\-port\fR \fI<N>\fR
+Only requests to this port
+.TP
+\fB\-\-upgrade\fR \fI<UPGRADE>\fR
+Only requests that carry this upgrade
+
+Possible values: none, websocket.
+.TP
+\fB\-\-expires\fR \fI<WHEN>\fR
+never, session, or a point in time in RFC 3339
+.TP
+\fB\-\-note\fR \fI<TEXT>\fR
+Why the rule exists. It ends up in rules.yaml and in the window
+.TP
+\fB\-\-position\fR \fI<N>\fR
+Place inside the group of the rule, 1\-based; without it at the end
+.TP
+\fB\-\-allow\-private\fR[=\fI<BOOL>\fR]
+Allow private destinations.
+
+Allow private destinations (RFC 1918, loopback, link\-local, CGNAT).
+
+Possible values: true, false.
+.TP
+\fB\-\-scan\fR \fI<N>\fR [default: 0]
+How many recent requests to check.
+
+How many of the most recently recorded requests to check; 0 means the background service\*(Aqs default.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-rules\fR(1)

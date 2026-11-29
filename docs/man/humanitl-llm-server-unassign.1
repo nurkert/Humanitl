@@ -1,0 +1,34 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-llm-server-unassign 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-llm\-server\-unassign \- Remove the server a profile or a project uses
+.SH SYNOPSIS
+\fBhumanitl llm server unassign\fR [\fB\-\-json\fR] [\fB\-\-profile\fR] [\fB\-\-config\fR] [\fB\-\-project\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Remove the server a profile or a project uses; it then uses the default
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-profile\fR \fI<PROFILE>\fR
+A profile (profiles/<name>.toml)
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-project\fR [\fI<DIR>\fR]
+A project folder; the current directory when given without a value
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-llm\-server\fR(1)

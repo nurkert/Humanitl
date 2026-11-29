@@ -41,6 +41,9 @@ install -m 0644 "$root/catalog/domains.yaml" "$root/catalog/ranks-top100k.csv.gz
 # Nur "default"; "test" gehoert den Escape-Tests (siehe build-deb.sh).
 install -m 0644 "$root/profiles/sandbox/default.toml" "$top/profiles/sandbox/"
 install -m 0644 "$root/README.md" "$root/LICENSE" "$top/"
+# Die Handbuchseiten (GitHub #137); install.sh verlinkt sie nach
+# PREFIX/share/man/man1, das AUR-Paket legt sie nach /usr/share/man/man1.
+"$here/install-man.sh" "$top/share/man/man1"
 sed "s|@VERSION@|$version|g" "$here/INSTALL.txt" >"$top/INSTALL.txt"
 chmod 0644 "$top/INSTALL.txt"
 

@@ -19,6 +19,7 @@
 #   usr/lib/humanitl/bin/                  humanitld, humanitl, humanitl-shim
 #   usr/lib/humanitl/share/humanitl/catalog/   Katalog (`catalog_dir` in humanitld)
 #   usr/lib/humanitl/profiles/sandbox/     Sandbox-Profil (`tree_dirs` im Sandbox-Dienst)
+#   usr/share/man/man1/                    Handbuchseiten (GitHub #137)
 #
 # Die Anwendung findet die Kommandozeile unter `bin/humanitl` neben sich
 # (`installServiceCandidate` in app/lib/core/ui/fix_control.dart), der Daemon
@@ -88,6 +89,11 @@ install -m 0644 "$root/catalog/domains.yaml" "$root/catalog/ranks-top100k.csv.gz
   "$root/catalog/RANKS-LICENSE" "$lib/share/humanitl/catalog/"
 # Nur "default"; "test" gehoert den Escape-Tests (siehe build-deb.sh).
 install -m 0644 "$root/profiles/sandbox/default.toml" "$lib/profiles/sandbox/"
+
+# Die Handbuchseiten (GitHub #137). Ein AppImage hat keine Man-Datenbank;
+# `--cli --man [BEFEHL ...]` gibt eine Seite aus, und wer das Bild entpackt,
+# findet sie hier.
+"$root/packaging/release/install-man.sh" "$appdir/usr/share/man/man1"
 
 install -m 0755 "$here/AppRun" "$appdir/AppRun"
 # Dieselbe Desktop-Datei wie im Paket: Eine zweite Fassung liefe ihr davon.

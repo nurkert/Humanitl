@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-rules-reorder 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-rules\-reorder \- Move one rule to another place inside its own group
+.SH SYNOPSIS
+\fBhumanitl rules reorder\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIID\fR> <\fIPOSITION\fR> 
+.SH DESCRIPTION
+.PP
+Move one rule to another place inside its own group
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIID\fR>
+The id of the rule
+.TP
+<\fIPOSITION\fR>
+The new place, 1\-based, inside the group of the rule
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-rules\fR(1)

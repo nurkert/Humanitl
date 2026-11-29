@@ -329,9 +329,8 @@ the same commit as the ARB text, or `make l10n-lint` fails. The terms "local pro
 
 The sweep ended on 2026-11-29 with #143. Since then every surface in
 `tools/terms-surfaces.toml` is enforced, and `python3 tools/check_terms.py --counts`
-counts 0 old words in every row on each of the ten surfaces (`cli`, `arb-en`, `arb-de`,
-`arb-diag-en`, `arb-diag-de`, `diagnostics`, `diagnostics-de`, `diagnostics-why`,
-`docs-en`, `docs-de`); the identifiers of the column "Stays", quoted names and lines
+counts 0 old words in every row on each surface listed there (since #137 also `cli-man`,
+the English descriptions of the configuration keys on the manual page); the identifiers of the column "Stays", quoted names and lines
 marked `terms: keep` are not counted. The numbers in the table are those of the start,
 on `cc6dc233`.
 

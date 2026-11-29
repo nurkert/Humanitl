@@ -585,14 +585,87 @@ steps_tarball() {
   run ln -sfn "$tb_dest/bin/humanitl" "$prefix/bin/humanitl"
   run ln -sfn "$tb_dest/bin/humanitld" "$prefix/bin/humanitld"
   run ln -sfn "$tb_dest/app/humanitl" "$prefix/bin/humanitl-app"
+  link_man_pages
   if [ "$phase" = plan ]; then
     printf '    %s\n' "write $tb_dest/INSTALLED-FILES"
   else
-    printf '%s\n' "# Written by install.sh; uninstall.sh removes exactly these paths." \
-      "$tb_dest" "$prefix/bin/humanitl" "$prefix/bin/humanitld" "$prefix/bin/humanitl-app" \
-      >"$tb_dest/INSTALLED-FILES"
+    {
+      printf '%s\n' "# Written by install.sh; uninstall.sh removes exactly these paths." \
+        "$tb_dest" "$prefix/bin/humanitl" "$prefix/bin/humanitld" "$prefix/bin/humanitl-app"
+      [ -z "$man_links" ] || printf '%s' "$man_links"
+    } >"$tb_dest/INSTALLED-FILES"
   fi
   cli="$prefix/bin/humanitl"
+}
+
+# The manual pages of the archive (GitHub #137) get links in
+# $prefix/share/man/man1, where man finds them for a program in $prefix/bin.
+# A page that is already there and does not point into the installation stays
+# as it is. A link of an earlier version whose page is gone is removed. Sets
+# man_links, one path per line, for INSTALLED-FILES.
+link_man_pages() {
+  man_links=
+  lm_dir="$prefix/share/man/man1"
+  if [ "$phase" = plan ]; then
+    printf '    %s\n' "link the manual pages $tb_dest/share/man/man1/humanitl*.1 into $lm_dir"
+    return 0
+  fi
+  [ -d "$tb_dest/share/man/man1" ] || return 0
+  run mkdir -p "$lm_dir"
+  lm_count=0
+  for lm_page in "$tb_dest"/share/man/man1/humanitl*.1; do
+    [ -f "$lm_page" ] || continue
+    lm_link="$lm_dir/${lm_page##*/}"
+    if [ -e "$lm_link" ] || [ -L "$lm_link" ]; then
+      case $(readlink "$lm_link" 2>/dev/null) in
+        "$tb_dest"/*) ;;
+        *)
+          warn "$lm_link exists and does not point into $tb_dest; it stays"
+          continue
+          ;;
+      esac
+    fi
+    ln -sfn "$lm_page" "$lm_link" || die "could not link $lm_link"
+    man_links="$man_links$lm_link
+"
+    lm_count=$((lm_count + 1))
+  done
+  for lm_link in "$lm_dir"/humanitl*.1; do
+    if [ -L "$lm_link" ] && [ ! -e "$lm_link" ]; then
+      case $(readlink "$lm_link" 2>/dev/null) in
+        "$tb_dest"/*) rm -f "$lm_link" ;;
+      esac
+    fi
+  done
+  printf '+ %s\n' "linked $lm_count manual pages into $lm_dir"
+}
+
+# canonical_prefix <path>: the path with every part that exists resolved
+# (`cd -P`, symbolic links and `..` included), the missing rest appended. A
+# missing rest with `.` or `..` in it cannot be resolved and fails. Sets
+# canonical.
+canonical_prefix() {
+  cp_path=$1
+  cp_rest=
+  while [ ! -d "$cp_path" ]; do
+    cp_rest="/${cp_path##*/}$cp_rest"
+    cp_path=${cp_path%/*}
+    [ -n "$cp_path" ] || cp_path=/
+  done
+  case $cp_rest in
+    */. | */./* | */.. | */../*) return 1 ;;
+  esac
+  cp_real=$(cd -P -- "$cp_path" 2>/dev/null && pwd -P) || return 1
+  canonical="${cp_real%/}$cp_rest"
+}
+
+# The prefix as it really is. A prefix that resolves to / (`/tmp/..`, a link
+# to /) is refused: the archive method would write to /lib and /bin, and the
+# uninstaller would remove from there.
+check_prefix() {
+  canonical_prefix "$prefix" || die "--prefix $prefix cannot be resolved; name an existing directory or one without . and .. in it"
+  [ -n "$canonical" ] || die "--prefix $prefix resolves to /, which is no place for Humanitl; name a directory, for example --prefix /opt/humanitl"
+  prefix=$canonical
 }
 
 # stage_dir <base>: a new, empty directory <base>.XXXXXX next to the target,
@@ -908,6 +981,7 @@ main() {
   check_url "$releases_url"
   check_url "$apt_url"
   prefix=${opt_prefix:-${HOME:?HOME is not set}/.local}
+  check_prefix
 
   choose_method
   [ -z "$opt_prefix" ] || [ "$method" = tarball ] || die "--prefix applies to the archive method (tarball) only"

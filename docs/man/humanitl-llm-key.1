@@ -1,0 +1,46 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-llm-key 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-llm\-key \- The access key of the LLM endpoint, kept in the system keyring
+.SH SYNOPSIS
+\fBhumanitl llm key\fR [\fB\-\-json\fR] [\fB\-\-server\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+The access key of the LLM endpoint, kept in the system keyring.
+.PP
+The key never stands in config.toml, on a command line, in a log or in the recording; the configuration file carries only a reference to it.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-server\fR \fI<NAME>\fR
+The saved server whose key is meant; without it, the active one
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH SUBCOMMANDS
+.TP
+humanitl\-llm\-key\-status(1)
+Whether a key is stored, and where: system keyring or 0600 file
+.TP
+humanitl\-llm\-key\-set(1)
+Store the key. It is read from stdin, never from the command line
+.TP
+humanitl\-llm\-key\-remove(1)
+Remove the key and its reference from the configuration file
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-llm\fR(1)

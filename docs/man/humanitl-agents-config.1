@@ -1,0 +1,50 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-agents-config 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-agents\-config \- Change an agent\*(Aqs configuration
+.SH SYNOPSIS
+\fBhumanitl agents config\fR [\fB\-\-json\fR] [\fB\-\-show\fR] [\fB\-\-accept\fR] [\fB\-\-config\fR] [\fB\-\-discard\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-yes\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIAGENT\fR> 
+.SH DESCRIPTION
+.PP
+Change an agent\*(Aqs configuration: the agent runs on a writable copy of its configuration without a project; afterwards the changed files are listed, keys that run commands highlighted, and taken over only after confirmation
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-show\fR
+Only list the configuration as it is, with its keys that run commands
+.TP
+\fB\-\-accept\fR
+Take over the waiting changes of a configuration run.
+
+Take over the changes of a configuration run that waits for a confirmation.
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-discard\fR
+Discard the waiting changes of a configuration run.
+
+Discard the changes of a configuration run that waits for a confirmation.
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-yes\fR
+Do not ask before the configuration run, and take its changes over without asking
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIAGENT\fR>
+The agent, such as claude
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-agents\fR(1)
