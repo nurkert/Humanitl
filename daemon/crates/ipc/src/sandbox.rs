@@ -4345,7 +4345,7 @@ impl Inner {
             .map(|running| running.terminal.clone())
         else {
             return Err(no_terminal(
-                "no sandbox is running in this session, so there is no terminal to attach to"
+                "no sandbox is running in this session, so there is no terminal to open again"
                     .to_owned(),
             ));
         };

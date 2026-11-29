@@ -217,7 +217,7 @@ every view:
 
 | Shown as | `sandbox.mode` | `sandbox.work_mode` |
 |---|---|---|
-| Working copy – review changes first | `disposable` | `rw` |
+| Working copy | `disposable` | `rw` |
 | Direct into the project folder | `direct` | `rw` |
 | Read only | (not used) | `ro` |
 

@@ -74,26 +74,26 @@ impl PinnedLayer {
         let Some(parent) = parent.filter(|parent| named && dirs.work.parent() == Some(*parent))
         else {
             return Err(failed(format!(
-                "the disposable layer is {} with {}; the kernel level needs both as `{UPPER}` \
-                 and `{WORK}` in one directory",
+                "the working copy layer is {} with {}; the isolation level \"Own kernel\" needs \
+                 both as `{UPPER}` and `{WORK}` in one directory",
                 dirs.upper.display(),
                 dirs.work.display()
             )));
         };
         let dir = PinnedSource::open(parent, SourceKind::Directory)
-            .map_err(|why| failed(format!("the disposable layer: {why}")))?;
+            .map_err(|why| failed(format!("the working copy layer: {why}")))?;
         for name in [UPPER, WORK] {
             let stat = rustix::fs::statat(dir.fd(), name, AtFlags::SYMLINK_NOFOLLOW)
-                .map_err(|err| failed(format!("the disposable layer: {name}: {err}")))?;
+                .map_err(|err| failed(format!("the working copy layer: {name}: {err}")))?;
             if FileType::from_raw_mode(stat.st_mode) != FileType::Directory {
                 return Err(failed(format!(
-                    "the disposable layer: {name} in {} is not a directory",
+                    "the working copy layer: {name} in {} is not a directory",
                     dir.resolved().display()
                 )));
             }
         }
         let meta = std::fs::metadata(dir.proc_path())
-            .map_err(|err| failed(format!("the disposable layer: {err}")))?;
+            .map_err(|err| failed(format!("the working copy layer: {err}")))?;
         let property = super::property_path(dir.resolved())?;
         Ok(Self {
             dir,
@@ -148,8 +148,8 @@ fn refused(why: String) -> Diagnostic {
 /// Ein Klon als Schicht gibt es nur unter macOS (HUM-374).
 pub(crate) fn clone_refused() -> Diagnostic {
     refused(
-        "the kernel level takes a disposable layer as an overlay directory, not as a clone of \
-         the project"
+        "the isolation level \"Own kernel\" takes a working copy layer as an overlay directory, \
+         not as a clone of the project"
             .to_owned(),
     )
 }
@@ -166,8 +166,8 @@ pub(crate) fn overlay_module(modules: &Path) -> Result<(), Diagnostic> {
         return Ok(());
     }
     Err(refused(format!(
-        "the guest kernel's module directory {} has no overlay module, which a disposable \
-         sandbox of the kernel level needs; set sandbox.mode = \"direct\", or set \
+        "the guest kernel's module directory {} has no overlay module, which a working copy under \
+         the isolation level \"Own kernel\" needs; set sandbox.mode = \"direct\", or set \
          sandbox.qemu.modules to the modules of a kernel with overlayfs",
         modules.display()
     )))

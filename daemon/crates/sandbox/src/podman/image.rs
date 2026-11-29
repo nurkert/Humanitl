@@ -237,7 +237,7 @@ pub(super) fn verdict(reference: &str, answer: &io::Result<Output>) -> Result<Fo
             reference,
             &format!(
                 "its environment sets {reserved}, a name the shim of the sandbox reads, and the \
-                 container engine would let the image's value win over the daemon's"
+                 container engine would let the image's value win over the background service's"
             ),
         ));
     }
@@ -380,7 +380,7 @@ pub(super) fn auth_file(files: AuthFiles<'_>, uid: u32) -> Result<PathBuf, Diagn
         return Err(unusable_credentials(
             user,
             &format!(
-                "it belongs to uid {}, not to the account of the daemon (uid {uid})",
+                "it belongs to uid {}, not to the account of the background service (uid {uid})",
                 stat.st_uid
             ),
             None,

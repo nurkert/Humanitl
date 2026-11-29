@@ -205,8 +205,11 @@ pub fn form_value(
             shown(key)
         )));
     }
-    let field = schema::field(key)
-        .ok_or_else(|| refused(&format!("{key} is not in the schema of this daemon")))?;
+    let field = schema::field(key).ok_or_else(|| {
+        refused(&format!(
+            "{key} is not in the schema of this background service"
+        ))
+    })?;
     let value = parse_value(field, text)?;
     check_value(field, &value)?;
     if key == AGENT_ADAPTER_KEY {

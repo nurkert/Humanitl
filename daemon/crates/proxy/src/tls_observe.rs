@@ -521,6 +521,7 @@ fn rejected_ca(host: &HostName, hint: ToolHint, since_last: u32, closed: bool) -
 /// am selben Host ergeben zwei Karten mit zwei Zählern; „to this host" allein
 /// läse sich als Summe und wäre eine Zahl, die niemand gezählt hat. Keine Rate,
 /// keine Schätzung.
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 fn repeat_sentence(since_last: u32) -> String {
     if since_last < 2 {
         return String::new();

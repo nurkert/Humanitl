@@ -318,7 +318,7 @@ fn the_doctor_has_a_line_per_depot_agent() {
     assert!(
         report.checks[0]
             .evidence
-            .contains("2.1.0 from the depot, not logged in"),
+            .contains("2.1.0 installed in isolation, not logged in"),
         "{:?}",
         report.checks[0]
     );

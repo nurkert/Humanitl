@@ -142,6 +142,7 @@ pub fn notice(agent: &str, provider: &str) -> Diagnostic {
 
 /// Der ganze Text des Hinweises, sachlich und in einem Zug.
 #[must_use]
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 pub fn notice_text(agent: &str, provider: &str) -> String {
     format!(
         "Cloud inference: {agent} sends its requests to the model at {provider}. What the \

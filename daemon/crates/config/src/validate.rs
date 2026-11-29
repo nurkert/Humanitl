@@ -271,8 +271,8 @@ fn limits_are_well_formed(limits: &Limits) -> Result<(), Diagnostic> {
             "limits.hold_max_bytes",
             &limits.hold_max_bytes.to_string(),
             &format!(
-                "at least limits.hold_body_cap_bytes ({}), otherwise not a single body fits \
-                 into the hold budget",
+                "at least limits.hold_body_cap_bytes ({}), otherwise not a single body fits into \
+                 the total size of all requests waiting for a decision",
                 limits.hold_body_cap_bytes
             ),
         ));

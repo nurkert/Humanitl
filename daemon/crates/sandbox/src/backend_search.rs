@@ -226,6 +226,7 @@ pub(crate) fn still_searching(name: &str, running: Duration, words: &[&str]) -> 
 }
 
 /// Der Grund einer Suche, die noch läuft, als Satz.
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 pub(crate) fn pending_reason(name: &str, running: Duration) -> String {
     format!(
         "still being checked: the search for the backend {name} has run for {} ms, longer than \

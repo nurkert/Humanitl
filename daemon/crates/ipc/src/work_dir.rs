@@ -66,7 +66,7 @@ pub fn check_requested(
         return Err(work_dir_refused(
             dir,
             from,
-            "a project directory is an absolute path",
+            "a project folder is an absolute path",
         ));
     }
     if dir
@@ -76,7 +76,7 @@ pub fn check_requested(
         return Err(work_dir_refused(
             dir,
             from,
-            "a project directory is written out, without `..`",
+            "a project folder is written out, without `..`",
         ));
     }
     let resolved = dir.canonicalize().map_err(|error| {
@@ -145,9 +145,9 @@ pub fn check_requested(
             dir,
             from,
             &format!(
-                "it lies outside {}; a project directory comes from your home directory, and a \
-                 folder anywhere else is mounted only once a person declares it with humanitl \
-                 config set {WORK_DIR_KEY} <dir>",
+                "it lies outside {}; a project folder comes from your home directory, and a folder \
+                 anywhere else is mounted only once a person declares it with humanitl config set \
+                 {WORK_DIR_KEY} <dir>",
                 home.display()
             ),
         ));

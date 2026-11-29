@@ -98,8 +98,8 @@ fn acknowledgement(request: &v1::DecideRequest, decision: &Decision) -> Result<(
     }
     if !matches!(decision, Decision::Allow) {
         return Err(bad_decide(format!(
-            "findings are acknowledged with allow only, not with {}; with allow_edited the \
-             indices would point into the held request instead of the one that goes out",
+            "findings are acknowledged with allow only, not with {}; with allow_edited the indices \
+             would point into the request waiting for a decision instead of the one that goes out",
             decision.as_str()
         )));
     }

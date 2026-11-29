@@ -148,8 +148,8 @@ impl ProjectChoice {
     pub fn from_json(text: &str) -> Result<Self, Diagnostic> {
         let values: BTreeMap<String, String> = serde_json::from_str(text).map_err(|err| {
             refused(format!(
-                "the stored project choice is not an object of keys and texts ({err}); save the \
-                 choice again"
+                "the stored setting for this project is not an object of keys and texts ({err}); \
+                 save the choice again"
             ))
         })?;
         Self::from_pairs(values)
@@ -202,8 +202,9 @@ pub fn check_choice(
         // Vorgabe (HUM-534, wie `SetConfig`): Die Wahl trägt ihn nie.
         if let Some(locked) = locks.get(key) {
             return Err(refused(format!(
-                "the project choice sets {key} = {value:?}, and the company policy {} fixes it \
-                 to {:?}; a locked key is read only and stays out of the choice",
+                "the setting for this project sets {key} = {value:?}, and the locked company \
+                 value from {} fixes it to {:?}; a locked key is read only and stays out of the \
+                 choice",
                 locked.by, locked.value
             )));
         }
@@ -246,9 +247,9 @@ pub fn check_source_lock(choice: &ProjectChoice, lock: &SourceLock) -> Result<()
             // schreiben ihn unter der Sperre gar nicht erst.
             return Err(Diagnostic::builder(CONFIG_024, Severity::Error)
                 .why(format!(
-                    "the setting for this project sets {key} = {value:?}, and the company lock {} fixes \
-                     the source of the agent {agent} to {}; a locked key is read only and stays \
-                     out of the choice",
+                    "the setting for this project sets {key} = {value:?}, and the locked company \
+                     value from {} fixes the source of the agent {agent} to {}; a locked key is \
+                     read only and stays out of the choice",
                     locked.by,
                     Locked::SOURCE.as_str()
                 ))
@@ -263,7 +264,7 @@ pub fn check_source_lock(choice: &ProjectChoice, lock: &SourceLock) -> Result<()
 #[must_use]
 pub fn foreign_key(key: &str) -> Diagnostic {
     refused(format!(
-        "the project choice may not carry {key}; it carries only {}",
+        "the setting for this project may not carry {key}; it carries only {}",
         PROJECT_CHOICE_KEYS.join(", ")
     ))
 }
@@ -272,8 +273,8 @@ pub fn foreign_key(key: &str) -> Diagnostic {
 #[must_use]
 pub fn lowers_the_floor(key: &str, wanted: &str, floor: &str) -> Diagnostic {
     refused(format!(
-        "the project choice sets {key} = {wanted:?} below {floor:?}, which a layer beneath it \
-         requires; a project choice only makes {key} stricter, never looser"
+        "the setting for this project sets {key} = {wanted:?} below {floor:?}, which a layer \
+         beneath it requires; the setting for this project only makes {key} stricter, never looser"
     ))
 }
 

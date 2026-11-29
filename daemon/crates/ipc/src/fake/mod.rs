@@ -440,7 +440,7 @@ impl DaemonApi for FakeDaemon {
     async fn get_flow(&self, id: FlowId) -> Result<v1::FlowDetail, Diagnostic> {
         self.state
             .detail(id)
-            .ok_or_else(|| not_held(id, "is unknown to the fake daemon"))
+            .ok_or_else(|| not_held(id, "is unknown to the fake background service"))
     }
 
     fn get_body(&self, body: v1::BodyRef) -> Result<BoxStream<v1::BodyChunk>, Diagnostic> {
@@ -1111,7 +1111,7 @@ impl FakeDaemon {
             let reason = if self.state.knows(id) {
                 "is no longer held"
             } else {
-                "is unknown to the fake daemon"
+                "is unknown to the fake background service"
             };
             let diagnostic = not_held(id, reason);
             return (refused(text, &diagnostic), Some(diagnostic));
@@ -2066,7 +2066,8 @@ async fn echo_terminal(
                 .and_then(|()| {
                     out.send(v1::TerminalOutput {
                         output: Some(Output::Notice(
-                            "[humanitl] fake daemon: a request would wait for you here".to_owned(),
+                            "[humanitl] fake background service: a request would wait for you here"
+                                .to_owned(),
                         )),
                     })
                 })

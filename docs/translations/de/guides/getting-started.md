@@ -118,12 +118,12 @@ der Sandbox-Seite mit „Stop" und der Bestätigung „Stop the agent".
 ## 5. Aufräumen
 
 **Änderungen.** Was mit dem Ordner geschah, hängt vom Ordnermodus des Erststart-Bildschirms ab.
-Sagte seine Zeile der Vorgaben `disposable folder`, hat der Agent in eine Arbeitskopie
-geschrieben, nicht nach `~/shop`. Sagte sie `folder read-write`, kann dieses System hier keine
+Sagte seine Zeile der Vorgaben `Working copy`, hat der Agent in eine Arbeitskopie
+geschrieben, nicht nach `~/shop`. Sagte sie `Direct into the project folder`, kann dieses System hier keine
 Arbeitskopie halten (die Vorgabe `auto` fällt dann auf direktes Schreiben zurück, und der Start
 nennt den Grund mit `SANDBOX_033`): Der Agent hat direkt nach `~/shop` geschrieben, und es gibt
 nichts zu entscheiden. Wer Schreibzugriffe aus dem Ordner heraushalten muss, startet mit
-`humanitl go claude --disposable` oder wählt unter „Customize…" `disposable folder`; wo das System
+`humanitl go claude --disposable` oder wählt unter „Customize…" `Working copy`; wo das System
 das nicht kann, lehnt der Start mit `SANDBOX_030` ab, statt in den Ordner zu schreiben.
 
 Endet eine Session mit Arbeitskopie an einem Terminal, listet der Befehl die Änderungen und fragt: `[a]pply all`, `[d]iscard all`, `[v]iew the diffs` oder für später behalten. Behaltene

@@ -417,8 +417,8 @@ impl Inner {
             })?;
         if !run.callback_paste {
             return Err(refused(
-                "the backend of this run shares the host's loopback (Seatbelt); only the device \
-                 flow works there, and no callback is delivered"
+                "the backend of this login run shares the host's loopback (Seatbelt); only the \
+                 device flow works there, and no callback is delivered"
                     .to_owned(),
             ));
         }
@@ -450,8 +450,8 @@ impl Inner {
                 Ok(())
             }
             Ok((code, output)) => Err(refused(format!(
-                "the callback did not reach the agent inside the run (curl ended with {code}: \
-                 {})",
+                "the callback did not reach the agent inside the login run (curl ended with \
+                 {code}: {})",
                 String::from_utf8_lossy(&output).trim()
             ))),
             Err(_) => Err(refused(format!(

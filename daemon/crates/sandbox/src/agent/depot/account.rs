@@ -604,7 +604,7 @@ impl AgentRun {
         if !succeeded {
             return Err(config_failed(
                 agent,
-                "the run ended with an error; nothing of it is kept",
+                "the configuration run ended with an error; nothing of it is kept",
             ));
         }
         let credential = match (self.recipe.credential_file, self.recipe.credential_format) {

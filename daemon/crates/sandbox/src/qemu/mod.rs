@@ -571,8 +571,8 @@ fn refuse_writable_extensions(profile: &SandboxProfile) -> Result<(), Diagnostic
     };
     Err(Diagnostic::builder(SANDBOX_051, Severity::Blocking)
         .why(format!(
-            "the sandbox profile lists {} under mounts.extra_rw, and the isolation level Own kernel makes \
-             only the project at {} writable in the guest",
+            "the sandbox profile lists {} under mounts.extra_rw, and the isolation level \
+             \"Own kernel\" makes only the project at {} writable in the guest",
             first.display(),
             profile.mounts.work.dst.display()
         ))
@@ -594,30 +594,32 @@ fn refuse_depot(session: &SessionContext) -> Result<(), Diagnostic> {
     if depot.mount.is_none() && masks.is_empty() && depot.maintenance_home.is_none() {
         return Ok(());
     }
-    let what = if depot.maintenance_home.is_some() {
-        // A maintenance run's work directory lies under the daemon's data
-        // directory; the guest would need a share of it (HUM-563).
-        "the session is a maintenance run of the depot".to_owned()
-    } else {
-        depot.mount.as_ref().map_or_else(
+    let what =
+        if depot.maintenance_home.is_some() {
+            // A maintenance run's work directory lies under the daemon's data
+            // directory; the guest would need a share of it (HUM-563).
+            "the session is a maintenance run of the isolated installation".to_owned()
+        } else {
+            depot.mount.as_ref().map_or_else(
         || {
             format!(
-                "the host install at {} of an agent whose source is the depot would need a mask",
+                "the host install at {} of an agent installed in isolation would need a mask",
                 masks
                     .first()
                     .map(|mask| mask.listed.display().to_string())
                     .unwrap_or_default()
             )
         },
-            |mount| format!("the session takes {} from the depot", mount.agent),
+            |mount| format!("the session takes {} from the isolated installation", mount.agent),
         )
-    };
+        };
     Err(Diagnostic::builder(
         humanitl_core::diagnostics::codes::AGENT_015,
         Severity::Blocking,
     )
     .why(format!(
-        "{what}, and the isolation level Own kernel cannot bind the isolated installation or mask a host install yet"
+        "{what}, and the isolation level \"Own kernel\" cannot bind the isolated installation \
+         or mask a host install yet"
     ))
     .fix(FixAction::ChangeSetting {
         key: "sandbox.backend".to_owned(),
@@ -671,8 +673,8 @@ fn instance_dir(paths: &Paths) -> Option<PathBuf> {
 fn session_layout(paths: &Paths, session: &SessionContext) -> Result<Layout, Diagnostic> {
     let instance = instance_dir(paths).ok_or_else(|| {
         setup_failed(
-            "the kernel level needs the user's runtime directory (/run/user/<uid>), and there \
-             is none owned by this user"
+            "the isolation level \"Own kernel\" needs the user's runtime directory \
+             (/run/user/<uid>), and there is none owned by this user"
                 .to_owned(),
         )
     })?;
@@ -771,8 +773,8 @@ fn property_path(path: &Path) -> Result<String, Diagnostic> {
 fn unusable_path(path: &Path) -> Diagnostic {
     Diagnostic::builder(SANDBOX_006, Severity::Blocking)
         .why(format!(
-            "the isolation level Own kernel writes {} into its unit or into an option of the machine, \
-             and the path holds a space, a quote, a backslash, '%', ';', ',' or, for a \
+            "the isolation level \"Own kernel\" writes {} into its unit or into an option of the \
+             machine, and the path holds a space, a quote, a backslash, '%', ';', ',' or, for a \
              mask of /work, ':'; use a plain path or the bubblewrap backend",
             path.display()
         ))
@@ -1289,7 +1291,7 @@ impl SandboxBackend for VmBackend {
             .and_then(|state| state.downcast::<Pending>().ok())
         else {
             return Err(Diagnostic::builder(SANDBOX_012, Severity::Blocking)
-                .why("this plan of the isolation level Own kernel was already started")
+                .why("this plan of the isolation level \"Own kernel\" was already started")
                 .build());
         };
         let ready = pending.ready();
@@ -1961,7 +1963,8 @@ fn leftover_warning(removed: instance::Removed) -> Diagnostic {
         .as_ref()
         .map_or_else(|| "no unit".to_owned(), UnitName::service);
     let stop = format!("systemctl --user stop {unit_text}");
-    let start = "a session of the kernel level from an earlier run was left behind";
+    let start =
+        "a session of the isolation level \"Own kernel\" from an earlier start was left behind";
     let (why, fix) = match removed.result {
         Ok(()) => (
             format!("{start} ({shown}, {unit_text}); it was stopped and removed"),

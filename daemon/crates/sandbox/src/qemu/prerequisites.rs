@@ -554,8 +554,8 @@ fn virtio_fs_built_in(image: &Path) -> Result<String, Diagnostic> {
 fn missing(what: &str, fix: impl Into<Option<FixAction>>) -> Diagnostic {
     Diagnostic::builder(SANDBOX_045, Severity::Blocking)
         .why(format!(
-            "the isolation level Own kernel needs {what}; nothing starts, and no other backend takes over. \
-             Start with --backend bwrap for the level Namespaces"
+            "the isolation level \"Own kernel\" needs {what}; nothing starts, and no other \
+             backend takes over. Start with --backend bwrap for the level Namespaces"
         ))
         .maybe_fix(fix.into())
         .build()
@@ -846,9 +846,9 @@ fn not_installed(
     }
     missing(
         &format!(
-            "{what_missing}. The {what} of {} are installed, so an upgrade most likely removed \
-             the package of the running kernel; installing the kernel package again changes \
-             nothing while this one runs. Restart the computer into an installed kernel",
+            "{what_missing}. The {what} of {} are installed, so an upgrade most likely removed the \
+             package of the running kernel; installing the kernel package again changes nothing \
+             while this kernel is running. Restart the computer into an installed kernel",
             others.join(", ")
         ),
         FixAction::CopyCommand(REBOOT_COMMAND.to_owned()),
@@ -893,9 +893,9 @@ fn modules_present(
         )),
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(missing(
             &format!(
-                "the module directory of the kernel, and {shown} is hidden from the daemon \
-                 ({err}). A service unit with ProtectKernelModules hides it, as the unit of \
-                 Humanitl 0.4.0 did; the current unit leaves it visible: {}",
+                "the module directory of the kernel, and {shown} is hidden from the background \
+                 service ({err}). A service unit with ProtectKernelModules hides it, as the unit \
+                 of Humanitl 0.4.0 did; the current unit leaves it visible: {}",
                 crate::service_unit::BOTH_WAYS
             ),
             host.service_fix.clone(),
@@ -1265,7 +1265,7 @@ mod tests {
             assert!(hidden.why.contains(way), "{way}: {}", hidden.why);
         }
         assert!(
-            hidden.why.contains("hidden from the daemon"),
+            hidden.why.contains("hidden from the background service"),
             "{}",
             hidden.why
         );

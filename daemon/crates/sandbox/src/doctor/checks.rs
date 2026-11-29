@@ -265,6 +265,7 @@ fn userns_finding(facts: &UsernsFacts, run: &CommandRun) -> Diagnostic {
 }
 
 /// Was `/proc/sys/kernel/unprivileged_userns_clone` beisteuert.
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 fn userns_clone_note(reading: &Reading<String>) -> String {
     let switch = "/proc/sys/kernel/unprivileged_userns_clone";
     match reading.found().map(String::as_str) {
@@ -391,9 +392,9 @@ pub(super) fn runtime_dir(facts: &RuntimeDirFacts) -> CheckOutcome {
                 DOCTOR_004,
                 Severity::Blocking,
                 format!(
-                    "XDG_RUNTIME_DIR is not set; there is no private directory for the daemon \
-                     socket and the token. A logind session sets it to {}; over ssh without a \
-                     session, lingering has to be enabled first",
+                    "XDG_RUNTIME_DIR is not set; there is no private directory for the socket of \
+                     the background service and the token. A logind session sets it to {}; over \
+                     ssh without a session, lingering has to be enabled first",
                     expected.display()
                 ),
                 FixAction::CopyCommand("loginctl enable-linger".to_owned()),
@@ -459,7 +460,8 @@ fn runtime_dir_present(
                 Severity::Blocking,
                 format!(
                     "{shown} belongs to uid {owner_uid}, but this process runs as uid {our_uid}; \
-                     the daemon socket and the session token would lie in a stranger's directory"
+                     the socket of the background service and the session token would lie in a \
+                     stranger's directory"
                 ),
                 own_runtime_dir(our_uid),
             ),
@@ -521,11 +523,12 @@ fn own_runtime_dir(our_uid: u32) -> FixAction {
 /// laesst Fremde an Socket und Token, ein zu enges laesst uns selbst nicht
 /// mehr hinein. Ein gemeinsamer Satz („it has to be 0700") sagte einem
 /// Menschen mit `0500` nicht, was ihm fehlt.
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 fn mode_problem(mode: u32, path: &std::path::Path) -> String {
     if mode & 0o077 != 0 {
         return format!(
-            "group or world may enter it. The daemon socket and the session token live there \
-             and must stay private, so it has to be {DIR_MODE:04o}"
+            "group or world may enter it. The socket of the background service and the session \
+             token live there and must stay private, so it has to be {DIR_MODE:04o}"
         );
     }
     let mut missing = Vec::new();
@@ -533,7 +536,9 @@ fn mode_problem(mode: u32, path: &std::path::Path) -> String {
         missing.push("read (nothing can list it)");
     }
     if mode & 0o200 == 0 {
-        missing.push("write (the daemon cannot create daemon.sock or the session token there)");
+        missing.push(
+            "write (the background service cannot create its socket or the session token there)",
+        );
     }
     if mode & 0o100 == 0 {
         missing.push("execute (nothing can enter it)");
@@ -692,9 +697,10 @@ pub(super) fn daemon(facts: &DaemonFacts) -> CheckOutcome {
                         DOCTOR_006,
                         Severity::Warning,
                         format!(
-                            "the running daemon is {version}, this client is {expected_version}; \
-                             a package upgrade leaves the running daemon in place until it \
-                             restarts, and restarting the app does not restart it"
+                            "the running background service is {version}, this client is \
+                             {expected_version}; a package upgrade leaves the running background \
+                             service in place until it restarts, and restarting the app does not \
+                             restart it"
                         ),
                         FixAction::CopyCommand(
                             humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
@@ -709,9 +715,9 @@ pub(super) fn daemon(facts: &DaemonFacts) -> CheckOutcome {
                         DOCTOR_006,
                         Severity::Blocking,
                         format!(
-                            "the daemon speaks contract {}.{}, this client speaks {}.{}; a \
-                             different major means messages one side sends the other cannot \
-                             read",
+                            "the background service speaks contract {}.{}, this client speaks \
+                             {}.{}; a different major means messages one side sends the other \
+                             cannot read",
                             proto.0, proto.1, expected_proto.0, expected_proto.1
                         ),
                         FixAction::CopyCommand(
@@ -1239,7 +1245,8 @@ pub(super) fn launch_agent(plist: Option<&std::path::Path>) -> CheckOutcome {
             finding(
                 DOCTOR_005,
                 Severity::Warning,
-                "the daemon is not set up as a launchd agent, so it does not start at login",
+                "the background service is not set up as a launchd agent, so it does not start at \
+                 login",
                 FixAction::InstallService,
             ),
         ),

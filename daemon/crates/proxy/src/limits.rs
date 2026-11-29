@@ -42,6 +42,7 @@ pub enum OverCap {
 
 impl OverCap {
     /// Die Größe als Satzteil: genau, oder „mehr als".
+    // terms: diagnostic: the sentence becomes the `why` of a diagnostic
     fn phrase(self) -> String {
         match self {
             Self::Declared(size) => format!("{size} bytes"),
@@ -91,9 +92,9 @@ pub fn body_over_cap(
     let change_cap = humanitl_config::value::raised("limits.hold_body_cap_bytes", cap);
     if hard_block {
         why.push_str(
-            "A rule with stream: true does not apply while hold.hard_block_checksum_secrets is \
-             on: an unchecked stream cannot keep the hard block, because nobody looks for \
-             secrets in a body that is never held. Raise the limit if requests this large are \
+            "A rule with stream: true does not apply while hold.hard_block_checksum_secrets is on: \
+             an unchecked stream cannot keep the hard block, because nobody looks for secrets in a \
+             body that never waits for a decision. Raise the limit if requests this large are \
              expected.",
         );
         return diagnostic.why(why).maybe_fix(change_cap).build();

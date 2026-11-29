@@ -164,8 +164,8 @@ pub(crate) fn guest_tmpfs(entries: &[RootEntry]) -> Result<GuestTmpfs, Diagnosti
     for point in tmpfs.points.iter().chain(&covering) {
         if let Some(bind) = tmpfs.binds.iter().find(|bind| point.starts_with(bind)) {
             return Err(unreproducible(format!(
-                "the tmpfs at {} lies on or under the read-only copy of {}, which the kernel \
-                 level moves on top after every tmpfs; the tmpfs would be hidden",
+                "the tmpfs at {} lies on or under the read-only copy of {}, which the isolation \
+                 level \"Own kernel\" moves on top after every tmpfs; the tmpfs would be hidden",
                 point.display(),
                 bind.display()
             )));

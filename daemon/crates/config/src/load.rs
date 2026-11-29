@@ -886,10 +886,10 @@ pub(crate) fn retired_value(path: &str, value: Option<&str>, shown: &str) -> Opt
     Some(
         Diagnostic::builder(CONFIG_023, Severity::Error)
             .why(format!(
-                "{shown} = {RETIRED_KERNEL_RUNTIME:?} is gone: the isolation level Own kernel is no runtime of \
-                 the container engine any more but a backend of its own, sandbox.backend = \
-                 \"qemu\" (ADR-0021). Remove {path}, and choose that backend where a guest \
-                 kernel of its own is wanted"
+                "{shown} = {RETIRED_KERNEL_RUNTIME:?} is gone: the isolation level \"Own kernel\" is \
+                 no runtime of the container engine any more but a backend of its own, \
+                 sandbox.backend = \"qemu\" (ADR-0021). Remove {path}, and choose that backend \
+                 where a guest kernel of its own is wanted"
             ))
             .fix(FixAction::ChangeSetting {
                 key: BACKEND.to_owned(),

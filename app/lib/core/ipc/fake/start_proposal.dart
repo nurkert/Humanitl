@@ -239,7 +239,7 @@ mixin FakeStartProposal on FakeProjects {
           <_Option>[
             (
               'disposable',
-              'disposable folder',
+              'Working copy',
               _pairs(<String, String>{
                 'sandbox.mode': 'disposable',
                 'sandbox.work_mode': 'rw',
@@ -248,7 +248,7 @@ mixin FakeStartProposal on FakeProjects {
             ),
             (
               'rw',
-              'folder read-write',
+              'Direct into the project folder',
               _pairs(<String, String>{
                 'sandbox.mode': 'direct',
                 'sandbox.work_mode': 'rw',
@@ -257,7 +257,7 @@ mixin FakeStartProposal on FakeProjects {
             ),
             (
               'ro',
-              'folder read-only',
+              'Read only',
               _pairs(<String, String>{
                 'sandbox.mode': 'direct',
                 'sandbox.work_mode': 'ro',
@@ -272,13 +272,13 @@ mixin FakeStartProposal on FakeProjects {
           <_Option>[
             (
               'shared_kernel',
-              'shared kernel',
+              'Namespaces',
               _pairs(<String, String>{'sandbox.backend': 'auto'}),
               const <Diagnostic>[],
             ),
             (
               'kernel',
-              'kernel level',
+              'Own kernel',
               _pairs(<String, String>{
                 'sandbox.backend': FakeSandboxBackends.kernelBackendName,
               }),
@@ -515,7 +515,7 @@ mixin FakeStartProposal on FakeProjects {
             ),
       options: <ProposalOption>[
         option('host', 'host', hostReasons),
-        option('depot', 'agent depot', depotReasons),
+        option('depot', 'installed in isolation', depotReasons),
       ],
     );
   }
@@ -526,6 +526,8 @@ mixin FakeStartProposal on FakeProjects {
       return '${field.id} unset';
     }
     return switch (field.id) {
+      'agent' when option.source == 'depot' =>
+        '${option.label} installed in isolation',
       'agent' => '${option.label} from the ${option.source}',
       'llm_server' => 'model server ${option.label}',
       'profile' => 'profile ${option.label}',

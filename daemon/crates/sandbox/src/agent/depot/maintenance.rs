@@ -337,7 +337,8 @@ fn pinned(
                 agent.id,
                 Step::Pin,
                 &format!(
-                    "the depot holds version {} already, and only an update changes it",
+                    "the isolated installation holds version {} already, and only an update \
+                     changes it",
                     installed.version
                 ),
             );
@@ -509,9 +510,9 @@ impl MaintenanceRun {
             return Err(failed(
                 agent,
                 Step::Run,
-                "the run ended with an error (a download that failed, or an installer that \
-                 wants sudo or writes into /usr, which the sandbox does not allow); its output \
-                 in the terminal names the cause",
+                "the maintenance run ended with an error (a download that failed, or an installer \
+                 that wants sudo or writes into /usr, which the sandbox does not allow); its \
+                 output in the terminal names the cause",
             ));
         }
         let result = self.read_result()?;
@@ -539,7 +540,8 @@ impl MaintenanceRun {
                 return Err(failed(
                     agent,
                     Step::Pin,
-                    "the depot holds no installed version any more, so there is nothing to update",
+                    "the isolated installation holds no installed version any more, so there is \
+                     nothing to update",
                 ));
             }
             _ => {}
@@ -583,7 +585,7 @@ impl MaintenanceRun {
             failed(
                 agent,
                 Step::Result,
-                &format!("the work directory cannot be opened ({err})"),
+                &format!("the working directory of the maintenance run cannot be opened ({err})"),
             )
         })?;
         let out =
@@ -599,13 +601,13 @@ impl MaintenanceRun {
                 .map_err(|what| failed(agent, Step::Result, &what))
         };
         let version = read("version")?
-            .ok_or_else(|| failed(agent, Step::Result, "the run named no version"))?;
+            .ok_or_else(|| failed(agent, Step::Result, "the maintenance run named no version"))?;
         let version = String::from_utf8_lossy(&version).trim().to_owned();
         if !version_name_ok(&version) {
             return Err(failed(
                 agent,
                 Step::Result,
-                &format!("the run named {version:?}, which is no version name"),
+                &format!("the maintenance run named {version:?}, which is no version name"),
             ));
         }
         if let Some(asked) = &self.requested
@@ -614,7 +616,9 @@ impl MaintenanceRun {
             return Err(failed(
                 agent,
                 Step::Pin,
-                &format!("version {asked} was asked for, and the run installed {version}"),
+                &format!(
+                    "version {asked} was asked for, and the maintenance run installed {version}"
+                ),
             ));
         }
         let signed = if self.install.signature.is_some() {
@@ -624,7 +628,7 @@ impl MaintenanceRun {
                     failed(
                         agent,
                         Step::Signature,
-                        &format!("the run left no signed/{name} of the vendor"),
+                        &format!("the maintenance run left no signed/{name} of the vendor"),
                     )
                 })?;
                 files.push((name, bytes));
@@ -664,7 +668,7 @@ impl MaintenanceRun {
                 agent,
                 Step::Checksum,
                 &format!(
-                    "the run left no {}/{name} of the vendor",
+                    "the maintenance run left no {}/{name} of the vendor",
                     super::checksums::DIR
                 ),
             )
@@ -823,8 +827,8 @@ impl MaintenanceRun {
                 agent,
                 Step::Tree,
                 &format!(
-                    "program/{name} exists in the tree, and only the daemon names the program \
-                     (a link to {})",
+                    "program/{name} exists in the tree, and only the background service names the \
+                     program (a link to {})",
                     self.install.program
                 ),
             ));
@@ -879,7 +883,8 @@ impl MaintenanceRun {
                 agent,
                 Step::Signature,
                 &format!(
-                    "the run named version {}, and the vendor's signed manifest names {version}",
+                    "the maintenance run named version {}, and the vendor's signed manifest names \
+                     {version}",
                     result.version
                 ),
             ));

@@ -1699,7 +1699,8 @@ impl SandboxProfile {
         }
         if !self.sandbox.die_with_parent {
             return Err(range(format!(
-                "{where_}: sandbox.die_with_parent must not be false; a sandbox that outlives the daemon is unsupervised"
+                "{where_}: sandbox.die_with_parent must not be false; a sandbox that outlives the \
+                 background service is unsupervised"
             )));
         }
         if !self.sandbox.new_session {

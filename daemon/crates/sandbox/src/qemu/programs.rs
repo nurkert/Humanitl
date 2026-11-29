@@ -88,8 +88,8 @@ pub(crate) fn exec_paths(resolved: &Resolved, shim: &Path) -> Result<Vec<String>
 fn configured_programs(resolved: &Resolved, shim: &Path) -> Result<Vec<PathBuf>, Diagnostic> {
     let sleep = in_unit_path(SCRIPT_SLEEP).ok_or_else(|| {
         setup_failed(format!(
-            "the script of the kernel level waits with {SCRIPT_SLEEP}, and there is no \
-             executable {SCRIPT_SLEEP} in {UNIT_PATH}"
+            "the script of the isolation level \"Own kernel\" waits with {SCRIPT_SLEEP}, and there \
+             is no executable {SCRIPT_SLEEP} in {UNIT_PATH}"
         ))
     })?;
     Ok(vec![

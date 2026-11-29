@@ -219,11 +219,11 @@ impl Depot {
     /// manifest that fails its checks.
     pub fn installed(&self) -> Result<Installed, Diagnostic> {
         if !self.exists() {
-            return Err(self.not_installed("the depot does not exist"));
+            return Err(self.not_installed("the isolated installation does not exist"));
         }
         self.check()?;
         if std::fs::symlink_metadata(self.root.join(CURRENT_LINK)).is_err() {
-            return Err(self.not_installed("the depot names no current version"));
+            return Err(self.not_installed("the isolated installation names no current version"));
         }
         let version = self.current_target()?;
         let dir = self.program_dir().join(&version);
@@ -468,7 +468,7 @@ impl Depot {
                     return Err(self.unusable(
                         &path,
                         &format!(
-                            "is a symbolic link out of the depot, to {}",
+                            "is a symbolic link out of the isolated installation, to {}",
                             target.display()
                         ),
                     ));
@@ -504,8 +504,8 @@ impl Depot {
             return Err(self.unusable(
                 path,
                 &format!(
-                    "has the mode {:04o}; the depot keeps every entry for its owner alone \
-                     (0700 or 0600)",
+                    "has the mode {:04o}; the isolated installation keeps every entry for its \
+                     owner alone (0700 or 0600)",
                     mode & 0o7777
                 ),
             ));
@@ -521,7 +521,7 @@ impl Depot {
             return Err(self.unusable(
                 path,
                 &format!(
-                    "is owned by user {}, and the depot belongs to user {}",
+                    "is owned by user {}, and the isolated installation belongs to user {}",
                     meta.uid(),
                     self.uid
                 ),
@@ -844,7 +844,11 @@ pub(crate) mod tests {
         std::os::unix::fs::symlink("/home", depot.config_dir().join("home")).unwrap();
         let found = depot.installed().unwrap_err();
         assert_eq!(found.code, AGENT_013);
-        assert!(found.why.contains("out of the depot"), "{}", found.why);
+        assert!(
+            found.why.contains("out of the isolated installation"),
+            "{}",
+            found.why
+        );
         std::fs::remove_file(depot.config_dir().join("home")).unwrap();
         std::os::unix::fs::symlink("../../../..", depot.config_dir().join("up")).unwrap();
         assert_eq!(depot.installed().unwrap_err().code, AGENT_013);

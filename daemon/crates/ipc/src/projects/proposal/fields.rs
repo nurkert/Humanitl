@@ -222,10 +222,11 @@ pub fn build(inputs: &Inputs<'_>) -> Built {
     }
 }
 
-/// `Defaults: OpenCode from the host · disposable folder · …`: die Labels
+/// `Defaults: OpenCode from the host · Working copy · …`: die Labels
 /// der Vorgaben, ein Feld ohne Vorgabe mit seinem Hinweis.
 fn defaults_line(fields: &[v1::ProposalField]) -> String {
-    // Die Quelle steht schon beim Agenten („… from the depot").
+    // Die Quelle steht schon beim Agenten („… from the host", „… installed
+    // in isolation").
     let parts: Vec<String> = fields
         .iter()
         .filter(|field| field.id != AGENT_SOURCE)
@@ -235,6 +236,9 @@ fn defaults_line(fields: &[v1::ProposalField]) -> String {
                 .iter()
                 .find(|option| option.value == field.value);
             match (field.id.as_str(), chosen) {
+                (AGENT, Some(option)) if option.source == AgentSource::Depot.as_str() => {
+                    format!("{} installed in isolation", option.label)
+                }
                 (AGENT, Some(option)) => format!("{} from the {}", option.label, option.source),
                 (LLM_SERVER, Some(option)) => format!("model server {}", option.label),
                 (LLM_SERVER, None) => "no saved model server".to_owned(),
@@ -475,7 +479,7 @@ fn source_field(inputs: &Inputs<'_>) -> v1::ProposalField {
     let chosen = preselected(agent);
     let options = [
         (AgentSource::Host, "host"),
-        (AgentSource::Depot, "agent depot"),
+        (AgentSource::Depot, "installed in isolation"),
     ]
     .into_iter()
     .map(|(source, label)| {
@@ -562,7 +566,7 @@ fn folder_field(inputs: &Inputs<'_>) -> v1::ProposalField {
     let mut layer = option(
         &rw,
         DISPOSABLE,
-        "disposable folder",
+        "Working copy",
         &[("sandbox.mode", DISPOSABLE), ("sandbox.work_mode", "rw")],
         disposable.into_iter().collect(),
     );
@@ -572,14 +576,14 @@ fn folder_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         option(
             &rw,
             READ_WRITE,
-            "folder read-write",
+            "Direct into the project folder",
             &[("sandbox.mode", "direct"), ("sandbox.work_mode", "rw")],
             Vec::new(),
         ),
         option(
             &ro,
             READ_ONLY,
-            "folder read-only",
+            "Read only",
             &[("sandbox.mode", "direct"), ("sandbox.work_mode", "ro")],
             Vec::new(),
         ),
@@ -637,6 +641,7 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         shared
     };
     let entry = |name: &str| inputs.backends.iter().find(|entry| entry.name == name);
+    let shared_label = shared_label(entry(shared_name).map(|entry| entry.isolation), shared_name);
     let shared_reasons = entry(shared_name).map_or_else(
         || {
             vec![not_listed(
@@ -650,7 +655,7 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         || {
             vec![not_listed(
                 humanitl_sandbox::VM_BACKEND,
-                "this kind of system has no backend of the kernel level",
+                "this kind of system has no backend of the isolation level \"Own kernel\"",
             )]
         },
         |entry| entry.diagnostics.clone(),
@@ -689,15 +694,31 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         built
     };
     let options = vec![
-        level_option(SHARED_KERNEL, "shared kernel", shared, shared_reasons),
+        level_option(SHARED_KERNEL, shared_label, shared, shared_reasons),
         level_option(
             KERNEL,
-            "kernel level",
+            "Own kernel",
             humanitl_sandbox::VM_BACKEND,
             kernel_reasons,
         ),
     ];
     field(inputs, ISOLATION, &["sandbox.backend"], value, options)
+}
+
+/// Der Name der Stufe unter dem eigenen Kernel, wie das Glossar sie nennt:
+/// die Stufe des Backends aus der Liste, ohne Eintrag die seines Namens.
+/// Unter macOS ist das Seatbelt mit der Stufe `policy`, sonst `namespaces`.
+fn shared_label(level: Option<IsolationLevel>, backend: &str) -> &'static str {
+    let level = level.unwrap_or(if backend == humanitl_sandbox::SEATBELT_BACKEND {
+        IsolationLevel::Policy
+    } else {
+        IsolationLevel::Namespaces
+    });
+    if level <= IsolationLevel::Policy {
+        "Kernel policy"
+    } else {
+        "Namespaces"
+    }
 }
 
 /// Ein Backend, das die Liste nicht nennt.
@@ -849,4 +870,28 @@ fn profile_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         })
         .collect();
     field(inputs, PROFILE, &["sandbox.profile"], &value, options)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{IsolationLevel, shared_label};
+
+    /// Unter macOS ist die Stufe unter dem eigenen Kernel Seatbelt mit
+    /// `policy`; sie heißt nach dem Glossar „Kernel policy", nicht
+    /// „Namespaces" (#168). Der Name kommt aus der Stufe, damit der Fall
+    /// auch unter Linux geprüft wird.
+    #[test]
+    fn the_shared_option_is_named_after_its_level() {
+        let seatbelt = humanitl_sandbox::SEATBELT_BACKEND;
+        assert_eq!(
+            shared_label(Some(IsolationLevel::Policy), seatbelt),
+            "Kernel policy"
+        );
+        assert_eq!(shared_label(None, seatbelt), "Kernel policy");
+        assert_eq!(
+            shared_label(Some(IsolationLevel::Namespaces), "another"),
+            "Namespaces"
+        );
+        assert_eq!(shared_label(None, "another"), "Namespaces");
+    }
 }

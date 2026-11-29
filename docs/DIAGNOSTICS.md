@@ -17,7 +17,7 @@ Entfernen eines Codes.
 | `daemon` | `DAEMON` | 001 | 019 | 001-004 Start, Erreichbarkeit, Version des Hintergrunddienstes, 005-008 die Nutzer-Unit von `daemon install` (HUM-044), 009 Abschied (HUM-142), 010 Nutzersitzung, 011 Binaries aus dem `AppImage`, 012 `journalctl` (HUM-070), 013 der von systemd übergebene Socket (HUM-053), 014 `daemon uninstall` (HUM-077) |
 | `ipc` | `IPC` | 001 | 009 | gRPC-Schnittstelle, Token, Aufrufe gegen den Zustand |
 | `config` | `CONFIG` | 001 | 029 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550) |
-| `sandbox` | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Stufe Eigener Kernel (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe Eigener Kernel (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe Eigener Kernel (HUM-486) |
+| `sandbox` | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486) |
 | `proxy` | `PROXY` | 001 | 019 | Anfragen, Caps, Protokoll, 010-011 Grenzen der Verbindung (HUM-120), 012-019 Entscheidungs-Proxy hinter Humanitl (HUM-511) |
 | `tls` | `TLS` | 001 | 009 | CA, Zertifikate, Handschlag |
 | `llm` | `LLM` | 001 | 019 | LLM-Endpunkt und seine Antworten, 009 der Zugangsschlüssel (HUM-140), 010-011 Inferenz bei einem Anbieter außerhalb dieses Rechners (HUM-516, Bereich dafür bis 019 erweitert) |
@@ -392,9 +392,9 @@ Server des Projekts nicht bestätigt
 
 Setting value retired
 
-**Auslöser.** `sandbox.podman.runtime` (from `config.toml`, a profile, the environment or the start of a session) names the runtime of the isolation level Own kernel that the container engine no longer offers. Own kernel is a backend of its own now; the configuration does not load until the value is gone.
+**Auslöser.** `sandbox.podman.runtime` (from `config.toml`, a profile, the environment or the start of a session) names the runtime of the isolation level "Own kernel" that the container engine no longer offers. Own kernel is a backend of its own now; the configuration does not load until the value is gone.
 
-**Fix.** `ChangeSetting` on `sandbox.backend` = `qemu`, the backend of the isolation level Own kernel, and remove `sandbox.podman.runtime`.
+**Fix.** `ChangeSetting` on `sandbox.backend` = `qemu`, the backend of the isolation level "Own kernel", and remove `sandbox.podman.runtime`.
 
 #### CONFIG_024
 
@@ -762,7 +762,7 @@ User service manager unreachable
 
 Own kernel: prerequisite missing
 
-**Auslöser.** The isolation level Own kernel starts a micro VM with a guest kernel of its own and needs on this host: `/dev/kvm` readable and writable for this user, the machine emulator with the machine type and vsock device it uses, the file system server of the guest with `--readonly`, `--fd` and `--cache`, the vsock device with `--uds-path` and `--groups`, bubblewrap with `--bind-fd` and `--size`, a readable kernel image with virtiofs built in (`CONFIG_VIRTIO_FS=y` in the configuration beside the image, `config-<release>` beside `vmlinuz-<release>`) and the module directory of that kernel. The sentence names the first one that is missing; nothing starts, and no other backend takes over.
+**Auslöser.** The isolation level "Own kernel" starts a micro VM with a guest kernel of its own and needs on this host: `/dev/kvm` readable and writable for this user, the machine emulator with the machine type and vsock device it uses, the file system server of the guest with `--readonly`, `--fd` and `--cache`, the vsock device with `--uds-path` and `--groups`, bubblewrap with `--bind-fd` and `--size`, a readable kernel image with virtiofs built in (`CONFIG_VIRTIO_FS=y` in the configuration beside the image, `config-<release>` beside `vmlinuz-<release>`) and the module directory of that kernel. The sentence names the first one that is missing; nothing starts, and no other backend takes over.
 
 **Fix.** `CopyCommand` with the package that brings the missing piece (for `/dev/kvm` the command that adds this user to the group `kvm`), or, for a configured kernel image that is not there, `ChangeSetting` that removes `sandbox.qemu.kernel` (`-`, the running kernel's); where only the person knows the right path, the sentence names the setting and there is no fix (HUM-507). When the running kernel's image or modules are gone while those of another kernel are installed, an upgrade removed its package: `CopyCommand` with `systemctl reboot` into an installed kernel, since installing the package again changes nothing. When the module directory is hidden from the background service (its service unit of Humanitl 0.4.0 set `ProtectKernelModules`, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`).
 
@@ -772,7 +772,7 @@ Own kernel: door not set up
 
 **Auslöser.** The only way out of the micro VM is one vsock port that the background service forwards to the proxy socket of the session. The vsock device process of the session did not come up, or the background service could not open its one listener behind it. The session does not start.
 
-**Fix.** No automatic fix; the sentence names the step that failed. `humanitl doctor` checks the prerequisites of the isolation level Own kernel.
+**Fix.** No automatic fix; the sentence names the step that failed. `humanitl doctor` checks the prerequisites of the isolation level "Own kernel".
 
 #### SANDBOX_047
 
@@ -784,9 +784,9 @@ Host check of the VM monitor failed
 
 #### SANDBOX_051
 
-Writable extension not possible at the isolation level Own kernel
+Writable extension not possible at the isolation level "Own kernel"
 
-**Auslöser.** The sandbox profile lists folders under `mounts.extra_rw`, and the backend is the isolation level Own kernel. Its guest gets the folders of the host through a read-only share of the root and one writable share for the project at `/work`; a writable extension would be another writable way to the host that nothing reviews. The start stops instead of mounting the folder read-only without saying so.
+**Auslöser.** The sandbox profile lists folders under `mounts.extra_rw`, and the backend is the isolation level "Own kernel". Its guest gets the folders of the host through a read-only share of the root and one writable share for the project at `/work`; a writable extension would be another writable way to the host that nothing reviews. The start stops instead of mounting the folder read-only without saying so.
 
 **Fix.** `ChangeSetting` on `sandbox.backend` = `auto` for a session that needs the folder writable; otherwise move the entry from `mounts.extra_rw` to `mounts.extra_ro` in the sandbox profile, or put the folder into the project.
 
@@ -818,9 +818,9 @@ Cleanup plan in use or out of date
 
 Own kernel: vsock device silent
 
-**Auslöser.** The background service reaches the guest of the isolation level Own kernel only through the vsock device of the session. The guest had said on the door that it listens, a line that travels through the device's queues, and then a `CONNECT` of the background service to the guest's report port got no answer at all for ten seconds; a working device answers within milliseconds, with `OK` or a refusal. Version 0.3.0 of the vsock device program behaves like this after its event thread has ended (a request that reached it while the guest's driver was still setting up its queues; fixed in the upstream repository after 0.3.0); the process lives on and answers nothing. Without the report the guarantees are unproven, and the session does not start. A guest kernel that hangs right after its ready line looks the same from the host; the sentence names the stage and the time waited.
+**Auslöser.** The background service reaches the guest of the isolation level "Own kernel" only through the vsock device of the session. The guest had said on the door that it listens, a line that travels through the device's queues, and then a `CONNECT` of the background service to the guest's report port got no answer at all for ten seconds; a working device answers within milliseconds, with `OK` or a refusal. Version 0.3.0 of the vsock device program behaves like this after its event thread has ended (a request that reached it while the guest's driver was still setting up its queues; fixed in the upstream repository after 0.3.0); the process lives on and answers nothing. Without the report the guarantees are unproven, and the session does not start. A guest kernel that hangs right after its ready line looks the same from the host; the sentence names the stage and the time waited.
 
-**Fix.** No automatic fix: start the session again. If it repeats, install a vsock device program newer than 0.3.0, or point the setting of the isolation level Own kernel that names it at a build from the upstream repository that carries the fix, and report the sentence.
+**Fix.** No automatic fix: start the session again. If it repeats, install a vsock device program newer than 0.3.0, or point the setting of the isolation level "Own kernel" that names it at a build from the upstream repository that carries the fix, and report the sentence.
 
 ### Bereich `proxy`
 
@@ -1558,11 +1558,11 @@ Probe start of the sandbox backend failed
 
 #### DOCTOR_015
 
-Probe start of the isolation level Own kernel failed
+Probe start of the isolation level "Own kernel" failed
 
-**Auslöser.** `humanitl doctor --probe` started an empty session at the isolation level Own kernel with the shim as init of the guest and `true` as the command, and either the micro VM did not start, it ended without the shim's report, or one of the three guarantees did not hold, from the guest's `CHECK` lines or from the host check of the VM monitor. A real session under this level would be refused the same way.
+**Auslöser.** `humanitl doctor --probe` started an empty session at the isolation level "Own kernel" with the shim as init of the guest and `true` as the command, and either the micro VM did not start, it ended without the shim's report, or one of the three guarantees did not hold, from the guest's `CHECK` lines or from the host check of the VM monitor. A real session under this level would be refused the same way.
 
-**Fix.** The fix of the inner finding when it has one (a package, a setting of the isolation level Own kernel); otherwise `OpenUrl` on this page.
+**Fix.** The fix of the inner finding when it has one (a package, a setting of the isolation level "Own kernel"); otherwise `OpenUrl` on this page.
 
 ### Bereich `cli`
 

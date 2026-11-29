@@ -99,10 +99,10 @@ pub static AREAS: &[AreaInfo] = &[
                030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück \
                (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und \
                Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman \
-               (Sprint 7), 045-047 die Stufe Eigener Kernel (HUM-464), 050 Dienstverwalter des \
-               Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe Eigener Kernel \
+               (Sprint 7), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des \
+               Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ \
                (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch \
-               oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe Eigener Kernel (HUM-486)",
+               oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486)",
     },
     AreaInfo {
         area: "proxy",
@@ -1800,22 +1800,22 @@ registry! {
     /// replaced by the VM backend of its own (ADR-0021). Refused at load
     /// from every layer, never silently replaced by another value (HUM-464).
     CONFIG_023 => "config", "Setting value retired", "#config_023",
-        "`sandbox.podman.runtime` (from `config.toml`, a profile, the environment or the start of a session) names the runtime of the isolation level Own kernel that the container engine no longer offers. Own kernel is a backend of its own now; the configuration does not load until the value is gone.",
-        "`ChangeSetting` on `sandbox.backend` = `qemu`, the backend of the isolation level Own kernel, and remove `sandbox.podman.runtime`.";
+        "`sandbox.podman.runtime` (from `config.toml`, a profile, the environment or the start of a session) names the runtime of the isolation level \"Own kernel\" that the container engine no longer offers. Own kernel is a backend of its own now; the configuration does not load until the value is gone.",
+        "`ChangeSetting` on `sandbox.backend` = `qemu`, the backend of the isolation level \"Own kernel\", and remove `sandbox.podman.runtime`.";
     /// A prerequisite of the kernel level is missing on this host: `/dev/kvm`
     /// not readable and writable, a program of the VM backend or one of its
     /// capabilities (read from the program's help, not from a version
     /// number), bubblewrap without `--bind-fd`, an unreadable kernel image or
     /// a missing module directory (HUM-464).
     SANDBOX_045 => "sandbox", "Own kernel: prerequisite missing", "#sandbox_045",
-        "The isolation level Own kernel starts a micro VM with a guest kernel of its own and needs on this host: `/dev/kvm` readable and writable for this user, the machine emulator with the machine type and vsock device it uses, the file system server of the guest with `--readonly`, `--fd` and `--cache`, the vsock device with `--uds-path` and `--groups`, bubblewrap with `--bind-fd` and `--size`, a readable kernel image with virtiofs built in (`CONFIG_VIRTIO_FS=y` in the configuration beside the image, `config-<release>` beside `vmlinuz-<release>`) and the module directory of that kernel. The sentence names the first one that is missing; nothing starts, and no other backend takes over.",
+        "The isolation level \"Own kernel\" starts a micro VM with a guest kernel of its own and needs on this host: `/dev/kvm` readable and writable for this user, the machine emulator with the machine type and vsock device it uses, the file system server of the guest with `--readonly`, `--fd` and `--cache`, the vsock device with `--uds-path` and `--groups`, bubblewrap with `--bind-fd` and `--size`, a readable kernel image with virtiofs built in (`CONFIG_VIRTIO_FS=y` in the configuration beside the image, `config-<release>` beside `vmlinuz-<release>`) and the module directory of that kernel. The sentence names the first one that is missing; nothing starts, and no other backend takes over.",
         "`CopyCommand` with the package that brings the missing piece (for `/dev/kvm` the command that adds this user to the group `kvm`), or, for a configured kernel image that is not there, `ChangeSetting` that removes `sandbox.qemu.kernel` (`-`, the running kernel's); where only the person knows the right path, the sentence names the setting and there is no fix (HUM-507). When the running kernel's image or modules are gone while those of another kernel are installed, an upgrade removed its package: `CopyCommand` with `systemctl reboot` into an installed kernel, since installing the package again changes nothing. When the module directory is hidden from the background service (its service unit of Humanitl 0.4.0 set `ProtectKernelModules`, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`).";
     /// The door of the kernel level could not be set up: the vsock device of
     /// the session or the one listener the background service opens behind it is missing
     /// (HUM-464, built by HUM-444).
     SANDBOX_046 => "sandbox", "Own kernel: door not set up", "#sandbox_046",
         "The only way out of the micro VM is one vsock port that the background service forwards to the proxy socket of the session. The vsock device process of the session did not come up, or the background service could not open its one listener behind it. The session does not start.",
-        "No automatic fix; the sentence names the step that failed. `humanitl doctor` checks the prerequisites of the isolation level Own kernel.";
+        "No automatic fix; the sentence names the step that failed. `humanitl doctor` checks the prerequisites of the isolation level \"Own kernel\".";
     /// The host-side check of the virtual machine monitor failed: a process
     /// of the session sees more than `lo`, the monitor holds a descriptor or
     /// a socket that the plan does not explain (HUM-464, built by HUM-444).
@@ -1826,17 +1826,17 @@ registry! {
     /// failed: the micro VM did not start, ended without a report, or a
     /// guarantee from the guest or from the host check did not hold
     /// (HUM-444).
-    DOCTOR_015 => "doctor", "Probe start of the isolation level Own kernel failed", "#doctor_015",
-        "`humanitl doctor --probe` started an empty session at the isolation level Own kernel with the shim as init of the guest and `true` as the command, and either the micro VM did not start, it ended without the shim's report, or one of the three guarantees did not hold, from the guest's `CHECK` lines or from the host check of the VM monitor. A real session under this level would be refused the same way.",
-        "The fix of the inner finding when it has one (a package, a setting of the isolation level Own kernel); otherwise `OpenUrl` on this page.";
+    DOCTOR_015 => "doctor", "Probe start of the isolation level \"Own kernel\" failed", "#doctor_015",
+        "`humanitl doctor --probe` started an empty session at the isolation level \"Own kernel\" with the shim as init of the guest and `true` as the command, and either the micro VM did not start, it ended without the shim's report, or one of the three guarantees did not hold, from the guest's `CHECK` lines or from the host check of the VM monitor. A real session under this level would be refused the same way.",
+        "The fix of the inner finding when it has one (a package, a setting of the isolation level \"Own kernel\"); otherwise `OpenUrl` on this page.";
     // HUM-466: writable places of the guest.
     /// The sandbox profile names a writable extension (`mounts.extra_rw`),
     /// and the kernel level has no way to make it writable in the guest: the
     /// project at `/work` is the one folder of the host the guest may change.
     /// Refused before anything starts, never mounted read-only in silence
     /// (HUM-466).
-    SANDBOX_051 => "sandbox", "Writable extension not possible at the isolation level Own kernel", "#sandbox_051",
-        "The sandbox profile lists folders under `mounts.extra_rw`, and the backend is the isolation level Own kernel. Its guest gets the folders of the host through a read-only share of the root and one writable share for the project at `/work`; a writable extension would be another writable way to the host that nothing reviews. The start stops instead of mounting the folder read-only without saying so.",
+    SANDBOX_051 => "sandbox", "Writable extension not possible at the isolation level \"Own kernel\"", "#sandbox_051",
+        "The sandbox profile lists folders under `mounts.extra_rw`, and the backend is the isolation level \"Own kernel\". Its guest gets the folders of the host through a read-only share of the root and one writable share for the project at `/work`; a writable extension would be another writable way to the host that nothing reviews. The start stops instead of mounting the folder read-only without saying so.",
         "`ChangeSetting` on `sandbox.backend` = `auto` for a session that needs the folder writable; otherwise move the entry from `mounts.extra_rw` to `mounts.extra_ro` in the sandbox profile, or put the folder into the project.";
     // HUM-485: memory and task limits of the kernel level's unit.
     /// The unit of a kernel-level session runs with `MemoryMax`,
@@ -2014,8 +2014,8 @@ registry! {
     /// good once its event thread has ended; the process lives on. A missing
     /// report like `SANDBOX_013`, with this cause named (HUM-486).
     SANDBOX_055 => "sandbox", "Own kernel: vsock device silent", "#sandbox_055",
-        "The background service reaches the guest of the isolation level Own kernel only through the vsock device of the session. The guest had said on the door that it listens, a line that travels through the device's queues, and then a `CONNECT` of the background service to the guest's report port got no answer at all for ten seconds; a working device answers within milliseconds, with `OK` or a refusal. Version 0.3.0 of the vsock device program behaves like this after its event thread has ended (a request that reached it while the guest's driver was still setting up its queues; fixed in the upstream repository after 0.3.0); the process lives on and answers nothing. Without the report the guarantees are unproven, and the session does not start. A guest kernel that hangs right after its ready line looks the same from the host; the sentence names the stage and the time waited.",
-        "No automatic fix: start the session again. If it repeats, install a vsock device program newer than 0.3.0, or point the setting of the isolation level Own kernel that names it at a build from the upstream repository that carries the fix, and report the sentence.";
+        "The background service reaches the guest of the isolation level \"Own kernel\" only through the vsock device of the session. The guest had said on the door that it listens, a line that travels through the device's queues, and then a `CONNECT` of the background service to the guest's report port got no answer at all for ten seconds; a working device answers within milliseconds, with `OK` or a refusal. Version 0.3.0 of the vsock device program behaves like this after its event thread has ended (a request that reached it while the guest's driver was still setting up its queues; fixed in the upstream repository after 0.3.0); the process lives on and answers nothing. Without the report the guarantees are unproven, and the session does not start. A guest kernel that hangs right after its ready line looks the same from the host; the sentence names the stage and the time waited.",
+        "No automatic fix: start the session again. If it repeats, install a vsock device program newer than 0.3.0, or point the setting of the isolation level \"Own kernel\" that names it at a build from the upstream repository that carries the fix, and report the sentence.";
 
     // HUM-519: install and update of a depot agent (ADR-0023 point 5).
     /// An install or update of a depot agent failed, at the step the `why`

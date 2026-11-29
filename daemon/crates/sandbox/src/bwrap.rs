@@ -464,17 +464,15 @@ impl BwrapBackend {
         let shown = work.display();
         if !work.is_absolute() {
             return Err(work_dir_diagnostic(format!(
-                "the project directory {shown} is not an absolute path"
+                "the project folder {shown} is not an absolute path"
             )));
         }
         let meta = std::fs::metadata(work).map_err(|err| {
-            work_dir_diagnostic(format!(
-                "the project directory {shown} does not exist: {err}"
-            ))
+            work_dir_diagnostic(format!("the project folder {shown} does not exist: {err}"))
         })?;
         if !meta.is_dir() {
             return Err(work_dir_diagnostic(format!(
-                "the project directory {shown} is not a directory"
+                "the project folder {shown} is not a directory"
             )));
         }
         if profile.effective_work_mode(session.work_mode) == WorkMode::Rw
@@ -532,7 +530,8 @@ impl BwrapBackend {
         let shown = socket.display();
         let meta = std::fs::symlink_metadata(socket).map_err(|err| {
             placeholder_diagnostic(format!(
-                "proxy socket {shown} is missing: {err}; the daemon binds it before the sandbox starts"
+                "proxy socket {shown} is missing: {err}; the background service binds it before \
+                 the sandbox starts"
             ))
         })?;
         if !meta.file_type().is_socket() {
