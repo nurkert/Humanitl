@@ -287,14 +287,20 @@ numbers include identifiers and quoted values that stay (`disposable`,
 `humanitl daemon`, `--detach`); they size the work, they are not a list of
 places to replace blindly.
 
+`tools/check_terms.py` reads the columns "Old" as the words to find, with
+their inflections. A word marked `(noun)` counts only as that noun, spelled
+as written, and `(noun: …)` lists its forms instead: the German verbs
+"laufen" and "anhalten" stay free, the old nouns "Lauf" and "Anhalten"
+do not (#169).
+
 <!-- lang: de -->
 | # | Old (en) | Old (de) | New (en) | New (de) | Stays | CLI | ARB en | ARB de | Diagnostics | Docs en | Docs de |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 | held | angehalten | waits for a decision | wartet auf Entscheidung | `held`, `stateHeld`, `historyChipHeld`, `trayTooltipHeld` as keys; the verb "hold"/„anhalten"; "Hold to block", "Hold to send" (a gesture); "Held to the Seatbelt profile" (`sandboxGuaranteeProfileMacos`, another sense) | 5 | 42 | 37 | 0 | 269 | 138 |
 | 2 | hold timeout, hold budget, hold limit | Haltefrist, Haltegrenze | decision deadline; for the size limit "size limit for a decision" | Entscheidungsfrist; für die Größe „Größengrenze für Entscheidungen" | `hold.timeout_secs`, `limits.hold_body_cap_bytes`, `LIMIT_001` | 1 | 3 | 2 | 0 | 6 | 1 |
-| 3 | Intercept (name of the view) | Anhalten (rail label) | Decisions | Entscheidungen | `shellNavIntercept`, `features/intercept`, `humanitl intercept`; "Intercept" as the name of a function in Burp | 6 | 7 | 1 | 2 | 67 | – |
+| 3 | Intercept (name of the view) | Anhalten (noun: „Anhalten", „Anhaltens") | Decisions | Entscheidungen | `shellNavIntercept`, `features/intercept`, `humanitl intercept`; "Intercept" as the name of a function in Burp | 6 | 7 | 1 | 2 | 67 | – |
 | 4 | disposable, disposable sandbox, disposable layer | Wegwerf, Wegwerf-Sandbox, Wegwerf-Schicht | working copy | Arbeitskopie | `sandbox.mode = "disposable"`, `--disposable`, `SANDBOX_030` to `SANDBOX_033` | 6 | 19 | 19 | 13 | 186 | 61 |
-| 5 | run (as a noun for a session: "disposable run", "the last run", "the run", "this run", "one run", "each run", "a sandbox run") | Lauf, Wegwerf-Lauf | session; "session with a working copy" | Session; „Session mit Arbeitskopie" | the command `humanitl run`; the verb "run"; "configuration run" of an agent | 6 | 16 | 19 | 9 | 145 | 139 |
+| 5 | run (as a noun for a session: "disposable run", "the last run", "the run", "this run", "one run", "each run", "a sandbox run") | Lauf (noun: „Lauf", „Laufs", „Laufes", „Läufe", „Läufen"), Wegwerf-Lauf | session; "session with a working copy" | Session; „Session mit Arbeitskopie" | the command `humanitl run`; the verb "run"; "configuration run" of an agent | 6 | 16 | 19 | 9 | 145 | 139 |
 | 6 | depot, agent depot | Depot, Agent-Depot | Agents (installed in isolation); as a source "installed in isolation" | Agenten (isoliert installiert); als Quelle „isoliert installiert" | `depot`, `agents.<id>.source`, `humanitl agents`, `AGENT_008` and the other codes | 20 | 40 | 37 | 30 | 243 | 168 |
 | 7 | detach | abhängen | keep running in the background | im Hintergrund weiterlaufen lassen | `terminal.on_close = "detach"`, `Ctrl+B d` | 6 | 0 | 0 | 0 | 63 | 7 |
 | 8 | attach | anhängen | open again | wieder öffnen | `humanitl sandbox attach`, `startAttach` as a key; "attach" for mounts and files | 11 | 5 | 2 | 2 | 94 | 10 |

@@ -15,7 +15,8 @@ import check_terms  # noqa: E402  (the path above makes it importable)
 
 # A replacement table in the shape of docs/GLOSSARY.md, with the rows the
 # tests need: plain words, a phrase list, a parenthesis that only explains,
-# quoted phrases instead of a bare word, identifiers that stay.
+# quoted phrases instead of a bare word, identifiers that stay, German nouns
+# that count only as written (#169).
 GLOSSARY = """# Glossary
 
 ## Replacement table
@@ -26,9 +27,9 @@ Some prose.
 | # | Old (en) | Old (de) | New (en) | New (de) | Stays | CLI |
 |---|---|---|---|---|---|---|
 | 1 | held | angehalten | waits for a decision | wartet auf Entscheidung | `held`, `FlowState::Held`, `hold.*`; "Held to the Seatbelt profile" | 5 |
-| 3 | Intercept (name of the view) | Anhalten (rail label) | Decisions | Entscheidungen | `humanitl intercept` | 6 |
+| 3 | Intercept (name of the view) | Anhalten (noun: „Anhalten", „Anhaltens") | Decisions | Entscheidungen | `humanitl intercept` | 6 |
 | 4 | disposable, disposable sandbox | Wegwerf | working copy | Arbeitskopie | `sandbox.mode = "disposable"`, `--disposable` | 6 |
-| 5 | run (as a noun for a session: "disposable run", "the last run", "the run", "this run") | Lauf | session | Session | the command `humanitl run` | 6 |
+| 5 | run (as a noun for a session: "disposable run", "the last run", "the run", "this run") | Lauf (noun: „Lauf", „Laufs", „Läufe"), Wegwerf-Lauf | session | Session | the command `humanitl run` | 6 |
 | 7 | detach | abhängen | keep running in the background | im Hintergrund weiterlaufen lassen | `terminal.on_close = "detach"` | 6 |
 | 8 | attach | anhängen | open again | wieder öffnen | `humanitl sandbox attach` | 11 |
 | 9 | daemon | Daemon | background service | Hintergrunddienst | `humanitld`, `humanitl daemon …`, the codes `DAEMON_*` | 98 |
@@ -110,11 +111,18 @@ def test_the_table_is_read_from_the_glossary() -> None:
     rows = {row.number: row for row in check_terms.load_rows(root / "docs/GLOSSARY.md")}
     expect(sorted(rows) == ["1", "17", "3", "4", "5", "7", "8", "9"], f"rows: {sorted(rows)}")
     expect(rows["3"].old["en"] == ("Intercept",), f"row 3: {rows['3'].old}")
-    expect(rows["3"].old["de"] == ("Anhalten",), f"row 3 de: {rows['3'].old}")
     expect(rows["5"].old["en"] == ("disposable run", "the last run", "the run", "this run"),
            f"a parenthesis with quotes names the phrases: {rows['5'].old}")
     expect(rows["4"].old["en"] == ("disposable", "disposable sandbox"), f"row 4: {rows['4'].old}")
     expect(rows["17"].old["en"] == (), f"a dash is no word: {rows['17'].old}")
+    expect(rows["5"].old["de"] == ("Lauf", "Laufs", "Läufe", "Wegwerf-Lauf"),
+           f"a noun note names the forms: {rows['5'].old}")
+    expect(rows["5"].nouns["de"] == {"Lauf", "Laufs", "Läufe"}, f"row 5 nouns: {rows['5'].nouns}")
+    expect(rows["3"].old["de"] == ("Anhalten", "Anhaltens"), f"row 3 de forms: {rows['3'].old}")
+    expect(rows["3"].nouns["de"] == {"Anhalten", "Anhaltens"}, f"row 3 nouns: {rows['3'].nouns}")
+    bare = check_terms.old_cell("Daemon (old name; noun)")
+    expect(bare == (("Daemon",), frozenset({"Daemon"})), f"a bare noun note keeps the word: {bare}")
+    expect(rows["5"].nouns["en"] == frozenset(), f"the English row 5 is no noun note: {rows['5'].nouns}")
     expect("humanitl daemon" in rows["9"].stays, f"the ellipsis goes: {rows['9'].stays}")
     expect("Held to the Seatbelt profile" in rows["1"].stays, f"quotes stay: {rows['1'].stays}")
 
@@ -361,6 +369,36 @@ def test_inflected_forms_fail_too() -> None:
     expect(sorted(found(root)) == [("src/cmd.rs", 2, "daemons"), ("src/cmd.rs", 2, "detached"),
                                    ("src/cmd.rs", 3, "attached"), ("src/cmd.rs", 3, "attaches")],
            f"inflections: {found(root)}")
+
+
+DE_DOCS = SURFACES.replace('status = "pending"', 'status = "enforced"')
+
+
+def de_found(text: str) -> list[tuple[int, str]]:
+    root = tree({"de/page.md": text}, DE_DOCS)
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    return [(o.line, o.word) for o in result.occurrences["docs-de"]]
+
+
+def test_german_verbs_pass_and_the_old_nouns_fail() -> None:
+    # #169: the verbs "laufen" and "anhalten" share their stems with the old
+    # nouns "Lauf" and "Anhalten"; only the nouns are old words.
+    verbs = (
+        "Die Session läuft weiter.\n\n"
+        "Anfragen anhalten.\n\n"
+        "Die Sessions laufen, und der Agent braucht es zum Laufen.\n\n"
+        "Im Laufe der Zeit laufe ich los.\n"
+    )
+    expect(de_found(verbs) == [], f"German verbs were reported: {de_found(verbs)}")
+    nouns = (
+        "Das war der letzte Lauf.\n\n"
+        "Das ist ein Wegwerf-Lauf.\n\n"
+        "Die Läufe des Tages und die Ansicht Anhalten.\n\n"
+        "Die Mitte des Anhaltens.\n"
+    )
+    expect(sorted(de_found(nouns)) == [(1, "Lauf"), (3, "Wegwerf"), (3, "Wegwerf-Lauf"),
+                                       (5, "Anhalten"), (5, "Läufe"), (7, "Anhaltens")],
+           f"the old nouns: {de_found(nouns)}")
 
 
 ARB_SURFACES = """
