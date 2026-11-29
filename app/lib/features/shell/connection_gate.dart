@@ -17,6 +17,12 @@
 /// (HUM-537, ADR-0024 point 5): the app never opens the view of a session
 /// without a project, also not when `sandbox.work_dir` is set and not when a
 /// session already runs. The running one stands under "Running" there.
+///
+/// A start window over a frozen connection (#149) carries the frozen banner
+/// of the shell above it, and the start window itself marks its lists as the
+/// last known state and switches off what needs the background service. It
+/// stays: the person still sees the running session and what the banner
+/// says.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -32,6 +38,7 @@ import '../start/start_screen.dart';
 import 'providers/connection.dart';
 import 'shell_screen.dart';
 import 'widgets/daemon_restart_control.dart';
+import 'widgets/frozen_banner.dart';
 import 'widgets/setup_host.dart';
 import 'widgets/splash.dart';
 import 'widgets/tray_host.dart';
@@ -67,24 +74,49 @@ class ConnectionGate extends ConsumerWidget {
         // stilles aktuelles Projekt.
         ConnectionFrozen(:final info) ||
         ConnectionConnected(:final info) when !inSession => WindowFramed(
-          child: StartScreen(
-            cloudConfirm:
-                (
-                  CloudInference cloud,
-                  VoidCallback onCancel,
-                  VoidCallback onConfirm,
-                ) => CloudConfirmDialog(
-                  cloud: cloud,
-                  onCancel: onCancel,
-                  onConfirm: onConfirm,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              // Dasselbe Banner wie in der Shell (#149): Erst „verbinde
+              // neu" in der Frist, dann der Befund mit seinem Knopf.
+              if (status case ConnectionFrozen(
+                :final Diagnostic diagnostic,
+                :final bool settling,
+              ))
+                FrozenBanner(
+                  diagnostic: diagnostic,
+                  settling: settling,
+                  consequence: context.l10n.startFrozenConsequence,
+                  onReconnect: ref.read(connectionStateProvider.notifier).retry,
                 ),
-            settings: SettingsTab(
-              daemonRestart: DaemonRestartControl(
-                daemonMinor: info.protoMinor,
-                size: HButtonSize.sm,
-                label: context.l10n.settingsRestartButton,
+              // Der Schlüssel hält das Startfenster samt gewähltem Reiter
+              // über das Kommen und Gehen des Banners hinweg.
+              Expanded(
+                key: const Key('start-window'),
+                child: StartScreen(
+                  cloudConfirm:
+                      (
+                        CloudInference cloud,
+                        VoidCallback onCancel,
+                        VoidCallback onConfirm,
+                      ) => CloudConfirmDialog(
+                        cloud: cloud,
+                        onCancel: onCancel,
+                        onConfirm: onConfirm,
+                      ),
+                  settings: SettingsTab(
+                    // Eingefroren lesbar, aber ohne Schreiben, ohne
+                    // Wiederholung und ohne Neustart (#149).
+                    readOnly: status is ConnectionFrozen,
+                    daemonRestart: DaemonRestartControl(
+                      daemonMinor: info.protoMinor,
+                      size: HButtonSize.sm,
+                      label: context.l10n.settingsRestartButton,
+                    ),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
         ),
         // Eine Verbindung, die stand und brach: Die Shell bleibt stehen, mit

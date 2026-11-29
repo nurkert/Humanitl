@@ -137,4 +137,6 @@ const List<String> goldenNames = <String>[
   'status_chips_1280',
   'status_chips_800',
   'status_chips_tones_1280',
+  // start_window_frozen_golden_test.dart (GitHub #149)
+  'start_window_frozen',
 ];

@@ -247,6 +247,9 @@ class FirstStartNotifier extends Notifier<FirstStart?> {
     );
     state = confirming;
     try {
+      // Eingefroren keine Bestätigung, auch nicht aus einem Dialog, der vor
+      // dem Bruch aufging (#149).
+      requireLive(ref);
       await _client.acknowledgeCloudInference(cloud.agent, cloud.provider);
     } on DaemonException catch (error) {
       if (ref.mounted && state == confirming) {
@@ -339,6 +342,7 @@ class FirstStartNotifier extends Notifier<FirstStart?> {
     }
     final ProjectEntry saved;
     try {
+      requireLive(ref);
       saved = await _client.projectsSaveChoice(
         projectId: byFolder ? null : proposal.projectId,
         path: byFolder ? now.path : null,
@@ -373,6 +377,8 @@ class FirstStartNotifier extends Notifier<FirstStart?> {
   }) async {
     final int ticket = ++_asked;
     try {
+      // Eingefroren geht keine Frage hinaus (#149).
+      requireLive(ref);
       final StartProposal proposal = await _client.projectsProposal(
         path: path,
         projectId: projectId,

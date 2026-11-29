@@ -282,6 +282,19 @@ const int _menuSeparator = 2;
 const int _menuCount = 3;
 const int _menuQuit = 4;
 
+/// Added after the others (#149), so the ids a host cached stay valid; it
+/// stands second in the menu all the same.
+const int _menuStartWindow = 5;
+
+/// The entries under the root, in the order the menu shows them.
+const List<int> _menuEntries = <int>[
+  _menuShow,
+  _menuStartWindow,
+  _menuSeparator,
+  _menuCount,
+  _menuQuit,
+];
+
 /// The exported `com.canonical.dbusmenu`.
 class _TrayMenu extends DBusObject {
   _TrayMenu({required this.onCommand}) : super(_menuPath);
@@ -377,6 +390,8 @@ class _TrayMenu extends DBusObject {
     switch (id.value) {
       case _menuShow:
         onCommand(TrayCommand.show);
+      case _menuStartWindow:
+        onCommand(TrayCommand.startWindow);
       case _menuQuit:
         onCommand(TrayCommand.quit);
       default:
@@ -406,7 +421,7 @@ class _TrayMenu extends DBusObject {
     DBusDict.stringVariant(_entryProperties(_menuRoot)),
     DBusArray(
       DBusSignature('v'),
-      <int>[_menuShow, _menuSeparator, _menuCount, _menuQuit].map(
+      _menuEntries.map(
         (int id) => DBusVariant(
           DBusStruct(<DBusValue>[
             DBusInt32(id),
@@ -420,7 +435,7 @@ class _TrayMenu extends DBusObject {
 
   DBusArray _groupProperties() => DBusArray(
     DBusSignature('(ia{sv})'),
-    <int>[_menuRoot, _menuShow, _menuSeparator, _menuCount, _menuQuit].map(
+    <int>[_menuRoot, ..._menuEntries].map(
       (int id) => DBusStruct(<DBusValue>[
         DBusInt32(id),
         DBusDict.stringVariant(_entryProperties(id)),
@@ -434,6 +449,11 @@ class _TrayMenu extends DBusObject {
     },
     _menuShow => <String, DBusValue>{
       'label': DBusString(face?.menuShow ?? ''),
+      'enabled': const DBusBoolean(true),
+      'visible': const DBusBoolean(true),
+    },
+    _menuStartWindow => <String, DBusValue>{
+      'label': DBusString(face?.menuStartWindow ?? ''),
       'enabled': const DBusBoolean(true),
       'visible': const DBusBoolean(true),
     },

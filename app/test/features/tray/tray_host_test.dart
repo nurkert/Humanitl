@@ -15,6 +15,7 @@ import 'package:humanitl/core/ipc/client_providers.dart';
 import 'package:humanitl/core/ipc/config_providers.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/ipc/flow_events.dart';
+import 'package:humanitl/core/ui/session_view.dart';
 import 'package:humanitl/features/intercept/providers/decision.dart';
 import 'package:humanitl/features/intercept/providers/findings_pause.dart';
 import 'package:humanitl/features/intercept/providers/flows.dart';
@@ -24,10 +25,12 @@ import 'package:humanitl/features/intercept/rule_sentence.dart';
 import 'package:humanitl/features/shell/providers/connection.dart';
 import 'package:humanitl/features/shell/shell_screen.dart';
 import 'package:humanitl/features/shell/widgets/tray_host.dart';
+import 'package:humanitl/features/start/start_screen.dart';
 import 'package:humanitl/features/tray/desktop_ports.dart';
 import 'package:humanitl/features/tray/providers/attention.dart';
 import 'package:humanitl/features/tray/providers/notice.dart';
 import 'package:humanitl/features/tray/tray_diagnostics.dart';
+import 'package:humanitl/features/tray/tray_icon.dart';
 import 'package:humanitl/features/tray/widgets/attention_notice.dart';
 import 'package:humanitl/features/tray/widgets/return_banner.dart';
 
@@ -60,6 +63,7 @@ Future<ProviderContainer> pumpDesktop(
   required FakeDaemonClient client,
   required FakeDesktop desktop,
   bool focused = true,
+  Duration? heartbeat,
   List<Override> overrides = const <Override>[],
 }) async {
   await tester.binding.setSurfaceSize(const Size(1400, 900));
@@ -71,7 +75,7 @@ Future<ProviderContainer> pumpDesktop(
       uiStateOverride(),
       inSessionView(),
       daemonClientProvider.overrideWithValue(client),
-      connectionHeartbeatProvider.overrideWithValue(null),
+      connectionHeartbeatProvider.overrideWithValue(heartbeat),
       desktopPortsProvider.overrideWithValue(desktop.ports),
       // Eine stehende Uhr: der 250-ms-Ticker der Queue wuerde den Test mit
       // einem laufenden Timer beenden.
@@ -663,4 +667,241 @@ void main() {
     expect(desktop.tray.face.count, 0);
     expect(desktop.window.titles.last, 'Humanitl');
   });
+
+  // Die Summen des Hintergrunddiensts (#149, ADR-0026 Punkt 2). Der Fake
+  // hält eine Anfrage in seinen Ereignissen, meldet in `DaemonStatus` aber
+  // drei: Das Tray zeigt, was der Hintergrunddienst über alle Sitzungen
+  // zählt, und zählt nichts aus den Ereignissen.
+  //
+  // Mutationsbeweis: Zählt `Attention._compose` auch mit `sessions.status`
+  // aus den Ereignissen (der Zweig `_composeSums` weg), steht im Icon 1
+  // statt 3, und beide Tests werden rot.
+  for (final (Locale locale, String held, String expired)
+      in <(Locale, String, String)>[
+        (
+          const Locale('en'),
+          '3 requests wait for a decision',
+          '1 blocked: decision deadline passed',
+        ),
+        (
+          const Locale('de'),
+          '3 Anfragen warten auf Entscheidung',
+          '1 blockiert: Entscheidungsfrist abgelaufen',
+        ),
+      ]) {
+    testWidgets('the_tray_shows_the_sums_of_the_background_service_'
+        '${locale.languageCode}', (WidgetTester tester) async {
+      tester.platformDispatcher.localesTestValue = <Locale>[locale];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      final FakeDesktop desktop = FakeDesktop();
+      final FakeDaemonClient client =
+          FakeDaemonClient(
+              info: FakeSessions.sessionsInfo,
+              script: trayHoldScript(1),
+            )
+            ..sessionsScenario = (DateTime now) => const <SessionsEvent>[
+              SessionsEvent.daemon(
+                DaemonStatus(
+                  version: '0.0.0-fake',
+                  state: ServiceState.running,
+                  sessions: 1,
+                  holds: 3,
+                  expiredSinceDetach: 1,
+                ),
+              ),
+            ];
+      final ProviderContainer container = await pumpDesktop(
+        tester,
+        client: client,
+        desktop: desktop,
+      );
+
+      // Die Ereignisse halten eine Anfrage; das ist der Unterschied, an dem
+      // der Test hängt.
+      expect(container.read(heldFlowsProvider), hasLength(1));
+      expect(client.sessionsCalls, greaterThan(0));
+      final TrayFace face = desktop.tray.face;
+      expect(face.state, TrayIconState.alert);
+      expect(face.count, 3);
+      expect(trayIconLabel(face.state, face.count), '3');
+      expect(face.title, held);
+      expect(face.detail, expired);
+    });
+  }
+
+  testWidgets('without_sessions_status_the_tray_counts_the_events', (
+    WidgetTester tester,
+  ) async {
+    final FakeDesktop desktop = FakeDesktop();
+    // Derselbe Fake ohne die Fähigkeit: Seine Summe fragt niemand.
+    final FakeDaemonClient client = FakeDaemonClient(script: trayHoldScript(1))
+      ..sessionsScenario = (DateTime now) => const <SessionsEvent>[
+        SessionsEvent.daemon(DaemonStatus(holds: 3, expiredSinceDetach: 1)),
+      ];
+    await pumpDesktop(tester, client: client, desktop: desktop);
+
+    expect(client.sessionsCalls, 0);
+    expect(desktop.tray.face.state, TrayIconState.held);
+    expect(desktop.tray.face.count, 1);
+    expect(desktop.tray.face.detail, isEmpty);
+  });
+
+  // Der Eintrag „Startfenster" (#149): Er verlässt die Sitzungsansicht und
+  // holt das Fenster nach vorn; die Sitzung läuft weiter.
+  //
+  // Mutationsbeweis: Holt der Zweig `TrayCommand.startWindow` in
+  // `TrayHost._command` nur das Fenster nach vorn (das `detach` weg), bleibt
+  // die Sitzungsansicht stehen, und der Test wird rot.
+  testWidgets('the_start_window_entry_leaves_the_session_view', (
+    WidgetTester tester,
+  ) async {
+    final FakeDesktop desktop = FakeDesktop();
+    final ProviderContainer container = await pumpDesktop(
+      tester,
+      client: FakeDaemonClient.empty(),
+      desktop: desktop,
+    );
+    expect(container.read(sessionViewProvider), isNotNull);
+    expect(find.byType(ShellScreen), findsOneWidget);
+    expect(desktop.tray.face.menuStartWindow, 'Start window');
+
+    desktop.tray.send(TrayCommand.startWindow);
+    await tester.pump();
+    await tester.pump();
+
+    expect(container.read(sessionViewProvider), isNull);
+    expect(desktop.window.reveals, 1);
+    expect(find.byType(StartScreen), findsOneWidget);
+    expect(find.byType(ShellScreen), findsNothing);
+    // Die Sitzung wurde nicht beendet: Das Startfenster ist nur eine andere
+    // Ansicht.
+    expect(desktop.window.quits, 0);
+  });
+
+  // Ein Strom von `Sessions`, der bricht, während der Herzschlag weiter
+  // antwortet (#149): Bis der neue Strom seinen Status schickt, sind die
+  // Summen unbekannt.
+  //
+  // Mutationsbeweis: Fehlt `_stale()` in `SessionStatusNotifier._broken`,
+  // zeigt das Tray nach dem Bruch weiter 3, und der Test wird rot.
+  testWidgets('a_broken_sessions_stream_makes_the_sums_unknown', (
+    WidgetTester tester,
+  ) async {
+    final FakeDesktop desktop = FakeDesktop();
+    final _StreamedSessions client = _StreamedSessions();
+    await pumpDesktop(
+      tester,
+      client: client,
+      desktop: desktop,
+      overrides: <Override>[
+        reconnectBackoffProvider.overrideWithValue(
+          const Duration(milliseconds: 200),
+        ),
+      ],
+    );
+    client.send(const DaemonStatus(holds: 3));
+    await tester.pump();
+    await tester.pump();
+    expect(desktop.tray.face.count, 3);
+
+    client.breakStream();
+    await tester.pump();
+    await tester.pump();
+    expect(desktop.tray.face.state, TrayIconState.offline);
+    expect(desktop.tray.face.count, 0);
+
+    // Der neue Strom kommt nach der Wartezeit und schickt seinen Status.
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(client.streams, 2);
+    client.send(const DaemonStatus(holds: 2));
+    await tester.pump();
+    await tester.pump();
+    expect(desktop.tray.face.state, TrayIconState.held);
+    expect(desktop.tray.face.count, 2);
+  });
+
+  // Ein Bruch nur des Herzschlags (#149): Danach bleibt das Tray nicht auf
+  // „?", und es zeigt den Stand des neuen Stroms, nicht den von vorher.
+  //
+  // Mutationsbeweis: Schließt `SessionStatusNotifier` den Strom beim Bruch
+  // der Verbindung nicht (`_close()` weg), läuft der alte Strom weiter, es
+  // kommt kein neuer Status, und das Tray zeigt nach der Rückkehr 3 statt 5.
+  testWidgets('after_a_heartbeat_freeze_the_tray_counts_the_new_status', (
+    WidgetTester tester,
+  ) async {
+    final FakeDesktop desktop = FakeDesktop();
+    int holds = 3;
+    final FakeDaemonClient client =
+        FakeDaemonClient(
+            info: FakeSessions.sessionsInfo,
+            script: const <ScriptedEvent>[],
+          )
+          ..sessionsScenario = (DateTime now) => <SessionsEvent>[
+            SessionsEvent.daemon(
+              DaemonStatus(state: ServiceState.running, holds: holds),
+            ),
+          ];
+    final ProviderContainer container = await pumpDesktop(
+      tester,
+      client: client,
+      desktop: desktop,
+      heartbeat: const Duration(seconds: 1),
+    );
+    expect(desktop.tray.face.count, 3);
+    final int calls = client.sessionsCalls;
+
+    client.goOffline();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(desktop.tray.face.state, TrayIconState.offline);
+
+    holds = 5;
+    client.goOnline();
+    container.read(connectionStateProvider.notifier).retry();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(client.sessionsCalls, greaterThan(calls));
+    expect(desktop.tray.face.state, TrayIconState.held);
+    expect(desktop.tray.face.count, 5);
+
+    // Der Herzschlag ist ein Timer des Behälters; er geht mit ihm.
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+  });
+}
+
+/// Ein Fake, dessen `Sessions` der Test selbst speist und brechen lässt.
+class _StreamedSessions extends FakeDaemonClient {
+  _StreamedSessions()
+    : super(info: FakeSessions.sessionsInfo, script: const <ScriptedEvent>[]);
+
+  StreamController<SessionsEvent>? _current;
+
+  /// Wie oft `Sessions` geöffnet wurde.
+  int streams = 0;
+
+  @override
+  Stream<SessionsEvent> sessions({
+    List<String> sessionIds = const <String>[],
+    bool follow = true,
+  }) {
+    streams++;
+    final StreamController<SessionsEvent> out =
+        StreamController<SessionsEvent>();
+    _current = out;
+    return out.stream;
+  }
+
+  /// Schickt den Status des Hintergrunddiensts.
+  void send(DaemonStatus status) => _current!.add(SessionsEvent.daemon(status));
+
+  /// Lässt den offenen Strom mit einem Fehler enden.
+  void breakStream() {
+    final StreamController<SessionsEvent> out = _current!;
+    out
+      ..addError(StateError('broken'))
+      ..close();
+  }
 }

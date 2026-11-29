@@ -36,6 +36,7 @@ TrayFace face({
   title: title,
   detail: detail,
   menuShow: 'Show Humanitl',
+  menuStartWindow: 'Start window',
   menuQuit: 'Quit',
 );
 
@@ -150,6 +151,8 @@ void main() {
           '3 requests wait for a decision\n1 request was blocked',
         );
         expect(sent['menuShow'], 'Show Humanitl');
+        // Der dritte Eintrag erreicht das native Menü (#149).
+        expect(sent['menuStartWindow'], 'Start window');
         expect(sent['menuQuit'], 'Quit');
         expect(sent['badge'], '3');
 
@@ -219,11 +222,16 @@ void main() {
       addTearDown(listening.cancel);
 
       await runner.send('command', 'show');
+      await runner.send('command', 'startWindow');
       await runner.send('command', 'quit');
       await runner.send('command', 'reboot');
       await pumpEventQueue();
 
-      expect(seen, <TrayCommand>[TrayCommand.show, TrayCommand.quit]);
+      expect(seen, <TrayCommand>[
+        TrayCommand.show,
+        TrayCommand.startWindow,
+        TrayCommand.quit,
+      ]);
     });
   });
 

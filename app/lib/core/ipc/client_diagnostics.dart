@@ -281,6 +281,17 @@ abstract final class ClientDiagnostics {
     );
   }
 
+  /// `DAEMON_001` for a call the app did not send (#149): the connection to
+  /// the background service is frozen, so the call could not arrive, and
+  /// the app does not pretend it tried. [requireLive] throws it.
+  static Diagnostic notSentWhileFrozen() => const Diagnostic(
+    code: DiagnosticCodes.daemonUnreachable,
+    severity: Severity.warning,
+    why:
+        'not sent: the background service is not answering; '
+        'this works again once the connection is back',
+  );
+
   /// The command that restarts the background service after an update.
   static const String daemonRestartCommand = 'humanitl daemon restart';
 

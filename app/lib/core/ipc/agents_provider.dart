@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/domain.dart';
 import 'client_providers.dart';
 import 'config_providers.dart';
+import 'connection.dart';
 import 'daemon_client.dart';
 
 /// How often the state is read while a maintenance run goes on.
@@ -64,6 +65,7 @@ class AgentsController extends AsyncNotifier<AgentsStatus> {
   /// them, and the state takes the answer like any other.
   Future<(AgentsStatus?, Diagnostic?)> run(AgentsOp op) async {
     try {
+      requireLive(ref);
       final AgentsStatus status = await ref
           .read(daemonClientProvider)
           .agents(op);

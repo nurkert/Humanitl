@@ -468,3 +468,18 @@ class DaemonConnection extends _$DaemonConnection {
 @Riverpod(keepAlive: true)
 bool linkLive(Ref ref) =>
     ref.watch(connectionStateProvider) is ConnectionConnected;
+
+/// Der zentrale Riegel für jede Handlung, die im Auftrag eines Menschen den
+/// Hintergrunddienst ruft (#149): Steht die Verbindung nicht, geht der Aufruf
+/// nicht hinaus, und an seiner Stelle steht `DAEMON_001` als
+/// [DaemonException], so wie ein Aufruf scheiterte, der hinausging. Wer ihn
+/// ruft, zeigt den Befund dort, wo er sonst die Ablehnung des Daemons zeigt.
+///
+/// Die Knöpfe sind in diesem Zustand ohnehin aus; der Riegel fängt, was an
+/// ihnen vorbei kommt: eine Taste, ein Dialog, der vor dem Bruch aufging,
+/// ein Ablauf, der über mehrere Aufrufe geht.
+void requireLive(Ref ref) {
+  if (!ref.read(linkLiveProvider)) {
+    throw DaemonException(ClientDiagnostics.notSentWhileFrozen());
+  }
+}

@@ -13,6 +13,7 @@ import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
 import '../../providers/agent_setup.dart';
 import '../../setup/setup_steps.dart';
+import '../start_page.dart';
 
 /// The button.
 class SetupLink extends ConsumerWidget {
@@ -48,23 +49,31 @@ class SetupLink extends ConsumerWidget {
     for (final Diagnostic d in findings) {
       step ??= setupStepFor(d.code);
     }
-    return HButton(
-      key: Key('agent-setup-link-$agent'),
-      size: HButtonSize.sm,
-      onPressed: () => unawaited(
-        ref
-            .read(agentSetupProvider.notifier)
-            .open(
-              AgentSetupTarget(
-                path: path,
-                projectId: projectId,
-                agent: agent,
-                findings: findings,
+    // Eingefroren öffnet der Weg in die Einrichtung nicht (#149): Jeder
+    // Schritt fragte den Hintergrunddienst.
+    final bool live = startLive(ref);
+    return dimWhenOff(
+      off: !live,
+      child: HButton(
+        key: Key('agent-setup-link-$agent'),
+        size: HButtonSize.sm,
+        onPressed: !live
+            ? null
+            : () => unawaited(
+                ref
+                    .read(agentSetupProvider.notifier)
+                    .open(
+                      AgentSetupTarget(
+                        path: path,
+                        projectId: projectId,
+                        agent: agent,
+                        findings: findings,
+                      ),
+                      step: step,
+                    ),
               ),
-              step: step,
-            ),
+        child: Text(context.l10n.startAgentSetup(agentName)),
       ),
-      child: Text(context.l10n.startAgentSetup(agentName)),
     );
   }
 }

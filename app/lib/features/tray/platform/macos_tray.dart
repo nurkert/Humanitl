@@ -8,7 +8,7 @@
 /// What differs from StatusNotifierItem:
 ///
 /// * A click opens the menu, as it does for every menu bar item on macOS.
-///   `Show Humanitl` is its first entry.
+///   `Show Humanitl` is its first entry, `Start window` its second (#149).
 /// * Registering cannot fail: macOS always has a menu bar. What can be
 ///   missing is the permission for notifications, and [start] asks for it,
 ///   because this is the one call whose answer reaches the notice.
@@ -88,6 +88,7 @@ class MacTrayPort implements TrayPort {
             ? face.title
             : '${face.title}\n${face.detail}',
         'menuShow': face.menuShow,
+        'menuStartWindow': face.menuStartWindow,
         'menuQuit': face.menuQuit,
         // The label of the icon and not the bare count: `9+` above the cap,
         // and `?` while the daemon does not answer, because the number is

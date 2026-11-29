@@ -46,6 +46,7 @@ class TrayFace {
     required this.title,
     required this.detail,
     required this.menuShow,
+    required this.menuStartWindow,
     required this.menuQuit,
   });
 
@@ -60,12 +61,18 @@ class TrayFace {
   /// what the number counts, because a bare digit in a tray is a riddle.
   final String title;
 
-  /// The second tooltip line, or empty. Carries the timed-out count in
-  /// [TrayIconState.alert] and the reason in [TrayIconState.offline].
+  /// The tooltip lines below [title], one per line, or empty. Carries the
+  /// sums of the background service that are not zero (#149), the timed-out
+  /// count in [TrayIconState.alert] of a background service without
+  /// `sessions.status`, and the reason in [TrayIconState.offline].
   final String detail;
 
   /// Label of the menu entry that brings the window forward.
   final String menuShow;
+
+  /// Label of the menu entry that brings the window forward with the start
+  /// window (#149): the session view is left, the session keeps running.
+  final String menuStartWindow;
 
   /// Label of the menu entry that ends the program.
   final String menuQuit;
@@ -78,17 +85,29 @@ class TrayFace {
       other.title == title &&
       other.detail == detail &&
       other.menuShow == menuShow &&
+      other.menuStartWindow == menuStartWindow &&
       other.menuQuit == menuQuit;
 
   @override
-  int get hashCode =>
-      Object.hash(state, count, title, detail, menuShow, menuQuit);
+  int get hashCode => Object.hash(
+    state,
+    count,
+    title,
+    detail,
+    menuShow,
+    menuStartWindow,
+    menuQuit,
+  );
 }
 
 /// What a person asked of the tray.
 enum TrayCommand {
   /// Bring the window forward.
   show,
+
+  /// Bring the window forward with the start window, leaving the session
+  /// view; the session keeps running (#149).
+  startWindow,
 
   /// End the program.
   quit,

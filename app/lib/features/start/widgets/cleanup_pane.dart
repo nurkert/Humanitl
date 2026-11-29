@@ -32,11 +32,14 @@ class CleanupPane extends ConsumerWidget {
         ref.watch(projectsProvider).value ?? const <ProjectEntry>[];
     final CleanupResult? result = cleanup.result;
     final Diagnostic? diagnostic = cleanup.diagnostic;
+    // Eingefroren (#149): Der Plan kommt vom Hintergrunddienst.
+    final bool live = startLive(ref);
     return StartPage(
       key: const Key('start-cleanup'),
       title: l10n.startNavCleanup,
       intro: l10n.startCleanupIntro,
       children: <Widget>[
+        const StartFrozenNote(),
         if (diagnostic != null)
           Padding(
             padding: EdgeInsets.only(bottom: tokens.spacing.x3),
@@ -92,13 +95,16 @@ class CleanupPane extends ConsumerWidget {
         SizedBox(height: tokens.spacing.x5),
         Row(
           children: <Widget>[
-            HButton(
-              key: const Key('start-cleanup-review'),
-              variant: HButtonVariant.primary,
-              onPressed: cleanup.hasSelection && !cleanup.busy
-                  ? () => unawaited(notifier.review())
-                  : null,
-              child: Text(l10n.startCleanupReview),
+            dimWhenOff(
+              off: !live,
+              child: HButton(
+                key: const Key('start-cleanup-review'),
+                variant: HButtonVariant.primary,
+                onPressed: cleanup.hasSelection && !cleanup.busy && live
+                    ? () => unawaited(notifier.review())
+                    : null,
+                child: Text(l10n.startCleanupReview),
+              ),
             ),
             if (result != null) ...<Widget>[
               SizedBox(width: tokens.spacing.x4),
@@ -159,6 +165,9 @@ class CleanupConfirm extends ConsumerWidget {
       cleanupProvider.select((CleanupState s) => s.busy),
     );
     final bool empty = plan.items.isEmpty;
+    // Eingefroren (#149): Gelöscht wird nur, was der Hintergrunddienst
+    // bestätigt; der Dialog bleibt stehen, sein Knopf geht aus.
+    final bool live = startLive(ref);
     return HModal(
       key: const Key('start-cleanup-confirm'),
       title: Text(l10n.startCleanupConfirmTitle),
@@ -175,14 +184,19 @@ class CleanupConfirm extends ConsumerWidget {
         ),
         if (!empty) ...<Widget>[
           SizedBox(width: tokens.spacing.x2),
-          HButton(
-            key: const Key('start-cleanup-delete'),
-            variant: HButtonVariant.danger,
-            onPressed: busy ? null : () => unawaited(notifier.confirm()),
-            child: Text(
-              l10n.startCleanupDelete(
-                plan.items.length,
-                formatBytes(plan.totalBytes),
+          dimWhenOff(
+            off: !live,
+            child: HButton(
+              key: const Key('start-cleanup-delete'),
+              variant: HButtonVariant.danger,
+              onPressed: busy || !live
+                  ? null
+                  : () => unawaited(notifier.confirm()),
+              child: Text(
+                l10n.startCleanupDelete(
+                  plan.items.length,
+                  formatBytes(plan.totalBytes),
+                ),
               ),
             ),
           ),

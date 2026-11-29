@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/agents_provider.dart';
 import '../../../core/ipc/client_providers.dart';
+import '../../../core/ipc/connection.dart';
 import '../../../core/ipc/config_providers.dart';
 import '../../../core/ipc/daemon_client.dart';
 import '../setup/setup_facts.dart';
@@ -245,6 +246,8 @@ class AgentSetupNotifier extends Notifier<AgentSetup?> {
     }
     state = now.copyWith(probing: true, clearProbe: true, clearRefusal: true);
     try {
+      // Eingefroren geht kein Aufruf des Assistenten hinaus (#149).
+      requireLive(ref);
       final LlmProbe result = await _client.probeLlm(
         server.endpoint,
         server: server.name,
@@ -336,6 +339,7 @@ class AgentSetupNotifier extends Notifier<AgentSetup?> {
     }
     state = now.copyWith(busy: true, clearRefusal: true);
     try {
+      requireLive(ref);
       await action();
     } on DaemonException catch (error) {
       if (ref.mounted && state != null) {
@@ -358,11 +362,13 @@ class AgentSetupNotifier extends Notifier<AgentSetup?> {
     SavedServers? servers;
     Diagnostic? failure;
     try {
+      requireLive(ref);
       proposal = await _ask(opening);
     } on DaemonException catch (error) {
       failure = error.diagnostic;
     }
     try {
+      requireLive(ref);
       servers = await _client.listLlmServers();
     } on DaemonException catch (error) {
       failure ??= error.diagnostic;

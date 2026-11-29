@@ -25,6 +25,7 @@ import '../../../core/ipc/connection.dart';
 import '../../../core/ipc/flow_events.dart';
 import '../../../core/recorder/recorder_health.dart';
 import '../../../core/ui/project_request.dart';
+import '../../../core/ui/session_view.dart';
 import '../../../l10n/l10n.dart';
 import '../../intercept/providers/decision.dart';
 import '../../intercept/providers/flows.dart';
@@ -36,6 +37,7 @@ import '../../tray/providers/notice.dart';
 import '../../tray/tray_diagnostics.dart';
 import '../providers/navigation.dart';
 import '../providers/notice_dismissal.dart';
+import '../providers/session_status.dart';
 import '../section.dart';
 
 /// Wraps [child] and keeps the desktop in step with it.
@@ -125,6 +127,18 @@ class _TrayHostState extends ConsumerState<TrayHost> {
         }
       });
     });
+    // Die Summen des Hintergrunddiensts über alle Sitzungen (#149,
+    // ADR-0026 Punkt 2): Antwortet er `Sessions`, zählt das Tray nichts
+    // mehr selbst.
+    ref.listen<SessionsBoard>(sessionStatusProvider, (
+      SessionsBoard? previous,
+      SessionsBoard next,
+    ) {
+      _attention.sessionsChanged(
+        counted: next.capable,
+        sums: next.current ? next.daemon : null,
+      );
+    });
     ref.listen(attentionProvider, (
       AttentionState? previous,
       AttentionState next,
@@ -176,6 +190,11 @@ class _TrayHostState extends ConsumerState<TrayHost> {
     // connection answers with the real queue, and that answer is what the
     // tray waits for (`backlog/CONVENTIONS.md` 4.19).
     _attention.connectionChanged(connected: ref.read(linkLiveProvider));
+    final SessionsBoard board = ref.read(sessionStatusProvider);
+    _attention.sessionsChanged(
+      counted: board.capable,
+      sums: board.current ? board.daemon : null,
+    );
     _push(ref.read(attentionProvider));
     final Diagnostic? missing = await _ports.tray.start();
     if (missing == null || !mounted) {
@@ -243,6 +262,11 @@ class _TrayHostState extends ConsumerState<TrayHost> {
         // A click on the icon points at no request in particular, so the
         // selection stays where the person left it.
         await _reveal();
+      case TrayCommand.startWindow:
+        // Die Sitzung läuft weiter und steht im Startfenster unter „Läuft";
+        // nur die Ansicht wechselt (#149, ADR-0024 Punkt 5).
+        ref.read(sessionViewProvider.notifier).detach();
+        await _ports.window.reveal();
       case TrayCommand.quit:
         // The cleanup comes first, because what follows it does not return:
         // `quit` destroys the window, and the two D-Bus connections and the

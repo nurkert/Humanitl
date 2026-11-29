@@ -31,6 +31,11 @@
 /// * The tray counts held requests and nothing else. When the daemon stops
 ///   answering, the count is unknown and the tray says so instead of showing
 ///   the last number it saw.
+/// * A background service that answers `Sessions` (`sessions.status`) does
+///   the counting itself (ADR-0026 point 2, #149): the tray then shows the
+///   sums of its `DaemonStatus` over all sessions and counts nothing from the
+///   flow events. The notification and the return banner still follow the
+///   queue, because they name a request.
 library;
 
 import 'dart:async';
@@ -194,6 +199,7 @@ class AttentionState {
     this.tray = TrayIconState.idle,
     this.held = 0,
     this.timedOutAway = 0,
+    this.sums,
     this.notice,
     this.banner,
   });
@@ -208,6 +214,11 @@ class AttentionState {
   /// How many holds ran out since the window last had focus.
   final int timedOutAway;
 
+  /// The sums of the background service the tray shows, or null while the
+  /// tray counts from the flow events: against a background service without
+  /// `sessions.status`, and while the count is unknown (#149).
+  final DaemonStatus? sums;
+
   /// The notification that should stand, or null for none.
   final HeldNotice? notice;
 
@@ -220,17 +231,20 @@ class AttentionState {
       other.tray == tray &&
       other.held == held &&
       other.timedOutAway == timedOutAway &&
+      other.sums == sums &&
       other.notice == notice &&
       other.banner == banner;
 
   @override
-  int get hashCode => Object.hash(tray, held, timedOutAway, notice, banner);
+  int get hashCode =>
+      Object.hash(tray, held, timedOutAway, sums, notice, banner);
 }
 
 /// The state machine behind the tray, the notification and the banner.
 ///
-/// It is fed rather than fetching: [heldChanged], [connectionChanged] and
-/// [holdTimedOut] come from the shell, [focusChanged] from the window port.
+/// It is fed rather than fetching: [heldChanged], [connectionChanged],
+/// [holdTimedOut] and [sessionsChanged] come from the shell, [focusChanged]
+/// from the window port.
 @Riverpod(keepAlive: true)
 class Attention extends _$Attention {
   /// True while the window is in front. The program starts in front.
@@ -286,6 +300,17 @@ class Attention extends _$Attention {
   /// How many holds ran out since the window last had focus.
   int _timedOutAway = 0;
 
+  /// True while the background service answers `Sessions`; the tray then
+  /// shows [_sums] and counts nothing itself (#149).
+  bool _sumsCounted = false;
+
+  /// The current `DaemonStatus` of the background service, or null while
+  /// none is current: before the first one, and from a break of the
+  /// connection or of the stream until the next one (the board's
+  /// `current`). The number is then unknown, as it is for the queue
+  /// ([_stale]).
+  DaemonStatus? _sums;
+
   @override
   AttentionState build() {
     final DesktopPorts ports = ref.watch(desktopPortsProvider);
@@ -335,6 +360,19 @@ class Attention extends _$Attention {
       _banner = null;
       _stale = true;
     }
+    state = _compose();
+  }
+
+  /// Hands the machine what `Sessions` said (#149): whether the background
+  /// service answers it at all ([counted]) and its current status ([sums]),
+  /// null while none is current.
+  void sessionsChanged({required bool counted, DaemonStatus? sums}) {
+    final DaemonStatus? now = counted ? sums : null;
+    if (counted == _sumsCounted && now == _sums) {
+      return;
+    }
+    _sumsCounted = counted;
+    _sums = now;
     state = _compose();
   }
 
@@ -515,6 +553,9 @@ class Attention extends _$Attention {
   static DateTime _since(Flow flow) => flow.heldAt ?? flow.receivedAt;
 
   AttentionState _compose() {
+    if (_sumsCounted) {
+      return _composeSums();
+    }
     if (!_connected || _stale) {
       return const AttentionState(tray: TrayIconState.offline);
     }
@@ -527,6 +568,27 @@ class Attention extends _$Attention {
       timedOutAway: _timedOutAway,
       notice: _notice,
       banner: held == 0 ? null : _banner,
+    );
+  }
+
+  /// The state from the sums of the background service (ADR-0026 point 2):
+  /// the badge counts its waiting requests, and a deadline that passed since
+  /// the last detach turns the icon to [TrayIconState.alert]. Nothing here
+  /// is counted from the flow events.
+  AttentionState _composeSums() {
+    final DaemonStatus? sums = _sums;
+    if (!_connected || sums == null) {
+      return const AttentionState(tray: TrayIconState.offline);
+    }
+    final int held = sums.holds;
+    return AttentionState(
+      tray: sums.expiredSinceDetach > 0
+          ? TrayIconState.alert
+          : (held == 0 ? TrayIconState.idle : TrayIconState.held),
+      held: held,
+      sums: sums,
+      notice: _notice,
+      banner: _held.isEmpty ? null : _banner,
     );
   }
 }

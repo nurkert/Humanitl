@@ -591,4 +591,57 @@ void main() {
     // Genannt wird weiter die aelteste Anfrage, nicht die neueste.
     expect(announced.flowId, trayFlowId(1));
   });
+
+  // Die Summen des Hintergrunddiensts (#149): Nach einem Bruch sind sie
+  // unbekannt, bis ein neuer Status kommt. Das Brett von `Sessions` reicht
+  // mit jedem Schnappschuss einer Sitzung den alten Status weiter, auch mit
+  // den ersten eines neuen Stroms; erst der Status, der ihnen folgt, zählt.
+  group('the sums of the background service', () {
+    test('count_and_alert_come_from_the_status_not_the_queue', () {
+      final ProviderContainer container = trayContainer();
+      container.read(attentionProvider.notifier)
+        ..connectionChanged(connected: true)
+        ..heldChanged(<Flow>[trayHeldFlow(n: 1)])
+        ..sessionsChanged(
+          counted: true,
+          sums: const DaemonStatus(holds: 3, expiredSinceDetach: 1),
+        );
+      final AttentionState state = container.read(attentionProvider);
+      expect(state.tray, TrayIconState.alert);
+      expect(state.held, 3);
+      expect(state.sums?.expiredSinceDetach, 1);
+    });
+
+    test('a_status_that_is_not_current_counts_for_nothing', () {
+      final ProviderContainer container = trayContainer();
+      final Attention machine = container.read(attentionProvider.notifier)
+        ..connectionChanged(connected: true)
+        ..sessionsChanged(counted: true, sums: const DaemonStatus(holds: 3));
+      expect(container.read(attentionProvider).held, 3);
+
+      // Der Strom brach; bis ein neuer Status kommt, ist die Zahl unbekannt.
+      machine.sessionsChanged(counted: true);
+      expect(container.read(attentionProvider).tray, TrayIconState.offline);
+      expect(container.read(attentionProvider).held, 0);
+
+      machine.sessionsChanged(
+        counted: true,
+        sums: const DaemonStatus(holds: 3),
+      );
+      expect(container.read(attentionProvider).tray, TrayIconState.held);
+      expect(container.read(attentionProvider).held, 3);
+    });
+
+    test('without_the_capability_the_queue_counts_again', () {
+      final ProviderContainer container = trayContainer();
+      container.read(attentionProvider.notifier)
+        ..connectionChanged(connected: true)
+        ..sessionsChanged(counted: true, sums: const DaemonStatus(holds: 3))
+        ..sessionsChanged(counted: false)
+        ..heldChanged(<Flow>[trayHeldFlow(n: 1)]);
+      final AttentionState state = container.read(attentionProvider);
+      expect(state.sums, isNull);
+      expect(state.held, 1);
+    });
+  });
 }

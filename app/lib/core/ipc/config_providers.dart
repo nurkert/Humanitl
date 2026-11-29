@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../domain/domain.dart';
+import 'client_diagnostics.dart';
 import 'client_providers.dart';
 import 'connection.dart';
 import 'daemon_client.dart';
@@ -42,8 +43,13 @@ class ConfigSetting extends _$ConfigSetting {
     return ref.watch(daemonClientProvider).getConfig();
   }
 
-  /// Asks the daemon again.
+  /// Asks the daemon again. Nothing while the connection is frozen: the
+  /// last answer stays, and the return of the connection asks anyway
+  /// (#149).
   Future<void> refresh() async {
+    if (!ref.read(linkLiveProvider)) {
+      return;
+    }
     state = await AsyncValue.guard(
       () => ref.read(daemonClientProvider).getConfig(),
     );
@@ -56,6 +62,7 @@ class ConfigSetting extends _$ConfigSetting {
   /// [expectedServer] is the saved server whose view the value belongs to
   /// (HUM-289); the daemon refuses the write once another one is active.
   Future<void> write(String key, String value, {String? expectedServer}) async {
+    requireLive(ref);
     await ref
         .read(daemonClientProvider)
         .setConfig(key, value, expectedServer: expectedServer);
@@ -74,9 +81,14 @@ final settingsCatalogProvider = FutureProvider.family<SettingsCatalog, String>((
   Ref ref,
   String language,
 ) {
-  ref
-    ..watch(linkLiveProvider)
-    ..watch(configProvider);
+  final bool live = ref.watch(linkLiveProvider);
+  ref.watch(configProvider);
+  // Eingefroren keine Frage, die nicht ankommt (#149): Der zuletzt gelesene
+  // Katalog bleibt als Wert des Fehlers stehen, und die Rückkehr der
+  // Verbindung fragt neu.
+  if (!live) {
+    throw DaemonException(ClientDiagnostics.notSentWhileFrozen());
+  }
   return ref.watch(daemonClientProvider).getSettingsCatalog(language: language);
 }, retry: noConfigRetry);
 
@@ -112,6 +124,7 @@ class LlmKeySetting extends _$LlmKeySetting {
   /// With [server] the key belongs to that saved server (HUM-289); the state
   /// is then asked again, because it is the active server's.
   Future<LlmKeyStatus> store(String key, {String? server}) async {
+    requireLive(ref);
     final LlmKeyStatus status = await ref
         .read(daemonClientProvider)
         .setLlmKey(key, server: server);
@@ -121,6 +134,7 @@ class LlmKeySetting extends _$LlmKeySetting {
 
   /// Removes the key and the reference, of [server] when given.
   Future<LlmKeyStatus> clear({String? server}) async {
+    requireLive(ref);
     final LlmKeyStatus status = await ref
         .read(daemonClientProvider)
         .clearLlmKey(server: server);
@@ -154,6 +168,13 @@ class LlmServersSetting extends _$LlmServersSetting {
     return ref.watch(daemonClientProvider).listLlmServers();
   }
 
+  /// The client for a write; refuses while the connection is frozen
+  /// ([requireLive], #149).
+  DaemonClient get _live {
+    requireLive(ref);
+    return ref.read(daemonClientProvider);
+  }
+
   /// Saves a server and, when [key] is not empty, its key under its name.
   /// A refusal arrives as the `DaemonException` it threw.
   Future<SavedServers> add({
@@ -163,7 +184,7 @@ class LlmServersSetting extends _$LlmServersSetting {
     String key = '',
     bool activate = false,
   }) async {
-    final DaemonClient client = ref.read(daemonClientProvider);
+    final DaemonClient client = _live;
     SavedServers list = await client.addLlmServer(
       name: name,
       endpoint: endpoint,
@@ -187,16 +208,15 @@ class LlmServersSetting extends _$LlmServersSetting {
 
   /// Stores [key] for the saved server [server] and asks again.
   Future<SavedServers> storeKey(String server, String key) async {
-    final DaemonClient client = ref.read(daemonClientProvider);
+    final DaemonClient client = _live;
     await client.setLlmKey(key, server: server);
     ref.read(llmKeyRevisionProvider.notifier).bump();
     return _settled(await client.listLlmServers());
   }
 
   /// Renames a server; its key stays where it is.
-  Future<SavedServers> rename(String name, String newName) async => _settled(
-    await ref.read(daemonClientProvider).renameLlmServer(name, newName),
-  );
+  Future<SavedServers> rename(String name, String newName) async =>
+      _settled(await _live.renameLlmServer(name, newName));
 
   /// Removes a server, its keyring item with [deleteKey].
   Future<SavedServers> remove(
@@ -204,14 +224,16 @@ class LlmServersSetting extends _$LlmServersSetting {
     bool deleteKey = false,
     String? replacement,
   }) async => _settled(
-    await ref
-        .read(daemonClientProvider)
-        .removeLlmServer(name, deleteKey: deleteKey, replacement: replacement),
+    await _live.removeLlmServer(
+      name,
+      deleteKey: deleteKey,
+      replacement: replacement,
+    ),
   );
 
   /// Makes a server the active one, from the next session on.
   Future<SavedServers> activate(String name) async =>
-      _settled(await ref.read(daemonClientProvider).activateLlmServer(name));
+      _settled(await _live.activateLlmServer(name));
 
   /// Changes the endpoint and, when given, the models of [name] without
   /// making it the default (HUM-405); [local] sets or clears its mark as a
@@ -222,9 +244,12 @@ class LlmServersSetting extends _$LlmServersSetting {
     List<String>? models,
     bool? local,
   }) async => _settled(
-    await ref
-        .read(daemonClientProvider)
-        .editLlmServer(name, endpoint: endpoint, models: models, local: local),
+    await _live.editLlmServer(
+      name,
+      endpoint: endpoint,
+      models: models,
+      local: local,
+    ),
   );
 
   /// Lets the session profile [profile] or the project folder [projectDir]
@@ -234,23 +259,17 @@ class LlmServersSetting extends _$LlmServersSetting {
     String? profile,
     String? projectDir,
   }) async => _settled(
-    await ref
-        .read(daemonClientProvider)
-        .assignLlmServer(
-          server: server,
-          profile: profile,
-          projectDir: projectDir,
-        ),
+    await _live.assignLlmServer(
+      server: server,
+      profile: profile,
+      projectDir: projectDir,
+    ),
   );
 
   /// Confirms the server [server] the project in [projectDir] chooses, for
   /// that folder (HUM-405).
   Future<SavedServers> confirmProject(String projectDir, String server) async =>
-      _settled(
-        await ref
-            .read(daemonClientProvider)
-            .confirmProjectServer(projectDir, server),
-      );
+      _settled(await _live.confirmProjectServer(projectDir, server));
 
   /// Takes [list] as the new state and asks for what follows from it.
   Future<SavedServers> _settled(SavedServers list) async {
