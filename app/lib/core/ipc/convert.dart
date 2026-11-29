@@ -1548,3 +1548,143 @@ extension ProposalFieldToDomain on pb.ProposalField {
     ),
   );
 }
+
+/// `SessionsEvent` to [SessionsEvent] (ADR-0026 point 1, #148); null for an
+/// event a newer background service sends and this app does not know.
+extension SessionsEventToDomain on pb.SessionsEvent {
+  /// The domain form.
+  SessionsEvent? toDomain() => switch (whichEvent()) {
+    pb.SessionsEvent_Event.snapshot => SessionsEvent.snapshot(
+      snapshot.toDomain(),
+    ),
+    pb.SessionsEvent_Event.endedSessionId => SessionsEvent.ended(
+      endedSessionId,
+    ),
+    pb.SessionsEvent_Event.daemon => SessionsEvent.daemon(daemon.toDomain()),
+    pb.SessionsEvent_Event.notSet => null,
+  };
+}
+
+/// `SettingLevel` to [SettingLevel], null for none or an unknown one.
+SettingLevel? _settingLevel(pb.SettingLevel level) =>
+    enumFromWire(SettingLevel.values, level.value);
+
+/// `SessionStatus` to [SessionStatus] (#148).
+extension SessionStatusToDomain on pb.SessionStatus {
+  /// The domain form. An unknown enum value stays null and shows as
+  /// "unknown"; nothing is guessed in its place.
+  SessionStatus toDomain() => SessionStatus(
+    sessionId: sessionId,
+    sandboxId: sandboxId,
+    projectId: projectId,
+    projectDir: projectDir,
+    state: state.toDomain(),
+    startedAt: hasStartedAt() ? _dateTime(startedAt) : null,
+    terminalClients: terminalClients,
+    revision: revision.toInt(),
+    serverTime: hasServerTime() ? _dateTime(serverTime) : null,
+    holds: Holds(
+      count: holds.count,
+      nearestDeadline: holds.hasNearestDeadline()
+          ? _dateTime(holds.nearestDeadline)
+          : null,
+      nearestFlowId: holds.nearestFlowId,
+      queueBytes: holds.queueBytes.toInt(),
+    ),
+    agent: hasAgent()
+        ? AgentStatus(
+            id: agent.id,
+            version: agent.version,
+            source: enumFromWire(AgentOrigin.values, agent.source.value),
+            sourceLevel: _settingLevel(agent.sourceLevel),
+            sourceMark: agent.sourceMark,
+          )
+        : null,
+    modelServer: hasModelServer()
+        ? ModelServerStatus(
+            name: modelServer.name,
+            level: _settingLevel(modelServer.level),
+            mark: modelServer.mark,
+            reach: enumFromWire(Reach.values, modelServer.reach.value),
+            cloudInference: modelServer.hasCloudInference()
+                ? modelServer.cloudInference.toDomain()
+                : null,
+            problem: modelServer.hasProblem()
+                ? modelServer.problem.toDomain()
+                : null,
+          )
+        : null,
+    isolation: hasIsolation()
+        ? IsolationStatus(
+            level: enumFromWire(IsolationLevel.values, isolation.level.value),
+            backend: isolation.backend,
+            minLevel: enumFromWire(
+              IsolationLevel.values,
+              isolation.minLevel.value,
+            ),
+            minLevelSource: _settingLevel(isolation.minLevelSource),
+            minLevelSourceMark: isolation.minLevelSourceMark,
+            floorMet: isolation.floorMet,
+          )
+        : null,
+    folder: hasFolder()
+        ? FolderStatus(
+            mode: enumFromWire(FolderMode.values, folder.mode.value),
+            level: _settingLevel(folder.level),
+            mark: folder.mark,
+            notice: folder.hasNotice() ? folder.notice.toDomain() : null,
+          )
+        : null,
+    network: hasNetwork()
+        ? NetworkStatus(
+            mode: enumFromWire(NetworkMode.values, network.mode.value),
+            level: _settingLevel(network.level),
+            mark: network.mark,
+            askWhere: network.askWhere,
+            paused: network.paused,
+            decisionDeadline: network.hasDecisionDeadline()
+                ? _duration(network.decisionDeadline)
+                : null,
+          )
+        : null,
+    changes: List<PendingChanges>.unmodifiable(
+      changes.map(
+        (pb.PendingChanges layer) => PendingChanges(
+          count: layer.count,
+          since: layer.hasSince() ? _dateTime(layer.since) : null,
+          truncated: layer.truncated,
+          reviewable: layer.reviewable,
+          fromSessionId: layer.fromSessionId,
+          notCounted: layer.notCounted,
+        ),
+      ),
+    ),
+    lastBlock: hasLastBlock()
+        ? LastBlock(
+            flowId: lastBlock.flowId,
+            host: lastBlock.host,
+            at: lastBlock.hasAt() ? _dateTime(lastBlock.at) : null,
+            outcome: enumFromWire(WhyOutcome.values, lastBlock.outcome.value),
+            code: lastBlock.code,
+          )
+        : null,
+    expiries: Expiries(
+      count: expiries.count,
+      lastAt: expiries.hasLastAt() ? _dateTime(expiries.lastAt) : null,
+    ),
+  );
+}
+
+/// `DaemonStatus` to [DaemonStatus] (#148).
+extension DaemonStatusToDomain on pb.DaemonStatus {
+  /// The domain form.
+  DaemonStatus toDomain() => DaemonStatus(
+    version: version,
+    state: enumFromWire(ServiceState.values, state.value),
+    problems: _diagnostics(problems),
+    sessions: sessions,
+    holds: holds,
+    expiredSinceDetach: expiredSinceDetach,
+    pendingChanges: pendingChanges,
+  );
+}

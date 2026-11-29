@@ -1233,6 +1233,32 @@ class GrpcDaemonClient implements DaemonClient {
   );
 
   @override
+  Stream<SessionsEvent> sessions({
+    List<String> sessionIds = const <String>[],
+    bool follow = true,
+  }) async* {
+    final CallOptions options = await _options(timeout: null);
+    final pb.SessionsRequest request = pb.SessionsRequest()
+      ..sessionIds.addAll(sessionIds)
+      ..follow = follow;
+    try {
+      await for (final pb.SessionsEvent event in _stub.sessions(
+        request,
+        options: options,
+      )) {
+        final SessionsEvent? domain = event.toDomain();
+        if (domain != null) {
+          yield domain;
+        }
+      }
+    } on GrpcError catch (error) {
+      throw DaemonException(_translate(error));
+    } on IOException catch (error) {
+      throw DaemonException(_unreachable('$error'));
+    }
+  }
+
+  @override
   Future<void> close() => _channel.shutdown();
 
   Future<T> _unary<T>(Future<T> Function(CallOptions options) call) async {

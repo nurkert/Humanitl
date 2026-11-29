@@ -1,7 +1,9 @@
 /// The 40 px header: wordmark, section title, intercept pill (a button since
 /// HUM-407), hold count,
 /// isolation ring, the palette button, the settings gear and the window
-/// buttons. It is the title bar of the window as well (HUM-255).
+/// buttons. It is the title bar of the window as well (HUM-255). The hold
+/// count stands only while no chip row stands above the session (#148): the
+/// row names it for the session.
 library;
 
 import 'dart:math' as math;
@@ -21,6 +23,7 @@ import '../../../l10n/l10n.dart';
 import '../../intercept/providers/flows.dart';
 import '../../sandbox/providers/sandbox_status_provider.dart';
 import '../../sandbox/sandbox_text.dart';
+import '../providers/session_status.dart';
 import '../section.dart';
 import 'intercept_pill.dart';
 import 'window_frame.dart';
@@ -64,6 +67,10 @@ class HeaderBar extends ConsumerWidget {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final int heldCount = ref.watch(heldFlowsProvider).length;
+    // Steht die Chipreihe über der Session, nennt sie die wartenden
+    // Anfragen dieser Session; der Kopf wiederholt die Zahl dann nicht
+    // (#148).
+    final bool chips = ref.watch(statusChipsShownProvider);
     return SizedBox(
       height: tokens.sizes.headerBar,
       child: DecoratedBox(
@@ -103,17 +110,22 @@ class HeaderBar extends ConsumerWidget {
                 // (HUM-407); ohne Verbindung zeigt sie grau, warum niemand
                 // abfaengt.
                 InterceptPill(onAskPause: onAskPause),
-                SizedBox(width: tokens.spacing.x2),
-                IgnorePointer(
-                  child: HBadge(
-                    key: const Key('header-held-badge'),
-                    text: l10n.shellHeldCount(heldCount),
-                    color: heldCount > 0
-                        ? tokens.state.held
-                        : tokens.colors.fg1,
+                if (!chips) ...<Widget>[
+                  SizedBox(width: tokens.spacing.x2),
+                  IgnorePointer(
+                    child: HBadge(
+                      key: const Key('header-held-badge'),
+                      text: l10n.shellHeldCount(heldCount),
+                      color: heldCount > 0
+                          ? tokens.state.held
+                          : tokens.colors.fg1,
+                    ),
                   ),
-                ),
+                ],
                 SizedBox(width: tokens.spacing.x3),
+                // Der Ring bleibt auch neben der Chipreihe: Er zeigt die
+                // gemessenen Garantien, auch eine, die nicht hält; der Chip
+                // nennt nur die Isolationsstufe (#148).
                 const IsolationRing(),
                 SizedBox(width: tokens.spacing.x3),
                 HButton(

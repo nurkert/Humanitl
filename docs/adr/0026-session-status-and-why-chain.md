@@ -432,7 +432,12 @@ are shown all the same, and the catalog row says so.
 
 **The chip row in the app** stands above the session: one chip per field, in
 the order above. What does not fit goes behind a chip "+N", except `holds`
-and `service`. Each chip opens the place where its value is acted on:
+and `service`. When space is short the row shortens before it hides, chip
+by chip: from all long forms, the least important chip (in the drop order,
+then `service`, then `holds`) takes its short form first, only then do
+chips go behind "+N", and the tightest form of `holds` ("2 · 0:42") is the
+last resort, when `holds` and `service` alone do not fit (amended on
+2026-11-29 by the owner, #148). Each chip opens the place where its value is acted on:
 `holds` the Decisions view, `last_block` the "Why?" sheet (point 3),
 `isolation` the sandbox page, `folder`, `network` and `model` the session
 settings ("restart this session with it", ADR-0025 point 2), `agent` the

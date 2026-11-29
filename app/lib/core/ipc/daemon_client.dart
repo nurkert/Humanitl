@@ -610,6 +610,17 @@ abstract class DaemonClient {
     required List<ChoiceValue> values,
   });
 
+  /// `Sessions`: complete status snapshots of the sessions [sessionIds]
+  /// (empty: every session) and of the background service (ADR-0026
+  /// point 1, #148). With [follow] a new snapshot follows every change;
+  /// without it the stream ends after one of each. Only a background service
+  /// whose `Info.capabilities` names `sessions.status` answers it; the app
+  /// asks no other one.
+  Stream<SessionsEvent> sessions({
+    List<String> sessionIds = const <String>[],
+    bool follow = true,
+  });
+
   /// Releases the transport. The client is unusable afterwards.
   Future<void> close();
 }

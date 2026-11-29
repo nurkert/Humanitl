@@ -23,3 +23,20 @@ void announcePolitely(BuildContext context, String message) {
     ),
   );
 }
+
+/// Says [message] assertively, interrupting what is being said: only for
+/// what happens *to* the person, such as a decision deadline that passed
+/// (#148). Does nothing where announcements do not exist.
+void announceAssertively(BuildContext context, String message) {
+  if (message.isEmpty || !MediaQuery.supportsAnnounceOf(context)) {
+    return;
+  }
+  unawaited(
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      message,
+      Directionality.of(context),
+      assertiveness: Assertiveness.assertive,
+    ),
+  );
+}

@@ -43,6 +43,26 @@ enum ShellGlyph {
   /// sections (HUM-300). The corners of the frame are drawn sharp; at 14 px
   /// the radius of the original is less than a pixel.
   pictureInPicture,
+
+  /// After Lucide `globe`: the network mode of a session, in the chip row
+  /// (#148).
+  globe,
+
+  /// After Lucide `cpu`: the model server of a session (#148).
+  cpu,
+
+  /// After Lucide `bot`: the agent of a session (#148).
+  bot,
+
+  /// After Lucide `file-diff`: the changes of a session (#148).
+  fileDiff,
+
+  /// `HGlyph.folder`: the folder mode of a session (#148).
+  folder,
+
+  /// The isolation ring of the header as a line glyph: three arcs, one per
+  /// guarantee, in one colour (#148).
+  isolation,
 }
 
 /// Draws one [ShellGlyph] at [size] in [color].
@@ -64,6 +84,9 @@ class ShellGlyphIcon extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     if (glyph == ShellGlyph.intercept) {
       return HGlyphIcon(HGlyph.hourglass, size: size, color: color);
+    }
+    if (glyph == ShellGlyph.folder) {
+      return HGlyphIcon(HGlyph.folder, size: size, color: color);
     }
     return ExcludeSemantics(
       child: CustomPaint(
@@ -97,7 +120,7 @@ class _ShellGlyphPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round
       ..color = color;
     switch (glyph) {
-      case ShellGlyph.intercept:
+      case ShellGlyph.intercept || ShellGlyph.folder:
         break;
       case ShellGlyph.history:
         canvas
@@ -258,6 +281,67 @@ class _ShellGlyphPainter extends CustomPainter {
           )
           ..drawLine(const Offset(11, 9), const Offset(16, 9), stroke)
           ..drawLine(const Offset(11, 13), const Offset(16, 13), stroke);
+      case ShellGlyph.globe:
+        canvas
+          ..drawCircle(const Offset(12, 12), 10, stroke)
+          ..drawLine(const Offset(2, 12), const Offset(22, 12), stroke)
+          ..drawOval(const Rect.fromLTRB(7.5, 2, 16.5, 22), stroke);
+      case ShellGlyph.cpu:
+        canvas.drawRRect(
+          RRect.fromLTRBR(5, 5, 19, 19, const Radius.circular(2)),
+          stroke,
+        );
+        canvas.drawRect(const Rect.fromLTRB(9, 9, 15, 15), stroke);
+        for (final double at in <double>[9, 15]) {
+          canvas
+            ..drawLine(Offset(at, 2), Offset(at, 5), stroke)
+            ..drawLine(Offset(at, 19), Offset(at, 22), stroke)
+            ..drawLine(Offset(2, at), Offset(5, at), stroke)
+            ..drawLine(Offset(19, at), Offset(22, at), stroke);
+        }
+      case ShellGlyph.bot:
+        canvas
+          ..drawRRect(
+            RRect.fromLTRBR(4, 8, 20, 20, const Radius.circular(2)),
+            stroke,
+          )
+          ..drawLine(const Offset(12, 8), const Offset(12, 4), stroke)
+          ..drawLine(const Offset(12, 4), const Offset(8, 4), stroke)
+          ..drawLine(const Offset(2, 14), const Offset(4, 14), stroke)
+          ..drawLine(const Offset(20, 14), const Offset(22, 14), stroke)
+          ..drawLine(const Offset(9, 13), const Offset(9, 15), stroke)
+          ..drawLine(const Offset(15, 13), const Offset(15, 15), stroke);
+      case ShellGlyph.fileDiff:
+        canvas
+          ..drawPath(
+            _polyline(const <Offset>[
+              Offset(15, 2),
+              Offset(6, 2),
+              Offset(4, 4),
+              Offset(4, 20),
+              Offset(6, 22),
+              Offset(18, 22),
+              Offset(20, 20),
+              Offset(20, 7),
+            ], close: true),
+            stroke,
+          )
+          ..drawLine(const Offset(9, 10), const Offset(15, 10), stroke)
+          ..drawLine(const Offset(12, 7), const Offset(12, 13), stroke)
+          ..drawLine(const Offset(9, 17), const Offset(15, 17), stroke);
+      case ShellGlyph.isolation:
+        // Wie der Ring der Kopfleiste: drei Bögen mit Lücken.
+        const double gap = 0.35;
+        const double sweep = (2 * math.pi - 3 * gap) / 3;
+        for (int i = 0; i < 3; i++) {
+          canvas.drawArc(
+            const Rect.fromLTWH(3, 3, 18, 18),
+            -math.pi / 2 + i * (sweep + gap),
+            sweep,
+            false,
+            stroke,
+          );
+        }
     }
     canvas.restore();
   }

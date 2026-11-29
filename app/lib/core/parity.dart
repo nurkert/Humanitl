@@ -38,6 +38,8 @@ const parity = <String, String>{
   'Humanitl.Sandbox': 'features/sandbox/sandbox_screen',
   // Die Knöpfe unter einem Befund, die einen Wert in `config.toml` setzen.
   'Humanitl.SetConfig': 'core/ui/fix_control',
+  // Die Chipreihe über der Session (#148, ADR-0026 Punkt 2).
+  'Humanitl.Sessions': 'features/shell/widgets/status_chips',
   'Humanitl.Subscribe': 'features/intercept/widgets/queue_pane',
   'Humanitl.Terminal': 'features/sandbox/widgets/terminal_pane',
   // The notice "Humanitl X is available" with its Update button (HUM-382).

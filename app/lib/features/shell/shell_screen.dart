@@ -56,6 +56,7 @@ import 'widgets/intercept_pill.dart';
 import 'widgets/setup_host.dart';
 import 'widgets/shell_notices.dart';
 import 'widgets/status_bar.dart';
+import 'widgets/status_chips.dart';
 
 /// The shell, shown once the daemon answered.
 class ShellScreen extends ConsumerStatefulWidget {
@@ -1012,6 +1013,10 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
                               .read(connectionStateProvider.notifier)
                               .retry,
                         ),
+                      // Was die Session gerade nutzt, direkt über ihr: eine
+                      // Reihe Chips aus `Sessions` (#148, ADR-0026 Punkt 2).
+                      // Ohne `sessions.status` zeichnet sie nichts.
+                      const StatusChipRow(),
                       // Die Hinweise schweben oben rechts über den
                       // Bereichen, unter der Kopfzeile der Panes, und
                       // nehmen ihnen keine Höhe (HUM-302): Ein Terminal
