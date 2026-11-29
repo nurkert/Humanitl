@@ -13,9 +13,9 @@ the app alone is [Your first session](first-session.md).
 - A finished [installation](install.md): `humanitl daemon status` answers, and `humanitl sandbox
   check` shows three `✓`.
 - Claude Code where Humanitl finds it: installed on this machine, or in Humanitl's
-  [agent depot](agent-depot.md) (`humanitl agents install claude`).
+  isolated installation ([agents installed in isolation](agent-depot.md), `humanitl agents install claude`).
 - Its access: an Anthropic API key, stored with `humanitl llm key set` (read from `stdin`, kept in
-  the system keyring, never in a file of the project). The agent depot guide explains the key and
+  the system keyring, never in a file of the project). The guide to agents installed in isolation explains the key and
   a gateway in [step 3](agent-depot.md#3-give-claude-code-its-access).
 
 The example project is `~/shop`.
@@ -35,10 +35,10 @@ the folder's name, one line with the defaults (agent, folder mode, isolation, wh
 asked, model server) and the focus on "Start". Press `Enter` (or `Space`) to start with them; nothing
 has to be chosen. `a` opens "Customize…" with every field: the arrow keys move between fields and options,
 `Enter` on a field only chooses. The agent's field also offers where its program comes from, this
-machine or the agent depot. An option that is not available here is shown with its reason.
+machine or installed in isolation. An option that is not available here is shown with its reason.
 `Esc` or `q` cancels, and then nothing is saved and nothing starts.
 
-"Start" saves the choice for this folder in the daemon, not in the folder. The next `humanitl go`
+"Start" saves the choice for this folder in the background service, not in the folder. The next `humanitl go`
 here shows no screen. To change the choice later, use `humanitl settings --project .`; to see it,
 `humanitl projects show .`.
 
@@ -58,45 +58,46 @@ Every key goes to Claude Code except the prefix key `Ctrl+B` (as in tmux), follo
 |---|---|
 | `Ctrl+B ?` | Show this table. |
 | `Ctrl+B ,` | The settings over the agent; `Esc` returns. |
-| `Ctrl+B i` | The interceptor: the held requests. Choose one with `↑`/`↓`, then `a` allows it once, `b` blocks it, `r` builds a rule (sent only after `Enter`); `Esc` returns. |
-| `Ctrl+B d` | Detach; the session keeps running. |
+| `Ctrl+B i` | Decisions: the requests that wait for a decision. Choose one with `↑`/`↓`, then `a` allows it once, `b` blocks it, `r` builds a rule (sent only after `Enter`); `Esc` returns. |
+| `Ctrl+B d` | Keep the session running in the background. |
 | `Ctrl+B Ctrl+B` | Send one `Ctrl+B` to the agent. |
 
-When a request is held, the terminal bell rings once (`terminal.bell_on_hold = false` turns that
+When a request waits for a decision, the terminal bell rings once (`terminal.bell_on_hold = false` turns that
 off). If Claude Code leaves a remnant of a view on the screen, `Ctrl+L` in Claude Code redraws it.
 
-## 3. Detach
+## 3. Keep it running in the background
 
 Leave the session in either of two ways:
 
-- `Ctrl+B d`. The command prints `Detached; the session keeps running.` and gives the terminal
-  back.
-- Close the terminal window, or lose the SSH connection. `humanitl go` detaches on that as well
+- `Ctrl+B d`. The command prints
+  `The session keeps running in the background. Open it again: humanitl sandbox attach` and
+  gives the terminal back.
+- Close the terminal window, or lose the SSH connection. `humanitl go` keeps the session running on that as well
   (`terminal.on_close = "detach"`, the default; `"stop"` ends the session instead).
 
-The session keeps running in the daemon. Check from any terminal:
+The session keeps running in the background service. Check from any terminal:
 
 ```sh
 humanitl sessions
 ```
 
-Its first line says `no terminal attached` while nobody is attached. Requests the agent sends
-meanwhile wait for a decision in the app or in the interceptor of a new attach; when their
+Its first line says `open in no terminal` while no terminal has it open. Requests the agent sends
+meanwhile wait for a decision in the app or in Decisions of a terminal that opens it again; when their
 deadline runs out (`hold.timeout_secs`) they are blocked, never allowed.
 
-## 4. Attach again, in the app
+## 4. Open it again, in the app
 
 ```sh
 humanitl app .
 ```
 
 opens the start window of the desktop app with this folder preselected, or brings a running app
-forward. On the tab "Projects", the session stands under "Running", marked "No terminal attached";
-"Attach" opens it in the app with its terminal and its queue of held requests.
+forward. On the tab "Projects", the session stands under "Running", marked "No terminal open";
+"Open again" opens it in the app with its terminal and its queue of requests that wait for a decision.
 
-The terminal works too: `humanitl go` in the same folder attaches with the line `Attached to the
-running session in shop`, and `humanitl sandbox attach` works from any folder. A `go` that
-attached never stops the session, whatever happens to its terminal.
+The terminal works too: `humanitl go` in the same folder opens it again with the line `Opened the
+running session in shop again`, and `humanitl sandbox attach` works from any folder. A `go` that
+opened it again never stops the session, whatever happens to its terminal.
 
 To end the session, quit Claude Code as usual, or stop it in the app on the Sandbox page with
 "Stop" and the confirmation "Stop the agent".
@@ -104,15 +105,15 @@ To end the session, quit Claude Code as usual, or stop it in the app on the Sand
 ## 5. Clean up
 
 **Changes.** What happened to the folder depends on the folder mode of the first-start screen.
-When its line of defaults said `disposable folder`, the agent wrote into a disposable layer, not
-into `~/shop`. When it said `folder read-write`, this system cannot keep a disposable layer here
+When its line of defaults said `disposable folder`, the agent wrote into a working copy, not
+into `~/shop`. When it said `folder read-write`, this system cannot keep a working copy here
 (the default `auto` then falls back to direct writes, and the start names the reason with
 `SANDBOX_033`): the agent wrote straight into `~/shop`, and there is nothing to decide. Whoever
 needs writes kept out of the folder starts with `humanitl go claude --disposable`, or chooses
 `disposable folder` under "Customize…"; where the system cannot do that, the start refuses with
 `SANDBOX_030` instead of writing into the folder.
 
-After a disposable run that ends at a terminal, the command lists the changes and asks: `[a]pply
+After a session with a working copy that ends at a terminal, the command lists the changes and asks: `[a]pply
 all`, `[d]iscard all`, `[v]iew the diffs`, or keep them for later. Changes kept for later wait;
 the next `humanitl go` in the folder asks again, the app marks the project "Changes waiting", and
 
@@ -131,12 +132,12 @@ humanitl projects clean .
 ```
 
 The plan covers the recorded requests with their bodies and, unless a session runs there or changes
-wait that this cleanup does not discard, the stored project choice and the register entry of the folder. The daemon lists
+wait that this cleanup does not discard, the stored project settings and the register entry of the folder. The background service lists
 every item with its size and what stays, and asks `[y/N]`; only a yes deletes, and only exactly the
 plan shown. Changes that still wait go only with `--include-waiting-changes`, and are then lost for
 good. In the app, the tab "Clean up" of the start window does the same.
-`humanitl projects forget .` removes the stored choice and the register entry of the folder
+`humanitl projects forget .` removes the stored project settings and the register entry of the folder
 (not while a session runs there or changes wait) and keeps the recorded requests; the next `go` there shows the first-start screen again.
 
-The project folder and the audit chain are never deleted by any of this
+The project folder and the tamper-evident log are never deleted by any of this
 ([SECURITY, cleanup and forgetting](../SECURITY.md#cleanup-and-forgetting-hum-533)).

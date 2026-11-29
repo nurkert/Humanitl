@@ -6,20 +6,20 @@ Three things decide what happens when Humanitl starts an agent:
 
 | Piece | File | Decides |
 |---|---|---|
-| Session profile | `profiles/<name>.toml` | configuration values and rules of a session (`humanitl run --profile <name>`) |
+| Profile | `profiles/<name>.toml` | configuration values and rules of a session (`humanitl run --profile <name>`) |
 | Sandbox profile | `profiles/sandbox/<name>.toml` | mounts, the one proxy socket, seccomp and the environment of the sandbox |
-| Agent adapter | compiled into the daemon (`agent.adapter`) | the agent's command, its configuration files, its environment and its bundled rules |
+| Agent adapter | compiled into the background service (`agent.adapter`) | the agent's command, its configuration files, its environment and its bundled rules |
 
-This guide explains the session profile format, the OpenCode adapter line by
+This guide explains the profile format, the OpenCode adapter line by
 line, the pi adapter, how to write an adapter or run a plain script as the agent, and which
 hosts the known agents contact on their own. Every configuration key is listed
 in [CONFIG.md](../CONFIG.md), the rule language in the
 [rules reference](../reference/rules.md), and the command line in the
 [CLI reference](../reference/cli.md).
 
-## Session profiles
+## Profiles
 
-A session profile bundles what makes up a session: the configuration values
+A profile bundles what makes up a session: the configuration values
 that apply to it and the rules that belong to it. It is a TOML file, and it
 exists in three places: bundled with the program, in your configuration
 directory, and in a project. `humanitl run --profile llm-only` and the app
@@ -68,11 +68,11 @@ there. A name is never a path: `--profile ../../etc/passwd` is `CONFIG_003`.
 
 | Profile | Purpose |
 |---|---|
-| `default` | Everything no rule decides is held and shown to a person. |
+| `default` | Everything no rule decides waits for a decision and is shown to a person. |
 | `llm-only` | Pure inference: only the configured LLM endpoint is reachable, everything else is blocked without asking. No app needed. |
 
-Both exist twice: as files under `profiles/` and embedded in the daemon. If the
-files are missing, the daemon starts anyway. A file of the same name under
+Both exist twice: as files under `profiles/` and embedded in the background service. If the
+files are missing, the background service starts anyway. A file of the same name under
 `~/.config/humanitl/profiles/` wins over the bundled one, and loading reports
 it (`CONFIG_008`) as soon as its text differs from the bundled text.
 
@@ -84,7 +84,7 @@ common settings stand as comments in `profiles/default.toml`: copy the file to
 
 **`llm-only` does set values**, because choosing it is an explicit decision
 that should override `config.toml`. `ask_mode = "none"` means a request that no
-rule decides is not held: its deadline is zero, it times out at once, and the
+rule decides does not wait for a decision: its deadline is zero, it times out at once, and the
 agent receives `504` with `reason: timeout`. `timeout_secs = 1` keeps a
 misconfiguration from hanging for five minutes. The adapter's passthrough rule
 to the model is evaluated before the profile's block rule, wherever it stands
@@ -109,31 +109,31 @@ its value came from (`Origin`), and both the app and `humanitl config get
 
 Layer 3 always applies, also when another profile is chosen; the chosen one
 lies above it. Which profile takes layer 4 is decided in this order: the name
-on the command line, else the `name` in the project profile, else `default`. A
+on the command line, else the `name` in the profile in the repository, else `default`. A
 name with neither a file nor a bundled profile is `CONFIG_001`, with the list
 of known profiles. A file that exists but does not load counts as present: a
 broken profile stops the start instead of vanishing silently.
 
-The project directory is `sandbox.work_dir`, else the current directory. The
+The project folder is `sandbox.work_dir`, else the current directory. The
 folder chosen in Setup or Settings is stored there, in `config.toml`, so the
 app, the desktop launcher, `humanitl run` and `humanitl sandbox run` all start
 in the same folder; `--work DIR` overrides it for one call and is not stored
-(HUM-293). The key is locked at the project layer, so a project profile cannot
+(HUM-293). The key is locked at the project layer, so a profile in the repository cannot
 decide where it is looked for.
 
-### What a project profile may not do
+### What a profile in the repository may not do
 
 `<project>/.humanitl/profile.toml` lies in a cloned repository and is therefore
-under the influence of whoever wrote that repository. It is held to four
+under the influence of whoever wrote that repository. It is bound by four
 limits:
 
 1. **No other profile.** Its `name` chooses only among the bundled profiles.
    Any other wish is skipped and reported as `CONFIG_009`; whoever means a
    profile of their own names it with `--profile`. A bundled profile the
-   project profile chooses loads its embedded text, keys and rules: your own
+   profile in the repository chooses loads its embedded text, keys and rules: your own
    file of the same name under `profiles/` applies only when you choose that
-   profile yourself. The chosen profile is held to the limits below: a key the
-   project profile may not set and every rule other than `block` and `ask` are
+   profile yourself. The chosen profile is bound by the limits below: a key the
+   profile in the repository may not set and every rule other than `block` and `ask` are
    skipped, each with a warning (`CONFIG_003`), and the start goes on. For
    `llm-only` that leaves its block rule and `hold.timeout_secs`; for the whole
    profile, choose it with `--profile llm-only`.
@@ -145,13 +145,13 @@ limits:
    `findings.enabled`, `pseudonyms.*`, `resolver.*`, `experimental.*` and
    `recorder.retention_days`.
 3. **No mounts.** Mounts live in sandbox profiles, not in the configuration. A
-   project profile naming `sandbox.mounts.extra_ro` or `sandbox.mounts.extra_rw`
-   is refused with `CONFIG_003` and the sentence that only global profiles may
+   profile in the repository naming `sandbox.mounts.extra_ro` or `sandbox.mounts.extra_rw`
+   is refused with `CONFIG_003` and the sentence that only your own profiles may
    bring host paths into the sandbox.
-4. **No rules.** A `[rules]` block in a project profile is `CONFIG_003`. A
+4. **No rules.** A `[rules]` block in a profile in the repository is `CONFIG_003`. A
    repository does not decide what may leave the sandbox.
 
-A project profile owned by another account is a warning (`CONFIG_007`), not a
+A profile in the repository owned by another account is a warning (`CONFIG_007`), not a
 refusal: the limits hold the file either way.
 
 ### Rules from a profile
@@ -162,7 +162,7 @@ runs in four ranks: first the adapter's passthrough rule to the model, then the
 session rules, then your saved rules from `rules.yaml`, last the bundled rules,
 which are those of the adapter (`rules/default.yaml`) and those of the
 profiles. Within a rank, the first matching rule wins. A request that no rule
-matches is held (default `ask`).
+matches waits for a decision (default `ask`).
 
 So a profile cannot cover the passthrough, not even with `block host "**"`, and
 you can override a bundled rule without deleting it. Only the loader marks a
@@ -183,7 +183,7 @@ humanitl run --profile llm-only              # start a session with it
 | Command | `--profile` means |
 |---|---|
 | `humanitl sandbox run`, `sandbox argv`, `sandbox check` | the sandbox profile under `profiles/sandbox/` |
-| everything else (`run`, `config`, `rules`, `flows`, `daemon`) | the session profile |
+| everything else (`run`, `config`, `rules`, `flows`, `daemon`) | the profile |
 
 Under `run`, the sandbox profile is chosen with `--sandbox-profile` or
 `sandbox.profile`.
@@ -215,7 +215,7 @@ humanitl run --profile work
 
 ## Sandbox profiles
 
-A sandbox profile is the complete policy of the sandbox. From it the daemon
+A sandbox profile is the complete policy of the sandbox. From it the background service
 builds one bubblewrap command line on Linux and one `sandbox-exec` line with a
 generated Seatbelt profile on macOS. `humanitl sandbox argv` and the Sandbox
 screen of the app show the one that runs, word for word; on macOS ports and the
@@ -248,8 +248,8 @@ read from there at run time and nothing is downloaded.
 OpenCode needs a provider for an OpenAI-compatible endpoint and, when it
 starts, does several things on the network by itself: it fetches a model
 catalog, checks for new versions, installs provider packages with npm and
-offers a hosted web search. Nobody asked for any of that, and the first held
-request a person sees should be one they understand. The adapter therefore
+offers a hosted web search. Nobody asked for any of that, and the first
+request that waits for a decision and that a person sees should be one they understand. The adapter therefore
 turns these off in three ways: through the environment, through its
 configuration file, and through its bundled rules as a second lock. The values
 were checked against OpenCode 1.18.25, the permissions and timeouts of HUM-308
@@ -290,7 +290,7 @@ Line by line:
 |---|---|
 | `"$schema"` | The JSON schema of the OpenCode configuration, for editors and validation. |
 | `"provider": { "humanitl-local": … }` | One provider, the model server you set in `llm.endpoint`. |
-| `"npm": "@ai-sdk/openai-compatible"` | The provider package OpenCode loads for an OpenAI-compatible API. OpenCode installs it from `registry.npmjs.org` on first use; the bundled rules make that a held request (see [Known phone-home hosts](#known-phone-home-hosts)). |
+| `"npm": "@ai-sdk/openai-compatible"` | The provider package OpenCode loads for an OpenAI-compatible API. OpenCode installs it from `registry.npmjs.org` on first use; the bundled rules make that a request that waits for a decision (see [Known phone-home hosts](#known-phone-home-hosts)). |
 | `"baseURL": "{{LLM_BASE_URL}}"` | Replaced with `llm.endpoint` plus `/v1`, unless the endpoint already ends in `/v1`. Without an endpoint, the adapter writes a placeholder on the sandbox's loopback. |
 | `"models": {}` | Filled with one entry per model in `llm.models`. |
 | `"model": "humanitl-local/{{DEFAULT_MODEL}}"` | The first model of `llm.models`. With an empty list, the placeholder model `default` and the warning `LLM_004`. |
@@ -308,8 +308,8 @@ a separate read-only file and never stands in the configuration.
 
 | Permission | Value | Why |
 |---|---|---|
-| `webfetch` | `allow` | OpenCode fetches without asking in its own interface. The fetch goes through Humanitl and is held like any other request, so you decide once, in Intercept, not twice (HUM-308). |
-| `bash` | `allow` | Commands run without a prompt of the agent. They run inside the sandbox; a `curl` among them is held at the proxy like any other request. |
+| `webfetch` | `allow` | OpenCode fetches without asking in its own interface. The fetch goes through Humanitl and waits for a decision like any other request, so you decide once, in Decisions, not twice (HUM-308). |
+| `bash` | `allow` | Commands run without a prompt of the agent. They run inside the sandbox; a `curl` among them waits for a decision at the proxy like any other request. |
 | `websearch` | `deny` | The search tool talks to a hosted search service, not to the page. |
 | `external_directory` | `deny` | No access to directories outside the project. Inside the sandbox there is little to reach, but the agent should not try. |
 
@@ -319,11 +319,11 @@ because this block is merged over every agent's own permissions, an explicit
 be read-only. Why the agent's own prompts protect nothing inside the sandbox is
 in [SECURITY.md](../SECURITY.md#the-agents-own-permission-prompts-hum-308).
 
-**How long a tool waits.** A held request waits up to `hold.timeout_secs` (300
+**How long a tool waits.** A request waits for a decision up to `hold.timeout_secs` (300
 seconds by default). OpenCode's `webfetch` gives up after 30 seconds, or after
 at most 120 when the model asks for longer; in OpenCode 1.18.31 that limit is
 fixed in its code. When a tool gives up, it closes the connection, the proxy
-ends the flow as `client_timeout` and the card leaves the queue in Intercept before
+ends the flow as `client_timeout` and the card leaves the queue in Decisions before
 you decided. The briefing tells the agent so and that `curl` waits, unless the model
 passes its own timeout; the skill `humanitl` (below) names a `curl --max-time`
 above the hold. For `bash`
@@ -343,7 +343,7 @@ variable.
 
 The `provider` block cannot be enforced this way: the merge is additive, and a
 project can add its own provider with its own address. No guarantee falls with
-that, because all traffic there goes through the proxy and is held; which model
+that, because all traffic there goes through the proxy and waits for a decision; which model
 is preset is still decided by Humanitl.
 
 ### Ctrl+C does not quit OpenCode
@@ -413,7 +413,7 @@ The adapter adds these variables to the environment of the sandbox profile:
 | `OPENCODE_ENABLE_PARALLEL` | `false` | No hosted web search (Parallel). |
 | `OPENCODE_DISABLE_LSP_DOWNLOAD` | `true` | No language servers downloaded from the network. |
 | `OPENCODE_PERMISSION` | the `permission` block as JSON | Merged over every configuration source last. |
-| `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` | `hold.timeout_secs` plus 60 seconds, in milliseconds, at least `120000` (`360000` by default); with `hold.ask_mode = "upstream"` the longer of `hold.timeout_secs` and `egress.proxy_response_timeout_secs` (HUM-512) | A command in `bash` waits for a held request, or for the answer of the decision proxy, instead of being cut after OpenCode's 120 seconds. Not set with `hold.ask_mode = "none"`, where nothing waits. The model can still pass its own timeout for one call. |
+| `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` | `hold.timeout_secs` plus 60 seconds, in milliseconds, at least `120000` (`360000` by default); with `hold.ask_mode = "upstream"` the longer of `hold.timeout_secs` and `egress.proxy_response_timeout_secs` (HUM-512) | A command in `bash` waits as long as its request waits for a decision, or for the answer of the decision proxy, instead of being cut after OpenCode's 120 seconds. Not set with `hold.ask_mode = "none"`, where nothing waits. The model can still pass its own timeout for one call. |
 | `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` | under `/home/agent` | OpenCode's state stays in the tmpfs, not on the host. |
 | `NODE_EXTRA_CA_CERTS` | `/etc/humanitl/ca.crt` | Node trusts the local CA of the proxy. |
 | `TERM`, `COLORTERM`, `LANG` | `xterm-256color`, `truecolor`, `C.UTF-8` | The terminal of the agent. |
@@ -470,7 +470,7 @@ under `agents/pi/` and are compiled in. The values below were measured on pi
 ### Install
 
 pi is a Node.js script (`#!/usr/bin/env node`, Node.js 22.19 or newer). The
-sandbox mounts `/usr` read-only and nothing under your home, and the daemon
+sandbox mounts `/usr` read-only and nothing under your home, and the background service
 binds only native programs from a per-user directory, never a script. Install
 both pi and Node.js under `/usr`:
 
@@ -478,7 +478,7 @@ both pi and Node.js under `/usr`:
 sudo npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 ```
 
-A global npm install lands under `/usr/local` (or `/usr` with a distribution's
+An `npm install -g` lands under `/usr/local` (or `/usr` with a distribution's
 npm). The installer script from `pi.dev` puts pi under `$HOME`, which the
 sandbox does not see; a Node.js from nvm under `$HOME` is not visible either.
 
@@ -500,7 +500,7 @@ humanitl config set agent.adapter pi
 ```
 
 or `agent.adapter = "pi"` in `config.toml`, or the "Agent" group of the
-settings form. The daemon refuses an id it does not know with `CONFIG_003` and
+settings form. The background service refuses an id it does not know with `CONFIG_003` and
 names the known ones. The choice applies to the next session.
 
 ### What Humanitl writes
@@ -581,7 +581,7 @@ enabled, skipping download" and works without it.
 A project's `.pi/settings.json`, extensions and skills load only after pi's own
 trust prompt, which you answer in the TUI; Humanitl does not override
 `defaultProjectTrust`. A trusted project can choose another default model or
-add a provider; every request still goes through the proxy and is held.
+add a provider; every request still goes through the proxy and waits for a decision.
 `models.json` is read from the agent directory only, so a project cannot
 rewrite the base URL of the bundled provider.
 
@@ -615,11 +615,11 @@ anything. The switch is `agent.pi.web_access`:
 humanitl config set agent.pi.web_access off
 ```
 
-The key is closed to project profiles: loading third-party code into the
+The key is closed to profiles in the repository: loading third-party code into the
 agent is your decision, not the cloned repository's. The settings form has no
 field for it yet.
 
-**Every request still passes the proxy.** It is held in Intercept when no
+**Every request still passes the proxy.** It waits for a decision in Decisions when no
 rule decides it; a rule decides without a hold (the bundled `**.exa.ai` rule
 blocks keyless search, an `allow` rule forwards at once). The extension uses Node's
 `fetch`, which pi routes through its own `EnvHttpProxyAgent` on `HTTPS_PROXY`.
@@ -668,7 +668,7 @@ the start the adapter checks:
 
 An adapter is Rust code in the crate `humanitl-sandbox`, registered in
 `AdapterRegistry::builtin()` (`daemon/crates/sandbox/src/agent/mod.rs`). There
-is no plugin loading: adapters are compiled into the daemon. The trait, exactly
+is no plugin loading: adapters are compiled into the background service. The trait, exactly
 as in the code:
 
 ```rust
@@ -692,7 +692,7 @@ pub trait AgentAdapter: Send + Sync {
 | `command` | The command the shim starts after seccomp. If `ctx.agent_command_override` is set (`agent.command`), exactly that. |
 | `env` | Variables in addition to the environment of the sandbox profile. |
 | `files` | Files that must exist in the sandbox before `exec`, as `SandboxFile::read_only` or `SandboxFile::secret`. Never under `/work`, never on a path the sandbox sets itself (proxy socket, CA, shim, `/proc`, `/sys`, `/dev`, `/run/humanitl`). A broken bundled template is `AGENT_003`. |
-| `default_rules` | The adapter's bundled rules as `rules.yaml` text. The daemon parses it; the sandbox crate does not depend on the rules crate. |
+| `default_rules` | The adapter's bundled rules as `rules.yaml` text. The background service parses it; the sandbox crate does not depend on the rules crate. |
 | `llm_passthrough` | The rules for `llm.endpoint`, one per set of methods (`crate::agent::passthrough`, HUM-568), or none without a usable endpoint. Copy `OpenCodeAdapter::llm_passthrough`: narrow paths, each with only the method it needs, exact host, `allow_private`, `passthrough_llm`. |
 | `preflight` | Checks on the host before the start. File system only, never the network. A finding with severity `Blocking` prevents the start. |
 | `program` | The program name without a path. `is_agent_command` compares the file name of a command against it, so `opencode`, `/usr/local/bin/opencode` and `./opencode` are the same agent. |
@@ -795,8 +795,8 @@ EOF
 humanitl run --ask terminal -- /bin/sh /work/agent.sh
 ```
 
-The project directory is `/work` in the sandbox, so the script in the current
-directory is `/work/agent.sh`. The request to `example.com` is held; with
+The project folder is `/work` in the sandbox, so the script in the current
+directory is `/work/agent.sh`. The request to `example.com` waits for a decision; with
 `--ask terminal` the decision box appears in the same terminal, because the
 script is not a full-screen program. Allow it and the script prints the start
 of the page; block it and it prints the block body:
@@ -816,7 +816,7 @@ stands first on `PATH`, so `humanitl run -- bash` is a shell in which
 name is never bound itself; it must be startable from the sandbox's mounts. If
 the key store does not give out the key, a command of your own still starts,
 without the key, and the start says so with `LLM_009` as a warning. Only the
-daemon-less `humanitl sandbox run` keeps the older rule: there a command that
+`humanitl sandbox run` without the background service keeps the older rule: there a command that
 is not the agent gets nothing from the adapter. To make your program the
 default, set `agent.command` in `config.toml`, for example
 `agent.command = ["/usr/local/bin/my-agent"]`.
@@ -840,11 +840,11 @@ in the Rules screen show them.
 | `opencode.ai`, path `/share/**` | reading share links | block (`…000a`) | the same |
 | `**.exa.ai` | hosted web search | block (`…0006`) | `OPENCODE_ENABLE_EXA=false`, `"websearch": "deny"` |
 | `**.parallel.ai` | hosted web search | block (`…0007`) | `OPENCODE_ENABLE_PARALLEL=false` |
-| `registry.npmjs.org`, `GET` and `HEAD` | provider packages such as `@ai-sdk/openai-compatible`, installed on first use | ask (`…0008`): held and shown, so you learn what it is | nothing; the package is needed |
+| `registry.npmjs.org`, `GET` and `HEAD` | provider packages such as `@ai-sdk/openai-compatible`, installed on first use | ask (`…0008`): waits for a decision and is shown, so you learn what it is | nothing; the package is needed |
 
 Language-server downloads are switched off with
 `OPENCODE_DISABLE_LSP_DOWNLOAD`; their hosts are not catalogued, so if one ever
-appears, it is held like any other request.
+appears, it waits for a decision like any other request.
 
 ### pi
 
@@ -866,7 +866,7 @@ OpenCode versions rather than observations:
 | `**.posthog.com` | product analytics used by several agent CLIs; does not appear in the OpenCode 1.18.25 binary | block (`…0003`) |
 | `**.sentry.io` | crash reports with stack traces and file paths; OpenCode 1.18.25 calls no such address | block (`…0004`) |
 
-Every other host an agent contacts is held, since a request that no rule
+Every request to another host an agent contacts waits for a decision, since a request that no rule
 matches defaults to `ask`. That is how a new phone-home host shows up: in the
 queue, with a name, before anything leaves the machine.
 

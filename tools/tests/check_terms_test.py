@@ -203,6 +203,51 @@ def test_a_german_word_on_an_english_surface_is_not_reported() -> None:
     expect(words == ["Sitzung", "Wegwerf"], f"the German surface counts German words: {words}")
 
 
+EN_DOCS = SURFACES + """
+[surfaces.docs-en]
+status = "enforced"
+language = "en"
+kind = "markdown"
+include = ["en/**/*.md"]
+exclude = []
+"""
+
+
+def docs_found(root: Path) -> list[tuple[str, int, str]]:
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    return [(o.path, o.line, o.word.lower()) for o in result.occurrences["docs-en"]]
+
+
+def test_link_targets_in_markdown_are_names() -> None:
+    root = tree({"en/page.md": (
+        "See [the guide](guides/agent-daemon.md) and [run](#humanitl-daemon).\n"
+        "[ref]: ../SECURITY.md#the-daemon\n"
+        "Docs at https://example.org/tools/intercept-messages and <https://x.org/held>.\n"
+        '<img src="img/held.png" srcset="img/intercept-light.png" alt="A held request">\n'
+        "The [daemon guide](daemon.md) is prose in its text.\n"
+    )}, EN_DOCS)
+    expect(docs_found(root) == [("en/page.md", 4, "held"), ("en/page.md", 5, "daemon")],
+           f"targets are names, link text and alt are prose: {docs_found(root)}")
+
+
+def test_the_marker_stands_in_an_html_comment_in_markdown() -> None:
+    root = tree({"en/page.md": (
+        "<!-- terms: keep: quotes the screenshot -->\n"
+        "The card reads 'Held because no rule matches'.\n"
+        "The daemon. <!-- terms: keep: the old name, quoted -->\n"
+        "<!-- terms: keep -->\n"
+        "The daemon.\n"
+    )}, EN_DOCS)
+    expect(docs_found(root) == [("en/page.md", 5, "daemon")], f"markdown marker: {docs_found(root)}")
+
+
+def test_a_phrase_is_inflected_on_its_last_word() -> None:
+    root = tree({"en/page.md": "Two disposable sandboxes ran; the last runs were green.\n"}, EN_DOCS)
+    words = [w for _, _, w in docs_found(root)]
+    expect(words == ["disposable sandboxes", "the last runs"],
+           f"the plural of a phrase is the phrase: {words}")
+
+
 def test_the_marker_needs_a_reason() -> None:
     root = tree({"src/cmd.rs": (
         "fn a() {\n"
@@ -454,6 +499,15 @@ def test_select_is_for_rust_surfaces_only() -> None:
     expect(output.returncode != 0 and "select must be" in output.stderr, output.stderr)
     output = run(tree({}, WHY_SURFACES.replace('select = "why"', 'select = "fix"')))
     expect(output.returncode != 0 and "select must be" in output.stderr, output.stderr)
+
+
+def test_a_trailing_double_star_excludes_the_files_below() -> None:
+    root = Path(tempfile.mkdtemp())
+    (root / "docs" / "translations" / "en").mkdir(parents=True)
+    (root / "docs" / "translations" / "en" / "a.md").write_text("x\n", encoding="utf-8")
+    (root / "docs" / "b.md").write_text("x\n", encoding="utf-8")
+    files = check_terms.glob_all(root, ("docs/translations/**",))
+    expect([p.name for p in files] == ["a.md"], str(files))
 
 
 def main() -> int:

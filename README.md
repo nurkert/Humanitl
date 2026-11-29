@@ -23,21 +23,21 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="images/readme/intercept-light.png">
-  <img src="images/readme/intercept-dark.png" width="100%" alt="Humanitl's Intercept screen during an npm install: 15 held requests to registry.npmjs.org wait in the queue. The open request, GET https://registry.npmjs.org/lodash, shows its six headers, the notice 'Held because no rule matches (default: ask)', and the buttons Allow, Edit + Allow and Block; the Domain panel on the right says the host is not in the catalog, names npmjs.org as the registrable domain and shows it as unranked.">
+  <img src="images/readme/intercept-dark.png" width="100%" alt="Humanitl's Decisions screen during an npm install: 15 requests to registry.npmjs.org wait for a decision in the queue. The open request, GET https://registry.npmjs.org/lodash, shows its six headers, the notice 'Held because no rule matches (default: ask)', and the buttons Allow, Edit + Allow and Block; the Domain panel on the right says the host is not in the catalog, names npmjs.org as the registrable domain and shows it as unranked."> <!-- terms: keep: quotes the notice as the screenshot shows it -->
 </picture>
 
-<p align="center"><sub>The macOS app replaying a recorded <code>npm install</code> in the daemon's demo mode: 15 requests held, none sent.</sub></p>
+<p align="center"><sub>The macOS app replaying a recorded <code>npm install</code> in the background service's demo mode: 15 requests waiting for a decision, none sent.</sub></p>
 
 The agent runs in a sandbox that has no network interface (on macOS: interfaces exist, but every
 way out except the door is refused, see [macOS](docs/SECURITY.md#12-macos-seatbelt-instead-of-bubblewrap)).
-Its only way out is a moderating proxy on the host. A request that no rule decides is held, shown to
+Its only way out is a moderating proxy on the host. A request that no rule decides waits for your decision, shown to
 you with headers, parameters and body, and the proxy forwards it upstream only after you allow it.
 Two kinds of traffic go without a hold: requests an `allow` rule matches, and the declared
-passthrough to your language model. You can also pause intercepting on purpose, from the header or
-with `humanitl intercept pause`: until you resume, start a new session or restart the daemon,
+passthrough to your language model. You can also pause decisions on purpose, from the header or
+with `humanitl intercept pause`: until you resume, start a new session or restart the background service,
 requests that would wait for you go out at once, each recorded as `paused`, under a running caution
 tape; block rules and the sandbox stay, and nothing inside the sandbox can set the pause. If you
-choose it, an intercepting proxy of your own behind Humanitl decides instead of you here
+choose it, a decision proxy of your own behind Humanitl decides instead of you here
 (`egress.proxy` with `hold.ask_mode = "upstream"`, off by default): a request no rule decides goes
 to it unheld, and it sees the decrypted traffic; block rules still stop a request before it (the
 declared passthrough to your language model is allowed by rule ahead of them and leaves through it
@@ -50,8 +50,8 @@ full, database locked): then traffic continues unrecorded and the app says so on
 
 1. **The agent runs sealed.** bubblewrap and seccomp on Linux, Seatbelt on macOS; its only way out
    is the Humanitl proxy.
-2. **Every unknown request is held.** You see method, host, headers, query and body, why it was
-   held, and what the domain is.
+2. **Every unknown request waits for your decision.** You see method, host, headers, query and body, why it
+   waits, and what the domain is.
 3. **You decide.** Allow, edit and allow, block, or keep the decision as a rule; every decision is
    recorded in a hash-chained audit log.
 
@@ -84,7 +84,7 @@ sandbox (`BACKLOG.md` 4.1).
    ip link        # shows only lo
    ```
 
-2. **Exactly one door: a socket that leads to Humanitl.** The daemon's proxy socket is bound into
+2. **Exactly one door: a socket that leads to Humanitl.** The background service's proxy socket is bound into
    the sandbox as a single file.
 
    ```sh
@@ -105,13 +105,13 @@ sandbox (`BACKLOG.md` 4.1).
 ### On macOS: Seatbelt
 
 macOS has no network namespace, no mount namespace and no seccomp. There the sandbox is Seatbelt:
-the daemon writes one profile per session, and the kernel holds the shim and every process it
+the background service writes one profile per session, and the kernel holds the shim and every process it
 starts to that profile.
 
 | # | Linux | macOS |
 |---|---|---|
 | 1 | No network interface | **No way out.** The interfaces exist, but every `connect`, `bind` and `sendto` except the door ends in `EPERM`; there is no name resolution. |
-| 2 | Exactly one door | **Exactly one door.** Allowed are the daemon's proxy socket, the session's loopback port on which the shim relays to it, and a second random port of the session for the agent's own local server. |
+| 2 | Exactly one door | **Exactly one door.** Allowed are the background service's proxy socket, the session's loopback port on which the shim relays to it, and a second random port of the session for the agent's own local server. |
 | 3 | seccomp | **The kernel holds the process to the profile.** `AF_ROUTE`, `AF_SYSTEM`, `AF_NDRV` and raw sockets are refused at `socket(2)`. |
 
 The checks carry the Linux names, so the isolation panel and `humanitl sandbox check` read the same
@@ -129,11 +129,11 @@ host kernel ([`docs/SECURITY.md` section 13](docs/SECURITY.md#13-linux-podman)).
 
 ### On Linux, by choice: a kernel of its own
 
-On Linux on x86-64 you can choose the kernel level, the backend `qemu` (`--backend qemu` or
+On Linux on x86-64 you can choose the isolation level "Own kernel", the backend `qemu` (`--backend qemu` or
 `sandbox.backend = "qemu"`; `auto` stays bubblewrap): the agent runs in a micro-VM with a guest
 kernel of its own, the three guarantees are carried on the host so that they hold even with root in
 the guest, and the escape suite runs against it with root in the guest in the CI job
-`escape-tests-qemu` ([`docs/SECURITY.md` section 14](docs/SECURITY.md#14-linux-qemu-micro-vm-kernel-level)).
+`escape-tests-qemu` ([`docs/SECURITY.md` section 14](docs/SECURITY.md#14-linux-qemu-micro-vm-own-kernel)).
 It needs `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` and a guest kernel with
 virtiofs built in; a missing prerequisite refuses the start with `SANDBOX_045`, never a fallback to
 another backend, and it is the only backend that meets `sandbox.min_isolation = "kernel"`.
@@ -178,15 +178,15 @@ out of the sandbox:
 | Channel | Data can leave? | What it means |
 |---|---|---|
 | [The LLM passthrough](docs/SECURITY.md#51-the-llm-passthrough) | yes | Your language model sees every prompt the agent sends it, without a hold; that host is part of what you trust. A project can choose another of your saved model servers for its sessions, so every server you saved is. With a cloud model the host is the provider: what the agent reads goes there as part of its requests, by design and not as a leak of the sandbox; Humanitl says so in the session header, at the start and in `humanitl doctor`, and asks once per agent and provider ([cloud inference](docs/SECURITY.md#cloud-inference-hum-516)). |
-| [The project directory `/work`](docs/SECURITY.md#52-the-project-directory-work) | yes | It is writable; what the agent leaves there, a human may carry out later. Where the system allows it, the agent writes to a disposable layer by default, and only the changes you apply reach the folder; elsewhere it writes to the folder directly. |
+| [The project folder `/work`](docs/SECURITY.md#52-the-project-folder-work) | yes | It is writable; what the agent leaves there, a human may carry out later. Where the system allows it, the agent writes to a working copy by default, and only the changes you apply reach the folder; elsewhere it writes to the folder directly. |
 | [Terminal output](docs/SECURITY.md#5-declared-side-channels) | no | It comes from the agent and is filtered, not trusted. |
 | [Host names in the recording](docs/SECURITY.md#5-declared-side-channels) | no | They stand in plain text in the recording and in every export. |
 | [Package caches](docs/SECURITY.md#5-declared-side-channels) | no | They are per project and carry data between sessions of that project. |
-| [The credential file of the depot](docs/SECURITY.md#57-the-credential-file-of-the-depot) | no | With an agent from the depot, a renewed login goes back into the depot so the next session starts logged in. Only that one file, checked against the agent's format, never older and never of another account; within its format a session can still leave a few bytes for the next one. Every write-back is in the audit log; `agents.<id>.credential_writeback = false` turns it off. `agents.encrypt_credentials = true` keeps the file encrypted at rest, the key only in the system keyring; the daemon still decrypts it for every session. |
+| [The credential file of an agent installed in isolation](docs/SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation) | no | With an agent installed in isolation, a renewed login goes back into its isolated installation so the next session starts logged in. Only that one file, checked against the agent's format, never older and never of another account; within its format a session can still leave a few bytes for the next one. Every write-back is in the audit log; `agents.<id>.credential_writeback = false` turns it off. `agents.encrypt_credentials = true` keeps the file encrypted at rest, the key only in the system keyring; the background service still decrypts it for every session. |
 
 **Finally, you are the classifier:** an approved request goes out, so read what you approve
 ([`docs/SECURITY.md`](docs/SECURITY.md#5-declared-side-channels)). Responses and WebSocket frames
-are recorded but not held, there is no HTTP/2 to the destination, and the isolation check runs
+are recorded but never wait for a decision, there is no HTTP/2 to the destination, and the isolation check runs
 once the agent has started, not before; the full list is in
 [section 5.6](docs/SECURITY.md#56-other-known-limits).
 
@@ -201,8 +201,8 @@ Each point is a channel in the threat model
   hold. The agent in turn reaches no other loopback port than these two of its session.
 - **There is no PID namespace (K-20).** At the end of a session the shim kills the processes of
   its session, best effort. A process that starts another session outlives the sandbox and, while
-  the daemon runs, can still send requests through the proxy socket under the profile. Until
-  HUM-331 restricts that socket, restart the daemon (`humanitl daemon restart`) after a session
+  the background service runs, can still send requests through the proxy socket under the profile. Until
+  HUM-331 restricts that socket, restart the background service (`humanitl daemon restart`) after a session
   you do not trust.
 - **A deny list instead of an allow list for reading (K-21).** The sandbox reads everything outside
   `/Users`, `/Volumes`, `/private/var/folders`, `/private/tmp` and `/private/var/tmp`, among them all of `/etc`,
@@ -287,7 +287,7 @@ or newer. Open the disk image and drag Humanitl into Applications.
 
 The app is signed ad hoc, not with an Apple Developer ID, so macOS refuses the first start. Allow
 it once under System Settings › Privacy & Security › Open Anyway; that keeps Gatekeeper's check of
-this app. Start the app from Applications; the setup screen installs the daemon as a
+this app. Start the app from Applications; the setup screen installs the background service as a
 launchd agent. The command line lies inside the app:
 
 ```sh
@@ -308,13 +308,13 @@ when it fails: [`docs/guides/verify-download.md`](docs/guides/verify-download.md
 
 ### Updates from inside the app
 
-Once a day at most, the daemon asks GitHub whether a newer release exists
+Once a day at most, the background service asks GitHub whether a newer release exists
 (`api.github.com`, then `github.com` for the release's files). This is the one connection the
-daemon makes for itself; it never goes through the agent's proxy and sends nothing but what any
+background service makes for itself; it never goes through the agent's proxy and sends nothing but what any
 download sends (the address and a `User-Agent: Humanitl/<version>` header). A newer release shows as
 a quiet notice in the status bar; nothing is installed without a click.
 
-Before the daemon believes anything about a release, it checks the release's update manifest
+Before the background service believes anything about a release, it checks the release's update manifest
 (`update-macos.json`, `update-linux-x86_64.json`, `update-linux-x86_64-appimage.json`) against an
 Ed25519 key built into Humanitl. The manifest names version, download address (only under
 `https://github.com/nurkert/Humanitl/releases/download/`), SHA-256 and size; a missing or wrong
@@ -338,22 +338,22 @@ Prerequisites in detail, the agent, updates and removal:
 3. Choose the project folder the agent may see.
 4. Start the session and read the isolation check: three green lines and one amber line for the
    model.
-5. Decide the first held request: allow, block, or remember it as a rule.
+5. Decide the first request that waits for a decision: allow, block, or remember it as a rule.
 
 Step by step: [`docs/guides/first-session.md`](docs/guides/first-session.md).
 
 ### A tour of the app
 
-The screenshots below come from the macOS app replaying a recorded `npm install` in the daemon's
+The screenshots below come from the macOS app replaying a recorded `npm install` in the background service's
 demo mode.
 
-#### Intercept
+#### Decisions
 
-<img src="images/readme/notice-dark.png" width="480" alt="A held request with its reason. The card 'This request is waiting for you' reads 'Held because no rule matches (default: ask). Allow sends it unchanged; the response is recorded, not held. Use the arrow to remember a rule.' Below it the buttons Allow (Enter) with an arrow, Edit + Allow (E) and Block (B), and the line 'Held: no rule matches · default: ask'.">
+<img src="images/readme/notice-dark.png" width="480" alt="A request that waits for a decision, with its reason. The card 'This request is waiting for you' reads 'Held because no rule matches (default: ask). Allow sends it unchanged; the response is recorded, not held. Use the arrow to remember a rule.' Below it the buttons Allow (Enter) with an arrow, Edit + Allow (E) and Block (B), and the line 'Held: no rule matches · default: ask'."> <!-- terms: keep: quotes the card as the screenshot shows it -->
 
-Held requests wait in a queue. `Enter` allows, `E` opens the editor, `B` blocks, and the arrow
+Requests that wait for a decision stand in a queue. `Enter` allows, `E` opens the editor, `B` blocks, and the arrow
 next to Allow decides once, or remembers the decision as a rule for the session, an hour or for
-good. Every card says why it was held, and the domain panel (on the right in the screenshot at the
+good. Every card says why it waits, and the domain panel (on the right in the screenshot at the
 top) shows the catalog entry, the registrable domain and its rank.
 
 #### Edit before it leaves
@@ -365,7 +365,7 @@ history keeps both versions.
 
 #### Rules
 
-<img src="images/readme/rules-dark.png" width="440" alt="The bundled rules on the Rules screen: 'block * models.dev' and 'allow * ip:192.168.1.50', each marked always, with the note that they can be switched off but neither changed nor removed, and at the end 'Otherwise · ask: a request that no rule matches is held for you'.">
+<img src="images/readme/rules-dark.png" width="440" alt="The bundled rules on the Rules screen: 'block * models.dev' and 'allow * ip:192.168.1.50', each marked always, with the note that they can be switched off but neither changed nor removed, and at the end 'Otherwise · ask: a request that no rule matches is held for you'."> <!-- terms: keep: quotes the rule list as the screenshot shows it -->
 
 A rule says `allow`, `block` or `ask` for a host pattern, narrowed by method, path, scheme or port. The order of evaluation is on the
 screen: temporary rules, saved rules, bundled rules, then "Otherwise · ask"; the passthrough to your
@@ -375,18 +375,18 @@ same for one URL. Bundled rules can be switched off, not deleted.
 
 #### History and audit
 
-<img src="images/readme/history-dark.png" width="900" alt="The History table: the chips Held, Blocked, With findings, Edited, Enquiries and LLM traffic hidden above the columns time, method, host, path, status, size, ms, findings and decided by; ten GET requests to registry.npmjs.org, each still waiting, and '15 of 15 loaded'.">
+<img src="images/readme/history-dark.png" width="900" alt="The History table: the chips Held, Blocked, With findings, Edited, Enquiries and LLM traffic hidden above the columns time, method, host, path, status, size, ms, findings and decided by; ten GET requests to registry.npmjs.org, each still waiting, and '15 of 15 loaded'."> <!-- terms: keep: quotes the chips as the screenshot shows them -->
 
 Every request of this and earlier sessions, filterable with `host:`, `decision:` and `since:`;
 traffic to the model server is hidden by default. Export writes hosts, full paths, all headers and
-both bodies in clear text, and says so before it writes. The audit log is an HMAC-sealed hash chain
+both bodies in clear text, and says so before it writes. The audit log is tamper-evident, HMAC-sealed and chained,
 with anchors: "Check now" verifies it, and it exports as JSONL or CSV. What the chain does not
 prove is in [`docs/SECURITY.md` section 8](docs/SECURITY.md#8-the-audit-log).
 
 #### The sandbox, visible
 
 The Sandbox screen holds the agent's terminal, marked as untrusted output. On Linux it lists every
-path the agent sees: the project as `/work`, read-write, read-only or disposable, everything else read-only or
+path the agent sees: the project as `/work`, read-write, read-only or as a working copy, everything else read-only or
 empty, and "Show the exact command" opens the complete sandbox command line. On macOS the table and
 the command preview still show that Linux plan until HUM-330, not the Seatbelt profile that runs;
 what the agent can read there is under
@@ -395,9 +395,9 @@ what the agent can read there is under
 
 #### Keyboard first
 
-<img src="images/readme/palette-dark.png" width="600" alt="The command palette over the Intercept screen, listing Go to Intercept, History, Rules, Sandbox, Audit and Setup, Toggle theme, Switch language to Deutsch, and further commands such as Expand sidebar, Open settings, Reconnect and Queue: allow all.">
+<img src="images/readme/palette-dark.png" width="600" alt="The command palette over the Decisions screen, listing Go to Intercept, History, Rules, Sandbox, Audit and Setup, Toggle theme, Switch language to Deutsch, and further commands such as Expand sidebar, Open settings, Reconnect and Queue: allow all."> <!-- terms: keep: quotes the palette as the screenshot shows it -->
 
-`Ctrl+1` to `Ctrl+6` switch between Intercept, History, Rules, Sandbox, Audit and Setup; `Ctrl+K`
+`Ctrl+1` to `Ctrl+6` switch between Decisions, History, Rules, Sandbox, Audit and Setup; `Ctrl+K`
 opens the command palette, `Ctrl+,` the settings.
 
 #### Also included
@@ -407,7 +407,7 @@ opens the command palette, `Ctrl+,` the settings.
   `humanitl llm test`, with several saved servers, chosen per project or profile. The access key lives in the system keyring on
   Linux and in the login Keychain on macOS, otherwise in a `0600` file, never in the
   configuration. The passthrough is logged, never
-  held.
+  waits for a decision.
 - The agents OpenCode, pi, Claude Code (an API key from the keyring, inference to Anthropic
   or your gateway), Codex (an API key from the keyring or a ChatGPT login inside the sandbox,
   inference to OpenAI or your gateway) and the Antigravity CLI `agy` (a Gemini API key from the
@@ -420,7 +420,7 @@ opens the command palette, `Ctrl+,` the settings.
 ## CLI
 
 Every capability is an RPC first ([ADR-0018](docs/adr/0018-rpc-parity.md)); the app and the command
-line `humanitl` are thin clients of the same daemon and see the same queue, rules and history.
+line `humanitl` are thin clients of the same background service and see the same queue, rules and history.
 Every command takes `--json` for machine-readable output.
 
 ```sh
@@ -435,7 +435,7 @@ humanitl sessions summary <id>                             # what a sandbox run 
 
 | Screen | Command |
 |---|---|
-| Intercept | `humanitl flows list`, `humanitl flows decide` |
+| Decisions | `humanitl flows list`, `humanitl flows decide` |
 | Rules | `humanitl rules list`, `add`, `update`, `remove`, `test` |
 | History | `humanitl flows list`, `humanitl flows show` |
 | Audit | `humanitl audit verify`, `humanitl audit export` |
@@ -451,7 +451,7 @@ The index of the user and reference documentation:
 |---|---|
 | Installation, updates, removal | [`docs/guides/install.md`](docs/guides/install.md) |
 | Your first session | [`docs/guides/first-session.md`](docs/guides/first-session.md) |
-| Agents and session profiles | [`docs/guides/agent-profiles.md`](docs/guides/agent-profiles.md) |
+| Agents and profiles | [`docs/guides/agent-profiles.md`](docs/guides/agent-profiles.md) |
 | Every command and flag | [`docs/reference/cli.md`](docs/reference/cli.md) |
 | The rule language | [`docs/reference/rules.md`](docs/reference/rules.md) |
 | Resource limits | [`docs/reference/limits.md`](docs/reference/limits.md) |
@@ -468,7 +468,7 @@ The index of the user and reference documentation:
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="images/readme/architecture-light.png">
-  <img src="images/readme/architecture-dark.png" width="100%" alt="Architecture: the Flutter app (GTK on Linux, AppKit on macOS) talks gRPC over a Unix socket to the humanitld daemon (Rust; systemd user service on Linux, launchd agent on macOS) with the crates proxy, rules, findings, recorder, audit, sandbox and ipc. A single door leads into the sandbox (bwrap --unshare-all and seccomp on Linux, a Seatbelt profile with a loopback door on macOS), where the shim and the agent (OpenCode, pi) run with /work and HTTP_PROXY pointing at 127.0.0.1:3128 on Linux and at the session's own loopback port on macOS. Out of the daemon go only the LLM passthrough, logged and never held, and internet requests after you allow them.">
+  <img src="images/readme/architecture-dark.png" width="100%" alt="Architecture: the Flutter app (GTK on Linux, AppKit on macOS) talks gRPC over a Unix socket to the humanitld background service (Rust; systemd user service on Linux, launchd agent on macOS) with the crates proxy, rules, findings, recorder, audit, sandbox and ipc. A single door leads into the sandbox (bwrap --unshare-all and seccomp on Linux, a Seatbelt profile with a loopback door on macOS), where the shim and the agent (OpenCode, pi) run with /work and HTTP_PROXY pointing at 127.0.0.1:3128 on Linux and at the session's own loopback port on macOS. Out of the background service go only the LLM passthrough, logged and never waiting for a decision, and internet requests after you allow them.">
 </picture>
 
 <details>
@@ -506,7 +506,7 @@ The index of the user and reference documentation:
 
 </details>
 
-The daemon resolves a host name only after a request was allowed
+The background service resolves a host name only after a request was allowed
 ([ADR-0006](docs/adr/0006-dns-after-allow.md)), so not even a DNS lookup leaves before you decide.
 The proxy is an own accept loop on hyper 1 with tokio-rustls and rcgen
 (`daemon/crates/proxy/src/core.rs`); layers, crates and the dependency rules CI enforces are in
@@ -519,23 +519,23 @@ sandbox; on macOS it is Seatbelt ([ADR-0019](docs/adr/0019-seatbelt-on-macos.md)
 
 | Milestone | Delivers | Status |
 |---|---|---|
-| M0 Foundation | monorepo, CI, protobuf contract, core types, fake daemon, escape-test harness | delivered |
+| M0 Foundation | monorepo, CI, protobuf contract, core types, fake background service, escape-test harness | delivered |
 | M1 Sealed box | sandbox provably closed, proxy holds a request | delivered |
-| M2 First decision | rules, findings, recorder, intercept and history screens | delivered |
+| M2 First decision | rules, findings, recorder, Decisions and History screens | delivered |
 | M3 Agent inside | OpenCode against a LAN model, terminal, isolation check, `humanitl run` | delivered |
-| M4 Trusted editor | pseudonymisation, audit chain, settings, German and English, packages | delivered |
+| M4 Trusted editor | pseudonymisation, tamper-evident log, settings, German and English, packages | delivered |
 | M5 Release 0.1 | fuzzing, limits, error paths, documentation, release | in progress |
 | M12 macOS | Seatbelt sandbox, launchd agent and a disk image in every release | in progress |
 
-A milestone counts as delivered when its demo script runs green in CI against a real daemon and a
+A milestone counts as delivered when its demo script runs green in CI against a real background service and a
 real sandbox (`tests/e2e/`), not when its code exists.
 
 Version 0.1.0 is the first release (milestone M5). In it: the sealed sandbox with the three
-guarantees and five escape tests in CI; the intercept queue with allow, block, edit and rules; the
+guarantees and five escape tests in CI; the decision queue with allow, block, edit and rules; the
 OpenCode and pi agents against a model in your network, with terminal and isolation check; history,
 export and a hash-chained audit log; pseudonymisation in the editor; settings, German and English;
 a `.deb` and a tarball. Since then: macOS with a Seatbelt sandbox, a launchd agent and a disk image
-in every release (M12), and on Linux rootless Podman with `crun` and the kernel level in a micro-VM
+in every release (M12), and on Linux rootless Podman with `crun` and the isolation level "Own kernel" in a micro-VM
 (backend `qemu`) as backends to choose. Not in it: holding responses or WebSocket frames, HTTP/2 to
 the destination, a Docker backend, a browser for the agent. What comes after the MVP is
 listed in [`BACKLOG.md` section 9](BACKLOG.md#9-nach-dem-mvp-priorisiert).
@@ -544,7 +544,7 @@ listed in [`BACKLOG.md` section 9](BACKLOG.md#9-nach-dem-mvp-priorisiert).
 
 - CI on every commit to `main`, every issue branch and every pull request
   ([`ci.yml`](.github/workflows/ci.yml)): Rust, Flutter, golden
-  tests, the escape tests on Linux and macOS, and end-to-end runs against a real daemon.
+  tests, the escape tests on Linux and macOS, and end-to-end runs against a real background service.
 - Nightly fuzzing of the parsers and decoders ([`fuzz-nightly.yml`](.github/workflows/fuzz-nightly.yml)).
 - Every release carries `SHA256SUMS`; see the [releases page](https://github.com/nurkert/Humanitl/releases).
   From 0.1.0 on, its notes start with its section of [`CHANGELOG.md`](CHANGELOG.md).

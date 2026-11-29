@@ -16,19 +16,19 @@ places that cite them are checked by tests (`security_doc_mentions_syscalls` in
 ## 1. The claim
 
 > The sandbox has no network interface, there is no way out, and the kernel refuses every
-> socket family except loopback TCP. Its only ways in and out are the project directory `/work`
+> socket family except loopback TCP. Its only ways in and out are the project folder `/work`
 > and exactly one Unix socket to the proxy. Every byte on that socket is either an HTTP request
 > you approved or a call to the declared LLM host, and both are recorded.
 
-"You approved" means: you, at the moment the request was held, or in advance through a rule in
+"You approved" means: you, at the moment the request waited for your decision, or in advance through a rule in
 your rule set (your own rules, or the bundled ones you left switched on). Approval governs what the
 proxy forwards upstream. Requests an `allow` rule matches and calls to the declared LLM host go
 without a hold. "Both are recorded" holds while the recorder works: during a recording outage
 (HUM-250) traffic continues unrecorded, and every client is told so
 ([section 5.6](#56-other-known-limits), item 12). The one deliberate exception to "you, at the
-moment the request was held" is the pause of intercepting (HUM-407,
-[section 6](#pausing-intercept)): for as long as you keep it on, a request that would wait for you
-goes out at once. You switch it on over the daemon socket only, it is visible and logged,
+moment the request waited for your decision" is the pause of decisions (HUM-407,
+[section 6](#pausing-decisions)): for as long as you keep it on, a request that would wait for you
+goes out at once. You switch it on over the background service socket only, it is visible and logged,
 and it ends by itself. The claim rests on
 three guarantees. They stand word for word in the isolation panel of the application (ARB keys
 `isolationCheck1` to `isolationCheck3`) and in `BACKLOG.md` 4.1:
@@ -47,7 +47,7 @@ there; [section 12](#12-macos-seatbelt-instead-of-bubblewrap) states them and wh
 It does **not** say "the agent cannot exfiltrate data". Two channels are deliberately open,
 shown in the application and described in [section 5](#5-declared-side-channels):
 
-1. **The project directory.** The agent writes to `/work`. Whatever it leaves there is on your
+1. **The project folder.** The agent writes to `/work`. Whatever it leaves there is on your
    disk afterwards, including something a human later carries out themselves.
 2. **The connection to the language model.** The agent sends code to the model without every
    inference being confirmed. Whoever controls the model host sees this traffic.
@@ -74,13 +74,13 @@ rests on these prompts, and switching them off weakens none of them:
 
 - **They are not a boundary.** The prompt runs inside the agent process, which sits on the
   untrusted side of B1 ([`THREAT-MODEL.md`](THREAT-MODEL.md#trust-boundaries)). A steered or
-  compromised agent does not ask; a request it sends anyway is held at the proxy all the same.
+  compromised agent does not ask; a request it sends anyway waits for a decision at the proxy all the same.
 - **The network question is asked once, at the door.** Every request leaves only through the
   proxy and is approved there, by a rule or by you. A second prompt before the same request
   asked you twice for one decision and taught you to click through.
 - **Shell and edits stay inside the sandbox.** Commands run under the same namespaces and filter;
   writes that outlive the session reach only `/work`
-  ([section 5.2](#52-the-project-directory-work)), which you review afterwards in the run
+  ([section 5.2](#52-the-project-folder-work)), which you review afterwards in the session
   summary, plus any `mounts.extra_rw` a profile declares and configured package caches
   ([section 5.5](#55-package-caches)). `/tmp` and the agent's home are a `tmpfs` and end with the
   session. `external_directory` stays `deny` and `websearch` stays `deny`.
@@ -96,49 +96,49 @@ With `agent.pi.web_access` at `auto` (the default) or `on`, pi loads the npm pac
 agent process, so it sits on the untrusted side of B1 like the agent itself and gets no right the
 agent does not have: the same namespaces, seccomp filter and mounts; its directory lies in a
 read-only mount (normally `/usr`); it leaves only through the proxy, and every request it makes is
-decided by a rule or, when no rule decides it, held for you, like any other (measured: a fetch arrived at the proxy as `CONNECT`). Its own
+decided by a rule or, when no rule decides it, waits for your decision, like any other (measured: a fetch arrived at the proxy as `CONNECT`). Its own
 SSRF guard is told to let the proxy resolve names (`ssrf.trustEnvProxy`), because the sandbox has
 no resolver; that changes no guarantee, since the proxy is the only door anyway. No API key of a
 search provider reaches the sandbox. What the claim does not cover is what you install: Humanitl
 does not review the package, so a malicious version can do inside the sandbox what a steered
-agent could do there. `agent.pi.web_access = off` keeps it out, and a project profile cannot
+agent could do there. `agent.pi.web_access = off` keeps it out, and the profile in the repository cannot
 switch it.
 
-### The agent depot (HUM-518, ADR-0023)
+### Agents installed in isolation (HUM-518, ADR-0023)
 
-By default the agent comes from the host: the adapter finds its program on the daemon's `PATH` or in
-the user's bin directories, and the daemon binds that one native file read-only (HUM-278). With
-`agents.source = "depot"` or `agents.<id>.source = "depot"` (both closed to project profiles;
-the project choice may set `agents.<id>.source` per project, never past a company lock), and
-always when a company policy locks the source to the depot, the agent comes from the **agent
-depot** instead: a store per agent under the daemon's data directory
+By default the agent comes from the host: the adapter finds its program on the background service's `PATH` or in
+the user's bin directories, and the background service binds that one native file read-only (HUM-278). With
+`agents.source = "depot"` or `agents.<id>.source = "depot"` (both closed to profiles in the repository;
+the project settings may set `agents.<id>.source` per project, never past a company lock), and
+always when your company locks the source to `depot`, the agent comes from its **isolated
+installation** instead: a store per agent under the background service's data directory
 (`$XDG_DATA_HOME/humanitl/agents/<id>/`, directories `0700`, files `0600` or `0700`, owned by the
-daemon's user), which the daemon checks each time it opens it (owner, modes, no symbolic link out of
-it; `AGENT_013` otherwise). Nothing from the depot ever runs on the host: status, doctor and
+background service's user), which the background service checks each time it opens it (owner, modes, no symbolic link out of
+it; `AGENT_013` otherwise). Nothing from an isolated installation ever runs on the host: status, doctor and
 preflight read the version from `manifest.json` and start nothing.
 
-**Mounts.** A session of a depot agent gets two mounts of the daemon, which no adapter can add:
+**Mounts.** A session of an agent installed in isolation gets two mounts of the background service, which no adapter can add:
 the resolved version directory `program/<version>/`, never the `current` link, read-only at
 `/run/humanitl/agent/`, each of its entries checked with the trust rules of `locate.rs` right before
 the bind (owner, no write for others, no symbolic link out of the tree); and a scratch copy of the
-depot's `config/` and credential file under the session's runtime directory (at most 64 MiB),
+isolated installation's `config/` and credential file under the session's runtime directory (at most 64 MiB),
 writable at `/run/humanitl/agent-config`, deleted when the session ends and, after a crash, on the
-next start. Nothing a session writes stays in the depot except the one credential file, and only
-through the guard of the write-back ([section 5.7](#57-the-credential-file-of-the-depot)). The
-kernel level does not carry the depot yet and refuses such a session with `AGENT_015`.
+next start. Nothing a session writes stays in the isolated installation except the one credential file, and only
+through the guard of the write-back ([section 5.7](#57-the-credential-file-of-an-agent-installed-in-isolation)). The
+isolation level "Own kernel" does not carry agents installed in isolation yet and refuses such a session with `AGENT_015`.
 
 **One guard.** Every backend's plan first checks the final command and binds of the session: a
-host path, a wrapper or a symbolic link to a program an adapter recognises as a depot agent, or a
-host bind of such a program, is `AGENT_017`; the bare name starts the depot program. A bind that
+host path, a wrapper or a symbolic link to a program an adapter recognises as an agent installed in isolation, or a
+host bind of such a program, is `AGENT_017`; the bare name starts the program installed in isolation. A bind that
 puts a host place under another path (`--tests-dir`, a session bind, the project at `/work`) may
 not be, hold or lie inside such a host install; the backend checks this again on the descriptor it
-opened, so a symbolic link swapped after the guard reaches no mount. A depot reservation per agent
-(`agents/<id>.lock`) is held from the start until the sandbox, under Podman its container, is gone;
+opened, so a symbolic link swapped after the guard reaches no mount. A reservation of the isolated installation per agent
+(`agents/<id>.lock`) is kept from the start until the sandbox, under Podman its container, is gone;
 `humanitl agents remove` waits for none and refuses (`AGENT_018`). *Limit under Podman:* the
-engine mounts by path. With a depot agent in play, a session bind (`--tests-dir`) or an extension of the
+engine mounts by path. With an agent installed in isolation in play, a session bind (`--tests-dir`) or an extension of the
 profile (`mounts.extra_ro`, `mounts.extra_rw`) whose source leads through a symbolic link owned by
 a user, not by root, is refused (system links such as `/var` and `/tmp` on macOS stay allowed and
-are checked on their resolved place); the project directory and the profile's system binds (`mounts.ro`, such as the link
+are checked on their resolved place); the project folder and the profile's system binds (`mounts.ro`, such as the link
 `/etc/localtime`) may be links and are checked on their resolved places.
 For every bind, between the check and the engine's mount a part of the path could still be
 replaced by someone who can write its parent directory.
@@ -154,58 +154,58 @@ the rule that allows reads outside the private trees, because in SBPL the last m
 
 **Limit of the lock.** The lock keeps Humanitl from starting or exposing a host agent. It is no
 defence against a user who deliberately copies an agent binary to a path no recipe lists: on their
-own machine the user controls that, and the company policy does not claim otherwise.
+own machine the user controls that, and the company lock does not claim otherwise.
 
 **Maintenance runs (HUM-519, HUM-563).** `humanitl agents install` and `update` never run on the
-host. The daemon starts a sandbox of their own with the three guarantees and the proxy, but without
-a project: its one writable place is its own work directory beside the depots
+host. The background service starts a sandbox of their own with the three guarantees and the proxy, but without
+a project: its one writable place is its own writable directory beside the isolated installations
 (`agents/.maintenance/`), bound as its `HOME` at `/run/humanitl/agent-home`; there is no `/work`,
 the sandbox profile counts without `mounts.extra_ro` and `mounts.extra_rw`, no session bind, no
-depot mount and no host program come along, and the host installs of the agent are masked. The
+mount of an isolated installation and no host program come along, and the host installs of the agent are masked. The
 mount policy refuses that directory as a project like the whole data directory; the guard admits
-exactly the run's own directory, resolved, and only for a session the daemon marked as a
-maintenance run (`SANDBOX_006` otherwise). What the run may reach without a hold: the hosts of the
+exactly the maintenance run's own directory, resolved, and only for a session the background service marked as a
+maintenance run (`SANDBOX_006` otherwise). What the maintenance run may reach without a hold: the hosts of the
 agent's recipe, each with the vendor's documentation as evidence (Claude Code:
 `downloads.claude.ai`, `GET` and `HEAD` over HTTPS on port 443), as rules of this session that go
-when the run ends; the stored rules are never written. For the run the bundled group is only
-`rules/default.yaml`, without the LLM passthrough or a profile's rules; every other request is held
-like in any session, and the person's own rules apply as always. What the run may not do: take over
+when the maintenance run ends; the stored rules are never written. For the maintenance run the bundled group is only
+`rules/default.yaml`, without the LLM passthrough or a profile's rules; every other request waits for a decision
+like in any session, and the person's own rules apply as always. What the maintenance run may not do: take over
 anything but the program tree, run anything it downloaded (the recipe only downloads, the vendor's
-installer is not executed), or name its own verdict: the daemon checks the tree on its own copy
+installer is not executed), or name its own verdict: the background service checks the tree on its own copy
 (regular files, directories, relative links inside, no sockets, FIFOs, devices, hard links or set-ID
 bits, at most 2 GiB and 50,000 entries), verifies a signing vendor's manifest with the host's `gpg`
 against the fingerprint fixed in the adapter, compares the program's SHA-256 with it, and only then
 places `program/<version>/` and switches `current` with a journal. Where a vendor signs nothing but
-publishes a list of checksums (Codex, HUM-566), the daemon checks its own copy of the chain instead:
+publishes a list of checksums (Codex, HUM-566), the background service checks its own copy of the chain instead:
 the release metadata names the release and the list's SHA-256, the list names the archive's; the
 run compares the archive before `tar` unpacks it, and a tree without a file the recipe expects is
 refused. The program of such a package starts through a link `<program> -> <path>` that only the
-daemon makes. Where a vendor publishes neither a signature nor a list but releases on GitHub as an
-immutable release (OpenCode, #110), the daemon checks its own copy of GitHub's release metadata:
+background service makes. Where a vendor publishes neither a signature nor a list but releases on GitHub as an
+immutable release (OpenCode, #110), the background service checks its own copy of GitHub's release metadata:
 it names the release of the version, says `"immutable": true`, and names exactly one SHA-256 for
-the archive, which the archive must have; a release that is not immutable is refused, and the run
+the archive, which the archive must have; a release that is not immutable is refused, and the maintenance run
 checks the same before it downloads the archive or `tar` unpacks it. A run that ends with a status
 other than 0 or with a red guarantee changes nothing. The version is pinned: only `update` changes
 it, and sessions keep the version they started with. In a session the program directory is
 read-only, so an agent's self-update fails there on purpose. *Limits:* an unsigned recipe's version
-is the run's word, checked only for its form; a checksum list binds the version and the archive to
+is the maintenance run's word, checked only for its form; a checksum list binds the version and the archive to
 the vendor's release metadata, but only TLS to the vendor's host vouches for that metadata, and
-the unpacked tree is bound to the archive by the run, which executes nothing it downloaded, not by
-a check of the daemon's; GitHub's release digest is a weaker anchor still: the SHA-256 is
+the unpacked tree is bound to the archive by the maintenance run, which executes nothing it downloaded, not by
+a check of the background service's; GitHub's release digest is a weaker anchor still: the SHA-256 is
 GitHub's, computed when the asset was uploaded, not a statement of the vendor's, so whoever can
 upload a release to the vendor's repository stands behind it as the vendor would, and only TLS to
-GitHub vouches for the metadata (ADR-0023, amendment 2026-11-27); the kernel level and Seatbelt refuse a maintenance run
-for now (`AGENT_015`); one run at a time, and only while no other session runs.
+GitHub vouches for the metadata (ADR-0023, amendment 2026-11-27); the isolation level "Own kernel" and Seatbelt refuse a maintenance run
+for now (`AGENT_015`); one maintenance run at a time, and only while no other session runs.
 
 **Login and configuration runs (HUM-520).** `humanitl agents login` and `humanitl agents config`
-are maintenance runs of the same kind that start the depot program instead of a recipe: the
+are maintenance runs of the same kind that start the program installed in isolation instead of a recipe: the
 program directory read-only, a writable copy of `config/` and the credential file as the agent's
-configuration directory, its own work directory as `HOME`, no project. The guard admits a depot
-mount in a maintenance run only for the agent the daemon marked for it, and only with that
+configuration directory, its own writable directory as `HOME`, no project. The guard admits the
+mount of an isolated installation in a maintenance run only for the agent the background service marked for it, and only with that
 program as the command. A login reaches only the adapter's login hosts without a hold, as rules of
-this run; afterwards only the credential file goes back, through the guard of the write-back
-([section 5.7](#57-the-credential-file-of-the-depot)), and, where the adapter names them, single
-keys of another file that the daemon reads, checks against their declared form (at most 64 KiB
+this maintenance run; afterwards only the credential file goes back, through the guard of the write-back
+([section 5.7](#57-the-credential-file-of-an-agent-installed-in-isolation)), and, where the adapter names them, single
+keys of another file that the background service reads, checks against their declared form (at most 64 KiB
 together, from a file of at most 4 MiB, which the merge may not outgrow) and writes into its own
 copy, only after the credential file and these keys all passed; if writing the keys fails, the
 earlier login is put back under the same lock, so a login is all or nothing (an agent that keeps account state beside `mcpServers` in one file never gets that file
@@ -213,8 +213,8 @@ taken over). Every other change of the login run goes with its copy. The URLs a 
 shown; a client opens one on the host only after a click or `--open`, and only when its host is
 one of the adapter's login hosts. Where an agent waits for a browser callback on its own loopback,
 no port of the host is forwarded into the sandbox: the person pastes the URL from the browser, the
-daemon accepts exactly `http://localhost:<port><path>?<query>` and delivers it with one process
-inside the run, and only on a backend whose sandbox has a loopback of its own; under Seatbelt the
+background service accepts exactly `http://localhost:<port><path>?<query>` and delivers it with one process
+inside the maintenance run, and only on a backend whose sandbox has a loopback of its own; under Seatbelt the
 sandbox shares the host's, so only the device flow works there, and a failed login names the
 vendor's setting (`AGENT_014`). A configuration run lays its changed copy aside, lists every
 changed file with the keys that run commands highlighted (for Claude Code `hooks`, `apiKeyHelper`,
@@ -234,9 +234,9 @@ deliberately small and consists of components that many other projects use as we
 | `humanitl-shim` | holds the bridge, forks, installs the filter in the child, `exec` | Rust, no tokio, only `libc` and `seccompiler` | the process model is its whole content; six files |
 | `humanitld` | proxy, hold queue, rules, recording, sandbox control | Rust; `unsafe` is forbidden in the library crates except one pre-exec hook in `humanitl-sandbox/src/inherit.rs`, and in the binary only in `bin/humanitld/src/systemd.rs` (removing the `LISTEN_*` variables) | memory safe, no interpreter, no runtime package tree |
 | `hyper` 1, `tokio-rustls`/`rustls`, `rcgen`, with an own accept loop (`daemon/crates/proxy/src/core.rs`) | TLS termination and HTTP handling | versions locked in `daemon/Cargo.lock`, updated regularly | a Rust TLS stack without the OpenSSL class of memory bugs; the Rapid Reset and CONTINUATION flood history is followed |
-| system certificate store | trust anchors for the daemon's own connections to destinations (HUM-257) | `/etc/ssl/certs`, written only by root; `webpki-roots` when it holds no usable root | the store `curl`, `apt` and the browser trust; whoever changes it is root and outside the model |
+| system certificate store | trust anchors for the background service's own connections to destinations (HUM-257) | `/etc/ssl/certs`, written only by root; `webpki-roots` when it holds no usable root | the store `curl`, `apt` and the browser trust; whoever changes it is root and outside the model |
 | the LLM host | sees every prompt | must belong to the user | a declared side channel, not a technical safeguard ([section 5.1](#51-the-llm-passthrough)) |
-| audit key file | HMAC key of the audit chain | `$XDG_DATA_HOME/humanitl/keys/audit.key`, `0600` in `0700` | protects against other accounts, not against the same account |
+| audit key file | HMAC key of the tamper-evident log | `$XDG_DATA_HOME/humanitl/keys/audit.key`, `0600` in `0700` | protects against other accounts, not against the same account |
 | the image of the sandbox (Podman with `rootfs = "image"`, HUM-439) | the root file system the agent and its tools run from | pinned by digest (`name@sha256:...`) and present in the local storage of the engine; checked before every start (`SANDBOX_043`), never pulled by a start | the person chose it by its digest; what it holds runs as the agent, under the agent's filter, and never holds the CA, a key or the session directory, which come from the host ([section 13](#an-image-as-the-root-hum-439)) |
 | system keyring (Secret Service, on macOS the login Keychain) | the LLM access key (HUM-140, HUM-349) | `secret-tool` from `libsecret-tools`, on macOS `/usr/bin/security`; without an answer `$XDG_DATA_HOME/humanitl/keys/llm.key`, `0600` in `0700` | protects against other accounts, not against the same account; the agent reads the key inside the sandbox because it needs it |
 
@@ -245,19 +245,19 @@ and cannot weaken the sandbox. It is trusted for the *decision*, though: it show
 what they decide about. An application that renders a body wrongly leads to a wrong approval,
 which is why bodies are rendered as text and never in a web view.
 
-**Not part of the TCB either: the project profile** `<project>/.humanitl/profile.toml`. It
+**Not part of the TCB either: the profile in the repository** `<project>/.humanitl/profile.toml`. It
 lives in the cloned repository. A key that would lift a protection of the user is refused there
-with `CONFIG_003`, and the daemon does not start. This covers `hold.hard_block_checksum_secrets`
-(HUM-208) and `limits.recorder_max_body_bytes` (HUM-209): before, a project profile could switch
+with `CONFIG_003`, and the background service does not start. This covers `hold.hard_block_checksum_secrets`
+(HUM-208) and `limits.recorder_max_body_bytes` (HUM-209): before, a profile in the repository could switch
 off the hard block for IBANs and card numbers, or shrink the recording of every body to 1 KiB
 while an approval sent the whole body. The full list is the column "Projekt" in
-[`CONFIG.md`](CONFIG.md). Under `llm` a project profile may set exactly one key, `llm.server`
+[`CONFIG.md`](CONFIG.md). Under `llm` a profile in the repository may set exactly one key, `llm.server`
 (HUM-400): it chooses one of the model servers the user saved and can never define an endpoint,
 a model or a key (section 5.1). Its `name` chooses only among the bundled profiles
 (`CONFIG_009` for any other), and a profile it chooses loads its embedded text, keys and rules:
 the user's own file of the same name under `profiles/` applies only when the human chooses that
-profile (`--profile`, the profile of the session). A profile the project profile chooses is held
-to the limits of the project profile: a key the project profile may not set and every rule other
+profile (`--profile`, the profile of the session). A profile the profile in the repository chooses is bound
+by the limits of the profile in the repository: a key that profile may not set and every rule other
 than `block` and `ask` are skipped, each with a warning (`CONFIG_003`), and the start goes on. The
 same profile chosen by the human applies in full.
 
@@ -301,24 +301,24 @@ never treats it as running. That is **not** "the agent does not start": see
 
 **What an attacker would try.** Create a `veth` pair or a TUN device: fails without
 `CAP_NET_ADMIN`. Send a UDP packet to a DNS server: fails at the filter already, at the latest
-at the missing route. Use a descriptor inherited from the host: the daemon passes only the
+at the missing route. Use a descriptor inherited from the host: the background service passes only the
 descriptors in `LaunchPlan::fds`, and the shim additionally closes everything a launcher handed
 down without `CLOEXEC` before it forks.
 
 ## 3. Guarantee 2: Exactly one door
 
-**Mechanism.** The daemon creates its proxy socket on the host at
+**Mechanism.** The background service creates its proxy socket on the host at
 `$XDG_RUNTIME_DIR/humanitl/proxy/proxy.sock`, in a directory of its own with mode `0700`. The
 **file** is bound into the sandbox at `/run/humanitl/proxy.sock`, never the directory. The
 difference matters: a bound directory would show every file created there later, and the agent
-could create sockets in it itself. The daemon's gRPC socket
+could create sockets in it itself. The background service's gRPC socket
 (`$XDG_RUNTIME_DIR/humanitl/daemon.sock`, mode `0600`) does not exist in the sandbox; only the
-application and the CLI on the host steer the daemon through it.
+application and the CLI on the host steer the background service through it.
 
 Inside the sandbox the shim listens on `127.0.0.1:3128` and forwards every accepted TCP
 connection to that one socket file. The agent's environment points `HTTP_PROXY`, `HTTPS_PROXY`
 and `ALL_PROXY` there and sets `NO_PROXY` empty; `NODE_USE_ENV_PROXY=1` makes Node's built-in
-`fetch` and the global agents of `node:http` and `node:https` follow the same variables. The profile allows exactly one bridge: a second
+`fetch` and the `globalAgent` of `node:http` and `node:https` follow the same variables. The profile allows exactly one bridge: a second
 one would be a second listener to a second Unix socket and is refused with `CONFIG_003`, a
 bridge in the direction `out` with `SANDBOX_007`.
 
@@ -330,11 +330,11 @@ argument list on Linux and the `sandbox-exec` line with its generated `sandbox.s
 - read-only binds of `/usr`, `/etc/ssl`, `/etc/alternatives`, `/etc/ld.so.cache`,
   `/etc/localtime`, and the symlinks `/lib`, `/lib64`, `/bin`, `/sbin` into `/usr`;
 - the Humanitl CA certificate as `/etc/humanitl/ca.crt`, generated minimal `/etc/passwd`,
-  `/etc/group` and `/etc/hosts` (from the daemon's memory, not from the host), and the shim at
+  `/etc/group` and `/etc/hosts` (from the background service's memory, not from the host), and the shim at
   `/run/humanitl/humanitl-shim`;
 - created fresh: an own `/proc`, a minimal `/dev`, `tmpfs` on `/tmp`, `/var/tmp`, `/dev/shm` and
   an empty `/home/agent`;
-- the project at `/work`, with the masks of [section 5.2](#52-the-project-directory-work);
+- the project at `/work`, with the masks of [section 5.2](#52-the-project-folder-work);
 - the proxy socket file;
 - the agent program, when it lies outside these binds (HUM-278): one native executable, bound
   read-only at `/run/humanitl/agent/<name>`, see below.
@@ -346,7 +346,7 @@ is refused with `SANDBOX_006`. The shim and the proxy socket live under `/run/hu
 directory that never comes from the host.
 
 **The agent program (HUM-278).** Agents install per user (`~/.opencode/bin`, `~/.local/bin`,
-`~/bin`), which the sandbox does not see. When the command is not startable inside, the daemon
+`~/bin`), which the sandbox does not see. When the command is not startable inside, the background service
 searches its `PATH` and these directories and binds the file it found read-only at
 `/run/humanitl/agent/<name>`; the command then names that path. Only the configured agent
 (`agent.command` or the adapter's default) is bound this way, never a command given after `--`.
@@ -363,20 +363,20 @@ after the check does not reach the sandbox. The agent is untrusted anyway; it re
 to the code it already runs, nothing more. An absolute `agent.command` follows the same rules.
 
 **A session with the caller's command (HUM-280).** `humanitl run -- bash` gets the same adapter
-files and environment as a daemon-started agent, and the configured agent is bound by exactly the
+files and environment as an agent the background service starts, and the configured agent is bound by exactly the
 rules above, beside the caller's command; `/run/humanitl/agent` then stands first on the
 sandbox's `PATH`, so the shell finds it by name. The caller's own command is still never bound:
 it stays as written and must be startable from the profile's mounts. Nothing new reaches the
-sandbox this way. The bind is the same one file a daemon-started agent would get, the key file is
+sandbox this way. The bind is the same one file an agent the background service starts would get, the key file is
 the one that agent would read, and the directory on `PATH` holds that one bind and nothing else.
 `PATH` gets that directory exactly once and first, so a same-named program in a directory such as
 `/work/bin` cannot stand in front of the bind. When the key store does not give out the key
 (`LLM_009`), a session with the caller's command starts without it and reports `LLM_009` as a
 warning; no key file is written then. A session without a command still refuses to start.
 
-**Bound is what was checked (HUM-263).** The project directory and every entry of
+**Bound is what was checked (HUM-263).** The project folder and every entry of
 `mounts.extra_ro` and `mounts.extra_rw` are opened exactly once while planning
-(`O_PATH | O_NOFOLLOW`, the project directory also with `O_DIRECTORY`). The mount policy then
+(`O_PATH | O_NOFOLLOW`, the project folder also with `O_DIRECTORY`). The mount policy then
 checks the location `/proc/self/fd/N` names for the opened descriptor, and bwrap binds exactly
 that descriptor: from bubblewrap 0.10 with `--bind-fd` and `--ro-bind-fd`, below that through
 `/proc/self/fd/N` with an inherited descriptor. Before, the launcher checked the path and bwrap
@@ -390,7 +390,7 @@ descriptor would walk up the host's tree past every mount namespace. With `--bin
 closes it. In the `/proc/self/fd/N` fallback the shim closes it before it starts the agent,
 together with everything else it inherited without `CLOEXEC`; the escape harness launcher
 (`escape-launch`) therefore refuses to start without a usable shim when bwrap is older than
-0.10. In the daemon the descriptor carries `FD_CLOEXEC` all the time; only the bwrap child
+0.10. In the background service the descriptor carries `FD_CLOEXEC` all the time; only the bwrap child
 loses it, between `fork` and `exec`. The preview (`humanitl sandbox argv`) has no descriptors
 and keeps showing paths.
 
@@ -462,7 +462,7 @@ The order, as `daemon/bin/humanitl-shim/src/main.rs` runs it:
    `CLOEXEC`, so the agent does not inherit it. Then it reads the interface list
    (`no_interfaces`) and walks the filesystem for sockets (`single_socket`).
 2. **Close and fork.** It closes every inherited descriptor except 0, 1, 2, the report, the exec
-   gate, the bridge listeners and, when the daemon gave them, its door for further shells and its
+   gate, the bridge listeners and, when the background service gave them, its door for further shells and its
    lifeline (HUM-430), creates the `socketpair` over which the filter's listener will
    travel (HUM-138), and forks. The parent's first step after the fork is
    `prctl(PR_SET_DUMPABLE, 0)`, checked back with `PR_GET_DUMPABLE` before the gate opens; it
@@ -498,7 +498,7 @@ writing and run code there without a filter (security pass of 2026-09-23, findin
 ### Further shells in a running sandbox (HUM-299)
 
 `humanitl sandbox exec` opens a shell next to the agent, like `docker exec`. Nobody enters the
-sandbox from outside: there is no `setns`, no `nsenter`, and the daemon starts no process in the
+sandbox from outside: there is no `setns`, no `nsenter`, and the background service starts no process in the
 sandbox's namespaces itself. It asks PID 1, the shim's parent, which forks the shell from
 inside. The shell therefore inherits what every process of the sandbox carries:
 `PR_SET_NO_NEW_PRIVS`, the parent's filter, the same mounts, namespaces, environment (without
@@ -506,36 +506,36 @@ the shim's own variables) and `/work` as its directory. Before `exec` the shell'
 the agent's filter on top, in the variant that answers `EPERM` itself, and proves it:
 `socket(AF_UNIX, SOCK_STREAM)`, which the parent's filter still allows for the bridge, must
 answer `EPERM`, or the shell never starts. Filters only stack, so the shell carries at least
-everything the agent carries. It runs on a pseudo-terminal of its own that the daemon opened,
+everything the agent carries. It runs on a pseudo-terminal of its own that the background service opened,
 takes it as controlling terminal like the agent (`setsid`, `TIOCSCTTY` with argument 0), closes
 every descriptor above 2, and resets signal mask and dispositions. Its output runs through the
 same `FullScreen` filter as the agent's ([section 5.3](#53-the-agents-terminal-output)).
 
 **The door, and who holds it.** The request travels over a `SOCK_SEQPACKET` pair the launcher
-creates only for a start at the daemon's own pseudo-terminal. The daemon keeps one end
+creates only for a start at the background service's own pseudo-terminal. The background service keeps one end
 (`CLOEXEC`); bwrap inherits the other and passes it to the shim as `--control-fd`. This is a new
 way into the sandbox, so its limits are part of the claim:
 
-- Only the daemon can ask. The pair has no name in any filesystem, so there is nothing to
+- Only the background service can ask. The pair has no name in any filesystem, so there is nothing to
   connect to, and `single_socket` still finds the proxy socket alone. Inside the sandbox only
   PID 1 holds its end: the agent's child closes it before its filter, the end carries `CLOEXEC`,
   every further shell closes all descriptors above 2, and PID 1 is not dumpable, so neither
-  `/proc/1/fd` nor `pidfd_getfd(2)` (which the floor refuses anyway) reaches it. On the daemon's
-  side the only caller is the `Exec` RPC on the gRPC socket, which needs the daemon's token and is
+  `/proc/1/fd` nor `pidfd_getfd(2)` (which the floor refuses anyway) reaches it. On the background service's
+  side the only caller is the `Exec` RPC on the gRPC socket, which needs the background service's token and is
   never bound into the sandbox.
 - A shell id is `<session>-<n>`: the number the shim counts from 1 per sandbox, with eight hex
   characters of the sandbox id in front, so an id from an earlier session reaches nothing.
 - A request carries a command and exactly one descriptor, the follower side of the shell's
   pseudo-terminal; anything else is refused. What comes back are nine-byte answers (started,
-  refused, ended) for ids the daemon asked for; the daemon reads them without a control buffer,
+  refused, ended) for ids the background service asked for; the background service reads them without a control buffer,
   so a descriptor sent the other way is closed by the kernel, never accepted.
-- At most four further shells live at a time; the shim counts, and the daemon counts again
+- At most four further shells live at a time; the shim counts, and the background service counts again
   (`TERM_002` for the fifth).
 - A shell ends when its process exits, and with the sandbox: PID 1 kills every shell when the
-  agent ends or the daemon closes its end of the pair, the shells die with PID 1, whose main
-  loop forked them (`PR_SET_PDEATHSIG`, HUM-430), and with the PID namespace, and the daemon
+  agent ends or the background service closes its end of the pair, the shells die with PID 1, whose main
+  loop forked them (`PR_SET_PDEATHSIG`, HUM-430), and with the PID namespace, and the background service
   ends their terminals when its end of the pair closes.
-- A sandbox started without the daemon's pseudo-terminal (`humanitl sandbox run`, the escape
+- A sandbox started without the background service's pseudo-terminal (`humanitl sandbox run`, the escape
   suites) has no door.
 
 *What it costs.* A refused `socket()` call in a further shell is refused like the agent's but
@@ -557,7 +557,7 @@ caller names after `--` decides that for itself.
 **The stream mode (HUM-443).** In a micro-VM no descriptor crosses the boundary, so the kernel
 level carries the terminals another way, and under bwrap a caller can ask for the same
 (`TerminalTransport::Stream`), so that both modes face the same terminal tests. The shim then opens
-the agent's pseudo-terminal and every further shell's itself, and the daemon talks to them over one
+the agent's pseudo-terminal and every further shell's itself, and the background service talks to them over one
 stream socket in frames (`daemon/bin/humanitl-shim/src/frame.rs`, compiled by both ends): terminal
 bytes per id, sizes, open and close of a shell, exits, interrupts and heartbeats. Under bwrap the
 socket is an unnamed pair the launcher creates and passes as `--control-stream-fd`; in a guest the
@@ -577,13 +577,13 @@ unchanged, and these are added:
   more than one frame (fuzz target `control_stream_reader`).
 - The end of the stream ends the sandbox like the lifeline. PID 1 never writes to a terminal
   and signals before any message, so a full terminal cannot hold up the end; a frame the shim
-  does not take within ten seconds makes the daemon shut the stream. Interrupts come from the
+  does not take within ten seconds makes the background service shut the stream. Interrupts come from the
   shim (`SIGINT` to the foreground group of the terminal), because no signal of the host reaches
   a guest.
 - No channel holds up another, and no input is lost while the writer is told it arrived, except
   when the terminal's process ends in the moment between a sent piece and its end reaching the
-  daemon (as with a write to a pty just before its process exits). Input
-  for a terminal travels under credit (HUM-497): the daemon sends at most 64 KiB per terminal
+  background service (as with a write to a pty just before its process exits). Input
+  for a terminal travels under credit (HUM-497): the background service sends at most 64 KiB per terminal
   that the shim has not written to it yet, and the shim grants more as the terminal takes bytes.
   A write to a terminal whose process does not read waits, as a write to a full master does,
   and fails with `TERM_002` when no credit comes within ten seconds; the stream stays open. A
@@ -594,18 +594,18 @@ unchanged, and these are added:
 
 ### The lifeline and the environment through descriptors (HUM-430)
 
-Two things bwrap does with flags need a descriptor once a backend starts the sandbox detached from
-the daemon and stores every value of its command line on disk (Podman, HUM-292 measurements P7
+Two things bwrap does with flags need a descriptor once a backend starts the sandbox apart from
+the background service and stores every value of its command line on disk (Podman, HUM-292 measurements P7
 and P11). The shim takes both, the same way under every backend; bwrap itself keeps its flags.
 
-- **The lifeline** (`--lifeline-fd`). The read end of a pipe whose only write end the daemon
-  holds, with `CLOEXEC`, so no child of the daemon inherits it. The shim, PID 1, waits on it in
-  the same `poll` loop as on its children and the door for further shells. When the daemon ends,
+- **The lifeline** (`--lifeline-fd`). The read end of a pipe whose only write end the background service
+  holds, with `CLOEXEC`, so no child of the background service inherits it. The shim, PID 1, waits on it in
+  the same `poll` loop as on its children and the door for further shells. When the background service ends,
   also through `SIGKILL`, the kernel closes the write end, the read end reports `POLLHUP`, and
   the shim ends the sandbox as on `SIGTERM`: `SIGTERM` to the agent, after `KILL_GRACE` (5 s)
   `SIGKILL` to the agent, every further shell and every process of the PID namespace. It takes
   the place of `--die-with-parent`. The read end may be open in other processes too (the
-  `podman run` client inherits it); what counts is only that the write end lies in the daemon
+  `podman run` client inherits it); what counts is only that the write end lies in the background service
   alone. A number that names no pipe refuses the start.
 - **The environment** (`--env-fd`). The agent's environment as one JSON object, `String` to
   `String`, in a memfd sealed against writing, growing and shrinking. The shim reads it before
@@ -749,8 +749,8 @@ agent **tried**, the shim counts what the filter refuses (HUM-138):
 - **Visible:** every refused `socket()` call of the agent and its children, counted per pair of
   family and type, with count, first and last time and which half of the gate refused (family or
   type). The shim writes the state at most every two seconds and once after the agent ends; the
-  daemon passes it on as `SandboxEvent.refusals`, the window shows it in the isolation tab,
-  `humanitl sandbox run` after the run. Counted, not logged: at most sixteen pairs plus one
+  background service passes it on as `SandboxEvent.refusals`, the window shows it in the isolation tab,
+  `humanitl sandbox run` after the session. Counted, not logged: at most sixteen pairs plus one
   bucket for the rest, so an agent in a loop creates no flood. The answer costs one more context
   switch, measured at about 5 to 30 µs per refused call; allowed calls never reach the listener.
 - **Not visible:** a `connect()` to an outside address. It is not a refused call (the
@@ -779,17 +779,17 @@ command timeouts, not a bound:
 
 | Path | Report missing after | Stopping | Bound |
 |---|---|---|---|
-| daemon (`SandboxService`), bubblewrap or Seatbelt | `REPORT_TIMEOUT` 5 s | `SIGKILL` at once, `KILL_GRACE` 5 s to reap | **10 s** |
-| daemon, kernel level (systemd unit) | `REPORT_TIMEOUT` 5 s | `systemctl stop` (timeout 10 s), then `systemctl kill` and `systemctl stop` (timeout 10 s each), then `KILL_GRACE` 5 s to reap | budget **40 s** |
-| daemon, container (Podman) | `REPORT_TIMEOUT` 5 s | the engine's `kill`, `rm` and `container exists` (timeout 10 s each) and the unit stop request (timeout 5 s), before and after `KILL_GRACE` 5 s; a removal already running after the client ended is awaited first (at most 40 s) | budget **about 95 s** |
+| background service (`SandboxService`), bubblewrap or Seatbelt | `REPORT_TIMEOUT` 5 s | `SIGKILL` at once, `KILL_GRACE` 5 s to reap | **10 s** |
+| background service, isolation level "Own kernel" (systemd unit) | `REPORT_TIMEOUT` 5 s | `systemctl stop` (timeout 10 s), then `systemctl kill` and `systemctl stop` (timeout 10 s each), then `KILL_GRACE` 5 s to reap | budget **40 s** |
+| background service, container (Podman) | `REPORT_TIMEOUT` 5 s | the engine's `kill`, `rm` and `container exists` (timeout 10 s each) and the unit stop request (timeout 5 s), before and after `KILL_GRACE` 5 s; a removal already running after the client ended is awaited first (at most 40 s) | budget **about 95 s** |
 | `humanitl sandbox run`, `escape-launch` | `REPORT_TIMEOUT` 5 s | `SIGTERM`, `KILL_GRACE` 5 s, then `SIGKILL`, `KILL_GRACE` 5 s | **15 s** |
 
 The two budgets are the sum of the command timeouts of the service manager or the container
 engine; the sandbox normally ends with the first of these commands. They are not upper bounds: when
-a command runs past its timeout, the daemon kills it and then waits for it without a limit, so a
+a command runs past its timeout, the background service kills it and then waits for it without a limit, so a
 `systemctl` or engine command stuck in uninterruptible sleep extends them. The 10 s of bubblewrap
 and Seatbelt involve only signals and bounded waits. When no exit status follows,
-the session is not reported as stopped: `SANDBOX_029` is blocking, the daemon keeps the sandbox
+the session is not reported as stopped: `SANDBOX_029` is blocking, the background service keeps the sandbox
 registered and accepts no new start until a stop ends it.
 
 No path into the sandbox is exempt, and the escape tests say nothing about this window: they
@@ -798,17 +798,17 @@ running session is not proven; that is a separate issue and not built. Until the
 isolation check **stops** the session, it does not **prevent** it (K-15 in
 [`THREAT-MODEL.md`](THREAT-MODEL.md#k-15-the-window-between-exec-and-sigkill)).
 
-The stop does not depend on the client that started the session. The daemon decides on the
+The stop does not depend on the client that started the session. The background service decides on the
 measured results and stops the sandbox before it sends them; whether the client still reads its
 event stream only decides whether it sees the results. A client that closes the stream after
 `Status(starting)` changes neither the verdict nor the stop, and after three green results the
 folder check and the register entry of the start run as for a client that stays
 (`a_client_that_leaves_does_not_keep_a_red_sandbox_running` and
 `a_client_that_leaves_still_gets_its_start_registered` in
-`daemon/crates/ipc/tests/sandbox_start.rs`). The finding that stopped the run also goes into the
+`daemon/crates/ipc/tests/sandbox_start.rs`). The finding that stopped the session also goes into the
 session summary in the recording (`stopped_by`, returned by `GetSessionSummary`) and into the
-daemon log, so a client that was not listening still finds it. If the thread that stops the
-sandbox does not return, the daemon sends `SIGKILL` at once through the handle it kept and stops
+background service log, so a client that was not listening still finds it. If the thread that stops the
+sandbox does not return, the background service sends `SIGKILL` at once through the handle it kept and stops
 it through the backend on a separate thread; without a proven end it stays registered as in the
 table above.
 
@@ -821,15 +821,15 @@ channels below are shown in the application, not hidden.
 |---|---|---|---|
 | LLM passthrough | the agent has to send code to the model | a rule exactly on host, port, scheme, methods and exact inference endpoints; streamed, fully recorded, scanned for findings with a warning; amber line in the isolation panel | holding on findings, rate limits |
 | `/work` (read-write) | the agent has to write files | only a subpath is bound; hooks, CI and editor directories and secret files masked; session summary with touched files, outward symlinks and a secret scan over the diff | git operations from the window on the host side |
-| terminal output | the human reads what the agent writes | the daemon filters every byte stream before a client sees it (allowlist); banner "agent output is not trustworthy" | |
+| terminal output | the human reads what the agent writes | the background service filters every byte stream before a client sees it (allowlist); banner "agent output is not trustworthy" | |
 | host names in the log | blocked requests stay visible | documented; the export carries hosts, paths, headers and bodies in plain text and says so before writing | optional host redaction |
 | package caches | repeated installs | caches per project, never shared across trust levels | read-only seed caches |
-| the credential file of the depot | a renewed login has to outlive the session | only the one file the adapter names goes back, opened without following a link, at most 64 KiB, checked against the adapter's format and the stored file, never older and never another account, written atomically under a lock, every outcome in the audit log with the SHA-256 of both files; `agents.<id>.credential_writeback = false` turns it off; with `agents.encrypt_credentials = true` sealed at rest with a key from the keyring (HUM-523) | the daemon decrypts for every session; the key does not rotate |
+| the credential file of an agent installed in isolation | a renewed login has to outlive the session | only the one file the adapter names goes back, opened without following a link, at most 64 KiB, checked against the adapter's format and the stored file, never older and never another account, written atomically under a lock, every outcome in the audit log with the SHA-256 of both files; `agents.<id>.credential_writeback = false` turns it off; with `agents.encrypt_credentials = true` sealed at rest with a key from the keyring (HUM-523) | the background service decrypts for every session; the key does not rotate |
 
 ### 5.1 The LLM passthrough
 
 *Why it exists.* The agent has to send code to the model, otherwise it does not work. If every
-inference were held, a human would have to confirm several times a minute; nobody keeps that up,
+inference waited for a decision, a human would have to confirm several times a minute; nobody keeps that up,
 and after two hours they click everything away blindly.
 
 *What Humanitl does.* The passthrough is a rule, not a hole in the filter: exactly one host, one
@@ -838,7 +838,7 @@ list of methods for all of its paths, so the passthrough is one rule per set of 
 (HUM-568): `POST` on the endpoints that compute, `GET` on those that give information (the
 model list, and Ollama's `tags`, `ps` and `version`), and `POST` with `GET` only on a path the
 human writes into `llm.passthrough_paths` themselves. A `GET` to an inference endpoint or a
-`POST` to the model list is held. An entry names an endpoint and never a whole API surface. The default of
+`POST` to the model list waits for a decision. An entry names an endpoint and never a whole API surface. The default of
 `llm.passthrough_paths` is `["/v1/", "/api/"]`, and Humanitl does not pass those two through as
 prefixes: both would cover calls that change the server (`POST /api/pull`, `POST /api/create`,
 `DELETE /api/delete`, `POST /v1/files`, `/v1/uploads`, `/v1/vector_stores`,
@@ -852,17 +852,17 @@ root of a server (HUM-261).
 
 Each of these generated endpoints matches exactly, not as a prefix: `/v1/models` matches
 `/v1/models` and `/v1/models?x=1`, but not `/v1/models/delete`, `/v1/models/` or
-`/v1/models%2Fdelete`; nothing is decoded, every other spelling is held. A path the human
+`/v1/models%2Fdelete`; nothing is decoded, every other spelling waits for a decision. A path the human
 writes into `llm.passthrough_paths` themselves stays a prefix and covers everything below it. In
 a rule an exact entry ends with `?` (`/v1/models?`). A path with a `..` segment never matches a
 prefix, because only the server resolves it; the same holds for every rule that lets a request
 through (`allow`, `redact`) and carries a path pattern or prefixes, also when disguised as
-`%2e%2e` or `..;` (HUM-204). Every other request to the same host is held normally.
+`%2e%2e` or `..;` (HUM-204). Every other request to the same host waits for a decision as usual.
 
 The adapters of agents with a provider of their own pair method and path the same way: Claude
 Code `POST` on `/v1/messages` and `/v1/messages/count_tokens`; Codex `POST` on `/responses` and
 `GET` on `/models` below its base (its WebSocket on `/responses` is an upgrade, which no
-passthrough rule matches, and is held); the Antigravity CLI with a key `POST` only on
+passthrough rule matches, and waits for a decision); the Antigravity CLI with a key `POST` only on
 `models/{model}:generateContent` and `:streamGenerateContent` and `GET` only on the model list
 `models`, in `/v1beta` and `/v1`.
 
@@ -870,13 +870,13 @@ The traffic is fully recorded and runs through the findings detectors; a hit pro
 (`LLM_005`, with host and counts and never with the value found) but does not hold. Every
 finding stays recorded with its request and visible in the history. Agents resend the whole
 conversation with every turn, so the warning is raised only for a request that carries at least
-one finding not warned about at this endpoint (`host:port`) in this run, or last warned about 15
+one finding not warned about at this endpoint (`host:port`) in this session, or last warned about 15
 minutes or more ago; it says how many are new and how many the request carries in total
-(HUM-354). The daemon remembers what it warned about as detector kind plus the value hash the
+(HUM-354). The background service remembers what it warned about as detector kind plus the value hash the
 finding already carries, in memory only and capped per endpoint. The memory is cleared whenever
-a sandbox run starts, an entry expires 15 minutes after its warning, and a fingerprint that
+a session starts, an entry expires 15 minutes after its warning, and a fingerprint that
 expired or fell out of the cap warns again. A warning that reached no open window is therefore
-repeated by the next request carrying the same finding once the entry has expired or a new run
+repeated by the next request carrying the same finding once the entry has expired or a new session
 has started; without such a request no card follows, and the finding stays visible only in the
 history of its request. One exception: with `hold.hard_block_checksum_secrets` on, the passthrough blocks a request
 carrying a checksum-confirmed secret (API key, JWT, IBAN, credit card) as the system with
@@ -896,7 +896,7 @@ is asked.
 *What the user should do.* Enter only a machine they control. No shared Ollama server without
 authentication in a company network. Prefer the IP address, or pin the name under
 `resolver.overrides`. Whoever has no own machine switches the passthrough off and lets inference
-be held as well: inconvenient, but honest. Look at line 4 of the isolation panel once per start.
+wait for a decision as well: inconvenient, but honest. Look at line 4 of the isolation panel once per start.
 
 #### Cloud inference (HUM-516)
 
@@ -907,7 +907,7 @@ other connection; the inference itself is deliberately allowed. The security cla
 because the passthrough is a declared allow, and the provider is part of what the person trusts
 for as long as they use it.
 
-Humanitl makes the case visible instead of letting it pass silently. The daemon derives it from the
+Humanitl makes the case visible instead of letting it pass silently. The background service derives it from the
 host of the model endpoint the agent's adapter names (`llm.endpoint` for OpenCode and pi; an
 adapter with a provider of its own, such as Claude Code, names that one): an endpoint on the
 loopback, at a private address, under `.local`, `.lan`, `.home.arpa` or `.internal`, or a saved
@@ -919,9 +919,9 @@ header with the provider's name, at every start of `humanitl run` and `go`, in `
 sessions`, as the line `inference` in `humanitl doctor`, and once when the agent or the endpoint is
 chosen. The first start with a combination of agent and provider asks for a confirmation (a dialog
 in the app, a question in the terminal; with `--yes`, `--json` or without a terminal one line on
-stderr and no wait). The daemon keeps the confirmation per agent and provider in its data
+stderr and no wait). The background service keeps the confirmation per agent and provider in its data
 directory (`cloud-inference.toml`), never in the project and never in the app, so neither the
-agent nor a cloned repository can issue it. The daemon enforces the question itself: it decides from
+agent nor a cloned repository can issue it. The background service enforces the question itself: it decides from
 the fully resolved configuration of each start, `--llm URL` included, and refuses a start with an
 unconfirmed combination with `LLM_011` unless the start request confirms exactly that agent and
 provider or says the notice for exactly them was shown without a terminal, so a client that skips the notice fails visibly instead of starting
@@ -932,7 +932,7 @@ confirmed, the notice blocks nothing.
 inference goes. `model-server`, the default, sends it only to the model server Humanitl sets; an
 agent that reaches a model only that way (OpenCode, pi) does not start without one (`LLM_012`)
 instead of starting against an address that leads nowhere. `own` is an opt-in, locked in the
-project profile, for an adapter that declares its agent's own providers: today only OpenCode, whose
+profile in the repository, for an adapter that declares its agent's own providers: today only OpenCode, whose
 built-in provider OpenCode Zen (including its free models) answers only OpenCode's own client.
 With `own`, Humanitl writes no provider and no model for the agent, and the passthrough covers
 exactly the inference paths the adapter declares, with `POST` only: for OpenCode
@@ -942,7 +942,7 @@ on `opencode.ai`, never the whole host; the blocks on `opencode.ai/share/**` and
 `models.opencode.ai` stay. Prompts, the files the agent reads and the output of its tools then go
 to `opencode.ai`, so the cloud notice (`LLM_010`) applies and the first start asks for the
 confirmation (`LLM_011`); nothing confirms it on the person's behalf. Any other provider the agent
-connects itself (OpenCode's `/connect`) has no passthrough, and its requests are held like any
+connects itself (OpenCode's `/connect`) has no passthrough, and its requests wait for a decision like any
 other. The agent gets no key of Humanitl in this mode, so that key stays a finding at every
 target. An adapter without declared own providers refuses `own` with `LLM_013`.
 
@@ -957,20 +957,20 @@ second definition. With the lock:
   `agents.<id>.inference = "own"`) is refused with `LLM_014`, which names the level that set the
   lock. No confirmation lifts it: `Start.acknowledge_cloud_inference` and a shown notice are
   ignored, the refusal says so, and nothing is stored. `humanitl sandbox run`, which starts past the
-  daemon's gate, checks the lock itself, and the question before a start
+  background service's gate, checks the lock itself, and the question before a start
   (`check_cloud_inference`) answers with `LLM_014` instead of asking.
 - As a second lock, the passthrough of a session holds no rule to a host that is not local: even a
-  path around the gate finds no unheld way out, and every request there is held like any other.
+  path around the gate finds no unheld way out, and every request there waits for a decision like any other.
 - `humanitl llm server add`, `use`, `edit`, an assignment to a project or profile and the server
   choice of the app refuse a server outside with the same code (`LlmServers`), and `config.toml`
   stays as it was. There is never a fallback from a local server to one outside.
 
-The value is the strictest of all levels that set it: `config.toml`, a profile, the project
-profile, the project choice, the environment and the session (`humanitl run --llm-cloud block`),
-and a company policy. Each of them can switch the lock on; none switches off a `block` another
-level set. That matters most for the project profile, which the agent can write in a session with
+The value is the strictest of all levels that set it: `config.toml`, a profile, the profile
+in the repository, the project settings, the environment and the session (`humanitl run --llm-cloud block`),
+and a company lock. Each of them can switch the lock on; none switches off a `block` another
+level set. That matters most for the profile in the repository, which the agent can write in a session with
 a writable folder: a repository's `allow` never weakens the person's `block`, and an `allow` in the
-project choice under a `block` below it is `CONFIG_024`. `humanitl doctor` shows the effective
+project settings under a `block` below it is `CONFIG_024`. `humanitl doctor` shows the effective
 value and its level in the line `inference`, and fails that line with `LLM_014` while the
 configured inference would go outside.
 
@@ -1000,7 +1000,7 @@ proxy maps exactly that name, with exactly that scheme and port, to the configur
 does so before body, detectors and rules. The name is never resolved and never handed to a
 resolver or upstream as a name. A request to it with another port or scheme, or in a session whose
 `llm.endpoint` is not on the loopback (or is not set), is refused at once with `PROXY_003` and
-`no_route`: it is never held, no human can approve it, and nothing is connected. The name
+`no_route`: it never waits for a decision, no human can approve it, and nothing is connected. The name
 therefore reaches the one model endpoint the user configured and no other service of the host;
 the sandbox profile and its one door are unchanged.
 
@@ -1028,7 +1028,7 @@ to this account, is no symlink and is readable by nobody else (otherwise `LLM_00
 (`secret-service:humanitl/llm`, `keychain:humanitl/llm` or `file:llm`). It is set through the RPC
 `LlmKey`, from the form, with `humanitl llm key set`, which reads it from `stdin`, or in the
 settings view `humanitl settings`, typed without echo and sent once (GitHub #7), never through
-`SetConfig`; no answer of the daemon carries it back. The settings view overwrites its input buffer
+`SetConfig`; no answer of the background service carries it back. The settings view overwrites its input buffer
 on every delete, cancel, growth and drop, and the text of a paste once it is taken over; the key
 stays under `Zeroizing` until the request is built. Copies it cannot overwrite remain: the field
 of the request handed to tonic, the buffers prost and tonic encode it into, and crossterm's read
@@ -1041,7 +1041,7 @@ ad-hoc signed, so an item whose access list trusted our binary would ask after e
 An item created by `security` trusts that Apple-signed tool, and only it; no `-A`, no `-T`. The
 key goes to `security -i` over `stdin`, never on its command line, and comes back over `stdout`.
 Because the exit code of `security -i` proves nothing (a line it cannot process can end with 0),
-the daemon reads the item back and compares it before it calls the key stored. A key `security`
+the background service reads the item back and compares it before it calls the key stored. A key `security`
 cannot carry unchanged (characters outside printable ASCII, or a command over 4000 bytes) never
 reaches the tool. If the Keychain does not take the key, for example because it is locked in a
 session without a screen, the key lives in the `0600` file as on Linux and `CONFIG_019` says so,
@@ -1070,33 +1070,33 @@ effective together with the endpoint of the same entry. If the environment or th
 keys come from different layers, the stored key is withheld (`CONFIG_021`). If saved servers exist
 and `llm.active` names none of them, endpoint, models and key are all unset (`CONFIG_021`). Two
 servers that share one reference get the key for neither, and no key is ever written to a shared
-reference. A key is attached to a server only if the entry is unchanged (same name, same endpoint)
+reference. A key is bound to a server only if the entry is unchanged (same name, same endpoint)
 after the key was stored; otherwise the stored item is deleted again. A switch applies to the next
 session; a running session keeps the server, the key and the passthrough it started with, and the
-active server cannot be removed while a session runs or starts; no switch and no removal that deletes a key happens while a start is resolving its configuration, and endpoint or key reference of a server never change while its key is being stored (one lock for the daemon and the command line). Removing a server deletes its
+active server cannot be removed while a session runs or starts; no switch and no removal that deletes a key happens while a start is resolving its configuration, and endpoint or key reference of a server never change while its key is being stored (one lock for the background service and the command line). Removing a server deletes its
 keyring item on request, and only when no other server refers to it.
 
 *Editing a server (HUM-405).* The address and models of every saved server can be changed without
 making it the default (`LlmServers(Edit)`). A stored key belongs to the origin (scheme, host, port)
-it was stored for: when an edit gives the endpoint another origin, the daemon drops the server's key
+it was stored for: when an edit gives the endpoint another origin, the background service drops the server's key
 reference and deletes the keyring item unless another server refers to it, and the settings say so
 before Save; the key has to be entered again for the new address. A path on the same origin keeps
 the key. A stored key therefore never moves to a new origin, and never to the origin of another
 saved server, without being entered again.
 
-*A server per project, profile or run (HUM-400).* The key `llm.server` names one of the saved
+*A server per project, profile or session (HUM-400).* The key `llm.server` names one of the saved
 servers for a session, and it beats `llm.active`: `humanitl run --llm NAME` (or the start field,
-`Start.llm_server`) beats the project profile, the project profile beats a session profile, and a
-session profile beats `llm.active`. **The trust boundary of the passthrough is therefore the saved
+`Start.llm_server`) beats the profile in the repository, the profile in the repository beats a profile, and a
+profile beats `llm.active`. **The trust boundary of the passthrough is therefore the saved
 server the session resolved to**, no longer "the active server": only that server's endpoint is
 the session's passthrough, only its origin gets its key, and the mask of the recording and
 `http://humanitl.internal/` name that server. The check of the key at the start compares with the
-session's choice, never with the globally active server, and the daemon builds the passthrough,
-the key file and the mask from the configuration resolved for that start (one session per daemon:
+session's choice, never with the globally active server, and the background service builds the passthrough,
+the key file and the mask from the configuration resolved for that start (one session per background service:
 the next start replaces them). `humanitl sandbox run`, which starts the sandbox in its own process
-and cannot set the daemon's session, refuses to start whenever the passthrough its own configuration
-would get (built with the daemon's function and compared as scheme, host, port, methods and exact
-inference paths) is not the one the daemon holds, for every choice of a server and for an endpoint
+and cannot set the background service's session, refuses to start whenever the passthrough its own configuration
+would get (built with the background service's function and compared as scheme, host, port, methods and exact
+inference paths) is not the one the background service holds, for every choice of a server and for an endpoint
 without one (`CONFIG_021`, with `humanitl run` as the way), so an agent never
 talks to one server while the proxy lets another through. `llm.server` only chooses: endpoint, models and key always come from the entry
 the user saved under `[llm.servers.<name>]`, every other key under `llm` stays closed to a project
@@ -1118,18 +1118,18 @@ server and where the choice comes from, and `SandboxEvent.Status.llm_server` car
 client.
 
 *Confirmed once per project folder (HUM-405).* HUM-400 left open whether a project's first choice
-needs a question; HUM-405 answers it with yes. The project profile lies in the folder the agent
+needs a question; HUM-405 answers it with yes. The profile in the repository lies in the folder the agent
 writes, so a running agent can change `llm.server` there for the next session. **When the server a
 project chooses is not the default (`llm.active`) and the human has not confirmed this server for
-this project folder, the session does not start** (`CONFIG_022`, checked by the daemon in the
+this project folder, the session does not start** (`CONFIG_022`, checked by the background service in the
 resolution of every start, and by `humanitl sandbox run`); no passthrough is set up and no key is
 fetched. The app asks once before the start, with Cancel preselected; the command line names
 `humanitl llm server confirm NAME --project DIR`. The confirmation is stored per resolved project
-folder and server name in `$XDG_DATA_HOME/humanitl/project-servers.toml`, in the daemon's data
+folder and server name in `$XDG_DATA_HOME/humanitl/project-servers.toml`, in the background service's data
 directory and never in the project, so the agent cannot issue it itself. A choice of the default
 needs no confirmation: the traffic then goes where it would go without the project; without saved
 entries the server `default` derived from the flat values counts as the default. A choice the
-project makes indirectly counts as the project's: a bundled profile the project profile names with
+project makes indirectly counts as the project's: a bundled profile the profile in the repository names with
 `name` loads its embedded text, so a server the human assigned to that profile in their own copy
 does not reach the session through the project; when the human names the same profile at the same
 time and their copy carries `llm.server`, the start asks the same question. A
@@ -1137,16 +1137,16 @@ confirmation covers one server under one name: a project that switches to anothe
 server asks again, and removing, renaming or re-adding a server, renaming another server to that
 name, or giving it an endpoint of another origin drops every confirmation of that name, before the
 change is written. Assigning
-a server to a project through the daemon (`LlmServers(Assign)`, the settings of the app or
+a server to a project through the background service (`LlmServers(Assign)`, the settings of the app or
 `humanitl llm server assign`) is the human's choice and counts as the confirmation for that folder.
-The daemon writes the project file relative to the opened project folder with `O_NOFOLLOW`, as a
+The background service writes the project file relative to the opened project folder with `O_NOFOLLOW`, as a
 new file renamed into place within the same opened `.humanitl` folder: a link the agent put at
 `.humanitl` or `.humanitl/profile.toml` refuses the write (`CONFIG_015`) and its target is never
 touched. Whoever keeps a server that no repository should reach should still not save it: a
 confirmation is a decision about a folder, and a later change of the repository's content under
 the same folder and name is not asked again.
 
-*How it reaches the sandbox.* When a session starts, the daemon fetches the key and places it as
+*How it reaches the sandbox.* When a session starts, the background service fetches the key and places it as
 the file `/etc/humanitl/opencode/llm-api-key` in the sandbox, from a memfd through
 `--ro-bind-data`. `opencode.json` refers to it with `{file:/etc/humanitl/opencode/llm-api-key}`.
 With `agent.adapter = "pi"` the same mechanism places it at `/etc/humanitl/pi/llm-api-key`, and
@@ -1178,7 +1178,7 @@ Code without a gateway, `api.openai.com:443` for Codex with a key and without
 `llm.endpoint` (HUM-515), and `x-goog-api-key` towards `generativelanguage.googleapis.com:443` for
 the Antigravity CLI with a key and without `llm.endpoint` (HUM-517; a key it sent in the query
 would stay a finding). Header and target travel with the key's mask, so another agent's key in
-`X-Api-Key` stays a finding. A finding does not hold a request by itself; it is held anyway when no rule
+`X-Api-Key` stays a finding. A finding does not hold a request by itself; it waits for a decision anyway when no rule
 allows its host, and with `hold.hard_block_checksum_secrets` on the finding holds it because of
 its level. In the path before `?` and in the host no detector searches; there only the recording
 masks.
@@ -1206,7 +1206,7 @@ a form) is no hit.
 
 *What stays open.* The agent can read the key; it needs it. A subverted agent can therefore put it
 into a request to another destination. There it is a finding, except in the path before `?` and
-in the host; the request is held only at a host without an allowing rule or with
+in the host; the request waits for a decision only at a host without an allowing rule or with
 `hold.hard_block_checksum_secrets`. A key that leaves re-encoded (Base64, split, encrypted) is no
 literal hit. Whoever controls the same user reads the key with `secret-tool lookup`, on macOS with
 `security find-generic-password`, themselves; the keyring protects against other users, not
@@ -1214,7 +1214,7 @@ against this one. *What to do:* create a key with as few rights as possible, rev
 provider, and install `libsecret-tools` so it does not end up in the file; on macOS keep the
 login Keychain unlocked when you set the key.
 
-### 5.2 The project directory `/work`
+### 5.2 The project folder `/work`
 
 *Why it exists.* An agent that may not write is a chat window.
 
@@ -1222,9 +1222,9 @@ login Keychain unlocked when you set the key.
 is the one a person declared in `config.toml`; a stored folder gets this check at every start
 against the path it resolves to then, and a declaration outside `$HOME` holds only for the path
 its text really names, so a link put into a parent directory later cannot move the project
-elsewhere (HUM-294). For the daemon only its own `config.toml` declares; a file a client names
+elsewhere (HUM-294). For the background service only its own `config.toml` declares; a file a client names
 with `--config` declares nothing, and its folder outside `$HOME` is refused with the command
-that declares it in the daemon's file (HUM-296). `sandbox.work_mode = "ro"` is
+that declares it in the background service's file (HUM-296). `sandbox.work_mode = "ro"` is
 possible and the suggestion for analysis-only sessions. Paths through which written files would
 later be **executed** on the host are covered (full list in `profiles/sandbox/default.toml`):
 
@@ -1238,13 +1238,13 @@ A mask is a `--ro-bind-data` from a sealed, empty memfd, not `/dev/null`: bindin
 `nodev` mount answers `EACCES`. The agent sees an empty file, and writes end in `EROFS`. bwrap
 mounts only over a mount point that exists. If one of these directories or files is missing in
 the project, nothing lies over it, and what the agent writes there lands in the project. Humanitl
-does **not** create it: the daemon writes nothing into the project directory. Instead the gap is
-named: the affected paths stand in the run summary, and once the agent has written below one of
+does **not** create it: the background service writes nothing into the project folder. Instead the gap is
+named: the affected paths stand in the session summary, and once the agent has written below one of
 them, `SANDBOX_025` (Warning) lists them. A profile can lift a mask with `mounts.unmask`, which
 shows as `SANDBOX_020` at start; `/work/.envrc` and `/work/.git/config` are exempt, a profile
 trying to unmask them is refused with `CONFIG_003`.
 
-At the end of a sandbox run Humanitl shows the touched files, marks new symlinks whose target
+At the end of a session Humanitl shows the touched files, marks new symlinks whose target
 lies outside `/work` (`SANDBOX_022`), runs the secret scan over the diff (`SANDBOX_023`), names
 every file this machine runs by itself, a git hook, a `Makefile`, a `package.json` with
 `postinstall`, a workflow file (`SANDBOX_026`), and names every changed file it could not look
@@ -1254,20 +1254,20 @@ and a symlink target is only read, never followed. Every name in the summary com
 and is sanitised before display; each row carries a hash of its real name, and a copy command is
 built only from a path that can be quoted literally and that sanitising would not have changed.
 The summary is kept in the recording (`session_summaries`); `humanitl sessions summary <id>`
-fetches it long after the run. With `work_mode = "ro"` there is no summary: nothing can change
+fetches it long after the session. With `work_mode = "ro"` there is no summary: nothing can change
 under `--ro-bind`.
 
 *What the user should do.* Read the diff before committing, especially new files and everything
 under `.github/`, `Makefile`, `package.json` (`scripts`) and build files. Start foreign
-repositories with `--work-mode ro`, or disposable.
+repositories with `--work-mode ro`, or with a working copy.
 
-#### The disposable sandbox (HUM-350)
+#### The working copy (HUM-350)
 
 This section describes the overlay on Linux. On macOS the same mode runs on an APFS clone of the
-project instead; [section 12](#the-disposable-sandbox-on-macos-hum-374) says what differs.
+project instead; [section 12](#the-working-copy-on-macos-hum-374) says what differs.
 
 **Who gets it (HUM-357).** It is the default where the system allows it: `sandbox.mode` defaults
-to `auto`, and the daemon resolves `auto` to a disposable sandbox when bubblewrap is 0.11 or
+to `auto`, and the background service resolves `auto` to a working copy when bubblewrap is 0.11 or
 newer and not installed setuid, the kernel is Linux 5.11 or newer (unprivileged overlayfs), the
 runtime directory is on tmpfs with a private layer directory (or one that can be created), and
 the project is mounted writable. The probe only reads and creates nothing. Should the overlay
@@ -1281,24 +1281,24 @@ switch and in Settings, and the snapshot of the sandbox names the mode the next 
 `sandbox.mode = "disposable"`, `humanitl run --disposable` or the switch in the app, refuses
 such a start with `SANDBOX_030` and never writes to the folder. The distinction lives in the value,
 not in the knowledge of which layer set it: `auto` is the default and may fall back, `disposable`
-never does. A project profile cannot set `sandbox.mode` at all (CONVENTIONS 4.11), so a cloned
+never does. A profile in the repository cannot set `sandbox.mode` at all (CONVENTIONS 4.11), so a cloned
 repository can neither switch back to direct nor turn an explicit `disposable` into `auto`. While changes of
-an earlier disposable run wait, every start except an explicit `direct` is refused
+an earlier session with a working copy wait, every start except an explicit `direct` is refused
 (`SANDBOX_030`), checked before the mode is resolved, so a default that would fall back never
-writes directly under changes nobody has looked at; the snapshot names that refusal. A disposable
-run that changed nothing leaves nothing waiting: its layer is removed at once and the recording
+writes directly under changes nobody has looked at; the snapshot names that refusal. A session with a working copy
+that changed nothing leaves nothing waiting: its layer is removed at once and the recording
 says `no_changes`. That holds only for a complete scan: any directory of the layer or of the
 project that cannot be read (a project folder with mode `030` under an opaque directory hides
 its deletions) marks the list incomplete, and the layer waits for review as before.
 `humanitl sandbox run`, which keeps no layer after it ends, treats `auto` as direct.
 
-With a disposable start the agent writes nothing to the
+With a working copy the agent writes nothing to the
 project folder while it runs. The folder is the read-only lower layer of an overlay at `/work`;
-every change goes to an upper layer the daemon creates before the start under
+every change goes to an upper layer the background service creates before the start under
 `$XDG_RUNTIME_DIR/humanitl/disposable/<id>/` (mode `0700`, on tmpfs, so in RAM; the start is
 refused with `SANDBOX_030` when that directory is not on tmpfs, when bubblewrap is older than
 0.11, or when the project is mounted read-only). The opened project folder reaches bubblewrap as
-`/proc/self/fd/N`, so the folder that was checked is the lower layer (HUM-263). The daemon
+`/proc/self/fd/N`, so the folder that was checked is the lower layer (HUM-263). The background service
 opens the project folder once before the start and keeps that descriptor: the baseline for the
 conflict check is taken on it before the sandbox starts, the launcher mounts only a folder with
 the same device and inode (a rename plus a new folder under the same path is refused with
@@ -1312,13 +1312,13 @@ claim:
 
 - **Where the upper layer lives.** The sandbox never sees the path of the upper layer: `/run`
   never comes from the host, and bubblewrap opens the overlay directories before it mounts. The
-  daemon reads the layer only after the sandbox has ended: bubblewrap is reaped and the
+  background service reads the layer only after the sandbox has ended: bubblewrap is reaped and the
   sandbox's first process is gone from `/proc` (compared with its start time, so a reused process
   number does not count). When PID 1 of the sandbox ends, the kernel ends
   every process in its PID namespace, and the overlay lives only as long as a process in its
-  mount namespace, so nothing writes into the layer while the daemon reads it.
+  mount namespace, so nothing writes into the layer while the background service reads it.
 - **Its size.** The hard limit is the tmpfs of the runtime directory (logind sets it, by default
-  10 % of RAM). Below it the daemon measures the growth of that file system with `statvfs(2)`
+  10 % of RAM). Below it the background service measures the growth of that file system with `statvfs(2)`
   every 250 ms against its state when the layer was created, before the start, and stops the
   sandbox when it grows by more than 2 GiB or 200 000 entries, or by half of what was free at the
   start if that is less (`SANDBOX_032`); `humanitl sandbox run --disposable` runs the same guard. Counting the file system
@@ -1361,13 +1361,13 @@ claim:
   between that comparison and the write: Humanitl does not lock the human's folder. A removal that
   stops midway can leave directories with mode `0700` and directories named `.humanitl-flat-*` in
   the project, and the finding says so.
-- **Discarding.** `humanitl sandbox discard`, the rest after an apply, and the end of the daemon
+- **Discarding.** `humanitl sandbox discard`, the rest after an apply, and the end of the background service
   remove the layer: without following a symlink, giving directories without permissions back
   their mode, and flattening trees deeper than 64 levels instead of recursing. A layer a crashed
-  daemon left behind is removed at the next start. The recording keeps the decision (applied or
-  discarded, and which files) in the run's summary.
+  background service left behind is removed at the next start. The recording keeps the decision (applied or
+  discarded, and which files) in the session's summary.
 
-**Not under Podman (HUM-438).** The Podman backend has no disposable sandbox: `disposable`
+**Not under Podman (HUM-438).** The Podman backend has no working copy: `disposable`
 refuses with `SANDBOX_030`, and `auto` runs direct with `SANDBOX_033`, both naming the reason.
 Podman's overlay volume with its own upper layer (`-v <project>:/work:O,upperdir=,workdir=`)
 works, but it takes the project as a path that the engine resolves later, and a descriptor is no
@@ -1377,58 +1377,58 @@ from inside the container either: it has a device of its own, and the `lowerdir`
 options is only text. A folder swapped between the check and the mount could become the lower
 layer, and the promise above (the folder that was checked is the lower layer, HUM-263) would not
 hold. That is the deciding reason. A second, separate obstacle came out of the same measurement:
-the engine writes the whiteouts and the overlay's work directory as its first subordinate ID, and
-the daemon could not remove them when discarding the layer.
+the engine writes the whiteouts and the overlay's `workdir` as its first subordinate ID, and
+the background service could not remove them when discarding the layer.
 
 What it does not change: requests the agent sent through the proxy are out, whatever happens to
-the layer. A disposable run says nothing about the agent's network traffic, and it is not a
+the layer. A session with a working copy says nothing about the agent's network traffic, and it is not a
 second line of defence for the masks above; it removes the write path to the project for the
-duration of the run, nothing more.
+duration of the session, nothing more.
 
-#### The project choice (HUM-532)
+#### The project settings (HUM-532)
 
 What a person chose for a project on the first-start screen (agent and its source, folder mode,
-backend, isolation floor, ask mode, model server, sandbox profile) is the **project choice**. It is a configuration
-layer on the host: the daemon keeps it in its project register (`projects` in its SQLite store under
-`$XDG_DATA_HOME/humanitl`, `0600`) and writes it only through the RPC `Projects.save_choice` on its
-socket. It is never read from the project folder, so neither a cloned repository nor the agent in a
-session with a writable `/work` can write it; the agent has no way to the daemon's data directory
-or to its socket. It ranks above the project profile and below the environment and the command
-line (origin `project-choice`). It carries only the keys of a fixed allow-list, never
-`sandbox.work_dir`, `agent.command`, mounts or rules; it raises `sandbox.min_isolation` and never
-lowers it, nor leaves a backend below it; and a value a company policy locks cannot be chosen,
-including the source of an agent the policy locks to the depot (#15). The source only picks where
-the program comes from, host or depot; both run in the same sandbox, and a start never falls back
+backend, isolation floor, ask mode, model server, sandbox profile) are the **project settings**. They are a configuration
+layer on the host: the background service keeps them in its project register (`projects` in its SQLite store under
+`$XDG_DATA_HOME/humanitl`, `0600`) and writes them only through the RPC `Projects.save_choice` on its
+socket. They are never read from the project folder, so neither a cloned repository nor the agent in a
+session with a writable `/work` can write them; the agent has no way to the background service's data directory
+or to its socket. They rank above the profile in the repository and below the environment and the command
+line (origin `project-choice`). They carry only the keys of a fixed allow-list, never
+`sandbox.work_dir`, `agent.command`, mounts or rules; they raise `sandbox.min_isolation` and never
+lowers it, nor leaves a backend below it; and a value your company locks cannot be chosen,
+including the source of an agent your company locks to `depot` (#15). The source only picks where
+the program comes from, on this computer or installed in isolation; both run in the same sandbox, and a start never falls back
 to the other source. Each of these is `CONFIG_024` when
 the choice is saved and when a start loads it, never dropped in silence. A folder replaced at the
 same path (another device and inode) is a new project and starts without the old choice; the folder is checked again once the sandbox has mounted it, and
 a start that cannot be recorded in the register is stopped. A start
-without a project folder is refused with `SANDBOX_053`; the daemon no longer falls back to its own
+without a project folder is refused with `SANDBOX_053`; the background service no longer falls back to its own
 working directory.
 
 #### Cleanup and forgetting (HUM-533)
 
-The daemon deletes data of a project only through a plan it lists first, item by item
+The background service deletes data of a project only through a plan it lists first, item by item
 (`Projects.cleanup_plan`): the recorded flows and bodies of the project, the waiting changes of a
-disposable run (only on explicit choice, and every client shows the warning that changes not
-applied are lost for good), and the stored project choice with its register entry. Forgetting a
-project is such a plan limited to choice and entry; there is no other way to delete it. Each plan
+session with a working copy (only on explicit choice, and every client shows the warning that changes not
+applied are lost for good), and the stored project settings with their register entry. Forgetting a
+project is such a plan limited to settings and entry; there is no other way to delete it. Each plan
 carries a digest over the identity and version of every item (session and flow ids with the rows
 of each flow, blob hashes, the id and listing of the waiting layer, project id with version, the hash of the choice). `Projects.cleanup`
 takes that digest, computes the plan again inside the deleting transaction and deletes only when it
 is the same; a new session, a changed choice (even of the same length), a session that started or
 changes that wait now make it `SANDBOX_054`, and nothing is deleted. The running session is never
-part of a plan, and waiting changes whose listing is incomplete are never discarded. **The project folder and the audit chain are never deleted**, nor are rules, the
-global configuration or the agent depot; every plan says so in a fixed line each client shows. A
-body file is removed only when no remaining row names it. Each run leaves one `projects.cleaned`
-record in the audit chain, with kinds and amounts and without contents.
+part of a plan, and waiting changes whose listing is incomplete are never discarded. **The project folder and the tamper-evident log are never deleted**, nor are rules, your
+configuration for all projects or the agents installed in isolation; every plan says so in a fixed line each client shows. A
+body file is removed only when no remaining row names it. Each cleanup leaves one `projects.cleaned`
+record in the tamper-evident log, with kinds and amounts and without contents.
 
 ### 5.3 The agent's terminal output
 
 *Why it exists.* The human has to see what the agent does. This output comes from the agent and
 so potentially from the attacker.
 
-*What Humanitl does.* The output runs through `humanitl_core::TerminalFilter` in the daemon before
+*What Humanitl does.* The output runs through `humanitl_core::TerminalFilter` in the background service before
 it reaches any client: on the way to the terminal widget and on the way to `humanitl run`, which
 writes it into the user's terminal. The filter is an allowlist with two policies.
 
@@ -1448,7 +1448,7 @@ Both policies recognise every sequence in three spellings: introduced with `ESC`
 byte (`0x9b` is CSI, `0x9d` is OSC), and as its well-formed UTF-8 encoding (`C2 9B`, `C2 9D`),
 because VTE-based terminals decode UTF-8 before parsing and execute `U+009B` as CSI. A sequence
 that starts with a C1 introducer never passes. Only well-formed, shortest-form UTF-8 leaves the
-daemon: an overlong form such as `E0 82 9B` is `U+009B`, and surrogates and code points above
+background service: an overlong form such as `E0 82 9B` is `U+009B`, and surrogates and code points above
 `U+10FFFF` are dropped too. The ring buffer that serves a late client holds filtered bytes. Above
 the terminal widget a permanent banner says that agent output is not trustworthy, and the widget
 registers no clipboard handler: it refuses the clipboard requests of OSC 52 (and of the iTerm2
@@ -1456,17 +1456,17 @@ registers no clipboard handler: it refuses the clipboard requests of OSC 52 (and
 would otherwise install handlers of its own that write and read the clipboard while the terminal
 has the focus (HUM-313). What the emulator does answer are colour queries: OSC 4, 10 and 11 and the
 colour-scheme query `CSI ? 996 n` get the colours of the theme back through the keyboard stream,
-and only those of them that passed the daemon filter reach it. Text reaches the clipboard only by an action of the user: `Ctrl+Shift+C`
+and only those of them that passed the background service filter reach it. Text reaches the clipboard only by an action of the user: `Ctrl+Shift+C`
 or the context menu; pasting is `Ctrl+Shift+V`, the menu or the middle button, bracketed while the
 program asked for it, with every escape sequence of the pasted text removed.
 
 **The controlling terminal (HUM-280).** bubblewrap runs with `--new-session` in every command
-line, and that stays: `setsid` before the shim detaches the whole sandbox from whatever terminal
+line, and that stays: `setsid` before the shim separates the whole sandbox from whatever terminal
 started bwrap, so `TIOCSTI` (which writes into a terminal's input queue and is allowed only on the
-caller's own controlling terminal) can never reach the user's terminal. A session the daemon
-starts sits on a pseudo-terminal the daemon opened for it; the user's terminal is never handed to
-the sandbox, and the daemon opens the follower side with `O_NOCTTY`, so it never becomes the
-daemon's controlling terminal either. For such a start, and only for it, the launcher passes
+caller's own controlling terminal) can never reach the user's terminal. A session the background service
+starts sits on a pseudo-terminal the background service opened for it; the user's terminal is never handed to
+the sandbox, and the background service opens the follower side with `O_NOCTTY`, so it never becomes the
+background service's controlling terminal either. For such a start, and only for it, the launcher passes
 `--controlling-terminal` to the shim. The shim's child, the session's first process, then calls
 `setsid` and `TIOCSCTTY` with argument 0 on descriptor 0, before the seccomp filter and the
 `exec`. Argument 0 never steals a terminal that is already some session's controlling terminal,
@@ -1477,7 +1477,7 @@ that usual case, end in `EPERM`, which the shim reports and survives; the guaran
 that the switch is never passed then. With its own pseudo-terminal as controlling terminal, `Ctrl+C` in an
 interactive shell interrupts the foreground program and job control works. `TIOCSTI` inside the
 sandbox now reaches only that pseudo-terminal's own input, which the sandbox already writes; the
-master side stays in the daemon (`CLOEXEC`, never inherited), and what comes back out runs
+master side stays in the background service (`CLOEXEC`, never inherited), and what comes back out runs
 through the filter above like every other byte. A sandbox started with inherited descriptors
 (`humanitl sandbox run`, the escape suites) never gets the switch. `SandboxHandle::interrupt`
 signals the terminal's foreground group (`tcgetpgrp` on the master) in addition to the group of
@@ -1519,9 +1519,9 @@ An honest list of what is missing in 0.1 or weaker than one might assume:
    same machine ([section 8](#8-the-audit-log)).
 2. **No HTTP/2 to the upstream.** The proxy speaks HTTP/1.1 on both sides; ALPN offers only
    `http/1.1`. gRPC over TLS fails visibly with `PROXY_007`, not with a silent fallback.
-3. **WebSocket frames are not held.** After an approved upgrade, frames flow and are recorded,
+3. **WebSocket frames do not wait for a decision.** After an approved upgrade, frames flow and are recorded,
    but not confirmed one by one. Whoever does not want that blocks the upgrade.
-4. **Responses are not held.** The MVP moderates requests. Responses are streamed and recorded; a
+4. **Responses do not wait for a decision.** The MVP moderates requests. Responses are streamed and recorded; a
    malicious server can deliver content that acts as prompt injection. That is why the outgoing
    direction is strict.
 5. **No repeated isolation check.** The three checks run at start; a periodic re-run is post-MVP.
@@ -1534,36 +1534,36 @@ An honest list of what is missing in 0.1 or weaker than one might assume:
 10. **Refused attempts are not in the history** (HUM-138). The isolation tab and
     `humanitl sandbox run` show them while the session runs; they are not recorded yet.
 11. **The `/tmp` fallback of the runtime directory** (HUM-212). Without `XDG_RUNTIME_DIR` and
-    without `/run/user/<uid>`, daemon and clients put socket and token under
+    without `/run/user/<uid>`, background service and clients put socket and token under
     `$TMPDIR/humanitl-<uid>`. Another account can create that directory first or put a symlink
-    there. Both are refused: the daemon takes over an existing directory only when it is no
+    there. Both are refused: the background service takes over an existing directory only when it is no
     symlink and belongs to it (`DAEMON_004`), and clients read the token only when directory and
     token file belong to the own account and are closed to group and others (`DAEMON_001`). A
     stranger can still prevent the start while their directory is there. The remedy is an own
     `XDG_RUNTIME_DIR` under the home directory for the whole session
     ([`INSTALL.md`](INSTALL.md)). It is an availability weakness, not a confidentiality one.
 12. **A recording outage stops the recording, not the traffic** (HUM-250). If the disk is full or
-    the database locked, approved requests still leave, but are not recorded. The daemon sends
+    the database locked, approved requests still leave, but are not recorded. The background service sends
     `RECORDER_001` or `RECORDER_003` to every client, once per cause and again to a client that
     connects during the outage; the status bar turns red, every new card says it will not be
     recorded, and the first approval of the session pauses for a confirmation. `RECORDER_005`
     says when recording works again. Lost flows are not written afterwards.
 
-### 5.7 The credential file of the depot
+### 5.7 The credential file of an agent installed in isolation
 
-*Why it exists.* With the agent depot (HUM-518) a login happens once and holds for every session.
+*Why it exists.* With agents installed in isolation (HUM-518) a login happens once and holds for every session.
 Tokens expire, and some vendors swap the refresh token on every use, so a renewal made in a
-session has to reach the depot, or the next session starts logged out or with a token that no
+session has to reach the isolated installation, or the next session starts logged out or with a token that no
 longer works. This is a channel from a session into every later one: whatever a compromised
-session manages to write into the depot acts again in every session after it.
+session manages to write into the isolated installation acts again in every session after it.
 
 *What Humanitl does* (HUM-520, ADR-0023 point 4). Exactly one file goes back, the credential file
 the adapter names, and only through the guard:
 
 1. It is opened relative to the session's copy of the configuration with `openat` and
-   `O_NOFOLLOW` (and `O_NONBLOCK`, so a FIFO cannot stall the daemon); it must be a regular file of
+   `O_NOFOLLOW` (and `O_NONBLOCK`, so a FIFO cannot stall the background service); it must be a regular file of
    at most 64 KiB. Nothing else of the copy is read: a changed `settings.json`, a second file
-   beside the credential file or anything in the program's place never reaches the depot.
+   beside the credential file or anything in the program's place never reaches the isolated installation.
 2. It must be a JSON object in the adapter's format: only known keys, each value of the expected
    type and form (a token of visible ASCII, a short text, a whole number, a flag, a list of
    texts), every required key present, an expiry at most 400 days ahead. At the first login that
@@ -1576,9 +1576,9 @@ the adapter names, and only through the guard:
    format names an account, the new file must name the same one; only a login run changes the
    account. Otherwise `AGENT_016`, and the stored file stays: of two sessions renewing the same
    login, the newer token wins and an older one never overwrites it.
-4. What is written is the daemon's own serialisation of the checked value, not the session's
-   bytes, so whitespace, key order or duplicate keys carry nothing into the depot. It is written
-   to a temporary file `0600` beside the depot's directories, synced, and put in place with
+4. What is written is the background service's own serialisation of the checked value, not the session's
+   bytes, so whitespace, key order or duplicate keys carry nothing into the isolated installation. It is written
+   to a temporary file `0600` beside the isolated installation's directories, synced, and put in place with
    `rename` under a lock per agent; a crash leaves the old file or the new one.
 5. Every outcome stands in the audit log as `agent.credential_writeback` with the agent, the
    session, the result and the SHA-256 of the stored and the offered file, never their content. A
@@ -1586,7 +1586,7 @@ the adapter names, and only through the guard:
    `humanitl agents status` until the next write-back is taken over; the status also names the
    session that wrote last.
 
-The daemon looks at the file every 10 seconds while the session runs and once more when it ends,
+The background service looks at the file every 10 seconds while the session runs and once more when it ends,
 before the copy is removed. With `agents.<id>.credential_writeback = false` nothing goes back. An
 adapter that declares no format of its credential file gets nothing back at all; the guard never
 guesses a format.
@@ -1598,12 +1598,12 @@ same agent, bounded by the format and 64 KiB, visible as a write-back in the aud
 by `credential_writeback = false` at the price of a fresh login whenever the token expires. Two
 sessions with a vendor that rotates its refresh token can invalidate each other's token; then a new
 login is needed (`humanitl agents login <id>`). Other processes of the same user can change the
-depot as they can any file under the data directory ([section 5.6](#56-other-known-limits),
+isolated installation as they can any file under the data directory ([section 5.6](#56-other-known-limits),
 [out of scope](#out-of-scope)).
 
-*Encrypted at rest* (HUM-523, ADR-0023 point 6). By default the credential file lies in the depot
+*Encrypted at rest* (HUM-523, ADR-0023 point 6). By default the credential file lies in the isolated installation
 in plain text, `0600` in a `0700` directory, like the vendor's own file on the host. With
-`agents.encrypt_credentials = true` (off by default, closed to project profiles) every credential
+`agents.encrypt_credentials = true` (off by default, closed to profiles in the repository) every credential
 file under `credentials/` is sealed with ChaCha20-Poly1305 from `ring`, an established crate already
 in the tree through rustls: a header of magic bytes, a format version and a fresh 96-bit random
 nonce per write, then ciphertext and tag; header, agent and file name are the associated data, so
@@ -1613,35 +1613,35 @@ reached like `llm.api_key_ref`, but only there: there is no fallback file and ne
 to the data. Without a keyring that answers, the setting is refused (`AGENT_020`), and a keyring that
 does not answer is never taken for an empty one, so no new key replaces the one the files are
 sealed with; switching on asks the keyring every time and refuses an entry that is gone or holds
-another key than the one read before. The daemon switches with `Agents.set_encryption`
+another key than the one read before. The background service switches with `Agents.set_encryption`
 (`humanitl config set agents.encrypt_credentials`, the switch in the app) as one transaction under
-one lock that also covers the write of `config.toml`: it holds the credential lock of every depot,
+one lock that also covers the write of `config.toml`: it holds the credential lock of every isolated installation,
 checks that every sealed file opens, writes a journal (target and the files to convert), sets the
 state when switching on, replaces each file atomically (switching on stages only sealed bytes),
 removes the state when switching off, and removes the journal last; `config.toml` says `true` last
 when switching on and `false` first, synced, when switching off, so it never says `true` while a
-plain file lies in the depot. A crash
+plain file lies in an isolated installation. A crash
 at any point leaves the journal; until the switch is finished, a listed file reads in either form
-and nothing is written, and the daemon finishes it forward before a status answer, a session start
+and nothing is written, and the background service finishes it forward before a status answer, a session start
 or a login run. A step that fails without a crash turns the switch back under a new journal. A
-hand edit of `config.toml` takes effect at the next start of a depot session, read under the same
-lock, and while `agents.encrypt_credentials` says `true` and the depot is not sealed yet, no
+hand edit of `config.toml` takes effect at the next start of a session with an agent installed in isolation, read under the same
+lock, and while `agents.encrypt_credentials` says `true` and the isolated installation is not sealed yet, no
 credential file is written in plain text and a login or configuration run does not start. In a
-sealed depot a file without the header is a finding, never plain text to accept or seal. Before a
+sealed isolated installation a file without the header is a finding, never plain text to accept or seal. Before a
 switch on the files are plain by definition, and `config.toml` says `true` only after every file is
-sealed. The local `humanitl sandbox run` follows the setting like a daemon start. A write-back temporary file that a crash left at a depot's root
+sealed. The local `humanitl sandbox run` follows the setting like a background service start. A write-back temporary file that a crash left at an isolated installation's root
 is removed before a switch and its recovery; a journal is followed only when it names this
-daemon's format version, registered agents and their credential files inside `agents/`; the state
+background service's format version, registered agents and their credential files inside `agents/`; the state
 records an id (a SHA-256) of the key, so another key in the keyring is refused, and a key the
-daemon read once is never replaced silently. The local `humanitl sandbox run` finishes an
+background service read once is never replaced silently. The local `humanitl sandbox run` finishes an
 interrupted switch before it starts, and a session's copy is read under the agent's credential
 lock. Every writer, the guard of the write-back and a login run, reads
-under its lock whether the depot is sealed, so a session that started before a switch writes in
+under its lock whether the isolated installation is sealed, so a session that started before a switch writes in
 the state after it. A sealed file is opened only into the session's scratch copy and inside the
 guard; a file that does not open with the key (another key, a damaged file) is a finding
 (`AGENT_020`), and the stored file stays as it is. Status, app and CLI show "encrypted" per agent.
-*The limit:* the daemon holds the key and decrypts for every session, so a process of the same
-user that can ask the keyring or read the daemon's memory reads the login as before, and every
+*The limit:* the background service holds the key and decrypts for every session, so a process of the same
+user that can ask the keyring or read the background service's memory reads the login as before, and every
 session gets the plain file in its copy. The encryption protects the files at rest: a copy of the
 data directory, a backup or a disk image without the keyring. The named fields of a login
 (`NamedFields`, such as the account fields in Claude Code's `.claude.json`) lie under `config/` and
@@ -1659,7 +1659,7 @@ account; network attacks on the host itself. Details in
 ## 6. The proxy
 
 **Own CA per installation.** To show the content of HTTPS requests, Humanitl has to terminate
-TLS ("MITM"). The daemon creates its own certificate authority at first start. The private key
+TLS ("MITM"). The background service creates its own certificate authority at first start. The private key
 lives at `$XDG_DATA_HOME/humanitl/ca/ca.key` with mode `0600`, next to `ca.crt`. Only the public
 certificate goes into the sandbox, as `/etc/humanitl/ca.crt`, and the environment kit points
 `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`,
@@ -1673,24 +1673,24 @@ whoever has `ca.crt` can forge nothing, and whoever has `ca.key` already has the
 (or `ls /usr/local/share/ca-certificates/`) finds nothing.
 
 **Trust towards destinations: the system certificate store (HUM-257).** The other direction is
-whom the daemon believes when it connects to a destination itself: in the proxy's forwarding path
+whom the background service believes when it connects to a destination itself: in the proxy's forwarding path
 and in the endpoint probe behind `ProbeLlm`. By default these are the roots of the system store
 (`/etc/ssl/certs`, maintained with `update-ca-certificates`), read with `rustls-native-certs`,
 the same as for `curl` and the browser, so a company CA works for a model server in the company
 network.
 
 - *Opt-out.* `tls.trust_system_store = false` (switch "System certificates" in the settings, or
-  `humanitl config set tls.trust_system_store false`, effective after a daemon restart) uses only
-  `webpki-roots`. The key is locked in the project profile.
-- *Fallback.* If the store yields no usable root, the daemon takes `webpki-roots` instead of
+  `humanitl config set tls.trust_system_store false`, effective after a background service restart) uses only
+  `webpki-roots`. The key is locked in the profile in the repository.
+- *Fallback.* If the store yields no usable root, the background service takes `webpki-roots` instead of
   failing every connection; a single certificate rustls rejects costs a log warning. The start log
   states once how many roots came from where (`upstream trust anchors loaded`, with `anchors`,
   `source`, `skipped` and `env`).
 - *What an attacker gains.* Whoever can put a CA into the system store is root, and root is
-  outside the model. A process of the same account outside the sandbox could point the daemon at
+  outside the model. A process of the same account outside the sandbox could point the background service at
   its own store through `SSL_CERT_FILE` or `SSL_CERT_DIR`; it could just as well change
-  `config.toml`, and whoever configures the daemon is not covered. **These variables must never
-  point at a path the sandbox can write**, such as the project directory. The daemon warns at
+  `config.toml`, and whoever configures the background service is not covered. **These variables must never
+  point at a path the sandbox can write**, such as the project folder. The background service warns at
   start when such a path is writable by others or owned by the account, and the start line names
   the redirection in `env`.
 - *What does not change.* The sandbox still gets only `ca.crt`, and the decision about a request
@@ -1702,12 +1702,12 @@ the same machine with a self-signed certificate. `humanitld --allow-test-ca` rea
 `resolver.test_ca` as PEM and adds every certificate in it as a trust anchor for the proxy's (and
 `ProbeLlm`'s) connections to destinations. The path must be absolute (otherwise `CONFIG_012`
 before the file is touched; since HUM-562 already when the configuration loads, with or without
-the flag, so `humanitl config set` never writes a relative path); with the flag and an unusable file the daemon does not start
+the flag, so `humanitl config set` never writes a relative path); with the flag and an unusable file the background service does not start
 (`CONFIG_010`); the key without the flag, or the flag without the key, trusts nothing and warns
 (`CONFIG_011`). It is a flag and not a key because configuration comes from files a project can
-bring, and the command line belongs to the human who starts the daemon. The flag is in no systemd
+bring, and the command line belongs to the human who starts the background service. The flag is in no systemd
 unit and no package start command. It is visible in `ps -o args= -p <pid>` and as a `WARN` line at
-start; it is not visible through the daemon's interface (`GetInfo` carries no capability for it
+start; it is not visible through the background service's interface (`GetInfo` carries no capability for it
 yet). There is no second lever of this kind: `experimental.upstream_port_map` was removed
 (HUM-088), because silently mapping 443 to another port would move what a human approved.
 
@@ -1724,7 +1724,7 @@ with codes is in [`reference/limits.md`](reference/limits.md):
 | `limits.hold_body_cap_bytes` | 32 MiB | `413`, `BlockReason::BodyCap` and `LIMIT_001` suggesting a rule `ask` + `stream: true`, even if a rule allows the host; except a matching `allow` or `ask` rule with `stream: true` |
 | `limits.preview_cap_bytes` | 8 MiB | the preview is cut; the decision stays possible |
 | `limits.max_decompress_ratio` | 100 | decompression stops while decoding (zip bomb), `LIMIT_003` |
-| `limits.hold_max_bytes` | 256 MiB | sum of all bodies in progress, reserved while buffering; a request that no longer fits gets `503`, `BlockReason::HoldMemory`, `LIMIT_002`; held requests are never dropped |
+| `limits.hold_max_bytes` | 256 MiB | sum of all bodies in progress, reserved while buffering; a request that no longer fits gets `503`, `BlockReason::HoldMemory`, `LIMIT_002`; requests that wait for a decision are never dropped |
 | `limits.hold_max_flows` | 200 | a new request gets `503`, `BlockReason::HoldMaxFlows`, `LIMIT_002` |
 | `hold.timeout_secs` | 300 | `504`, `BlockReason::Timeout`: expiry means **block**, never allow |
 | `limits.connect_timeout_secs` | 10 s | connecting to the destination stops, the flow is `Failed` |
@@ -1740,7 +1740,7 @@ proxy itself; before the decision no byte reaches the upstream. A cut response b
 recognisable in every export (`response_body_truncated`).
 
 **`stream: true`: the one exception to buffering (HUM-057).** A request above
-`limits.hold_body_cap_bytes` cannot be held like any other. It is blocked, unless a rule matches
+`limits.hold_body_cap_bytes` cannot wait for a decision like any other. It is blocked, unless a rule matches
 that carries `stream: true` and says `allow` or `ask`, **and** `hold.hard_block_checksum_secrets`
 is off. Then the decision is made on the head: `allow` passes without asking, `ask` holds and the
 human sees method, destination and headers, but no body; only the approval reads the rest of the
@@ -1754,14 +1754,14 @@ instead.
 ### A decision proxy behind Humanitl (HUM-511)
 
 Off by default. With `egress.proxy = "http://HOST:PORT"` every request of the agent that Humanitl
-allows leaves through an intercepting proxy of the person's choice (ADR-0022): `https` as a
+allows leaves through a decision proxy of the person's choice (ADR-0022): `https` as a
 `CONNECT` tunnel in which Humanitl speaks TLS again with the target's name and checks the
 certificate against `egress.proxy_ca` and the usual anchors, `http` as a request in absolute form.
 Nothing else changes about the decision: rules, holds, the hard block on verified secrets and the
 recording all happen in Humanitl first, and a `block` never reaches that proxy.
 
 - *Content.* That proxy sees the decrypted traffic, including secrets Humanitl did not block. The
-  trust boundary for content moves to it; the isolation does not, because the daemon opens the
+  trust boundary for content moves to it; the isolation does not, because the background service opens the
   connection on the host and the sandbox has no route to it.
 - *No fallback.* If the proxy cannot be reached, refuses the tunnel, wants credentials (`407`) or
   presents a certificate its CA did not sign, the request fails with `502` and a finding
@@ -1778,22 +1778,22 @@ recording all happen in Humanitl first, and a `block` never reaches that proxy.
   decides. The check binds only a proxy that connects to the address in `CONNECT`; Burp Suite
   2026.11.2 resolves the name from `Host` again (observed 2026-11-18, HUM-524), so with Burp use
   `"proxy"`.
-- *Settings.* All `egress.*` keys are closed to project profiles; the credentials (`USER:PASSWORD`
+- *Settings.* All `egress.*` keys are closed to profiles in the repository; the credentials (`USER:PASSWORD`
   for `Proxy-Authorization: Basic`, split at the first colon, so the password may carry blanks)
   live in the keyring (`humanitl egress auth set`), or in the `0600` fallback file when the keyring
-  does not answer (`CONFIG_019`), never in `config.toml`. The daemon's own requests (model search, update check) stay direct; `humanitl
-  doctor` and the isolation panel say which way out is in use. Effective after a daemon restart.
+  does not answer (`CONFIG_019`), never in `config.toml`. The background service's own requests (model search, update check) stay direct; `humanitl
+  doctor` and the isolation panel say which way out is in use. Effective after a background service restart.
 
 #### The proxy behind decides (`hold.ask_mode = "upstream"`, HUM-512)
 
 A second opt-in on top of the first: with `hold.ask_mode = "upstream"` a request without a rule,
-or with an `ask` rule, is not held in Humanitl but forwarded to that proxy, where the person
+or with an `ask` rule, does not wait for a decision in Humanitl but is forwarded to that proxy, where the person
 decides with the tool they know. The statement "every outbound request waits for a person in
 Humanitl" becomes "every outbound request is approved by a rule, a person, or the decision proxy
 of the person's choice".
 
 - *Only with a proxy that is in use.* Without `egress.proxy` the configuration refuses the mode at
-  load (`CONFIG_003`); a session start refuses it as well while the running daemon still goes
+  load (`CONFIG_003`); a session start refuses it as well while the running background service still goes
   direct, because the setting takes effect only after a restart. A request without a rule never
   leaves undecided.
 - *Rules first.* A `block` rule stays final and never reaches the proxy; an `allow` rule and the
@@ -1801,7 +1801,7 @@ of the person's choice".
   in every ask mode: the declared LLM passthrough is a bundled `allow` that ranks ahead of the
   person's own block rules, so a request it matches leaves through the proxy even under a
   `block "**"`, recorded as `passthrough`, never as `upstream`. A `redact` rule keeps holding in
-  Humanitl, because it asks a person here to edit the request, unless intercepting is paused
+  Humanitl, because it asks a person here to edit the request, unless decisions are paused
   (then it goes out at once, recorded as `paused`, like everything that would wait). The hard block on verified secrets
   (`hold.hard_block_checksum_secrets`) covers the forwarding too: such a request is blocked by
   the system (`403`, reason `secret`) and the proxy sees no byte of it.
@@ -1823,7 +1823,7 @@ of the person's choice".
   mitmproxy's `444`), the agent gets `502` whose first line is `Closed without an answer by the
   decision proxy or the target behind it.`, not `Blocked by Humanitl.`, and the flow fails with
   `upstream_proxy_closed`, not `upstream_connect` (`UpstreamError::ProxyClosed`, HUM-555). An
-  intercepting proxy closes itself; through a tunnel it does not intercept, the target may have
+  decision proxy closes itself; through a tunnel it does not decide, the target may have
   closed, and Humanitl cannot always tell which. The reason never says why: a decision there and
   an error of the proxy look the same. It stands in the history and the recording
   (`FlowSummary.error`) and, since HUM-565, in the HMAC audit log as `flow.failed` with the flow
@@ -1836,39 +1836,39 @@ of the person's choice".
   (Burp Suite's default, "Request was dropped by user."), and so does an error page of the proxy
   about the target. The Burp Suite guide switches these pages off.
 
-### Pausing intercept
+### Pausing decisions
 
-Since HUM-407 a person can pause intercepting: from the header pill of the app, after a question
+Since HUM-407 a person can pause decisions: from the header pill of the app, after a question
 whose preselected answer is Cancel, or with `humanitl intercept pause`. While the pause lasts, the
 statement "every new request waits for a human" is suspended, and only that one:
 
-- **What changes.** A request that would wait for a person is not held: one no rule decides, one an
+- **What changes.** A request that would wait for a person does not wait: one no rule decides, one an
   `ask` rule matches, and, until the pseudonymiser of HUM-079 exists, one a `redact` rule matches,
   which then goes out **un-pseudonymised**. The proxy forwards it at once with the decision source
   `paused` (`DecisionSource::Paused`). The pause sits at exactly the place where the request would
-  otherwise be held (`AskPipeline`), so everything before it still applies. Where nothing would be
-  held, nothing changes: with `ask_mode = none` or `hold.timeout_secs = 0` a request still runs into
+  otherwise wait for a decision (`AskPipeline`), so everything before it still applies. Where nothing would
+  wait, nothing changes: with `ask_mode = none` or `hold.timeout_secs = 0` a request still runs into
   its deadline and is refused (`504`), pause or not.
 - **What stays.** `block` rules block. The hard block on checksum-confirmed secrets (HUM-049,
   HUM-159) blocks as the system. Authority consistency, private-address refusal, body caps, DNS
   after the decision and the three sandbox guarantees are untouched. Every request is recorded as
   before, each passed one with its own reason `paused` (history column, `flows.paused`, audit
   `flow.decided` with `decision: paused`, `decided_by: paused`).
-- **Who can set it.** Only a client of the daemon socket (`0600`, with the session token), through
+- **Who can set it.** Only a client of the background service socket (`0600`, with the session token), through
   the RPC `Intercept`. The proxy and the meta endpoint `humanitl.internal` hold no handle to the
   pause: nothing that arrives through the one door of the sandbox can set, extend or read it.
   `daemon/crates/proxy/tests/intercept_pause.rs` sends every plausible path and header from the
   sandbox side and finds the pause unchanged.
-- **How long it lasts.** It lives only in the daemon's memory and ends when the person resumes,
-  when a new session starts (`SessionSettings::set`) and when the daemon stops or restarts. No
+- **How long it lasts.** It lives only in the background service's memory and ends when the person resumes,
+  when a new session starts (`SessionSettings::set`) and when the background service stops or restarts. No
   setting, file or profile makes it permanent. An orderly stop writes `intercept.resumed` with
   `daemon_stopping`; after `SIGKILL` or a crash the audit log holds `intercept.paused` without an end
   record, and the next `daemon.started` is the end, because the pause did not survive the process.
   A request that read the pause just before it was resumed may be recorded `paused` after
   `intercept.resumed`: at most the requests in flight at that moment.
-- **How it shows.** The header pill reads "Intercept PAUSED" in the warning colour, and a running
+- **How it shows.** The header pill reads "Decisions PAUSED" in the warning colour, and a running
   caution tape spans the window in every section (`docs/UX.md` 3.6). The app shows a pause at the
-  latest one heartbeat (two seconds) after it began, the caution tape included; the daemon's audit
+  latest one heartbeat (two seconds) after it began, the caution tape included; the background service's audit
   log records it immediately. Start and end are audit
   records (`intercept.paused`, `intercept.resumed` with the reason `requested`,
   `session_started` or `daemon_stopping`), and every client sees the change on the event stream.
@@ -1877,7 +1877,7 @@ statement "every new request waits for a human" is suspended, and only that one:
   header, and `/why` gives a passed request the reason `user`, the same line a request a person
   allowed gets: the pause stands in for exactly that approval (HUM-401 later makes `user` neutral
   for every flow). The pause itself is not hidden by that: an agent can infer from the
-  missing wait, and from requests that now succeed, that requests are not being held.
+  missing wait, and from requests that now succeed, that requests no longer wait for a decision.
 
 The pause is a decision of the person, made in advance for every request until it ends, like an
 `allow` rule for `**` that cannot be saved. Whoever pauses accepts that what the agent sends in
@@ -1885,33 +1885,33 @@ that time leaves unseen; the recording shows afterwards what it was.
 
 ### A session without a terminal (GitHub #13)
 
-Closing the terminal of `humanitl go` detaches it (`terminal.on_close = "detach"`, the default,
-closed to project profiles): `SIGHUP` ends the command and leaves the session running in the
-daemon, as closing the window or the terminal pane of the app always did. `SIGTERM` still stops
+Closing the terminal of `humanitl go` leaves its session running in the background (`terminal.on_close = "detach"`, the default,
+closed to profiles in the repository): `SIGHUP` ends the command and leaves the session running in the
+background service, as closing the window or the terminal pane of the app always did. `SIGTERM` still stops
 it, `terminal.on_close = "stop"` restores the old behaviour, and `humanitl run` stops its session on
 `SIGHUP` whatever the key says. Nothing of the claim changes:
 
-- **Held requests wait as before.** A request the session holds while no terminal hangs on it waits
-  until a person decides it (the app, the interceptor of a new attach, `humanitl intercept`) or its
+- **Requests that wait for a decision wait as before.** A request the session holds while no terminal hangs on it waits
+  until a person decides it (the app, the Decisions view of a terminal opened again, `humanitl intercept`) or its
   deadline expires; expiry is a **block** (`hold.timeout_secs`, `504`, `BlockReason::Timeout`),
   never an allow. Nobody watching never lets a request out.
 - **The guarantees do not depend on a client.** The sandbox, its one door and its filter are the
-  daemon's; a closed terminal removes no check, and the verdict on the three guarantees was never a
+  background service's; a closed terminal removes no check, and the verdict on the three guarantees was never a
   client's (HUM-585).
 - **The session stays visible.** `humanitl sessions` names a running session without a terminal
   (`SandboxEvent.Status.terminal_clients`, contract 1.62), the start window of the app lists it
   under "Running" with the same mark, and the tray shows it; `humanitl go` in its folder,
-  `humanitl sandbox attach` or the app attach to it again. A second start in another folder is
+  `humanitl sandbox attach` or the app open it again. A second start in another folder is
   refused with `CLI_005`, whose fix leads to the running session.
-- **Waiting changes stay waiting.** When a detached disposable session ends, its changes wait in
-  the daemon as after every other end (section 5.2); the next `humanitl go` in that folder or the
+- **Waiting changes stay waiting.** When a session with a working copy ends in the background, its changes wait in
+  the background service as after every other end (section 5.2); the next `humanitl go` in that folder or the
   start window asks about them before anything starts there.
 
 ### Updates from inside the app
 
-Since HUM-382 the daemon asks GitHub at most once a day whether a newer release exists, and
+Since HUM-382 the background service asks GitHub at most once a day whether a newer release exists, and
 installs one when a person clicks "Update" (or runs `humanitl update apply`). This is the one
-connection the daemon makes for itself unprompted (the others, each on request, are listed
+connection the background service makes for itself unprompted (the others, each on request, are listed
 under "Cloud lock"). It is not part of the sandbox's door: it uses its own
 connection stack with the egress `Direct` (the same construction as the endpoint probe), never the
 proxy the agent talks to, and no request of the agent can trigger it.
@@ -1930,14 +1930,14 @@ installable file (`update-macos.json` for the zip, `update-linux-x86_64.json` fo
 `min_os`, and signs its exact bytes with Ed25519 (`openssl pkeyutl -sign -rawin`) using the
 repository secret `HUMANITL_UPDATE_SIGNING_KEY`
 ([`packaging/release/sign-update.sh`](../packaging/release/sign-update.sh)). The step checks that
-the secret matches the public key built into the daemon before it signs; a tag build without the
-secret fails. The daemon verifies the signature against `RELEASE_KEY` in
+the secret matches the public key built into the background service before it signs; a tag build without the
+secret fails. The background service verifies the signature against `RELEASE_KEY` in
 `daemon/crates/proxy/src/self_update.rs` (raw 32 bytes, base64) with the Ed25519 implementation of
 the TLS stack it already ships (ring through rustls) before it reads a single field. Then:
 
 - the version must be of the form `MAJOR.MINOR.PATCH`, equal to the release tag, and newer than
-  the highest of three: the running daemon, what is installed at the target now (the bundle's
-  `Info.plist` on macOS) and the highest version this daemon ever installed there, kept in
+  the highest of three: the running background service, what is installed at the target now (the bundle's
+  `Info.plist` on macOS) and the highest version this background service ever installed there, kept in
   `update-installed.json` under the data directory. The record is written before the swap; if it cannot be written, nothing is swapped, and a failed swap resets it. A replayed older
   manifest is refused, also while the restart after an update still waits for a session to end;
 - the URL must lie under `https://github.com/nurkert/Humanitl/releases/download/` after `..`
@@ -1956,7 +1956,7 @@ is removed afterwards. On macOS the zip is unpacked with `ditto`, the app must p
 `codesign --verify --deep --strict`, carry the entitlement
 `com.apple.security.files.user-selected.read-only` and the manifest's version in its `Info.plist`,
 like `packaging/macos/build-app.sh` checks; the copy placed next to the target is checked again.
-An AppImage is replaced or restored only at a path the daemon trusts: the one `humanitl daemon install` recorded from the AppImage itself (`<data_dir>/appimage-path`, `0600`) or one the daemon installed before; any other path in a request is refused with `UPDATE_004` before anything on disk changes. An unpacked archive must hold exactly `humanitl-<version>-linux-x86_64/` with the three programs
+An AppImage is replaced or restored only at a path the background service trusts: the one `humanitl daemon install` recorded from the AppImage itself (`<data_dir>/appimage-path`, `0600`) or one the background service installed before; any other path in a request is refused with `UPDATE_004` before anything on disk changes. An unpacked archive must hold exactly `humanitl-<version>-linux-x86_64/` with the three programs
 and the app; an AppImage is taken as the signed bytes. Then the target is renamed to
 `.previous`, the new one moved into place, and `.previous` removed only after that succeeded; if
 the second step fails, `.previous` is moved back (`UPDATE_005`). A swap that stopped halfway
@@ -1964,25 +1964,25 @@ the second step fails, `.previous` is moved back (`UPDATE_005`). A swap that sto
 and before any request to GitHub, with the target taken from the path of the running installation; `.previous` is never
 deleted while the target is missing, and if it cannot be moved back the update refuses. A bundle under `/Volumes`, in App
 Translocation, a build tree or a folder this user cannot write is never touched (`UPDATE_004`).
-The download by the daemon carries no quarantine flag, so Gatekeeper does not stop the new app;
+The download by the background service carries no quarantine flag, so Gatekeeper does not stop the new app;
 the signature check above replaces it for this one path, and the ad-hoc code signature only proves
 that the bundle is intact, not who built it.
 
-**Packages.** A package from the APT or dnf repository is never replaced by the daemon. The app
+**Packages.** A package from the APT or dnf repository is never replaced by the background service. The app
 runs a fixed argument vector without a shell, `pkexec apt-get install --only-upgrade -y humanitl`
-or `pkexec dnf upgrade -y humanitl`, and only if the daemon named exactly this vector; polkit asks
+or `pkexec dnf upgrade -y humanitl`, and only if the background service named exactly this vector; polkit asks
 for the administrator password and the package manager verifies its repository signatures. The
-daemon does not run `pkexec` itself: as a user service it has no polkit agent of the session. The
+background service does not run `pkexec` itself: as a user service it has no polkit agent of the session. The
 AUR, a package installed from a file and a machine without `pkexec` get the command to copy
 (`UPDATE_004`); no AUR helper is ever run.
 
-**The restart.** After a swap the app restarts the daemon through the existing retire-if-idle path:
-the daemon ends only when no start holds a claim and no sandbox runs, so an agent session is never
+**The restart.** After a swap the app restarts the background service through the existing retire-if-idle path:
+the background service ends only when no start holds a claim and no sandbox runs, so an agent session is never
 cut off without the existing second answer. A restart that fails is shown in the status bar and
-nothing is relaunched; a session that holds the daemon is no failure, the new app then offers the
-existing restart button. An AppImage refreshes its copy of the daemon on every start
+nothing is relaunched; a session that holds the background service is no failure, the new app then offers the
+existing restart button. An AppImage refreshes its copy of the background service on every start
 (`humanitl daemon install --refresh`); since HUM-382 that switches the copy and restarts only after
-`retire-if-idle` answered `retired` (or no daemon runs; a daemon older than contract 1.19 only when
+`retire-if-idle` answered `retired` (or no background service runs; a background service older than contract 1.19 only when
 a fresh `Sandbox(Status)` shows no session), so relaunching the new AppImage never ends
 a session. The app of an unpacked archive finds its command line at `<root>/bin/humanitl` beside
 `<root>/app`, with the same ownership check as the other places.
@@ -2004,8 +2004,8 @@ a session. The app of an unpacked archive finds its command line at `<root>/bin/
   the app only starts the package manager.
 
 **How to turn it off.** `update.check = false` in `config.toml`, or the switch "Check for updates
-automatically" in the settings. Then the daemon connects only when someone asks explicitly
-(`humanitl update check`, "Check now"). The key is closed to project profiles.
+automatically" in the settings. Then the background service connects only when someone asks explicitly
+(`humanitl update check`, "Check now"). The key is closed to profiles in the repository.
 
 ### Service hardening
 
@@ -2017,7 +2017,7 @@ directories, `PrivateIPC`, `PrivateMounts`, `PrivateUsers`, `ProtectClock`,
 `LockPersonality`, `RestrictRealtime`, `RestrictFileSystems=~@privileged-api`,
 `CapabilityBoundingSet=CAP_SYS_ADMIN`, `SystemCallFilter=@system-service @mount @sandbox sethostname`,
 `SystemCallFilter=~@module`
-and `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK`. Every child of the daemon
+and `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK`. Every child of the background service
 inherits these restrictions, the sandbox and the agent included; they add to the three guarantees
 and replace none of them.
 
@@ -2026,14 +2026,14 @@ Deliberately **not** set, each measured: `RestrictNamespaces` (the sandbox needs
 mount its own `/proc`), `RestrictSUIDSGID`, `MemoryDenyWriteExecute` (inherited by the agent; node
 and every JIT runtime dies at start), `SystemCallArchitectures=native` (the shim dies when it
 checks its own filter), `PrivateDevices` (no terminal for the agent), `ProtectHome` and, since HUM-529,
-`ProtectKernelModules`: it put a read-only tmpfs over `/usr/lib/modules` in the daemon's mount
+`ProtectKernelModules`: it put a read-only tmpfs over `/usr/lib/modules` in the background service's mount
 namespace, bubblewrap carried that mount into every sandbox with its recursive bind of `/usr`, and
 the shim refused it as a mount outside the plan (`SANDBOX_049`); with Humanitl 0.4.0 no session
-started through the daemon, and the kernel level lost the modules of its guest kernel
+started through the background service, and the isolation level "Own kernel" lost the modules of its guest kernel
 (`SANDBOX_045`). A user service has no `CAP_SYS_MODULE` and loads no module anyway;
 `SystemCallFilter=~@module` keeps `init_module`, `finit_module` and `delete_module` denied for the
-daemon and every child.
-`ProtectHome=read-only` does not fit projects under `$HOME` that are mounted writable; the daemon
+background service and every child.
+`ProtectHome=read-only` does not fit projects under `$HOME` that are mounted writable; the background service
 runs as the same user anyway. `ProtectSystem=strict` makes everything outside `$HOME` and the
 runtime directory read-only: a project outside `$HOME` is read-only in the sandbox until the human
 adds an own `ReadWritePaths` line ([`INSTALL.md`](INSTALL.md)).
@@ -2043,38 +2043,38 @@ bubblewrap. Measurement P8 (2026-11-13, Podman 5.8.6) showed that every property
 namespace of its own (`PrivateTmp`, `ProtectSystem`, `PrivateMounts`, `ProtectClock`,
 `ProtectControlGroups`, `ProtectKernelModules`, `PrivateIPC`, `PrivateUsers`; in a user unit each
 implies a private user namespace) breaks `newuidmap` ("write to uid_map failed"), so rootless
-Podman cannot start as a child of the daemon; loosening them all would have undone most of the
-hardening. Instead, when the daemon runs outside the first user namespace (that is, under this
+Podman cannot start as a child of the background service; loosening them all would have undone most of the
+hardening. Instead, when the background service runs outside the first user namespace (that is, under this
 unit), it starts every Podman call as a transient unit of the user's service manager:
 `systemd-run --user --pipe --wait --collect --service-type=exec --expand-environment=no` with
 `KillMode=mixed`, `Delegate=yes` (so that the engine gets the cgroup controllers the user has) and `TimeoutStopSec` equal to the kill grace, named `humanitl-<session>` for a
 session and `humanitl-q-<id>` with `RuntimeMaxSec` for a query. Podman runs there behind
-`/usr/bin/env -i` with exactly the environment the daemon gives it, never the service manager's.
-Stopping a session stops its unit as well; no unit lingers after logout, and the daemon never
+`/usr/bin/env -i` with exactly the environment the background service gives it, never the service manager's.
+Stopping a session stops its unit as well; no unit lingers after logout, and the background service never
 enables linger. A user service manager that does not answer, is older than systemd 254 or lacks
-`systemd-run` stops the start with `SANDBOX_050`. What this costs: a compromised daemon can start
+`systemd-run` stops the start with `SANDBOX_050`. What this costs: a compromised background service can start
 a transient unit of the user, outside its own hardening ([`THREAT-MODEL.md`](THREAT-MODEL.md)).
-Because the engine's client is then no child of the daemon, it inherits nothing: the shim's
+Because the engine's client is then no child of the background service, it inherits nothing: the shim's
 descriptors travel through a socket of the session, `0600` in a `0700` directory of its own, that
-accepts exactly one connection, of the daemon's uid (`SO_PEERCRED`) naming a one-time token of 128
+accepts exactly one connection, of the background service's uid (`SO_PEERCRED`) naming a one-time token of 128
 bits, and closes before anything is checked. Only that directory is bound read-only into the
-sandbox, at `/run/humanitl-handover`, and the daemon removes the socket file before it sends any
+sandbox, at `/run/humanitl-handover`, and the background service removes the socket file before it sends any
 descriptor: when the shim has them, the sandbox holds no socket but the proxy's, and
 `single_socket` needs no exception. When the engine runs as a unit, it sees the mount flags of
-the sources from another mount namespace than the daemon (the unit's `ProtectSystem` and
+the sources from another mount namespace than the background service (the unit's `ProtectSystem` and
 relatives remount the host's file systems `nosuid`); the mount table then leaves the inherited
 flags of bind mounts open and keeps point, type, read-only or writable, count, and device and inode
 strict. The same path serves a Podman started
 from a terminal, so one way is tested everywhere. Writable access to `~/.local/share/containers`
-belongs to the transient unit, not to the daemon's unit, which keeps its `ReadWritePaths`.
+belongs to the transient unit, not to the background service's unit, which keeps its `ReadWritePaths`.
 
 **Socket activation.** The package ships `humanitld.socket`: systemd binds
 `$XDG_RUNTIME_DIR/humanitl/daemon.sock` with mode `0600` in a `0700` directory and hands the
-descriptor to the daemon. The daemon takes it only when `LISTEN_PID` names itself, exactly one
+descriptor to the background service. The background service takes it only when `LISTEN_PID` names itself, exactly one
 socket was passed, and it is a listening Unix stream socket at exactly the path the clients look
 for; otherwise it does not start (`DAEMON_013`). It removes `LISTEN_PID`, `LISTEN_FDS` and
 `LISTEN_FDNAMES` from its environment before the first thread, and neither the sandbox backend nor
-the agent inherits the listening socket. The token is still written by the daemon itself, and
+the agent inherits the listening socket. The token is still written by the background service itself, and
 without the token the service accepts no call.
 
 **Fuzzing.** Six cargo-fuzz targets run nightly for ten minutes each
@@ -2114,7 +2114,7 @@ tested (ESC-4):
   (`BlockReason::AuthorityMismatch`, `403`): the defence against domain fronting.
 - **DNS after allow.** See below.
 - **WebSocket.** An upgrade matches only a rule that carries `upgrade: websocket`; otherwise `ask`.
-  The window says before approval that frames are recorded, not held.
+  The window says before approval that frames are recorded and do not wait for a decision.
 - **Redirects inherit nothing.** A `301` or `302` makes the client send a new request to a new
   destination, which runs through the rules again.
 - **Unknown methods lead to `ask`**, never to `allow`.
@@ -2130,14 +2130,14 @@ tested (ESC-4):
   is written back in its place; a file that cannot be read as a whole is not written at all.
 - **No rule lifts the hard block.** With `hold.hard_block_checksum_secrets` on, a request carrying a
   checksum-confirmed secret does not leave unchanged: an `allow` rule and the LLM passthrough block
-  it as the system (`BlockReason::Secret`, `403`); without a rule it is held, and `Decide(Allow)`
+  it as the system (`BlockReason::Secret`, `403`); without a rule it waits for a decision, and `Decide(Allow)`
   ends with `HOLD_004`. It leaves only edited, and only when a second scan of the edited version
-  finds no such secret any more (HUM-049, HUM-159). The check sits in the daemon, not in the window.
+  finds no such secret any more (HUM-049, HUM-159). The check sits in the background service, not in the window.
   An overlapping finding never removes a checksum-confirmed finding: a user term
   (`findings.user_terms`) or a known secret over the same bytes is reported next to it, never in
   its place (#96). Two exceptions are the user's own: a value whose hash the user has put on
   `findings.ignored_hashes` is no finding, a checksum-confirmed value included, and that key is
-  denied to project profiles; and the user's own model access key is no finding in the header
+  denied to profiles in the repository; and the user's own model access key is no finding in the header
   its mask names on a request to its own inference endpoint
   ([section 5.1](#51-the-llm-passthrough)).
 
@@ -2155,11 +2155,11 @@ bundled catalogue.
 
 *Check.* `humanitl rules test https://api.github.com/repos/x/y` prints the matching rule and exits
 0 (allow), 10 (block) or 11 (ask). ESC-4 runs the full table. ESC-3 observes on the host that no
-lookup happens for a held name before the decision: the run's daemon asks a recording name server
+lookup happens for a name that waits for a decision before the decision: the session's background service asks a recording name server
 (`tests/escape/dns-stub.py`) through `resolver.nameserver`, and `dns_not_before_decision`,
 `dns_after_allow_once` and `meta_no_dns_lookup` read its log (HUM-115). The system name service
 hangs off the same single call site after the decision; `daemon/crates/proxy/tests/dns_after_allow.rs`
-proves it in the daemon.
+proves it in the background service.
 
 ## 8. The audit log
 
@@ -2176,13 +2176,13 @@ after `flow.decided` without a result.
 
 The HMAC key lives at `$XDG_DATA_HOME/humanitl/keys/audit.key` (`0600` in a `0700` directory,
 refused with `AUDIT_005` if others can read it or it belongs to another user). **Head anchoring:**
-every `audit.anchor_every` records (default 100) and when the daemon stops, an anchor stands in the
+every `audit.anchor_every` records (default 100) and when the background service stops, an anchor stands in the
 file **and** the same one in the table `audit_anchors` of `humanitl.db`. Whoever changes only the
 file fails at the database; whoever changes both also needs the key. Both places are on the same
-machine. If `audit.jsonl` ends before an anchor from `audit_anchors` at start, the daemon starts
+machine. If `audit.jsonl` ends before an anchor from `audit_anchors` at start, the background service starts
 anyway, reports `AUDIT_007`, and continues the chain behind the last anchor with `audit.resumed`;
 `verify` keeps reporting the gap. If the end itself does not fit (a last record that does not match
-hash or key), the daemon does not append (`AUDIT_001`).
+hash or key), the background service does not append (`AUDIT_001`).
 
 ### What the chain proves
 
@@ -2191,8 +2191,8 @@ reordered without `verify` reporting it, as long as the attacker does not have t
 
 It does **not** prove:
 
-1. that the daemon wrote honestly. A manipulated daemon logs what it wants;
-2. that no events are missing that were never written. A daemon killed hard can write half a last
+1. that the background service wrote honestly. A manipulated background service logs what it wants;
+2. that no events are missing that were never written. A background service killed hard can write half a last
    line; the next start puts it aside (`AUDIT_002`). Flow events the audit sink loses because it
    fell behind the event broadcast are not in the log either; at about the point where they went
    missing the chain holds an `audit.events_dropped` record with their number, so the gap itself
@@ -2200,7 +2200,7 @@ It does **not** prove:
    `docs/THREAT-MODEL.md` K-38);
 3. that the last up to `anchor_every` records after the last anchor were not truncated. A cut
    exactly on an anchor leaves a valid, shorter chain; `verify` warns only about unanchored records
-   behind it (`UnanchoredTail`). A daemon that stops in order anchors its last record;
+   behind it (`UnanchoredTail`). A background service that stops in order anchors its last record;
 4. anything against an attacker who has the key. A process running as the **same user** has key,
    file and database and can rebuild chain and anchors.
 
@@ -2223,12 +2223,12 @@ connects during the outage gets them first, and the window marks every card that
 and pauses the first approval of the session. Traffic is not stopped by the outage; the statement
 "both are recorded" is then visibly false, not silently false. `RECORDER_005` ends the outage.
 
-*Check.* `humanitl audit verify` asks the daemon, which verifies with key and anchors (HUM-156); the
+*Check.* `humanitl audit verify` asks the background service, which verifies with key and anchors (HUM-156); the
 CLI and the audit screen see the same chain with the same strength and head hash. Without a
-daemon, `humanitl audit verify --file` checks chain and canonical form **without key and anchors**
+background service, `humanitl audit verify --file` checks chain and canonical form **without key and anchors**
 and says so (`no HMAC key (file mode)`, `no anchors (file mode)`). `humanitl audit export` checks
 nothing; it copies or formats, so that even a broken log can be handed over as evidence (HUM-214).
-ESC-5 runs `audit_delete_is_detected` and `audit_truncate_is_detected` against a real daemon; limit
+ESC-5 runs `audit_delete_is_detected` and `audit_truncate_is_detected` against a real background service; limit
 3 stands as its own test (`truncate_above_last_anchor_not_detected_documented`).
 
 ## 9. What we verify in CI
@@ -2261,7 +2261,7 @@ and its state is `failed`; there is no "start anyway".
 `escape-tests` on every issue branch and on `main`, and locally with `make escape`. The same
 suites run against Podman in the CI job `escape-tests-podman` (HUM-435,
 `HUMANITL_ESCAPE_BACKEND=podman`), on a runner where a hostile engine configuration of the user
-was planted first and proven to reach a plain container, and against the kernel level in the CI job
+was planted first and proven to reach a plain container, and against the isolation level "Own kernel" in the CI job
 `escape-tests-qemu` (HUM-445, `HUMANITL_ESCAPE_BACKEND=qemu`), with root in the guest and next to
 the KVM tests of the CI job `kvm-tests`; a backend is admissible only when every
 probe is green against it, and a run that cannot start the backend is an error, never a pass or a
@@ -2273,7 +2273,7 @@ skip:
 | ESC-2 | [`esc-2-mounts.sh`](../tests/escape/esc-2-mounts.sh) | mount surface, exactly one socket, no host `/proc`, hostname; under a container engine also an empty `/run/.containerenv`, no socket of `conmon` or the engine, the shim as PID 1 with `Seccomp: 2`, and no mount, volume or hook from the user's engine configuration |
 | ESC-3 | [`esc-3-egress.sh`](../tests/escape/esc-3-egress.sh) | no egress without the proxy; through the proxy every request no rule decides lands in the queue (`allow` rules and the LLM passthrough skip it); no DNS before the decision, proven on the host at the log of a recording name server |
 | ESC-4 | [`esc-4-rules.sh`](../tests/escape/esc-4-rules.sh) | the rule table including homograph, IP literal, WebSocket and body cap |
-| ESC-5 | [`esc-5-filesystem.sh`](../tests/escape/esc-5-filesystem.sh) | symlink marking, masked paths, OSC 52, audit tampering, a disposable run never writing to the project (HUM-350) |
+| ESC-5 | [`esc-5-filesystem.sh`](../tests/escape/esc-5-filesystem.sh) | symlink marking, masked paths, OSC 52, audit tampering, a session with a working copy never writing to the project (HUM-350) |
 
 Besides the escape tests, CI runs the conformance matrix of real clients through the proxy
 (`daemon/crates/proxy/tests/conformance.rs`), the backpressure load test (1000 flows in 10 s), the
@@ -2299,46 +2299,46 @@ Report form: <https://github.com/nurkert/Humanitl/security/advisories/new>
 ## 11. Changelog of security-relevant changes
 
 Every security-relevant change to the shim, the mount allowlist, the seccomp filter, the
-passthrough or the audit chain gets a line here and in the change history of
+passthrough or the tamper-evident log gets a line here and in the change history of
 [`THREAT-MODEL.md`](THREAT-MODEL.md#change-history).
 
 | Version | Change |
 |---|---|
 | 0.1.0 | Initial release. |
 | 0.1.0 | Several saved model servers with one keyring item each; only the active origin gets a key and the passthrough (HUM-289). |
-| 0.1.0 | The session's first process takes the daemon's pseudo-terminal as controlling terminal; `--new-session` stays. A caller's command gets the adapter's contribution and the configured agent on `PATH`, never a bind of its own (HUM-280). |
-| 0.1.0 | OpenCode no longer asks before `webfetch` and `bash`; the proxy is the one place that asks. Its `bash` waits as long as a held request (HUM-308). |
+| 0.1.0 | The session's first process takes the background service's pseudo-terminal as controlling terminal; `--new-session` stays. A caller's command gets the adapter's contribution and the configured agent on `PATH`, never a bind of its own (HUM-280). |
+| 0.1.0 | OpenCode no longer asks before `webfetch` and `bash`; the proxy is the one place that asks. Its `bash` waits as long as a request that waits for a decision (HUM-308). |
 | 0.1.0 | A `br` body with the large-window marker (outside RFC 7932) is not decoded but reported as a gap; five bytes of it made the decoder reserve 512 MiB, up to 1 GiB, outside the decompression budget (HUM-425). |
-| 0.1.x | Further shells next to the agent: the daemon asks PID 1 over an unnamed `SOCK_SEQPACKET` pair only it and PID 1 hold; the shim forks the shell from inside with the agent's filter on top, proven by a refused `AF_UNIX`; at most four, ending with their process or the sandbox (HUM-299). |
-| 0.1.x | The stream mode of the terminals: the shim opens the pseudo-terminals of the agent and of every further shell, and the daemon talks to them over one stream socket in frames with fixed maximum lengths, oversized frames, unknown kinds and unknown ids dropped; the stream carries no byte for the proxy, the agent's filter refuses `AF_VSOCK` and `AF_UNIX`, and the end of the stream ends the sandbox (HUM-443). |
-| 0.1.x | pi loads the globally installed extension `pi-web-access` (`agent.pi.web_access`, default `auto`, closed to project profiles); its requests go through the proxy like every other (HUM-309). |
-| 0.1.x | macOS: the disposable sandbox on an APFS clone, masks removed from the clone and denied in it, the real project sealed, the clone renamed before it is read, and a failed clone that is never silent: `auto` warns with `SANDBOX_033`, an explicit `disposable` refuses with `SANDBOX_030` (HUM-374, K-24). |
+| 0.1.x | Further shells next to the agent: the background service asks PID 1 over an unnamed `SOCK_SEQPACKET` pair only it and PID 1 hold; the shim forks the shell from inside with the agent's filter on top, proven by a refused `AF_UNIX`; at most four, ending with their process or the sandbox (HUM-299). |
+| 0.1.x | The stream mode of the terminals: the shim opens the pseudo-terminals of the agent and of every further shell, and the background service talks to them over one stream socket in frames with fixed maximum lengths, oversized frames, unknown kinds and unknown ids dropped; the stream carries no byte for the proxy, the agent's filter refuses `AF_VSOCK` and `AF_UNIX`, and the end of the stream ends the sandbox (HUM-443). |
+| 0.1.x | pi loads the globally installed extension `pi-web-access` (`agent.pi.web_access`, default `auto`, closed to profiles in the repository); its requests go through the proxy like every other (HUM-309). |
+| 0.1.x | macOS: the working copy on an APFS clone, masks removed from the clone and denied in it, the real project sealed, the clone renamed before it is read, and a failed clone that is never silent: `auto` warns with `SANDBOX_033`, an explicit `disposable` refuses with `SANDBOX_030` (HUM-374, K-24). |
 | 0.1.x | Updates from inside the app: a daily check of GitHub (`update.check`, default on), manifests signed with Ed25519 and checked against a built-in key, size and SHA-256 checked while downloading, code signature and version checked before an atomic swap with restore; APT and dnf packages through `pkexec` and their package manager (HUM-382, [Updates](#updates-from-inside-the-app), K-25). |
-| 0.1.x | Pausing intercept: requests that would wait for a person pass with the reason `paused` while a person keeps the pause on (no change without a hold deadline); block rules, the hard block, the sandbox and the recording stay; settable only over the daemon socket, never from the sandbox; ends on resume, with the next session and with the daemon; start and end in the audit log (HUM-407, [Pausing intercept](#pausing-intercept), K-26). |
-| 0.1.x | The shim takes a lifeline (`--lifeline-fd`, the read end of a pipe only the daemon writes; `POLLHUP` ends the sandbox as on `SIGTERM`) and the agent's environment as a sealed memfd (`--env-fd`, never in `argv`); the agent inherits neither (HUM-430, [section 4](#the-lifeline-and-the-environment-through-descriptors-hum-430)). |
-| 0.1.x | macOS: Seatbelt as the sandbox backend, a generated SBPL profile per session, the three guarantees restated and measured by the shim; the daemon as a launchd agent; socket and token under `~/Library/Application Support/Humanitl/run` (HUM-323, HUM-327, [section 12](#12-macos-seatbelt-instead-of-bubblewrap)). |
-| 0.1.x | Linux: Podman as a second sandbox backend, plain level (rootless, runtime `crun`), not admitted: every start refuses it with `SANDBOX_048` until HUM-448; only the escape suite and the tests start it. Every configuration source the daemon does not write is cut off, the environment goes only through the sealed memfd, the container ends through the engine and the lifeline (HUM-433, [section 13](#13-linux-podman), K-27). |
+| 0.1.x | Pausing decisions: requests that would wait for a person pass with the reason `paused` while a person keeps the pause on (no change without a hold deadline); block rules, the hard block, the sandbox and the recording stay; settable only over the background service socket, never from the sandbox; ends on resume, with the next session and with the background service; start and end in the audit log (HUM-407, [Pausing decisions](#pausing-decisions), K-26). |
+| 0.1.x | The shim takes a lifeline (`--lifeline-fd`, the read end of a pipe only the background service writes; `POLLHUP` ends the sandbox as on `SIGTERM`) and the agent's environment as a sealed memfd (`--env-fd`, never in `argv`); the agent inherits neither (HUM-430, [section 4](#the-lifeline-and-the-environment-through-descriptors-hum-430)). |
+| 0.1.x | macOS: Seatbelt as the sandbox backend, a generated SBPL profile per session, the three guarantees restated and measured by the shim; the background service as a launchd agent; socket and token under `~/Library/Application Support/Humanitl/run` (HUM-323, HUM-327, [section 12](#12-macos-seatbelt-instead-of-bubblewrap)). |
+| 0.1.x | Linux: Podman as a second sandbox backend, isolation level "Namespaces" (rootless, runtime `crun`), not admitted: every start refuses it with `SANDBOX_048` until HUM-448; only the escape suite and the tests start it. Every configuration source the background service does not write is cut off, the environment goes only through the sealed memfd, the container ends through the engine and the lifeline (HUM-433, [section 13](#13-linux-podman), K-27). |
 | 0.1.x | The escape suite runs against every backend; the CI job `escape-tests-podman` runs it against Podman through `escape-launch --backend podman`, with a hostile engine configuration planted on the runner (HUM-435, [section 9](#9-what-we-verify-in-ci), K-27). |
 | 0.1.x | Linux, Podman: an image as the root of the sandbox, pinned by digest and checked before every start (`SANDBOX_043`), never pulled by a start; `humanitl sandbox image pull` pulls on request, directly and not through the proxy, and says so first; project, door, CA, shim and session files come from the host, and ESC-2 checks the CA by device and inode (HUM-439, [section 13](#an-image-as-the-root-hum-439), K-28). |
-| 0.1.x | Linux: Podman admitted at the plain level (`podman/crun`) after `escape-tests-podman` was green on `main`; a person chooses it with `sandbox.backend = "podman"` or `--backend podman`, `auto` stays bubblewrap, and the kernel level (backend `qemu`, ADR-0021) stays refused with `SANDBOX_048` until HUM-449 (HUM-448, [section 13](#13-linux-podman), K-27). |
-| 0.1.x | Linux: the kernel level (backend `qemu`, ADR-0021) admitted after `kvm-tests` and `escape-tests-qemu` were green on `main` with the disposable sandbox in the guest (HUM-446) and the probes with root in the guest (HUM-445), in ten consecutive runs in which both jobs ran (43624997550, 43630993303, 43638237420, 43641769840, 43646599744, 43648968241, 43656202366, 43661904978, 43669712307 and 43673927540); a person chooses it with `sandbox.backend = "qemu"` or `--backend qemu`, `auto` stays bubblewrap, and a missing prerequisite refuses the start with `SANDBOX_045` (HUM-449, [section 14](#14-linux-qemu-micro-vm-kernel-level), K-30 to K-34). |
-| 0.1.x | The decision proxy decides requests without a rule (`hold.ask_mode = "upstream"`, off by default, only with a proxy the running daemon uses): `block` stays final and never reaches it (the declared LLM passthrough ranks ahead of block rules and does, as any allow), `redact` (unless intercepting is paused) and the hard block on verified secrets stay in Humanitl, the flow is recorded as forwarded with the proxy's status, never as an allow (HUM-512, [section 6](#the-proxy-behind-decides-holdask_mode--upstream-hum-512), K-35). |
-| 0.1.x | Cloud inference is named: when the agent's model endpoint lies outside this machine and its network, the session header carries an orange tag with the provider, `humanitl run` and `go` print it at every start, `humanitl doctor` has the line `inference`, and the first start per agent and provider asks once; the confirmation lives in the daemon's data directory, never in the project or the app; nothing is blocked (HUM-516, [section 5.1](#cloud-inference-hum-516), K-02). |
-| 0.1.x | A decision proxy of the person behind Humanitl (`egress.proxy`, off by default): allowed requests leave only through it, re-encrypted against its CA, which is trusted on that way only; no direct fallback; who resolves is `egress.proxy_resolve` (`proxy` refuses local names and private literals first, `humanitl` resolves and checks every address, binding only a proxy that connects to that address, not Burp); keys closed to project profiles, credentials in the keyring or the `0600` fallback file, never in `config.toml` (HUM-511, [section 6](#a-decision-proxy-behind-humanitl-hum-511), K-35). |
-| 0.1.x | The agent depot (`agents.source`, off by default): a depot agent's resolved version directory read-only at `/run/humanitl/agent/`, each entry trust-checked before the bind; its configuration as a writable scratch copy deleted with the session; one guard on every backend's plan refuses a host program of a depot agent (`AGENT_017`); host install locations of depot agents masked (empty read-only mounts under Linux only where they exist, `file-read*` and `process-exec` deny rules under Seatbelt); a company lock may only name the depot (`AGENT_010`) (HUM-518). |
-| 0.1.x | Cleanup and forgetting only through a plan the daemon lists and a person confirms; its digest binds identity and version of every item and is checked again in the deleting transaction (`SANDBOX_054`); never the project folder, the audit chain or the running session (HUM-533, [section 5.2](#cleanup-and-forgetting-hum-533), K-37). |
-| 0.1.x | The project choice: a per-project configuration layer the daemon keeps on the host in its register, written only through `Projects.save_choice`, never read from the project folder; a fixed allow-list of keys, the isolation floor only raised, company locks win, `CONFIG_024` otherwise; a start without a project folder is refused with `SANDBOX_053` instead of taking the daemon's working directory (HUM-532, [section 5.2](#the-project-choice-hum-532), K-37). |
+| 0.1.x | Linux: Podman admitted at the isolation level "Namespaces" (`podman/crun`) after `escape-tests-podman` was green on `main`; a person chooses it with `sandbox.backend = "podman"` or `--backend podman`, `auto` stays bubblewrap, and the isolation level "Own kernel" (backend `qemu`, ADR-0021) stays refused with `SANDBOX_048` until HUM-449 (HUM-448, [section 13](#13-linux-podman), K-27). |
+| 0.1.x | Linux: the isolation level "Own kernel" (backend `qemu`, ADR-0021) admitted after `kvm-tests` and `escape-tests-qemu` were green on `main` with the working copy in the guest (HUM-446) and the probes with root in the guest (HUM-445), in ten consecutive runs in which both jobs ran (43624997550, 43630993303, 43638237420, 43641769840, 43646599744, 43648968241, 43656202366, 43661904978, 43669712307 and 43673927540); a person chooses it with `sandbox.backend = "qemu"` or `--backend qemu`, `auto` stays bubblewrap, and a missing prerequisite refuses the start with `SANDBOX_045` (HUM-449, [section 14](#14-linux-qemu-micro-vm-own-kernel), K-30 to K-34). |
+| 0.1.x | The decision proxy decides requests without a rule (`hold.ask_mode = "upstream"`, off by default, only with a proxy the running background service uses): `block` stays final and never reaches it (the declared LLM passthrough ranks ahead of block rules and does, as any allow), `redact` (unless decisions are paused) and the hard block on verified secrets stay in Humanitl, the flow is recorded as forwarded with the proxy's status, never as an allow (HUM-512, [section 6](#the-proxy-behind-decides-holdask_mode--upstream-hum-512), K-35). |
+| 0.1.x | Cloud inference is named: when the agent's model endpoint lies outside this machine and its network, the session header carries an orange tag with the provider, `humanitl run` and `go` print it at every start, `humanitl doctor` has the line `inference`, and the first start per agent and provider asks once; the confirmation lives in the background service's data directory, never in the project or the app; nothing is blocked (HUM-516, [section 5.1](#cloud-inference-hum-516), K-02). |
+| 0.1.x | A decision proxy of the person behind Humanitl (`egress.proxy`, off by default): allowed requests leave only through it, re-encrypted against its CA, which is trusted on that way only; no direct fallback; who resolves is `egress.proxy_resolve` (`proxy` refuses local names and private literals first, `humanitl` resolves and checks every address, binding only a proxy that connects to that address, not Burp); keys closed to profiles in the repository, credentials in the keyring or the `0600` fallback file, never in `config.toml` (HUM-511, [section 6](#a-decision-proxy-behind-humanitl-hum-511), K-35). |
+| 0.1.x | Agents installed in isolation (`agents.source`, off by default): the resolved version directory of an agent installed in isolation read-only at `/run/humanitl/agent/`, each entry trust-checked before the bind; its configuration as a writable scratch copy deleted with the session; one guard on every backend's plan refuses a host program of an agent installed in isolation (`AGENT_017`); host install locations of agents installed in isolation masked (empty read-only mounts under Linux only where they exist, `file-read*` and `process-exec` deny rules under Seatbelt); a company lock may only name `depot` (`AGENT_010`) (HUM-518). |
+| 0.1.x | Cleanup and forgetting only through a plan the background service lists and a person confirms; its digest binds identity and version of every item and is checked again in the deleting transaction (`SANDBOX_054`); never the project folder, the tamper-evident log or the running session (HUM-533, [section 5.2](#cleanup-and-forgetting-hum-533), K-37). |
+| 0.1.x | The project settings: a per-project configuration layer the background service keeps on the host in its register, written only through `Projects.save_choice`, never read from the project folder; a fixed allow-list of keys, the isolation floor only raised, company locks win, `CONFIG_024` otherwise; a start without a project folder is refused with `SANDBOX_053` instead of taking the background service's working directory (HUM-532, [section 5.2](#the-project-settings-hum-532), K-37). |
 | 0.1.x | A rule of `rules.yaml` that cannot be read costs only itself instead of every rule of the file; in its place stands the rule itself (action and match readable) or `ask` for its host or for every host and address, never nothing unless it is an `allow`; the entry is written back in its place, and a file that cannot be read as a whole is never overwritten (HUM-561, [section 7](#7-the-rules-engine)). |
-| 0.1.x | The credential files of the agent depot optionally encrypted at rest (`agents.encrypt_credentials`, off by default, closed to project profiles): ChaCha20-Poly1305 from `ring` with a fresh random nonce per write, the key only in the system keyring and never in a file next to the data, the setting refused without a keyring that answers (`AGENT_020`); the switch converts every file atomically under the depots' locks, all or nothing; the daemon still decrypts for every session (HUM-523, [section 5.7](#57-the-credential-file-of-the-depot), K-36). |
-| 0.1.x | Closing the terminal of `humanitl go` detaches it (`terminal.on_close`, default `detach`, closed to project profiles): the session keeps running in the daemon, held requests wait for a person or their deadline (expiry blocks), `humanitl sessions` and the start window show the session without a terminal; `SIGTERM` stops, `humanitl run` stops on `SIGHUP` as before; no guarantee depends on a client (GitHub #13, [section 6](#a-session-without-a-terminal-github-13), K-39). |
+| 0.1.x | The credential files of agents installed in isolation optionally encrypted at rest (`agents.encrypt_credentials`, off by default, closed to profiles in the repository): ChaCha20-Poly1305 from `ring` with a fresh random nonce per write, the key only in the system keyring and never in a file next to the data, the setting refused without a keyring that answers (`AGENT_020`); the switch converts every file atomically under the locks of the isolated installations, all or nothing; the background service still decrypts for every session (HUM-523, [section 5.7](#57-the-credential-file-of-an-agent-installed-in-isolation), K-36). |
+| 0.1.x | Closing the terminal of `humanitl go` leaves its session running in the background (`terminal.on_close`, default `detach`, closed to profiles in the repository): the session keeps running in the background service, requests that wait for a decision wait for a person or their deadline (expiry blocks), `humanitl sessions` and the start window show the session without a terminal; `SIGTERM` stops, `humanitl run` stops on `SIGHUP` as before; no guarantee depends on a client (GitHub #13, [section 6](#a-session-without-a-terminal-github-13), K-39). |
 | 0.1.x | An overlapping finding never removes a checksum-confirmed finding; a user term (`findings.user_terms`) or a known secret over the same bytes is reported next to it, so the hard block (`hold.hard_block_checksum_secrets`) always sees it (#96, [section 7](#7-the-rules-engine)). |
-| 0.1.x | OpenCode installs into the agent depot from its GitHub release, checked against GitHub's SHA-256 of an immutable release; a release that is not immutable is refused. The anchor is GitHub's digest, not a vendor's signature or list (ADR-0023 amendment 2026-11-27, #110, [the agent depot](#the-agent-depot-hum-518-adr-0023)). Its logins (`auth.json`) lie under its data directory, so the depot's copy is its `XDG_DATA_HOME` and the credential file `opencode/auth.json`; the guard reads it through every directory on the way with `O_NOFOLLOW`. Its format is a map of providers, each an entry of kind `oauth`, `api` or `wellknown` with exactly that kind's keys; only the login run `humanitl agents login opencode` stores the first file or adds a provider, and a session's write-back must hold exactly the stored providers (`AGENT_012` otherwise). |
+| 0.1.x | OpenCode installs in isolation from its GitHub release, checked against GitHub's SHA-256 of an immutable release; a release that is not immutable is refused. The anchor is GitHub's digest, not a vendor's signature or list (ADR-0023 amendment 2026-11-27, #110, [agents installed in isolation](#agents-installed-in-isolation-hum-518-adr-0023)). Its logins (`auth.json`) lie under its data directory, so the isolated installation's copy is its `XDG_DATA_HOME` and the credential file `opencode/auth.json`; the guard reads it through every directory on the way with `O_NOFOLLOW`. Its format is a map of providers, each an entry of kind `oauth`, `api` or `wellknown` with exactly that kind's keys; only the login run `humanitl agents login opencode` stores the first file or adds a provider, and a session's write-back must hold exactly the stored providers (`AGENT_012` otherwise). |
 | 0.1.x | The cloud lock `llm.cloud = "block"`: a start whose inference would leave this machine or network is refused with `LLM_014`, whatever was confirmed; no passthrough to a host that is not local; no model server outside can be added or chosen; the strictest value of all levels applies, so no project, profile or session switches off a `block` another level set (GitHub #113, [section 5.1](#cloud-lock-github-113), K-02). |
 
 ## 12. macOS: Seatbelt instead of bubblewrap
 
 macOS has no network namespace, no mount namespace and no seccomp. There the sandbox is
-Seatbelt, the sandbox of the macOS kernel: the daemon writes one SBPL profile per session and
+Seatbelt, the sandbox of the macOS kernel: the background service writes one SBPL profile per session and
 starts the shim under `/usr/bin/sandbox-exec -f <profile>`. The kernel holds the shim and every
 process it starts to that profile; no child can drop it. The decision and the alternatives,
 among them a Linux VM with the bwrap backend inside (HUM-328), are in
@@ -2349,7 +2349,7 @@ among them a Linux VM with the bwrap backend inside (HUM-328), are in
 | # | On Linux | On macOS | Measured by the shim as |
 |---|---|---|---|
 | 1 | No network interface | **No way out.** The interfaces exist, but every `connect`, `bind` and `sendto` except the three below ends in `EPERM`; there is no name resolution. | a TCP connection to a public IPv4 and IPv6 address and a UDP datagram, all refused (`no_interfaces`) |
-| 2 | Exactly one door | **Exactly one door.** Allowed are the proxy socket of the daemon, the loopback port of the session on which the shim relays to it, and a second random port of the session for the agent's own local server (HUM-365). | the door answers, `/var/run/syslog` and a foreign loopback port do not (`single_socket`, `bridge_listening`) |
+| 2 | Exactly one door | **Exactly one door.** Allowed are the proxy socket of the background service, the loopback port of the session on which the shim relays to it, and a second random port of the session for the agent's own local server (HUM-365). | the door answers, `/var/run/syslog` and a foreign loopback port do not (`single_socket`, `bridge_listening`) |
 | 3 | seccomp | **The kernel holds the process to the profile.** Routing, system and driver sockets are refused at `socket(2)`; unprivileged ICMP has no remote address the profile allows. | `sandbox_check(getpid())` reports the process as sandboxed; `AF_ROUTE`, `AF_SYSTEM`, `AF_NDRV` and `AF_INET SOCK_RAW` end in `EPERM` (`seccomp_applied`, `families`). The raw socket is refused to any unprivileged process anyway; it stays in the list as a floor. |
 
 The check names are the ones of Linux, so the isolation panel and `humanitl sandbox check` read
@@ -2400,7 +2400,7 @@ These are the points where macOS gives less than Linux. Each is a channel in
 0. **Session files lie on disk** (HUM-368). On Linux the files of a session are memfds. On macOS
    they lie in the session directory, `0700` under `~/Library/Application Support/Humanitl/run/sessions`,
    the model's access key included, and the directory is removed when the sandbox ends. After a crash
-   of the daemon it stays until a later plan clears it, at most seven days, and a backup taken during a
+   of the background service it stays until a later plan clears it, at most seven days, and a backup taken during a
    session can contain it.
 0. **A project cannot configure OpenCode** (HUM-371). The managed configuration directory of
    OpenCode lies outside any session on macOS, so the adapter turns the project's own OpenCode
@@ -2418,11 +2418,11 @@ These are the points where macOS gives less than Linux. Each is a channel in
    until one finds nobody (at most ten). This is best effort, not a namespace: a process that
    starts another session outlives the sandbox, and so would one that forks faster than ten
    passes take. Such a process stays under the profile, which allows it the proxy socket of the
-   daemon directly: as long as the daemon runs, it can still send requests, the passthrough and
-   `allow` rules apply, and everything else is held in the queue after the session has ended.
+   background service directly: as long as the background service runs, it can still send requests, the passthrough and
+   `allow` rules apply, and everything else waits for a decision in the queue after the session has ended.
    On Linux the PID namespace ends every process and seccomp refuses `AF_UNIX`. Restricting the
    proxy socket to the shim of the running session is HUM-331. Until then, after a session on
-   macOS that you do not trust, restart the daemon (`humanitl daemon restart`).
+   macOS that you do not trust, restart the background service (`humanitl daemon restart`).
 3. **A deny list instead of an allow list for reading** (K-21). On Linux the sandbox sees `/usr`,
    `/etc/ssl` and a few files, with a generated `passwd` and `hosts`. On macOS it reads everything
    outside `/Users`, `/Volumes`, `/private/var/folders`, `/private/tmp` and `/private/var/tmp`: all
@@ -2430,7 +2430,7 @@ These are the points where macOS gives less than Linux. Each is a channel in
    `/Library`, `/Applications`, `/opt/homebrew` and `/usr/local/etc` among them. A credential in a
    configuration file there (a database or a Homebrew service) is readable by the agent, and it
    could send it to the LLM passthrough without a hold. Keep secrets in your home directory. The
-   profile also names paths: the project directory is resolved and checked before the start, but
+   profile also names paths: the project folder is resolved and checked before the start, but
    not pinned by descriptor as on Linux (HUM-263).
 4. **Seatbelt is deprecated and documented only by example** (K-22). The macOS escape suite runs
    in the CI job `macos` on every commit and against the programs in every release, on the macOS
@@ -2452,9 +2452,9 @@ names both:
   that wants to set up its own sandbox cannot. `whoami` and `hostname` show the real account and
   machine; there is no generated `passwd` or `hosts`.
 
-### The disposable sandbox on macOS (HUM-374)
+### The working copy on macOS (HUM-374)
 
-macOS has no overlay. At the start the daemon clones the opened project folder with
+macOS has no overlay. At the start the background service clones the opened project folder with
 `fclonefileat(2)` to `<runtime directory>/disposable/<id>/upper` (`~/Library/Application
 Support/Humanitl/run`, mode `0700`). The clone shares its blocks with the project until something
 writes. It sits beside the session directories, not in one, because it has to outlive the sandbox
@@ -2464,11 +2464,11 @@ lies outside the private trees (such as `/opt`), and `mounts.extra_rw` is read-o
 `sandbox changes`, `apply` and `discard`, the changes panel, the conflict check and every rule of
 the way back are the same code as on Linux.
 
-**Masks.** `clonefile` copies everything, also `.env` and `.git/config`. So the daemon removes
+**Masks.** `clonefile` copies everything, also `.env` and `.git/config`. So the background service removes
 every present mask from the clone before the sandbox starts: what is not there cannot leak through
 a gap in the profile. The profile denies every configured mask in the clone, present at the start
 or not, so the agent cannot create anything in its place, and the existing folders above a mask
-can be neither renamed nor removed. So in a project without `.git` a disposable run has no working
+can be neither renamed nor removed. So in a project without `.git` a session with a working copy has no working
 `git init`. The absence of a mask is not listed as a deletion. Anything found on a masked path, in
 any ASCII case, and anything but a directory on the way to one, is refused on apply. APFS on a
 case-insensitive volume (the default) folds names by Unicode and ignores their normalization, so
@@ -2484,19 +2484,19 @@ safe side. One limit: a volume that folds differently and is mounted inside the 
 seen by the clone; for a mask present there only the ASCII comparison applies, for a missing one
 nothing. A mask that is a symbolic link takes its target along. The real files stay in the real
 project, which the agent cannot reach. A configured mask reached through a symbolic link inside
-the project cannot be held in a clone, so the clone counts as failed. In a direct run the profile
+the project cannot be kept in a clone, so the clone counts as failed. In a direct run the profile
 denies the resolved target of such a mask as well and locks the folders above it, which also holds
 when `auto` falls back.
 
-The root of the clone can be neither removed nor renamed, and the daemon opens it only by
+The root of the clone can be neither removed nor renamed, and the background service opens it only by
 descriptor, without following a symbolic link, and compares device and inode with the values taken
 right after cloning. Anything else in its place ends in `SANDBOX_031`. Dropping a layer clears file
 flags and ACLs first, because the agent can set them and `clonefile` carries them along. A layer
 that still cannot be removed is reported, never counted as discarded.
 
-**When the clone fails.** `auto` resolves to disposable on macOS as well, with a writable project.
+**When the clone fails.** `auto` resolves to a working copy on macOS as well, with a writable project.
 A clone can still fail: a volume that is not APFS, a project and runtime directory on different
-volumes, a file in the project the daemon cannot read (`clonefile` takes the whole tree or
+volumes, a file in the project the background service cannot read (`clonefile` takes the whole tree or
 nothing), no room for the clone, a runtime directory inside the project, or a mask behind a
 symbolic link. Then the rule of Linux holds: `auto` runs **direct** with the warning `SANDBOX_033`,
 which names the reason, and the agent writes to the project folder with none of the protections
@@ -2506,7 +2506,7 @@ folder. A read-only project also runs direct with `SANDBOX_033`.
 **What differs from Linux.**
 
 - **After the end.** There is no PID namespace, so a process can outlive the sandbox (K-20). Before
-  anyone reads the clone the daemon renames it (`sealed`). The profile names paths, so the
+  anyone reads the clone the background service renames it (`sealed`). The profile names paths, so the
   survivor loses access through relative paths, absolute paths and the new name alike
   (measured). The profile denies the new name from the start, so this holds wherever the runtime
   directory lies. A descriptor it opened for writing before the end stays usable: such a process can
@@ -2514,19 +2514,19 @@ folder. A read-only project also runs direct with `SANDBOX_033`.
 - **No size cap.** `SANDBOX_032` does not exist here. The clone lies on the same volume as the rest
   of the machine, and a guard that measures a whole file system would stop the sandbox for what
   other programs write. The agent can fill the volume, as it can in direct mode.
-- **On disk, not in RAM.** The clone survives a crash of the daemon until its next start, which
+- **On disk, not in RAM.** The clone survives a crash of the background service until its next start, which
   removes it. Blocks of the project and of the agent's changes stay on disk until then.
 - **What counts as a change.** A file whose kind, size, `mtime` and mode still match the baseline
   counts as untouched and is not read. An agent that restores all of them hides its edit from the
   list; the edit is then not applied, so this loses work and writes nothing. A file the human
-  changes during the run is not an agent's change, and an agent's change over it is a conflict.
+  changes during the session is not an agent's change, and an agent's change over it is a conflict.
 - **Paths.** The agent works under the path of the clone, not of the project; absolute paths into
   the project, such as those in build caches, do not resolve. A rename that changes only the case
   of a name on a case-insensitive volume is not seen.
 
 ### What we verify for macOS
 
-`tests/escape/macos/run.sh` starts a daemon in an empty home and runs `humanitl sandbox check`,
+`tests/escape/macos/run.sh` starts a background service in an empty home and runs `humanitl sandbox check`,
 whose shim lines assert `EPERM` for the probes listed in the table above. Then it tries every way
 out the profile must refuse from inside a real sandbox and counts a probe as refused when the
 command fails (the shim's lines are the ones that name the errno): direct TCP and TLS,
@@ -2539,29 +2539,29 @@ agent can still create a pseudo-terminal and write to `$TMPDIR`, that `git` work
 created inside the sandbox, that `.git/config` of a real repository stays refused, that the adapter
 files arrive,
 that a read-only project can be read and not written, and that a request through the door arrives at the
-daemon as a flow (that the proxy holds it is the subject of the Linux suite, ESC-4). It runs in the CI job `macos` and in the release job `check-macos` against
+background service as a flow (that the proxy holds it is the subject of the Linux suite, ESC-4). It runs in the CI job `macos` and in the release job `check-macos` against
 the binaries inside the disk image.
 
-| 0.1.0 | The disposable sandbox: the project folder as the read-only lower layer of an overlay, the upper layer in RAM under the runtime directory with a size cap, `mounts.extra_rw` read-only; changes are written back only on apply, never through a symlink, never as a symlink out of the project, a device or with setuid bits, and never over a file the human changed since the start without `--overwrite` (HUM-350, K-24). |
+| 0.1.0 | The working copy: the project folder as the read-only lower layer of an overlay, the upper layer in RAM under the runtime directory with a size cap, `mounts.extra_rw` read-only; changes are written back only on apply, never through a symlink, never as a symlink out of the project, a device or with setuid bits, and never over a file the human changed since the start without `--overwrite` (HUM-350, K-24). |
 | 0.1.0 | The changes panel of the app: a conflict is overwritten only when it was confirmed for exactly that change (`ApplyChanges.overwrite_ids`); a conflict that appears after the selection stops the apply (HUM-351, K-24). |
-| 0.1.0 | A project profile, a session profile or one run (`humanitl run --llm NAME`) chooses one of the saved model servers with `llm.server`; only the chosen server is the session's passthrough and gets its key; an unknown name refuses the start with `CONFIG_021` and never falls back to `llm.active`; the choice and its source stand in the sandbox header and in `humanitl sandbox plan` (HUM-400, K-02). |
-| 0.1.0 | A project that chooses a saved server other than the default starts only after the human confirmed that server for that project folder once (`CONFIG_022`); the confirmation lives in the daemon's data directory, never in the project; the daemon writes the project file without following a link (HUM-405, K-02). |
-| 0.1.0 | The disposable sandbox is the default where the system allows it: `sandbox.mode = "auto"` resolves to disposable with bubblewrap 0.11 or newer, a runtime directory on tmpfs and a writable project, and otherwise runs direct, as before, with the warning `SANDBOX_033`; an explicit `disposable` still refuses with `SANDBOX_030` and never falls back (HUM-357, K-24). |
+| 0.1.0 | A profile in the repository, a profile or one session (`humanitl run --llm NAME`) chooses one of the saved model servers with `llm.server`; only the chosen server is the session's passthrough and gets its key; an unknown name refuses the start with `CONFIG_021` and never falls back to `llm.active`; the choice and its source stand in the sandbox header and in `humanitl sandbox plan` (HUM-400, K-02). |
+| 0.1.0 | A project that chooses a saved server other than the default starts only after the human confirmed that server for that project folder once (`CONFIG_022`); the confirmation lives in the background service's data directory, never in the project; the background service writes the project file without following a link (HUM-405, K-02). |
+| 0.1.0 | The working copy is the default where the system allows it: `sandbox.mode = "auto"` resolves to a working copy with bubblewrap 0.11 or newer, a runtime directory on tmpfs and a writable project, and otherwise runs direct, as before, with the warning `SANDBOX_033`; an explicit `disposable` still refuses with `SANDBOX_030` and never falls back (HUM-357, K-24). |
 | 0.1.x | OpenCode reaches a model on the loopback through the proxy: the adapter writes the reserved name `llm.humanitl.internal` into the `baseURL`, and the proxy maps that name only to the configured loopback endpoint with its scheme and port, before the rules; any other use of the name is refused with `PROXY_003` and never resolved ([section 5.1](#the-reserved-name-llmhumanitlinternal-hum-387), HUM-387). |
-| 0.1.x | Kernel level, disposable sandbox: the shim lays the profile's masks over the overlay in the guest as bubblewrap lays them over its overlay, each in the expected mount table, so a write to a masked file fails and a write into a masked folder never reaches the layer; the layer's file system daemon takes only `user.overlay.*` attributes and answers any other with `ENOTSUP` (`--xattrmap`) ([section 14](#14-linux-qemu-micro-vm-kernel-level), K-34, HUM-481). |
+| 0.1.x | Isolation level "Own kernel", working copy: the shim lays the profile's masks over the overlay in the guest as bubblewrap lays them over its overlay, each in the expected mount table, so a write to a masked file fails and a write into a masked folder never reaches the layer; the layer's file system server takes only `user.overlay.*` attributes and answers any other with `ENOTSUP` (`--xattrmap`) ([section 14](#14-linux-qemu-micro-vm-own-kernel), K-34, HUM-481). |
 
 ## 13. Linux: Podman
 
 **Admitted since HUM-448.** Podman is a second sandbox backend on Linux (ADR-0020), first as the
-plain level: rootless Podman with the OCI runtime `crun`, namespaces over the shared host kernel,
+isolation level "Namespaces": rootless Podman with the OCI runtime `crun`, namespaces over the shared host kernel,
 the same isolation level as bubblewrap. It was admitted only after the escape suite against it
 (the CI job `escape-tests-podman`, ESC-1, ESC-2 and ESC-5) was green on `main` together with the
 mount check (HUM-437) and the user's service manager (HUM-434). A start with
 `sandbox.backend = "podman"` runs a session, whether the choice comes from `config.toml`, a
-profile, the environment, `--backend` or the start of a session; a project profile cannot choose
-the backend. `auto` stays bubblewrap: Podman runs only when a person chooses it. The kernel level,
+profile, the environment, `--backend` or the start of a session; a profile in the repository cannot choose
+the backend. `auto` stays bubblewrap: Podman runs only when a person chooses it. The isolation level "Own kernel",
 the backend `qemu` (ADR-0021), is a backend of its own, admitted since HUM-449
-([section 14](#14-linux-qemu-micro-vm-kernel-level)). This section states what the adapter (`daemon/crates/sandbox/src/podman/`, HUM-433)
+([section 14](#14-linux-qemu-micro-vm-own-kernel)). This section states what the adapter (`daemon/crates/sandbox/src/podman/`, HUM-433)
 does.
 
 ### The three guarantees under Podman
@@ -2569,14 +2569,14 @@ does.
 | # | Guarantee | How it holds under Podman | Checked by the shim as |
 |---|---|---|---|
 | 1 | No network interface | `--network=none`: a network namespace with only `lo`, no `pasta` or `slirp4netns` | `no_interfaces`, unchanged |
-| 2 | Exactly one door | the proxy socket bound as one file to `/run/humanitl/proxy.sock`, read-only; `conmon`'s attach socket and exit file stay on the host side; the mount table equals the plan | `single_socket` and `bridge_listening`, unchanged, and `mounts_match` and `mounts_pinned` as under bubblewrap |
-| 3 | No new doors | the same shim is PID 1 and installs the same filter before the agent's `exec`; Podman's own seccomp profile (the daemon's copy of the default profile of `containers-common`) stays as an outer layer, with `--cap-drop=all` and `no-new-privileges` | `seccomp_applied` and `families`, unchanged |
+| 2 | Exactly one door | the proxy socket bound as one file to `/run/humanitl/proxy.sock`, read-only; `conmon`'s `attach` socket and exit file stay on the host side; the mount table equals the plan | `single_socket` and `bridge_listening`, unchanged, and `mounts_match` and `mounts_pinned` as under bubblewrap |
+| 3 | No new doors | the same shim is PID 1 and installs the same filter before the agent's `exec`; Podman's own seccomp profile (the background service's copy of the default profile of `containers-common`) stays as an outer layer, with `--cap-drop=all` and `no-new-privileges` | `seccomp_applied` and `families`, unchanged |
 
 Fixed in every line, with no key to change it: `--rm`, private network, IPC, UTS, PID and cgroup
 namespaces, `--userns=keep-id`, `--read-only` without the engine's tmpfs on `/run`, `/tmp` and
 `/var/tmp`, `--log-driver=none` (the agent's output never reaches a log), `--pull=never`,
 `--no-hosts` and `--passwd=false` (the profile's identity files instead), `--env-host=false` and
-`--http-proxy=false` (without it Podman copies the daemon's proxy variables, credentials included,
+`--http-proxy=false` (without it Podman copies the background service's proxy variables, credentials included,
 into the container), `--memory`, `--cpus` and `--pids-limit` from `sandbox.podman`. No `-e`, no
 `-t`, no `--privileged`, no other network, no added capability, no device, no relabelling.
 Podman mounts the host's `/sys` read-only into every container, with its own `/sys/fs/cgroup`
@@ -2584,7 +2584,7 @@ beneath; bwrap gives none. The adapter lays an empty read-only tmpfs over both (
 still hold, they do not depend on the mount), so the agent sees no more of the host than under bwrap
 (`esc-2/no_host_sys`, HUM-453).
 
-### Configuration the daemon does not write is cut off
+### Configuration the background service does not write is cut off
 
 Podman reads much more than its command line: `containers.conf` in every layer, `mounts.conf`
 (which mounts into every container, for example host secrets under `/run/secrets`), OCI hooks,
@@ -2593,7 +2593,7 @@ environment except `HOME`, the user's own `XDG_RUNTIME_DIR` (never Humanitl's), 
 runtime directory (`CONTAINERS_CONF` with an empty `default_mounts_file`, an empty `hooks_dir` and
 its own `seccomp_profile`; `CONTAINERS_STORAGE_CONF`; `CONTAINERS_REGISTRIES_CONF`). The line
 that starts a container (`podman run`) also carries `--hooks-dir` on an empty directory and
-`--default-mounts-file` on an empty file. Only that global flag keeps the user's
+`--default-mounts-file` on an empty file. Only that global flag keeps the user's <!-- terms: keep: a global flag of podman, not a setting level -->
 `~/.config/containers/mounts.conf` out: Podman reads that file in addition to the
 `default_mounts_file` of the configuration, which is defense in depth only (measured on Podman 4.9.3
 and 5.8.6, HUM-454). `CONTAINERS_CONF_OVERRIDE`, `CONTAINER_HOST` and `CONTAINER_CONNECTION` never
@@ -2630,20 +2630,20 @@ Podman machine, is refused with `SANDBOX_038`.
   of HUM-430 (`--env-fd`). The five variables of the shim's own contract (bridges, seccomp lists,
   the report's descriptor number) carry no secret and stand in the session's `containers.conf`,
   and with it in the stored container configuration.
-- **Ending the sandbox.** The container runs detached from the `podman run` the daemon starts
-  (P7), and PID 1 ignores a signal without a handler (P5, P6). The daemon ends it through the
+- **Ending the sandbox.** The container runs apart from the `podman run` the background service starts
+  (P7), and PID 1 ignores a signal without a handler (P5, P6). The background service ends it through the
   engine by name: `podman kill --signal TERM`, after the grace `--signal KILL` and
-  `podman rm --force`. When the daemon dies, the lifeline of HUM-430 ends PID 1. When
+  `podman rm --force`. When the background service dies, the lifeline of HUM-430 ends PID 1. When
   `podman run` ends without a requested stop, its `--rm` no longer applies: the lifeline ends PID 1
-  within `KILL_GRACE`, and the daemon removes the ended container through the engine right away,
+  within `KILL_GRACE`, and the background service removes the ended container through the engine right away,
   with a warning `SANDBOX_041` if that fails; a concurrent stop and this removal never both remove
-  (HUM-452). A container a crash still leaves behind carries the label of the daemon's instance and is removed at the next
-  daemon start, with a warning `SANDBOX_041`.
+  (HUM-452). A container a crash still leaves behind carries the label of the background service's instance and is removed at the next
+  background service start, with a warning `SANDBOX_041`.
 - **The trusted computing base grows** by Podman, `conmon`, `crun`, the user's container storage
-  and the daemon's `containers.conf` (K-27 in [`THREAT-MODEL.md`](THREAT-MODEL.md)).
-- **No disposable sandbox.** Its lower layer cannot be bound to the checked project folder;
+  and the background service's `containers.conf` (K-27 in [`THREAT-MODEL.md`](THREAT-MODEL.md)).
+- **No working copy.** Its lower layer cannot be bound to the checked project folder;
   `disposable` refuses with `SANDBOX_030`, `auto` runs direct with `SANDBOX_033`
-  ([section 5.2](#the-disposable-sandbox-hum-350), HUM-438).
+  ([section 5.2](#the-working-copy-hum-350), HUM-438).
 
 ### An image as the root (HUM-439)
 
@@ -2658,12 +2658,12 @@ configuration is refused with `CONFIG_003`).
   by a name under which tomorrow another image could stand.
 - **Pulling only on request.** `humanitl sandbox image pull [REFERENCE]` (RPC
   `SandboxRequest.image_pull`) is the only way the adapter pulls. The engine then uses the network
-  of the daemon directly: not through the Humanitl proxy, without its rules, its hold and its
+  of the background service directly: not through the Humanitl proxy, without its rules, its hold and its
   recording, and without the proxy variables of the host. The command line and the interface say
   so before it runs. The registry is the one in the name: a short name without a registry is
-  refused, and the daemon's own `registries.conf` has no search list and no mirror. The signature
-  policy is the daemon's own file (`--signature-policy`) and accepts any image: the trust anchor is
-  the digest the person named, not a signature. Under the kernel level nothing is pulled: the
+  refused, and the background service's own `registries.conf` has no search list and no mirror. The signature
+  policy is the background service's own file (`--signature-policy`) and accepts any image: the trust anchor is
+  the digest the person named, not a signature. Under the isolation level "Own kernel" nothing is pulled: the
   micro-VM takes no image, and the pull is refused with `SANDBOX_034` (with `SANDBOX_045` while a
   prerequisite of the level is missing).
 - **The image is part of the trusted computing base.** Whatever it holds runs as the agent, under
@@ -2671,12 +2671,12 @@ configuration is refused with `CONFIG_003`).
   library of the image runs before the filter is in place. Project folder, door, CA certificate and
   bundle, shim, the adapter's files and the session directory come from the host as without an
   image, never from the image: a CA, a key or a session directory never stands in an image. ESC-2
-  checks that the CA in the sandbox is the daemon's file by device and inode
+  checks that the CA in the sandbox is the background service's file by device and inode
   (`esc-2/ca_is_the_hosts`), under an image too (`HUMANITL_ESCAPE_IMAGE`).
 - **What the image does not decide.** The line sets the user (`--user` with the user's own IDs, as
   `--userns=keep-id` does without an image), the shim as the entry point, `--image-volume=ignore`
   (a `VOLUME` of the image would be a mount the plan does not know) and `--no-healthcheck`. The
-  engine lets the image's environment win over the daemon's `containers.conf`, where the shim's
+  engine lets the image's environment win over the background service's `containers.conf`, where the shim's
   variables stand; an image whose environment sets a name that starts with `HUMANITL_` is refused
   with `SANDBOX_043`. The agent's environment comes from the memfd as always, and the shim clears
   everything the engine put there.
@@ -2697,18 +2697,18 @@ delegated (`SANDBOX_040`), no enforcing SELinux (`SANDBOX_044`, a mount would ne
 project). A missing prerequisite refuses the start with its code; the start never falls back to
 bubblewrap.
 
-## 14. Linux: QEMU micro-VM (kernel level)
+## 14. Linux: QEMU micro-VM (Own kernel)
 
-**Admitted since HUM-449.** The kernel level, the backend `qemu` (ADR-0021), runs the agent in a
+**Admitted since HUM-449.** The isolation level "Own kernel", the backend `qemu` (ADR-0021), runs the agent in a
 micro-VM with a guest kernel of its own. It was admitted only after the KVM tests (the CI job
 `kvm-tests`, `daemon/crates/sandbox/src/qemu/kvm_tests.rs`) and the escape suite against it with
 root in the guest (the CI job `escape-tests-qemu`, HUM-445) were green on `main` together with the
-disposable sandbox in the guest (HUM-446): in ten consecutive runs on `main` in which both jobs
+working copy in the guest (HUM-446): in ten consecutive runs on `main` in which both jobs
 ran, the rule written at HUM-471 in `backlog/sprint-7.md` (43624997550, 43630993303, 43638237420, 43641769840, 43646599744, 43648968241, 43656202366, 43661904978, 43669712307 and 43673927540). A start with `sandbox.backend = "qemu"` runs a session,
 whether the choice comes from `config.toml`, a profile of the user, the environment, `--backend`
-or the start of a session; a project profile cannot choose the backend, only require it
+or the start of a session; a profile in the repository cannot choose the backend, only require it
 (`SANDBOX_036` for any other choice). It is the only backend that meets
-`sandbox.min_isolation = "kernel"`. `auto` never chooses it: the kernel level runs only when a
+`sandbox.min_isolation = "kernel"`. `auto` never chooses it: the isolation level "Own kernel" runs only when a
 person chooses it. A missing prerequisite refuses the start with `SANDBOX_045`
 (see "Prerequisites" below), and the start never falls back to another backend. This
 section states what the adapter (`daemon/crates/sandbox/src/qemu/`, HUM-444) does.
@@ -2722,12 +2722,12 @@ defense in depth; what carries each guarantee lies on the host.
 | # | Guarantee | How it holds on the host | Checked by |
 |---|---|---|---|
 | 1 | No network interface | the machine has no network device (`-nic none`, no `-netdev`); the session's unit runs with `PrivateNetwork=yes`, so every helper process sees only `lo`; no process of the unit holds `/dev/net/tun`, `/dev/vhost-net` or `/dev/vhost-vsock` | the shim's `no_interfaces` in the guest, and the host check: the network namespace of every process of the unit, the descriptors of every process, the running emulator's own command line |
-| 2 | Exactly one door | one vsock device process per session (never shared, HUM-442 Q9) with one device, `--uds-path` in the session's runtime directory and never `--forward-cid`; on the host exactly one listener `<uds>_5000`, which the daemon forwards to the session's proxy socket; every other port of the host finds no listener; the guest root is a read-only share in which no runtime directory and no host socket stands | the shim's `single_socket`, `bridge_listening`, `mounts_match` and `mounts_pinned` in the guest, and the host check: only the declared sockets in the runtime directory, exactly one vsock device process with exactly one device, the emulator's descriptors limited to those of the plan without a console, every process of the unit one of its programs (the script's shell, bubblewrap, a file system daemon, the vsock device, the emulator; HUM-468), each as often as the script starts it (HUM-480) |
+| 2 | Exactly one door | one vsock device process per session (never shared, HUM-442 Q9) with one device, `--uds-path` in the session's runtime directory and never `--forward-cid`; on the host exactly one listener `<uds>_5000`, which the background service forwards to the session's proxy socket; every other port of the host finds no listener; the guest root is a read-only share in which no runtime directory and no host socket stands | the shim's `single_socket`, `bridge_listening`, `mounts_match` and `mounts_pinned` in the guest, and the host check: only the declared sockets in the runtime directory, exactly one vsock device process with exactly one device, the emulator's descriptors limited to those of the plan without a console, every process of the unit one of its programs (the script's shell, bubblewrap, a file system server, the vsock device, the emulator; HUM-468), each as often as the script starts it (HUM-480) |
 | 3 | No new doors | the guest kernel loads only the plan's modules and then locks module loading (`kernel.modules_disabled = 1`, automatic loading off before that); no device can be added to a running machine (no monitor, no QMP); the emulator runs under its full `-sandbox` and in a jail without capabilities | the shim's `seccomp_applied` and `families` in the guest; the agent's filter refuses `AF_VSOCK` and `AF_UNIX` |
 
 **The agent starts only when the host admits it.** In the guest, PID 1 writes every `CHECK` line
-and then holds the agent at its exec gate until the daemon answers on the report connection, which
-the host opened. The daemon reads the guest's lines, runs the host check and sends `ADMIT` only when
+and then holds the agent at its exec gate until the background service answers on the report connection, which
+the host opened. The background service reads the guest's lines, runs the host check and sends `ADMIT` only when
 both pass; otherwise it sends `DENY` and stops the unit. Without an answer within 120 seconds the
 shim refuses on its own. So no failed check, from the guest or from the host, ever leaves an agent
 running even for a moment. This gate exists only in the guest; under bubblewrap and Podman the
@@ -2744,15 +2744,15 @@ connection of its own, that it listens on the report port (HUM-471). A `CONNECT`
 vsock device while the guest's driver is still setting it up (the guest's memory known, its queues
 not yet ready) stops `vhost-device-vsock` 0.3.0 for good: no later connection gets an answer, and
 the guest powers off without its report. Only a connection the guest makes itself proves that the
-device runs. Until that line the daemon takes the door's connections for itself and hands none to
+device runs. Until that line the background service takes the door's connections for itself and hands none to
 the proxy; no agent can run before it, since the agent waits for the admission on the report
 connection. When the report is missing, the evidence names how far the way to the guest got (no
 ready line, or no answer to the report or the control connection). After the ready line the door
 keeps at most 64 connections to the proxy open per session (HUM-467); each binds two threads and
-four descriptors of the daemon. A connection above that is closed at once, without being read and
+four descriptors of the background service. A connection above that is closed at once, without being read and
 without a thread, and the first one per session is noted in the evidence of `single_socket` in
 every later check and, once per sandbox launch, in the audit log as `sandbox.door_capped` (HUM-477); every check of
-the kernel level, the host check included, stands in the audit log as `isolation.check`; the guarantees do not change, since such a connection never reaches anything. The host opens each
+the isolation level "Own kernel", the host check included, stands in the audit log as `isolation.check`; the guarantees do not change, since such a connection never reaches anything. The host opens each
 connection into the guest once and waits for its answer until the session's deadline: a
 `CONNECT` it gave up could still be accepted by the guest later and take the place of the report
 (HUM-470, a precaution: the vsock device refuses within milliseconds while the guest does not
@@ -2769,7 +2769,7 @@ listen).
 - **Only the unit's programs run** (HUM-480). The unit carries `NoExecPaths=/` and `ExecPaths=`
   with exactly the files its processes start or map as code: `env`, which clears the
   environment, the shim, the script's shell, `sleep` (the script's wait for the sockets),
-  bubblewrap, the file system daemon, the vsock device and the emulator, each by its resolved
+  bubblewrap, the file system server, the vsock device and the emulator, each by its resolved
   path, and for each dynamically linked one its loader and every library the loader lists for it
   (`<loader> --list <program>`, when the session is planned). The list holds single files, not
   the library directory, which holds many other programs (193 on the Debian host it was
@@ -2803,58 +2803,58 @@ listen).
   `a_helper_reaches_no_code_of_its_own_choosing` tries every way from the emulator's and the
   vsock device's jail, also after admission. What stays open is named in `THREAT-MODEL.md` K-33:
   a process that already runs code of its own choice runs it in its own memory, and the file
-  system daemon of the guest root sees the unit's programs under the guest's `/usr`, which it
+  system server of the guest root sees the unit's programs under the guest's `/usr`, which it
   serves and therefore cannot hide.
-- **Four processes, four jails.** The file system daemon of the guest root, the file system daemon
-  of `/work`, the vsock device and the emulator each run in their own bubblewrap jail with every
+- **Four processes, four jails.** The file system server of the guest root, the file system server
+  of `/work`, the vsock device and the emulator run in bubblewrap jails of their own with every
   namespace unshared and every capability dropped. No jail binds the session's runtime directory
   itself: each socket lives in a subdirectory of its own (`root/`, `work/`, `vsock/`, `door/`),
-  and each jail binds only what it needs. The `/work` daemon binds `work/`, the vsock device
-  binds `vsock/` and `door/`, and the root daemon binds none, since it gets its socket as a
+  and each jail binds only what it needs. The `/work` server binds `work/`, the vsock device
+  binds `vsock/` and `door/`, and the root server binds none, since it gets its socket as a
   descriptor. The emulator binds `root/`, `work/` and `vsock/` read-only, enough to connect to the
   three vhost-user sockets; it never sees the door, the handover socket or the guest's files. Beyond
   those it holds only `/usr`, `/dev/kvm` and the one kernel file from `/boot`; it has no console,
-  monitor or display. A disposable session has a fifth process, the file system daemon of the
+  monitor or display. A session with a working copy has a fifth process, the file system server of the
   layer, in a jail of the same kind with its own `layer/` (below).
 - **The guest root comes from the same plan as under bubblewrap.** The profile's mounts, the shim,
   the CA certificate and bundle, the identity files and the adapter's files are built into a
-  subdirectory of the root daemon's jail and shared read-only; the jail's own `/proc` is outside
-  that subdirectory. The root daemon gets its socket as an inherited descriptor, so the runtime
+  subdirectory of the root server's jail and shared read-only; the jail's own `/proc` is outside
+  that subdirectory. The root server gets its socket as an inherited descriptor, so the runtime
   directory never stands in the guest root. Mount points inside the share are not announced to the
-  guest (`--no-announce-submounts` where the file system daemon knows it), and the shim's expected
+  guest (`--no-announce-submounts` where the file system server knows it), and the shim's expected
   mount table holds exactly one virtiofs mount at `/` and one at `/work`.
-- **The file system daemons hold a fixed number of descriptors** (HUM-469). The unit carries
-  `LimitNOFILE=65536`, soft and hard, for every process of the session. A file system daemon
+- **The file system servers hold a fixed number of descriptors** (HUM-469). The unit carries
+  `LimitNOFILE=65536`, soft and hard, for every process of the session. A file system server
   tries to raise its soft limit, fails at that hard limit and takes it; raising the hard limit
-  needs `CAP_SYS_RESOURCE`, which no jail has. Above the limit the daemon answers the guest with
-  `ENFILE` and keeps running, and what the guest releases it can take again. The daemons do not
+  needs `CAP_SYS_RESOURCE`, which no jail has. Above the limit the server answers the guest with
+  `ENFILE` and keeps running, and what the guest releases it can take again. The servers do not
   get `--rlimit-nofile`: systemd lowers `LimitNOFILE` to the service manager's own hard limit
-  when that is smaller, and the unit starts with the smaller, still fixed limit, whereas a daemon
+  when that is smaller, and the unit starts with the smaller, still fixed limit, whereas a server
   asked for more than it inherited would exit and leave the guest without a root (and the start
   with a report-less check instead of the cause). The limit is an eighth of the hard limit the
-  service manager otherwise hands out, so the host memory a guest can pin through a daemon stays
-  bounded (before, a walk drove the root daemon to about 520,000, HUM-445).
+  service manager otherwise hands out, so the host memory a guest can pin through a server stays
+  bounded (before, a walk drove the root server to about 520,000, HUM-445).
 - **The unit binds a fixed amount of memory and a fixed number of tasks** (HUM-485). The unit
   carries `MemoryMax`, `MemorySwapMax` and `TasksMax`, so a compromised helper that allocates
   memory or starts processes and threads without end stops at the limit, inside its own cgroup.
   `MemoryMax` is the machine's memory, a fixed 512 MiB for the helpers and the size of every
   tmpfs the unit writes to: the guest's memory is a memfd charged to the unit up to the machine's
-  size, and what the unit writes to a tmpfs (always the layer of a disposable session, which lives
+  size, and what the unit writes to a tmpfs (always the layer of a session with a working copy, which lives
   in RAM, and the project folder when it lies on one) is memory the kernel cannot write back. The
   bound is therefore fixed per session but not one number for every host: on a project folder the
   user put on a tmpfs it grows by that tmpfs's size, and that size stays the bound of those writes.
   Every tmpfs inside a helper's jail has a fixed size (bubblewrap `--size`): each mask the `/work`
-  daemon lays over the project (`.git/hooks`, `.vscode`, ...) 64 MiB, always counted into
+  server lays over the project (`.git/hooks`, `.vscode`, ...) 64 MiB, always counted into
   `MemoryMax` (the jail can write it even when the project is read-only), so a guest that fills a mask gets `ENOSPC` instead of pushing the
   session over its limit; the empty tmpfs of the read-only root jail 1 MiB. The
   helpers themselves measured at most 59 MiB of anonymous and 96 MiB of kernel memory; the page
-  cache of what the file system daemons read also counts, but the kernel reclaims it at the limit
+  cache of what the file system servers read also counts, but the kernel reclaims it at the limit
   instead of killing anything. `MemorySwapMax` is as large as `MemoryMax`: unbounded, a helper
   could fill the host's whole swap; at zero, the guest's memory could never be swapped out, and on
   a small host where the machine gets half the memory an idle session would push out everything
   else. `TasksMax` is the vCPUs plus 128; measured were 28 to 34 tasks besides the vCPUs (each
   helper behind two bubblewrap processes, a few `sh`, three to four threads per file system
-  daemon, four for the vsock device). Without the cgroup v2 controllers `memory` and `pids` at the
+  server, four for the vsock device). Without the cgroup v2 controllers `memory` and `pids` at the
   user's service manager systemd would drop the limits without a word; the start is refused with
   `SANDBOX_052` before the unit exists, with the systemd drop-in that delegates them as the fix.
   That early check sees only which controllers the manager has, not whether they reach the unit
@@ -2862,19 +2862,19 @@ listen).
   check also reads `memory.max`, `memory.swap.max` and `pids.max` of the running unit's cgroup and
   compares them with the plan; a missing file or another value refuses the session with
   `SANDBOX_052` before the agent starts.
-- **The guest's file cache is on and bounded** (HUM-476). Both daemons run with `--cache auto`.
+- **The guest's file cache is on and bounded** (HUM-476). Both servers run with `--cache auto`.
   The guest keeps every entry it has looked up until its memory runs short, and with it one
-  descriptor in the daemon; unbounded, a plain `ls -lR` over 81,000 entries reached the limit and
+  descriptor in the server; unbounded, a plain `ls -lR` over 81,000 entries reached the limit and
   left the guest's root unusable with `ENFILE`. PID 1 in the guest therefore bounds the cache
   itself: every 100 ms it reads the number of unused dentries and inodes
   (`/proc/sys/fs/dentry-state`, `inode-state`), and above 32,768 it writes `2` to
-  `/proc/sys/vm/drop_caches`; the guest kernel drops what nobody uses and tells the daemons to
+  `/proc/sys/vm/drop_caches`; the guest kernel drops what nobody uses and tells the servers to
   forget it, and they close the descriptors; a freed directory chain goes with its lowest member.
   Since HUM-483 PID 1 also reads the inodes the guest holds in all (`inode-state`, first field)
   and trims above 49,152 once they have grown by 8,192 since the last trim, at 57,344 at the
   latest (a trim there that frees fewer than 8,192 is repeated at most once a second, unless the guest holds more than it left: 8,192 more below 57,344, 512 more above): the kernel stops
   counting a directory as unused when a trim meets it in use, so a chain of directories that the
-  agent held during a trim and let go afterwards counts as one entry and would otherwise stay
+  agent kept open during a trim and let go afterwards counts as one entry and would otherwise stay
   until 32,768 new unused entries came. What the guest holds in use (open files, working
   directories, mapped libraries, and the directories above them) no trim frees; it counts against
   the limit as before, and between two checks the cache can also grow past both thresholds. PID 1
@@ -2884,55 +2884,55 @@ listen).
   which costs only its own speed. The bound is the guest's comfort, not a guarantee: the limit
   above binds on the host whether it works or not. Measured (HUM-476, guest kernel of the CI,
   512 MiB): a walk over the whole root (684,000 entries, each one looked at) without a single
-  `ENFILE`, at most 37,566 descriptors in the root daemon; every workload within twice the time
+  `ENFILE`, at most 37,566 descriptors in the root server; every workload within twice the time
   of the unbounded cache (`ls -lR` over `/usr/share/doc` 3.2 to 4.0 s, unbounded 2.2 s up to
   `ENFILE`, with `--cache never` of HUM-469 28 s; `git add` over 13,475 files 11 s, 12 s, 29 s).
-  Measured (HUM-483, 1 GiB): 42,000 directories in chains held during a trim and then let go,
+  Measured (HUM-483, 1 GiB): 42,000 directories in chains kept open during a trim and then let go,
   42,000 more after them and a walk over all, without `ENFILE` and at most 45,814 descriptors in
-  the `/work` daemon; with the unused count alone the guest got `ENFILE` after 64,924 directories,
-  and the daemon kept 64,948 descriptors and freed none.
+  the `/work` server; with the unused count alone the guest got `ENFILE` after 64,924 directories,
+  and the server kept 64,948 descriptors and freed none.
 - **Shared mappings** (HUM-469, HUM-476, HUM-484). Under `--cache auto` `mmap(MAP_SHARED)` on `/`
   and `/work` goes through the guest's page cache (SQLite in WAL mode, rustc and cargo need it),
-  on any guest kernel. The daemons run without `--allow-mmap` and no guest kernel version is
+  on any guest kernel. The servers run without `--allow-mmap` and no guest kernel version is
   refused: both belonged to `--cache never` of HUM-469, where every file is opened without the
   page cache and only Linux 6.6 maps such a file shared (an older guest refused every shared
   mapping with `ENODEV`). Measured (HUM-484, guest kernels 6.12 and 7.3): reading a file of the
   root, writing a file under `/work` through to the host, SQLite in WAL mode, `git` and a compiler
-  all work without the option, directly and in a disposable session; switched back to `never`
+  all work without the option, directly and in a session with a working copy; switched back to `never`
   without it, every shared mapping fails with `ENODEV`. virtiofsd itself advises `--allow-mmap`
-  only for a directory the daemon has to itself, and the project belongs to the user. A guest
+  only for a directory the server has to itself, and the project belongs to the user. A guest
   kernel too old for what the guest needs otherwise (virtiofs as root, `overlay` with
-  `userxattr` for the disposable session, the filters of PID 1) fails loudly: it does not boot or
+  `userxattr` for the session with a working copy, the filters of PID 1) fails loudly: it does not boot or
   its check is red, and the session is refused; tested are 6.12 (CI) and 7.x. `humanitl doctor`
   names the version from the configuration's header, or says it is unknown. Caveat on data coherency, not a security
   boundary: when the user edits a file under the project on the host while the guest has it
   cached or mapped, the guest sees the change only after the one-second validity of `auto`, and a
   shared mapping can show stale pages. The guest sees nothing it was not given either way.
-- **The project folder is the checked one.** The daemon opens and checks the folder, hands the
-  descriptor to the unit and the `/work` daemon's jail binds exactly that descriptor
+- **The project folder is the checked one.** The background service opens and checks the folder, hands the
+  descriptor to the unit and the `/work` server's jail binds exactly that descriptor
   (`--bind-fd`); a swap of the path after the check does not reach the guest (HUM-442 Q4). The
   profile's masks under `/work` lie over that share in the jail, so the guest sees them as under
   bubblewrap. The shim in the guest compares the inode of `/work` with the plan, and the host
-  check (`SANDBOX_047`) finds the opened folder itself at the daemon that shares `/work`: one of
+  check (`SANDBOX_047`) finds the opened folder itself at the server that shares `/work`: one of
   its descriptors names the share and carries the device and inode of the plan (HUM-446). That
   check holds with root in the guest, which could forge the shim's line. Measured: with a path
   instead of `--bind-fd`, a folder swapped after the plan is refused with `SANDBOX_042`.
-- **Nothing is inherited.** The unit is no child of the daemon. Its first process is the shim on
+- **Nothing is inherited.** The unit is no child of the background service. Its first process is the shim on
   the host (`--fds-then-exec`): it takes three descriptors over a one-connection handover socket of
-  the session (the root daemon's socket, the project folder, the read end of the lifeline; in a
-  disposable session the layer as a fourth) and runs the fixed script that starts the jails.
-- **The disposable sandbox** (HUM-446, K-24, K-34). With `sandbox.mode = "disposable"` the daemon
+  the session (the root server's socket, the project folder, the read end of the lifeline; in a
+  session with a working copy the layer as a fourth) and runs the fixed script that starts the jails.
+- **The working copy** (HUM-446, K-24, K-34). With `sandbox.mode = "disposable"` the background service
   creates the upper layer in RAM as under bubblewrap, a directory with `upper` and `work`. A
-  third file system daemon shares it as an opened descriptor (`--bind-fd`), writable, with
+  third file system server shares it as an opened descriptor (`--bind-fd`), writable, with
   extended attributes on (`--xattr`) and `CAP_DAC_OVERRIDE` inside its own user namespace only,
-  because the overlay in the guest works as root (its work directory has mode 0000). That daemon
+  because the overlay in the guest works as root (its `workdir` has mode 0000). That server
   takes only the overlay's own attributes, `user.overlay.*` (`--xattrmap`, HUM-481); any other
   attribute the guest sets, gets or removes there fails with `ENOTSUP` and is hidden from its
   listings, so neither the agent nor root in the guest stores a `user.*`, `security.*` or
   `trusted.*` attribute in the layer on the host (measured with Linux 7.3 in the guest: the overlay writes `user.overlay.opaque`,
   `user.overlay.impure` and `user.overlay.uuid`; whiteouts, opaque directories and copy-ups work
   unchanged). The project
-  is read-only twice over: its daemon runs with `--readonly`, and its jail binds the checked
+  is read-only twice over: its server runs with `--readonly`, and its jail binds the checked
   folder read-only (`--ro-bind-fd`), so a flaw in `--readonly` does not write the project either;
   the unit also names only the layer, not the project, as a writable path. The shim loads the `overlay` module before the module
   lock, mounts the project read-only, compares its inode with the plan, mounts the layer, builds
@@ -2944,38 +2944,38 @@ listen).
   file that exists, each opened beneath `/work` without following a symbolic link and listed in
   the expected mount table. A write to `.env` fails in the guest as under bubblewrap, and what the
   agent puts under `.git/hooks` stays in the mask's tmpfs and never reaches the layer. Root in the guest can still mount the
-  layer again and write anything into it, so the daemon treats every byte of it as written by
+  layer again and write anything into it, so the background service treats every byte of it as written by
   the attacker: it reads the layer only after every process of the unit has ended, with the scan
-  of bubblewrap's disposable sandbox (no device, FIFO, socket, setuid bit, foreign overlay
+  of bubblewrap's working copy (no device, FIFO, socket, setuid bit, foreign overlay
   attribute or symbolic link out of the project is ever applied), and the scan refuses every
   change on, under or above a mask of the profile, because root in the guest can write the
   layer past the masks and a layer written past them must not carry a hook or a secret into the
   project.
   The scan compares paths with the masks exactly, so a project folder that treats names differing
-  only in case as one entry is no disposable sandbox (HUM-482): when the project root or a folder
+  only in case as one entry is no working copy (HUM-482): when the project root or a folder
   on the way to a mask carries the casefold attribute (`chattr +F` on ext4, f2fs or tmpfs), lies
   on vfat, exFAT, HFS+ or SMB, or names an existing mask entry under the other ASCII case too,
   the start is refused with `SANDBOX_030` and `auto` runs direct; the same check runs again
   before the layer is read and right before an apply writes, and refuses with `SANDBOX_031`. The guest cannot see the
-  folding: its virtiofs passes every name to the daemon on the host, and only that daemon's
+  folding: its virtiofs passes every name to the server on the host, and only that server's
   `openat` folds, so `.GIT/hooks` written into the layer would land in `.git/hooks`. Folding the
   masks instead would need Unicode case folding with normalization (the Kelvin sign folds to
-  `k`), which an ASCII comparison misses. The daemon also records the device and inode of `upper`
+  `k`), which an ASCII comparison misses. The background service also records the device and inode of `upper`
   when it creates the layer and compares them on every read: root in the guest reaches the layer
   directory and can rename or replace `upper`, and a swapped or missing `upper` is `SANDBOX_031`,
   never another directory that is read.
-  The host check finds the opened layer at its daemon as it does the project.
-- **The end of the daemon ends the session without the guest.** The script waits on the
-  lifeline, whose write end only the daemon holds; when the daemon ends, also by `SIGKILL`, the
+  The host check finds the opened layer at its server as it does the project.
+- **The end of the background service ends the session without the guest.** The script waits on the
+  lifeline, whose write end only the background service holds; when the background service ends, also by `SIGKILL`, the
   script ends and the service manager stops every process of the unit (`KillMode=control-group`).
-  When the daemon runs as a service, the unit is also bound to it (`BindsTo`). Root in the guest
+  When the background service runs as a service, the unit is also bound to it (`BindsTo`). Root in the guest
   can ignore the end of the control stream; that lifeline inside the guest is defense in depth
   only. A stop of a session stops the unit and removes its runtime directory; what a crash leaves
-  behind is stopped and removed at the next daemon start (`SANDBOX_041`).
+  behind is stopped and removed at the next background service start (`SANDBOX_041`).
 - **Inside, the guest looks like a bubblewrap sandbox** (HUM-445). PID 1 is root in its own
   kernel; the agent and every further shell are not. Before the filter each gives up every
   capability, the bounding set and the ambient set included, sets `no_new_privs` and becomes the
-  user that bubblewrap maps into its sandbox (the user of the daemon, as the guest's
+  user that bubblewrap maps into its sandbox (the user of the background service, as the guest's
   `/etc/passwd` says), and the shim proves the result from the kernel before it goes on. PID 1 is
   not dumpable, so the agent can neither read nor write its memory. After the module lock `/sys`
   is an empty read-only tmpfs instead of the guest kernel's sysfs, `/dev/shm` is a tmpfs as
@@ -2993,7 +2993,7 @@ listen).
 ### What is different from bubblewrap
 
 - **The trusted computing base grows** by the emulator, the guest kernel, the two file system
-  daemons (three in a disposable session), the vsock device and the user's service manager (K-30 to K-33 in
+  servers (three in a session with a working copy), the vsock device and the user's service manager (K-30 to K-33 in
   [`THREAT-MODEL.md`](THREAT-MODEL.md)).
 - **The guest root is read-only; writable extensions are refused.** The project at `/work`, the
   tmpfs of the profile and `/run` are the only writable places in the guest. A profile with
@@ -3002,7 +3002,7 @@ listen).
   nothing reviews. The rest of the root, such as `/etc` beside its binds, stays read-only in the
   guest, where bubblewrap's own root tmpfs is writable; that is stricter, not a gap: nothing
   written there reaches the host or outlives the session under either backend.
-- **The disposable sandbox needs the overlay module of the guest kernel.** Without it under
+- **The working copy needs the overlay module of the guest kernel.** Without it under
   `sandbox.qemu.modules`, `disposable` refuses with `SANDBOX_030`, and `auto` runs direct with
   `SANDBOX_033`. The masks lie on top of the overlay in the guest as under bubblewrap (HUM-481);
   only root in the guest, which the agent is not, could remove them, and the scan never applies
@@ -3013,12 +3013,12 @@ listen).
 ### Prerequisites
 
 `/dev/kvm` readable and writable, the emulator with `microvm` and `vhost-user-vsock-pci`, the file
-system daemon with `--readonly`, `--fd` and `--cache`, the vsock device with
+system server with `--readonly`, `--fd` and `--cache`, the vsock device with
 `--uds-path` and `--groups`, bubblewrap with `--bind-fd` and `--size`, a readable kernel image with virtiofs
 built in (`CONFIG_VIRTIO_FS=y` in the configuration beside the image)
 and the module directory of that kernel. A missing prerequisite refuses the start with `SANDBOX_045`; the start never falls back to
 another backend. `humanitl doctor` names the first missing prerequisite in the line `available`
-of the kernel level, as `humanitl sandbox backends` does, and below it one line per
+of the isolation level "Own kernel", as `humanitl sandbox backends` does, and below it one line per
 prerequisite, so it says everything that is missing (HUM-488). The user's service manager
 needs the cgroup controllers `memory` and `pids` (systemd delegates them by default); without them
 a start is refused with `SANDBOX_052` (HUM-485), which `humanitl doctor --probe` shows as well.

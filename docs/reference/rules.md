@@ -3,7 +3,7 @@
 Applies to: Humanitl 0.1
 
 A rule decides a request without asking a human. Without a matching rule,
-every request is held and a human decides (`ask`). This page describes the
+every request waits for a decision by a human (`ask`). This page describes the
 file format of `rules.yaml`, how a rule matches, in which order rules are
 evaluated, and the rules Humanitl ships with.
 
@@ -22,17 +22,17 @@ evaluated, and the rules Humanitl ships with.
 
 | Source | Where | Written by | Can be removed |
 |---|---|---|---|
-| Your persistent rules | `$XDG_CONFIG_HOME/humanitl/rules.yaml`, mode `0600` | the daemon, on behalf of the UI and `humanitl rules add/update/remove` | yes |
-| Your session rules | in memory only | the daemon, when a rule is created with `expires: session` | yes, and they end with the session |
+| Your persistent rules | `$XDG_CONFIG_HOME/humanitl/rules.yaml`, mode `0600` | the background service, on behalf of the UI and `humanitl rules add/update/remove` | yes |
+| Your session rules | in memory only | the background service, when a rule is created with `expires: session` | yes, and they end with the session |
 | Profile rules | `[rules].inline` and `[rules].files` of a profile | you, in the profile | no, they belong to the profile |
 | Bundled rules | [`rules/default.yaml`](../../rules/default.yaml) and the agent adapter | the build | no; switch them off with `disabled_bundled` |
 
-The daemon reads `rules.yaml` when it starts. After editing the file by hand,
-run `humanitl rules reload`; the daemon does not watch the file.
+The background service reads `rules.yaml` when it starts. After editing the file by hand,
+run `humanitl rules reload`; the background service does not watch the file.
 
 Parsing is strict. An unknown key, an unknown method, a pattern that does not
 compile or a duplicate id is an error, and **an error costs the rule it is
-in, never the others**. The daemon reports the rule with its line and reason
+in, never the others**. The background service reports the rule with its line and reason
 when it starts, in `humanitl rules list`, on the Rules screen and in the
 `rules` line of `humanitl doctor`; the other rules apply. Until you fix it,
 what stood in its place depends on what could still be read:
@@ -57,11 +57,11 @@ placed before it, or a rule moved from below it to above it, including the
 rule just above it moved further down) is refused with `RULES_009` until the
 entry is repaired; adding at the end and removing rules always work.
 
-The entry stays in `rules.yaml` as you wrote it: when the daemon writes the
+The entry stays in `rules.yaml` as you wrote it: when the background service writes the
 file, it puts the entry back in its place. Only an error that concerns the
 whole file rejects it: invalid YAML, an unknown top-level key, a missing or
 unknown `version`, or an entry in `disabled_bundled` that is not a rule id.
-Then none of your persistent rules apply, the daemon keeps running with the
+Then none of your persistent rules apply, the background service keeps running with the
 last valid rule set on a reload, and it does not write the file until it can
 be read again (`RULES_009`). Warnings never reject anything; they are reported
 next to the loaded rules.
@@ -69,7 +69,7 @@ next to the loaded rules.
 ## How the examples on this page are checked
 
 Every fenced `yaml` block on this page is a complete `rules.yaml` and is
-parsed with the daemon's own parser by the test `rules_reference_examples`
+parsed with the background service's own parser by the test `rules_reference_examples`
 (`daemon/crates/rules/tests/reference_examples.rs`). A block that does not
 parse fails the build. Snippets that are meant to be rejected are shown as
 `text`, never as `yaml`.
@@ -84,7 +84,7 @@ Inside a block, a comment pair like this one is a probe:
 The test evaluates the probe against that block alone, with the real rule
 evaluator, and compares the verdict. The command is the one you can run
 yourself (see [Trying a rule](#trying-a-rule)); its first output line is the
-verdict. Against a running daemon the answer can differ when a bundled rule or
+verdict. Against a running background service the answer can differ when a bundled rule or
 a rule of yours matches first, so the probes on this page describe the block
 on its own. The bundled block in [Bundled rules](#bundled-rules) is
 additionally compared rule by rule with `rules/default.yaml`.
@@ -146,12 +146,12 @@ conditions that are present hold.
 ### `id`
 
 A UUID in the usual hyphenated form, for example
-`01920000-0000-7000-8000-000000000001`. The daemon generates UUIDv7 ids;
+`01920000-0000-7000-8000-000000000001`. The background service generates UUIDv7 ids;
 the parser accepts any UUID version.
 
 - Leave it out when you write a rule by hand. A new id is generated on every
   read, so a rule without an id gets a different id after each reload. The
-  daemon writes every rule back with its id the next time it saves the file.
+  background service writes every rule back with its id the next time it saves the file.
 - Two rules with the same id reject the file (`RULES_007`).
 - Text that is not a UUID rejects the file (`RULES_001`).
 
@@ -163,8 +163,8 @@ What happens to a matching request.
 |---|---|---|
 | `allow` | Forwarded without asking. Secret findings can still stop it (hard block). | `0` |
 | `block` | Refused with `403`, without asking. | `10` |
-| `ask` | Held for a human, the same as no rule. Useful to keep a narrow case in front of a broader `allow`. | `11` |
-| `redact` | Accepted by the parser, but held like `ask` until the pseudonymizer exists. | `11` |
+| `ask` | Waits for a decision by a human, the same as no rule. Useful to keep a narrow case in front of a broader `allow`. | `11` |
+| `redact` | Accepted by the parser, but waits for a decision like `ask` until the pseudonymizer exists. | `11` |
 
 Values are lower case; `Allow` is an error.
 
@@ -202,7 +202,7 @@ are `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`, `CONNECT` and
 
 - Without `method`, the rule matches every known method.
 - A request with an unknown method (for example `PROPFIND`) never matches any
-  rule and is always held.
+  rule and always waits for a decision.
 - An empty list (`method: []`) is valid YAML and matches nothing. The rule
   then never decides anything.
 
@@ -350,12 +350,12 @@ How long the rule applies.
 - `never` and `session` are lower case. Anything else that is not an RFC 3339
   timestamp is an error (`RULES_001`).
 - Quote timestamps, so YAML keeps them as text.
-- Expired rules are skipped during evaluation and removed when the daemon
+- Expired rules are skipped during evaluation and removed when the background service
   prunes the rule set.
 - Session rules are what the UI creates with the duration "this session" and
   what `humanitl rules add --expires session` creates. When a rule with
   `expires: session` is read from a file, it is bound to the session the
-  daemon is running when it reads the file.
+  background service is running when it reads the file.
 
 ```yaml
 version: 1
@@ -386,7 +386,7 @@ Only relevant for request bodies above `limits.hold_body_cap_bytes`
 (32 MiB by default). Such a request does not fit into the buffer that a human
 reviews, and it is blocked with `413`, even if a rule allows the host. A rule
 with `action: allow` or `action: ask` and `stream: true` lets it out as a
-stream, unchecked and without preview. With `ask`, the head is held and the
+stream, unchecked and without preview. With `ask`, the head waits for a decision and the
 body flows only after a human approves. While
 `hold.hard_block_checksum_secrets` is on, `stream: true` never applies.
 
@@ -402,7 +402,7 @@ the destination may be opened.
 - The flag opens the destination; it decides nothing. It applies to every
   action, so `action: ask` with `allow_private: true` holds every request and
   can still reach a private host after a human approves it. This is the rule
-  the daemon suggests when it refuses a private address.
+  the background service suggests when it refuses a private address.
 - The bundled LLM passthrough sets it, because a local model usually lives in
   your own network.
 - It has no effect on `block`.
@@ -415,7 +415,7 @@ matching. Text that is not a UUID is an error (`RULES_001`).
 
 ### `bundled`
 
-Says where a rule comes from. A file cannot decide that: the daemon sets the
+Says where a rule comes from. A file cannot decide that: the background service sets the
 mark only for rules it loads from `rules/default.yaml` and the agent adapter.
 In `rules.yaml` or a profile, `bundled: true` is ignored and reported as a
 warning (`RULES_010`); the rule keeps working at its place in the list.
@@ -427,7 +427,7 @@ itself.
 ### `passthrough_llm`
 
 Marks the declared passthrough to the language model: a matching request is
-forwarded without being held, recorded in full, and findings in it produce a
+forwarded without waiting for a decision, recorded in full, and findings in it produce a
 warning (`LLM_005`) instead of stopping it. This is the one declared side
 channel (see [SECURITY.md](../SECURITY.md)).
 
@@ -531,7 +531,7 @@ host matching table of the rules engine. Every row is a test in
 | `*.github.com`, plain rule | `api.github.com` with WebSocket upgrade | no, so `ask` | an upgrade needs `upgrade: websocket` |
 
 The last case of test 4, a 40 MB `POST`, is not decided by a rule: the body
-cap applies first, and the request is buffered and held or blocked above the
+cap applies first, and the request is buffered and waits for a decision or is blocked above the
 cap, never streamed, unless a rule says `stream: true` (see [`stream`](#stream)).
 
 The same table as probes:
@@ -629,7 +629,7 @@ body; those are for the secret detectors and for the human.
       `rules/default.yaml`.
 3. Inside a rank, the list order applies and the **first matching rule wins**.
 4. Expired rules and switched-off rules are skipped as if they did not exist.
-5. If no rule matches, the verdict is `ask`: the request is held for a human.
+5. If no rule matches, the verdict is `ask`: the request waits for a decision by a human.
 
 Consequences:
 
@@ -673,7 +673,7 @@ rules:
 
 ## Trying a rule
 
-`humanitl rules test <URL>` asks the running daemon how it would decide a
+`humanitl rules test <URL>` asks the running background service how it would decide a
 request to this URL, with the full rule set including bundled rules:
 
 ```text
@@ -685,7 +685,7 @@ humanitl rules test https://api.github.com/repos --json
 
 | Flag | Meaning |
 |---|---|
-| `URL` | A full URL with scheme, without `#fragment`. Normalization (punycode, trailing dot, case) is done by the daemon. |
+| `URL` | A full URL with scheme, without `#fragment`. Normalization (punycode, trailing dot, case) is done by the background service. |
 | `--method M` | The method of the imagined request, one of the nine known methods, case-insensitive. Default `GET`. |
 | `--upgrade websocket` | The imagined request asks for a WebSocket upgrade. |
 | `--json` | One JSON object with `verdict`, `matched`, `rule_id`, `origin`, `position` and `passthrough`. |
@@ -725,7 +725,7 @@ rules:
 
 The bundled passthrough to the model is evaluated in rank 1, before this
 rule, so the model stays reachable. The profile also sets
-`hold.ask_mode = "none"`: a request that no rule decides is not held for a
+`hold.ask_mode = "none"`: a request that no rule decides does not wait for a
 human but times out at once, and the agent gets `504`. The passthrough itself
 is built from `llm.endpoint` and `llm.passthrough_paths` (see
 [The LLM passthrough](#the-llm-passthrough)); to pass more model paths through,
@@ -733,8 +733,8 @@ add them to `llm.passthrough_paths` instead of writing a rule.
 
 ### npm, PyPI and GitHub, read-only
 
-Package downloads and clones without asking; publishing and pushing are still
-held:
+Package downloads and clones without asking; publishing and pushing still
+wait for a decision:
 
 ```yaml
 version: 1
@@ -858,7 +858,7 @@ Do not set `scheme: wss`; the handshake travels as an `https` request (see
 
 A request body above `limits.hold_body_cap_bytes` is blocked with `413`
 (`LIMIT_001`), even when a rule allows the host. To let such an upload out, a
-rule needs `stream: true`. With `ask`, the head is held and the body flows
+rule needs `stream: true`. With `ask`, the head waits for a decision and the body flows
 only after you approve; with `allow` it goes at once. Either way the body is
 not searched for secrets and has no preview.
 
@@ -947,7 +947,7 @@ rules:
 ```
 
 Reasons: exactly one host, scheme and port, because it is the one request
-type that is not held; each endpoint only with the method it needs, `POST` to
+type that never waits for a decision; each endpoint only with the method it needs, `POST` to
 compute and `GET` to give information, because a rule holds one list of
 methods for all of its paths; only the inference endpoints as exact paths, so that
 endpoints which change the server (file uploads, fine-tuning, model pulls and
@@ -1091,7 +1091,7 @@ rules:
 | `…0005` | `opncd.ai` | block | Session sharing uploads the whole conversation. Sharing is also off by config; this is the second lock. |
 | `…0006` | `**.exa.ai` | block | Hosted web search backend of the OpenCode websearch tool. |
 | `…0007` | `**.parallel.ai` | block | Hosted web search backend (Parallel). |
-| `…0008` | `registry.npmjs.org`, `GET`/`HEAD` | ask | OpenCode installs provider packages on first use; held on purpose, so you learn what it is. |
+| `…0008` | `registry.npmjs.org`, `GET`/`HEAD` | ask | OpenCode installs provider packages on first use; it waits for a decision on purpose, so you learn what it is. |
 | `…0009` | `models.opencode.ai` | block | The model catalog host the installed OpenCode actually uses. |
 | `…000a` | `opencode.ai`, path `/share/**` | block | Share links, in case the upload moves back to the main host. |
 | `…0101` | `pi.dev`, path `/api/**` | block | Version check, model catalogue and installer of pi. Switched off by `PI_OFFLINE`; this is the second lock. |

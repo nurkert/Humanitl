@@ -391,7 +391,7 @@ between them, so the project name stays readable.
 The split pill behind the [Release Valve](#release-valve). Left half: the plain
 action once; holding it for `holdToConfirm` (400 ms) fills and performs the
 remembered variant. Right half: a chevron that opens the duration and target
-grid. Both halves are separate focus stops; Enter or Space held does the same
+grid. Both halves are separate focus stops; Enter or Space kept pressed does the same
 as holding the pointer. States: rest (6 percent fill), hovered, pressed,
 holding (fill grows to 20 percent), focused per half.
 
@@ -421,9 +421,9 @@ size, its neighbours and its hit area never move, and it is never a
 translation. Under reduced motion (`MediaQuery.disableAnimations`) only the
 colour changes.
 
-| Held | Hovered | Selected |
+| Waiting | Hovered | Selected |
 |---|---|---|
-| ![Queue row, held](img/design-row-held.png) | ![Queue row, hovered](img/design-row-hover.png) | ![Queue row, selected](img/design-row-selected.png) |
+| ![Queue row, waiting](img/design-row-held.png) | ![Queue row, hovered](img/design-row-hover.png) | ![Queue row, selected](img/design-row-selected.png) |
 
 ### HStateGlyph
 
@@ -431,7 +431,7 @@ The glyph of a flow state, 16 px, optionally inside a countdown ring
 (`ringStroke` 1.5 px). Glyph per state: `held` hourglass, `allowed` arrow up
 right, `allowedEdited` arrow with accent pencil, `blocked` shield with cross,
 `timedOut` clock with cross, `autoRule` bolt, `passthroughLlm` double chevron,
-`error` warning triangle. The ring shows the remaining hold budget as arc
+`error` warning triangle. The ring shows the remaining decision deadline as arc
 length; used time is a gap, not a track. It never turns red. Below 20 percent
 and again below 5 percent the glyph breathes three times, never below
 72 percent opacity, then rests. Under reduced motion a second, still ring at
@@ -520,7 +520,7 @@ HUM-404), built from the parts above. The settings come up from below:
   the close `HIconButton` at the right.
 - **Categories.** A column on the left, 200 px wide (160 px when the panel is
   narrower than 760 px): Models, Agent, Sandbox, Requests, Interface,
-  Network, Daemon. Each entry looks like a rail entry: hover `bg2`, chosen
+  Network, Background service. Each entry looks like a rail entry: hover `bg2`, chosen
   `bg3` with the 2 px accent mark (`selectionRail`) on the left edge.
 - **Rows.** Name (13/500) and one short help sentence (12, `fg1`) on the
   left, the control on the right, every control of a page on the same right
@@ -533,13 +533,13 @@ HUM-404), built from the parts above. The settings come up from below:
   in place. "Applies from the next session" (12, `fg2`) stands only under
   rows a running session does not pick up. All controls are 28 px high
   (`hitMin`); on/off is two segments, On and Off, not a checkbox with a
-  label that repeats the name. The restart on the Daemon page is the
+  label that repeats the name. The restart on the Background service page is the
   control of the status bar at row size (`HButtonSize.sm`), handed in by
   the shell. "Saved" takes no width while hidden, so a long name wraps
   only where it must.
 - **Writing.** A choice writes at once; "Saved" with the `check` glyph fades
   in beside the name (`arrive`) and out after 2 s (`copyFeedback`). A refusal
-  of the daemon stands under the row in `stateText.error`.
+  of the background service stands under the row in `stateText.error`.
 - **Motion.** In from below over `arrive` on `enter`, out on `exit`; under
   reduced motion it only fades.
 - **Search.** Hits replace the page, grouped by category under a 12/600
@@ -579,7 +579,7 @@ down (`HPopoverArrow`).
 
 Notices float; they never take a band of the layout (HUM-302). `HNoticeLayer`
 lays them over the top right of their region, 8 px from the edges: the window
-below the header row of the panes for global notices (at the header's real
+below the header row of the panes for window-wide notices (at the header's real
 height, which grows with the text scale), the area under the sandbox header
 for its findings (never over the bottom two rows of the terminal). The queue
 cards stand at the bottom right of the list area, so the newest rows at the
@@ -593,13 +593,13 @@ from its top right corner, with its label on hover. Only the first line of
 the card (its `header`, the badges of a diagnostic) keeps clear of it; the
 text below runs to the inner edge. A diagnostic as a notice is an
 `HDiagnosticCard` with `dense: true` and the same affordance in its `dismiss`
-slot. Notices take no focus, bind no key and do not close on Escape; global
+slot. Notices take no focus, bind no key and do not close on Escape; window-wide
 notices wait while any layer (`HLayerScope.openLayers`) is open.
 
 ### HKeepClear and the floating terminal
 
 `HKeepClear` marks a region nothing floating covers on its own (HUM-300): the queue
-pane, the Intercept action bar, every notice column of an `HNoticeLayer`,
+pane, the Decisions action bar, every notice column of an `HNoticeLayer`,
 every `HSheet` and every `HModal` inside the work (the command palette opts
 out, it lies above everything). It draws nothing and takes no pointer or
 focus; a region in a hidden section or without height counts as nothing.
@@ -708,15 +708,15 @@ right; the settings come up from below as an overlay (see
 [Settings overlay](#settings-overlay)); modals are only for destructive
 confirmations.
 
-![Intercept screen with three held requests](img/design-intercept-layout.png)
+![Decisions screen with three requests that wait for a decision](img/design-intercept-layout.png)
 
 ### Shell
 
 | Part | Size | Notes |
 |---|---|---|
 | Header bar | 40 px | App mark, session, isolation ring, window controls |
-| Icon rail | 48 px collapsed, 200 px expanded | Intercept, History, Rules, Sandbox, Audit, Setup; `Ctrl+Shift+0` toggles |
-| Status bar | 24 px | Daemon connection, quiet text |
+| Icon rail | 48 px collapsed, 200 px expanded | Decisions, History, Rules, Sandbox, Audit, Setup; `Ctrl+Shift+0` toggles |
+| Status bar | 24 px | Background service connection, quiet text |
 | Pane header | 48 px, border included | `paneHeaderHeight`, always `HPaneHeader`; the same row as the first rail item |
 | Rail item | 48 px | `railItemHeight`; starts directly under the header bar |
 | Active section marker | 2 px accent on the rail, full item height | `selectionRail` |
@@ -727,11 +727,11 @@ adjacent regions share one divider. The rules are in
 
 ![Icon rail, expanded](img/design-icon-rail.png)
 
-### Intercept: three panes
+### Decisions: three panes
 
 | Pane | Default share | Minimum width | Content |
 |---|---|---|---|
-| Queue | 28 % | 280 px | Held requests, grouped by host |
+| Queue | 28 % | 280 px | Requests that wait for a decision, grouped by host |
 | Inspector | 44 % | 480 px | The request card, the action bar, or the editor |
 | Context (domain) | 28 % | 260 px | What is known about the target domain |
 
@@ -751,7 +751,7 @@ slot, where hover or focus reveals Block (250 ms hold). The remaining time is
 the arc of the ring, not `mm:ss` digits, and a row never allows; allowing
 needs the full URL on the card. Hosts are never shortened at the end. The full
 anatomy is in [docs/UX.md, section 3.4](UX.md#34-the-queue-row-written-out). A 4 px
-caution tape runs under the queue header while at least one request is held.
+caution tape runs under the queue header while at least one request waits for a decision.
 
 ### Other fixed widths
 
@@ -771,7 +771,7 @@ The keyboard is a first-class way to work: every pointer path has a key
 ([docs/UX.md, section 5](UX.md#5-keyboard-and-mouse)). Single-letter keys never
 fire while a text field has focus; the chords (`Ctrl+F`, `Ctrl+L`) do. The two
 decision keys ignore key repeat, and Allow re-arms only 350 ms after a new
-request is selected, so a held Enter cannot allow the queue unread.
+request is selected, so an Enter kept pressed cannot allow the queue unread.
 
 ### Shortcuts
 
@@ -784,21 +784,21 @@ The table lists each binding as the app has it in 0.1, checked against
 
 | Key | Action | Intent | Where |
 |---|---|---|---|
-| `Enter`, `A`, `Ctrl+F` | Allow the selected request once, unchanged | `AllowIntent` | Intercept |
-| `B`, `Ctrl+L` | Block the selected request | `BlockIntent` | Intercept |
-| `Ctrl+Enter` | Block with the note, from inside the note field | `BlockIntent` | Intercept |
-| `E` | Open the editor for the selected request | `EditIntent` | Intercept |
-| `N` | Focus the block note | `NoteIntent` | Intercept |
-| `Shift+Enter` | Open the remember grid without deciding | `OpenRememberIntent` | Intercept |
-| `1` to `4` | Remember duration: once, session, one hour, always | `RememberDurationIntent` | Intercept |
-| `Shift+1` to `Shift+4` | Remember target: exact URL, host, domain, host and method | `RememberTargetIntent` | Intercept |
-| `Ctrl+Shift+F` | Allow the selection or the group under the cursor | `AllowGroupIntent` | Intercept |
-| `Ctrl+Shift+L` | Block the selection or the group under the cursor | `BlockGroupIntent` | Intercept |
-| `Ctrl+A` | Select the group under the cursor | `SelectGroupIntent` | Intercept |
-| `Left`, `Right` | Fold or open the group | `ToggleGroupIntent` | Intercept |
-| `Shift+J` | Merge requests that arrived while reading | `MergeArrivalsIntent` | Intercept |
-| `J`, `Down` / `K`, `Up` | Next / previous row | `NextFlowIntent` / `PrevFlowIntent` | Intercept, History |
-| `Esc` | Close the coach mark | `CloseCoachMarkIntent` | Intercept |
+| `Enter`, `A`, `Ctrl+F` | Allow the selected request once, unchanged | `AllowIntent` | Decisions |
+| `B`, `Ctrl+L` | Block the selected request | `BlockIntent` | Decisions |
+| `Ctrl+Enter` | Block with the note, from inside the note field | `BlockIntent` | Decisions |
+| `E` | Open the editor for the selected request | `EditIntent` | Decisions |
+| `N` | Focus the block note | `NoteIntent` | Decisions |
+| `Shift+Enter` | Open the remember grid without deciding | `OpenRememberIntent` | Decisions |
+| `1` to `4` | Remember duration: once, session, one hour, always | `RememberDurationIntent` | Decisions |
+| `Shift+1` to `Shift+4` | Remember target: exact URL, host, domain, host and method | `RememberTargetIntent` | Decisions |
+| `Ctrl+Shift+F` | Allow the selection or the group under the cursor | `AllowGroupIntent` | Decisions |
+| `Ctrl+Shift+L` | Block the selection or the group under the cursor | `BlockGroupIntent` | Decisions |
+| `Ctrl+A` | Select the group under the cursor | `SelectGroupIntent` | Decisions |
+| `Left`, `Right` | Fold or open the group | `ToggleGroupIntent` | Decisions |
+| `Shift+J` | Merge requests that arrived while reading | `MergeArrivalsIntent` | Decisions |
+| `J`, `Down` / `K`, `Up` | Next / previous row | `NextFlowIntent` / `PrevFlowIntent` | Decisions, History |
+| `Esc` | Close the coach mark | `CloseCoachMarkIntent` | Decisions |
 | `S` / `P` / `Esc` | Send anyway / pseudonymize / close, in the findings pause | `SendAnywayIntent` / `PseudonymizeIntent` / `CloseFindingsPauseIntent` | Findings pause |
 | `Ctrl+R` | Pseudonymize the selection | `PseudonymizeSelectionIntent` | Editor |
 | `Ctrl+Enter` | Send the edited version | `SendEditedIntent` | Editor |
@@ -807,7 +807,7 @@ The table lists each binding as the app has it in 0.1, checked against
 | `Enter` | Open the selected row | `OpenFlowIntent` | History |
 | `/` | Focus the filter | `FilterIntent` | History |
 | `Alt+Up`, `Alt+Down` | Move a rule up or down | `MoveRuleIntent` | Rules |
-| `Ctrl+1` to `Ctrl+6` | Go to Intercept, History, Rules, Sandbox, Audit, Setup | `NavIntent` | Everywhere |
+| `Ctrl+1` to `Ctrl+6` | Go to Decisions, History, Rules, Sandbox, Audit, Setup | `NavIntent` | Everywhere |
 | `Ctrl+K` | Command palette | `PaletteIntent` | Everywhere |
 | `Ctrl+,` | Settings | `SettingsIntent` | Everywhere |
 | `Ctrl+F`, or typing outside a text field | Search the settings | none, local to the overlay | Settings overlay |
@@ -822,7 +822,7 @@ The table lists each binding as the app has it in 0.1, checked against
 | `Ctrl+Alt` + `+` (also `Ctrl+Alt+=`, numpad `+`) / `Ctrl+Alt` + `-` (also numpad `-`) | Terminal text one step larger / smaller, 10 to 28 px, kept across restarts; `Ctrl` + wheel over the terminal does the same (HUM-301; `Ctrl` alone until HUM-356) | `TerminalZoomIntent` | While a terminal is shown, also inside it |
 | `Ctrl+Alt+0` (also `Ctrl+Alt` + numpad `0`) | Terminal text back to its default size (HUM-301, HUM-356) | `TerminalZoomIntent` | While a terminal is shown, also inside it |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` (`Cmd+C` / `Cmd+V` on Apple platforms) | Copy the terminal selection / paste into the terminal; plain `Ctrl+C` and `Ctrl+V` stay with the agent (HUM-313), except that plain `Ctrl+C` copies while text is selected (HUM-353, not on Apple platforms) | `TerminalClipboardActivator`, no intent | Only inside the terminal |
-| `Ctrl+Shift+T` | Open a further shell in the running sandbox as a tab of the terminal; only while the daemon offers `sandbox.exec` and a session runs (HUM-314) | `OpenShellIntent` | Only in the terminal and its tabs |
+| `Ctrl+Shift+T` | Open a further shell in the running sandbox as a tab of the terminal; only while the background service offers `sandbox.exec` and a session runs (HUM-314) | `OpenShellIntent` | Only in the terminal and its tabs |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab of the terminal, around the end; with the agent's tab alone the chords stay with the agent (HUM-314) | `SwitchTerminalTabIntent` | Only in the terminal and its tabs |
 
 Three intents of CONVENTIONS 3.9 have no binding in 0.1, because a key that
@@ -887,15 +887,15 @@ row heights) is listed in [docs/UX.md, section 2](UX.md#2-the-motion-language).
 
 ### Release Valve
 
-Allow is a split pill (`HPill`, used by the intercept action bar). The left
+Allow is a split pill (`HPill`, used by the Decisions action bar). The left
 half says "Allow" and sends the request once. The right half, a chevron, opens
 the duration by target grid. Holding the left half for 400 ms fills it green
 and sends the request with the remembered rule; the label switches to the
-remembered action while held. Allowing cannot be undone, so the protection is
-in time, not in a modal or a smaller target. Enter or Space held does the same
+remembered action while pressed. Allowing cannot be undone, so the protection is
+in time, not in a modal or a smaller target. Enter or Space kept pressed does the same
 from the keyboard; a key repeat never decides.
 
-![Release valve while held](img/design-release-valve-holding.png)
+![Release valve while pressed](img/design-release-valve-holding.png)
 
 ### Isolation Ring
 
@@ -907,8 +907,8 @@ when it does not. A closed green ring is only ever three measured results.
 The ring is a ghost button: a click opens the Sandbox section on its isolation
 tab, which lists each guarantee with the evidence the shim wrote, opens the
 exact sandbox command line, and adds a fourth line in the warning colour for
-the declared exception, for example "Exception: LLM at 192.168.1.20:11434,
-passthrough, logged, not held".
+the declared exception, for example "Exception: LLM at 192.168.1.20:11434 --
+passthrough, recorded, never waits for a decision.".
 
 Ring states, left to right: 3 of 3 passed, 2 of 3 with one failed, no report
 (all failed), not yet measured.
@@ -972,7 +972,7 @@ Key terms (the full list is [docs/GLOSSARY.md](GLOSSARY.md#ui-terms)):
    warnings yellow.
 2. **Modals for decisions.** Decisions happen in the queue; modals are for
    destructive confirmations only.
-3. **Toast spam.** Confirmation is inline and attached to what changed.
+3. **Toast spam.** Confirmation is inline and tied to what changed.
 4. **Hit targets under 28 px.** `hitMin` is the floor; decisions get 120 x 32.
 5. **Stacked shadows.** Depth comes from the surface ladder and hairlines.
 6. **Truncating hosts at the end.** The end of a host is the part that

@@ -86,7 +86,7 @@ und sie abzuschalten schwächt keine davon:
   beibringen, durchzuklicken.
 - **Shell und Bearbeitungen bleiben in der Sandbox.** Befehle laufen unter denselben Namespaces
   und demselben Filter; Schreibzugriffe, die die Session überdauern, erreichen nur `/work`
-  ([Abschnitt 5.2](#52-the-project-directory-work)), das du danach in der Zusammenfassung des
+  ([Abschnitt 5.2](#52-the-project-folder-work)), das du danach in der Zusammenfassung des
   Laufs prüfst, dazu jedes `mounts.extra_rw`, das ein Profil erklärt, und eingerichtete
   Paket-Caches ([Abschnitt 5.5](#55-package-caches)). `/tmp` und das Home des Agenten sind ein
   `tmpfs` und enden mit der Session. `external_directory` bleibt `deny`, und `websearch`
@@ -359,7 +359,7 @@ Argumentliste von bwrap ist (`humanitl sandbox argv`). Kurz gefasst, aus
   `/run/humanitl/humanitl-shim`;
 - frisch angelegt: ein eigenes `/proc`, ein minimales `/dev`, `tmpfs` auf `/tmp`, `/var/tmp`,
   `/dev/shm` und ein leeres `/home/agent`;
-- das Projekt unter `/work`, mit den Masken aus [Abschnitt 5.2](#52-the-project-directory-work);
+- das Projekt unter `/work`, mit den Masken aus [Abschnitt 5.2](#52-the-project-folder-work);
 - die Proxy-Socket-Datei;
 - das Programm des Agenten, wenn es außerhalb dieser Binds liegt (HUM-278): eine native
   ausführbare Datei, schreibgeschützt unter `/run/humanitl/agent/<name>` gebunden, siehe unten.

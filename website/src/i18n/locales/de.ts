@@ -795,7 +795,7 @@ const de = {
       work: {
         title: 'Der Projektordner /work',
         text: 'Nur ein Unterpfad, nie `$HOME`, auf Wunsch schreibgeschützt. Standardmäßig maskiert sind unter anderem `.git/hooks`, `.github/workflows`, `.vscode`, `.env`, `.envrc`, `.git/config` und `.npmrc`. Ein Profil kann eine Maske mit `mounts.unmask` aufheben; der Start meldet das mit `SANDBOX_020`. Bei `.envrc` und `.git/config` lässt sich die Maske nicht aufheben. Eine Maske greift nur, wo der Pfad im Projekt existiert. Fehlende Pfade nennt die Zusammenfassung, und hat der Agent dort geschrieben, meldet das `SANDBOX_025`. Was im Ordner liegt, kann später ein Mensch hinaustragen. Die Sitzungszusammenfassung listet berührte Dateien und Symlinks nach außen und enthält einen Geheimnis-Scan.',
-        src: { label: 'SECURITY.md §5.2', href: '/docs/security/#52-the-project-directory-work' },
+        src: { label: 'SECURITY.md §5.2', href: '/docs/security/#52-the-project-folder-work' },
       },
       quietTitle: 'Ohne neuen Datenweg',
       quiet: [

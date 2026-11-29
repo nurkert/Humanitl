@@ -2,10 +2,10 @@
 
 Applies to: Humanitl 0.1
 
-<!-- Generated from daemon/bin/humanitl/src/cli.rs by `cargo xtask docs`.
+<!-- Generated from `daemon/bin/humanitl/src/cli.rs` by `cargo xtask docs`.
      Do not edit by hand: change the clap definitions and rerun the task. -->
 
-`humanitl` is a thin client of the daemon (ADR-018): every subcommand calls an RPC of
+`humanitl` is a thin client of the background service (ADR-018): every subcommand calls an RPC of
 `humanitld` or reads a local file, and formats the answer. This page is the `--help` text
 of every command, generated from the code. What the commands do in detail, step by
 step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serves is in
@@ -113,7 +113,7 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 
 ## Configuration flags
 
-Every leaf key of the configuration schema is also a global flag: `hold.timeout_secs`
+Every leaf key of the configuration schema is also a flag of every command: `hold.timeout_secs`
 becomes `--hold-timeout-secs`, and the environment variable `HUMANITL_HOLD__TIMEOUT_SECS`.
 A flag wins over the environment, which wins over profiles and `config.toml`. Types,
 defaults and the meaning of each key are in [`docs/CONFIG.md`](../CONFIG.md); the table

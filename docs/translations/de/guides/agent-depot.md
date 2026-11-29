@@ -18,9 +18,9 @@ Abo-Anmeldung im Depot geht noch nicht (siehe [Heutige Grenzen](#current-limits)
 
 Diese Anleitung sagt, wann sich das Depot lohnt, wie man darauf umschaltet, was es schützt und was
 nicht, und was heute geht. Die Entscheidung dahinter ist [ADR-0023](../adr/0023-agent-depot.md); die
-Sicherheitsaussage steht in [SECURITY, das Agent-Depot](../SECURITY.md#the-agent-depot-hum-518-adr-0023)
-und [Abschnitt 5.7](../SECURITY.md#57-the-credential-file-of-the-depot), die Bedrohung in
-[K-36](../THREAT-MODEL.md#k-36-the-agent-depot). Jeder Befehl steht in
+Sicherheitsaussage steht in [SECURITY, das Agent-Depot](../SECURITY.md#agents-installed-in-isolation-hum-518-adr-0023)
+und [Abschnitt 5.7](../SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation), die Bedrohung in
+[K-36](../THREAT-MODEL.md#k-36-agents-installed-in-isolation). Jeder Befehl steht in
 [`docs/cli.md`](../cli.md#humanitl-agents) und in der [CLI-Referenz](../reference/cli.md).
 
 ## Wann sich das Depot lohnt
@@ -37,7 +37,7 @@ Nimm es, wenn:
   startete, und in einer Session ist der Programmordner nur lesbar, sodass sich der Agent nicht
   selbst aktualisieren kann.
 - **deine Firma es verlangt.** Eine Firmenvorgabe kann die Quelle auf das Depot festlegen (siehe
-  [Firmenvorgabe](#company-policy)).
+  [Firmenvorgabe](#company-lock)).
 
 Bleib beim Host, wenn du den Agenten ohnehin auch außerhalb von Humanitl nutzt, oder wo das Depot
 noch nicht läuft: Mit der Kernel-Stufe wird eine Depot-Session abgelehnt, und unter macOS
@@ -203,7 +203,7 @@ fragt vorher und wird abgelehnt, solange eine Session oder ein Lauf das Depot nu
 - **Dein Projekt.** Das Depot umfasst Programm und Konfiguration des Agenten, nicht `/work`. Was
   der Agent ins Projekt schreibt, bleibt dort wie in jeder Session; eine Wegwerf-Session lässt dich
   es prüfen, bevor es übernommen wird
-  ([SECURITY 5.2](../SECURITY.md#52-the-project-directory-work)).
+  ([SECURITY 5.2](../SECURITY.md#52-the-project-folder-work)).
 - **Dein eigener Nutzer auf dem Host.** Das Depot sind Dateien deines Nutzers. Jeder andere
   Prozess, der als du läuft, kann sie ändern wie jede Datei in deinem Home
   ([SECURITY 5.6](../SECURITY.md#56-other-known-limits),
@@ -215,7 +215,7 @@ fragt vorher und wird abgelehnt, solange eine Session oder ein Lauf das Depot nu
   verdeckter Kanal zwischen Sessions desselben Agenten, begrenzt durch das Format und 64 KiB,
   sichtbar im Audit-Log und geschlossen mit `credential_writeback = false`, um den Preis einer neuen
   Anmeldung, wenn das Token abläuft
-  ([SECURITY 5.7](../SECURITY.md#57-the-credential-file-of-the-depot)).
+  ([SECURITY 5.7](../SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation)).
 - **Das Konto, das ein Anmeldelauf speichert.** Der Wächter vergleicht Konten nur mit der
   gespeicherten Datei: Eine Session, die ein anderes Konto schreibt, wird abgelehnt (`AGENT_016`),
   aber ein Anmeldelauf, den du startest, darf jedes Konto speichern, weil eine Anmeldung genau dafür

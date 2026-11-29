@@ -87,19 +87,19 @@ the user service (HUM-284):
   (`loginctl list-users`, then `user@UID.service`; not in a chroot, not
   without systemd) and, as that user via `setpriv`, runs `systemctl --user
   daemon-reload`. If that user's `humanitld.service` is active and comes from
-  the package, it runs `humanitl daemon retire-if-idle`: the daemon itself
+  the package, it runs `humanitl daemon retire-if-idle`: the background service itself
   decides, under the lock a start takes its claim with, that no agent session
   holds it, and from then on no session can start. Only after `retired` does
   `systemctl --user restart humanitld.service` start the new version. A
-  session that runs keeps its daemon; a daemon from this version on ends by
+  session that runs keeps its background service; a background service from this version on ends by
   itself once the session is over, and the next connection starts the new
   program through the socket. Until then the app shows the version notice
-  with a "Update daemon" button. The daemon of 0.0.6 does not know the
+  with a "Update background service" button. The background service of 0.0.6 does not know the
   request; for it `postinst` asks `humanitl --json daemon status` and runs
-  `try-restart` only on `agent_session` `none`. That old daemon reports
+  `try-restart` only on `agent_session` `none`. That old background service reports
   `stopped` for the whole of a start, so a start that runs or begins before
   the restart can be cut off; only this one upgrade has that window. Every call as
-  the user runs under a root-side `timeout`, detached from the terminal, and
+  the user runs under a root-side `timeout`, separated from the terminal, and
   `policy-rc.d` returning 101 forbids the restart.
 - `postrm` runs the same `daemon-reload` after `remove` and `purge`.
 
@@ -139,7 +139,7 @@ bubblewrap 0.12.0, with `systemd-run --user` and the same properties: the escape
 tests (`tests/escape/run.sh`) pass under it with 124 of 124 cases, including the
 three sandbox guarantees and the agent's terminal; a writable project under
 `$HOME` is writable in the sandbox; node, python3 and java run under it. This
-matters because **every child of the daemon inherits the restrictions of the
+matters because **every child of the background service inherits the restrictions of the
 unit**: the sandbox backend, the shim and the agent. What stands here applies to
 the agent as well.
 
@@ -157,19 +157,19 @@ below.
 
 | Line | Reason |
 |---|---|
-| `Type=notify` | The daemon sends `READY=1` as soon as token and socket are in place. |
+| `Type=notify` | The background service sends `READY=1` as soon as token and socket are in place. |
 | `NoNewPrivileges=yes` | bubblewrap runs without setuid through user namespaces and needs no new privileges. |
-| `PrivateTmp=yes` | The daemon's `/tmp` is its own. A project under `/tmp` is therefore invisible to it. |
+| `PrivateTmp=yes` | The background service's `/tmp` is its own. A project under `/tmp` is therefore invisible to it. |
 | `ProtectSystem=strict` | In a user unit, everything is read-only afterwards except `$HOME`, the runtime directory and the API file systems (measured, not read). |
-| `ReadWritePaths=-%h/.local/share/humanitl -%h/.config/humanitl -%t/humanitl` | The three directories of the daemon, each with `-`, because systemd does not start a unit with a missing path. |
+| `ReadWritePaths=-%h/.local/share/humanitl -%h/.config/humanitl -%t/humanitl` | The three directories of the background service, each with `-`, because systemd does not start a unit with a missing path. |
 | `PrivateIPC=yes`, `PrivateMounts=yes`, `PrivateUsers=yes` | Own IPC and mount namespaces, only the own user visible. |
-| `ProtectClock=yes`, `ProtectControlGroups=yes` | Clock and cgroups are none of the daemon's business. |
+| `ProtectClock=yes`, `ProtectControlGroups=yes` | Clock and cgroups are none of the background service's business. |
 | `ProtectProc=invisible` | Processes of other users are invisible. |
 | `KeyringMode=private`, `LockPersonality=yes`, `RestrictRealtime=yes` | Standard hardening without effect on the sandbox. |
 | `RestrictFileSystems=~@privileged-api` | No file systems such as `bpf` or `debugfs`. |
 | `CapabilityBoundingSet=CAP_SYS_ADMIN` | A user service has no capabilities; the bound acts on programs with file capabilities. It must not be empty (see below). |
 | `SystemCallFilter=@system-service @mount @sandbox sethostname`, `SystemCallErrorNumber=EPERM` | `@mount`, because bubblewrap mounts and calls `pivot_root`; `@sandbox`, because the shim sets its own seccomp filter with `seccomp(2)`; `sethostname`, because bubblewrap names the UTS namespace of the sandbox `sandbox` ("Can't set hostname to sandbox" without it). The host name of the machine does not change. |
-| `SystemCallFilter=~@module` | `init_module`, `finit_module` and `delete_module` stay denied for the daemon and every child. The allow list above does not reach them either; this line says so by name (HUM-529). |
+| `SystemCallFilter=~@module` | `init_module`, `finit_module` and `delete_module` stay denied for the background service and every child. The allow list above does not reach them either; this line says so by name (HUM-529). |
 | `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK` | bubblewrap needs `AF_NETLINK` for `lo` in the namespace, the proxy needs IPv4 and IPv6 to reach the destination. |
 
 ### What is left out on purpose
@@ -184,17 +184,17 @@ below.
 | `MemoryDenyWriteExecute=yes` | Inherited by the agent: node (V8) aborts at start with "Check failed: 12 == (*__errno_location ())", as does every other JIT runtime. |
 | `CapabilityBoundingSet=` (empty) | bubblewrap does not start. |
 | `SystemCallArchitectures=native` | The shim checks its own filter with an x32 call of `socket` and dies of `SIGSYS`; the sandbox does not start (`SANDBOX_016`, "families not reported"). |
-| `PrivateDevices=yes` | Without `/dev/ptmx` the daemon opens no terminal for the agent (`TERM_002`, "cannot open a pseudo terminal"). |
+| `PrivateDevices=yes` | Without `/dev/ptmx` the background service opens no terminal for the agent (`TERM_002`, "cannot open a pseudo terminal"). |
 | `UMask=0077` | Inherited by the agent: every file it creates in the project would get other permissions than without Humanitl. |
 | `ProtectHome=read-only` | A project under `$HOME` would be read-only in the sandbox; `sandbox.work_mode = rw` is the default. |
 | `ProcSubset=pid` | `humanitl doctor` reads `/proc/sys/kernel/*` and `/proc/modules`; those findings would be lost. |
-| `ProtectKernelModules=yes` | Puts a read-only tmpfs over `/usr/lib/modules` in the daemon's mount namespace. bubblewrap binds `/usr` recursively and carries that mount into the sandbox, where the shim refuses it as a mount outside the plan (`SANDBOX_049`): with Humanitl 0.4.0 no session started through the daemon. The kernel level also lost the modules of its guest kernel (`SANDBOX_045`). A user service has no `CAP_SYS_MODULE` and loads no module anyway; the module calls stay filtered (`SystemCallFilter=~@module`). Exposure 3.7 before, 3.8 without it (HUM-529). |
+| `ProtectKernelModules=yes` | Puts a read-only tmpfs over `/usr/lib/modules` in the background service's mount namespace. bubblewrap binds `/usr` recursively and carries that mount into the sandbox, where the shim refuses it as a mount outside the plan (`SANDBOX_049`): with Humanitl 0.4.0 no session started through the background service. The isolation level "Own kernel" also lost the modules of its guest kernel (`SANDBOX_045`). A user service has no `CAP_SYS_MODULE` and loads no module anyway; the module calls stay filtered (`SystemCallFilter=~@module`). Exposure 3.7 before, 3.8 without it (HUM-529). |
 | `PrivateNetwork`, `IPAddressDeny` | The proxy has to reach the destination that a person approves. |
 
 ### Projects outside `$HOME`
 
 Under `ProtectSystem=strict`, a project outside the home directory, for example
-under `/srv` or on a separate disk, is read-only for the daemon and therefore in
+under `/srv` or on a separate disk, is read-only for the background service and therefore in
 the sandbox. A drop-in for the unit makes it writable:
 
 ```sh
@@ -204,20 +204,20 @@ systemctl --user edit humanitld.service
 systemctl --user restart humanitld.service
 ```
 
-A project under `/tmp` is invisible to the daemon because of `PrivateTmp`.
+A project under `/tmp` is invisible to the background service because of `PrivateTmp`.
 
 <a id="xdg_runtime_dir-ohne-logind"></a>
 
 ## XDG_RUNTIME_DIR without logind
 
-Socket and token of the daemon live in the runtime directory
+Socket and token of the background service live in the runtime directory
 `$XDG_RUNTIME_DIR/humanitl`. If `XDG_RUNTIME_DIR` is unset and there is no
-`/run/user/<uid>`, for example without logind, daemon, command line and app fall
+`/run/user/<uid>`, for example without logind, background service, command line and app fall
 back to `$TMPDIR/humanitl-<uid>`. Any other account can create that name first.
 Humanitl refuses such a foreign directory (`DAEMON_001`, `DAEMON_004`) and does
 not start while it is there ([SECURITY.md](SECURITY.md)).
 
-The fix is a runtime directory of your own under your home directory. Daemon,
+The fix is a runtime directory of your own under your home directory. Background service,
 command line and app must see the same variable, so it belongs in the login and
 not in front of a single command. Create the directory once:
 
@@ -245,20 +245,20 @@ Which file that is depends on the shell:
 - Display managers without a systemd session usually read `~/.profile`. Whoever
   starts the app from there adds the line there as well.
 
-The line takes effect after the next login. From then on daemon, command line
+The line takes effect after the next login. From then on background service, command line
 and app find the same directory. That the clients find it without this line is
 HUM-222.
 
 ## Runtime directory on macOS
 
-On macOS socket and token lie in `~/Library/Application Support/Humanitl/run`, for daemon, CLI and
+On macOS socket and token lie in `~/Library/Application Support/Humanitl/run`, for background service, CLI and
 app alike. `XDG_RUNTIME_DIR` is not part of a macOS session, and `/run/user` does not exist.
 
 Only when that path is too long for a Unix socket (104 bytes, which takes a very long account
 name) do all three use `$TMPDIR/humanitl-<uid>` instead; macOS clears that directory of files
 nobody touched for three days. If a client refuses the directory there, compare it with `ls -ld`:
 it has to belong to your account with mode `0700`. Correct the mode with `chmod 700`. A directory
-that belongs to another account takes an administrator to remove. Then restart the daemon, so it
+that belongs to another account takes an administrator to remove. Then restart the background service, so it
 writes socket and token anew:
 
 ```sh
@@ -327,14 +327,14 @@ checked yet.
 | Check | Debian 13 GNOME Wayland (Intel) | Debian 13 KDE Wayland (NVIDIA proprietary) | Ubuntu 24.04 GNOME X11 |
 |---|---|---|---|
 | `sudo apt install ./humanitl_…deb` on a fresh VM, then `humanitl daemon install` and `humanitl daemon status` with exit 0 | | | |
-| App starts, setup shows the daemon green | | | |
+| App starts, setup shows the background service green | | | |
 | Tray icon (GNOME needs the extension "AppIndicator and KStatusNotifierItem Support"; the setup points it out) | | | |
 | Window sharp and complete at 200 % scaling | | | |
-| Notification for a held request | | | |
+| Notification for a request that waits for a decision | | | |
 | Sandbox start with a writable project under `$HOME` under the unit | | | |
 | Impeller renders (window not black, `humanitl doctor` without `DOCTOR_010`) | | | |
 | AppImage starts without bundled GTK | | | |
-| [Install guide](guides/install.md) and [first session](guides/first-session.md) followed step by step on a fresh Debian 13 VM with only the `.deb`, until the first held request, in under 15 minutes | | | |
+| [Install guide](guides/install.md) and [first session](guides/first-session.md) followed step by step on a fresh Debian 13 VM with only the `.deb`, until the first request that waits for a decision, in under 15 minutes | | | |
 
 If Impeller fails on a driver (black window, crash at start), the finding goes
 into this table with driver and version. The release build has no fallback to
