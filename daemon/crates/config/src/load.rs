@@ -290,6 +290,7 @@ pub fn load(sources: &Sources) -> Result<Resolved, Diagnostic> {
         diagnostics: merged,
         alias_uses,
         canonical_uses,
+        beneath,
         set_aside,
     } = merge;
 
@@ -340,6 +341,7 @@ pub fn load(sources: &Sources) -> Result<Resolved, Diagnostic> {
         origins,
         profiles,
         diagnostics,
+        beneath,
     })
 }
 
@@ -592,6 +594,9 @@ struct Merge {
     diagnostics: Vec<Diagnostic>,
     alias_uses: BTreeMap<String, Vec<AliasUse>>,
     canonical_uses: BTreeMap<String, Vec<(usize, Origin)>>,
+    /// Für Pfade, die Umgebung oder Kommandozeile setzten, die Herkunft
+    /// darunter (GitHub #144, [`Resolved::beneath`]).
+    beneath: BTreeMap<String, Origin>,
     /// Die Ebene, in der ein Pfad zuletzt beiseitegelegt wurde (HUM-283).
     /// Sie zählt für die Ansicht des aktiven Servers wie ein gesetzter Wert:
     /// Ein beiseitegelegter Endpunkt aus der Umgebung lässt den des Eintrags
@@ -600,6 +605,24 @@ struct Merge {
 }
 
 impl Merge {
+    /// Merkt sich vor einem Wert aus Umgebung oder Kommandozeile die
+    /// Herkunft darunter; die erste solche Ebene bestimmt sie, eine zweite
+    /// darüber (Kommandozeile über Umgebung) ändert sie nicht. Jede andere
+    /// Ebene, die den Wert danach setzt (eine Sperre), nimmt den Hinweis weg.
+    fn note_beneath(&mut self, path: &str, origin: &Origin) {
+        if matches!(origin, Origin::Env(_) | Origin::Cli) {
+            if let Some(below) = self
+                .origins
+                .get(path)
+                .filter(|below| !matches!(below, Origin::Env(_) | Origin::Cli))
+            {
+                self.beneath.insert(path.to_owned(), below.clone());
+            }
+        } else {
+            self.beneath.remove(path);
+        }
+    }
+
     /// Beginnt mit den Vorgabewerten: jedes Blatt des Schemas hat eine
     /// Herkunft, auch das, das niemand anfasst.
     fn new() -> Self {
@@ -612,6 +635,7 @@ impl Merge {
             diagnostics: Vec::new(),
             alias_uses: BTreeMap::new(),
             canonical_uses: BTreeMap::new(),
+            beneath: BTreeMap::new(),
             set_aside: BTreeMap::new(),
         }
     }
@@ -762,6 +786,7 @@ impl Merge {
                 // Schlüssel ginge an ein Ziel, das niemand mehr meint. Eine
                 // höhere Ebene mit einer sauberen Adresse setzt ihn wieder.
                 self.flat.remove(&entry.path);
+                self.beneath.remove(&entry.path);
                 self.origins.insert(entry.path.clone(), Origin::Default);
                 self.alias_uses.remove(&entry.path);
                 self.canonical_uses.remove(&entry.path);
@@ -825,6 +850,7 @@ impl Merge {
                     .push((layer, entry.origin.clone()));
             }
 
+            self.note_beneath(&entry.path, &entry.origin);
             self.origins.insert(entry.path.clone(), entry.origin);
             self.flat.insert(entry.path, entry.value);
         }

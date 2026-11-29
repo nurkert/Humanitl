@@ -731,6 +731,7 @@ impl FlowHandler {
         let report = self.inner.scanner.scan(&request, &[]);
         let mut record = FlowRecord::new(&flow, meta);
         record.findings_truncated = report.truncated;
+        record.error = Some(tls_observe::flow_error(failure));
         self.inner.queue.registry().insert(record);
         self.inner.queue.publish(flow.received_event());
         // Erst nach `Received`: Vorher gibt es die Zeile nicht, die der Grund
@@ -1694,6 +1695,11 @@ impl FlowHandler {
         {
             Ok(upstream) => {
                 let status = upstream.status().as_u16();
+                // Vor `ResponseHeaders`: Wer das Ereignis liest, findet die
+                // Adresse schon am Datensatz (GitHub #144).
+                if let Some(peer) = upstream.extensions().get::<upstream::PeerAddress>() {
+                    self.inner.queue.registry().set_peer(flow.id, peer.0);
+                }
                 if self
                     .apply(&mut flow, TransitionInput::Respond { status })
                     .is_err()
@@ -1726,6 +1732,12 @@ impl FlowHandler {
             }
             Err(failure) => {
                 let error = failure.error;
+                // Stand die Verbindung schon, bevor der Weg scheiterte, etwa am
+                // TLS-Handschlag, gilt ihre Adresse wie nach einer Antwort
+                // (GitHub #144); vor `Failed`.
+                if let Some(peer) = failure.peer {
+                    self.inner.queue.registry().set_peer(flow.id, peer);
+                }
                 // Der Befund des Wegs, etwa eines Entscheidungs-Proxys, der
                 // `407` sagt, geht ungekürzt an den Fluss (HUM-511).
                 // Ein Befund des Wegs, der die Frist schon beschreibt

@@ -7379,3 +7379,120 @@ fn settings_without_a_terminal_points_to_config_get_and_set() {
     assert_eq!(value["code"], "CLI_004");
     assert_eq!(value["fix"]["command"], "humanitl config get");
 }
+
+/// `humanitl sessions` gegen den Fake (GitHub #144): ein Block je Sitzung
+/// mit jedem Feld in seiner langen Form, die Zeile des Hintergrunddiensts
+/// und darunter die Moduszeile.
+#[test]
+fn sessions_shows_every_field_of_the_status_and_the_mode_line() {
+    let harness = Harness::new();
+    let _server = FakeServer::start(&harness);
+    let output = harness.run(["sessions"]);
+    let text = stdout(&output);
+    assert_eq!(code(&output), 0, "{text}{}", stderr(&output));
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[0].starts_with("Session "), "{text}");
+    assert!(lines[0].contains("· running ·"), "{text}");
+    for expected in [
+        "for a decision",
+        "Namespaces (shared kernel)",
+        "minimum met",
+        "Direct",
+        "Ask",
+        "on this computer",
+        "No changes waiting",
+        "Background service ",
+    ] {
+        assert!(text.contains(expected), "{expected:?} missing:\n{text}");
+    }
+    let service = lines
+        .iter()
+        .position(|line| line.starts_with("Background service "))
+        .expect("the line of the background service");
+    let mode = lines
+        .iter()
+        .position(|line| line.contains("asked in the app"))
+        .expect("the mode line");
+    assert!(
+        service < mode,
+        "the mode line stays below the block:\n{text}"
+    );
+}
+
+/// `--json sessions` behält seine Schlüssel und trägt dazu `status` mit dem
+/// Schnappschuss der Sitzung (GitHub #144).
+#[test]
+fn json_sessions_keeps_its_keys_and_adds_the_status() {
+    let harness = Harness::new();
+    let _server = FakeServer::start(&harness);
+    let output = harness.run(["--json", "sessions"]);
+    let text = stdout(&output);
+    let value: serde_json::Value =
+        serde_json::from_str(text.trim()).unwrap_or_else(|error| panic!("{error}: {text}"));
+    for key in [
+        "session_id",
+        "sandbox_id",
+        "state",
+        "ask_mode",
+        "terminal_clients",
+    ] {
+        assert!(value.get(key).is_some(), "{key} kept: {value}");
+    }
+    assert_eq!(
+        value["status"]["session_id"], value["session_id"],
+        "{value}"
+    );
+    assert_eq!(value["status"]["state"], "running", "{value}");
+    assert_eq!(
+        value["status"]["isolation"]["level"], "namespaces",
+        "{value}"
+    );
+    assert_eq!(value["status"]["network"]["mode"], "ask", "{value}");
+    assert_eq!(value["service"]["state"], "running", "{value}");
+}
+
+/// `humanitl sessions watch --json` schreibt je Ereignis ein JSON-Objekt auf
+/// eine Zeile: zuerst den Schnappschuss, dann den Hintergrunddienst, und
+/// läuft weiter, bis man es beendet (GitHub #144).
+#[test]
+fn sessions_watch_json_prints_one_object_per_event_and_line() {
+    use std::io::BufRead as _;
+
+    let harness = Harness::new();
+    let _server = FakeServer::start(&harness);
+    let mut child = harness
+        .command()
+        .args(["sessions", "watch", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let stdout = child.stdout.take().expect("stdout");
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines() {
+            let Ok(line) = line else { return };
+            if tx.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let mut lines = Vec::new();
+    let deadline = Instant::now() + PATIENCE;
+    while lines.len() < 2 && Instant::now() < deadline {
+        if let Ok(line) = rx.recv_timeout(Duration::from_millis(100)) {
+            lines.push(line);
+        }
+    }
+    let still_running = child.try_wait().expect("the child can be polled").is_none();
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(lines.len(), 2, "two lines within the patience: {lines:?}");
+    let first: serde_json::Value = serde_json::from_str(&lines[0]).expect("a JSON line");
+    let second: serde_json::Value = serde_json::from_str(&lines[1]).expect("a JSON line");
+    assert_eq!(first["snapshot"]["state"], "running", "{first}");
+    assert!(first["snapshot"]["revision"].as_u64() >= Some(1), "{first}");
+    assert!(second["daemon"]["version"].is_string(), "{second}");
+    assert!(still_running, "watch follows until it is ended");
+}

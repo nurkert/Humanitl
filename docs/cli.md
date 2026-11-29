@@ -2312,16 +2312,43 @@ restart are not offered.
 
 ## `humanitl sessions`
 
-`humanitl sessions` without a subcommand prints the running session, or the one a start here would
-get with the same flags as `humanitl run` (`--profile`, `--ask`, `--llm`), its state and its mode
-line: who decides a request without a rule. With `hold.ask_mode = "upstream"` the line reads
+`humanitl sessions` without a subcommand asks the background service for the status of every
+session (`Sessions{follow: false}`, ADR-0026 point 1, GitHub #144) and prints one block per session
+with every field in its long form, in the order of the status line: the requests that wait for a
+decision with the nearest deadline (`2 wait for a decision · 0:42`, and `+3 in other sessions`),
+the last request Humanitl did not deliver (`Blocked: registry.npmjs.org · deadline passed`), the
+isolation level with its sandbox backend and whether the minimum isolation level is met, the
+folder mode, the network mode (`Ask`, `Ask · nobody is asked` for `hold.ask_mode = "none"`,
+`Decision proxy`, with `paused` during a pause), the model server with its setting level and where
+it is (`local`, `LAN`, `CLOUD` or `not checked yet`, never guessed), the agent with its version from
+the isolated installation and its source, the changes waiting in a working copy, and the decision
+deadlines that passed. Below the blocks stands the line of the background service
+(`Background service 0.8.0 · running` or `… · 1 problem`, the problems as diagnostic blocks on
+`stderr`). The words come from `daemon/bin/humanitl/src/status_text.rs`; nothing is computed in
+the command line (ADR-0018).
+
+Below that stays the mode line of the running session, or of the one a start here would
+get with the same flags as `humanitl run` (`--profile`, `--ask`, `--llm`):
+who decides a request without a rule. With `hold.ask_mode = "upstream"` the line reads
 `without a rule: decided by HOST:PORT` and says who resolves names and what follows from that
 (HUM-512); `humanitl sandbox plan` prints the same line. While a session runs, the first line says
 how many terminals hang on it, and `open in no terminal` when none does, for example after the
 terminal of `humanitl go` closed (GitHub #13); the background service counts them, a background service before contract
-1.62 does not, and then the line says nothing about it. `--json` prints `session_id`, `state`,
-`ask_mode`, `egress` and `terminal_clients` (`null` before 1.62). `humanitl sessions summary ID`
-shows what a session left in the project.
+1.62 does not, and then the line says nothing about it. A background service before contract
+1.64 does not know `Sessions`; then the command prints the session line as before instead of the
+blocks. `--json` prints `session_id`, `state`, `ask_mode`, `egress` and `terminal_clients` (`null`
+before 1.62), and `status` with the snapshot of the session and `service` with the background
+service (both `null` before 1.64), with the field names of the contract and enum values as
+lower-case names (`this_project`, `working_copy`, `deadline_passed`).
+
+`humanitl sessions watch [SESSION] --json` calls `Sessions{follow: true}` and prints one JSON
+object per event and line: `{"snapshot": …}`, `{"daemon": …}` or `{"ended_session_id": "…"}`, one JSON value per line rather than one per call; diagnostics in it carry code, severity, title, why and fix like every diagnostic of the command line, a layer whose changes this system does not count says `not_counted`. A
+new complete snapshot comes whenever a field changes, at most four per second per session; a
+countdown is no change, so a client counts down from `holds.nearest_deadline` and corrects its clock
+with `server_time`. `revision` rises with every change of a session's status. `SESSION` limits the
+stream to one session. Without `--json` the command prints the long forms of each new snapshot; the
+status line and `--plain` follow with item 1.3a of sprint 9. `humanitl sessions summary ID` shows
+what a session left in the project.
 
 ## The switches of every subcommand
 
@@ -2331,7 +2358,7 @@ after the subcommand; both work.
 
 | Switch | Effect |
 |---|---|
-| `--json` | Machine-readable output: exactly one JSON value on `stdout`, Diagnostics included. Hints on `stderr` are dropped; what a subcommand writes in JSON mode is described with it. |
+| `--json` | Machine-readable output: exactly one JSON value on `stdout`, Diagnostics included; `humanitl sessions watch` follows a stream and writes one JSON value per line instead. Hints on `stderr` are dropped; what a subcommand writes in JSON mode is described with it. |
 | `--config PATH` | Reads this configuration file instead of the one in the user's configuration directory. The path applies to this call and changes nothing about the user's file. |
 | `-v`, `--verbose` | Explains what is happening: hints that otherwise stay silent (`Renderer::detail`). Giving it several times works (`-vv`), today without a further level. |
 | `-q`, `--quiet` | Only the result, no hints: `Renderer::note` no longer writes anything to `stderr`. Excludes `-v`; Diagnostics and errors remain. |

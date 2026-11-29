@@ -1,0 +1,36 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-sessions-watch 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-sessions\-watch \- Follow the status of every session as it changes
+.SH SYNOPSIS
+\fBhumanitl sessions watch\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fISESSION\fR] 
+.SH DESCRIPTION
+.PP
+Follow the status of every session as it changes.
+.PP
+Prints a new complete status whenever something in it changes, at most four times a second per session; with \-\-json one JSON object per line, with the key \fBsnapshot\fR, \fBdaemon\fR or \fBended_session_id\fR. A countdown is no change: the deadline stands in the status, and \fBserver_time\fR corrects the clock. Ends when the background service closes the stream.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fISESSION\fR]
+Only this session; without it every session of the background service
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-sessions\fR(1)

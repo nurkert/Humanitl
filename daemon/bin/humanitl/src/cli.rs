@@ -161,13 +161,17 @@ pub enum Cmd {
         cmd: FlowsCmd,
     },
 
-    /// Show the session and who decides a request without a rule.
+    /// Show what every session is doing.
     ///
-    /// With a subcommand, it shows what the agent left in the project during
-    /// a session. Without a subcommand: the running session, or the one a
-    /// start here would get, its state and the mode line: who decides a
-    /// request without a rule, with `hold.ask_mode = "upstream"` the decision
-    /// proxy as `HOST:PORT` and who resolves names.
+    /// Without a subcommand: one block per session with every field of its
+    /// status (requests that wait for a decision, the last block, isolation
+    /// level, folder mode, network mode, model server, agent, changes and
+    /// passed deadlines), the line of the background service, and below it
+    /// the mode line: who decides a request without a rule, with
+    /// `hold.ask_mode = "upstream"` the decision proxy as `HOST:PORT` and
+    /// who resolves names. Without a running session, the state and mode
+    /// line of the one a start here would get. `watch` follows the status;
+    /// `summary` shows what the agent left in the project during a session.
     Sessions {
         /// Was mit den Läufen geschehen soll; ohne Unterkommando die
         /// Moduszeile der Sitzung (HUM-512).
@@ -1227,6 +1231,20 @@ pub enum SessionsCmd {
         /// The id of the sandbox run.
         #[arg(value_name = "ID")]
         id: String,
+    },
+    /// Follow the status of every session as it changes.
+    ///
+    /// Prints a new complete status whenever something in it changes, at
+    /// most four times a second per session; with --json one JSON object
+    /// per line, with the key `snapshot`, `daemon` or `ended_session_id`.
+    /// A countdown is no change: the deadline stands in the status, and
+    /// `server_time` corrects the clock. Ends when the background service
+    /// closes the stream.
+    Watch {
+        /// Only this session; without it every session of the background
+        /// service.
+        #[arg(value_name = "SESSION")]
+        session: Option<String>,
     },
 }
 

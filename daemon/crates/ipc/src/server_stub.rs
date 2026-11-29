@@ -319,6 +319,27 @@ pub trait DaemonApi: Send + Sync + 'static {
         .why("this background service keeps no project register".to_owned())
         .build())
     }
+
+    /// Der Stand jeder Sitzung (GitHub #144, [`crate::status`]).
+    ///
+    /// Die Vorgabe antwortet `IPC_006`: Ein Dienst ohne Sitzungen hat keinen
+    /// Stand zu melden.
+    ///
+    /// # Errors
+    ///
+    /// [`Diagnostic`] mit `IPC_006`.
+    fn sessions(
+        &self,
+        request: v1::SessionsRequest,
+    ) -> Result<BoxStream<v1::SessionsEvent>, Diagnostic> {
+        let _ = request;
+        Err(Diagnostic::builder(
+            humanitl_core::diagnostics::codes::IPC_006,
+            humanitl_core::Severity::Error,
+        )
+        .why("this background service reports no session status".to_owned())
+        .build())
+    }
 }
 
 /// Der tonic-Dienst über einem beliebigen [`DaemonApi`].
@@ -505,6 +526,7 @@ impl<T: DaemonApi> v1::humanitl_server::Humanitl for DaemonService<T> {
     type TerminalStream = BoxStream<Result<v1::TerminalOutput, Status>>;
     type DiscoverLlmStream = BoxStream<Result<v1::DiscoverResult, Status>>;
     type UpdateStream = BoxStream<Result<v1::UpdateEvent, Status>>;
+    type SessionsStream = BoxStream<Result<v1::SessionsEvent, Status>>;
 
     async fn get_info(&self, request: Request<()>) -> Result<Response<v1::Info>, Status> {
         self.check_token(&request)?;
@@ -795,6 +817,17 @@ impl<T: DaemonApi> v1::humanitl_server::Humanitl for DaemonService<T> {
             .projects(request.into_inner())
             .await
             .map(Response::new)
+            .map_err(|diagnostic| diagnostic_to_status(&diagnostic))
+    }
+
+    async fn sessions(
+        &self,
+        request: Request<v1::SessionsRequest>,
+    ) -> Result<Response<Self::SessionsStream>, Status> {
+        self.check_token(&request)?;
+        self.api
+            .sessions(request.into_inner())
+            .map(|stream| Response::new(ok_stream(stream)))
             .map_err(|diagnostic| diagnostic_to_status(&diagnostic))
     }
 }

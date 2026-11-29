@@ -178,6 +178,33 @@ fn cli_overrides_env() {
     assert_eq!(resolved.origin("hold.timeout_secs"), Some(&Origin::Cli));
 }
 
+/// Umgebung und Kommandozeile sind Hinweise (ADR-0025 Punkt 1, GitHub
+/// #144): Die Auflösung merkt sich die Herkunft, die der Wert ohne sie
+/// hätte; die Kommandozeile über der Umgebung ändert sie nicht.
+#[test]
+fn env_and_cli_keep_the_origin_beneath() {
+    let files = expect_ok(&all_files());
+    let below = files.origin("hold.timeout_secs").cloned();
+    assert!(below.is_some());
+    assert_eq!(files.beneath("hold.timeout_secs"), None);
+
+    let env =
+        expect_ok(&all_files().with_env(Env::from_pairs([("HUMANITL_HOLD__TIMEOUT_SECS", "42")])));
+    assert_eq!(env.beneath("hold.timeout_secs"), below.as_ref());
+
+    let both = expect_ok(
+        &all_files()
+            .with_env(Env::from_pairs([("HUMANITL_HOLD__TIMEOUT_SECS", "42")]))
+            .with_cli([("hold.timeout_secs", "7")]),
+    );
+    assert_eq!(both.beneath("hold.timeout_secs"), below.as_ref());
+    assert_eq!(
+        expect_ok(&Sources::empty().with_cli([("hold.timeout_secs", "7")]))
+            .beneath("hold.timeout_secs"),
+        Some(&Origin::Default)
+    );
+}
+
 #[test]
 fn the_whole_ladder_in_one_go() {
     let sources = all_files()

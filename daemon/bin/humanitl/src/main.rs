@@ -41,6 +41,7 @@ mod prefix;
 mod render;
 // Die Ladeanimation von `humanitl go` (HUM-496).
 mod splash;
+mod status_text;
 mod tty;
 // Die Bildschirme im Terminal (GitHub #6): seit GitHub #7 die Einstellungen.
 // Erststart von `go`, Interceptor und Hilfe der Präfixtaste kommen mit ihren

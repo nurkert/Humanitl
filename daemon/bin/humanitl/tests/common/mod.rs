@@ -924,6 +924,12 @@ impl DaemonApi for SilentExport {
     async fn list_flows(&self, request: v1::ListFlowsRequest) -> Result<v1::FlowPage, Diagnostic> {
         self.inner.list_flows(request).await
     }
+    fn sessions(
+        &self,
+        request: v1::SessionsRequest,
+    ) -> Result<BoxStream<v1::SessionsEvent>, Diagnostic> {
+        self.inner.sessions(request)
+    }
     async fn get_flow(&self, id: FlowId) -> Result<v1::FlowDetail, Diagnostic> {
         self.inner.get_flow(id).await
     }

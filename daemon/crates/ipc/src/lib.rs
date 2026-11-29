@@ -34,7 +34,9 @@
 //!   Sitzung spielt (`humanitld --fake`, HUM-005),
 //! - [`validate`] mit den Prüfungen, die für beide Dienste dieselben sind,
 //! - [`config_rpc`] und [`llm_key`] mit dem Lesen und Schreiben der
-//!   Einstellungen und des Zugangsschlüssels (HUM-069, HUM-140).
+//!   Einstellungen und des Zugangsschlüssels (HUM-069, HUM-140),
+//! - [`status`] mit der `Sessions`-RPC: dem Stand jeder Sitzung als
+//!   vollständiger Schnappschuss (GitHub #144).
 //!
 //! [`server`] und [`fake`] erfüllen denselben Vertrag (ADR-0003, ADR-0018);
 //! ein Client soll den Unterschied nicht sehen können. Alles, was dafür an
@@ -51,6 +53,17 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
+/// `64` seit dem Stand jeder Sitzung (GitHub #144, ADR-0026 Punkt 1): die
+/// RPC `Sessions` mit `SessionsRequest` und dem Strom aus `SessionsEvent`
+/// (`SessionStatus`, `DaemonStatus`, `ended_session_id`), die Nachrichten
+/// der Felder (`Holds`, `AgentStatus`, `ModelServerStatus`,
+/// `IsolationStatus`, `FolderStatus`, `NetworkStatus`, `PendingChanges`,
+/// `LastBlock`, `Expiries`), die Enums `ServiceState`, `AgentSource`,
+/// `Reach`, `FolderMode`, `NetworkMode`, `SettingLevel` und `WhyOutcome`,
+/// und `Info.capabilities` nennt `sessions.status`. Ein Daemon davor
+/// antwortet `UNIMPLEMENTED`.
+/// `63` waren die Marke eines Modellservers im eigenen Netz und die Sperre
+/// der Cloud-Inferenz als Wert der Sitzung (#115, #113).
 /// `62` seit dem Terminal, das sich schließen lässt (#13):
 /// `SandboxEvent.Status.terminal_clients` und `ProjectEntry.terminal_clients`
 /// zählen die Clients am Terminal des Agenten, damit `humanitl sessions` und
@@ -347,7 +360,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 63;
+pub const PROTO_MINOR: u32 = 64;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).
@@ -401,6 +414,7 @@ pub mod sandbox;
 pub mod server;
 pub mod server_stub;
 pub mod session;
+pub mod status;
 pub mod summary;
 pub mod terminal;
 /// Werkzeug, das nur die Unit-Tests dieser Crate benutzen (HUM-267).

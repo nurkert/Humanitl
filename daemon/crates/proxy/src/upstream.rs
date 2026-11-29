@@ -185,6 +185,12 @@ pub fn roots_from_pem(pem: &[u8]) -> Vec<CertificateDer<'static>> {
     CertificateDer::pem_slice_iter(pem).flatten().collect()
 }
 
+/// Die angeheftete Adresse, mit der eine Antwort ankam (GitHub #144): in den
+/// Extensions der Antwort von [`Upstream::forward`], wenn Humanitl selbst
+/// aufgelöst hat. Hinter einem Entscheidungs-Proxy, der auflöst, fehlt sie.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerAddress(pub std::net::IpAddr);
+
 /// Der Rumpf, der zum Ziel geht.
 ///
 /// Fast immer [`Outgoing::Buffered`]: Der Rumpf liegt vollständig vor, weil
@@ -289,9 +295,22 @@ pub struct ForwardError {
     /// abgelehnt wurde; der Handler stellt `PROXY_016` mit einer Regel an
     /// den Fluss, wie `PROXY_008` zu einer privaten Adresse.
     pub local_name: bool,
+    /// Die angeheftete Adresse, wenn die Verbindung dorthin schon stand, als
+    /// der Weg scheiterte, etwa am TLS-Handschlag (GitHub #144); der Status
+    /// ordnet damit den Modellserver auch nach einem Fehlschlag ein.
+    pub peer: Option<std::net::IpAddr>,
 }
 
 impl ForwardError {
+    /// Derselbe Fehler, nachdem die Verbindung zu `peer` schon stand.
+    #[must_use]
+    pub const fn after_connecting(mut self, peer: Option<std::net::IpAddr>) -> Self {
+        if self.peer.is_none() {
+            self.peer = peer;
+        }
+        self
+    }
+
     /// Ordnet einen gescheiterten TLS-Handschlag ein.
     ///
     /// `tokio-rustls` reicht den Fehler von rustls als innere Ursache eines
@@ -314,6 +333,7 @@ impl ForwardError {
             untrusted_issuer: unknown_issuer.then_some(source),
             diagnostic: None,
             local_name: false,
+            peer: None,
         }
     }
 
@@ -325,6 +345,7 @@ impl ForwardError {
             untrusted_issuer: None,
             diagnostic: Some(Box::new(diagnostic)),
             local_name: false,
+            peer: None,
         }
     }
 
@@ -336,6 +357,7 @@ impl ForwardError {
             untrusted_issuer: None,
             diagnostic: None,
             local_name: true,
+            peer: None,
         }
     }
 }
@@ -347,6 +369,7 @@ impl From<UpstreamError> for ForwardError {
             untrusted_issuer: None,
             diagnostic: None,
             local_name: false,
+            peer: None,
         }
     }
 }
@@ -600,6 +623,17 @@ impl Upstream {
                     }
                 }
             })?;
+        // Ab hier steht die Verbindung: Jeder spätere Fehlschlag nennt die
+        // Adresse, mit der sie stand (GitHub #144).
+        self.secure(request, route)
+            .await
+            .map_err(|failure| failure.after_connecting(resolved))
+    }
+
+    /// Der Teil von [`Upstream::open`] nach dem Verbinden: TLS, wenn das
+    /// Ziel es verlangt.
+    async fn secure(&self, request: &HttpRequest, route: Route) -> Result<Opened, ForwardError> {
+        let authority = &request.authority;
         let Route {
             stream,
             form,
@@ -697,7 +731,8 @@ impl Upstream {
                 // (HUM-555).
                 (Some(_), Failed::Closed) => ForwardError::from(UpstreamError::ProxyClosed),
                 (_, failure) => ForwardError::from(failure.error()),
-            })?;
+            })
+            .map_err(|failure| failure.after_connecting(resolved))?;
         // Ein `407` auf eine Anfrage in absoluter Form kommt vom Proxy, nicht
         // vom Ziel. Der Agent hat keine Zugangsdaten für ihn und bekommt
         // `502`; der Befund sagt dem Menschen, was fehlt.
@@ -708,6 +743,10 @@ impl Upstream {
                 UpstreamError::Connect,
                 wants_credentials(proxy, &format!("the request to {}", request.authority)),
             ));
+        }
+        let mut response = response;
+        if let Some(ip) = resolved {
+            response.extensions_mut().insert(PeerAddress(ip));
         }
         Ok(response)
     }

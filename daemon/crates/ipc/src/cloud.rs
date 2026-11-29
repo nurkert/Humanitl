@@ -294,6 +294,7 @@ mod tests {
             origins: [(LlmCloud::KEY.to_owned(), from)].into_iter().collect(),
             profiles: Vec::new(),
             diagnostics: Vec::new(),
+            beneath: std::collections::BTreeMap::new(),
         }
     }
 

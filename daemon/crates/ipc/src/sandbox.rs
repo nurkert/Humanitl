@@ -129,6 +129,7 @@ mod cleanup;
 mod maintenance;
 mod project;
 mod proposal;
+mod status_facts;
 
 /// Der Name des Shims, wie er neben dem Daemon oder im Systempfad liegt.
 const SHIM_BINARY: &str = "humanitl-shim";
@@ -446,6 +447,8 @@ struct Running {
     /// Der Agent, dessen Depot diese Sitzung eingehängt hat (HUM-518);
     /// `humanitl agents remove` lehnt ab, solange sie läuft.
     depot_agent: Option<String>,
+    /// Was der Start für den Status dieser Sitzung festhält (GitHub #144).
+    marks: status_facts::StartMarks,
 }
 
 impl Running {
@@ -468,6 +471,18 @@ struct AgentFacts {
     command: String,
     /// Der `PATH` der Sandbox, wie der Bildschirm ihn zeigen darf.
     path: String,
+}
+
+impl AgentFacts {
+    /// Kommando und `PATH` des Plans, der gleich startet.
+    fn of(prepared: &Prepared) -> Self {
+        Self {
+            command: humanitl_sandbox::agent::shown_program(&prepared.session.command)
+                .map(|command| command.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: sandbox_path_of(prepared),
+        }
+    }
 }
 
 /// Was die `Sandbox`-RPC beantwortet.
@@ -765,6 +780,14 @@ struct Inner {
     /// Die abgelehnten Rückschriften der Zugangsdatei je Agent, bis zur
     /// nächsten Übernahme (HUM-520); `Agents` nennt sie im Status.
     writeback_refusals: account::Refusals,
+    /// Die Herkunft jedes Werts der Konfiguration, die ein Start für seine
+    /// Sitzung veröffentlicht hat (GitHub #144); daraus liest der Status die
+    /// Ebene eines Werts. Neben [`Inner::config`] gesetzt.
+    origins: RwLock<Arc<status_facts::SessionOrigins>>,
+    /// Was der Status einer Sitzung aus ihrem Plan liest, gemerkt je
+    /// [`Inner::generation`] (GitHub #144): Der Plan liest Profile von der
+    /// Platte und wird nur neu gebaut, wenn sich die Sitzung ändert.
+    status_cache: Mutex<Option<status_facts::Cached>>,
 }
 
 /// Woran der Dienst hängt, wenn eine Sitzung startet.
@@ -973,6 +996,8 @@ impl SandboxService {
                     .unwrap_or(humanitl_sandbox::agent::depot::KNOWN),
                 maintenance: Mutex::new(BTreeMap::new()),
                 writeback_refusals: Arc::default(),
+                origins: RwLock::new(Arc::default()),
+                status_cache: Mutex::new(None),
             }),
         }
     }
@@ -2740,6 +2765,12 @@ impl Inner {
             "session configuration resolved"
         );
 
+        let mut origins = self.origins.write().unwrap_or_else(PoisonError::into_inner);
+        *origins = Arc::new(status_facts::SessionOrigins {
+            origins: resolved.origins,
+            beneath: resolved.beneath,
+        });
+        drop(origins);
         let mut slot = self.config.write().unwrap_or_else(PoisonError::into_inner);
         *slot = Arc::new(resolved.config);
         drop(slot);
@@ -3483,6 +3514,7 @@ impl Inner {
             .map(|(run, _)| run)?;
         if let Some(notice) = choice.notice {
             tracing::info!(why = %notice.why, "sandbox.mode auto runs direct");
+            self.mark_folder_notice(&notice);
             launched.warnings.push(notice);
         }
         Ok(launched)
@@ -3680,7 +3712,7 @@ impl Inner {
         if let Some(pin) = &pinned {
             options.approved_work_dir = Some(pin.path.to_path_buf());
         }
-        let disposable = overlay.is_some();
+        let marks = status_facts::StartMarks::of(overlay.as_ref());
         // Das Backend hängt nur den Ordner ein, den der Daemon schon offen
         // hält (Review Runde 2): gleicher Ort und gleicher Inode.
         #[cfg(target_os = "linux")]
@@ -3723,7 +3755,7 @@ impl Inner {
         // Budgets aus `SnapshotLimits` decken ihn nach oben (HUM-043).
         // Eine Wegwerf-Sandbox schreibt nicht in das Projekt; was sie
         // hinterlässt, zeigt die obere Schicht (HUM-350).
-        let watched = if disposable {
+        let watched = if marks.working_copy {
             Ok(None)
         } else {
             crate::summary::SummaryWatch::start(
@@ -3751,12 +3783,7 @@ impl Inner {
                 "project snapshot taken before the sandbox starts"
             );
         }
-        let agent = AgentFacts {
-            command: humanitl_sandbox::agent::shown_program(&prepared.session.command)
-                .map(|command| command.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            path: sandbox_path_of(prepared),
-        };
+        let agent = AgentFacts::of(prepared);
         // Die Quelle, solange `running` noch leer ist: danach nennte
         // [`Inner::work_dir_source`] die der laufenden Sitzung.
         let work_dir_source = self.work_dir_source(&self.config(), &self.pending_choice(), plan);
@@ -3785,6 +3812,7 @@ impl Inner {
             shells: ShellRegistry::for_sandbox(sandbox),
             agent,
             depot_agent: prepared.depot_agent(),
+            marks,
         });
         drop(running);
         // Ab hier nennt die laufende Sandbox den Ordner; der des Starts gilt

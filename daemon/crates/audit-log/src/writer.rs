@@ -208,6 +208,13 @@ pub struct AuditHandle {
     /// Wahr, sobald der Schreiber schließt; nur unter dieser Sperre kommt ein
     /// Auftrag in den Kanal (siehe Modulkommentar).
     closing: Arc<Mutex<bool>>,
+    /// Wie viele Records verloren gingen, weil der Schreiber schon beendet
+    /// war (GitHub #144); der Status des Hintergrunddiensts nennt es.
+    dropped: Arc<std::sync::atomic::AtomicU64>,
+    /// Wie viele Flow-Ereignisse der Sink des Ereignisstroms verlor und mit
+    /// `audit.events_dropped` meldete (HUM-564, GitHub #144); der Status des
+    /// Hintergrunddiensts nennt es.
+    events_dropped: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl fmt::Debug for AuditHandle {
@@ -234,9 +241,32 @@ impl AuditHandle {
             );
             return;
         }
+        if let RecordKind::AuditEventsDropped(gap) = &kind {
+            self.events_dropped
+                .fetch_add(gap.dropped, std::sync::atomic::Ordering::Relaxed);
+        }
         if !self.send(Command::Record { session, kind }) {
+            self.dropped
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             tracing::warn!("the audit writer has ended; a record was dropped");
         }
+    }
+
+    /// Wie viele Records über dieses Handle und seine Klone verloren gingen,
+    /// weil der Schreiber schon beendet war; nie geschrieben, nie in der
+    /// Kette.
+    #[must_use]
+    pub fn dropped(&self) -> u64 {
+        self.dropped.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Wie viele Flow-Ereignisse über dieses Handle und seine Klone als
+    /// verloren gemeldet wurden (`audit.events_dropped`): Sie stehen nicht
+    /// im Log, nur die Lücke.
+    #[must_use]
+    pub fn events_dropped(&self) -> u64 {
+        self.events_dropped
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// Legt `command` in den Kanal, solange der Schreiber nicht schließt.
@@ -486,7 +516,12 @@ impl AuditWriter {
             .map_err(|err| not_writable(path, &format!("cannot start the writer thread: {err}")))?;
         Ok((
             Self {
-                handle: AuditHandle { tx, closing },
+                handle: AuditHandle {
+                    tx,
+                    closing,
+                    dropped: Arc::default(),
+                    events_dropped: Arc::default(),
+                },
                 join: Some(join),
                 diagnostics,
                 path: path.to_owned(),

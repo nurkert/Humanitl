@@ -12,6 +12,7 @@
 
 pub mod player;
 mod projects;
+mod sessions;
 pub mod state;
 
 use std::collections::BTreeMap;
@@ -108,6 +109,8 @@ pub struct FakeDaemon {
     /// Die Bitten von `humanitl app` an eine verbundene App, wie im Daemon
     /// (HUM-539).
     app_requests: crate::app_requests::AppRequests,
+    /// Das Gedächtnis von `Sessions` (GitHub #144), wie im Daemon.
+    status: crate::status::StatusService,
 }
 
 impl FakeDaemon {
@@ -250,6 +253,7 @@ impl FakeDaemon {
                 .unwrap_or(usize::MAX),
             max_decompress_ratio: humanitl_config::Limits::default().max_decompress_ratio,
             app_requests: crate::app_requests::AppRequests::new(),
+            status: crate::status::StatusService::new(),
         }
     }
 
@@ -400,6 +404,7 @@ impl DaemonApi for FakeDaemon {
                 "sandbox.run".to_owned(),
                 "sandbox.bwrap".to_owned(),
                 "intercept.pause".to_owned(),
+                crate::status::CAPABILITY.to_owned(),
             ],
             session_id: self.state.session().id.to_string(),
             // Wie der echte Dienst: der Stand der Pause in jedem `GetInfo`
@@ -409,6 +414,18 @@ impl DaemonApi for FakeDaemon {
                 &self.state.session().id.to_string(),
             )),
         }
+    }
+
+    fn sessions(
+        &self,
+        request: v1::SessionsRequest,
+    ) -> Result<BoxStream<v1::SessionsEvent>, Diagnostic> {
+        Ok(self.status.answer(
+            Arc::new(sessions::FakeStatusSource {
+                state: Arc::clone(&self.state),
+            }),
+            request,
+        ))
     }
 
     fn subscribe(&self, request: v1::SubscribeRequest) -> BoxStream<v1::FlowEvent> {
@@ -1529,102 +1546,7 @@ impl FakeDaemon {
         work_dir: Option<&str>,
         work_mode: Option<&str>,
     ) -> v1::SandboxEvent {
-        let session = self.state.session();
-        let (sandbox_id, _) = self.state.sandbox();
-        let running = matches!(
-            state,
-            v1::SandboxState::Running | v1::SandboxState::Stopping
-        );
-        // Wie der Daemon (HUM-293): der Ordner dieses Plans, sonst der der
-        // laufenden Sitzung, sonst der, den `SetConfig` als
-        // `sandbox.work_dir` angenommen hat, sonst der der Aufnahme.
-        let stored = (!running)
-            .then(|| {
-                self.state
-                    .config_overrides()
-                    .get(humanitl_sandbox::WORK_DIR_KEY)
-                    .cloned()
-            })
-            .flatten();
-        let work_dir = work_dir
-            .map(str::trim)
-            .filter(|dir| !dir.is_empty())
-            .map(ToOwned::to_owned)
-            .or(stored)
-            .unwrap_or(session.work_dir);
-        let work_mode = work_mode
-            .map(str::trim)
-            .filter(|mode| matches!(*mode, "ro" | "rw"))
-            .unwrap_or("rw")
-            .to_owned();
-        v1::SandboxEvent {
-            event: Some(v1::sandbox_event::Event::Status(
-                v1::sandbox_event::Status {
-                    state: state as i32,
-                    sandbox_id: sandbox_id.to_string(),
-                    session_id: session.id.to_string(),
-                    backend: "bwrap".to_owned(),
-                    // Die Stufe dieses Backends, wie im echten Daemon (HUM-432).
-                    isolation_level: v1::IsolationLevel::Namespaces.into(),
-                    // Der Fake geht direkt hinaus, wie ein Daemon ohne
-                    // `egress.proxy` (HUM-511).
-                    egress: Some(crate::egress::route(
-                        &humanitl_config::EgressConfig::default(),
-                    )),
-                    // Ohne Entscheidungs-Proxy fragt der Fake in der
-                    // Oberfläche, wie die Vorgabe (HUM-512).
-                    ask_mode: "ui".to_owned(),
-                    policy_text: String::new(),
-                    door: "socket_file /run/humanitl/proxy.sock".to_owned(),
-                    llm_endpoint: session.llm_endpoint,
-                    started_at: running.then(|| timestamp(SystemTime::now())),
-                    profile: FAKE_PROFILE.to_owned(),
-                    mounts: fake_mounts(&work_dir, &work_mode),
-                    env: fake_env(),
-                    argv_preview: fake_argv_line(&work_dir, &work_mode),
-                    agent_running: running,
-                    work_dir,
-                    work_mode,
-                    // Der gespielte Agent versucht nichts am Proxy vorbei; die
-                    // Meldung steht trotzdem, wie in einer echten Sandbox
-                    // (HUM-138).
-                    refusals: running.then(|| v1::sandbox_event::Refusals {
-                        reporting: v1::RefusalReporting::On as i32,
-                        ..Default::default()
-                    }),
-                    // Der gespielte Agent fragt kein Modell; also scheitert auch
-                    // keine Durchreiche (HUM-251).
-                    llm: None,
-                    // Der Fake kennt keine Wegwerf-Sandbox (HUM-350); jeder
-                    // Start ist direkt, ohne Rückfall und ohne Hinweis
-                    // (HUM-357).
-                    sandbox_mode: "direct".to_owned(),
-                    sandbox_mode_notice: None,
-                    // Der Fake kennt weder Projekt- noch Profilwahl (HUM-400):
-                    // Es gilt sein aktiver Server, als Vorgabe.
-                    llm_server: humanitl_config::servers::active_name(&self.state.llm_servers())
-                        .map(|name| v1::LlmServerChoice {
-                            name,
-                            source: v1::llm_server_choice::Source::Default.into(),
-                            detail: String::new(),
-                            refusal: None,
-                            unconfirmed: None,
-                            project_dir: String::new(),
-                            project_path: String::new(),
-                        }),
-                    // Der gespielte Agent fragt kein Modell außerhalb dieses
-                    // Rechners (HUM-516).
-                    cloud_inference: None,
-                    // Die offenen Ströme von `Terminal` (#13), nur solange
-                    // die Sandbox läuft.
-                    terminal_clients: if running {
-                        self.state.terminal_clients()
-                    } else {
-                        0
-                    },
-                },
-            )),
-        }
+        sandbox_status_of(&self.state, state, work_dir, work_mode)
     }
 
     /// Die effektive Konfiguration des Fakes.
@@ -1664,6 +1586,108 @@ impl FakeDaemon {
             }
         }
         convert::config_snapshot_to_proto(&resolved, include_schema)
+    }
+}
+
+/// Dieselbe Momentaufnahme fuer ein Projektverzeichnis, das noch nicht
+/// gilt (`SandboxRequest.Plan`).
+pub(crate) fn sandbox_status_of(
+    fake: &FakeState,
+    state: v1::SandboxState,
+    work_dir: Option<&str>,
+    work_mode: Option<&str>,
+) -> v1::SandboxEvent {
+    let session = fake.session();
+    let (sandbox_id, _) = fake.sandbox();
+    let running = matches!(
+        state,
+        v1::SandboxState::Running | v1::SandboxState::Stopping
+    );
+    // Wie der Daemon (HUM-293): der Ordner dieses Plans, sonst der der
+    // laufenden Sitzung, sonst der, den `SetConfig` als
+    // `sandbox.work_dir` angenommen hat, sonst der der Aufnahme.
+    let stored = (!running)
+        .then(|| {
+            fake.config_overrides()
+                .get(humanitl_sandbox::WORK_DIR_KEY)
+                .cloned()
+        })
+        .flatten();
+    let work_dir = work_dir
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+        .map(ToOwned::to_owned)
+        .or(stored)
+        .unwrap_or(session.work_dir);
+    let work_mode = work_mode
+        .map(str::trim)
+        .filter(|mode| matches!(*mode, "ro" | "rw"))
+        .unwrap_or("rw")
+        .to_owned();
+    v1::SandboxEvent {
+        event: Some(v1::sandbox_event::Event::Status(
+            v1::sandbox_event::Status {
+                state: state as i32,
+                sandbox_id: sandbox_id.to_string(),
+                session_id: session.id.to_string(),
+                backend: "bwrap".to_owned(),
+                // Die Stufe dieses Backends, wie im echten Daemon (HUM-432).
+                isolation_level: v1::IsolationLevel::Namespaces.into(),
+                // Der Fake geht direkt hinaus, wie ein Daemon ohne
+                // `egress.proxy` (HUM-511).
+                egress: Some(crate::egress::route(
+                    &humanitl_config::EgressConfig::default(),
+                )),
+                // Ohne Entscheidungs-Proxy fragt der Fake in der
+                // Oberfläche, wie die Vorgabe (HUM-512).
+                ask_mode: "ui".to_owned(),
+                policy_text: String::new(),
+                door: "socket_file /run/humanitl/proxy.sock".to_owned(),
+                llm_endpoint: session.llm_endpoint,
+                started_at: running.then(|| timestamp(fake.started_at())),
+                profile: FAKE_PROFILE.to_owned(),
+                mounts: fake_mounts(&work_dir, &work_mode),
+                env: fake_env(),
+                argv_preview: fake_argv_line(&work_dir, &work_mode),
+                agent_running: running,
+                work_dir,
+                work_mode,
+                // Der gespielte Agent versucht nichts am Proxy vorbei; die
+                // Meldung steht trotzdem, wie in einer echten Sandbox
+                // (HUM-138).
+                refusals: running.then(|| v1::sandbox_event::Refusals {
+                    reporting: v1::RefusalReporting::On as i32,
+                    ..Default::default()
+                }),
+                // Der gespielte Agent fragt kein Modell; also scheitert auch
+                // keine Durchreiche (HUM-251).
+                llm: None,
+                // Der Fake kennt keine Wegwerf-Sandbox (HUM-350); jeder
+                // Start ist direkt, ohne Rückfall und ohne Hinweis
+                // (HUM-357).
+                sandbox_mode: "direct".to_owned(),
+                sandbox_mode_notice: None,
+                // Der Fake kennt weder Projekt- noch Profilwahl (HUM-400):
+                // Es gilt sein aktiver Server, als Vorgabe.
+                llm_server: humanitl_config::servers::active_name(&fake.llm_servers()).map(
+                    |name| v1::LlmServerChoice {
+                        name,
+                        source: v1::llm_server_choice::Source::Default.into(),
+                        detail: String::new(),
+                        refusal: None,
+                        unconfirmed: None,
+                        project_dir: String::new(),
+                        project_path: String::new(),
+                    },
+                ),
+                // Der gespielte Agent fragt kein Modell außerhalb dieses
+                // Rechners (HUM-516).
+                cloud_inference: None,
+                // Die offenen Ströme von `Terminal` (#13), nur solange
+                // die Sandbox läuft.
+                terminal_clients: if running { fake.terminal_clients() } else { 0 },
+            },
+        )),
     }
 }
 

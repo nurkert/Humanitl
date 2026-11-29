@@ -161,6 +161,104 @@ impl Origin {
     }
 }
 
+/// Eine sichtbare Ebene eines Werts (ADR-0025 Punkt 1, `docs/GLOSSARY.md`
+/// „Setting levels"); auf der Leitung `SettingLevel`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingLevel {
+    /// Die Ebene ist nicht bekannt: ein Hinweis (Umgebung, Kommandozeile),
+    /// dessen Ebene darunter der Aufrufer nicht kennt.
+    Unknown,
+    /// Standard.
+    Default,
+    /// Meins (alle Projekte).
+    Mine,
+    /// Dieses Projekt.
+    ThisProject,
+    /// Nur diese Session.
+    ThisSession,
+    /// Firma (gesperrt).
+    Company,
+}
+
+/// Die Schlüssel der vier Einstellungen einer Sitzung (ADR-0025 Punkt 2):
+/// Modellserver, Isolation, Ordner, Netz. Kommt ihr Wert von der
+/// Kommandozeile, hat ihn ein Client für genau diesen Start gewählt, und er
+/// steht auf der Ebene „Nur diese Session".
+pub const SESSION_SETTING_KEYS: [&str; 6] = [
+    "llm.server",
+    "sandbox.min_isolation",
+    "sandbox.backend",
+    "sandbox.mode",
+    "sandbox.work_mode",
+    "hold.ask_mode",
+];
+
+/// Die sichtbare Ebene und die Marke des Werts von `key`, dessen Herkunft
+/// `origin` ist (ADR-0025 Punkt 1).
+///
+/// - `Default` ist Standard; `Global` und die Profile der Sitzung sind
+///   Meins, ein Profil mit der Marke „from profile NAME" (mitgeliefert:
+///   „from the bundled profile NAME"); `ProjectChoice` ist Dieses Projekt,
+///   `ProfileProject` dasselbe mit der Marke „from the repository";
+///   `Policy(by)` ist Firma mit dem Namen der Vorgabe als Marke.
+/// - `Cli` auf einem der [`SESSION_SETTING_KEYS`] ist Nur diese Session.
+/// - `Env` und `Cli` auf jedem anderen Schlüssel sind Hinweise, keine Ebene:
+///   Die Ebene ist die, die der Wert ohne sie hätte, also die von `beneath`,
+///   und die Marke sagt „overridden by environment variable NAME" oder
+///   „overridden by a flag of the command line". Kennt der Aufrufer die Ebene
+///   darunter nicht (`beneath` ist `None`), bleibt sie
+///   [`SettingLevel::Unknown`]; geraten wird sie nie.
+///
+/// Dieselbe Funktion bedient den Status einer Sitzung (GitHub #144) und
+/// später den Katalog von `GetConfig` (ADR-0025 Punkt 11).
+#[must_use]
+pub fn visible_level(
+    origin: &Origin,
+    key: &str,
+    beneath: Option<&Origin>,
+) -> (SettingLevel, Option<String>) {
+    let clean = sanitize_note;
+    match origin {
+        Origin::Default => (SettingLevel::Default, None),
+        Origin::Global => (SettingLevel::Mine, None),
+        Origin::ProfileBuiltin(name) => (
+            SettingLevel::Mine,
+            Some(format!("from the bundled profile {}", clean(name))),
+        ),
+        Origin::ProfileGlobal(name) => (
+            SettingLevel::Mine,
+            Some(format!("from profile {}", clean(name))),
+        ),
+        Origin::ProfileProject(_) => (
+            SettingLevel::ThisProject,
+            Some("from the repository".to_owned()),
+        ),
+        Origin::ProjectChoice => (SettingLevel::ThisProject, None),
+        Origin::Cli if SESSION_SETTING_KEYS.contains(&key) => (SettingLevel::ThisSession, None),
+        Origin::Cli => (
+            level_beneath(key, beneath),
+            Some("overridden by a flag of the command line".to_owned()),
+        ),
+        Origin::Env(name) => (
+            level_beneath(key, beneath),
+            Some(format!(
+                "overridden by environment variable {}",
+                clean(name)
+            )),
+        ),
+        Origin::Policy(by) => (SettingLevel::Company, Some(clean(by))),
+    }
+}
+
+/// Die Ebene unter einem Hinweis; ein Hinweis darunter zählt nicht noch
+/// einmal.
+fn level_beneath(key: &str, beneath: Option<&Origin>) -> SettingLevel {
+    match beneath {
+        Some(Origin::Env(_) | Origin::Cli) | None => SettingLevel::Unknown,
+        Some(origin) => visible_level(origin, key, None).0,
+    }
+}
+
 /// Der Wert des Feldes `origin` von `humanitl config get --json` und
 /// `list --json`, sonst nichts: Skripte vergleichen ihn, darum bleibt er
 /// Zeichen für Zeichen, wie er ist (#168, #175). Was Menschen lesen, baut
@@ -193,6 +291,11 @@ pub struct Resolved {
     pub profiles: Vec<Profile>,
     /// Befunde, die das Laden überlebt hat: veraltete Schlüssel, Ersatzpfade.
     pub diagnostics: Vec<Diagnostic>,
+    /// Für jedes Feld, das die Umgebung oder die Kommandozeile gesetzt hat,
+    /// die Ebene, aus der der Wert ohne sie käme (ADR-0025 Punkt 1, GitHub
+    /// #144): Umgebung und Kommandozeile sind Hinweise, und
+    /// [`visible_level`] zeigt die Ebene darunter.
+    pub beneath: BTreeMap<String, Origin>,
 }
 
 impl Resolved {
@@ -224,6 +327,13 @@ impl Resolved {
     #[must_use]
     pub fn origin(&self, path: &str) -> Option<&Origin> {
         self.origins.get(path)
+    }
+
+    /// Die Herkunft, die der Wert von `path` ohne Umgebung und Kommandozeile
+    /// hätte; `None`, wenn keine von beiden ihn gesetzt hat.
+    #[must_use]
+    pub fn beneath(&self, path: &str) -> Option<&Origin> {
+        self.beneath.get(path)
     }
 
     /// Alle Felder, die nicht mehr auf dem Vorgabewert stehen, in Pfad-Reihenfolge.
@@ -374,6 +484,141 @@ mod tests {
             Origin::ProfileProject(PathBuf::from("/p/.humanitl/profile.toml")).short_label(),
             Origin::ProjectChoice.short_label()
         );
+    }
+
+    use super::{SettingLevel, visible_level};
+
+    #[test]
+    fn default_is_the_level_default() {
+        assert_eq!(
+            visible_level(&Origin::Default, "hold.ask_mode", None),
+            (SettingLevel::Default, None)
+        );
+    }
+
+    #[test]
+    fn global_is_mine_without_a_mark() {
+        assert_eq!(
+            visible_level(&Origin::Global, "hold.ask_mode", None),
+            (SettingLevel::Mine, None)
+        );
+    }
+
+    #[test]
+    fn a_bundled_profile_is_mine_with_its_name() {
+        assert_eq!(
+            visible_level(
+                &Origin::ProfileBuiltin("llm-only".to_owned()),
+                "hold.ask_mode",
+                None
+            ),
+            (
+                SettingLevel::Mine,
+                Some("from the bundled profile llm-only".to_owned())
+            )
+        );
+    }
+
+    #[test]
+    fn a_profile_of_the_user_is_mine_with_its_name() {
+        assert_eq!(
+            visible_level(
+                &Origin::ProfileGlobal("work".to_owned()),
+                "hold.ask_mode",
+                None
+            ),
+            (SettingLevel::Mine, Some("from profile work".to_owned()))
+        );
+    }
+
+    #[test]
+    fn the_project_profile_is_this_project_from_the_repository() {
+        assert_eq!(
+            visible_level(
+                &Origin::ProfileProject(PathBuf::from("/p/.humanitl/profile.toml")),
+                "sandbox.mode",
+                None
+            ),
+            (
+                SettingLevel::ThisProject,
+                Some("from the repository".to_owned())
+            )
+        );
+    }
+
+    #[test]
+    fn the_project_choice_is_this_project_without_a_mark() {
+        assert_eq!(
+            visible_level(&Origin::ProjectChoice, "sandbox.mode", None),
+            (SettingLevel::ThisProject, None)
+        );
+    }
+
+    #[test]
+    fn a_company_policy_is_company_with_its_name() {
+        assert_eq!(
+            visible_level(&Origin::Policy("acme".to_owned()), "sandbox.mode", None),
+            (SettingLevel::Company, Some("acme".to_owned()))
+        );
+    }
+
+    /// Die vier Einstellungen einer Sitzung stehen von der Kommandozeile auf
+    /// „Nur diese Session"; jeder andere Schlüssel ist dort ein Hinweis.
+    #[test]
+    fn the_command_line_is_this_session_only_on_the_session_keys() {
+        for key in super::SESSION_SETTING_KEYS {
+            assert_eq!(
+                visible_level(&Origin::Cli, key, None),
+                (SettingLevel::ThisSession, None),
+                "{key}"
+            );
+        }
+        assert_eq!(
+            visible_level(&Origin::Cli, "hold.timeout_secs", Some(&Origin::Global)),
+            (
+                SettingLevel::Mine,
+                Some("overridden by a flag of the command line".to_owned())
+            )
+        );
+        assert_eq!(
+            visible_level(&Origin::Cli, "llm.endpoint", None),
+            (
+                SettingLevel::Unknown,
+                Some("overridden by a flag of the command line".to_owned())
+            )
+        );
+    }
+
+    /// Die Umgebung ist ein Hinweis, auch auf einem Schlüssel der Sitzung;
+    /// die Ebene ist die darunter, und ohne sie wird keine geraten.
+    #[test]
+    fn the_environment_is_a_hint_over_the_level_beneath() {
+        let env = Origin::Env("HUMANITL_HOLD__ASK_MODE".to_owned());
+        assert_eq!(
+            visible_level(&env, "hold.ask_mode", Some(&Origin::ProjectChoice)),
+            (
+                SettingLevel::ThisProject,
+                Some("overridden by environment variable HUMANITL_HOLD__ASK_MODE".to_owned())
+            )
+        );
+        assert_eq!(
+            visible_level(&env, "hold.ask_mode", None).0,
+            SettingLevel::Unknown
+        );
+        assert_eq!(
+            visible_level(&env, "hold.ask_mode", Some(&Origin::Default)).0,
+            SettingLevel::Default
+        );
+    }
+
+    #[test]
+    fn a_mark_carries_no_control_characters() {
+        let (_, mark) = visible_level(
+            &Origin::ProfileGlobal("a\u{1b}[31mb".to_owned()),
+            "hold.ask_mode",
+            None,
+        );
+        assert!(!mark.unwrap().chars().any(char::is_control));
     }
 
     #[test]

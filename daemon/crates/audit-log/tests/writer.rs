@@ -557,6 +557,41 @@ fn a_record_queued_behind_stop_is_written_before_the_end() {
     assert!(door < stopped, "{kinds:?}");
 
     // Nach dem Ende ist nichts mehr angenommen, und nichts hängt.
+    assert_eq!(handle.dropped(), 0, "nothing was lost before the end");
     handle.record(None, decided(1));
     assert!(handle.sync().is_none());
+    // Der verlorene Record wird gezählt (GitHub #144), auch am Klon.
+    assert_eq!(handle.clone().dropped(), 1);
+}
+
+/// Jedes `audit.events_dropped` zählt seine verlorenen Ereignisse am Handle
+/// und an jedem Klon (GitHub #144): Der Status des Hintergrunddiensts nennt
+/// sie als Problem.
+#[test]
+fn the_handle_counts_the_events_the_sink_lost() {
+    use humanitl_audit::kinds::AuditEventsDropped;
+
+    let chain = Chain::new();
+    let writer = chain.open(1000);
+    let handle = writer.handle();
+    let other = writer.handle();
+    assert_eq!(handle.events_dropped(), 0);
+    handle.record(
+        None,
+        RecordKind::AuditEventsDropped(AuditEventsDropped {
+            dropped: 12,
+            open_flows: 3,
+        }),
+    );
+    other.record(
+        None,
+        RecordKind::AuditEventsDropped(AuditEventsDropped {
+            dropped: 5,
+            open_flows: 0,
+        }),
+    );
+    handle.record(None, decided(0));
+    assert_eq!(handle.events_dropped(), 17);
+    assert_eq!(other.clone().events_dropped(), 17);
+    drop(writer);
 }
