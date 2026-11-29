@@ -23,6 +23,11 @@
 //!    und endet mit einem Fehler, statt in ein gewöhnliches Terminal zu
 //!    zeichnen.
 //!
+//! Derselbe Hook gibt auch die freie unterste Zeile eines Anschlusses zurück
+//! ([`RowGuard`], GitHub #147): Rollbereich zurückgesetzt, Zeile leer. Der
+//! Anschluss hat keinen Bildschirm dieses Wächters, nur seinen Rohmodus aus
+//! `tty.rs`; die Folge der Zeile steht deshalb in einem eigenen Platz.
+//!
 //! # Ein Besitzer der `termios`
 //!
 //! Den Rohmodus setzt dieser Wächter nicht selbst und auch nicht über
@@ -97,6 +102,51 @@ struct Active {
 /// `Some`, solange ein Bildschirm steht.
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
 
+/// Was der Panik-Hook für die Statuszeile eines Anschlusses zurückschreibt,
+/// solange sie steht (GitHub #147): eine eigene Kopie des Terminals und die
+/// Folge, die den Rollbereich zurücksetzt und die Zeile leert.
+static ROW: Mutex<Option<(OwnedFd, Vec<u8>)>> = Mutex::new(None);
+
+/// Nimmt den Eintrag aus [`ROW`], damit genau einer zurückschreibt.
+fn take_row() -> Option<(OwnedFd, Vec<u8>)> {
+    ROW.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+}
+
+/// Die Statuszeile eines Anschlusses für den Panik-Hook (GitHub #147).
+///
+/// Auf jedem gewöhnlichen Weg hinaus schreibt der Anschluss die Folge selbst
+/// über seinen Schreiber und lässt den Wächter danach fallen; `Drop` schreibt
+/// nichts, denn nach `SIGHUP` gibt es kein Terminal mehr. Nur eine Panik
+/// schreibt sie hier, vor der Meldung.
+#[derive(Debug)]
+pub struct RowGuard(());
+
+impl RowGuard {
+    /// Hinterlegt `leave` für das Terminal auf `stdout`; `None`, wenn sich
+    /// keine Kopie des Deskriptors machen lässt.
+    #[must_use]
+    pub fn arm(leave: Vec<u8>) -> Option<Self> {
+        Self::arm_on(rustix::stdio::stdout(), leave)
+    }
+
+    /// Wie [`RowGuard::arm`], an einem genannten Deskriptor: für den Test.
+    pub(crate) fn arm_on(out: std::os::fd::BorrowedFd<'_>, leave: Vec<u8>) -> Option<Self> {
+        let out = out.try_clone_to_owned().ok()?;
+        *ROW.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((out, leave));
+        install_panic_hook();
+        Some(Self(()))
+    }
+}
+
+impl Drop for RowGuard {
+    fn drop(&mut self) {
+        drop(take_row());
+    }
+}
+
 /// Nimmt den Eintrag aus [`ACTIVE`], damit genau einer zurückschreibt.
 fn take_active() -> Option<Active> {
     ACTIVE
@@ -112,6 +162,9 @@ fn leave_now() {
     if let Some(active) = take_active() {
         active.muted.store(true, Ordering::SeqCst);
         let _ = write_all(active.out.as_fd(), &active.leave);
+    }
+    if let Some((out, leave)) = take_row() {
+        let _ = write_all(out.as_fd(), &leave);
     }
     tty::restore_now();
 }

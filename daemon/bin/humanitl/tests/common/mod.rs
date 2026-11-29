@@ -131,7 +131,11 @@ impl Harness {
             // Ein gesetztes `APPIMAGE` des Rechners ändert, welche Units
             // zählen (HUM-165); die Tests setzen es selbst, wo sie es brauchen.
             .env_remove("APPIMAGE")
-            .env_remove("HUMANITL_HOLD__TIMEOUT_SECS");
+            .env_remove("HUMANITL_HOLD__TIMEOUT_SECS")
+            // Ohne Statuszeile, wie vor GitHub #147: Die Tests der Ansichten
+            // und Größen messen das Terminal ohne freie unterste Zeile. Wer
+            // die Zeile misst, setzt `row` oder `plain` selbst.
+            .env("HUMANITL_TERMINAL__STATUS_LINE", "off");
         command
     }
 
@@ -181,7 +185,32 @@ pub struct FakeServer {
     /// Jeder `Sandbox(Start)`, der ankam, und die Zahl der
     /// `Projects.save_choice` (#8).
     record: Record,
+    /// Die Größe jedes `Open` und jedes `Resize` über `Terminal`, in ihrer
+    /// Reihenfolge (GitHub #147).
+    terminal_sizes: TerminalSizes,
 }
+
+/// Die Größen, die über `Terminal` ankamen (Spalten, Zeilen).
+type TerminalSizes = Arc<std::sync::Mutex<Vec<(u32, u32)>>>;
+
+/// Was hinter `Sessions` steht (GitHub #147).
+#[derive(Clone, Default)]
+pub enum StatusKind {
+    /// Der Stand des Fakes.
+    #[default]
+    Fake,
+    /// Ein älterer Hintergrunddienst: `GetInfo` nennt `sessions.status`
+    /// nicht, und `Sessions` scheitert.
+    Missing,
+    /// Ein Drehbuch: sofort ein Stand ohne wartende Anfrage, nach 800 ms
+    /// eine wartende Anfrage, nach weiteren 800 ms ihre verstrichene Frist
+    /// für `registry.example.org`. Der Zeitpunkt, zu dem die wartende
+    /// Anfrage hinausging, steht in [`StatusScript`].
+    Script(StatusScript),
+}
+
+/// Wann das Drehbuch die wartende Anfrage geschickt hat.
+pub type StatusScript = Arc<std::sync::Mutex<Option<Instant>>>;
 
 /// Was der Fake über Starts und die Projektwahl mitschreibt (#8): jeden
 /// `Sandbox(Start)` in seiner Reihenfolge und jedes `Projects.save_choice`.
@@ -231,6 +260,7 @@ struct Tweaks {
     held_after: Option<Duration>,
     tracks_sessions: bool,
     tracking: Tracking,
+    status: StatusKind,
 }
 
 /// Abweichungen der Buchführung über die Sitzung (GitHub #13, Review).
@@ -273,6 +303,18 @@ impl FakeServer {
     /// Startet den Dienst und wartet, bis Socket und Token da sind.
     pub fn start(harness: &Harness) -> Self {
         Self::start_with(harness, Tweaks::default())
+    }
+
+    /// Wie [`FakeServer::start`], mit einem anderen Stand hinter `Sessions`
+    /// (GitHub #147).
+    pub fn start_with_status(harness: &Harness, status: StatusKind) -> Self {
+        Self::start_with(
+            harness,
+            Tweaks {
+                status,
+                ..Tweaks::default()
+            },
+        )
     }
 
     /// Wie [`FakeServer::start`], aber das Register kennt `project` als
@@ -448,6 +490,8 @@ impl FakeServer {
         let session = Session::load(&fixture()).expect("the recorded session loads");
         let terminal_inputs = TerminalInputs::default();
         let recorded = Arc::clone(&terminal_inputs);
+        let terminal_sizes = TerminalSizes::default();
+        let sizes = Arc::clone(&terminal_sizes);
         let record = Record::default();
         let record_of_service = Arc::clone(&record);
         let (stop, stopped) = tokio::sync::oneshot::channel();
@@ -481,6 +525,8 @@ impl FakeServer {
                             held_after: tweaks.held_after,
                             tracks_sessions: tweaks.tracks_sessions,
                             tracking: tweaks.tracking,
+                            status: tweaks.status,
+                            terminal_sizes: sizes,
                         }),
                         token,
                     ));
@@ -512,6 +558,7 @@ impl FakeServer {
             thread: Some(thread),
             terminal_inputs,
             record,
+            terminal_sizes,
         }
     }
 
@@ -553,6 +600,15 @@ impl FakeServer {
     /// Die Arten der Nachrichten, die bisher über `Terminal` ankamen.
     pub fn terminal_inputs(&self) -> Vec<&'static str> {
         self.terminal_inputs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Die Größen aus `Open` und `Resize`, in ihrer Reihenfolge (GitHub
+    /// #147).
+    pub fn terminal_sizes(&self) -> Vec<(u32, u32)> {
+        self.terminal_sizes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
@@ -683,6 +739,10 @@ struct SilentExport {
     tracks_sessions: bool,
     /// Ihre Abweichungen.
     tracking: Tracking,
+    /// Was hinter `Sessions` steht (GitHub #147).
+    status: StatusKind,
+    /// Die Größen aus `Open` und `Resize`.
+    terminal_sizes: TerminalSizes,
 }
 
 impl SilentExport {
@@ -696,6 +756,7 @@ impl SilentExport {
         use v1::terminal_input::Input;
 
         let recorded = Arc::clone(&self.terminal_inputs);
+        let sizes = Arc::clone(&self.terminal_sizes);
         if self.terminal == TerminalKind::WinchAgent {
             return winch_agent(input, recorded);
         }
@@ -724,6 +785,17 @@ impl SilentExport {
             return Box::pin(tokio_stream::wrappers::ReceiverStream::new(rx));
         }
         let input = input.map(move |message| {
+            let size = match &message.input {
+                Some(Input::Open(open)) => Some((open.cols, open.rows)),
+                Some(Input::Resize(resize)) => Some((resize.cols, resize.rows)),
+                _ => None,
+            };
+            if let Some(size) = size {
+                sizes
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(size);
+            }
             let kind = match &message.input {
                 // The terminal of a further shell (HUM-299), and only the
                 // one `exec` below hands out.
@@ -895,6 +967,10 @@ impl DaemonApi for SilentExport {
         if let Some(minor) = self.proto_minor {
             info.proto_minor = minor;
         }
+        if matches!(self.status, StatusKind::Missing) {
+            info.capabilities
+                .retain(|name| name != humanitl_ipc::status::CAPABILITY);
+        }
         info
     }
     fn subscribe(&self, request: v1::SubscribeRequest) -> BoxStream<v1::FlowEvent> {
@@ -928,7 +1004,16 @@ impl DaemonApi for SilentExport {
         &self,
         request: v1::SessionsRequest,
     ) -> Result<BoxStream<v1::SessionsEvent>, Diagnostic> {
-        self.inner.sessions(request)
+        match &self.status {
+            StatusKind::Fake => self.inner.sessions(request),
+            StatusKind::Missing => Err(Diagnostic::builder(
+                humanitl_core::diagnostics::codes::IPC_006,
+                humanitl_core::Severity::Error,
+            )
+            .why("this background service has no session status".to_owned())
+            .build()),
+            StatusKind::Script(sent) => Ok(status_script(Arc::clone(sent))),
+        }
     }
     async fn get_flow(&self, id: FlowId) -> Result<v1::FlowDetail, Diagnostic> {
         self.inner.get_flow(id).await
@@ -1187,6 +1272,67 @@ impl DaemonApi for SilentExport {
     ) -> Result<v1::SandboxBackendList, Diagnostic> {
         self.inner.sandbox_backends(request).await
     }
+}
+
+/// Das Drehbuch hinter `Sessions` ([`StatusKind::Script`]).
+fn status_script(sent: StatusScript) -> BoxStream<v1::SessionsEvent> {
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    tokio::spawn(async move {
+        let now = || prost_types::Timestamp::from(std::time::SystemTime::now());
+        let base = |revision: u64| v1::SessionStatus {
+            session_id: "scripted".to_owned(),
+            sandbox_id: "fake".to_owned(),
+            revision,
+            server_time: Some(now()),
+            folder: Some(v1::FolderStatus {
+                mode: v1::FolderMode::WorkingCopy as i32,
+                ..v1::FolderStatus::default()
+            }),
+            ..v1::SessionStatus::default()
+        };
+        let snapshot_of = |status: v1::SessionStatus| v1::SessionsEvent {
+            event: Some(v1::sessions_event::Event::Snapshot(status)),
+        };
+        let daemon = v1::SessionsEvent {
+            event: Some(v1::sessions_event::Event::Daemon(v1::DaemonStatus {
+                sessions: 1,
+                ..v1::DaemonStatus::default()
+            })),
+        };
+        if tx.send(snapshot_of(base(1))).await.is_err() || tx.send(daemon).await.is_err() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let mut held = base(2);
+        let deadline = std::time::SystemTime::now() + Duration::from_secs(60);
+        held.holds = Some(v1::Holds {
+            count: 1,
+            nearest_deadline: Some(prost_types::Timestamp::from(deadline)),
+            nearest_flow_id: "held".to_owned(),
+            queue_bytes: 0,
+        });
+        *sent
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Instant::now());
+        if tx.send(snapshot_of(held)).await.is_err() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let mut passed = base(3);
+        passed.last_block = Some(v1::LastBlock {
+            flow_id: "held".to_owned(),
+            host: "registry.example.org".to_owned(),
+            at: Some(now()),
+            outcome: v1::WhyOutcome::DeadlinePassed as i32,
+            code: String::new(),
+        });
+        if tx.send(snapshot_of(passed)).await.is_err() {
+            return;
+        }
+        // Offen halten, bis der Client geht.
+        tx.closed().await;
+    });
+    Box::pin(tokio_stream::wrappers::ReceiverStream::new(rx))
 }
 
 /// Die aufgezeichnete Sitzung aus `fixtures/sessions/`.

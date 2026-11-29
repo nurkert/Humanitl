@@ -6685,6 +6685,15 @@ Durchgang mit der KI über die ganze Liste.
      einzelnes Programm oder ein `.tar.gz` ist, und ob der Hersteller eine
      Signatur veröffentlicht (das Skript prüft nur SHA-512 aus demselben
      Manifest).
+6. GitHub #147, die Statuszeile in der untersten Zeile: je mitgeliefertem
+   Agenten (Claude Code, OpenCode, Codex, pi, `agy`) mit `humanitl go` bei
+   120 und bei 80 Spalten beobachten, ob die Zeile den Umgang des Agenten
+   mit dem Schirm übersteht: Vollbild und Alternativschirm, eigener
+   Rollbereich, Löschen des Schirms, Größenänderung des Fensters, das
+   Öffnen und Schließen von `Ctrl+B ,` und `Ctrl+B i`, und ob nach
+   `Ctrl+B d` die Shell den ganzen Schirm zurückhat. Ein Bildschirmfoto je
+   Breite mit einer Shell und mit einem Vollbild-Agenten gehört in den Pull
+   Request von #147.
 
 Weitere Punkte hängen spätere Issues hier an.
 

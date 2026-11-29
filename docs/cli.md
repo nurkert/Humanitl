@@ -738,6 +738,75 @@ rings: the Decisions view shows the request itself. The bell rings only when the
 output is a terminal; `terminal.bell_on_hold = false` turns it off. The app
 and the system notification report the request as before.
 
+**The status line in the last row (GitHub #147, ADR-0026 point 2).** Next to
+its subscription for the bell, the command subscribes to `Sessions{follow:
+true}` and draws the status line of `humanitl sessions watch` (fields, short
+forms and widths as described under [`humanitl sessions`](#humanitl-sessions))
+for its own session. `terminal.status_line` chooses how:
+
+| Value | What the terminal shows |
+|---|---|
+| `row` (default) | The session gets one row less than the terminal has, through the resize of the `Terminal` RPC, once when it opens and again only when the terminal really changes size. A scrolling region over the agent's rows (`CSI 1 ; rows-1 r`) keeps its output out of the last row, and the command writes the line there with the cursor saved and restored. |
+| `plain` | No reserved row, no cursor movement, no colour. One status line on `stdout` before the session gets the screen and one after `Ctrl+B d`; a decision deadline that passed in between follows in its own line when the status line does not name it. These lines are the result `plain` asks for, so `-q` keeps them; `--json` drops them. |
+| `off` | Nothing but the bell of `terminal.bell_on_hold`. |
+
+A `--read-only` connection may not resize the session and behaves as
+`plain`. When the output is a file or a pipe, there is no line at all.
+
+The row is redrawn only between two whole chunks of the agent's output,
+through the same writer as the chunk and the bell, never inside an escape
+sequence or a UTF-8 character: when a snapshot changes the line, once a
+second while the countdown of a decision deadline changes it, and after a
+chunk that may have reached the last row. Such a chunk resets or sets the
+scrolling region (`CSI r`, also the agent's own region, which is kept when
+it lies within the agent's rows and otherwise ends above the row; a
+sequence too long to evaluate that ends in `r` counts as a region to the
+end of the screen), resets the terminal (`ESC c`, or the soft reset
+`CSI ! p`), switches the screen (`CSI ? 1049 h` or `l`), clears it
+(`CSI J`, `ESC # 8`) or places the cursor below the agent's last row
+(`CSI H`, `CSI f`, `CSI d`); after it the command sets the region again and
+redraws the row. The row is written with the cursor saved (`ESC 7`), origin
+mode off, the ASCII character set selected, and the cursor restored
+(`ESC 8`), which brings back the agent's own origin mode, character set and
+colours. While a view of the prefix key stands, the row waits; when the view
+closes, region and row come back together with the agent's redraw. After a
+resize the command sets the region and draws the row for the new size, and
+when the terminal grew it empties the row's old line, which now belongs to
+the agent.
+Nothing of the row reaches the session, the recording or the output filter:
+it is the command's own output to its own terminal, its text comes from the
+background service's status with every control character removed, and it
+switches none of the terminal modes the agent set.
+
+A terminal narrower than 20 columns or lower than 5 rows gets no row, and
+the command says so once when it opens the session: `The terminal is too
+small for the status line; humanitl sessions watch shows it elsewhere.` A
+background service without the status RPC (`sessions.status` missing in
+`Info.capabilities`) gets the behaviour from before, without a row and
+without a notice. When the command leaves the terminal (`Ctrl+B d`, the end
+of the session, a signal, a panic), it resets the scrolling region to the
+whole screen and empties the last row, so the shell gets the full terminal
+back. Only when the terminal is gone (a closed window) is nothing written;
+a `SIGHUP` sent to a terminal that is still there cleans up like any other
+end.
+
+**Known limit: a saved cursor of the agent.** A terminal has one slot for
+a saved cursor, and the row needs it (`ESC 7`, `ESC 8`). While the agent
+has saved its cursor (`ESC 7` or `CSI s`) and not yet restored it (`ESC 8`,
+`CSI u`, a switch through `CSI ? 1049`, a reset), the command neither draws
+the row nor repairs the region, for as long as that takes: a row that is a
+few seconds old is harmless, a cursor of the agent that lands in the wrong
+place is not. An agent that saves its cursor and never restores it keeps
+the row at its last state until it does.
+
+Two cases stay visible until the next redraw of the row. An agent that
+resets the region and scrolls within the same chunk moves the row up by a
+line before the command repairs it after the chunk. An agent that reaches
+the last row in another way than by an absolute position (for example a
+relative cursor move past its last row) writes into it; the command does
+not see this and redraws the row only with the next change of the line. The owner's walkthrough
+checks each shipped agent for both (ADR-0026, Consequences).
+
 **Collision with tmux and readline.** A tmux inside the sandbox has the same
 prefix, and in shells and readline `Ctrl+B` means one character back. Both
 get their key by pressing `Ctrl+B` twice (or `Ctrl+B b`).

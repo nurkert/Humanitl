@@ -224,7 +224,7 @@ impl Painter {
 
 /// Ob die Umgebung UTF-8 verspricht: die erste gesetzte von `LC_ALL`,
 /// `LC_CTYPE` und `LANG`.
-pub(super) fn utf8_locale(
+pub(crate) fn utf8_locale(
     lc_all: Option<&str>,
     lc_ctype: Option<&str>,
     lang: Option<&str>,

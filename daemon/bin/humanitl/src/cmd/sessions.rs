@@ -46,7 +46,7 @@ use crate::cmd::{Context, EXIT_OK, Failure, from_proto, status_diagnostic};
 use crate::render::table;
 
 mod status;
-mod watch;
+pub(crate) mod watch;
 
 /// Ab dieser Minor zählt der Daemon die Clients am Terminal (GitHub #13).
 const TERMINAL_CLIENTS_MINOR: u32 = 62;
