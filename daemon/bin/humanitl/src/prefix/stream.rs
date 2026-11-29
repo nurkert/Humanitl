@@ -20,6 +20,12 @@
 //!   unberührt; über einem Vollbild-Agenten zeichnet sie darüber und lässt
 //!   ihn danach neu zeichnen ([`super::view`]).
 //!
+//! - **Was die Statuszeile trifft** (GitHub #147): ein eigener Rollbereich
+//!   (`CSI Oben ; Unten r`), das Zurücksetzen des Terminals (`ESC c`), der
+//!   Wechsel des Schirms und jedes Löschen bis zum Ende des Schirms
+//!   (`CSI J`). Danach stellt [`super::status_row`] den Rollbereich wieder
+//!   her und zeichnet die Zeile neu ([`StreamState::take_disturbance`]).
+//!
 //! Der Zustand gilt für die Bytes, die schon auf dem Terminal stehen, nicht
 //! für zurückgehaltene: Das Terminal schickt `CSI`-Folgen erst, nachdem es
 //! das Einschalten gesehen hat.
@@ -54,10 +60,47 @@ enum Parse {
     Escape,
     /// In einer CSI-Folge.
     Csi,
+    /// In einer CSI-Folge mit mehr als [`MAX_PARAMS`] Parameterbytes: Sie
+    /// wird bis zu ihrem Endbyte verschluckt; nur `r`, `J`, `H`, `f` und `d`
+    /// zählen am Ende für die Statuszeile (GitHub #147).
+    CsiIgnore,
+    /// Nach `ESC #`.
+    EscHash,
     /// In einer Zeichenkettenfolge (OSC und Verwandte), bis `BEL` oder `ST`.
     Text,
     /// Nach `ESC` in einer Zeichenkettenfolge.
     TextEscape,
+}
+
+/// Was ein Stück der Ausgabe an der freien untersten Zeile geändert haben
+/// kann (GitHub #147).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Disturbance {
+    /// Der Rollbereich kann nicht mehr der der Statuszeile sein: Der Agent
+    /// hat einen eigenen gesetzt, das Terminal zurückgesetzt oder den Schirm
+    /// gewechselt.
+    pub region: bool,
+    /// Die unterste Zeile kann gelöscht oder überschrieben sein.
+    pub row: bool,
+}
+
+/// Was die Statuszeile von der Ausgabe des Agenten wissen muss (GitHub
+/// #147).
+#[derive(Debug)]
+struct RowWatch {
+    /// Der Rollbereich, den der Agent zuletzt gesetzt hat: oben und unten,
+    /// 1-basiert; unten 0 heißt „bis zum Ende des Schirms" (GitHub #147).
+    region: (u32, u32),
+    /// Was seit dem letzten Abholen die Statuszeile getroffen haben kann.
+    disturbance: Disturbance,
+    /// Ob der Agent einen Cursor gesichert hat (`ESC 7`, `CSI s`), den er
+    /// noch nicht zurückgeholt hat. Solange zeichnet die Statuszeile nicht:
+    /// Ihr eigenes `ESC 7` überschriebe den einzigen Platz dafür (GitHub
+    /// #147, Review).
+    saved: bool,
+    /// Wie viele Zeilen der Agent hat; 0 unbekannt. Eine Position darunter
+    /// trifft die Statuszeile.
+    rows: u32,
 }
 
 /// Der Zustand des Terminals, wie die Ausgabe ihn gesetzt hat.
@@ -85,6 +128,8 @@ pub struct StreamState {
     /// Wie viele Folgebytes des laufenden UTF-8-Zeichens noch fehlen: Ein
     /// `BEL` dazwischen zerrisse das Zeichen (GitHub #12, Review).
     utf8_left: u8,
+    /// Was die Statuszeile von der Ausgabe wissen muss (GitHub #147).
+    row: RowWatch,
 }
 
 impl StreamState {
@@ -102,6 +147,12 @@ impl StreamState {
             paste: false,
             cursor_hidden: false,
             utf8_left: 0,
+            row: RowWatch {
+                region: (1, 0),
+                disturbance: Disturbance::default(),
+                saved: false,
+                rows: 0,
+            },
         }
     }
 
@@ -177,6 +228,46 @@ impl StreamState {
         self.utf8_left == 0
     }
 
+    /// Ob die Ausgabe gerade ruht: kein UTF-8-Zeichen halb geschrieben und
+    /// keine Folge offen. Nur dann darf etwas Eigenes dazwischen, die
+    /// Statuszeile etwa (GitHub #147).
+    pub fn at_rest(&self) -> bool {
+        self.on_char_boundary() && self.parse == Parse::Ground
+    }
+
+    /// Der Rollbereich, den der Agent zuletzt gesetzt hat (oben, unten; unten
+    /// 0 bis zum Ende des Schirms).
+    pub const fn region(&self) -> (u32, u32) {
+        self.row.region
+    }
+
+    /// Vergisst den Rollbereich des Agenten: nach einer Größenänderung, die
+    /// ihn im Terminal ohnehin zurücksetzt.
+    pub const fn forget_region(&mut self) {
+        self.row.region = (1, 0);
+    }
+
+    /// Ob der Agent einen gesicherten Cursor offen hat.
+    pub const fn cursor_saved(&self) -> bool {
+        self.row.saved
+    }
+
+    /// Wie viele Zeilen der Agent hat (0: unbekannt).
+    pub const fn set_rows(&mut self, rows: u32) {
+        self.row.rows = rows;
+    }
+
+    /// Was seit dem letzten Abholen die Statuszeile getroffen haben kann;
+    /// danach nichts, bis wieder etwas kommt.
+    pub const fn take_disturbance(&mut self) -> Disturbance {
+        let taken = self.row.disturbance;
+        self.row.disturbance = Disturbance {
+            region: false,
+            row: false,
+        };
+        taken
+    }
+
     /// Zählt die fehlenden Folgebytes des laufenden UTF-8-Zeichens.
     const fn utf8(&mut self, byte: u8) {
         self.utf8_left = match byte {
@@ -202,13 +293,52 @@ impl StreamState {
                 Parse::Csi
             }
             (Parse::Escape, b']' | b'P' | b'X' | b'^' | b'_') => Parse::Text,
+            // `ESC c`: Das Terminal setzt alles zurück, auch den Rollbereich,
+            // löscht den Schirm und steht danach auf dem gewöhnlichen.
+            (Parse::Escape, b'c') => {
+                self.alt = false;
+                self.row.region = (1, 0);
+                self.row.saved = false;
+                self.disturb(true);
+                Parse::Ground
+            }
+            // `ESC 7` sichert den Cursor, `ESC 8` holt ihn zurück.
+            (Parse::Escape, b'7') => {
+                self.row.saved = true;
+                Parse::Ground
+            }
+            (Parse::Escape, b'8') => {
+                self.row.saved = false;
+                Parse::Ground
+            }
+            (Parse::Escape, b'#') => Parse::EscHash,
+            // `ESC # 8` füllt den ganzen Schirm mit `E`.
+            (Parse::EscHash, b'8') => {
+                self.disturb(false);
+                Parse::Ground
+            }
             (Parse::Csi, 0x20..=0x3f) => {
                 self.params.push(byte);
                 if self.params.len() > MAX_PARAMS {
-                    Parse::Ground
+                    self.params.clear();
+                    Parse::CsiIgnore
                 } else {
                     Parse::Csi
                 }
+            }
+            (Parse::CsiIgnore, 0x20..=0x3f) => Parse::CsiIgnore,
+            // Nicht auszuwerten, aber ein Rollbereich bleibt ein Rollbereich:
+            // im Zweifel einer bis zum Ende des Schirms.
+            (Parse::CsiIgnore, 0x40..=0x7e) => {
+                match byte {
+                    b'r' => {
+                        self.row.region = (1, 0);
+                        self.disturb(true);
+                    }
+                    b'J' | b'H' | b'f' | b'd' => self.disturb(false),
+                    _ => {}
+                }
+                Parse::Ground
             }
             (Parse::Csi, 0x40..=0x7e) => {
                 let params = std::mem::take(&mut self.params);
@@ -219,8 +349,58 @@ impl StreamState {
         };
     }
 
+    /// Merkt sich, was die Statuszeile getroffen haben kann.
+    const fn disturb(&mut self, region: bool) {
+        self.row.disturbance.row = true;
+        if region {
+            self.row.disturbance.region = true;
+        }
+    }
+
+    /// Eine Folge, die die Statuszeile treffen kann: ein Rollbereich
+    /// (`CSI Oben ; Unten r`, ohne Zahlen der ganze Schirm) oder ein Löschen
+    /// des Schirms (`CSI J` in jeder Form). `CSI ? … r` ist eine andere Folge
+    /// (Modi wiederherstellen) und zählt nicht.
+    fn screen_csi(&mut self, params: &[u8], last: u8) {
+        let private = params
+            .first()
+            .is_some_and(|first| matches!(first, b'?' | b'<' | b'=' | b'>'));
+        match last {
+            b'r' if !private => {
+                let mut fields = params.split(|byte| *byte == b';');
+                let top = fields.next().and_then(number).unwrap_or(1).max(1);
+                let bottom = fields.next().and_then(number).unwrap_or(0);
+                self.row.region = (top, bottom);
+                self.disturb(true);
+            }
+            b'J' => self.disturb(false),
+            // DECSTR (`CSI ! p`): weicher Neustart, Rollbereich zurück.
+            b'p' if params == b"!" => {
+                self.row.region = (1, 0);
+                self.disturb(true);
+            }
+            // SCOSC und SCORC ohne Parameter: Cursor sichern und zurück.
+            b's' if params.is_empty() => self.row.saved = true,
+            b'u' if params.is_empty() => self.row.saved = false,
+            // Eine Position unter der letzten Zeile des Agenten: Dort liegt
+            // die Statuszeile. Seine eigene letzte Zeile zählt nicht.
+            b'H' | b'f' | b'd' if !private => {
+                let row = params
+                    .split(|byte| *byte == b';')
+                    .next()
+                    .and_then(number)
+                    .unwrap_or(1);
+                if self.row.rows > 0 && row > self.row.rows {
+                    self.disturb(false);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Eine vollständige CSI-Folge.
     fn csi(&mut self, params: &[u8], last: u8) {
+        self.screen_csi(params, last);
         match (params.first(), last) {
             (Some(b'>'), b'u') => {
                 let flags = number(&params[1..]).unwrap_or(0);
@@ -257,7 +437,13 @@ impl StreamState {
                 let on = last == b'h';
                 for mode in params[1..].split(|byte| *byte == b';').filter_map(number) {
                     match mode {
-                        47 | 1047 | 1049 => self.alt = on,
+                        47 | 1047 | 1049 => {
+                            self.alt = on;
+                            if mode == 1049 {
+                                self.row.saved = false;
+                            }
+                            self.disturb(true);
+                        }
                         2004 => self.paste = on,
                         25 => self.cursor_hidden = !on,
                         _ => {}
@@ -363,6 +549,102 @@ mod tests {
         assert!(stream.cursor_hidden());
         stream.observe(b"\x1b[?25h\x1b[?2004l");
         assert!(!stream.bracketed_paste() && !stream.cursor_hidden());
+    }
+
+    /// Was die Statuszeile trifft (GitHub #147): ein Rollbereich, `ESC c`,
+    /// der Wechsel des Schirms und jedes Löschen des Schirms; `CSI ? … r`
+    /// und gewöhnlicher Text nicht. Die Ruhe der Ausgabe kennt halbe Zeichen
+    /// und offene Folgen.
+    #[test]
+    fn screen_resets_disturb_the_row_and_plain_text_does_not() {
+        use super::Disturbance;
+
+        let region = Disturbance {
+            region: true,
+            row: true,
+        };
+        let row = Disturbance {
+            region: false,
+            row: true,
+        };
+        let mut stream = state();
+        for (bytes, expected) in [
+            (&b"\x1b[r"[..], region),
+            (b"\x1b[3;20r", region),
+            (b"\x1b[?1049h", region),
+            (b"\x1b[?1049l", region),
+            (b"\x1bc", region),
+            (b"\x1b[2J", row),
+            (b"\x1b[J", row),
+            (b"hello \x1b[31mred\x1b[0m", Disturbance::default()),
+            (b"\x1b[?1001r", Disturbance::default()),
+            (b"\x1b]0;r\x07", Disturbance::default()),
+            (b"\x1b[!p", region),
+            (b"\x1b#8", row),
+        ] {
+            stream.observe(bytes);
+            assert_eq!(
+                stream.take_disturbance(),
+                expected,
+                "{:?}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+        stream.observe(b"\x1b[3;20r");
+        assert_eq!(stream.region(), (3, 20));
+        stream.observe(b"\x1bc");
+        assert_eq!(stream.region(), (1, 0));
+        assert!(stream.at_rest());
+        stream.observe(b"\xc3");
+        assert!(!stream.at_rest(), "half a character");
+        stream.observe(b"\xa4\x1b[3");
+        assert!(!stream.at_rest(), "an open sequence");
+        stream.observe(b"1m");
+        assert!(stream.at_rest());
+
+        // Eine CSI-Folge über 64 Parameterbytes wird bis zum Ende verschluckt;
+        // endet sie auf `r`, gilt sie als Rollbereich bis zum Ende.
+        stream.observe(b"\x1b[3;20r");
+        let _ = stream.take_disturbance();
+        let mut long = b"\x1b[".to_vec();
+        long.extend(std::iter::repeat_n(b'1', 80));
+        stream.observe(&long);
+        assert!(!stream.at_rest(), "still inside the long sequence");
+        stream.observe(b"r");
+        assert!(stream.at_rest());
+        assert_eq!(stream.take_disturbance(), region);
+        assert_eq!(stream.region(), (1, 0));
+        stream.observe(&long);
+        stream.observe(b"mtext");
+        assert_eq!(stream.take_disturbance(), Disturbance::default());
+    }
+
+    /// Ein gesicherter Cursor ist offen bis zu `ESC 8`, `CSI u`, einem
+    /// Wechsel über `1049` oder `ESC c`; `CSI s` mit Parametern sichert
+    /// nichts, `CSI < u` (kitty) holt nichts zurück.
+    #[test]
+    fn an_open_cursor_save_is_tracked() {
+        let mut stream = state();
+        assert!(!stream.cursor_saved());
+        for (open, close) in [
+            (&b"\x1b7"[..], &b"\x1b8"[..]),
+            (b"\x1b[s", b"\x1b[u"),
+            (b"\x1b7", b"\x1b[?1049h"),
+            (b"\x1b7", b"\x1bc"),
+        ] {
+            stream.observe(open);
+            assert!(stream.cursor_saved(), "{:?}", String::from_utf8_lossy(open));
+            stream.observe(b"\x1b[<u");
+            assert!(stream.cursor_saved(), "a kitty pop restores nothing");
+            stream.observe(close);
+            assert!(
+                !stream.cursor_saved(),
+                "{:?}",
+                String::from_utf8_lossy(close)
+            );
+        }
+        stream.observe(b"\x1b[?1049l\x1b[1;20s");
+        assert!(!stream.cursor_saved(), "margins, not a save");
     }
 
     /// `CSI = … u` auf einem leeren Stapel legt keinen Eintrag an: Das

@@ -35,6 +35,13 @@
 //!
 //! Keine dieser Folgen kommt vom Agenten; die Ausgabe des Agenten geht nie
 //! durch ratatui und bleibt beim Filter `FullScreen` des Daemons.
+//!
+//! # Die Statuszeile (GitHub #147)
+//!
+//! Die freie unterste Zeile geht über denselben Schreiber hinaus wie Stücke
+//! und Glocke ([`AgentView::status`]), und nur, wenn [`AgentView::row_free`]
+//! es erlaubt: keine Ansicht offen, kein Zeichen halb geschrieben, keine
+//! Folge offen. Was sie schreibt, entscheidet [`super::status_row`].
 
 use std::io::{self, Write};
 
@@ -46,7 +53,7 @@ use ratatui::layout::Rect;
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Paragraph, Widget as _};
 
-use super::stream::StreamState;
+use super::stream::{Disturbance, StreamState};
 use crate::tui::Theme;
 
 /// Wie viele Bytes des Agenten höchstens warten, solange eine Ansicht
@@ -274,6 +281,50 @@ impl<W: Write> AgentView<W> {
     /// Ob der Agent gerade auf dem Alternativschirm zeichnet.
     pub const fn agent_alt_screen(&self) -> bool {
         self.stream.alt_screen()
+    }
+
+    /// Ob die Statuszeile jetzt gezeichnet werden darf (GitHub #147): keine
+    /// Ansicht offen, die Ausgabe des Agenten ruht zwischen zwei ganzen
+    /// Stücken, ohne halbes Zeichen und ohne offene Folge, und der Agent hat
+    /// keinen gesicherten Cursor offen. Das eigene `ESC 7` der Zeile
+    /// überschriebe ihn; ohne Frist, denn eine veraltete Zeile ist harmlos,
+    /// ein verschobener Cursor des Agenten nicht.
+    pub fn row_free(&self) -> bool {
+        self.shown.is_none() && self.stream.at_rest() && !self.stream.cursor_saved()
+    }
+
+    /// Vergisst den Rollbereich des Agenten, nach einer Größenänderung.
+    pub const fn forget_agent_region(&mut self) {
+        self.stream.forget_region();
+    }
+
+    /// Wie viele Zeilen der Agent hat (0: keine freie Zeile).
+    pub const fn set_agent_rows(&mut self, rows: u32) {
+        self.stream.set_rows(rows);
+    }
+
+    /// Was die Ausgabe des Agenten seit dem letzten Abholen an der untersten
+    /// Zeile geändert haben kann.
+    pub const fn take_disturbance(&mut self) -> Disturbance {
+        self.stream.take_disturbance()
+    }
+
+    /// Der Rollbereich, den der Agent zuletzt gesetzt hat.
+    pub const fn agent_region(&self) -> (u32, u32) {
+        self.stream.region()
+    }
+
+    /// Schreibt Bytes der Statuszeile (GitHub #147). Der Aufrufer hat
+    /// [`AgentView::row_free`] gefragt; nur beim Verlassen schreibt er ohne.
+    /// Die Bytes sind feste Folgen und bereinigter Text, nie Bytes des
+    /// Agenten, und sie gehen nicht durch den Leser der Ausgabe.
+    ///
+    /// # Errors
+    ///
+    /// Wenn das Terminal nicht mehr schreibt.
+    pub fn status(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.out.write_all(bytes)?;
+        self.out.flush()
     }
 
     /// Die Glocke für eine neu gehaltene Anfrage (GitHub #12): ein `BEL`

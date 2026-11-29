@@ -22,6 +22,8 @@
 //! - [`interceptor`]: die gehaltenen Anfragen über dem Agenten (GitHub #12).
 //! - [`bell`]: die Glocke bei einer neu gehaltenen Anfrage (GitHub #12).
 //! - [`redraw`]: den Agenten danach neu zeichnen lassen.
+//! - [`status_row`]: die Statuszeile in der freien untersten Zeile (GitHub
+//!   #147).
 //!
 //! # Was die Taste nie tut
 //!
@@ -38,10 +40,11 @@ pub mod interceptor;
 pub mod keys;
 pub mod redraw;
 pub mod settings;
+pub mod status_row;
 pub mod stream;
 pub mod view;
 
-use humanitl_config::DetachKeys;
+use humanitl_config::{DetachKeys, StatusLine};
 
 /// Die Präfixtaste eines Anschlusses, wie Schalter und Konfiguration sie
 /// ergeben, und was der Anschluss sonst aus `terminal.*` liest.
@@ -58,6 +61,10 @@ pub struct Keys {
     /// Ob eine neu gehaltene Anfrage klingelt (`terminal.bell_on_hold`,
     /// GitHub #12).
     pub bell: bool,
+    /// Wie die Statuszeile erscheint (`terminal.status_line`, GitHub #147).
+    pub status_line: StatusLine,
+    /// Ihre Felder (`ui.status_fields`).
+    pub status_fields: status_row::Chosen,
 }
 
 impl Keys {

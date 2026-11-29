@@ -65,6 +65,15 @@ Every key goes to Claude Code except the prefix key `Ctrl+B` (as in tmux), follo
 When a request waits for a decision, the terminal bell rings once (`terminal.bell_on_hold = false` turns that
 off). If Claude Code leaves a remnant of a view on the screen, `Ctrl+L` in Claude Code redraws it.
 
+The last row of the terminal belongs to Humanitl: the status line shows how many requests wait for a
+decision and the time left until the nearest decision deadline, a request whose deadline passed
+(`Blocked: registry.npmjs.org · deadline passed`, for ten seconds in full), the isolation level,
+the folder mode, the network mode, the model server, the agent and the waiting changes. Claude Code
+gets one row less than the terminal has. `terminal.status_line` chooses how it appears: `row` (the
+default) keeps the last row, `plain` writes one line without colour or cursor movement when the
+session opens and after `Ctrl+B d`, and `off` shows nothing. A terminal narrower than 20 columns or
+lower than 5 rows gets no row; `humanitl sessions watch` shows the same line in any other terminal.
+
 ## 3. Keep it running in the background
 
 Leave the session in either of two ways:

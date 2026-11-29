@@ -68,11 +68,20 @@
 //! eigenes Abonnement von `Subscribe` (`FlowEvent.held`) und nicht der Text
 //! der Hinweiszeile: Die schaltet `ui.terminal_notices` ab, und ein Text ist
 //! keine Art von Ereignis.
+//!
+//! # Die Statuszeile (GitHub #147)
+//!
+//! Neben `Subscribe` abonniert der Anschluss `Sessions` und zeichnet den
+//! Stand in die freie unterste Zeile, nach `terminal.status_line`. Die Logik
+//! steht in [`crate::prefix::status_row`]; hier stehen nur die Zweige der
+//! Schleife: ein Schnappschuss, der Takt der Restzeit und eine neue Größe
+//! des Terminals, und nach jedem Stück und jeder Ansicht ein Blick, ob die
+//! Zeile fällig ist.
 
 use std::io::{IsTerminal as _, Write};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use humanitl_config::DetachKeys;
 use humanitl_config::prefix::PrefixAction;
@@ -91,6 +100,7 @@ use crate::prefix::interceptor::InterceptorView;
 use crate::prefix::keys::{KeyEvent, takes_screen};
 use crate::prefix::redraw::{Redraw, resize};
 use crate::prefix::settings::SettingsView;
+use crate::prefix::status_row::{self, Board, Chosen, Kind, Setup, StatusRow};
 use crate::prefix::stream::StreamState;
 use crate::prefix::view::AgentView;
 use crate::tty::{RawMode, window_size};
@@ -178,6 +188,8 @@ pub(crate) fn resolve_keys(ctx: &Context, prefix: Option<&str>) -> Result<Keys, 
         migration: prefix.is_none()
             && humanitl_config::prefix::migration_due(&ctx.paths, &resolved),
         bell: terminal.bell_on_hold,
+        status_line: terminal.status_line,
+        status_fields: Chosen::new(&resolved.config.ui.status_fields),
     })
 }
 
@@ -305,9 +317,14 @@ pub(crate) async fn attach_pinned(
     attach_with(ctx, read_only, keys, ("", sandbox), signals).await
 }
 
-/// Das `Open` eines Anschlusses, mit der Größe dieses Terminals.
-fn open_message(read_only: bool, shell: &str, sandbox: &str) -> v1::TerminalInput {
-    let (cols, rows) = window_size();
+/// Das `Open` eines Anschlusses, mit der Größe für die Sitzung: der dieses
+/// Terminals, mit freier Statuszeile eine Zeile weniger (GitHub #147).
+fn open_message(
+    read_only: bool,
+    shell: &str,
+    sandbox: &str,
+    (cols, rows): (u32, u32),
+) -> v1::TerminalInput {
     v1::TerminalInput {
         input: Some(v1::terminal_input::Input::Open(v1::terminal_input::Open {
             // Leer heißt „die Sitzung, die läuft"; ein Daemon führt eine.
@@ -330,10 +347,23 @@ async fn attach_with(
     signals: &mut Signals,
 ) -> Result<Ending, Failure> {
     let mut client = ctx.connect().await?;
+    // Aufgeräumt wird, wo die Ausgabe auf ein Terminal geht, unabhängig von
+    // Rohmodus, `--read-only` und `--prefix none`: Alternativschirm und
+    // Flags des kitty-Protokolls kommen mit der Ausgabe des Agenten, nicht
+    // mit der Tastatur (Review zu GitHub #10). Der Status steht vor dem
+    // `Open` (GitHub #147).
+    let leaves_screen = std::io::stdout().is_terminal();
+    let kind = status_row::kind(keys.status_line, read_only, leaves_screen);
+    let mut setup = Setup::open(&mut client, kind, sandbox, keys.status_fields).await;
     let (tx, rx) = mpsc::channel(INPUT_BUFFER);
-    tx.send(open_message(read_only, shell, sandbox))
-        .await
-        .map_err(|_| closed_input())?;
+    tx.send(open_message(
+        read_only,
+        shell,
+        sandbox,
+        setup.session_size(),
+    ))
+    .await
+    .map_err(|_| closed_input())?;
     let mut stream = client
         .terminal(ReceiverStream::new(rx))
         .await
@@ -351,36 +381,21 @@ async fn attach_with(
         announce_new_prefix(ctx, keys);
         ctx.render.note(&hint);
     }
+    let style = status_row::style(&ctx.env, leaves_screen);
+    let columns = usize::try_from(window_size().0).unwrap_or(usize::MAX);
+    if setup.too_small() {
+        ctx.render.note(status_row::TOO_SMALL);
+    }
+    plain_lines(ctx, setup.plain_before(columns, style.utf8));
 
     // Der Rohmodus steht erst, wenn der Strom offen ist: Ein Befund vor dem
     // ersten Byte soll auf einem gewöhnlichen Terminal lesbar sein. Ein
     // lesender Anschluss braucht ihn für die Präfixtaste; ohne sie bleibt
     // sein Terminal gewöhnlich, und `Ctrl+C` beendet ihn wie bisher.
     let raw = if watches_keys { RawMode::enter() } else { None };
-    // Aufgeräumt wird, wo die Ausgabe auf ein Terminal geht, unabhängig von
-    // Rohmodus, `--read-only` und `--prefix none`: Alternativschirm und
-    // Flags des kitty-Protokolls kommen mit der Ausgabe des Agenten, nicht
-    // mit der Tastatur (Review zu GitHub #10).
-    let leaves_screen = std::io::stdout().is_terminal();
-    // Die Glocke klingelt nur in ein Terminal: In einer Pipe wäre ein `BEL`
-    // ein fremdes Byte in der Ausgabe des Agenten. Kommt das Abonnement
-    // nicht zustande, bleibt sie still; das Anhängen scheitert daran nicht.
-    let bell = HoldBell::new(keys.bell && leaves_screen);
-    let holds = if bell.enabled() {
-        client
-            .subscribe(v1::SubscribeRequest {
-                since_flow_id: String::new(),
-                include_passthrough: false,
-                // Die Kommandozeile ist nicht die Desktop-App (HUM-539).
-                desktop_app: false,
-            })
-            .await
-            .ok()
-            .map(tonic::Response::into_inner)
-    } else {
-        None
-    };
-    let mut watch = HoldWatch { holds, bell };
+    let reserve = setup.reserve;
+    let (mut watch, sizes_tx) =
+        Watch::start(&mut client, keys.bell && leaves_screen, setup, style).await;
     // Ob der Agent das kitty-Protokoll eingeschaltet hat: geschrieben vom
     // Leser der Ausgabe, gelesen vom Leser der Tastatur.
     let kitty = Arc::new(AtomicBool::new(false));
@@ -400,8 +415,10 @@ async fn attach_with(
         (None, None)
     };
     if !read_only {
-        spawn_resizes(tx.clone());
+        spawn_resizes(tx.clone(), reserve, sizes_tx);
     }
+    // Die Zeile steht, bevor das erste Stück des Agenten kommt.
+    let _ = watch.row.settle(&mut view, SystemTime::now());
 
     let mut screen = None;
     let ending = follow(
@@ -452,18 +469,53 @@ async fn attach_with(
         control.finish().await;
     }
     drop(raw);
-    close_view(&mut view, &ending, leaves_screen);
+    close_view(&mut view, &mut watch.row, leaves_screen);
+    plain_after(ctx, kind, &ending, watch.row.board(), (columns, style.utf8));
     Ok(ending)
 }
 
+/// `plain`: die Zeile nach dem Abhängen, und eine Frist, die währenddessen
+/// verstrich (GitHub #147). Ein Terminal, das weg ist, bekommt nichts.
+fn plain_after(
+    ctx: &Context,
+    kind: Kind,
+    ending: &Ending,
+    board: &mut Board,
+    (columns, utf8): (usize, bool),
+) {
+    if kind != Kind::Plain || !matches!(ending, Ending::Detached) || crate::tty::terminal_gone() {
+        return;
+    }
+    plain_lines(ctx, board.plain_lines(columns, SystemTime::now(), utf8));
+}
+
+/// Schreibt die Zeilen von `plain` auf `stdout`: Sie sind das Ergebnis, das
+/// `plain` verlangt, und gehen deshalb auch unter `-q` hinaus, wie
+/// [`crate::render::Renderer::line`]; nur `--json` lässt sie weg. Ein Fehler
+/// beim Schreiben wird übergangen, nie eine Panik.
+fn plain_lines(ctx: &Context, lines: Vec<String>) {
+    if ctx.render.is_json() {
+        return;
+    }
+    for line in lines {
+        crate::render::to_stdout(format_args!("{line}\n"));
+    }
+}
+
 /// Die Ansicht schließt auf jedem Weg; den Schirm räumt der Befehl nur auf,
-/// wo die Ausgabe ein Terminal ist (`terminal`). Nach `SIGHUP` gibt es das
-/// Terminal nicht mehr: Dann schreibt der Anschluss nichts, denn jedes
-/// Schreiben bekäme `EIO` (GitHub #13); der Rohmodus geht davor mit
-/// `tcsetattr` zurück, ohne zu schreiben.
-fn close_view<W: Write>(view: &mut AgentView<W>, ending: &Ending, terminal: bool) {
-    if !matches!(ending, Ending::Signal(crate::cmd::run::SIGHUP)) && !crate::tty::terminal_gone() {
+/// wo die Ausgabe ein Terminal ist (`terminal`). Ist das Terminal weg (nach
+/// einem Auflegen), schreibt der Anschluss nichts, denn jedes Schreiben
+/// bekäme `EIO` (GitHub #13); der Rohmodus geht davor mit `tcsetattr`
+/// zurück, ohne zu schreiben. Ein `SIGHUP` allein, bei stehendem Terminal
+/// (`kill -HUP`), räumt auf wie jedes andere Ende (GitHub #147, Review):
+/// Sonst bliebe der Rollbereich der Statuszeile in der Shell stehen.
+///
+/// Die Statuszeile geht danach zurück (GitHub #147): auf dem gewöhnlichen
+/// Schirm, den die Shell wieder bekommt.
+fn close_view<W: Write>(view: &mut AgentView<W>, row: &mut StatusRow, terminal: bool) {
+    if !crate::tty::terminal_gone() {
         view.leave(terminal);
+        row.leave(view);
     }
 }
 
@@ -485,13 +537,64 @@ struct Wiring<'a> {
     terminal: bool,
 }
 
-/// Die Glocke eines Anschlusses und das Abonnement, aus dem sie von neu
-/// gehaltenen Anfragen erfährt; ohne Glocke ohne Abonnement.
-struct HoldWatch {
+/// Was ein Anschluss neben dem Strom des Agenten beobachtet: die Glocke und
+/// das Abonnement, aus dem sie von neu gehaltenen Anfragen erfährt (ohne
+/// Glocke ohne Abonnement), und die Statuszeile mit ihrem Abonnement und den
+/// Größen des Terminals (GitHub #147).
+struct Watch {
     /// `Subscribe`, solange es läuft.
     holds: Option<tonic::Streaming<v1::FlowEvent>>,
     /// Die Glocke mit ihrer Drossel.
     bell: HoldBell,
+    /// `Sessions`, solange es läuft.
+    status: Option<tonic::Streaming<v1::SessionsEvent>>,
+    /// Die Statuszeile.
+    row: StatusRow,
+    /// Jede neue Größe des eigenen Terminals, wie `SIGWINCH` sie meldet.
+    sizes: mpsc::UnboundedReceiver<(u32, u32)>,
+}
+
+impl Watch {
+    /// Glocke und Statuszeile eines Anschlusses, mit dem Sender für die
+    /// Größen des Terminals.
+    ///
+    /// Die Glocke klingelt nur in ein Terminal (`bell`): In einer Pipe wäre
+    /// ein `BEL` ein fremdes Byte in der Ausgabe des Agenten. Kommt das
+    /// Abonnement nicht zustande, bleibt sie still; das Anhängen scheitert
+    /// daran nicht.
+    async fn start(
+        client: &mut Client,
+        bell: bool,
+        setup: Setup,
+        style: crate::status_text::Style,
+    ) -> (Self, mpsc::UnboundedSender<(u32, u32)>) {
+        let bell = HoldBell::new(bell);
+        let holds = if bell.enabled() {
+            client
+                .subscribe(v1::SubscribeRequest {
+                    since_flow_id: String::new(),
+                    include_passthrough: false,
+                    // Die Kommandozeile ist nicht die Desktop-App (HUM-539).
+                    desktop_app: false,
+                })
+                .await
+                .ok()
+                .map(tonic::Response::into_inner)
+        } else {
+            None
+        };
+        let (sizes_tx, sizes) = mpsc::unbounded_channel();
+        let watch = Self {
+            holds,
+            bell,
+            status: setup.status,
+            // Eine Panik gibt die Zeile über den Hook des Wächters zurück,
+            // sobald sie steht.
+            row: StatusRow::new(setup.reserve, setup.outer, setup.board, style).with_guard(),
+            sizes,
+        };
+        (watch, sizes_tx)
+    }
 }
 
 /// Ein ganzer Bildschirm über dem Agenten: die Einstellungen (GitHub #11)
@@ -557,11 +660,13 @@ async fn follow<W: Write>(
     events: &mut mpsc::UnboundedReceiver<KeyEvent>,
     signals: &mut Signals,
     screen: &mut Option<SessionScreen>,
-    watch: &mut HoldWatch,
+    watch: &mut Watch,
     wiring: &Wiring<'_>,
 ) -> Ending {
     let mut code = EXIT_OK;
     let mut redraw = Redraw::default();
+    let mut tick = tokio::time::interval(status_row::TICK);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // Der letzte Hinweis des Daemons, für die Fußzeile einer Ansicht, die
     // erst danach aufgeht: Eine schon gehaltene Anfrage steht dann sofort da.
     let mut last_notice: Option<String> = None;
@@ -584,6 +689,8 @@ async fn follow<W: Write>(
                     if matches!(view.close(), Ok(true)) {
                         redraw.request();
                     }
+                    watch.row.invalidate();
+                    let _ = watch.row.settle(view, SystemTime::now());
                 }
             },
             number = signals.next() => return Ending::Signal(number),
@@ -594,14 +701,35 @@ async fn follow<W: Write>(
                 if view.close().unwrap_or(true) {
                     redraw.request();
                 }
+                watch.row.invalidate();
+                let _ = watch.row.settle(view, SystemTime::now());
                 if let Some(reader) = wiring.reader {
                     reader.resume();
                 }
             }
             permit = redraw.ready(wiring.tx), if wiring.writes => match permit {
-                Some(permit) => redraw.step(permit, window_size()),
+                Some(permit) => redraw.step(permit, watch.row.session_size()),
                 None => redraw.cancel(),
             },
+            // Die Statuszeile (GitHub #147): eine neue Größe, ein neuer Stand,
+            // der Takt der Restzeit. Gezeichnet wird nur zwischen zwei
+            // ganzen Stücken; jeder Zweig läuft zu Ende, bevor der Strom dran
+            // ist.
+            Some(size) = watch.sizes.recv() => {
+                watch.row.resize(size);
+                let _ = watch.row.settle(view, SystemTime::now());
+            }
+            event = status_row::next(&mut watch.status) => match event {
+                Some(event) => {
+                    watch.row.apply(event, SystemTime::now());
+                    let _ = watch.row.settle(view, SystemTime::now());
+                }
+                // Ohne Abonnement bleibt die Zeile beim letzten Stand.
+                None => watch.status = None,
+            },
+            _ = tick.tick(), if watch.row.ticks() => {
+                let _ = watch.row.settle(view, SystemTime::now());
+            }
             event = next_hold(&mut watch.holds) => match event {
                 Some(v1::FlowEvent {
                     event: Some(v1::flow_event::Event::Held(_)),
@@ -639,6 +767,9 @@ async fn follow<W: Write>(
                 // Eine aufgeschobene Glocke, die dieses Stück hinausschrieb,
                 // zählt für die Drossel ab jetzt.
                 watch.bell.settle(view, std::time::Instant::now());
+                // Nach dem ganzen Stück: die Zeile, wenn es sie getroffen hat
+                // oder sie fällig ist.
+                let _ = watch.row.settle(view, SystemTime::now());
             }
         }
     }
@@ -893,11 +1024,18 @@ impl Signals {
     }
 }
 
-/// Reicht jede neue Fenstergröße weiter.
+/// Reicht jede neue Fenstergröße weiter: an die Sitzung, mit freier
+/// Statuszeile eine Zeile weniger (`reserve`, GitHub #147), und an die
+/// Schleife, die die Zeile danach neu zeichnet (`sizes`).
 ///
 /// Der Daemon drosselt sie auf eine je 50 ms; dieser Befehl schickt, was das
-/// Terminal meldet.
-fn spawn_resizes(tx: mpsc::Sender<v1::TerminalInput>) {
+/// Terminal meldet, und nur dann: Jede Größe gibt dem Agenten ein
+/// `SIGWINCH`.
+fn spawn_resizes(
+    tx: mpsc::Sender<v1::TerminalInput>,
+    reserve: bool,
+    sizes: mpsc::UnboundedSender<(u32, u32)>,
+) {
     tokio::spawn(async move {
         let Ok(mut winch) =
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change())
@@ -905,7 +1043,13 @@ fn spawn_resizes(tx: mpsc::Sender<v1::TerminalInput>) {
             return;
         };
         while winch.recv().await.is_some() {
-            if tx.send(resize(window_size())).await.is_err() {
+            let outer = status_row::outer_size();
+            let _ = sizes.send(outer);
+            if tx
+                .send(resize(status_row::session_size(reserve, outer)))
+                .await
+                .is_err()
+            {
                 return;
             }
         }

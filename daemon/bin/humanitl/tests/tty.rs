@@ -54,7 +54,7 @@ mod common;
 
 use common::{FakeServer, Harness, PATIENCE};
 #[cfg(target_os = "linux")]
-use common::{FirstStartTweaks, Tracking};
+use common::{FirstStartTweaks, StatusKind, Tracking};
 
 /// Ein Pseudoterminal: der Master, den der Test hält, und der Slave, den der
 /// Lauf als sein Terminal bekommt.
@@ -1937,4 +1937,355 @@ fn a_rejoined_go_never_stops_the_session() {
         );
         assert_eq!(session_state(&harness), "running", "{extra:?}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Die Statuszeile im Terminal einer Sitzung (GitHub #147)
+// ---------------------------------------------------------------------------
+
+/// Ein Pseudoterminal mit `cols` Spalten und `rows` Zeilen.
+#[cfg(target_os = "linux")]
+fn pty_of(cols: u16, rows: u16) -> Pty {
+    let pty = Pty::open();
+    rustix::termios::tcsetwinsize(
+        &pty.slave,
+        rustix::termios::Winsize {
+            ws_row: rows,
+            ws_col: cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .expect("the size is set");
+    pty
+}
+
+/// `humanitl sandbox attach` mit `terminal.status_line = mode`.
+#[cfg(target_os = "linux")]
+fn attach_status(harness: &Harness, pty: &Pty, mode: &str, extra: &[&str]) -> Child {
+    attach_status_with(harness, pty, mode, &[], extra)
+}
+
+/// Wie [`attach_status`], mit Schaltern vor dem Subkommando (`-q`).
+#[cfg(target_os = "linux")]
+fn attach_status_with(
+    harness: &Harness,
+    pty: &Pty,
+    mode: &str,
+    global: &[&str],
+    extra: &[&str],
+) -> Child {
+    harness
+        .command()
+        .args(global)
+        .args(["sandbox", "attach"])
+        .args(extra)
+        .env("HUMANITL_TERMINAL__STATUS_LINE", mode)
+        .env("LANG", "C.UTF-8")
+        .stdin(pty.stdio())
+        .stdout(pty.stdio())
+        .stderr(pty.stdio())
+        .spawn()
+        .expect("the binary starts")
+}
+
+/// Was der Lauf bisher geschrieben hat, als Text.
+#[cfg(target_os = "linux")]
+fn said(pty: &Pty) -> String {
+    String::from_utf8_lossy(&pty.read()).into_owned()
+}
+
+/// Die Folge, mit der die Zeile zurückgeht (`prefix::status_row::LEAVE`).
+#[cfg(target_os = "linux")]
+const ROW_LEAVE: &str = "\x1b7\x1b[?6l\x1b(B\x0f\x1b[r\x1b[999;1H\x1b[0m\x1b[2K\x1b8";
+
+/// Kein Byte der Statuszeile im Terminal: kein Rollbereich, keine
+/// Bewegung in die unterste Zeile, kein gesicherter Cursor.
+#[cfg(target_os = "linux")]
+fn assert_no_row(out: &str, rows: u16) {
+    assert!(!out.contains("r\x1b8"), "a scrolling region: {out:?}");
+    assert!(!out.contains(&format!("\x1b[{rows};1H")), "{out:?}");
+    assert!(!out.contains("\x1b7"), "cursor saved: {out:?}");
+}
+
+/// 80×24: Die Sitzung bekommt 23 Zeilen und nie 24, auf dem Terminal steht
+/// `CSI 1;23 r` und die Zeile in Zeile 24, und kein Byte davon geht an die
+/// Sitzung. Beim Abhängen geht der Rollbereich zurück und die unterste
+/// Zeile ist leer.
+///
+/// Mutation proof: opening the session with the full size (`reserve` off in
+/// `session_size`) fails the size assertion; dropping `row.leave` in
+/// `close_view` fails the leave assertion.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_status_row_takes_the_last_row_and_detach_gives_it_back() {
+    let harness = Harness::new();
+    let server = FakeServer::start(&harness);
+    let pty = pty_of(80, 24);
+    let mut child = attach_status(&harness, &pty, "row", &[]);
+    wait_for_raw(&mut child, &pty);
+    wait_for_text(&mut child, &pty, "\x1b[1;23r");
+    // Die Zeile des Fakes: Namensräume, in kurzer Form bei 79 Zellen.
+    wait_for_text(
+        &mut child,
+        &pty,
+        "\x1b7\x1b[?6l\x1b(B\x0f\x1b[24;1H\x1b[0m\x1b[2Knamespaces",
+    );
+
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    let out = said(&pty);
+    let leave = out.rfind(ROW_LEAVE).expect("the row goes back");
+    assert!(
+        out.rfind("\x1b[24;1H\x1b[0m\x1b[2K").expect("drawn") < leave,
+        "{out:?}"
+    );
+    assert!(pty.is_cooked(), "modes {:?}", pty.modes());
+
+    let sizes = server.terminal_sizes();
+    assert_eq!(sizes.first(), Some(&(80, 23)), "{sizes:?}");
+    assert!(sizes.iter().all(|size| *size == (80, 23)), "{sizes:?}");
+    let inputs = server.terminal_inputs();
+    assert!(
+        !inputs.contains(&"data"),
+        "a byte reached the session: {inputs:?}"
+    );
+}
+
+/// Das Ende der Sitzung gibt die Zeile genauso zurück wie das Abhängen.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_end_of_the_session_gives_the_row_back() {
+    let harness = Harness::new();
+    let _server = FakeServer::start(&harness);
+    let pty = pty_of(80, 24);
+    let mut child = attach_status(&harness, &pty, "row", &[]);
+    wait_for_raw(&mut child, &pty);
+    wait_for_text(&mut child, &pty, "\x1b[1;23r");
+    pty.write(&[0x04]);
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    let out = said(&pty);
+    let leave = out.rfind(ROW_LEAVE).expect("the row goes back");
+    assert!(out.rfind("\x1b[24;1H").expect("drawn") < leave, "{out:?}");
+    assert!(pty.is_cooked(), "modes {:?}", pty.modes());
+}
+
+/// Eine wartende Anfrage steht binnen 300 ms in der Zeile, nachdem der
+/// Dienst den Stand geschickt hat, und ihre verstrichene Frist als
+/// „Blocked: HOST · deadline passed".
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hold_and_its_passed_deadline_reach_the_row() {
+    let harness = Harness::new();
+    let sent = common::StatusScript::default();
+    let _server = FakeServer::start_with_status(&harness, StatusKind::Script(sent.clone()));
+    let pty = pty_of(100, 30);
+    let mut child = attach_status(&harness, &pty, "row", &[]);
+    wait_for_raw(&mut child, &pty);
+    wait_for_text(&mut child, &pty, "1 waits for a decision");
+    let seen = Instant::now();
+    let at = sent
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .expect("the hold was sent");
+    assert!(
+        seen.duration_since(at) < Duration::from_millis(300),
+        "{:?}",
+        seen.duration_since(at)
+    );
+    wait_for_text(
+        &mut child,
+        &pty,
+        "Blocked: registry.example.org · deadline passed",
+    );
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+}
+
+/// `plain` und `--read-only`: keine Bewegung des Cursors und keine kleinere
+/// Größe, eine Zeile vor dem Anschluss und eine nach dem Abhängen; `off`:
+/// weder Zeile noch Rollbereich.
+///
+/// Mutation proof: letting a read-only attach take the row (`Row if
+/// read_only => Kind::Plain` removed in `kind`) fails the read-only row.
+#[cfg(target_os = "linux")]
+#[test]
+fn plain_read_only_and_off_never_move_the_cursor() {
+    for (mode, extra, lines) in [
+        ("plain", &[][..], 2),
+        ("row", &["--read-only"][..], 2),
+        ("off", &[][..], 0),
+    ] {
+        let harness = Harness::new();
+        let sent = common::StatusScript::default();
+        let server = FakeServer::start_with_status(&harness, StatusKind::Script(sent));
+        let pty = pty_of(80, 24);
+        let mut child = attach_status(&harness, &pty, mode, extra);
+        wait_for_raw(&mut child, &pty);
+        // Lange genug für das Drehbuch: wartende Anfrage und Frist.
+        settle(&pty, Duration::from_secs(2));
+        pty.write(b"\x02d");
+        assert_eq!(wait_for_exit(&mut child, &pty), 0, "{mode} {extra:?}");
+        let out = said(&pty);
+        assert_no_row(&out, 24);
+        assert_eq!(
+            out.matches("Working copy").count(),
+            lines,
+            "{mode} {extra:?}: {out:?}"
+        );
+        if lines > 0 {
+            assert!(
+                out.contains("Blocked: registry.example.org · deadline passed"),
+                "{mode} {extra:?}: the passed deadline after detach: {out:?}"
+            );
+        }
+        let sizes = server.terminal_sizes();
+        assert!(
+            sizes.iter().all(|size| *size == (80, 24)),
+            "{mode} {extra:?}: {sizes:?}"
+        );
+    }
+}
+
+/// 19 Spalten: keine Zeile, die Sitzung behält die ganze Größe, und genau
+/// ein Hinweis.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_narrow_terminal_gets_no_row_and_one_notice() {
+    let harness = Harness::new();
+    let server = FakeServer::start(&harness);
+    let pty = pty_of(19, 24);
+    let mut child = attach_status(&harness, &pty, "row", &[]);
+    wait_for_raw(&mut child, &pty);
+    settle(&pty, Duration::from_millis(500));
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    let out = said(&pty);
+    assert_no_row(&out, 24);
+    // Der Hinweis bricht in 19 Spalten nicht im Text um: Das Terminal
+    // bekommt ihn als eine Zeile.
+    assert_eq!(
+        out.matches("The terminal is too small for the status line")
+            .count(),
+        1,
+        "{out:?}"
+    );
+    assert!(
+        server.terminal_sizes().iter().all(|size| *size == (19, 24)),
+        "{:?}",
+        server.terminal_sizes()
+    );
+}
+
+/// Ein Dienst ohne `sessions.status`: kein Rollbereich, keine kleinere
+/// Größe, kein Hinweis; der Anschluss geht wie vorher.
+///
+/// Mutation proof: reserving the row without a status stream (`reserve =
+/// kind == Kind::Row`) fails the size and row assertions.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_older_background_service_attaches_as_before() {
+    let harness = Harness::new();
+    let server = FakeServer::start_with_status(&harness, StatusKind::Missing);
+    let pty = pty_of(80, 24);
+    let mut child = attach_status(&harness, &pty, "row", &[]);
+    wait_for_raw(&mut child, &pty);
+    settle(&pty, Duration::from_millis(500));
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    let out = said(&pty);
+    assert_no_row(&out, 24);
+    assert!(!out.contains("too small"), "{out:?}");
+    assert!(out.contains("Keep running in the background"), "{out:?}");
+    assert!(
+        server.terminal_sizes().iter().all(|size| *size == (80, 24)),
+        "{:?}",
+        server.terminal_sizes()
+    );
+}
+
+/// Ein gesicherter Cursor des Agenten hält die Zeile an: Zwischen seinem
+/// `ESC 7` und seinem `ESC 8` schreibt der Befehl kein eigenes `ESC 7`,
+/// auch wenn der Stand sich ändert; danach steht der neue Stand in der
+/// Zeile. Der Cursor des Agenten landet so, wo er ihn gesichert hat. Der
+/// Fake wirft die getippten Bytes als Ausgabe des Agenten zurück.
+///
+/// Mutation proof: dropping `!self.stream.cursor_saved()` from `row_free`
+/// draws the hold between the two and fails the first assertion.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_open_cursor_save_of_the_agent_holds_the_row() {
+    let harness = Harness::new();
+    let sent = common::StatusScript::default();
+    let _server = FakeServer::start_with_status(&harness, StatusKind::Script(sent));
+    let pty = pty_of(100, 30);
+    let mut child = attach_status(&harness, &pty, "row", &[]);
+    wait_for_raw(&mut child, &pty);
+    wait_for_text(&mut child, &pty, "\x1b[1;29r");
+    pty.write(b"QQ\x1b7");
+    wait_for_text(&mut child, &pty, "QQ\x1b7");
+    // Das Drehbuch schickt nach 0,8 s die wartende Anfrage, nach 1,6 s die
+    // verstrichene Frist.
+    settle(&pty, Duration::from_secs(2));
+    pty.write(b"\x1b8ZZ");
+    wait_for_text(&mut child, &pty, "\x1b8ZZ");
+    wait_for_text(&mut child, &pty, "deadline passed");
+    let out = said(&pty);
+    let saved = out.find("QQ\x1b7").expect("the agent's save") + 4;
+    let restored = out.find("\x1b8ZZ").expect("the agent's restore");
+    let between = &out[saved..restored];
+    assert!(!between.contains("\x1b7"), "a save of the row: {between:?}");
+    assert!(
+        !between.contains("\x1b8"),
+        "a restore of the row: {between:?}"
+    );
+    assert!(
+        out[restored..].contains("\x1b[30;1H"),
+        "the row after the restore: {out:?}"
+    );
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+}
+
+/// `SIGHUP` bei stehendem Terminal (`kill -HUP`): Der Befehl endet mit 129
+/// und gibt die Zeile trotzdem zurück. Mutation proof: skipping the cleanup
+/// on `SIGHUP` again (the old `Ending::Signal(SIGHUP)` arm in `close_view`)
+/// fails the leave assertion.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hangup_signal_at_a_standing_terminal_gives_the_row_back() {
+    let harness = Harness::new();
+    let _server = FakeServer::start(&harness);
+    let pty = pty_of(80, 24);
+    let mut child = attach_status(&harness, &pty, "row", &[]);
+    wait_for_raw(&mut child, &pty);
+    wait_for_text(&mut child, &pty, "\x1b[1;23r");
+    signal(&child, rustix::process::Signal::HUP);
+    assert_eq!(wait_for_exit(&mut child, &pty), 129);
+    let out = said(&pty);
+    let leave = out.rfind(ROW_LEAVE).expect("the row goes back");
+    assert!(out.rfind("\x1b[24;1H").expect("drawn") < leave, "{out:?}");
+    assert!(pty.is_cooked(), "modes {:?}", pty.modes());
+}
+
+/// `-q` lässt die Zeilen von `plain` stehen: Sie sind das Ergebnis, nicht
+/// ein Hinweis.
+#[cfg(target_os = "linux")]
+#[test]
+fn quiet_keeps_the_plain_status_lines() {
+    let harness = Harness::new();
+    let sent = common::StatusScript::default();
+    let _server = FakeServer::start_with_status(&harness, StatusKind::Script(sent));
+    let pty = pty_of(80, 24);
+    let mut child = attach_status_with(&harness, &pty, "plain", &["-q"], &[]);
+    wait_for_raw(&mut child, &pty);
+    settle(&pty, Duration::from_millis(300));
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    let out = said(&pty);
+    assert_eq!(out.matches("Working copy").count(), 2, "{out:?}");
+    assert!(
+        !out.contains("Keep running in the background"),
+        "-q: {out:?}"
+    );
 }
