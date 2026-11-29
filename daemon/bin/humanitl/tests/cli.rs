@@ -7496,3 +7496,84 @@ fn sessions_watch_json_prints_one_object_per_event_and_line() {
     assert!(second["daemon"]["version"].is_string(), "{second}");
     assert!(still_running, "watch follows until it is ended");
 }
+
+/// `humanitl sessions watch --plain` schreibt je Änderung eine Zeile in
+/// langer Form und kein einziges `ESC`, auch an einem Terminal, das Farbe
+/// könnte (GitHub #146). Das Szenario des Fakes hält nach 450 ms eine
+/// Anfrage an; die Zeile danach nennt sie.
+#[test]
+fn sessions_watch_plain_prints_one_line_per_change_and_no_escape() {
+    use std::io::Read as _;
+
+    let harness = Harness::new();
+    let _server = FakeServer::start(&harness);
+    let mut child = harness
+        .command()
+        .args(["sessions", "watch", "--plain"])
+        .env("TERM", "xterm-256color")
+        .env("LANG", "C.UTF-8")
+        .env_remove("LC_ALL")
+        .env_remove("NO_COLOR")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary starts");
+    let mut stdout = child.stdout.take().expect("stdout");
+    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut buffer = [0_u8; 4096];
+        while let Ok(read) = stdout.read(&mut buffer) {
+            if read == 0 || tx.send(buffer[..read].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    let mut bytes = Vec::new();
+    let deadline = Instant::now() + PATIENCE;
+    while Instant::now() < deadline && !String::from_utf8_lossy(&bytes).contains("for a decision") {
+        if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
+            bytes.extend(chunk);
+        }
+    }
+    // Ein wenig länger, damit ein Takt der Restzeit eine Zeile schriebe,
+    // wenn es einen gäbe.
+    let settle = Instant::now() + Duration::from_millis(2500);
+    while Instant::now() < settle {
+        if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
+            bytes.extend(chunk);
+        }
+    }
+    let still_running = child.try_wait().expect("the child can be polled").is_none();
+    let _ = child.kill();
+    let output = child.wait_with_output().expect("the output is collected");
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    assert!(
+        !bytes.contains(&0x1b),
+        "no escape sequence in --plain: {text:?}"
+    );
+    assert!(!text.contains('\r'), "no carriage return: {text:?}");
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines.len() >= 2,
+        "a first line and one for the waiting request: {text:?}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for pair in lines.windows(2) {
+        assert_ne!(
+            pair[0], pair[1],
+            "one line per change, not per tick: {text:?}"
+        );
+    }
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.contains("Namespaces (shared kernel)")),
+        "the long forms: {text:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.contains("for a decision")),
+        "{text:?}"
+    );
+    assert!(still_running, "watch follows until it is ended");
+}

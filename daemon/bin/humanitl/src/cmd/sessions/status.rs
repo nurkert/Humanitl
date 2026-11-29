@@ -80,14 +80,19 @@ fn print_daemon(ctx: &Context, daemon: &v1::DaemonStatus) {
     }
 }
 
-/// `humanitl sessions watch [SESSION]`: mit `--json` je Ereignis ein
-/// JSON-Objekt auf einer Zeile, sonst die langen Formen. Endet, wenn der
-/// Hintergrunddienst den Strom schließt.
+/// `humanitl sessions watch [SESSION] [--plain]`: mit `--json` je Ereignis
+/// ein JSON-Objekt auf einer Zeile, sonst die Statuszeile jeder Sitzung
+/// ([`super::watch`], GitHub #146). Endet mit 0, wenn der Hintergrunddienst
+/// den Strom schließt.
 ///
 /// # Errors
 ///
-/// `DAEMON_001` ohne Hintergrunddienst, der Befund des Aufrufs sonst.
-pub async fn watch(ctx: &Context, session: Option<&str>) -> Result<u8, Failure> {
+/// `DAEMON_001` ohne Hintergrunddienst oder wenn er während des Stroms geht,
+/// der Befund des Aufrufs sonst.
+pub async fn watch(ctx: &Context, session: Option<&str>, plain: bool) -> Result<u8, Failure> {
+    if !ctx.render.is_json() {
+        return super::watch::run(ctx, session, plain).await;
+    }
     let mut client = ctx.connect().await?;
     let mut stream = client
         .sessions(v1::SessionsRequest {
@@ -97,47 +102,11 @@ pub async fn watch(ctx: &Context, session: Option<&str>) -> Result<u8, Failure> 
         .await
         .map_err(|status| Failure::new(status_diagnostic(&status, "Sessions")))?
         .into_inner();
-    // Die Summe der wartenden Anfragen kommt mit dem Hintergrunddienst nach
-    // den Schnappschüssen; bis zum ersten werden die Blöcke gehalten, damit
-    // schon der erste „+N in other sessions" nennt.
-    let mut all_holds: Option<u32> = None;
-    let mut first: Vec<v1::SessionStatus> = Vec::new();
     while let Some(event) = stream.next().await {
-        let event = event.map_err(|status| Failure::new(status_diagnostic(&status, "Sessions")))?;
-        if ctx.render.is_json() {
-            ctx.render.value(&event_json(&event));
-            continue;
-        }
-        match event.event {
-            Some(v1::sessions_event::Event::Snapshot(status)) => match all_holds {
-                Some(all) => print_block(ctx, &status, all),
-                None => first.push(status),
-            },
-            Some(v1::sessions_event::Event::Daemon(daemon)) => {
-                all_holds = Some(daemon.holds);
-                for status in first.drain(..) {
-                    print_block(ctx, &status, daemon.holds);
-                }
-                print_daemon(ctx, &daemon);
-            }
-            Some(v1::sessions_event::Event::EndedSessionId(id)) => {
-                ctx.render.line(&format!(
-                    "Session {} ended",
-                    humanitl_core::block::sanitize_note(&id)
-                ));
-            }
-            None => {}
-        }
+        let event = event.map_err(|status| Failure::new(super::watch::stream_ended(&status)))?;
+        ctx.render.value(&event_json(&event));
     }
     Ok(EXIT_OK)
-}
-
-/// Der Block einer Sitzung; `all` sind die wartenden Anfragen aller.
-fn print_block(ctx: &Context, status: &v1::SessionStatus, all: u32) {
-    let mine = status.holds.as_ref().map_or(0, |holds| holds.count);
-    for line in status_text::long_block(status, all.saturating_sub(mine)) {
-        ctx.render.line(&line);
-    }
 }
 
 /// Ein Ereignis von `Sessions` als JSON: `{"snapshot": …}`,

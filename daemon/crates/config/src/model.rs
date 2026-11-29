@@ -22,7 +22,7 @@
 //! `hold.hard_block_checksum_secrets`, `findings.enabled`,
 //! `findings.ignored_hashes`, `findings.email_allow_domains`, `pseudonyms.*`,
 //! `limits.recorder_max_body_bytes`, `resolver.*`, `tls.*`, `egress.*`, `experimental.*`,
-//! `recorder.retention_days`, `audit.*`, `terminal.*`. Eine Gruppe ist `denied`,
+//! `recorder.retention_days`, `audit.*`, `terminal.*`, `ui.status_fields`. Eine Gruppe ist `denied`,
 //! wenn jedes Blatt darunter es ist.
 //!
 //! Gruppen sind flach und nach Zuständigkeit geschnitten. Caps und Zeitgrenzen
@@ -1145,6 +1145,9 @@ pub struct UiConfig {
     /// Hinweiszeile des Hintergrunddienstes, wenn eine Anfrage des Agenten auf eine Entscheidung wartet oder entschieden ist. Sie geht als eigener Rahmen an jeden Client, nie in den Bytestrom des Agenten: Wer am Terminal sitzt, sieht sie in der Fußzeile der Einstellungen über dem Agenten; in das Terminal des Agenten schreibt die Kommandozeile sie nicht (GitHub #12), dort klingelt statt dessen `terminal.bell_on_hold`; nur wenn ihre Ausgabe in eine Datei oder Pipe geht, steht sie dort zwischen den Bytes. Die Oberfläche zeigt sie im Streifen über dem Terminal. Der Streifen bleibt in jedem Fall, weil er aus dem Ereignisstrom kommt; dieser Schalter betrifft nur den Rahmen.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub terminal_notices: bool,
+    /// Welche Felder die Statuszeile einer Session zeigt (ADR-0026 Punkt 2): eine Auswahl aus `holds`, `service`, `last_block`, `isolation`, `folder`, `network`, `model`, `agent` und `changes`, Vorgabe alle neun. Die Einstellung nimmt Felder heraus und ordnet nie um: Die Reihenfolge ist immer die eben genannte, gleich, wie die Liste sortiert ist. `holds` und `service` lassen sich nicht herausnehmen; eine Liste ohne sie gilt, und beide stehen trotzdem da. Ein unbekannter Name ist `CONFIG_003`. Gilt für `humanitl sessions watch` und die Statuszeile im Terminal einer Session.
+    #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
+    pub status_fields: Vec<StatusField>,
 }
 
 impl Default for UiConfig {
@@ -1154,7 +1157,71 @@ impl Default for UiConfig {
             theme: Theme::Dark,
             notifications: true,
             terminal_notices: true,
+            status_fields: StatusField::ALL.to_vec(),
         }
+    }
+}
+
+/// Ein Feld der Statuszeile einer Session (`ui.status_fields`, ADR-0026
+/// Punkt 2). Die Reihenfolge der Varianten ist die der Zeile; die
+/// Kommandozeile (`status_text::ORDER`) und die App (1.4a) folgen ihr.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusField {
+    /// Die Anfragen, die auf eine Entscheidung warten, mit der nächsten Frist.
+    Holds,
+    /// Ein Problem des Hintergrunddiensts, oder dass er nicht erreichbar ist.
+    Service,
+    /// Die letzte Anfrage dieser Session, die Humanitl nicht zugestellt hat.
+    LastBlock,
+    /// Die Isolationsstufe.
+    Isolation,
+    /// Der Ordnermodus.
+    Folder,
+    /// Der Netzmodus.
+    Network,
+    /// Der Modellserver und wo er liegt.
+    Model,
+    /// Der Agent mit Version und Quelle.
+    Agent,
+    /// Die Änderungen der Arbeitskopie.
+    Changes,
+}
+
+impl StatusField {
+    /// Alle neun, in der Reihenfolge der Zeile.
+    pub const ALL: [Self; 9] = [
+        Self::Holds,
+        Self::Service,
+        Self::LastBlock,
+        Self::Isolation,
+        Self::Folder,
+        Self::Network,
+        Self::Model,
+        Self::Agent,
+        Self::Changes,
+    ];
+
+    /// Der Name, wie er in `config.toml` steht.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Holds => "holds",
+            Self::Service => "service",
+            Self::LastBlock => "last_block",
+            Self::Isolation => "isolation",
+            Self::Folder => "folder",
+            Self::Network => "network",
+            Self::Model => "model",
+            Self::Agent => "agent",
+            Self::Changes => "changes",
+        }
+    }
+
+    /// Ob die Einstellung das Feld nie herausnimmt (`holds`, `service`).
+    #[must_use]
+    pub const fn always_shown(self) -> bool {
+        matches!(self, Self::Holds | Self::Service)
     }
 }
 
@@ -1209,6 +1276,9 @@ pub struct TerminalConfig {
     /// Was das Schließen des Terminals von `humanitl go` mit der Session tut (GitHub #13): `detach` (Vorgabe) schließt nur dieses Terminal, die Session läuft im Hintergrund weiter, ein späteres `humanitl go` im selben Ordner, `humanitl sandbox attach` oder die Oberfläche öffnen sie wieder, und `humanitl sessions` zeigt sie ohne offenes Terminal. `stop` beendet die Session wie vor #13. Der Schlüssel gilt für eine Session, die dieses `go` gestartet hat: Ein zweites `go`, das eine laufende Session wieder geöffnet hat, stoppt sie nie, auch nicht auf `SIGTERM`. Geschlossen heißt `SIGHUP`, etwa durch ein geschlossenes Fenster oder eine abgerissene SSH-Verbindung; `SIGTERM` stoppt eine Session, die dieses `go` gestartet hat, immer. Gilt nur für `humanitl go`: `humanitl run` stoppt seine Session beim Schließen immer, die Oberfläche lässt sie immer laufen. Eine Session im Hintergrund mit wartenden Anfragen wartet, bis jemand entscheidet oder `hold.timeout_secs` abläuft; ihre Anfragen stehen weiter in der Oberfläche, in Entscheidungen eines Terminals, das sie wieder öffnet, und unter `humanitl intercept`.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub on_close: OnClose,
+    /// Wie die Statuszeile einer Session im Terminal erscheint (ADR-0026 Punkt 2): `row` (Vorgabe) hält die unterste Zeile des Terminals frei und zeichnet sie an Ort und Stelle neu, `plain` schreibt ohne Farbe und ohne Bewegung des Cursors eine Zeile je Änderung, `off` zeigt keine. `humanitl sessions watch` folgt `plain` wie `--plain`, auch ohne den Schalter; `off` hält ein ausdrücklich aufgerufenes `sessions watch` nicht an.
+    #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
+    pub status_line: StatusLine,
 }
 
 impl Default for TerminalConfig {
@@ -1219,6 +1289,33 @@ impl Default for TerminalConfig {
             splash: true,
             bell_on_hold: true,
             on_close: OnClose::Detach,
+            status_line: StatusLine::Row,
+        }
+    }
+}
+
+/// Wie die Statuszeile einer Session im Terminal erscheint
+/// (`terminal.status_line`, ADR-0026 Punkt 2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StatusLine {
+    /// Die unterste Zeile des Terminals, an Ort und Stelle neu gezeichnet.
+    #[default]
+    Row,
+    /// Eine Zeile je Änderung, ohne Farbe und ohne Bewegung des Cursors.
+    Plain,
+    /// Keine Statuszeile.
+    Off,
+}
+
+impl StatusLine {
+    /// Der Name, wie er in `config.toml` steht.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Row => "row",
+            Self::Plain => "plain",
+            Self::Off => "off",
         }
     }
 }

@@ -1232,19 +1232,32 @@ pub enum SessionsCmd {
         #[arg(value_name = "ID")]
         id: String,
     },
-    /// Follow the status of every session as it changes.
+    /// Follow the status line of every session as it changes.
     ///
-    /// Prints a new complete status whenever something in it changes, at
-    /// most four times a second per session; with --json one JSON object
-    /// per line, with the key `snapshot`, `daemon` or `ended_session_id`.
-    /// A countdown is no change: the deadline stands in the status, and
-    /// `server_time` corrects the clock. Ends when the background service
-    /// closes the stream.
+    /// At a terminal, one line per session at the terminal's width,
+    /// rewritten in place on every change and once a second for the time
+    /// left until the nearest decision deadline. Fields that do not fit
+    /// switch to a short form first, then leave in a fixed order; the
+    /// requests that wait for a decision and a problem of the background
+    /// service always stay. `ui.status_fields` removes fields. With more than
+    /// one session and no SESSION, each line starts with the name of the
+    /// project folder. Colour only repeats what a word says; `NO_COLOR` or
+    /// `TERM=dumb` turn it off.
+    ///
+    /// --plain (also `terminal.status_line = "plain"`, or when the output is
+    /// no terminal): one line per change in long form, without colour and
+    /// without moving the cursor, for screen readers and logs. --json: one
+    /// JSON object per line, with the key `snapshot`, `daemon` or
+    /// `ended_session_id`. Ends when the background service closes the
+    /// stream; `DAEMON_001` when it goes away.
     Watch {
         /// Only this session; without it every session of the background
         /// service.
         #[arg(value_name = "SESSION")]
         session: Option<String>,
+        /// One line per change, no colour, no cursor movement, no countdown.
+        #[arg(long)]
+        plain: bool,
     },
 }
 

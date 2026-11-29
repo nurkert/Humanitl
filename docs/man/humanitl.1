@@ -401,6 +401,9 @@ The prefix key in the terminal of a session (\fBhumanitl sandbox attach\fR, \fBh
 .TP
 \fB\-\-terminal\-splash\fR[=\fItrue|false\fR]
 The loading animation of \fBhumanitl go\fR: a rotating fist from the logo while the session starts, at least one second and never longer than the start. It appears only when output and error output are a terminal and \fB\-\-json\fR is absent, without colour under \fBNO_COLOR\fR. \fBfalse\fR turns it off. Key \fBterminal.splash\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_TERMINAL__SPLASH\fR.
+.TP
+\fB\-\-terminal\-status\-line\fR \fIrow|plain|off\fR
+How the status line of a session appears in the terminal (ADR\-0026 point 2): \fBrow\fR (the default) keeps the bottom row of the terminal for it and redraws it in place, \fBplain\fR writes one line per change without colour and without moving the cursor, \fBoff\fR shows none. \fBhumanitl sessions watch\fR follows \fBplain\fR like \fB\-\-plain\fR, even without the flag; \fBoff\fR does not stop a \fBsessions watch\fR that was called on purpose. Key \fBterminal.status_line\fR, type row | plain | off, default \fB"row"\fR, environment \fBHUMANITL_TERMINAL__STATUS_LINE\fR.
 .SS tls
 .TP
 \fB\-\-tls\-trust\-system\-store\fR[=\fItrue|false\fR]
@@ -412,6 +415,9 @@ Language of the interface. Key \fBui.language\fR, type en | de, default \fB"en"\
 .TP
 \fB\-\-ui\-notifications\fR[=\fItrue|false\fR]
 System notification when a request is waiting and the window is not in front. Key \fBui.notifications\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_UI__NOTIFICATIONS\fR.
+.TP
+\fB\-\-ui\-status\-fields\fR \fIVALUE\fR
+Which fields the status line of a session shows (ADR\-0026 point 2): a selection of \fBholds\fR, \fBservice\fR, \fBlast_block\fR, \fBisolation\fR, \fBfolder\fR, \fBnetwork\fR, \fBmodel\fR, \fBagent\fR and \fBchanges\fR, by default all nine. The setting removes fields and never reorders them: the order is always the one just named, however the list is sorted. \fBholds\fR and \fBservice\fR cannot be removed; a list without them is accepted, and both are shown all the same. An unknown name is \fBCONFIG_003\fR. Applies to \fBhumanitl sessions watch\fR and to the status line in the terminal of a session. Key \fBui.status_fields\fR, type list of holds | service | last_block | isolation | folder | network | model | agent | changes, default \fB["holds","service","last_block","isolation","folder","network","model","agent","changes"]\fR, environment \fBHUMANITL_UI__STATUS_FIELDS\fR.
 .TP
 \fB\-\-ui\-terminal\-notices\fR[=\fItrue|false\fR]
 The notice line of the background service when one of the agent\*(Aqs requests waits for a decision or has been decided. It goes to every client as a frame of its own, never into the agent\*(Aqs byte stream: whoever sits at the terminal sees it in the footer of the settings over the agent; the command line does not write it into the agent\*(Aqs terminal (GitHub #12), where \fBterminal.bell_on_hold\fR rings instead; only when its output goes to a file or a pipe does it stand there between the bytes. The interface shows it in the strip above the terminal. The strip stays in any case, because it comes from the event stream; this switch only concerns the frame. Key \fBui.terminal_notices\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_UI__TERMINAL_NOTICES\fR.

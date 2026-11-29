@@ -46,6 +46,7 @@ use crate::cmd::{Context, EXIT_OK, Failure, from_proto, status_diagnostic};
 use crate::render::table;
 
 mod status;
+mod watch;
 
 /// Ab dieser Minor zählt der Daemon die Clients am Terminal (GitHub #13).
 const TERMINAL_CLIENTS_MINOR: u32 = 62;
@@ -69,7 +70,9 @@ const SYMLINK_HEADERS: [&str; 3] = ["PATH", "TARGET", "LEAVES PROJECT"];
 pub async fn run(ctx: &Context, cmd: Option<&SessionsCmd>) -> Result<u8, Failure> {
     match cmd {
         Some(SessionsCmd::Summary { id }) => summary(ctx, ctx.connect().await?, id).await,
-        Some(SessionsCmd::Watch { session }) => status::watch(ctx, session.as_deref()).await,
+        Some(SessionsCmd::Watch { session, plain }) => {
+            status::watch(ctx, session.as_deref(), *plain).await
+        }
         None => current(ctx).await,
     }
 }

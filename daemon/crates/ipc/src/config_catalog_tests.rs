@@ -591,3 +591,86 @@ async fn set_source_names_its_key_in_config_changed() {
     let changed = next_config_change(&mut stream).await;
     assert_eq!(changed.keys, vec!["agents.claude.source".to_owned()]);
 }
+
+/// Die beiden Schlüssel der Statuszeile (GitHub #146): `GetConfig` trägt
+/// ihre Werte mit Herkunft und im Schema Stufe und Projektgrenze; eine
+/// Zeile im Katalog haben sie nicht, weil sie nur in `config.toml` stehen
+/// (`catalog/hidden.toml`). `SetConfig` schreibt sie nicht.
+#[tokio::test]
+async fn the_status_line_keys_travel_with_tier_scope_and_origin() {
+    let fixture =
+        Fixture::new("[terminal]\nstatus_line = \"plain\"\n\n[ui]\nstatus_fields = [\"agent\"]\n");
+    let server = fixture.server(PolicyLocks::none());
+    let snapshot = server
+        .get_config(Request::new(v1::GetConfigRequest {
+            include_schema: true,
+            project_id: String::new(),
+            include_catalog: true,
+            language: "en".to_owned(),
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+    let values: serde_json::Value = serde_json::from_str(&snapshot.values_json).unwrap();
+    assert_eq!(values["terminal"]["status_line"], "plain");
+    assert_eq!(values["ui"]["status_fields"], serde_json::json!(["agent"]));
+    for key in ["terminal.status_line", "ui.status_fields"] {
+        let origin = snapshot
+            .origins
+            .iter()
+            .find(|origin| origin.key == key)
+            .unwrap_or_else(|| panic!("{key} has an origin"));
+        assert_eq!(origin.origin, "global", "{key}");
+        assert!(
+            snapshot
+                .catalog
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .all(|entry| entry.id != key),
+            "{key} has no row"
+        );
+        let refused = server
+            .set_config(Request::new(v1::SetConfigRequest {
+                key: key.to_owned(),
+                value: "off".to_owned(),
+                expected_server: String::new(),
+            }))
+            .await
+            .unwrap_err();
+        assert!(
+            refused.message().contains("CONFIG_014"),
+            "{key}: {}",
+            refused.message()
+        );
+    }
+    let schema: serde_json::Value = serde_json::from_str(&snapshot.json_schema).unwrap();
+    let field = |key: &str| humanitl_config::schema::field(key).unwrap_or_else(|| panic!("{key}"));
+    assert_eq!(
+        field("terminal.status_line").tier,
+        humanitl_config::tier::Tier::Advanced
+    );
+    assert_eq!(
+        field("ui.status_fields").tier,
+        humanitl_config::tier::Tier::Expert
+    );
+    for key in ["terminal.status_line", "ui.status_fields"] {
+        assert_eq!(
+            field(key).project_scope,
+            humanitl_config::scope::ProjectScope::Denied,
+            "{key}"
+        );
+    }
+    assert!(schema.to_string().contains("status_fields"));
+
+    // Ohne Datei die Vorgaben: `row` und alle neun Felder.
+    let defaults = Fixture::new("");
+    let snapshot = catalog(&defaults.server(PolicyLocks::none()), "", "en").await;
+    let values: serde_json::Value = serde_json::from_str(&snapshot.values_json).unwrap();
+    assert_eq!(values["terminal"]["status_line"], "row");
+    assert_eq!(
+        values["ui"]["status_fields"].as_array().map(Vec::len),
+        Some(9)
+    );
+}

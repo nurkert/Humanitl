@@ -107,6 +107,34 @@ impl Renderer {
     }
 }
 
+/// Eine Farbe, die wiederholt, was ein Wort schon sagt (ADR-0026 Punkt 2):
+/// nie die einzige Auskunft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paint {
+    /// Orange aus der 256-Farben-Palette (208): Achtung, etwa ein
+    /// Modellserver in der Cloud oder eine Frist unter 30 Sekunden.
+    Warn,
+    /// Rot: ein Problem, etwa des Hintergrunddiensts.
+    Alert,
+}
+
+/// `text` in der Farbe `paint`, danach zurück auf die Farbe des Terminals.
+#[must_use]
+pub fn paint(text: &str, paint: Paint) -> String {
+    let colour = match paint {
+        Paint::Warn => "\x1b[38;5;208m",
+        Paint::Alert => "\x1b[31m",
+    };
+    format!("{colour}{text}\x1b[0m")
+}
+
+/// Ob Farbe erlaubt ist: auf einem Terminal, ohne `NO_COLOR` (no-color.org:
+/// gesetzt und nicht leer) und nicht unter `TERM=dumb`.
+#[must_use]
+pub fn colour_allowed(no_color: Option<&str>, term: Option<&str>, terminal: bool) -> bool {
+    terminal && no_color.is_none_or(str::is_empty) && term != Some("dumb")
+}
+
 /// Schreibt auf `stderr` und übergeht einen Fehler dabei.
 ///
 /// `eprintln!` macht aus einem Fehler eine Panik. Ist das Terminal weg --
