@@ -2239,3 +2239,69 @@ async fn a_pause_set_over_grpc_lets_requests_pass_and_ends_with_a_restart() {
         trail.text
     );
 }
+
+/// GitHub #145: Eine Sitzung mit zwei gescheiterten Flows endet mit
+/// `failed: 2` in `session.ended`, neben den zwei `flow.failed`, die sie
+/// zählt.
+///
+/// Nichts verlässt den Rechner: Während der Pause geht jede Anfrage ohne
+/// Halten hinaus, und das Ziel `127.0.0.1:9` ist eine private Adresse, die
+/// der Proxy ohne `allow_private` nie verbindet. Beide Flows scheitern also
+/// am Weg zum Ziel, nicht an einer Entscheidung.
+#[tokio::test]
+async fn a_session_with_two_failed_flows_ends_with_failed_two() {
+    let mut daemon = Daemon::start(120);
+    daemon.ready().await;
+    let token = auth::read_token(&daemon.token_path()).unwrap();
+    let mut grpc = client::connect_at(&daemon.socket(), &token).await.unwrap();
+    let paused = grpc
+        .intercept(v1::InterceptRequest {
+            op: Some(v1::intercept_request::Op::Pause(
+                v1::intercept_request::Pause {},
+            )),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(paused.paused);
+
+    for path in ["/one", "/two"] {
+        let mut agent = UnixStream::connect(daemon.proxy_socket()).await.unwrap();
+        agent
+            .write_all(
+                format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:9\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut raw = Vec::new();
+        tokio::time::timeout(Duration::from_secs(10), agent.read_to_end(&mut raw))
+            .await
+            .expect("a paused intercept holds nothing")
+            .unwrap();
+        let text = String::from_utf8_lossy(&raw);
+        assert!(text.starts_with("HTTP/1.1 502"), "{text}");
+    }
+    drop(grpc);
+    daemon.terminate();
+
+    let trail = AuditTrail::of(daemon.dir.path());
+    let records = trail.records();
+    let failed: Vec<_> = records
+        .iter()
+        .filter(|record| record.body.kind == "flow.failed")
+        .collect();
+    assert_eq!(failed.len(), 2, "{}", trail.text);
+    let ended = records
+        .iter()
+        .find(|record| record.body.kind == "session.ended")
+        .expect("the session ended in the log");
+    // Gezählt werden die Records derselben Sitzung.
+    for record in &failed {
+        assert_eq!(record.body.session, ended.body.session, "{}", trail.text);
+    }
+    assert_eq!(ended.body.data["failed"], 2, "{}", trail.text);
+    assert_eq!(ended.body.data["flows_total"], 2, "{}", trail.text);
+    let report = trail.verify(&trail.text);
+    assert!(report.is_ok(), "{report:?}");
+}

@@ -4167,10 +4167,19 @@ der einzige Weg, auf dem ein Flow scheitert: Ein abgelehnter Übergang
 (`PROXY_005`) und ein abgebrochener Handschlag enden als Block des Systems
 und stehen schon als `flow.decided` mit `flow.blocked_reason` im Log; ein
 Befund am Flow, etwa ein Fehler der Aufzeichnung, lässt den Flow weiterlaufen.
-`RecordKind::NAMES` hat damit 29 Namen; `session.ended` zählt gescheiterte
-Flows weiter nicht eigens. Fällt `Failed` selbst in eine Lücke des Sinks,
-fehlt der Record: `Recorded` nennt nur den Flow, und das Ereignis wird dafür
-nicht erweitert (`docs/THREAT-MODEL.md` K-38).
+`RecordKind::NAMES` hat damit 29 Namen. Fällt `Failed` selbst in eine Lücke
+des Sinks, fehlt der Record: `Recorded` nennt nur den Flow, und das Ereignis
+wird dafür nicht erweitert (`docs/THREAT-MODEL.md` K-38).
+
+Seit #145 zählt `session.ended` gescheiterte Flows im Feld `failed`: die
+`flow.failed`-Records, die der Sink für die Sitzung geschrieben hat, nicht
+die Flows, die der Proxy scheitern sah. Ein `Failed` in einer Lücke
+(`audit.events_dropped`) fehlt im Log und in der Zahl; `failed` ist also eine
+untere Grenze. Ein `session.ended` von vor #145 trägt das Feld nicht, bleibt
+gültig und geht unverändert in den Export; kein Leser setzt `0` ein. Die
+Arten der Records und ihre Felder beschreibt diese Datei und
+`daemon/crates/audit/src/kinds.rs`, nicht `docs/PROTOCOL.md`, das nur den
+gRPC-Vertrag beschreibt.
 
 ### 4.60 Aus der Umsetzung von `humanitl go [AGENT]` (#8, vormals HUM-542, 2026-11-22)
 

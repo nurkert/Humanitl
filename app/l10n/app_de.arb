@@ -2205,5 +2205,6 @@
   "shellFailureExited": "`{command}` endete mit Exit-Code {code}",
   "shellFailureExitedOutput": "`{command}` endete mit Exit-Code {code}: {output}",
   "shellFailureNotStarted": "`{command}` ließ sich nicht starten: {reason}",
-  "shellFailureUpgradeRefused": "der Hintergrunddienst nannte einen Upgrade-Befehl, den diese App nicht ausführt: `{command}`"
+  "shellFailureUpgradeRefused": "der Hintergrunddienst nannte einen Upgrade-Befehl, den diese App nicht ausführt: `{command}`",
+  "auditSessionEndedFailed": "{count, plural, =1{1 Anfrage gescheitert} other{{count} Anfragen gescheitert}}"
 }

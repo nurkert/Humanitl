@@ -16,7 +16,7 @@
 //! | `Failed` | `flow.failed` mit dem Grund `upstream_*`, etwa `upstream_proxy_closed` hinter einem Entscheidungs-Proxy (HUM-565); ein `flow.responded` folgt dann nicht |
 //! | `Intercept` | `intercept.paused` oder `intercept.resumed` mit dem Grund (HUM-407) |
 //! | Rückstand am Rundfunk (`RecvError::Lagged`) | `audit.events_dropped` mit der Zahl der verlorenen Ereignisse (HUM-564) |
-//! | Ende des Sinks | `session.ended` mit den Zahlen der Sitzung |
+//! | Ende des Sinks | `session.ended` mit den Zahlen der Sitzung, darunter `failed`: die geschriebenen `flow.failed` (GitHub #145) |
 //!
 //! `daemon.started` und `daemon.stopped` schreibt `main`, `rule.*` und
 //! `llm.discover` der gRPC-Dienst. Meldungen des Sandbox-Backends
@@ -238,9 +238,14 @@ impl Tally {
             // reicht. Geht dagegen `Failed` selbst in einer Lücke verloren,
             // fehlt der Record: `Recorded` nennt nur den Flow, nicht, wie er
             // endete (`docs/THREAT-MODEL.md`, K-38).
+            //
+            // `session.ended` zählt genau diese Records (GitHub #145), also
+            // was der Sink geschrieben hat, nicht was der Proxy gesehen hat:
+            // Ein `Failed` in einer Lücke fehlt im Log und in der Zahl.
             FlowEvent::Failed { flow_id, error, .. } => {
                 self.flush_received(*flow_id);
                 self.record(RecordKind::FlowFailed(FlowFailed::of(*flow_id, *error)));
+                self.counts.failed += 1;
             }
             FlowEvent::Recorded { flow_id, at } => self.recorded(*flow_id, *at),
             // Beginn und Ende der Pause des Abfangens (HUM-407).
@@ -696,7 +701,7 @@ mod tests {
             events.send(event).unwrap();
         }
         let ended = sink.finish().await;
-        assert_eq!((ended.flows_total, ended.upstream), (1, 1));
+        assert_eq!((ended.flows_total, ended.upstream, ended.failed), (1, 1, 1));
 
         let (text, records) = records(writer);
         let kinds: Vec<&str> = records.iter().map(|r| r.body.kind.as_str()).collect();
@@ -722,6 +727,77 @@ mod tests {
             failed.data
         );
         assert!(!text.contains("secret"), "{text}");
+        assert_eq!(records[4].body.data["failed"], 1);
+    }
+
+    /// GitHub #145: `session.ended` zählt die `flow.failed`, die der Sink
+    /// geschrieben hat, nicht die Flows, die gescheitert sind. Zwei Flows
+    /// scheitern; das `Failed` des ersten fällt in eine Lücke am Rundfunk.
+    /// Im Log stehen danach `audit.events_dropped`, genau ein `flow.failed`
+    /// (der zweite Flow) und `session.ended` mit `failed: 1`, und dass beide
+    /// Flows ohne Antwort endeten (`Recorded` ohne Status), ändert daran
+    /// nichts.
+    ///
+    /// Der Test braucht die Laufzeit `current_thread`, die Vorgabe von
+    /// `#[tokio::test]`: Nur dort liest der Sink erst, wenn der Test wartet,
+    /// und die Lücke fällt genau auf das erste `Failed`. Mit mehreren Fäden
+    /// läse der Sink mit, und die Lücke läge irgendwo oder nirgends.
+    #[tokio::test]
+    async fn a_failure_lost_in_a_gap_is_not_counted_in_session_ended() {
+        const CAPACITY: usize = 4;
+        let (_dir, writer) = log();
+        let (events, receiver) = tokio::sync::broadcast::channel(CAPACITY);
+        let sink = AuditSink::start(writer.handle(), SessionId::new(), started(), receiver);
+        let (lost, kept) = (FlowId::new(), FlowId::new());
+        let at = SystemTime::now();
+        for flow in [lost, kept] {
+            events.send(received(flow, "/v1/x", b"")).unwrap();
+            events
+                .send(FlowEvent::Forwarded { flow_id: flow, at })
+                .unwrap();
+        }
+        // Die Laufzeit dieses Tests hat einen Faden: Hier liest der Sink die
+        // vier Ereignisse und kennt danach beide Flows.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        // Sieben Ereignisse in einen Rundfunk für vier, bevor der Sink wieder
+        // liest: Die drei ältesten gehen verloren, darunter das `Failed` des
+        // ersten Flows.
+        let burst = [
+            FlowEvent::Failed {
+                flow_id: lost,
+                at,
+                error: UpstreamError::Connect,
+            },
+            FlowEvent::Lagged { n: 1 },
+            FlowEvent::Lagged { n: 2 },
+            FlowEvent::Lagged { n: 3 },
+            FlowEvent::Failed {
+                flow_id: kept,
+                at,
+                error: UpstreamError::Dns,
+            },
+            FlowEvent::Recorded { flow_id: lost, at },
+            FlowEvent::Recorded { flow_id: kept, at },
+        ];
+        for event in burst {
+            events.send(event).unwrap();
+        }
+        let ended = sink.finish().await;
+        assert_eq!((ended.flows_total, ended.failed), (2, 1));
+
+        let (text, records) = records(writer);
+        let of_kind = |kind: &str| -> Vec<&AuditRecord> {
+            records.iter().filter(|r| r.body.kind == kind).collect()
+        };
+        let dropped = of_kind("audit.events_dropped");
+        assert_eq!(dropped.len(), 1, "{text}");
+        assert_eq!(dropped[0].body.data["dropped"], 3, "{text}");
+        let failed = of_kind("flow.failed");
+        assert_eq!(failed.len(), 1, "{text}");
+        assert_eq!(failed[0].body.data["flow"], kept.to_string());
+        let session_ended = of_kind("session.ended");
+        assert_eq!(session_ended.len(), 1, "{text}");
+        assert_eq!(session_ended[0].body.data["failed"], failed.len(), "{text}");
     }
 
     /// HUM-565: Scheitert ein Flow, bevor seine Funde feststehen, geht sein
@@ -746,7 +822,9 @@ mod tests {
             at: SystemTime::now(),
             error: UpstreamError::Dns,
         });
-        tally.finish();
+        // Beide `flow.failed` stehen im Log, also zählt die Sitzung beide,
+        // auch den Flow, den die Tabelle nicht mehr kannte (GitHub #145).
+        assert_eq!(tally.finish().failed, 2);
 
         let (text, records) = records(writer);
         let kinds: Vec<&str> = records.iter().map(|r| r.body.kind.as_str()).collect();
