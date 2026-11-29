@@ -21,6 +21,7 @@
 #   /usr/share/humanitl/catalog/       Domain-Katalog (PACKAGED_CATALOG in humanitld)
 #   /usr/share/humanitl/profiles/sandbox/  Sandbox-Profile (PROFILE_DIRS)
 #   /usr/share/doc/humanitl/           copyright, changelog.gz
+#   /usr/share/man/man1/humanitl*.1.gz Handbuchseiten (GitHub #137)
 #
 # Was die Maintainer-Skripte tun und was nicht:
 # - `postinst` laedt in jeder laufenden systemd-Nutzerinstanz die Units neu
@@ -120,6 +121,8 @@ install -m 0644 "$root/catalog/domains.yaml" "$root/catalog/ranks-top100k.csv.gz
 # Platzhalter-Pfad, den erst deren Runner ersetzt.
 install -m 0644 "$root/profiles/sandbox/default.toml" "$pkg/usr/share/humanitl/profiles/sandbox/"
 install -m 0644 "$here/copyright" "$pkg/usr/share/doc/humanitl/copyright"
+# Die Handbuchseiten, mit gzip -9n wie die Policy (12.1) es will.
+"$root/packaging/release/install-man.sh" --gzip "$pkg/usr/share/man/man1"
 
 install -d -m 0755 "$pkg/usr/share/lintian/overrides"
 install -m 0644 "$here/lintian-overrides" "$pkg/usr/share/lintian/overrides/humanitl"

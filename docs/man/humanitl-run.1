@@ -1,0 +1,47 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-run 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-run \- Start a session here, or show what a profile resolves to
+.SH SYNOPSIS
+\fBhumanitl run\fR [\fB\-\-disposable\fR] [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-\-direct\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-\-yes\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fICMD\fR] 
+.SH DESCRIPTION
+.PP
+Start a session here, or show what a profile resolves to.
+.PP
+The session starts in the current directory.
+.SH OPTIONS
+.TP
+\fB\-\-disposable\fR
+Keep the project folder untouched: the agent writes into a working copy (in RAM on Linux, an APFS clone on macOS), and after the session humanitl sandbox changes shows what the agent changed, apply writes it and discard drops it. The same as sandbox.mode = "disposable" for this session: where the system cannot do it, the start refuses instead of writing to the folder. Without this flag and without \-\-direct the session follows sandbox.mode, by default "auto": a working copy where the system allows it, otherwise direct with a notice
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-direct\fR
+Let the agent write to the project folder directly, without a working copy. The same as sandbox.mode = "direct" for this session
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-\-yes\fR
+Confirm cloud inference without asking.
+
+Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference); the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with \-\-json nobody is asked either: the notice is one line on stderr and the next start shows it again.
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fICMD\fR]
+The command to run in the sandbox, after \-\-; without it the agent from the configuration
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

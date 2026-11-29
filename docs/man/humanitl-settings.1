@@ -1,0 +1,36 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-settings 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-settings \- Show and change every setting in a full\-screen view
+.SH SYNOPSIS
+\fBhumanitl settings\fR [\fB\-\-json\fR] [\fB\-\-project\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Show and change every setting in a full\-screen view.
+.PP
+It shows categories, search with \fB/\fR, the origin of each value, and values locked by your company read only. The view is rendered from the background service\*(Aqs settings catalog and writes through the same calls as the app. With \-\-project, the values a start in that folder would get; there only the keys of the level This project can be changed. Secrets (access key, proxy credentials) are typed without echo and sent once. Without a terminal, or with \-\-json, there is no view: use \fBhumanitl config get\fR and \fBhumanitl config set\fR.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-project\fR \fI<PATH>\fR
+Show and change the settings of this project (level This project) instead of your own for all projects (level Mine); relative to the current directory
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

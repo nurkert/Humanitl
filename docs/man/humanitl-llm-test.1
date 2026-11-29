@@ -1,0 +1,47 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-llm-test 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-llm\-test \- Ask one endpoint what it is
+.SH SYNOPSIS
+\fBhumanitl llm test\fR [\fB\-\-json\fR] [\fB\-\-timeout\-ms\fR] [\fB\-\-config\fR] [\fB\-\-with\-key\fR] [\fB\-\-server\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIURL\fR> 
+.SH DESCRIPTION
+.PP
+Ask one endpoint what it is: which API answered, its models, how long.
+.PP
+GET requests in the background service for the model list of the endpoint (and /api/tags first on a plain Ollama server without a path prefix), no credentials and no redirects. Nothing goes through the sandbox.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-timeout\-ms\fR \fI<N>\fR
+Deadline for the whole probe; without it the background service\*(Aqs default
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-with\-key\fR
+Send the stored access key along, if URL has the origin of llm.endpoint; the background service never gives it to another address
+.TP
+\fB\-\-server\fR \fI<NAME>\fR
+With \-\-with\-key: use the key of this saved server.
+
+With \-\-with\-key: the key of this saved server instead of the active one, sent only if URL has the origin of that server.
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIURL\fR>
+The address as it would stand in llm.endpoint
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-llm\fR(1)

@@ -1,0 +1,55 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-daemon-install 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-daemon\-install \- Write the user unit that starts the background service
+.SH SYNOPSIS
+\fBhumanitl daemon install\fR [\fB\-\-json\fR] [\fB\-\-print\fR] [\fB\-\-config\fR] [\fB\-\-no\-start\fR] [\fB\-\-bin\-dir\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-refresh\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Write the user unit that starts the background service.
+.PP
+Write the systemd user unit that starts the background service at login.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-print\fR
+Show the unit and the commands, write nothing and start nothing
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-no\-start\fR
+Write the unit, but do not tell systemd about it.
+
+Without this, the command runs systemctl \-\-user daemon\-reload and systemctl \-\-user enable \-\-now humanitld.service after writing. Never with sudo: the background service is a user service.
+.TP
+\fB\-\-bin\-dir\fR \fI<DIR>\fR
+Take the programs from this directory.
+
+Take humanitld and humanitl\-shim from this directory instead of from the directory of the running humanitl.
+
+From an AppImage ($APPIMAGE set), DIR/.. must also hold share/humanitl/catalog/domains.yaml and profiles/sandbox/default.toml, as in the image; they are copied with the binaries.
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-refresh\fR
+Only from an AppImage: refresh an installed copy.
+
+Only from an AppImage, and only when humanitl daemon install ran before: if the installed copy is another version, copy this one and restart the service. Otherwise do nothing.
+
+The AppImage runs this at every start (AppRun, HUM\-077); the first install stays a click in the setup or \-\-cli daemon install.
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-daemon\fR(1)

@@ -1,0 +1,65 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-sandbox 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-sandbox \- Start, plan and check the sandbox
+.SH SYNOPSIS
+\fBhumanitl sandbox\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+Start, plan and check the sandbox
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH SUBCOMMANDS
+.TP
+humanitl\-sandbox\-run(1)
+Start a sandbox with CMD as the agent and exit with its exit code
+.TP
+humanitl\-sandbox\-argv(1)
+Print the command line of the sandbox without starting it
+.TP
+humanitl\-sandbox\-check(1)
+Start a short\-lived sandbox and show the three isolation guarantees
+.TP
+humanitl\-sandbox\-backends(1)
+List the sandbox backends of this system
+.TP
+humanitl\-sandbox\-plan(1)
+Show what a start in this project would get, without starting
+.TP
+humanitl\-sandbox\-attach(1)
+Open the running session again in this terminal
+.TP
+humanitl\-sandbox\-exec(1)
+Open a further shell in the running sandbox, next to the agent
+.TP
+humanitl\-sandbox\-changes(1)
+Show what a session with a working copy changed
+.TP
+humanitl\-sandbox\-apply(1)
+Write the changes of a working copy to the project folder
+.TP
+humanitl\-sandbox\-discard(1)
+Drop all changes of a session with a working copy. Asks first
+.TP
+humanitl\-sandbox\-image(1)
+The image a container sandbox starts from, when its root is an image
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

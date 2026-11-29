@@ -64,7 +64,18 @@ pub const GENERATED: &[Generated] = &[
         selector: &["--bin", "humanitl", "cli_docs::"],
         update_env: "UPDATE_CLI_DOCS",
     },
+    MAN_PAGES,
 ];
+
+/// Die Handbuchseiten unter `docs/man/` (GitHub #137): eine Seite je Befehl,
+/// erzeugt aus derselben `clap`-Struktur wie `--help`. `cargo xtask man`
+/// schreibt nur sie, `cargo xtask docs` mit allen anderen.
+pub const MAN_PAGES: Generated = Generated {
+    file: "docs/man/",
+    package: "humanitl",
+    selector: &["--bin", "humanitl", "man::tests::man_pages_in_sync"],
+    update_env: "UPDATE_MAN_PAGES",
+};
 
 /// Erzeugt (`check == false`) oder prüft (`check == true`) jede Seite aus
 /// [`GENERATED`], indem der zuständige Test als eigener `cargo`-Lauf startet.
@@ -76,12 +87,26 @@ pub const GENERATED: &[Generated] = &[
 /// Datei nicht schreiben kann. Jede Seite wird versucht, bevor der Fehler
 /// kommt, damit ein Lauf alle Abweichungen auf einmal nennt.
 pub fn run(daemon_dir: &Path, check: bool, github: bool) -> Result<(), Box<dyn Error>> {
+    run_pages(daemon_dir, GENERATED, check, github)
+}
+
+/// Wie [`run`], für eine Auswahl von Seiten (`cargo xtask man`).
+///
+/// # Errors
+///
+/// Wie [`run`].
+pub fn run_pages(
+    daemon_dir: &Path,
+    pages: &[Generated],
+    check: bool,
+    github: bool,
+) -> Result<(), Box<dyn Error>> {
     // `cargo xtask` setzt `CARGO` auf das cargo, das den Lauf gestartet hat;
     // dasselbe nimmt auch die Unterläufe, damit Toolchain und Ziel gleich
     // bleiben.
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut failed = Vec::new();
-    for page in GENERATED {
+    for page in pages {
         let mut command = Command::new(&cargo);
         command
             .current_dir(daemon_dir)

@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-egress-check 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-egress\-check \- Open a tunnel through egress.proxy to a fixed target
+.SH SYNOPSIS
+\fBhumanitl egress check\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Open a tunnel through \fBegress.proxy\fR to a fixed target (example.com:443) and the TLS handshake in it, as config.toml says now. Sends no request, so nobody has to decide anything at the proxy
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-egress\fR(1)

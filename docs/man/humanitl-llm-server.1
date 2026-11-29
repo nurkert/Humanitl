@@ -1,0 +1,61 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-llm-server 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-llm\-server \- Saved model servers: endpoint, models and access key per entry
+.SH SYNOPSIS
+\fBhumanitl llm server\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+Saved model servers: endpoint, models and access key per entry.
+.PP
+The active server is what \fBllm.endpoint\fR, \fBllm.models\fR and \fBllm.api_key_ref\fR show; only its address gets the stored key. A switch applies to the next session, a running session keeps its server.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH SUBCOMMANDS
+.TP
+humanitl\-llm\-server\-ls(1)
+List the saved servers; the active one is marked
+.TP
+humanitl\-llm\-server\-add(1)
+Save a server; its key follows with humanitl llm key set
+.TP
+humanitl\-llm\-server\-use(1)
+Make a server the active one, from the next session on
+.TP
+humanitl\-llm\-server\-rename(1)
+Rename a server. Its key stays where it is
+.TP
+humanitl\-llm\-server\-rm(1)
+Remove a server and, unless \-\-keep\-key, its key from the keyring
+.TP
+humanitl\-llm\-server\-edit(1)
+Change the address or models of a saved server
+.TP
+humanitl\-llm\-server\-assign(1)
+Let a profile or a project use a saved server
+.TP
+humanitl\-llm\-server\-unassign(1)
+Remove the server a profile or a project uses
+.TP
+humanitl\-llm\-server\-confirm(1)
+Confirm the saved server the project in a folder chooses
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-llm\fR(1)

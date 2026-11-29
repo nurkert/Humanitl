@@ -1,0 +1,60 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-audit-export 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-audit\-export \- Write the records to a file, as JSON lines or as CSV
+.SH SYNOPSIS
+\fBhumanitl audit export\fR <\fB\-\-format\fR> [\fB\-\-json\fR] [\fB\-\-config\fR] <\fB\-\-out\fR> [\fB\-\-since\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-until\fR] [\fB\-\-file\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Write the records to a file, as JSON lines or as CSV
+.SH OPTIONS
+.TP
+\fB\-\-format\fR \fI<FORMAT>\fR
+jsonl or csv.
+
+jsonl keeps every record as it stands, csv is one row per record.
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+jsonl
+.IP \(bu 2
+csv
+.RE
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-out\fR \fI<FILE>\fR
+Where the export is written. An existing file is not overwritten
+.TP
+\fB\-\-since\fR \fI<TS>\fR
+Only records at or after this point in time (RFC 3339)
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-until\fR \fI<TS>\fR
+Only records before this point in time (RFC 3339)
+.TP
+\fB\-\-file\fR \fI<PATH>\fR
+Export this file without the background service.
+
+Export this file instead of asking the background service.
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-audit\fR(1)

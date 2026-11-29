@@ -1,0 +1,50 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-sandbox-run 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-sandbox\-run \- Start a sandbox with CMD as the agent and exit with its exit code
+.SH SYNOPSIS
+\fBhumanitl sandbox run\fR [\fB\-\-json\fR] [\fB\-\-tests\-dir\fR] [\fB\-\-config\fR] [\fB\-\-disposable\fR] [\fB\-\-direct\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-yes\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fICMD\fR> 
+.SH DESCRIPTION
+.PP
+Start a sandbox with CMD as the agent and exit with its exit code
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-tests\-dir\fR \fI<DIR>\fR
+Host directory for the escape tests.
+
+Host directory mounted at /tests/escape of the test profile.
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-disposable\fR
+Run with a working copy of the project folder (in RAM on Linux, an APFS clone on macOS); at the end the changes are listed and discarded (this command keeps no working copy; humanitl run \-\-disposable keeps them for apply). Without this flag the session is direct unless sandbox.mode is disposable: the default "auto" means direct here, because nothing could apply the changes afterwards
+.TP
+\fB\-\-direct\fR
+Run direct even if sandbox.mode is disposable
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-yes\fR
+Confirm cloud inference without asking.
+
+Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference); the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with \-\-json the notice is one line on stderr and nobody is asked.
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fICMD\fR>
+The command to run in the sandbox, after \-\-
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-sandbox\fR(1)

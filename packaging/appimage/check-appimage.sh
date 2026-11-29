@@ -58,6 +58,20 @@ for f in humanitl bin/humanitld bin/humanitl bin/humanitl-shim share/humanitl/ca
   profiles/sandbox/default.toml; do
   [[ -e "$root/usr/lib/humanitl/$f" ]] || { echo "error: usr/lib/humanitl/$f is missing" >&2; exit 1; }
 done
+
+# Die Handbuchseiten (GitHub #137): im Bild, und ohne Man-Datenbank ueber
+# `--cli --man` lesbar.
+echo "== manual pages"
+for page in humanitl humanitl-run humanitl-sandbox-check; do
+  [[ -f "$root/usr/share/man/man1/$page.1" ]] || { echo "error: usr/share/man/man1/$page.1 is missing" >&2; exit 1; }
+done
+page="$(run --cli --man)"
+grep -q '^\.TH humanitl 1 ' <<<"$page" \
+  || { echo "error: --cli --man does not print humanitl(1)" >&2; exit 1; }
+page="$(run --cli --man sandbox check)"
+grep -q '^\.TH humanitl-sandbox-check 1 ' <<<"$page" \
+  || { echo "error: --cli --man sandbox check does not print humanitl-sandbox-check(1)" >&2; exit 1; }
+echo "ok: $(find "$root/usr/share/man/man1" -name '*.1' | wc -l) pages, --cli --man prints them"
 # ldd endet bei einem statischen Programm mit 1; unter `pipefail` zaehlt deshalb
 # nur sein Text.
 linkage="$(ldd "$root/usr/lib/humanitl/bin/humanitl-shim" 2>&1 || true)"

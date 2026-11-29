@@ -22,6 +22,9 @@ humanitl-ipc.workspace = true
 humanitl-sandbox.workspace = true
 
 clap.workspace = true
+# `man` und `--man`: die Handbuchseiten aus derselben `clap`-Struktur wie
+# `--help` (GitHub #137).
+clap_mangen.workspace = true
 # Der Kopf-Hash der Kette kommt ueber die Wire-Form als Bytes und steht in der
 # Ausgabe als Hex, wie ueberall sonst im Audit-Log.
 hex.workspace = true

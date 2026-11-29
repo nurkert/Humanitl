@@ -1,0 +1,43 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-doctor 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-doctor \- Check this machine: one line per precondition, with a fix
+.SH SYNOPSIS
+\fBhumanitl doctor\fR [\fB\-\-json\fR] [\fB\-\-probe\-llm\fR] [\fB\-\-config\fR] [\fB\-\-probe\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Check this machine: one line per precondition, with a fix
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-probe\-llm\fR
+Contact llm.endpoint as part of the report; without this, doctor opens no connection at all.
+
+The endpoint is named on stderr before it is contacted. The probe runs in the background service (ProbeLlm): GET requests for the model list of the endpoint (and /api/tags first on a plain Ollama server without a path prefix), no credentials, no redirects.
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-probe\fR
+Also start an empty sandbox under each backend.
+
+Start an empty sandbox with the shim and true under every admitted, available sandbox backend and check its five CHECK lines; without this, doctor starts nothing.
+
+A passed probe is remembered until the version of the backend\*(Aqs program or of Humanitl changes. A backend that is not admitted yet is never started; its probe line says SANDBOX_048.
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

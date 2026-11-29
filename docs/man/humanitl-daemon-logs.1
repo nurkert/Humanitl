@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-daemon-logs 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-daemon\-logs \- Show the journal of the background service
+.SH SYNOPSIS
+\fBhumanitl daemon logs\fR [\fB\-f\fR|\fB\-\-follow\fR] [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-n\fR|\fB\-\-lines\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Show the journal of the background service: journalctl \-\-user \-u humanitld
+.SH OPTIONS
+.TP
+\fB\-f\fR, \fB\-\-follow\fR
+Keep the journal open and show new lines as they arrive
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-n\fR, \fB\-\-lines\fR \fI<N>\fR
+How many lines to show; the default of journalctl without it
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-daemon\fR(1)

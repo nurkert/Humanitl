@@ -104,6 +104,7 @@ cp -a '@TREE@/.' '%{buildroot}/'
 /usr/share/icons/hicolor/128x128/apps/humanitl.png
 /usr/share/icons/hicolor/256x256/apps/humanitl.png
 /usr/share/humanitl
+/usr/share/man/man1/humanitl*.1.gz
 %license /usr/share/licenses/humanitl
 
 %changelog

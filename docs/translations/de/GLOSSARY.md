@@ -1,6 +1,6 @@
 ---
 source: GLOSSARY.md
-source-sha256: d244c3d5bda15aa67cf4eca8f35dbd9280cd3b87ee0a72b1fb4a500e4e3ea62f
+source-sha256: 552c3c62821d28577ccf4bd30aa2ce1a10c58cb88c8cdd9580026958bfbe3561
 lang: de
 ---
 # Glossar
@@ -327,9 +327,9 @@ in den heutigen Texten kein altes Wort; „Preset" hat noch keinen Text.
 
 Die Bereinigung endete am 2026-11-29 mit #143. Seitdem ist jeder Bereich in
 `tools/terms-surfaces.toml` erzwungen, und `python3 tools/check_terms.py --counts`
-zählt in jeder Zeile 0 alte Wörter, in jedem der zehn Bereiche (`cli`, `arb-en`, `arb-de`,
-`arb-diag-en`, `arb-diag-de`, `diagnostics`, `diagnostics-de`, `diagnostics-why`,
-`docs-en`, `docs-de`); die Bezeichner der Spalte „Bleibt", zitierte Namen und Zeilen mit
+zählt in jeder Zeile 0 alte Wörter, in jedem Bereich, der dort steht (seit #137 auch
+`cli-man`, die englischen Beschreibungen der Konfigurationsschlüssel auf der
+Handbuchseite); die Bezeichner der Spalte „Bleibt", zitierte Namen und Zeilen mit
 der Markierung `terms: keep` zählen nicht. Die Zahlen der Tabelle sind die vom Anfang, auf
 `cc6dc233`.
 

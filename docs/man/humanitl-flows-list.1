@@ -1,0 +1,54 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-flows-list 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-flows\-list \- List flows, newest first; \-\-asc turns the order around
+.SH SYNOPSIS
+\fBhumanitl flows list\fR [\fB\-\-json\fR] [\fB\-\-limit\fR] [\fB\-\-config\fR] [\fB\-\-sort\fR] [\fB\-\-asc\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-\-passthrough\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILTER\fR] 
+.SH DESCRIPTION
+.PP
+List flows, newest first; \-\-asc turns the order around.
+.PP
+SIZE is request plus response in bytes, MS the duration in milliseconds, PATH shortened in the middle to 40 characters. What the background service does not know stays a dash.
+.PP
+ID is the end of the flow id, as many characters as it takes to tell the rows of this page apart and at least eight; \fBflows show\fR takes it as it stands. DECISION reads \fBaborted\fR where the client gave up its TLS connection to the proxy before there was anything to decide (nobody blocked it; \fBflows show\fR names the cause), \fBpassthrough\fR for the requests to the model endpoint, which only \-\-passthrough lists, and \fBforward\fR for a request the decision proxy decided (\fBhold.ask_mode = "upstream"\fR); STATUS is its answer.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-limit\fR \fI<N>\fR [default: 0]
+At most this many rows; 0 means the background service\*(Aqs default
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-sort\fR \fI<KEY>\fR [default: ts]
+The column to sort by
+
+Possible values: ts, host, duration, size.
+.TP
+\fB\-\-asc\fR
+Ascending instead of descending: the oldest row first
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-\-passthrough\fR
+Include the requests to the model (passthrough).
+
+Include the requests the passthrough let through to the model endpoint; DECISION reads passthrough for them.
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fIFILTER\fR]
+The filter, for example host:github.com state:blocked. Several words are joined with one space and passed to the background service unchanged
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-flows\fR(1)

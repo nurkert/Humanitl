@@ -110,6 +110,23 @@ fn task_parity(root: &Path, check: bool, github: bool) -> Result<(), Box<dyn Err
     Ok(())
 }
 
+/// `cargo xtask man [--check]`: nur die Handbuchseiten unter `docs/man/`
+/// (GitHub #137), die `make man` schreibt.
+fn man_with(option: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let check = match option {
+        None => false,
+        Some("--check") => true,
+        Some(other) => return Err(format!("unknown option: {other}").into()),
+    };
+    let github = std::env::var_os("GITHUB_ACTIONS").is_some();
+    docs::run_pages(
+        &repo_root().join("daemon"),
+        &[docs::MAN_PAGES],
+        check,
+        github,
+    )
+}
+
 /// `cargo xtask docs [--check]`: ein unbekannter Schalter ist ein Fehler, kein
 /// Schreiblauf.
 fn docs_with(option: Option<&str>) -> Result<(), Box<dyn Error>> {
@@ -124,7 +141,7 @@ fn main() -> std::process::ExitCode {
     let task = std::env::args().nth(1).unwrap_or_default();
     match task.as_str() {
         "" | "help" => {
-            println!("usage: cargo xtask <proto|docs [--check]>");
+            println!("usage: cargo xtask <proto|docs [--check]|man [--check]>");
             std::process::ExitCode::SUCCESS
         }
         "proto" => match task_proto() {
@@ -138,6 +155,13 @@ fn main() -> std::process::ExitCode {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("xtask docs failed: {error}");
+                std::process::ExitCode::FAILURE
+            }
+        },
+        "man" => match man_with(std::env::args().nth(2).as_deref()) {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("xtask man failed: {error}");
                 std::process::ExitCode::FAILURE
             }
         },

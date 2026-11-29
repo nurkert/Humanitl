@@ -115,6 +115,9 @@ package() {
       "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/humanitl.png"
   done
 
+  # Die Handbuchseiten aus dem Archiv (GitHub #137); makepkg packt sie selbst.
+  install -D -m 0644 -t "$pkgdir/usr/share/man/man1" "$tree"/share/man/man1/humanitl*.1
+
   install -D -m 0644 "$tree/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -D -m 0644 "$srcdir/copyright" "$pkgdir/usr/share/licenses/$pkgname/copyright"
 

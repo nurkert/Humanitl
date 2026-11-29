@@ -133,6 +133,9 @@ install -m 0644 "$root/profiles/sandbox/default.toml" "$tree/usr/share/humanitl/
 # DEP-5; ihr Satz ueber /usr/share/common-licenses gilt nur auf Debian und
 # zeigt hier auf LICENSE daneben, wie im AUR-Paket (packaging/aur/render.sh).
 install -m 0644 "$root/LICENSE" "$tree/usr/share/licenses/humanitl/LICENSE"
+# Die Handbuchseiten (GitHub #137), schon gepackt: Das Spec schaltet die
+# Nacharbeit von rpmbuild ab (`__os_install_post`), die sie sonst packte.
+"$root/packaging/release/install-man.sh" --gzip "$tree/usr/share/man/man1"
 sed -e 's|^ On Debian systems, the complete text of the GNU General Public License$| The complete text of the GNU General Public License|' \
   -e 's|^ version 3 can be found in /usr/share/common-licenses/GPL-3\.$| version 3 is in /usr/share/licenses/humanitl/LICENSE.|' \
   "$deb/copyright" >"$tree/usr/share/licenses/humanitl/copyright"

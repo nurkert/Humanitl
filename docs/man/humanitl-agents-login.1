@@ -1,0 +1,42 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-agents-login 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-agents\-login \- Log an agent installed in isolation in
+.SH SYNOPSIS
+\fBhumanitl agents login\fR [\fB\-\-json\fR] [\fB\-\-open\fR] [\fB\-\-config\fR] [\fB\-\-yes\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIAGENT\fR> 
+.SH DESCRIPTION
+.PP
+Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-open\fR
+Open the login URL in a browser on this computer.
+
+Open the login URL in the browser of this machine once the agent prints it. Only a URL to one of the adapter\*(Aqs login hosts is ever opened; any other is shown, never opened.
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-yes\fR
+Do not ask
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIAGENT\fR>
+The agent, such as claude
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-agents\fR(1)

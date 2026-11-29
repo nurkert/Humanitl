@@ -1,0 +1,40 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-agents-update 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-agents\-update \- Update an agent installed in isolation, in a maintenance sandbox
+.SH SYNOPSIS
+\fBhumanitl agents update\fR [\fB\-\-json\fR] [\fB\-\-version\fR] [\fB\-\-config\fR] [\fB\-\-yes\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIAGENT\fR> 
+.SH DESCRIPTION
+.PP
+Update an agent installed in isolation, in a maintenance sandbox, or switch back to a version its isolated installation still holds (\fB\-\-version\fR). Running sessions keep their version; the next one starts the new
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-version\fR \fI<VERSION>\fR
+The version; without it the vendor\*(Aqs current one
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-yes\fR
+Do not ask
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+<\fIAGENT\fR>
+The agent, such as claude
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-agents\fR(1)

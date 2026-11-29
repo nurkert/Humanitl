@@ -63,6 +63,19 @@ runs:
         ./packaging/release/check-version.sh "$VERSION" "$APP/Contents/MacOS/bin"
         got="$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")"
         [[ "$got" == "$VERSION" ]] || { echo "::error::the app carries version $got"; exit 1; }
+    - name: Manual pages in the app (GitHub #137)
+      shell: bash
+      run: |
+        set -euo pipefail
+        man1="$APP/Contents/Resources/share/man/man1"
+        for page in humanitl.1 humanitl-sandbox-check.1; do
+          test -f "$man1/$page" || { echo "::error::the app lacks Contents/Resources/share/man/man1/$page"; exit 1; }
+        done
+        # Without a man database the command line prints the page itself.
+        page="$("$APP/Contents/MacOS/bin/humanitl" --man sandbox check)"
+        grep -q '^\.TH humanitl-sandbox-check 1 ' <<< "$page" ||
+          { echo "::error::humanitl --man sandbox check prints no manual page"; exit 1; }
+        echo "$(find "$man1" -name '*.1' | wc -l | tr -d ' ') manual pages in the app"
     - name: The zip carries the same app and its notes
       shell: bash
       env:

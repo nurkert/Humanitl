@@ -1,0 +1,60 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-sandbox-attach 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-sandbox\-attach \- Open the running session again in this terminal
+.SH SYNOPSIS
+\fBhumanitl sandbox attach\fR [\fB\-\-json\fR] [\fB\-\-read\-only\fR] [\fB\-\-config\fR] [\fB\-\-prefix\fR] [\fB\-\-shell\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Open the running session again in this terminal.
+.PP
+One client writes, any number watch. Ctrl+C goes to the session\*(Aqs terminal as byte 0x03, which interrupts its foreground program, as in any terminal; this terminal itself never reaches the sandbox. Ctrl+B d keeps the session running in the background, and humanitl sandbox attach opens it again.
+.PP
+The prefix key (terminal.prefix, default Ctrl+B as in tmux, \-\-prefix for one call) is followed by a fixed table. The same table works in humanitl run \-\- CMD at a terminal and in humanitl go:
+.PP
+.nf
+  Ctrl+B d  keep the session running in the background
+  Ctrl+B ,  settings over the agent; Esc returns to it
+  Ctrl+B i  Decisions: decide requests that wait for a decision; Esc returns
+  Ctrl+B ?\&  this help
+  Ctrl+B Ctrl+B or Ctrl+B b  send Ctrl+B once to the agent
+            (a tmux in the sandbox, readline\*(Aqs one character back)
+  Ctrl+B and any other key  both go to the agent
+  Ctrl+,    settings directly while the agent uses the kitty keyboard
+            protocol (terminal.direct_keys)
+  Ctrl+L    in the agent redraws it if a view left a remnant on the
+            screen (most agents redraw by themselves after a view)
+.fi
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-read\-only\fR
+Watch without sending anything. Ctrl+B d leaves the view here too, and so does Ctrl+C
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-prefix\fR \fI<SPEC>\fR
+The prefix key: ctrl\-a to ctrl\-z (not ctrl\-h, ctrl\-i, ctrl\-j, ctrl\-m: Backspace, Tab and Enter send them), ctrl\-\\, ctrl\-], ctrl\-^, ctrl\-_, or none for no prefix key, so that every byte goes to the agent. Default from terminal.prefix, which is ctrl\-b. The old name \-\-detach\-keys still works
+.TP
+\fB\-\-shell\fR \fI<ID>\fR
+Open a shell from humanitl sandbox exec again.
+
+Open a further shell from humanitl sandbox exec again instead of the agent\*(Aqs terminal.
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-sandbox\fR(1)

@@ -151,3 +151,16 @@ exclude = [
 # on purpose, and the ADRs are history.
 blocks = ["README.md", "docs/**/*.md"]
 blocks_exclude = ["docs/GLOSSARY.md", "docs/adr/**", "docs/translations/**"]
+
+# The English descriptions of the configuration keys (#137): the manual page
+# humanitl(1) lists every key with its text, and the hidden configuration flags
+# carry it as their help. The file is data, not Rust, so the surface `cli` does
+# not read it; the rest of the manual pages is generated from the clap texts
+# and the hand-written sections in `daemon/bin/humanitl/src/man.rs`, which
+# `cli` reads.
+[surfaces.cli-man]
+status = "enforced"
+language = "en"
+kind = "markdown"
+include = ["daemon/bin/humanitl/man/*.toml"]
+exclude = []

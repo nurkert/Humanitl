@@ -11,7 +11,8 @@
 //! `stderr` trägt die Befunde. Mit `--json` wandert der Befund als eine Zeile
 //! JSON nach `stdout`, damit ein Skript ihn ohne Textsuche lesen kann. Der
 //! Exit-Code folgt `backlog/CONVENTIONS.md` 3.8; die Zuordnung steht in
-//! [`cmd::exit_code`], und `humanitl --help` schreibt sie hin.
+//! [`cmd::exit_code`], und die Handbuchseite `humanitl(1)` schreibt sie hin
+//! ([`man`], GitHub #137).
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
@@ -29,6 +30,8 @@ mod cli;
 #[cfg(test)]
 mod cli_docs;
 mod cmd;
+// Die Handbuchseiten und `humanitl --man` (GitHub #137).
+mod man;
 // Nur die Tabelle für `cargo xtask docs` und ihre Prüfung gegen `clap`
 // (HUM-078); im Binary hat sie keine Aufgabe.
 #[cfg(test)]
@@ -87,6 +90,10 @@ fn end_quietly_when_stdout_closes() {
 
 fn main() -> ExitCode {
     end_quietly_when_stdout_closes();
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(words) = man::requested(&argv) {
+        return print_man_page(&words);
+    }
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -122,6 +129,38 @@ fn main() -> ExitCode {
     match code {
         Ok(code) => ExitCode::from(code),
         Err(exit) => exit,
+    }
+}
+
+/// `humanitl --man [BEFEHL ...]`: die Handbuchseite als roff auf stdout, für
+/// ein System ohne Man-Datenbank (`AppImage`, macOS). Ein unbekannter Befehl
+/// ist ein Aufruffehler wie jeder andere.
+fn print_man_page(words: &[String]) -> ExitCode {
+    let json = std::env::args_os().any(|arg| arg == "--json");
+    match man::page(words) {
+        Ok(Some(page)) => {
+            print!("{page}");
+            ExitCode::from(EXIT_OK)
+        }
+        Ok(None) => {
+            let command = std::iter::once("humanitl")
+                .chain(words.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let diagnostic = Diagnostic::builder(codes::CLI_004, Severity::Error)
+                .why(format!("there is no manual page for `{command}`"))
+                .fix(FixAction::CopyCommand("humanitl --man".to_owned()))
+                .build();
+            Renderer::new(json, 0, false).diagnostic(&diagnostic);
+            ExitCode::from(EXIT_USER)
+        }
+        Err(error) => {
+            let diagnostic = Diagnostic::builder(codes::CLI_004, Severity::Error)
+                .why(format!("the manual page could not be rendered: {error}"))
+                .build();
+            Renderer::new(json, 0, false).diagnostic(&diagnostic);
+            ExitCode::from(EXIT_USER)
+        }
     }
 }
 

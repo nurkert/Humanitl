@@ -1,0 +1,50 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-projects-clean 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-projects\-clean \- Delete recorded data of projects, after a plan
+.SH SYNOPSIS
+\fBhumanitl projects clean\fR [\fB\-\-json\fR] [\fB\-\-older\-than\fR] [\fB\-\-config\fR] [\fB\-\-include\-waiting\-changes\fR] [\fB\-\-unassigned\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-yes\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIPATHS\fR] 
+.SH DESCRIPTION
+.PP
+Delete recorded data of projects, after a plan.
+.PP
+Clean up: the background service lists every item it would delete (recorded requests with their bodies, waiting changes of a session with a working copy, project settings, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with \-\-yes and otherwise ends with exit 1 and the plan.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-older\-than\fR \fI<DAYS>\fR
+Only requests older than this many days, and the choice and entry of projects not started for so long
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-include\-waiting\-changes\fR
+Also discard changes not yet applied.
+
+Also discard changes of a session with a working copy that wait for apply or discard. Changes not applied are lost for good.
+.TP
+\fB\-\-unassigned\fR
+Only the sessions that belong to no project
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-yes\fR
+Delete without asking
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fIPATHS\fR]
+The project folders; relative to the current directory. None means every project
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-projects\fR(1)

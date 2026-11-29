@@ -61,6 +61,20 @@ if [[ -n "$bad" ]]; then
   exit 1
 fi
 
+# Die Handbuchseiten (GitHub #137): gepackt unter /usr/share/man/man1, eine je
+# Befehl. Gelesen aus dem Paket, nicht von der Platte: Ein schlankes Abbild
+# darf /usr/share/man beim Installieren auslassen (dpkg path-exclude).
+echo "== manual pages"
+dpkg-deb --fsys-tarfile "$deb" | tar -t | sed 's|^\./|/|' | grep '^/usr/share/man/man1/.' | sort >/tmp/man.txt
+for page in humanitl humanitl-run humanitl-go humanitl-sandbox-check; do
+  grep -qxF "/usr/share/man/man1/$page.1.gz" /tmp/man.txt \
+    || { echo "error: the package has no /usr/share/man/man1/$page.1.gz" >&2; exit 1; }
+done
+page="$(dpkg-deb --fsys-tarfile "$deb" | tar -xO ./usr/share/man/man1/humanitl.1.gz | zcat)"
+grep -q '^\.TH humanitl 1 ' <<<"$page" \
+  || { echo "error: /usr/share/man/man1/humanitl.1.gz is no manual page of humanitl" >&2; exit 1; }
+echo "$(wc -l </tmp/man.txt) manual pages under /usr/share/man/man1"
+
 echo "== libraries"
 missing=0
 while IFS= read -r f; do

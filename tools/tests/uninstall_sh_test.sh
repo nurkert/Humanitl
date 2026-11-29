@@ -261,8 +261,16 @@ with_tarball() {
   ln -sfn "$dest/bin/humanitl" "$prefix/bin/humanitl"
   ln -sfn "$dest/bin/humanitld" "$prefix/bin/humanitld"
   ln -sfn "$dest/app/humanitl" "$prefix/bin/humanitl-app"
+  # Die Handbuchseiten des Archivs mit ihren Links (GitHub #137).
+  mkdir -p "$dest/share/man/man1" "$prefix/share/man/man1"
+  local page
+  for page in humanitl.1 humanitl-run.1; do
+    echo ".TH x 1" > "$dest/share/man/man1/$page"
+    ln -sfn "$dest/share/man/man1/$page" "$prefix/share/man/man1/$page"
+  done
   printf '%s\n' "# Written by install.sh; uninstall.sh removes exactly these paths." \
-    "$dest" "$prefix/bin/humanitl" "$prefix/bin/humanitld" "$prefix/bin/humanitl-app" > "$dest/INSTALLED-FILES"
+    "$dest" "$prefix/bin/humanitl" "$prefix/bin/humanitld" "$prefix/bin/humanitl-app" \
+    "$prefix/share/man/man1/humanitl.1" "$prefix/share/man/man1/humanitl-run.1" > "$dest/INSTALLED-FILES"
 }
 # with_package: das Programm eines Pakets unter HUMANITL_PACKAGE_BIN.
 with_package() {
@@ -352,7 +360,8 @@ neighbours_there() {
 }
 tarball_gone() {
   [[ ! -e "$prefix/lib/humanitl" && ! -e "$prefix/bin/humanitl" && ! -L "$prefix/bin/humanitl" &&
-    ! -L "$prefix/bin/humanitld" && ! -L "$prefix/bin/humanitl-app" ]]
+    ! -L "$prefix/bin/humanitld" && ! -L "$prefix/bin/humanitl-app" &&
+    ! -L "$prefix/share/man/man1/humanitl.1" && ! -L "$prefix/share/man/man1/humanitl-run.1" ]]
 }
 
 # ---- Nicht unterstuetzt, nichts gefunden, ohne Terminal ----------------------------
@@ -466,6 +475,14 @@ else
   bad tarball_prefix "rc=$rc: $out"
 fi
 
+# Ein Praefix, das sich zu / aufloest, wird abgelehnt, bevor irgendetwas
+# geschieht: ein Link auf / und /tmp/.. (GitHub #137).
+fresh
+with_tarball
+ln -sfn / "$work/rootlink"
+expect_refusal prefix_root_link 'resolves to /' example --yes --prefix "$work/rootlink"
+expect_refusal prefix_root_dotdot 'resolves to /' example --yes --prefix /tmp/..
+
 # Ein Link, der nicht mehr in die Installation zeigt, bleibt.
 fresh
 with_tarball
@@ -484,6 +501,25 @@ fresh
 with_tarball
 echo "$home/project" >> "$prefix/lib/humanitl/INSTALLED-FILES"
 expect_refusal tarball_foreign_line "which install.sh never writes there" example --yes
+
+# Auch eine Handbuchseite, die aus ihrem Verzeichnis herausfuehrt (GitHub #137).
+fresh
+with_tarball
+echo "$prefix/share/man/man1/humanitl/../../../bin/x.1" >> "$prefix/lib/humanitl/INSTALLED-FILES"
+expect_refusal tarball_man_line_escapes "which install.sh never writes there" example --yes
+
+# Eine Handbuchseite, die jemand durch eine eigene Datei ersetzt hat, bleibt.
+fresh
+with_tarball
+rm "$prefix/share/man/man1/humanitl-run.1"
+echo foreign > "$prefix/share/man/man1/humanitl-run.1"
+go example --yes
+if [[ "$rc" -eq 0 ]] && [[ "$(cat "$prefix/share/man/man1/humanitl-run.1")" == foreign ]] &&
+  [[ ! -L "$prefix/share/man/man1/humanitl.1" ]] && [[ ! -e "$prefix/lib/humanitl" ]]; then
+  ok tarball_man_pages
+else
+  bad tarball_man_pages "rc=$rc: $out"
+fi
 
 # Scheitert daemon uninstall, bleibt das Programm.
 fresh

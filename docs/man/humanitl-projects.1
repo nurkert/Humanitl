@@ -1,0 +1,49 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-projects 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-projects \- List, show and clean up known projects
+.SH SYNOPSIS
+\fBhumanitl projects\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+List, show and clean up known projects.
+.PP
+The project register: the projects the background service knows with their last start, agent and sessions, and what was chosen for one of them.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH SUBCOMMANDS
+.TP
+humanitl\-projects\-ls(1)
+List the known projects, the latest start first
+.TP
+humanitl\-projects\-show(1)
+Show one project by its folder
+.TP
+humanitl\-projects\-clean(1)
+Delete recorded data of projects, after a plan
+.TP
+humanitl\-projects\-forget(1)
+Forget a project: its stored project settings and its register entry
+.TP
+humanitl\-projects\-proposal(1)
+Show the start proposal for a folder
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

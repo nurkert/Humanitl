@@ -1,0 +1,41 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-intercept 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-intercept \- Pause holding requests, resume it, or show whether it is paused
+.SH SYNOPSIS
+\fBhumanitl intercept\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+.PP
+Pause holding requests, resume it, or show whether it is paused
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH SUBCOMMANDS
+.TP
+humanitl\-intercept\-status(1)
+Show whether holding is on or paused, and since when
+.TP
+humanitl\-intercept\-pause(1)
+Pause holding until you resume it
+.TP
+humanitl\-intercept\-resume(1)
+Resume holding: every request no rule decides waits again
+.SH "SEE ALSO"
+\fBhumanitl\fR(1)

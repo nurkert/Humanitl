@@ -1,0 +1,37 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-config-catalog 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-config\-catalog \- Print the settings catalog of the running background service
+.SH SYNOPSIS
+\fBhumanitl config catalog\fR [\fB\-\-json\fR] [\fB\-\-project\fR] [\fB\-\-config\fR] [\fB\-\-language\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Print the settings catalog of the running background service: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-project\fR \fI<PATH>\fR
+Resolve as a start in this project folder would, with the settings of this project
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-language\fR \fI<LANG>\fR
+The language of the texts, en or de; without it ui.language
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-config\fR(1)

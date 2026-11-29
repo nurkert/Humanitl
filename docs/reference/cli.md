@@ -13,24 +13,24 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 
 ## Commands
 
-- [`humanitl run`](#humanitl-run) Start a session in the current directory, or show the session a profile resolves to
-- [`humanitl go`](#humanitl-go) Start an agent in a project folder and land in its terminal; afterwards choose what to keep
+- [`humanitl run`](#humanitl-run) Start a session here, or show what a profile resolves to
+- [`humanitl go`](#humanitl-go) Start an agent in a project folder and land in its terminal
 - [`humanitl sandbox`](#humanitl-sandbox) Start, plan and check the sandbox
 - [`humanitl sandbox run`](#humanitl-sandbox-run) Start a sandbox with CMD as the agent and exit with its exit code
-- [`humanitl sandbox argv`](#humanitl-sandbox-argv) Print the bwrap command line for the current profile without starting it
+- [`humanitl sandbox argv`](#humanitl-sandbox-argv) Print the command line of the sandbox without starting it
 - [`humanitl sandbox check`](#humanitl-sandbox-check) Start a short-lived sandbox and show the three isolation guarantees
-- [`humanitl sandbox backends`](#humanitl-sandbox-backends) List the sandbox backends of this system: the isolation level each offers, whether a start with it would pass, which one sandbox.backend chooses, and what is missing
-- [`humanitl sandbox plan`](#humanitl-sandbox-plan) Show what a start in this project would get, without starting: profile, project folder, mode, and the saved model server with the place its choice comes from (this session, the project, a profile or llm.active)
+- [`humanitl sandbox backends`](#humanitl-sandbox-backends) List the sandbox backends of this system
+- [`humanitl sandbox plan`](#humanitl-sandbox-plan) Show what a start in this project would get, without starting
 - [`humanitl sandbox attach`](#humanitl-sandbox-attach) Open the running session again in this terminal
 - [`humanitl sandbox exec`](#humanitl-sandbox-exec) Open a further shell in the running sandbox, next to the agent
-- [`humanitl sandbox changes`](#humanitl-sandbox-changes) Show what a session with a working copy changed: files changed, created and deleted, with a diff for text files and size and hash for others
-- [`humanitl sandbox apply`](#humanitl-sandbox-apply) Write the changes of a session with a working copy to the project folder and discard the rest
+- [`humanitl sandbox changes`](#humanitl-sandbox-changes) Show what a session with a working copy changed
+- [`humanitl sandbox apply`](#humanitl-sandbox-apply) Write the changes of a working copy to the project folder
 - [`humanitl sandbox discard`](#humanitl-sandbox-discard) Drop all changes of a session with a working copy. Asks first
 - [`humanitl sandbox image`](#humanitl-sandbox-image) The image a container sandbox starts from, when its root is an image
-- [`humanitl sandbox image pull`](#humanitl-sandbox-image-pull) Pull an image into the local storage of the container engine, pinned by its digest
+- [`humanitl sandbox image pull`](#humanitl-sandbox-image-pull) Pull an image into the local storage of the container engine
 - [`humanitl rules`](#humanitl-rules) List, add, change, reorder, dry-run and reload rules
 - [`humanitl rules list`](#humanitl-rules-list) List the rules in the order in which they are evaluated
-- [`humanitl rules add`](#humanitl-rules-add) Add a rule. The background service checks it and answers with the whole set
+- [`humanitl rules add`](#humanitl-rules-add) Add a rule; the background service checks it first
 - [`humanitl rules update`](#humanitl-rules-update) Change one rule. What is not given stays as it is
 - [`humanitl rules remove`](#humanitl-rules-remove) Remove one rule
 - [`humanitl rules reorder`](#humanitl-rules-reorder) Move one rule to another place inside its own group
@@ -39,186 +39,86 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl rules enable`](#humanitl-rules-enable) Switch a bundled rule back on
 - [`humanitl rules reload`](#humanitl-rules-reload) Read rules.yaml again and report what changed
 - [`humanitl rules test`](#humanitl-rules-test) Evaluate one URL against the rule set; exit 10 block, 11 ask
-- [`humanitl flows`](#humanitl-flows) The flows of this and earlier sessions
+- [`humanitl flows`](#humanitl-flows) List and show recorded flows
 - [`humanitl flows list`](#humanitl-flows-list) List flows, newest first; --asc turns the order around
 - [`humanitl flows show`](#humanitl-flows-show) Show one flow, or one of its bodies
 - [`humanitl flows decide`](#humanitl-flows-decide) Decide one waiting flow: allow it or block it
-- [`humanitl sessions`](#humanitl-sessions) The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a session
+- [`humanitl sessions`](#humanitl-sessions) Show the session and who decides a request without a rule
 - [`humanitl sessions summary`](#humanitl-sessions-summary) Show what a session in a sandbox changed in the project
 - [`humanitl audit`](#humanitl-audit) Verify and export the tamper-evident log
-- [`humanitl audit verify`](#humanitl-audit-verify) Check the tamper-evident log: every record, its predecessor and the anchors
+- [`humanitl audit verify`](#humanitl-audit-verify) Check the tamper-evident log
 - [`humanitl audit export`](#humanitl-audit-export) Write the records to a file, as JSON lines or as CSV
-- [`humanitl config`](#humanitl-config) The resolved configuration and its schema
+- [`humanitl config`](#humanitl-config) Show, set and edit the configuration
 - [`humanitl config get`](#humanitl-config-get) Print the resolved value of one key, or of every key without one
 - [`humanitl config set`](#humanitl-config-set) Write one key into config.toml, after checking it against the schema
 - [`humanitl config schema`](#humanitl-config-schema) Print the JSON schema of the configuration, or the list of profiles
 - [`humanitl config edit`](#humanitl-config-edit) Open config.toml in $VISUAL or $EDITOR and check it afterwards
-- [`humanitl config catalog`](#humanitl-config-catalog) Print the settings catalog of the running background service: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
-- [`humanitl config paths`](#humanitl-config-paths) Print where Humanitl keeps your data: configuration, recordings, the project register, the agents installed in isolation and the tamper-evident log
-- [`humanitl daemon`](#humanitl-daemon) The background service
+- [`humanitl config catalog`](#humanitl-config-catalog) Print the settings catalog of the running background service
+- [`humanitl config paths`](#humanitl-config-paths) Print where Humanitl keeps your data
+- [`humanitl daemon`](#humanitl-daemon) Install, check and restart the background service
 - [`humanitl daemon status`](#humanitl-daemon-status) Ask the background service who it is
-- [`humanitl daemon install`](#humanitl-daemon-install) Write the systemd user unit that starts the background service at login
-- [`humanitl daemon logs`](#humanitl-daemon-logs) Show the journal of the background service: journalctl --user -u humanitld
-- [`humanitl daemon restart`](#humanitl-daemon-restart) Restart the background service: launchctl kickstart on macOS, systemctl --user restart on Linux
-- [`humanitl daemon uninstall`](#humanitl-daemon-uninstall) Stop and disable the service and remove the unit `humanitl daemon install` wrote
-- [`humanitl daemon retire-if-idle`](#humanitl-daemon-retire-if-idle) Ask the background service to end now if no agent session holds it (after an upgrade)
+- [`humanitl daemon install`](#humanitl-daemon-install) Write the user unit that starts the background service
+- [`humanitl daemon logs`](#humanitl-daemon-logs) Show the journal of the background service
+- [`humanitl daemon restart`](#humanitl-daemon-restart) Restart the background service
+- [`humanitl daemon uninstall`](#humanitl-daemon-uninstall) Stop the background service and remove its unit
+- [`humanitl daemon retire-if-idle`](#humanitl-daemon-retire-if-idle) End the background service if no session runs
 - [`humanitl doctor`](#humanitl-doctor) Check this machine: one line per precondition, with a fix
 - [`humanitl update`](#humanitl-update) Check for a newer Humanitl and install it
 - [`humanitl update check`](#humanitl-update-check) Ask GitHub now whether a newer release exists
 - [`humanitl update apply`](#humanitl-update-apply) Install the newer release this installation can take
-- [`humanitl llm`](#humanitl-llm) Find LLM servers in the local network
+- [`humanitl llm`](#humanitl-llm) Find, test and choose model servers and their keys
 - [`humanitl llm discover`](#humanitl-llm-discover) Search the local /24 for OpenAI-compatible servers and Ollama
-- [`humanitl llm test`](#humanitl-llm-test) Ask one endpoint what it is: which API answered, its models, how long
+- [`humanitl llm test`](#humanitl-llm-test) Ask one endpoint what it is
 - [`humanitl llm key`](#humanitl-llm-key) The access key of the LLM endpoint, kept in the system keyring
 - [`humanitl llm key status`](#humanitl-llm-key-status) Whether a key is stored, and where: system keyring or 0600 file
-- [`humanitl llm key set`](#humanitl-llm-key-set) Store the key. It is read from stdin, never from the command line; at a terminal the input is hidden
+- [`humanitl llm key set`](#humanitl-llm-key-set) Store the key. It is read from stdin, never from the command line
 - [`humanitl llm key remove`](#humanitl-llm-key-remove) Remove the key and its reference from the configuration file
 - [`humanitl llm server`](#humanitl-llm-server) Saved model servers: endpoint, models and access key per entry
 - [`humanitl llm server ls`](#humanitl-llm-server-ls) List the saved servers; the active one is marked
-- [`humanitl llm server add`](#humanitl-llm-server-add) Save a server. Its key follows with `humanitl llm key set --server NAME`
+- [`humanitl llm server add`](#humanitl-llm-server-add) Save a server; its key follows with `humanitl llm key set`
 - [`humanitl llm server use`](#humanitl-llm-server-use) Make a server the active one, from the next session on
 - [`humanitl llm server rename`](#humanitl-llm-server-rename) Rename a server. Its key stays where it is
 - [`humanitl llm server rm`](#humanitl-llm-server-rm) Remove a server and, unless --keep-key, its key from the keyring
-- [`humanitl llm server edit`](#humanitl-llm-server-edit) Change the address or the models of a saved server without making it the default. Its key stays and goes only to its own address
-- [`humanitl llm server assign`](#humanitl-llm-server-assign) Let a profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
-- [`humanitl llm server unassign`](#humanitl-llm-server-unassign) Remove the server a profile or a project uses; it then uses the default
-- [`humanitl llm server confirm`](#humanitl-llm-server-confirm) Confirm the saved server the project in a folder chooses, so that a session there starts with it
+- [`humanitl llm server edit`](#humanitl-llm-server-edit) Change the address or models of a saved server
+- [`humanitl llm server assign`](#humanitl-llm-server-assign) Let a profile or a project use a saved server
+- [`humanitl llm server unassign`](#humanitl-llm-server-unassign) Remove the server a profile or a project uses
+- [`humanitl llm server confirm`](#humanitl-llm-server-confirm) Confirm the saved server the project in a folder chooses
 - [`humanitl intercept`](#humanitl-intercept) Pause holding requests, resume it, or show whether it is paused
 - [`humanitl intercept status`](#humanitl-intercept-status) Show whether holding is on or paused, and since when
-- [`humanitl intercept pause`](#humanitl-intercept-pause) Pause holding until you resume it, the next session starts or the background service stops
+- [`humanitl intercept pause`](#humanitl-intercept-pause) Pause holding until you resume it
 - [`humanitl intercept resume`](#humanitl-intercept-resume) Resume holding: every request no rule decides waits again
-- [`humanitl egress`](#humanitl-egress) The decision proxy behind Humanitl (`egress.proxy`): show it, check the connection, store its credentials
-- [`humanitl egress status`](#humanitl-egress-status) Show the decision proxy as config.toml names it, the way out the running background service takes, and whether credentials are stored
-- [`humanitl egress check`](#humanitl-egress-check) Open a tunnel through `egress.proxy` to a fixed target (example.com:443) and the TLS handshake in it, as config.toml says now. Sends no request, so nobody has to decide anything at the proxy
+- [`humanitl egress`](#humanitl-egress) Show and check the decision proxy behind Humanitl
+- [`humanitl egress status`](#humanitl-egress-status) Show the decision proxy as config.toml names it
+- [`humanitl egress check`](#humanitl-egress-check) Open a tunnel through `egress.proxy` to a fixed target
 - [`humanitl egress auth`](#humanitl-egress-auth) Store or remove the credentials of the decision proxy
-- [`humanitl egress auth set`](#humanitl-egress-auth-set) Store USER:PASSWORD in the system keyring and set `egress.proxy_auth_ref`. Read from stdin, never from the command line; at a terminal the input is hidden
+- [`humanitl egress auth set`](#humanitl-egress-auth-set) Store the proxy credentials in the system keyring
 - [`humanitl egress auth remove`](#humanitl-egress-auth-remove) Remove the credentials and `egress.proxy_auth_ref`
-- [`humanitl agents`](#humanitl-agents) Agents installed in isolation: where each agent comes from (this computer or installed in isolation), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove the isolated installation of an agent
-- [`humanitl agents status`](#humanitl-agents-status) Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. No agent installed in isolation is started for this
-- [`humanitl agents source`](#humanitl-agents-source) Set where an agent comes from: `host` (on this computer) or `depot` (installed in isolation), the key `agents.<id>.source`. Switching back to `host` keeps the isolated installation
-- [`humanitl agents remove`](#humanitl-agents-remove) Remove the isolated installation of an agent with its program, configuration and login; refused while a session uses it. The source stays as it is
-- [`humanitl agents install`](#humanitl-agents-install) Install an agent in isolation, in a maintenance sandbox: no project, only the vendor's hosts without a hold, nothing downloaded runs on the host. Shows the terminal of the installation. The version is pinned; only `update` changes it
-- [`humanitl agents update`](#humanitl-agents-update) Update an agent installed in isolation, in a maintenance sandbox, or switch back to a version its isolated installation still holds (`--version`). Running sessions keep their version; the next one starts the new
-- [`humanitl agents login`](#humanitl-agents-login) Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in
-- [`humanitl agents callback`](#humanitl-agents-callback) Deliver the callback URL from the browser's address bar into the running login, where the agent waits for it on its own loopback. Only exactly the agent's callback (`http://localhost:<port><path>?...`) is delivered, inside the sandbox; no port is forwarded. Not under Seatbelt (macOS): there only the device flow works
-- [`humanitl agents config`](#humanitl-agents-config) Change an agent's configuration: the agent runs on a writable copy of its configuration without a project; afterwards the changed files are listed, keys that run commands highlighted, and taken over only after confirmation
-- [`humanitl projects`](#humanitl-projects) The project register: the projects the background service knows with their last start, agent and sessions, and what was chosen for one of them
-- [`humanitl projects ls`](#humanitl-projects-ls) List the known projects, the latest start first: name, folder, agent, last start, sessions, and whether a session runs or changes wait
-- [`humanitl projects show`](#humanitl-projects-show) Show one project by its folder: its entry and every key set for this project with the chosen value, the value that applies and its origin
-- [`humanitl projects clean`](#humanitl-projects-clean) Clean up: the background service lists every item it would delete (recorded requests with their bodies, waiting changes of a session with a working copy, project settings, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
-- [`humanitl projects forget`](#humanitl-projects-forget) Forget a project: its stored project settings and its register entry, shown as a plan and asked first. Recorded requests stay
-- [`humanitl projects proposal`](#humanitl-projects-proposal) Show the start proposal for a folder: every field of the first-start screen (agent and its source, folder mode, isolation, ask mode, model server, profile) with its options, the default, and why an option is not available. The defaults are the start that would happen without a screen. Nothing is saved
+- [`humanitl agents`](#humanitl-agents) Show and manage agents installed in isolation
+- [`humanitl agents status`](#humanitl-agents-status) Show every agent, or one
+- [`humanitl agents source`](#humanitl-agents-source) Set where an agent comes from
+- [`humanitl agents remove`](#humanitl-agents-remove) Remove the isolated installation of an agent with its program
+- [`humanitl agents install`](#humanitl-agents-install) Install an agent in isolation, in a maintenance sandbox
+- [`humanitl agents update`](#humanitl-agents-update) Update an agent installed in isolation, in a maintenance sandbox
+- [`humanitl agents login`](#humanitl-agents-login) Log an agent installed in isolation in
+- [`humanitl agents callback`](#humanitl-agents-callback) Pass the login callback URL from the browser to the agent
+- [`humanitl agents config`](#humanitl-agents-config) Change an agent's configuration
+- [`humanitl projects`](#humanitl-projects) List, show and clean up known projects
+- [`humanitl projects ls`](#humanitl-projects-ls) List the known projects, the latest start first
+- [`humanitl projects show`](#humanitl-projects-show) Show one project by its folder
+- [`humanitl projects clean`](#humanitl-projects-clean) Delete recorded data of projects, after a plan
+- [`humanitl projects forget`](#humanitl-projects-forget) Forget a project: its stored project settings and its register entry
+- [`humanitl projects proposal`](#humanitl-projects-proposal) Show the start proposal for a folder
 - [`humanitl app`](#humanitl-app) Open the start window of the desktop app, with a folder preselected
-- [`humanitl settings`](#humanitl-settings) Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by your company read only
+- [`humanitl settings`](#humanitl-settings) Show and change every setting in a full-screen view
 
 ## Configuration flags
 
 Every leaf key of the configuration schema is also a flag of every command: `hold.timeout_secs`
 becomes `--hold-timeout-secs`, and the environment variable `HUMANITL_HOLD__TIMEOUT_SECS`.
-A flag wins over the environment, which wins over profiles and `config.toml`. Types,
-defaults and the meaning of each key are in [`docs/CONFIG.md`](../CONFIG.md); the table
-below lists the flag names and their short aliases.
-
-| Flag | Alias | Value | Key |
-|---|---|---|---|
-| `--agent-adapter` | - | `STRING` | `agent.adapter` |
-| `--agent-briefing-enabled` | - | `true`, `false` | `agent.briefing.enabled` |
-| `--agent-command` | - | `LIST_OF_STRING,_OPTIONAL` | `agent.command` |
-| `--agent-pi-web-access` | - | `auto`, `on`, `off` | `agent.pi.web_access` |
-| `--agents-agy-credential-writeback` | - | `true`, `false` | `agents.agy.credential_writeback` |
-| `--agents-agy-inference` | - | `model-server`, `own` | `agents.agy.inference` |
-| `--agents-agy-source` | - | `host`, `depot`, `null` | `agents.agy.source` |
-| `--agents-claude-credential-writeback` | - | `true`, `false` | `agents.claude.credential_writeback` |
-| `--agents-claude-inference` | - | `model-server`, `own` | `agents.claude.inference` |
-| `--agents-claude-source` | - | `host`, `depot`, `null` | `agents.claude.source` |
-| `--agents-codex-credential-writeback` | - | `true`, `false` | `agents.codex.credential_writeback` |
-| `--agents-codex-inference` | - | `model-server`, `own` | `agents.codex.inference` |
-| `--agents-codex-source` | - | `host`, `depot`, `null` | `agents.codex.source` |
-| `--agents-encrypt-credentials` | - | `true`, `false` | `agents.encrypt_credentials` |
-| `--agents-opencode-credential-writeback` | - | `true`, `false` | `agents.opencode.credential_writeback` |
-| `--agents-opencode-inference` | - | `model-server`, `own` | `agents.opencode.inference` |
-| `--agents-opencode-source` | - | `host`, `depot`, `null` | `agents.opencode.source` |
-| `--agents-pi-credential-writeback` | - | `true`, `false` | `agents.pi.credential_writeback` |
-| `--agents-pi-inference` | - | `model-server`, `own` | `agents.pi.inference` |
-| `--agents-pi-source` | - | `host`, `depot`, `null` | `agents.pi.source` |
-| `--agents-source` | - | `host`, `depot` | `agents.source` |
-| `--audit-anchor-every` | - | `INTEGER` | `audit.anchor_every` |
-| `--audit-fsync-every` | - | `INTEGER` | `audit.fsync_every` |
-| `--audit-max-bytes` | - | `INTEGER` | `audit.max_bytes` |
-| `--audit-retention-days` | - | `INTEGER` | `audit.retention_days` |
-| `--egress-proxy` | - | `STRING,_OPTIONAL` | `egress.proxy` |
-| `--egress-proxy-auth-ref` | - | `STRING,_OPTIONAL` | `egress.proxy_auth_ref` |
-| `--egress-proxy-ca` | - | `STRING,_OPTIONAL` | `egress.proxy_ca` |
-| `--egress-proxy-resolve` | - | `proxy`, `humanitl` | `egress.proxy_resolve` |
-| `--egress-proxy-response-timeout-secs` | - | `INTEGER` | `egress.proxy_response_timeout_secs` |
-| `--experimental-h2-upstream` | - | `true`, `false` | `experimental.h2_upstream` |
-| `--findings-email-allow-domains` | - | `LIST_OF_STRING` | `findings.email_allow_domains` |
-| `--findings-enabled` | - | `true`, `false` | `findings.enabled` |
-| `--findings-ignored-hashes` | - | `LIST_OF_STRING` | `findings.ignored_hashes` |
-| `--findings-user-terms` | - | `LIST_OF_STRING` | `findings.user_terms` |
-| `--hold-ask-mode` | `--ask` | `ui`, `terminal`, `none`, `upstream` | `hold.ask_mode` |
-| `--hold-hard-block-checksum-secrets` | - | `true`, `false` | `hold.hard_block_checksum_secrets` |
-| `--hold-timeout-secs` | - | `INTEGER` | `hold.timeout_secs` |
-| `--limits-body-timeout-secs` | - | `INTEGER` | `limits.body_timeout_secs` |
-| `--limits-connect-timeout-secs` | - | `INTEGER` | `limits.connect_timeout_secs` |
-| `--limits-event-buffer` | - | `INTEGER` | `limits.event_buffer` |
-| `--limits-header-timeout-secs` | - | `INTEGER` | `limits.header_timeout_secs` |
-| `--limits-hold-body-cap-bytes` | - | `INTEGER` | `limits.hold_body_cap_bytes` |
-| `--limits-hold-max-bytes` | - | `INTEGER` | `limits.hold_max_bytes` |
-| `--limits-hold-max-flows` | - | `INTEGER` | `limits.hold_max_flows` |
-| `--limits-max-client-connections` | - | `INTEGER` | `limits.max_client_connections` |
-| `--limits-max-decompress-ratio` | - | `INTEGER` | `limits.max_decompress_ratio` |
-| `--limits-preview-cap-bytes` | - | `INTEGER` | `limits.preview_cap_bytes` |
-| `--limits-recorder-max-body-bytes` | - | `INTEGER` | `limits.recorder_max_body_bytes` |
-| `--limits-registry-max-finished-flows` | - | `INTEGER` | `limits.registry_max_finished_flows` |
-| `--llm-active` | - | `STRING,_OPTIONAL` | `llm.active` |
-| `--llm-api-key-ref` | - | `STRING,_OPTIONAL` | `llm.api_key_ref` |
-| `--llm-cloud` | - | `allow`, `block` | `llm.cloud` |
-| `--llm-endpoint` | `--llm` | `STRING,_OPTIONAL` | `llm.endpoint` |
-| `--llm-models` | - | `LIST_OF_STRING` | `llm.models` |
-| `--llm-passthrough-paths` | - | `LIST_OF_STRING` | `llm.passthrough_paths` |
-| `--llm-server` | - | `STRING,_OPTIONAL` | `llm.server` |
-| `--pseudonyms-max-response-bytes` | - | `INTEGER` | `pseudonyms.max_response_bytes` |
-| `--pseudonyms-translate-responses` | - | `true`, `false` | `pseudonyms.translate_responses` |
-| `--recorder-inline-max-bytes` | - | `INTEGER` | `recorder.inline_max_bytes` |
-| `--recorder-retention-days` | - | `INTEGER` | `recorder.retention_days` |
-| `--resolver-cache-ttl-secs` | - | `INTEGER` | `resolver.cache_ttl_secs` |
-| `--resolver-nameserver` | - | `STRING,_OPTIONAL` | `resolver.nameserver` |
-| `--resolver-prefer` | - | `ipv4`, `ipv6` | `resolver.prefer` |
-| `--resolver-test-ca` | - | `STRING,_OPTIONAL` | `resolver.test_ca` |
-| `--sandbox-backend` | `--backend` | `auto`, `bwrap`, `podman`, `seatbelt`, `qemu` | `sandbox.backend` |
-| `--sandbox-min-isolation` | - | `policy`, `namespaces`, `kernel` | `sandbox.min_isolation` |
-| `--sandbox-mode` | - | `auto`, `direct`, `disposable` | `sandbox.mode` |
-| `--sandbox-podman-cpus` | - | `INTEGER,_OPTIONAL` | `sandbox.podman.cpus` |
-| `--sandbox-podman-image` | - | `STRING,_OPTIONAL` | `sandbox.podman.image` |
-| `--sandbox-podman-memory-mib` | - | `INTEGER,_OPTIONAL` | `sandbox.podman.memory_mib` |
-| `--sandbox-podman-pids-limit` | - | `INTEGER` | `sandbox.podman.pids_limit` |
-| `--sandbox-podman-program` | - | `STRING,_OPTIONAL` | `sandbox.podman.program` |
-| `--sandbox-podman-rootfs` | - | `host`, `image` | `sandbox.podman.rootfs` |
-| `--sandbox-podman-runtime` | `--podman-runtime` | `crun` | `sandbox.podman.runtime` |
-| `--sandbox-podman-start-timeout-secs` | - | `INTEGER` | `sandbox.podman.start_timeout_secs` |
-| `--sandbox-profile` | - | `STRING` | `sandbox.profile` |
-| `--sandbox-qemu-cpus` | - | `INTEGER,_OPTIONAL` | `sandbox.qemu.cpus` |
-| `--sandbox-qemu-kernel` | - | `STRING,_OPTIONAL` | `sandbox.qemu.kernel` |
-| `--sandbox-qemu-memory-mib` | - | `INTEGER,_OPTIONAL` | `sandbox.qemu.memory_mib` |
-| `--sandbox-qemu-modules` | - | `STRING,_OPTIONAL` | `sandbox.qemu.modules` |
-| `--sandbox-qemu-qemu` | - | `STRING,_OPTIONAL` | `sandbox.qemu.qemu` |
-| `--sandbox-qemu-start-timeout-secs` | - | `INTEGER` | `sandbox.qemu.start_timeout_secs` |
-| `--sandbox-qemu-vhost-device-vsock` | - | `STRING,_OPTIONAL` | `sandbox.qemu.vhost_device_vsock` |
-| `--sandbox-qemu-virtiofsd` | - | `STRING,_OPTIONAL` | `sandbox.qemu.virtiofsd` |
-| `--sandbox-work-dir` | `--work` | `STRING,_OPTIONAL` | `sandbox.work_dir` |
-| `--sandbox-work-mode` | `--work-mode` | `ro`, `rw` | `sandbox.work_mode` |
-| `--terminal-bell-on-hold` | - | `true`, `false` | `terminal.bell_on_hold` |
-| `--terminal-direct-keys` | - | `true`, `false` | `terminal.direct_keys` |
-| `--terminal-on-close` | - | `detach`, `stop` | `terminal.on_close` |
-| `--terminal-prefix` | - | `STRING` | `terminal.prefix` |
-| `--terminal-splash` | - | `true`, `false` | `terminal.splash` |
-| `--tls-trust-system-store` | - | `true`, `false` | `tls.trust_system_store` |
-| `--ui-language` | - | `en`, `de` | `ui.language` |
-| `--ui-notifications` | - | `true`, `false` | `ui.notifications` |
-| `--ui-terminal-notices` | - | `true`, `false` | `ui.terminal_notices` |
-| `--ui-theme` | - | `dark`, `light`, `system` | `ui.theme` |
-| `--update-check` | - | `true`, `false` | `update.check` |
+A flag wins over the environment, which wins over profiles and `config.toml`. `--help` does
+not list these flags; the manual page `humanitl(1)` lists each of them with its description
+in the section CONFIGURATION OVERRIDES (`man humanitl`, or `humanitl --man` without a man
+database), and `humanitl config schema` prints the schema.
 
 ## humanitl
 
@@ -227,33 +127,35 @@ Human-in-the-loop network moderation for AI agents
 
 Usage: humanitl [OPTIONS] <COMMAND>
 
-Commands:
-  run        Start a session in the current directory, or show the session a profile resolves to
-  go         Start an agent in a project folder and land in its terminal; afterwards choose what to keep
-  sandbox    Start, plan and check the sandbox
-  rules      List, add, change, reorder, dry-run and reload rules
-  flows      The flows of this and earlier sessions
-  sessions   The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a session
-  audit      Verify and export the tamper-evident log
-  config     The resolved configuration and its schema
-  daemon     The background service
-  doctor     Check this machine: one line per precondition, with a fix
-  update     Check for a newer Humanitl and install it
-  llm        Find LLM servers in the local network
-  intercept  Pause holding requests, resume it, or show whether it is paused
-  egress     The decision proxy behind Humanitl (`egress.proxy`): show it, check the connection, store its credentials
-  agents     Agents installed in isolation: where each agent comes from (this computer or installed in isolation), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove the isolated installation of an agent
-  projects   The project register: the projects the background service knows with their last start, agent and sessions, and what was chosen for one of them
+Start:
+  go         Start an agent in a project folder and land in its terminal
+  run        Start a session here, or show what a profile resolves to
   app        Open the start window of the desktop app, with a folder preselected
-  settings   Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by your company read only
-  help       Print this message or the help of the given subcommand(s)
+  sandbox    Start, plan and check the sandbox
+Decide:
+  intercept  Pause holding requests, resume it, or show whether it is paused
+  rules      List, add, change, reorder, dry-run and reload rules
+  egress     Show and check the decision proxy behind Humanitl
+Inspect:
+  sessions   Show the session and who decides a request without a rule
+  flows      List and show recorded flows
+  audit      Verify and export the tamper-evident log
+  projects   List, show and clean up known projects
+  doctor     Check this machine: one line per precondition, with a fix
+Set up and maintain:
+  settings   Show and change every setting in a full-screen view
+  config     Show, set and edit the configuration
+  llm        Find, test and choose model servers and their keys
+  agents     Show and manage agents installed in isolation
+  daemon     Install, check and restart the background service
+  update     Check for a newer Humanitl and install it
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -262,31 +164,24 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help (see a summary with '-h')
+          Print help
 
   -V, --version
           Print version
 
-Exit codes:
-  0   the command did what it says
-  1   user error; the diagnostic on stderr says what and why
-  2   the background service is not reachable
-  3   a sandbox isolation check failed
-  4   a security violation, for example an authority mismatch
-  10  rules test: the request would be blocked
-  11  rules test: the request would wait for a decision
-
-A failing command writes a diagnostic block to stderr, or with --json one line
-of JSON to stdout.
+More: man humanitl (without a man database: humanitl --man),
+      humanitl help <command>, humanitl config schema
 ```
 
 ## humanitl run
 
 ```text
-Start a session in the current directory, or show the session a profile resolves to
+Start a session here, or show what a profile resolves to.
+
+The session starts in the current directory.
 
 Usage: humanitl run [OPTIONS] [-- <CMD>...]
 
@@ -299,10 +194,10 @@ Options:
           Keep the project folder untouched: the agent writes into a working copy (in RAM on Linux, an APFS clone on macOS), and after the session `humanitl sandbox changes` shows what the agent changed, `apply` writes it and `discard` drops it. The same as sandbox.mode = "disposable" for this session: where the system cannot do it, the start refuses instead of writing to the folder. Without this flag and without --direct the session follows sandbox.mode, by default "auto": a working copy where the system allows it, otherwise direct with a notice
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --direct
           Let the agent write to the project folder directly, without a working copy. The same as sandbox.mode = "direct" for this session
@@ -311,24 +206,26 @@ Options:
           Explain what is happening; repeat for more
 
       --yes
-          Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference); the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with --json nobody is asked either: the notice is one line on stderr and the next start shows it again
+          Confirm cloud inference without asking.
+
+          Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference); the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with --json nobody is asked either: the notice is one line on stderr and the next start shows it again.
 
   -q, --quiet
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl go
 
 ```text
-Start an agent in a project folder and land in its terminal; afterwards choose what to keep.
+Start an agent in a project folder and land in its terminal.
 
-`humanitl go claude` starts Claude Code in the current folder. A known project starts with the settings of this project. The first start in a new project shows one screen with the defaults of the start proposal: Enter starts with them, `a` customizes, Esc or q cancels (nothing is saved or started, exit 130); the choice is kept for the project, and the next start shows no screen. With --yes, --json or without a terminal there is no screen: one line on stderr names the defaults, they are saved, and the agent starts. The agent word and the switches hold for this start only and never change the stored settings of the project. This terminal is handed to the agent as soon as the session runs. While the session starts, a rotating fist is shown for at least one second (off with `terminal.splash = false`, without colour with `NO_COLOR`, never with --json or without a terminal). When the agent ends and changes wait in the working copy, the command lists them and asks whether to apply, discard or keep them for later.
+When the agent ends, you choose which changes to keep. `humanitl go claude` starts Claude Code in the current folder. A known project starts with the settings of this project. The first start in a new project shows one screen with the defaults of the start proposal: Enter starts with them, `a` customizes, Esc or q cancels (nothing is saved or started, exit 130); the choice is kept for the project, and the next start shows no screen. With --yes, --json or without a terminal there is no screen: one line on stderr names the defaults, they are saved, and the agent starts. The agent word and the switches hold for this start only and never change the stored settings of the project. This terminal is handed to the agent as soon as the session runs. While the session starts, a rotating fist is shown for at least one second (off with `terminal.splash = false`, without colour with `NO_COLOR`, never with --json or without a terminal). When the agent ends and changes wait in the working copy, the command lists them and asks whether to apply, discard or keep them for later.
 
 Usage: humanitl go [OPTIONS] [AGENT] [-- <CMD>...]
 
@@ -344,16 +241,18 @@ Options:
           The project folder; relative to the current directory. Without it, the current directory. Not together with --work
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --disposable
           Keep the project folder untouched for this start: the agent writes into a working copy, and afterwards you choose what to keep
 
       --rw
-          Let the agent write to the project folder directly for this start
+          Let the agent write to the project folder directly.
+
+          Let the agent write to the project folder directly for this start.
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -362,13 +261,15 @@ Options:
           Only the result, no notes
 
       --ro
-          Let the agent only read the project folder for this start
+          Let the agent only read the project folder.
+
+          Let the agent only read the project folder for this start.
 
       --kernel
           Start at the isolation level "Own kernel" (a guest kernel of its own) for this start: raises `sandbox.min_isolation` to "kernel" like --sandbox-min-isolation kernel. Where that level is not available the start is refused with its finding; it never falls back to a weaker level
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
       --yes
           Start a new project without the first-start screen: one line on stderr names the defaults of the start proposal, they are saved as the settings of this project, and the agent starts. Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference) either; the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with --json nobody is asked: the notice is one line on stderr and the next start shows it again
@@ -386,24 +287,24 @@ Usage: humanitl sandbox [OPTIONS] <COMMAND>
 
 Commands:
   run       Start a sandbox with CMD as the agent and exit with its exit code
-  argv      Print the bwrap command line for the current profile without starting it
+  argv      Print the command line of the sandbox without starting it
   check     Start a short-lived sandbox and show the three isolation guarantees
-  backends  List the sandbox backends of this system: the isolation level each offers, whether a start with it would pass, which one sandbox.backend chooses, and what is missing
-  plan      Show what a start in this project would get, without starting: profile, project folder, mode, and the saved model server with the place its choice comes from (this session, the project, a profile or llm.active)
+  backends  List the sandbox backends of this system
+  plan      Show what a start in this project would get, without starting
   attach    Open the running session again in this terminal
   exec      Open a further shell in the running sandbox, next to the agent
-  changes   Show what a session with a working copy changed: files changed, created and deleted, with a diff for text files and size and hash for others
-  apply     Write the changes of a session with a working copy to the project folder and discard the rest
+  changes   Show what a session with a working copy changed
+  apply     Write the changes of a working copy to the project folder
   discard   Drop all changes of a session with a working copy. Asks first
   image     The image a container sandbox starts from, when its root is an image
   help      Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -412,7 +313,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -431,13 +332,15 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --tests-dir <DIR>
-          Host directory mounted at /tests/escape of the `test` profile
+          Host directory for the escape tests.
+
+          Host directory mounted at /tests/escape of the `test` profile.
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --disposable
           Run with a working copy of the project folder (in RAM on Linux, an APFS clone on macOS); at the end the changes are listed and discarded (this command keeps no working copy; `humanitl run --disposable` keeps them for apply). Without this flag the session is direct unless `sandbox.mode` is `disposable`: the default "auto" means direct here, because nothing could apply the changes afterwards
@@ -452,18 +355,22 @@ Options:
           Only the result, no notes
 
       --yes
-          Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference); the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with --json the notice is one line on stderr and nobody is asked
+          Confirm cloud inference without asking.
+
+          Do not ask before the first start of an agent whose model provider lies outside this machine (cloud inference); the notice still goes to stderr, and this counts as confirmed for that agent and provider. Without a terminal or with --json the notice is one line on stderr and nobody is asked.
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl sandbox argv
 
 ```text
+Print the command line of the sandbox without starting it.
+
 Print the bwrap command line for the current profile without starting it.
 
 Environment values the sandbox screen withholds (anything written by hand in sandbox.env or a profile of your own, and any name not on the list of visible variables) are printed as `<withheld>`.
@@ -476,13 +383,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --show-values
           Print withheld environment values in clear text. The line may then carry credentials; do not paste it into a ticket
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -491,7 +398,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -506,10 +413,10 @@ Usage: humanitl sandbox check [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -518,7 +425,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -535,10 +442,10 @@ Usage: humanitl sandbox backends [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -547,7 +454,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -564,10 +471,10 @@ Usage: humanitl sandbox plan [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -576,7 +483,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -607,13 +514,13 @@ Usage: humanitl sandbox attach [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --read-only
           Watch without sending anything. Ctrl+B d leaves the view here too, and so does Ctrl+C
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --prefix <SPEC>
           The prefix key: ctrl-a to ctrl-z (not ctrl-h, ctrl-i, ctrl-j, ctrl-m: Backspace, Tab and Enter send them), ctrl-\, ctrl-], ctrl-^, ctrl-_, or none for no prefix key, so that every byte goes to the agent. Default from `terminal.prefix`, which is ctrl-b. The old name `--detach-keys` still works
@@ -621,7 +528,9 @@ Options:
           [alias: --detach-keys]
 
       --shell <ID>
-          Open a further shell from `humanitl sandbox exec` again instead of the agent's terminal
+          Open a shell from `humanitl sandbox exec` again.
+
+          Open a further shell from `humanitl sandbox exec` again instead of the agent's terminal.
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -630,7 +539,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -651,7 +560,7 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --prefix <SPEC>
           The prefix key, as for `humanitl sandbox attach`; the old name `--detach-keys` still works
@@ -659,7 +568,7 @@ Options:
           [alias: --detach-keys]
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -668,7 +577,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -685,13 +594,13 @@ Usage: humanitl sandbox changes [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --stat
           Only the list, without the diffs
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -700,7 +609,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -709,6 +618,8 @@ Options:
 ## humanitl sandbox apply
 
 ```text
+Write the changes of a working copy to the project folder.
+
 Write the changes of a session with a working copy to the project folder and discard the rest.
 
 Without IDs all changes; with IDs only those. Asks before it writes. Nothing is written when one of the chosen changes cannot be applied as it is; the changes keep waiting then.
@@ -721,13 +632,15 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --overwrite
-          Also write files that changed in the project since the start
+          Also overwrite files changed in the project meanwhile.
+
+          Also write files that changed in the project since the start.
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --yes
           Do not ask; for scripts
@@ -739,7 +652,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -754,13 +667,13 @@ Usage: humanitl sandbox discard [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --yes
           Do not ask; for scripts
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -769,7 +682,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -783,15 +696,15 @@ The image a container sandbox starts from, when its root is an image
 Usage: humanitl sandbox image [OPTIONS] <COMMAND>
 
 Commands:
-  pull  Pull an image into the local storage of the container engine, pinned by its digest
+  pull  Pull an image into the local storage of the container engine
   help  Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -800,7 +713,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -823,13 +736,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --yes
           Do not ask; for scripts. The note on the network still goes to stderr
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -838,7 +751,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -853,7 +766,7 @@ Usage: humanitl rules [OPTIONS] <COMMAND>
 
 Commands:
   list     List the rules in the order in which they are evaluated
-  add      Add a rule. The background service checks it and answers with the whole set
+  add      Add a rule; the background service checks it first
   update   Change one rule. What is not given stays as it is
   remove   Remove one rule
   reorder  Move one rule to another place inside its own group
@@ -866,10 +779,10 @@ Commands:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -878,7 +791,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -896,10 +809,10 @@ Options:
           Show bundled and expired rules as well
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -908,7 +821,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -917,7 +830,9 @@ Options:
 ## humanitl rules add
 
 ```text
-Add a rule. The background service checks it and answers with the whole set
+Add a rule; the background service checks it first.
+
+Add a rule. The background service checks it and answers with the whole set.
 
 Usage: humanitl rules add [OPTIONS]
 
@@ -925,13 +840,13 @@ Options:
       --action <ACTION>
           What happens to a matching request
 
-          [possible values: allow, block, ask, redact]
+          Possible values: allow, block, ask, redact.
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --host <PATTERN>
           Host pattern: a label glob, `ip:ADDRESS` or `cidr:ADDRESS/LEN`
@@ -939,24 +854,26 @@ Options:
       --method <M>
           One HTTP method; repeat the flag for more. Without it, every method matches
 
-          [possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE]
+          Possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE.
 
   -v, --verbose...
           Explain what is happening; repeat for more
 
       --path <P>
-          Path glob, or a regular expression when it starts with `~`
+          Path glob, or a regular expression after `~`.
+
+          Path glob, or a regular expression when it starts with `~`.
 
   -q, --quiet
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
       --scheme <S>
           Only requests with this scheme
 
-          [possible values: http, https, ws, wss]
+          Possible values: http, https, ws, wss.
 
       --port <N>
           Only requests to this port
@@ -964,7 +881,7 @@ Options:
       --upgrade <UPGRADE>
           Only requests that carry this upgrade
 
-          [possible values: none, websocket]
+          Possible values: none, websocket.
 
       --expires <WHEN>
           never, session, or a point in time in RFC 3339
@@ -976,12 +893,14 @@ Options:
           Place inside the group of the rule, 1-based; without it at the end
 
       --allow-private[=<BOOL>]
-          Allow private destinations (RFC 1918, loopback, link-local, CGNAT)
+          Allow private destinations.
 
-          [possible values: true, false]
+          Allow private destinations (RFC 1918, loopback, link-local, CGNAT).
+
+          Possible values: true, false.
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl rules update
@@ -999,13 +918,13 @@ Options:
       --action <ACTION>
           What happens to a matching request
 
-          [possible values: allow, block, ask, redact]
+          Possible values: allow, block, ask, redact.
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --host <PATTERN>
           Host pattern: a label glob, `ip:ADDRESS` or `cidr:ADDRESS/LEN`
@@ -1013,24 +932,26 @@ Options:
       --method <M>
           One HTTP method; repeat the flag for more. Without it, every method matches
 
-          [possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE]
+          Possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE.
 
   -v, --verbose...
           Explain what is happening; repeat for more
 
       --path <P>
-          Path glob, or a regular expression when it starts with `~`
+          Path glob, or a regular expression after `~`.
+
+          Path glob, or a regular expression when it starts with `~`.
 
   -q, --quiet
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
       --scheme <S>
           Only requests with this scheme
 
-          [possible values: http, https, ws, wss]
+          Possible values: http, https, ws, wss.
 
       --port <N>
           Only requests to this port
@@ -1038,7 +959,7 @@ Options:
       --upgrade <UPGRADE>
           Only requests that carry this upgrade
 
-          [possible values: none, websocket]
+          Possible values: none, websocket.
 
       --expires <WHEN>
           never, session, or a point in time in RFC 3339
@@ -1050,12 +971,14 @@ Options:
           Place inside the group of the rule, 1-based; without it at the end
 
       --allow-private[=<BOOL>]
-          Allow private destinations (RFC 1918, loopback, link-local, CGNAT)
+          Allow private destinations.
 
-          [possible values: true, false]
+          Allow private destinations (RFC 1918, loopback, link-local, CGNAT).
+
+          Possible values: true, false.
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl rules remove
@@ -1071,10 +994,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1083,7 +1006,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1105,10 +1028,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1117,7 +1040,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1134,13 +1057,13 @@ Options:
       --action <ACTION>
           What happens to a matching request
 
-          [possible values: allow, block, ask, redact]
+          Possible values: allow, block, ask, redact.
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --host <PATTERN>
           Host pattern: a label glob, `ip:ADDRESS` or `cidr:ADDRESS/LEN`
@@ -1148,24 +1071,26 @@ Options:
       --method <M>
           One HTTP method; repeat the flag for more. Without it, every method matches
 
-          [possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE]
+          Possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE.
 
   -v, --verbose...
           Explain what is happening; repeat for more
 
       --path <P>
-          Path glob, or a regular expression when it starts with `~`
+          Path glob, or a regular expression after `~`.
+
+          Path glob, or a regular expression when it starts with `~`.
 
   -q, --quiet
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
       --scheme <S>
           Only requests with this scheme
 
-          [possible values: http, https, ws, wss]
+          Possible values: http, https, ws, wss.
 
       --port <N>
           Only requests to this port
@@ -1173,7 +1098,7 @@ Options:
       --upgrade <UPGRADE>
           Only requests that carry this upgrade
 
-          [possible values: none, websocket]
+          Possible values: none, websocket.
 
       --expires <WHEN>
           never, session, or a point in time in RFC 3339
@@ -1185,17 +1110,21 @@ Options:
           Place inside the group of the rule, 1-based; without it at the end
 
       --allow-private[=<BOOL>]
-          Allow private destinations (RFC 1918, loopback, link-local, CGNAT)
+          Allow private destinations.
 
-          [possible values: true, false]
+          Allow private destinations (RFC 1918, loopback, link-local, CGNAT).
+
+          Possible values: true, false.
 
       --scan <N>
-          How many of the most recently recorded requests to check; 0 means the background service's default
+          How many recent requests to check.
+
+          How many of the most recently recorded requests to check; 0 means the background service's default.
 
           [default: 0]
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl rules disable
@@ -1211,10 +1140,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1223,7 +1152,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1242,10 +1171,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1254,7 +1183,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1269,10 +1198,10 @@ Usage: humanitl rules reload [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1281,7 +1210,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1296,24 +1225,26 @@ Usage: humanitl rules test [OPTIONS] <URL>
 
 Arguments:
   <URL>
-          The full URL, for example `https://api.github.com/repos/x`
+          The full URL.
+
+          The full URL, for example `https://api.github.com/repos/x`.
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --method <M>
           The method of the imagined request
 
-          [possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE]
+          Possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE.
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --upgrade <UPGRADE>
           Whether the imagined request carries an upgrade
 
-          [possible values: websocket]
+          Possible values: websocket.
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1322,16 +1253,18 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl flows
 
 ```text
-The flows of this and earlier sessions
+List and show recorded flows.
+
+The flows of this and earlier sessions.
 
 Usage: humanitl flows [OPTIONS] <COMMAND>
 
@@ -1343,10 +1276,10 @@ Commands:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1355,10 +1288,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl flows list
@@ -1378,7 +1311,7 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --limit <N>
           At most this many rows; 0 means the background service's default
@@ -1386,13 +1319,14 @@ Options:
           [default: 0]
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --sort <KEY>
           The column to sort by
 
+          Possible values: ts, host, duration, size.
+
           [default: ts]
-          [possible values: ts, host, duration, size]
 
       --asc
           Ascending instead of descending: the oldest row first
@@ -1401,13 +1335,15 @@ Options:
           Explain what is happening; repeat for more
 
       --passthrough
-          Include the requests the passthrough let through to the model endpoint; DECISION reads `passthrough` for them
+          Include the requests to the model (passthrough).
+
+          Include the requests the passthrough let through to the model endpoint; DECISION reads `passthrough` for them.
 
   -q, --quiet
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1428,13 +1364,13 @@ Options:
       --body <WHICH>
           Print one of the two bodies instead of the fields
 
-          [possible values: request, response]
+          Possible values: request, response.
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --raw
           Write the body byte for byte instead of as text
@@ -1446,10 +1382,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl flows decide
@@ -1468,17 +1404,17 @@ Arguments:
   <VERDICT>
           What happens to it
 
-          [possible values: allow, block]
+          Possible values: allow, block.
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --note <TEXT>
           A reason for the agent; it stands in the block body under `note:`
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --remember <PATTERN>
           Host pattern of the rule to remember. Without it nothing is remembered
@@ -1486,7 +1422,7 @@ Options:
       --remember-method <M>
           One HTTP method for the rule; repeat the flag for more
 
-          [possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE]
+          Possible values: GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, CONNECT, TRACE.
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1498,7 +1434,7 @@ Options:
           Path glob of the rule, or a regular expression when it starts with `~`
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
       --remember-expires <WHEN>
           never, session, or a point in time in RFC 3339. Without it: session
@@ -1513,9 +1449,9 @@ Options:
 ## humanitl sessions
 
 ```text
-The session and who decides a request without a rule; with a subcommand, what the agent left in the project during a session.
+Show the session and who decides a request without a rule.
 
-Without a subcommand: the running session, or the one a start here would get, its state and the mode line: who decides a request without a rule, with `hold.ask_mode = "upstream"` the decision proxy as `HOST:PORT` and who resolves names.
+With a subcommand, it shows what the agent left in the project during a session. Without a subcommand: the running session, or the one a start here would get, its state and the mode line: who decides a request without a rule, with `hold.ask_mode = "upstream"` the decision proxy as `HOST:PORT` and who resolves names.
 
 Usage: humanitl sessions [OPTIONS] [COMMAND]
 
@@ -1525,10 +1461,10 @@ Commands:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1537,7 +1473,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1560,10 +1496,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1572,7 +1508,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1586,16 +1522,16 @@ Verify and export the tamper-evident log
 Usage: humanitl audit [OPTIONS] <COMMAND>
 
 Commands:
-  verify  Check the tamper-evident log: every record, its predecessor and the anchors
+  verify  Check the tamper-evident log
   export  Write the records to a file, as JSON lines or as CSV
   help    Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1604,7 +1540,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1619,13 +1555,15 @@ Usage: humanitl audit verify [OPTIONS]
 
 Options:
       --file <PATH>
-          Verify this file instead of asking the background service; without key and anchors, so the answer is weaker and says so
+          Verify this file without the background service.
+
+          Verify this file instead of asking the background service; without key and anchors, so the answer is weaker and says so.
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1634,10 +1572,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl audit export
@@ -1649,15 +1587,17 @@ Usage: humanitl audit export [OPTIONS] --format <FORMAT> --out <FILE>
 
 Options:
       --format <FORMAT>
-          `jsonl` keeps every record as it stands, `csv` is one row per record
+          `jsonl` or `csv`.
+
+          `jsonl` keeps every record as it stands, `csv` is one row per record.
 
           [possible values: jsonl, csv]
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --out <FILE>
           Where the export is written. An existing file is not overwritten
@@ -1675,19 +1615,23 @@ Options:
           Only records before this point in time (RFC 3339)
 
       --file <PATH>
-          Export this file instead of asking the background service
+          Export this file without the background service.
+
+          Export this file instead of asking the background service.
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl config
 
 ```text
-The resolved configuration and its schema
+Show, set and edit the configuration.
+
+The resolved configuration and its schema.
 
 Usage: humanitl config [OPTIONS] <COMMAND>
 
@@ -1696,16 +1640,16 @@ Commands:
   set      Write one key into config.toml, after checking it against the schema
   schema   Print the JSON schema of the configuration, or the list of profiles
   edit     Open config.toml in $VISUAL or $EDITOR and check it afterwards
-  catalog  Print the settings catalog of the running background service: categories, titles, controls, origin and lock of every setting, the source the app and the settings TUI draw from
-  paths    Print where Humanitl keeps your data: configuration, recordings, the project register, the agents installed in isolation and the tamper-evident log
+  catalog  Print the settings catalog of the running background service
+  paths    Print where Humanitl keeps your data
   help     Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1714,10 +1658,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl config get
@@ -1733,13 +1677,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --origin
           Add the layer that set each value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1748,10 +1692,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl config set
@@ -1770,13 +1714,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --project
           Write into the profile of this project (level This project) instead of your own `config.toml` for all projects (level Mine)
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1785,10 +1729,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl config schema
@@ -1800,13 +1744,15 @@ Usage: humanitl config schema [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --profiles
-          List the profiles --profile can choose instead of the schema
+          List the profiles --profile can choose.
+
+          List the profiles --profile can choose instead of the schema.
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1815,10 +1761,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl config edit
@@ -1830,10 +1776,10 @@ Usage: humanitl config edit [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1842,7 +1788,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1857,13 +1803,13 @@ Usage: humanitl config catalog [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --project <PATH>
           Resolve as a start in this project folder would, with the settings of this project
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --language <LANG>
           The language of the texts, `en` or `de`; without it `ui.language`
@@ -1875,10 +1821,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl config paths
@@ -1892,10 +1838,10 @@ Usage: humanitl config paths [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1904,7 +1850,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -1913,25 +1859,25 @@ Options:
 ## humanitl daemon
 
 ```text
-The background service
+Install, check and restart the background service
 
 Usage: humanitl daemon [OPTIONS] <COMMAND>
 
 Commands:
   status          Ask the background service who it is
-  install         Write the systemd user unit that starts the background service at login
-  logs            Show the journal of the background service: journalctl --user -u humanitld
-  restart         Restart the background service: launchctl kickstart on macOS, systemctl --user restart on Linux
-  uninstall       Stop and disable the service and remove the unit `humanitl daemon install` wrote
-  retire-if-idle  Ask the background service to end now if no agent session holds it (after an upgrade)
+  install         Write the user unit that starts the background service
+  logs            Show the journal of the background service
+  restart         Restart the background service
+  uninstall       Stop the background service and remove its unit
+  retire-if-idle  End the background service if no session runs
   help            Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1940,7 +1886,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1955,10 +1901,10 @@ Usage: humanitl daemon status [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -1967,7 +1913,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -1976,19 +1922,21 @@ Options:
 ## humanitl daemon install
 
 ```text
-Write the systemd user unit that starts the background service at login
+Write the user unit that starts the background service.
+
+Write the systemd user unit that starts the background service at login.
 
 Usage: humanitl daemon install [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --print
           Show the unit and the commands, write nothing and start nothing
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --no-start
           Write the unit, but do not tell systemd about it.
@@ -1996,6 +1944,8 @@ Options:
           Without this, the command runs `systemctl --user daemon-reload` and `systemctl --user enable --now humanitld.service` after writing. Never with sudo: the background service is a user service.
 
       --bin-dir <DIR>
+          Take the programs from this directory.
+
           Take humanitld and humanitl-shim from this directory instead of from the directory of the running humanitl.
 
           From an `AppImage` (`$APPIMAGE` set), DIR/.. must also hold share/humanitl/catalog/domains.yaml and profiles/sandbox/default.toml, as in the image; they are copied with the binaries.
@@ -2007,12 +1957,14 @@ Options:
           Only the result, no notes
 
       --refresh
+          Only from an `AppImage`: refresh an installed copy.
+
           Only from an `AppImage`, and only when `humanitl daemon install` ran before: if the installed copy is another version, copy this one and restart the service. Otherwise do nothing.
 
           The `AppImage` runs this at every start (`AppRun`, HUM-077); the first install stays a click in the setup or `--cli daemon install`.
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2030,10 +1982,10 @@ Options:
           Keep the journal open and show new lines as they arrive
 
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -n, --lines <N>
           How many lines to show; the default of journalctl without it
@@ -2045,10 +1997,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl daemon restart
@@ -2060,10 +2012,10 @@ Usage: humanitl daemon restart [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2072,28 +2024,32 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl daemon uninstall
 
 ```text
-Stop and disable the service and remove the unit `humanitl daemon install` wrote
+Stop the background service and remove its unit.
+
+Stop and disable the service and remove the unit `humanitl daemon install` wrote.
 
 Usage: humanitl daemon uninstall [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --purge-binaries
-          Also remove the copies an `AppImage` placed under `~/.local/lib/humanitl`
+          Also remove the programs an `AppImage` copied.
+
+          Also remove the copies an `AppImage` placed under `~/.local/lib/humanitl`.
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2102,25 +2058,27 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl daemon retire-if-idle
 
 ```text
-Ask the background service to end now if no agent session holds it (after an upgrade)
+End the background service if no session runs.
+
+Ask the background service to end now if no agent session holds it (after an upgrade).
 
 Usage: humanitl daemon retire-if-idle [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2129,10 +2087,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl doctor
@@ -2144,7 +2102,7 @@ Usage: humanitl doctor [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --probe-llm
           Contact llm.endpoint as part of the report; without this, doctor opens no connection at all.
@@ -2152,9 +2110,11 @@ Options:
           The endpoint is named on stderr before it is contacted. The probe runs in the background service (ProbeLlm): GET requests for the model list of the endpoint (and /api/tags first on a plain Ollama server without a path prefix), no credentials, no redirects.
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --probe
+          Also start an empty sandbox under each backend.
+
           Start an empty sandbox with the shim and `true` under every admitted, available sandbox backend and check its five CHECK lines; without this, doctor starts nothing.
 
           A passed probe is remembered until the version of the backend's program or of Humanitl changes. A backend that is not admitted yet is never started; its probe line says `SANDBOX_048`.
@@ -2166,7 +2126,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2186,10 +2146,10 @@ Commands:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2198,7 +2158,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -2215,10 +2175,10 @@ Usage: humanitl update check [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2227,7 +2187,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2244,10 +2204,10 @@ Usage: humanitl update apply [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2256,7 +2216,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2265,23 +2225,25 @@ Options:
 ## humanitl llm
 
 ```text
-Find LLM servers in the local network
+Find, test and choose model servers and their keys.
+
+Find LLM servers in the local network, test one, store its access key and keep a list of saved servers.
 
 Usage: humanitl llm [OPTIONS] <COMMAND>
 
 Commands:
   discover  Search the local /24 for OpenAI-compatible servers and Ollama
-  test      Ask one endpoint what it is: which API answered, its models, how long
+  test      Ask one endpoint what it is
   key       The access key of the LLM endpoint, kept in the system keyring
   server    Saved model servers: endpoint, models and access key per entry
   help      Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2290,10 +2252,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm discover
@@ -2307,13 +2269,13 @@ Usage: humanitl llm discover [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --subnet <CIDR>
           The network to search, as CIDR; without it, the local /24 of the default route. Never wider than a /24
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --port <PORT>
           A port to ask, repeatable; without it 11434, 1234, 8000 and 8080
@@ -2325,7 +2287,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2346,19 +2308,21 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --timeout-ms <N>
           Deadline for the whole probe; without it the background service's default
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --with-key
           Send the stored access key along, if URL has the origin of llm.endpoint; the background service never gives it to another address
 
       --server <NAME>
-          With --with-key: the key of this saved server instead of the active one, sent only if URL has the origin of that server
+          With --with-key: use the key of this saved server.
+
+          With --with-key: the key of this saved server instead of the active one, sent only if URL has the origin of that server.
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2367,7 +2331,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2384,19 +2348,19 @@ Usage: humanitl llm key [OPTIONS] <COMMAND>
 
 Commands:
   status  Whether a key is stored, and where: system keyring or 0600 file
-  set     Store the key. It is read from stdin, never from the command line; at a terminal the input is hidden
+  set     Store the key. It is read from stdin, never from the command line
   remove  Remove the key and its reference from the configuration file
   help    Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --server <NAME>
           The saved server whose key is meant; without it, the active one
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2405,7 +2369,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2420,13 +2384,13 @@ Usage: humanitl llm key status [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --server <NAME>
           The saved server whose key is meant; without it, the active one
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2435,10 +2399,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm key set
@@ -2450,13 +2414,13 @@ Usage: humanitl llm key set [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --server <NAME>
           The saved server whose key is meant; without it, the active one
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2465,10 +2429,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm key remove
@@ -2480,13 +2444,13 @@ Usage: humanitl llm key remove [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --server <NAME>
           The saved server whose key is meant; without it, the active one
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2495,10 +2459,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm server
@@ -2512,22 +2476,22 @@ Usage: humanitl llm server [OPTIONS] <COMMAND>
 
 Commands:
   ls        List the saved servers; the active one is marked
-  add       Save a server. Its key follows with `humanitl llm key set --server NAME`
+  add       Save a server; its key follows with `humanitl llm key set`
   use       Make a server the active one, from the next session on
   rename    Rename a server. Its key stays where it is
   rm        Remove a server and, unless --keep-key, its key from the keyring
-  edit      Change the address or the models of a saved server without making it the default. Its key stays and goes only to its own address
-  assign    Let a profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
-  unassign  Remove the server a profile or a project uses; it then uses the default
-  confirm   Confirm the saved server the project in a folder chooses, so that a session there starts with it
+  edit      Change the address or models of a saved server
+  assign    Let a profile or a project use a saved server
+  unassign  Remove the server a profile or a project uses
+  confirm   Confirm the saved server the project in a folder chooses
   help      Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2536,7 +2500,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2551,10 +2515,10 @@ Usage: humanitl llm server ls [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2563,7 +2527,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -2572,7 +2536,9 @@ Options:
 ## humanitl llm server add
 
 ```text
-Save a server. Its key follows with `humanitl llm key set --server NAME`
+Save a server; its key follows with `humanitl llm key set`.
+
+Save a server. Its key follows with `humanitl llm key set --server NAME`.
 
 Usage: humanitl llm server add [OPTIONS] <NAME> <URL>
 
@@ -2585,19 +2551,21 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --model <MODEL>
           A model of this server, repeatable; the first is the default
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --use
           Make it the active server right away
 
       --local[=<BOOL>]
-          Mark it as a server in your own network whose name looks public: it counts as local, also under `llm.cloud = block`
+          Count it as local, though its name looks public.
+
+          Mark it as a server in your own network whose name looks public: it counts as local, also under `llm.cloud = block`.
 
           [possible values: true, false]
 
@@ -2608,10 +2576,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm server use
@@ -2627,10 +2595,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2639,7 +2607,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -2661,10 +2629,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2673,7 +2641,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -2692,13 +2660,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --use <NEXT>
           The server to use afterwards; required for the active server while there are others
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --keep-key
           Leave the key of the server in the keyring
@@ -2710,16 +2678,18 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm server edit
 
 ```text
-Change the address or the models of a saved server without making it the default. Its key stays and goes only to its own address
+Change the address or models of a saved server.
+
+Change the address or the models of a saved server without making it the default. Its key stays and goes only to its own address.
 
 Usage: humanitl llm server edit [OPTIONS] <NAME>
 
@@ -2729,13 +2699,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --url <URL>
           The new address, as it would stand in `llm.endpoint`
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --model <MODEL>
           The models, repeatable; the first is the default. Replaces the list; without it the models stay
@@ -2747,7 +2717,9 @@ Options:
           Explain what is happening; repeat for more
 
       --local[=<BOOL>]
-          Mark it as a server in your own network (`--local`) or remove the mark (`--local=false`); without it the mark stays while the address keeps its origin
+          Count it as local, though its name looks public.
+
+          Mark it as a server in your own network (`--local`) or remove the mark (`--local=false`); without it the mark stays while the address keeps its origin.
 
           [possible values: true, false]
 
@@ -2755,10 +2727,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm server assign
@@ -2766,7 +2738,8 @@ Options:
 ```text
 Let a profile or a project use a saved server. A project's choice made here counts as confirmed for that folder
 
-Usage: humanitl llm server assign [OPTIONS] <--profile <PROFILE>|--project [<DIR>]> <NAME>
+Usage: humanitl llm server assign [OPTIONS] --profile <PROFILE> <NAME>
+       humanitl llm server assign [OPTIONS] --project [<DIR>] <NAME>
 
 Arguments:
   <NAME>
@@ -2774,13 +2747,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --profile <PROFILE>
           A profile (`profiles/<name>.toml`)
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --project [<DIR>]
           A project folder; the current directory when given without a value
@@ -2792,7 +2765,7 @@ Options:
           Only the result, no notes
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm server unassign
@@ -2800,17 +2773,18 @@ Options:
 ```text
 Remove the server a profile or a project uses; it then uses the default
 
-Usage: humanitl llm server unassign [OPTIONS] <--profile <PROFILE>|--project [<DIR>]>
+Usage: humanitl llm server unassign [OPTIONS] --profile <PROFILE>
+       humanitl llm server unassign [OPTIONS] --project [<DIR>]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --profile <PROFILE>
           A profile (`profiles/<name>.toml`)
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --project [<DIR>]
           A project folder; the current directory when given without a value
@@ -2822,7 +2796,7 @@ Options:
           Only the result, no notes
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl llm server confirm
@@ -2838,13 +2812,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --project <DIR>
           The project folder; the current directory without it
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2853,10 +2827,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl intercept
@@ -2868,16 +2842,16 @@ Usage: humanitl intercept [OPTIONS] <COMMAND>
 
 Commands:
   status  Show whether holding is on or paused, and since when
-  pause   Pause holding until you resume it, the next session starts or the background service stops
+  pause   Pause holding until you resume it
   resume  Resume holding: every request no rule decides waits again
   help    Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2886,7 +2860,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -2901,10 +2875,10 @@ Usage: humanitl intercept status [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2913,7 +2887,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -2930,10 +2904,10 @@ Usage: humanitl intercept pause [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2942,7 +2916,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2957,10 +2931,10 @@ Usage: humanitl intercept resume [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -2969,7 +2943,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -2978,22 +2952,24 @@ Options:
 ## humanitl egress
 
 ```text
-The decision proxy behind Humanitl (`egress.proxy`): show it, check the connection, store its credentials
+Show and check the decision proxy behind Humanitl.
+
+The decision proxy behind Humanitl (`egress.proxy`): show it, check the connection, store its credentials.
 
 Usage: humanitl egress [OPTIONS] <COMMAND>
 
 Commands:
-  status  Show the decision proxy as config.toml names it, the way out the running background service takes, and whether credentials are stored
-  check   Open a tunnel through `egress.proxy` to a fixed target (example.com:443) and the TLS handshake in it, as config.toml says now. Sends no request, so nobody has to decide anything at the proxy
+  status  Show the decision proxy as config.toml names it
+  check   Open a tunnel through `egress.proxy` to a fixed target
   auth    Store or remove the credentials of the decision proxy
   help    Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3002,10 +2978,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl egress status
@@ -3017,10 +2993,10 @@ Usage: humanitl egress status [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3029,10 +3005,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl egress check
@@ -3044,10 +3020,10 @@ Usage: humanitl egress check [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3056,10 +3032,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl egress auth
@@ -3070,16 +3046,16 @@ Store or remove the credentials of the decision proxy
 Usage: humanitl egress auth [OPTIONS] <COMMAND>
 
 Commands:
-  set     Store USER:PASSWORD in the system keyring and set `egress.proxy_auth_ref`. Read from stdin, never from the command line; at a terminal the input is hidden
+  set     Store the proxy credentials in the system keyring
   remove  Remove the credentials and `egress.proxy_auth_ref`
   help    Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3088,7 +3064,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -3097,16 +3073,18 @@ Options:
 ## humanitl egress auth set
 
 ```text
-Store USER:PASSWORD in the system keyring and set `egress.proxy_auth_ref`. Read from stdin, never from the command line; at a terminal the input is hidden
+Store the proxy credentials in the system keyring.
+
+Store USER:PASSWORD in the system keyring and set `egress.proxy_auth_ref`. Read from stdin, never from the command line; at a terminal the input is hidden.
 
 Usage: humanitl egress auth set [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3115,10 +3093,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl egress auth remove
@@ -3130,10 +3108,10 @@ Usage: humanitl egress auth remove [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3142,7 +3120,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help
@@ -3151,27 +3129,29 @@ Options:
 ## humanitl agents
 
 ```text
-Agents installed in isolation: where each agent comes from (this computer or installed in isolation), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove the isolated installation of an agent
+Show and manage agents installed in isolation.
+
+Where each agent comes from (this computer or installed in isolation), its installed version and login; set the source, install or update an agent in a maintenance sandbox, remove the isolated installation of an agent.
 
 Usage: humanitl agents [OPTIONS] <COMMAND>
 
 Commands:
-  status    Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. No agent installed in isolation is started for this
-  source    Set where an agent comes from: `host` (on this computer) or `depot` (installed in isolation), the key `agents.<id>.source`. Switching back to `host` keeps the isolated installation
-  remove    Remove the isolated installation of an agent with its program, configuration and login; refused while a session uses it. The source stays as it is
-  install   Install an agent in isolation, in a maintenance sandbox: no project, only the vendor's hosts without a hold, nothing downloaded runs on the host. Shows the terminal of the installation. The version is pinned; only `update` changes it
-  update    Update an agent installed in isolation, in a maintenance sandbox, or switch back to a version its isolated installation still holds (`--version`). Running sessions keep their version; the next one starts the new
-  login     Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in
-  callback  Deliver the callback URL from the browser's address bar into the running login, where the agent waits for it on its own loopback. Only exactly the agent's callback (`http://localhost:<port><path>?...`) is delivered, inside the sandbox; no port is forwarded. Not under Seatbelt (macOS): there only the device flow works
-  config    Change an agent's configuration: the agent runs on a writable copy of its configuration without a project; afterwards the changed files are listed, keys that run commands highlighted, and taken over only after confirmation
+  status    Show every agent, or one
+  source    Set where an agent comes from
+  remove    Remove the isolated installation of an agent with its program
+  install   Install an agent in isolation, in a maintenance sandbox
+  update    Update an agent installed in isolation, in a maintenance sandbox
+  login     Log an agent installed in isolation in
+  callback  Pass the login callback URL from the browser to the agent
+  config    Change an agent's configuration
   help      Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3180,10 +3160,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl agents status
@@ -3199,10 +3179,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3211,10 +3191,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl agents source
@@ -3235,10 +3215,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3247,10 +3227,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl agents remove
@@ -3266,13 +3246,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --yes
           Do not ask
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3281,10 +3261,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl agents install
@@ -3300,13 +3280,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --version <VERSION>
           The version; without it the vendor's current one
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --yes
           Do not ask
@@ -3318,10 +3298,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl agents update
@@ -3337,13 +3317,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --version <VERSION>
           The version; without it the vendor's current one
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --yes
           Do not ask
@@ -3355,10 +3335,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl agents login
@@ -3374,13 +3354,15 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --open
-          Open the login URL in the browser of this machine once the agent prints it. Only a URL to one of the adapter's login hosts is ever opened; any other is shown, never opened
+          Open the login URL in a browser on this computer.
+
+          Open the login URL in the browser of this machine once the agent prints it. Only a URL to one of the adapter's login hosts is ever opened; any other is shown, never opened.
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --yes
           Do not ask
@@ -3392,16 +3374,18 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl agents callback
 
 ```text
-Deliver the callback URL from the browser's address bar into the running login, where the agent waits for it on its own loopback. Only exactly the agent's callback (`http://localhost:<port><path>?...`) is delivered, inside the sandbox; no port is forwarded. Not under Seatbelt (macOS): there only the device flow works
+Pass the login callback URL from the browser to the agent.
+
+Deliver the callback URL from the browser's address bar into the running login, where the agent waits for it on its own loopback. Only exactly the agent's callback (`http://localhost:<port><path>?...`) is delivered, inside the sandbox; no port is forwarded. Not under Seatbelt (macOS): there only the device flow works.
 
 Usage: humanitl agents callback [OPTIONS] <AGENT> <URL>
 
@@ -3414,10 +3398,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3426,10 +3410,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl agents config
@@ -3445,19 +3429,23 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --show
           Only list the configuration as it is, with its keys that run commands
 
       --accept
-          Take over the changes of a configuration run that waits for a confirmation
+          Take over the waiting changes of a configuration run.
+
+          Take over the changes of a configuration run that waits for a confirmation.
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --discard
-          Discard the changes of a configuration run that waits for a confirmation
+          Discard the waiting changes of a configuration run.
+
+          Discard the changes of a configuration run that waits for a confirmation.
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3469,33 +3457,35 @@ Options:
           Do not ask before the configuration run, and take its changes over without asking
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl projects
 
 ```text
-The project register: the projects the background service knows with their last start, agent and sessions, and what was chosen for one of them
+List, show and clean up known projects.
+
+The project register: the projects the background service knows with their last start, agent and sessions, and what was chosen for one of them.
 
 Usage: humanitl projects [OPTIONS] <COMMAND>
 
 Commands:
-  ls        List the known projects, the latest start first: name, folder, agent, last start, sessions, and whether a session runs or changes wait
-  show      Show one project by its folder: its entry and every key set for this project with the chosen value, the value that applies and its origin
-  clean     Clean up: the background service lists every item it would delete (recorded requests with their bodies, waiting changes of a session with a working copy, project settings, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
-  forget    Forget a project: its stored project settings and its register entry, shown as a plan and asked first. Recorded requests stay
-  proposal  Show the start proposal for a folder: every field of the first-start screen (agent and its source, folder mode, isolation, ask mode, model server, profile) with its options, the default, and why an option is not available. The defaults are the start that would happen without a screen. Nothing is saved
+  ls        List the known projects, the latest start first
+  show      Show one project by its folder
+  clean     Delete recorded data of projects, after a plan
+  forget    Forget a project: its stored project settings and its register entry
+  proposal  Show the start proposal for a folder
   help      Print this message or the help of the given subcommand(s)
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3504,10 +3494,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl projects ls
@@ -3519,10 +3509,10 @@ Usage: humanitl projects ls [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3531,10 +3521,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl projects show
@@ -3550,10 +3540,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3562,16 +3552,18 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl projects clean
 
 ```text
-Clean up: the background service lists every item it would delete (recorded requests with their bodies, waiting changes of a session with a working copy, project settings, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan
+Delete recorded data of projects, after a plan.
+
+Clean up: the background service lists every item it would delete (recorded requests with their bodies, waiting changes of a session with a working copy, project settings, register entries) with size, and asks. Without a folder every project except what is in use. The project folder and the audit log are never deleted. Without a terminal it deletes only with --yes and otherwise ends with exit 1 and the plan.
 
 Usage: humanitl projects clean [OPTIONS] [PATHS]...
 
@@ -3581,16 +3573,18 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --older-than <DAYS>
           Only requests older than this many days, and the choice and entry of projects not started for so long
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
       --include-waiting-changes
-          Also discard changes of a session with a working copy that wait for apply or discard. Changes not applied are lost for good
+          Also discard changes not yet applied.
+
+          Also discard changes of a session with a working copy that wait for apply or discard. Changes not applied are lost for good.
 
       --unassigned
           Only the sessions that belong to no project
@@ -3605,10 +3599,10 @@ Options:
           Delete without asking
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl projects forget
@@ -3624,13 +3618,13 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --yes
           Forget without asking
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3639,10 +3633,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl projects proposal
@@ -3658,10 +3652,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3670,10 +3664,10 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
-          Print help
+          Print help (see a summary with '-h')
 ```
 
 ## humanitl app
@@ -3693,10 +3687,10 @@ Arguments:
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3705,7 +3699,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')
@@ -3714,21 +3708,21 @@ Options:
 ## humanitl settings
 
 ```text
-Every setting as a full-screen view in the terminal: categories, search with `/`, the origin of each value, values locked by your company read only.
+Show and change every setting in a full-screen view.
 
-Rendered from the background service's settings catalog and written through the same calls as the app. With --project, the values a start in that folder would get; there only the keys of the level This project can be changed. Secrets (access key, proxy credentials) are typed without echo and sent once. Without a terminal, or with --json, there is no view: use `humanitl config get` and `humanitl config set`.
+It shows categories, search with `/`, the origin of each value, and values locked by your company read only. The view is rendered from the background service's settings catalog and writes through the same calls as the app. With --project, the values a start in that folder would get; there only the keys of the level This project can be changed. Secrets (access key, proxy credentials) are typed without echo and sent once. Without a terminal, or with --json, there is no view: use `humanitl config get` and `humanitl config set`.
 
 Usage: humanitl settings [OPTIONS]
 
 Options:
       --json
-          Machine-readable output: one JSON value on stdout, diagnostics included
+          Machine-readable output, one JSON value
 
       --project <PATH>
           Show and change the settings of this project (level This project) instead of your own for all projects (level Mine); relative to the current directory
 
       --config <PATH>
-          Read this config file instead of the one in the user's config directory
+          Read this config file instead of the usual one
 
   -v, --verbose...
           Explain what is happening; repeat for more
@@ -3737,7 +3731,7 @@ Options:
           Only the result, no notes
 
       --profile <NAME>
-          Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
+          Use this profile (or that sandbox profile)
 
   -h, --help
           Print help (see a summary with '-h')

@@ -232,6 +232,10 @@ release() {
   done
   printf '#!/bin/sh\necho "app %s"\n' "$v" > "$top/app/humanitl"
   chmod +x "$top/bin/"* "$top/app/humanitl"
+  # Die Handbuchseiten des Archivs (GitHub #137).
+  mkdir -p "$top/share/man/man1"
+  echo ".TH humanitl 1 $v" > "$top/share/man/man1/humanitl.1"
+  echo ".TH humanitl-run 1 $v" > "$top/share/man/man1/humanitl-run.1"
   echo "archive $v" > "$top/INSTALL.txt"
   tar -C "$work/build" -czf "$dir/humanitl-$v-linux-x86_64.tar.gz" "humanitl-$v-linux-x86_64"
   echo "rpm $v" > "$dir/humanitl-$v-1.x86_64.rpm"
@@ -499,9 +503,26 @@ else
   ok tarball_install
 fi
 
+# Die Handbuchseiten liegen als Links unter PREFIX/share/man/man1, wo man sie
+# fuer ein Programm in PREFIX/bin findet, und stehen in INSTALLED-FILES
+# (GitHub #137).
+man1="$prefix/share/man/man1"
+if [[ "$(readlink "$man1/humanitl.1")" != "$prefix/lib/humanitl/share/man/man1/humanitl.1" ]] ||
+  [[ "$(cat "$man1/humanitl-run.1")" != ".TH humanitl-run 1 9.9.9" ]]; then
+  bad tarball_man_pages "Links fehlen: $(ls -l "$man1" 2> /dev/null)"
+elif ! grep -qxF "$man1/humanitl.1" "$prefix/lib/humanitl/INSTALLED-FILES" ||
+  ! grep -qxF "$man1/humanitl-run.1" "$prefix/lib/humanitl/INSTALLED-FILES"; then
+  bad tarball_man_pages "INSTALLED-FILES ohne Seiten: $(cat "$prefix/lib/humanitl/INSTALLED-FILES")"
+elif ! has "linked 2 manual pages into $man1"; then
+  bad tarball_man_pages "Ausgabe: $out"
+else
+  ok tarball_man_pages
+fi
+
 again example --yes --no-setup --version 9.9.10
 v="$("$prefix/bin/humanitl" --version 2> /dev/null || true)"
-if [[ "$rc" -eq 0 && "$v" == "humanitl 9.9.10" ]] && has 'it will be replaced' && [[ "$(ls -A "$prefix/lib")" == humanitl ]]; then
+if [[ "$rc" -eq 0 && "$v" == "humanitl 9.9.10" ]] && has 'it will be replaced' && [[ "$(ls -A "$prefix/lib")" == humanitl ]] &&
+  [[ "$(cat "$prefix/share/man/man1/humanitl.1")" == ".TH humanitl 1 9.9.10" ]]; then
   ok tarball_replace
 else
   bad tarball_replace "rc=$rc version='$v' lib=$(ls -A "$prefix/lib"): $out"
@@ -541,6 +562,18 @@ if [[ "$rc" -eq 0 ]] && [[ "$("$work/home/opt/bin/humanitl" --version)" == "huma
 else
   bad tarball_prefix "rc=$rc: $out"
 fi
+
+# Ein Praefix, das sich zu / aufloest, wird abgelehnt, bevor irgendetwas
+# geschieht: ein Link auf / und /tmp/.. (GitHub #137).
+ln -s / "$work/rootlink"
+for bad_prefix in "$work/rootlink" /tmp/..; do
+  go example --yes --no-setup --version 9.9.9 --prefix "$bad_prefix"
+  if [[ "$rc" -ne 0 ]] && has 'resolves to /' && [[ -z "$(calls)" ]] && [[ -z "$(ls -A "$work/tmp")" ]]; then
+    ok "prefix_root $bad_prefix"
+  else
+    bad "prefix_root $bad_prefix" "rc=$rc calls=$(calls): $out"
+  fi
+done
 
 # Im Terminal: ja zu allem, auch zu daemon install und sandbox check.
 go_tty 'y\ny\ny\n' example --version 9.9.9

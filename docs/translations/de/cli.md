@@ -14,10 +14,24 @@ keine Fachlogik, und sie erfindet nichts.
 Dieses Dokument beschreibt `humanitl run`, `humanitl go`, `humanitl doctor`, `humanitl config`,
 `humanitl audit` und die drei `humanitl daemon`-Befehle vollständig, `humanitl projects`,
 `humanitl app` und `humanitl settings` kurz, die übrigen
-Unterkommandos nur, soweit sie `run` betreffen. Jedes Flag jedes Befehls steht
-in der [CLI-Referenz](reference/cli.md). Die kanonische Liste aller
-Unterkommandos steht in `backlog/CONVENTIONS.md` 3.8, das Schema aller
-Konfigurations-Flags in `docs/CONFIG.md`.
+Unterkommandos nur, soweit sie `run` betreffen. Jedes Flag jedes Befehls, die
+Konfigurations-Flags eingeschlossen, steht auf der Handbuchseite `humanitl(1)`
+und den Seiten der Befehle (siehe unten); die [CLI-Referenz](reference/cli.md)
+sammelt die Hilfetexte. Die kanonische Liste aller
+Unterkommandos steht in `backlog/CONVENTIONS.md` 3.8.
+
+`humanitl --help` zeigt nur die Befehle und die wenigen Schalter jedes
+Befehls; `humanitl help BEFEHL` zeigt die Hilfe eines Befehls. Die vollständige
+Referenz ist das Handbuch: `man humanitl` beschreibt Sessions und
+Entscheidungen, nennt jedes Konfigurations-Flag (`--hold-timeout-secs` und die
+anderen, die `--help` nicht zeigt) mit seiner Beschreibung, die Umgebung, die
+Dateien und die Exit-Codes, und `man humanitl-sandbox-check` und die anderen
+Seiten beschreiben je einen Befehl. Die Seiten entstehen aus denselben
+Definitionen wie `--help` unter `docs/man/` (`make man`) und kommen mit jedem
+Paket. Ohne Man-Datenbank, etwa aus dem AppImage oder unter macOS, gibt
+`humanitl --man [BEFEHL ...]` eine Seite aus: `humanitl --man | man -l -` unter
+Linux, `humanitl --man | mandoc -a` unter macOS. `humanitl config schema` gibt
+das Konfigurationsschema aus. Das Handbuch ist englisch.
 
 ## `humanitl run`
 

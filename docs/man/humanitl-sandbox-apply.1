@@ -1,0 +1,46 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-sandbox-apply 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-sandbox\-apply \- Write the changes of a working copy to the project folder
+.SH SYNOPSIS
+\fBhumanitl sandbox apply\fR [\fB\-\-json\fR] [\fB\-\-overwrite\fR] [\fB\-\-config\fR] [\fB\-\-yes\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIID\fR] 
+.SH DESCRIPTION
+.PP
+Write the changes of a working copy to the project folder.
+.PP
+Write the changes of a session with a working copy to the project folder and discard the rest.
+.PP
+Without IDs all changes; with IDs only those. Asks before it writes. Nothing is written when one of the chosen changes cannot be applied as it is; the changes keep waiting then.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-overwrite\fR
+Also overwrite files changed in the project meanwhile.
+
+Also write files that changed in the project since the start.
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-yes\fR
+Do not ask; for scripts
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.TP
+[\fIID\fR]
+The ids from humanitl sandbox changes
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-sandbox\fR(1)

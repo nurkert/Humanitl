@@ -82,6 +82,15 @@ if [[ -n "$bad" ]]; then
   exit 1
 fi
 rpm -V humanitl || { echo "error: rpm -V found files that differ from the package" >&2; exit 1; }
+# Die Handbuchseiten (GitHub #137): gepackt unter /usr/share/man/man1, eine je
+# Befehl. Gelesen aus dem Paket, weil dnf mit `tsflags=nodocs` sie nicht auf
+# die Platte legt.
+rpm -qlp "$rpm_file" | grep '^/usr/share/man/man1/.' | sort >/tmp/man.txt
+for page in humanitl humanitl-run humanitl-go humanitl-sandbox-check; do
+  grep -qxF "/usr/share/man/man1/$page.1.gz" /tmp/man.txt \
+    || { echo "error: the package has no /usr/share/man/man1/$page.1.gz" >&2; exit 1; }
+done
+echo "$(wc -l </tmp/man.txt) manual pages under /usr/share/man/man1"
 echo "rpm -V: every file as the package describes it"
 
 echo "== libraries"

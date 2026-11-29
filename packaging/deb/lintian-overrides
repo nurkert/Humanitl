@@ -26,10 +26,9 @@ humanitl: statically-linked-binary [usr/lib/humanitl/bin/humanitl-shim]
 # die ihrerseits libc mitbringt.
 humanitl: shared-library-lacks-prerequisites [usr/lib/humanitl/lib/libapp.so]
 
-# Man-Pages gibt es noch nicht. Die Kommandozeile beschreibt sich mit
-# `humanitl --help` selbst, die Referenz steht in docs/cli.md; Man-Pages
-# gehoeren zur Dokumentation von HUM-059.
-humanitl: no-manual-page [usr/bin/humanitl]
+# Die Kommandozeile hat ihre Handbuchseiten (GitHub #137), die Anwendung
+# nicht: `humanitl-app` ist ein Fenster ohne Schalter, die einzige Eingabe ist
+# ein Projektordner, und `man humanitl-app` haette nichts zu sagen.
 humanitl: no-manual-page [usr/bin/humanitl-app]
 
 # Die Schriften sind Assets der Dart-Bibliothek shadcn_flutter und werden von

@@ -19,6 +19,10 @@ full path:
 
     /Applications/Humanitl.app/Contents/MacOS/bin/humanitl doctor
 
+The manual pages are inside the app too. Read one without a man database:
+
+    /Applications/Humanitl.app/Contents/MacOS/bin/humanitl --man | mandoc -a
+
 The sandbox on macOS is Seatbelt (sandbox-exec). What it guarantees and how
 that differs from Linux is in section 12 of the security document:
 https://github.com/nurkert/Humanitl/blob/main/docs/SECURITY.md

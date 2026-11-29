@@ -1,0 +1,38 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-daemon-uninstall 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-daemon\-uninstall \- Stop the background service and remove its unit
+.SH SYNOPSIS
+\fBhumanitl daemon uninstall\fR [\fB\-\-json\fR] [\fB\-\-purge\-binaries\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Stop the background service and remove its unit.
+.PP
+Stop and disable the service and remove the unit \fBhumanitl daemon install\fR wrote.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-purge\-binaries\fR
+Also remove the programs an AppImage copied.
+
+Also remove the copies an AppImage placed under ~/.local/lib/humanitl.
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-daemon\fR(1)

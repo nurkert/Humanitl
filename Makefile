@@ -7,7 +7,7 @@ SHELL := /bin/bash
 .PHONY: help check rust-fmt rust-clippy rust-build rust-test rust-doc rust-deny typed-errors-lint \
         flutter-get flutter-analyze flutter-test flutter-test-dbus flutter-test-daemon \
         flutter-test-integration flutter-build runner-test proto escape e2e goldens goldens-update \
-        deps-lint docs-lint parity-check l10n-lint catalog-assets catalog-lint tools-test install-script-test uninstall-script-test clean package
+        deps-lint docs-lint parity-check l10n-lint catalog-assets catalog-lint tools-test install-script-test uninstall-script-test clean package man
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
@@ -105,6 +105,7 @@ deps-lint: ## Enforce the dependency direction (HUM-074) and the coupling ratche
 	./packaging/release/changelog-section-test.sh
 	./packaging/deb/maintscripts-test.sh
 	./packaging/rpm/scriptlets-test.sh
+	./packaging/release/install-man-test.sh
 
 # Die Sprachprüfung braucht nur `dart` und keine erzeugten Dateien (HUM-052): ARB-Parität,
 # Literale in den Features, Titel und Grund jedes Diagnose-Codes, das Glossar.
@@ -116,6 +117,21 @@ docs-lint: ## Check the security documents (HUM-007) and the glossary terms (#13
 
 parity-check: ## Every RPC has a CLI subcommand; generated reference pages are current (HUM-078, HUM-059)
 	./scripts/ci/parity-check.sh
+
+# Die Handbuchseiten (GitHub #137): `cargo xtask man` schreibt docs/man/ aus der
+# clap-Struktur neu, danach rendert groff jede Seite und scheitert an jeder
+# Warnung. Ohne groff (macOS) bleibt es beim Schreiben; der Test
+# `groff_renders_every_page_without_warnings` verlangt groff in der CI unter Linux.
+man: ## Write the manual pages to docs/man/ and render each with groff -ww (GitHub #137)
+	cd daemon && cargo xtask man
+	@if command -v groff >/dev/null 2>&1; then \
+	  fail=0; for page in docs/man/*.1; do \
+	    out="$$(LC_ALL=C groff -man -ww -z "$$page" 2>&1)" || fail=1; \
+	    if [[ -n "$$out" ]]; then echo "$$page: $$out" >&2; fail=1; fi; \
+	  done; \
+	  if [[ $$fail -eq 0 ]]; then echo "man: $$(ls docs/man/*.1 | wc -l) pages render without warnings"; fi; \
+	  exit $$fail; \
+	else echo "SKIP man render check: groff not installed"; fi
 
 flutter-get: ## Fetch Dart packages (app and packages/ui)
 	cd app && flutter pub get

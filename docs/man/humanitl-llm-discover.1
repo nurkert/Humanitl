@@ -1,0 +1,39 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH humanitl-llm-discover 1 "" Humanitl "Humanitl Manual"
+.SH NAME
+humanitl\-llm\-discover \- Search the local /24 for OpenAI\-compatible servers and Ollama
+.SH SYNOPSIS
+\fBhumanitl llm discover\fR [\fB\-\-json\fR] [\fB\-\-subnet\fR] [\fB\-\-config\fR] [\fB\-\-port\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+.PP
+Search the local /24 for OpenAI\-compatible servers and Ollama.
+.PP
+Connection attempts only, to four ports, and only when you ask for it. Nothing is written and no credentials are sent.
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Machine\-readable output, one JSON value
+.TP
+\fB\-\-subnet\fR \fI<CIDR>\fR
+The network to search, as CIDR; without it, the local /24 of the default route. Never wider than a /24
+.TP
+\fB\-\-config\fR \fI<PATH>\fR
+Read this config file instead of the usual one
+.TP
+\fB\-\-port\fR \fI<PORT>\fR
+A port to ask, repeatable; without it 11434, 1234, 8000 and 8080
+.TP
+\fB\-v\fR, \fB\-\-verbose\fR
+Explain what is happening; repeat for more
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+Only the result, no notes
+.TP
+\fB\-\-profile\fR \fI<NAME>\fR
+Use this profile (or that sandbox profile)
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH "SEE ALSO"
+\fBhumanitl\fR(1), \fBhumanitl\-llm\fR(1)

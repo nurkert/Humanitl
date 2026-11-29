@@ -118,7 +118,8 @@ Contents
 
     bin/          humanitld (daemon), humanitl (command line), humanitl-shim
     app/          the Flutter application (./app/humanitl)
-    share/        domain catalogue the daemon looks for next to bin/
+    share/        domain catalogue the daemon looks for next to bin/, and the
+                  manual pages under share/man/man1/ (man -l share/man/man1/humanitl.1)
     profiles/     the bundled sandbox profile
     README.md     project description
     LICENSE       GNU General Public License, version 3
