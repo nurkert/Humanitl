@@ -50,7 +50,7 @@ Das Gegenstück ist `uninstall.sh` hinter `curl -fsSL https://humanitl.de/uninst
 `# ---- Shared by install.sh and uninstall.sh` und sind in beiden Dateien dieselben Bytes;
 `tools/tests/uninstall_sh_test.sh` vergleicht sie, eine Änderung geht also in beide. Das
 Deinstallationsskript findet jede Installation, statt zu raten (dpkg, rpm, pacman,
-`INSTALLED-FILES` unter dem Präfix, die App), bricht ab, solange eine Agenten-Sitzung läuft, ruft
+`INSTALLED-FILES` unter dem Präfix, die App), bricht ab, solange eine Agenten-Session läuft, ruft
 `humanitl daemon uninstall` auf, solange das Programm noch da ist, entfernt das Programm auf dem
 Weg, auf dem es kam, und auf eigene Frage Quelle und Schlüssel von APT. Nutzerdaten bleiben ohne
 `--purge`; die Orte nennt `humanitl config paths`, das Skript führt keine eigene Liste. Versionen
@@ -85,15 +85,15 @@ Menü und Icon-Cache aktualisieren die Trigger von `desktop-file-utils` und
   systemd) und führt als dieser Nutzer über `setpriv` `systemctl --user
   daemon-reload` aus.
   Ist `humanitld.service` dieses Nutzers aktiv und stammt aus dem Paket, führt es
-  `humanitl daemon retire-if-idle` aus: Der Daemon entscheidet selbst, unter der Sperre, mit
+  `humanitl daemon retire-if-idle` aus: Der Hintergrunddienst entscheidet selbst, unter der Sperre, mit
   der ein Start seinen Anspruch anmeldet, dass ihn keine Agenten-Session hält, und von da an
   kann keine Session mehr starten. Erst nach `retired` startet
   `systemctl --user restart humanitld.service` die neue Version. Eine laufende Session behält
-  ihren Daemon; ein Daemon ab dieser Version beendet sich von selbst, sobald die Session
+  ihren Hintergrunddienst; ein Hintergrunddienst ab dieser Version beendet sich von selbst, sobald die Session
   vorbei ist, und die nächste Verbindung startet das neue Programm über den Socket. Bis dahin
-  zeigt die App den Versionshinweis mit einem Knopf „Daemon aktualisieren". Der Daemon von 0.0.6
+  zeigt die App den Versionshinweis mit einem Knopf „Hintergrunddienst aktualisieren". Der Hintergrunddienst von 0.0.6
   kennt die Anfrage nicht; für ihn fragt `postinst` `humanitl --json daemon status` und führt
-  `try-restart` nur bei `agent_session` `none` aus. Dieser alte Daemon meldet während eines
+  `try-restart` nur bei `agent_session` `none` aus. Dieser alte Hintergrunddienst meldet während eines
   ganzen Starts `stopped`, also kann ein Start, der vor dem Neustart läuft oder beginnt,
   abgeschnitten werden; nur dieses eine Upgrade hat dieses Zeitfenster. Jeder Aufruf als der
   Nutzer läuft unter einem `timeout` auf der Root-Seite, vom Terminal gelöst, und eine
@@ -106,7 +106,7 @@ Hand ausführen muss, meist `systemctl --user restart humanitld`.
 
 `humanitl daemon install` aktiviert nur den Socket, nicht den Dienst (HUM-164). Wer
 `humanitl daemon install` vor dieser Änderung ausgeführt hat, hat auch den Dienst aktiviert;
-ein neuer Aufruf entfernt diesen Link nicht, und der Dienst startet weiter mit der Sitzung.
+ein neuer Aufruf entfernt diesen Link nicht, und der Dienst startet weiter mit der Session.
 Das schadet nicht. Damit er erst beim ersten Client startet, führst du einmal
 `systemctl --user disable humanitld.service` aus; der Socket bleibt aktiviert.
 
@@ -134,7 +134,7 @@ Zeile wurde am 2026-09-18 auf Debian 14 mit systemd 262 und bubblewrap 0.12.0 ge
 bestehen darunter mit 124 von 124 Fällen, einschließlich der drei Sandbox-Garantien und des
 Terminals des Agenten; ein beschreibbares Projekt unter `$HOME` ist in der Sandbox
 beschreibbar; node, python3 und java laufen darunter. Das ist wichtig, weil **jedes Kind des
-Daemons die Einschränkungen der Unit erbt**: das Sandbox-Backend, der Shim und der Agent. Was
+Hintergrunddienstes die Einschränkungen der Unit erbt**: das Sandbox-Backend, der Shim und der Agent. Was
 hier steht, gilt auch für den Agenten.
 
 `systemd-analyze --user security --offline=true` auf die Unit mit dem Pfad des Pakets:
@@ -142,26 +142,26 @@ hier steht, gilt auch für den Agenten.
 Overall exposure level: 3.8 (systemd 262, Debian 14, 2026-11-17; Grenze aus HUM-053: 4.0)
 
 Der Test `the_exposure_stays_at_or_below_the_documented_value` in
-`daemon/bin/humanitl/src/cmd/unit.rs` liest den Wert oben, misst die Unit bei jedem Lauf, bei
+`daemon/bin/humanitl/src/cmd/unit.rs` liest den Wert oben, misst die Unit bei jedem Testlauf, bei
 dem `systemd-analyze` es kann, erneut und hält beide bei 4,0 oder darunter.
 
 ### Was gesetzt ist
 
 | Zeile | Grund |
 |---|---|
-| `Type=notify` | Der Daemon sendet `READY=1`, sobald Token und Socket bereitstehen. |
+| `Type=notify` | Der Hintergrunddienst sendet `READY=1`, sobald Token und Socket bereitstehen. |
 | `NoNewPrivileges=yes` | bubblewrap läuft ohne setuid über User-Namespaces und braucht keine neuen Rechte. |
-| `PrivateTmp=yes` | Das `/tmp` des Daemons ist sein eigenes. Ein Projekt unter `/tmp` ist für ihn deshalb unsichtbar. |
+| `PrivateTmp=yes` | Das `/tmp` des Hintergrunddienstes ist sein eigenes. Ein Projekt unter `/tmp` ist für ihn deshalb unsichtbar. |
 | `ProtectSystem=strict` | In einer User-Unit ist danach alles schreibgeschützt außer `$HOME`, dem Laufzeitverzeichnis und den API-Dateisystemen (gemessen, nicht nachgelesen). |
-| `ReadWritePaths=-%h/.local/share/humanitl -%h/.config/humanitl -%t/humanitl` | Die drei Verzeichnisse des Daemons, jeweils mit `-`, weil systemd eine Unit mit fehlendem Pfad nicht startet. |
+| `ReadWritePaths=-%h/.local/share/humanitl -%h/.config/humanitl -%t/humanitl` | Die drei Verzeichnisse des Hintergrunddienstes, jeweils mit `-`, weil systemd eine Unit mit fehlendem Pfad nicht startet. |
 | `PrivateIPC=yes`, `PrivateMounts=yes`, `PrivateUsers=yes` | Eigene IPC- und Mount-Namespaces, nur der eigene Nutzer sichtbar. |
-| `ProtectClock=yes`, `ProtectControlGroups=yes` | Uhr und cgroups gehen den Daemon nichts an. |
+| `ProtectClock=yes`, `ProtectControlGroups=yes` | Uhr und cgroups gehen den Hintergrunddienst nichts an. |
 | `ProtectProc=invisible` | Prozesse anderer Nutzer sind unsichtbar. |
 | `KeyringMode=private`, `LockPersonality=yes`, `RestrictRealtime=yes` | Übliche Härtung ohne Wirkung auf die Sandbox. |
 | `RestrictFileSystems=~@privileged-api` | Keine Dateisysteme wie `bpf` oder `debugfs`. |
 | `CapabilityBoundingSet=CAP_SYS_ADMIN` | Ein User-Dienst hat keine Capabilities; die Grenze wirkt auf Programme mit Datei-Capabilities. Sie darf nicht leer sein (siehe unten). |
 | `SystemCallFilter=@system-service @mount @sandbox sethostname`, `SystemCallErrorNumber=EPERM` | `@mount`, weil bubblewrap einhängt und `pivot_root` aufruft; `@sandbox`, weil der Shim mit `seccomp(2)` seinen eigenen seccomp-Filter setzt; `sethostname`, weil bubblewrap den UTS-Namespace der Sandbox `sandbox` nennt (ohne das „Can't set hostname to sandbox"). Der Hostname des Rechners ändert sich nicht. |
-| `SystemCallFilter=~@module` | `init_module`, `finit_module` und `delete_module` bleiben dem Daemon und jedem Kind verwehrt. Die Erlaubnisliste darüber erreicht sie auch nicht; diese Zeile sagt es mit Namen (HUM-529). |
+| `SystemCallFilter=~@module` | `init_module`, `finit_module` und `delete_module` bleiben dem Hintergrunddienst und jedem Kind verwehrt. Die Erlaubnisliste darüber erreicht sie auch nicht; diese Zeile sagt es mit Namen (HUM-529). |
 | `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK` | bubblewrap braucht `AF_NETLINK` für `lo` im Namespace, der Proxy braucht IPv4 und IPv6, um das Ziel zu erreichen. |
 
 ### Was mit Absicht fehlt
@@ -176,17 +176,17 @@ dem `systemd-analyze` es kann, erneut und hält beide bei 4,0 oder darunter.
 | `MemoryDenyWriteExecute=yes` | Vom Agenten geerbt: node (V8) bricht beim Start mit „Check failed: 12 == (*__errno_location ())" ab, ebenso jede andere JIT-Laufzeit. |
 | `CapabilityBoundingSet=` (leer) | bubblewrap startet nicht. |
 | `SystemCallArchitectures=native` | Der Shim prüft seinen eigenen Filter mit einem x32-Aufruf von `socket` und stirbt an `SIGSYS`; die Sandbox startet nicht (`SANDBOX_016`, „families not reported"). |
-| `PrivateDevices=yes` | Ohne `/dev/ptmx` öffnet der Daemon kein Terminal für den Agenten (`TERM_002`, „cannot open a pseudo terminal"). |
+| `PrivateDevices=yes` | Ohne `/dev/ptmx` öffnet der Hintergrunddienst kein Terminal für den Agenten (`TERM_002`, „cannot open a pseudo terminal"). |
 | `UMask=0077` | Vom Agenten geerbt: Jede Datei, die er im Projekt anlegt, bekäme andere Rechte als ohne Humanitl. |
 | `ProtectHome=read-only` | Ein Projekt unter `$HOME` wäre in der Sandbox schreibgeschützt; `sandbox.work_mode = rw` ist die Vorgabe. |
 | `ProcSubset=pid` | `humanitl doctor` liest `/proc/sys/kernel/*` und `/proc/modules`; diese Erkenntnisse gingen verloren. |
-| `ProtectKernelModules=yes` | Legt im Mount-Namensraum des Daemons ein nur lesbares tmpfs über `/usr/lib/modules`. bubblewrap bindet `/usr` rekursiv und nimmt diese Einhängung mit in die Sandbox, wo der Shim sie als Einhängung außerhalb des Plans ablehnt (`SANDBOX_049`): Mit Humanitl 0.4.0 startete keine Sitzung über den Daemon. Die Kernel-Stufe verlor dazu die Module ihres Gastkernels (`SANDBOX_045`). Ein Benutzerdienst hat kein `CAP_SYS_MODULE` und lädt ohnehin kein Modul; die Aufrufe dafür bleiben gefiltert (`SystemCallFilter=~@module`). Exposure 3.7 vorher, 3.8 ohne die Zeile (HUM-529). |
+| `ProtectKernelModules=yes` | Legt im Mount-Namensraum des Hintergrunddienstes ein nur lesbares tmpfs über `/usr/lib/modules`. bubblewrap bindet `/usr` rekursiv und nimmt diese Einhängung mit in die Sandbox, wo der Shim sie als Einhängung außerhalb des Plans ablehnt (`SANDBOX_049`): Mit Humanitl 0.4.0 startete keine Session über den Hintergrunddienst. Die Stufe „Eigener Kernel" verlor dazu die Module ihres Gastkernels (`SANDBOX_045`). Ein Benutzerdienst hat kein `CAP_SYS_MODULE` und lädt ohnehin kein Modul; die Aufrufe dafür bleiben gefiltert (`SystemCallFilter=~@module`). Exposure 3.7 vorher, 3.8 ohne die Zeile (HUM-529). |
 | `PrivateNetwork`, `IPAddressDeny` | Der Proxy muss das Ziel erreichen, das ein Mensch freigibt. |
 
 ### Projekte außerhalb von `$HOME`
 
 Unter `ProtectSystem=strict` ist ein Projekt außerhalb des Home-Verzeichnisses, zum Beispiel
-unter `/srv` oder auf einer eigenen Platte, für den Daemon und damit in der Sandbox
+unter `/srv` oder auf einer eigenen Platte, für den Hintergrunddienst und damit in der Sandbox
 schreibgeschützt. Ein Drop-in für die Unit macht es beschreibbar:
 
 ```sh
@@ -196,20 +196,20 @@ systemctl --user edit humanitld.service
 systemctl --user restart humanitld.service
 ```
 
-Ein Projekt unter `/tmp` ist für den Daemon wegen `PrivateTmp` unsichtbar.
+Ein Projekt unter `/tmp` ist für den Hintergrunddienst wegen `PrivateTmp` unsichtbar.
 
 <a id="xdg_runtime_dir-ohne-logind"></a>
 
 ## XDG_RUNTIME_DIR ohne logind
 
-Socket und Token des Daemons liegen im Laufzeitverzeichnis `$XDG_RUNTIME_DIR/humanitl`. Ist
+Socket und Token des Hintergrunddienstes liegen im Laufzeitverzeichnis `$XDG_RUNTIME_DIR/humanitl`. Ist
 `XDG_RUNTIME_DIR` nicht gesetzt und gibt es kein `/run/user/<uid>`, zum Beispiel ohne logind,
-weichen Daemon, Kommandozeile und App auf `$TMPDIR/humanitl-<uid>` aus. Jedes andere Konto
+weichen Hintergrunddienst, Kommandozeile und App auf `$TMPDIR/humanitl-<uid>` aus. Jedes andere Konto
 kann diesen Namen zuerst anlegen. Humanitl weist ein solches fremdes Verzeichnis zurück
 (`DAEMON_001`, `DAEMON_004`) und startet nicht, solange es da ist
 ([SECURITY.md](SECURITY.md)).
 
-Die Abhilfe ist ein eigenes Laufzeitverzeichnis unter deinem Home-Verzeichnis. Daemon,
+Die Abhilfe ist ein eigenes Laufzeitverzeichnis unter deinem Home-Verzeichnis. Hintergrunddienst,
 Kommandozeile und App müssen dieselbe Variable sehen, also gehört sie in die Anmeldung und
 nicht vor einen einzelnen Befehl. Lege das Verzeichnis einmal an:
 
@@ -220,7 +220,7 @@ chmod 700 "$HOME/.cache/humanitl-run"
 
 Füge dann die folgende Zeile in die Datei ein, die deine Anmeldung liest. Sie setzt die
 Variable nur, wenn sie fehlt und `/run/user/<uid>` nicht existiert, sodass eine spätere
-Sitzung mit logind ihre eigenen Sockets für Wayland, PipeWire und D-Bus behält.
+Session mit logind ihre eigenen Sockets für Wayland, PipeWire und D-Bus behält.
 
 ```sh
 [ -n "$XDG_RUNTIME_DIR" ] || [ -d "/run/user/$(id -u)" ] || export XDG_RUNTIME_DIR="$HOME/.cache/humanitl-run"
@@ -233,23 +233,23 @@ Welche Datei das ist, hängt von der Shell ab:
   nur an, wenn weder `~/.bash_profile` noch `~/.bash_login` existiert.
 - `zsh` liest `~/.zprofile`, nicht `~/.profile`. Die Zeile gehört in `~/.zprofile`; die Datei
   darf dafür angelegt werden.
-- Display-Manager ohne systemd-Sitzung lesen meist `~/.profile`. Wer die App von dort
+- Display-Manager ohne systemd-Session lesen meist `~/.profile`. Wer die App von dort
   startet, fügt die Zeile auch dort ein.
 
-Die Zeile wirkt ab der nächsten Anmeldung. Von da an finden Daemon, Kommandozeile und App
+Die Zeile wirkt ab der nächsten Anmeldung. Von da an finden Hintergrunddienst, Kommandozeile und App
 dasselbe Verzeichnis. Dass die Clients es auch ohne diese Zeile finden, ist HUM-222.
 
 ## Laufzeitverzeichnis unter macOS
 
-Unter macOS liegen Socket und Token für Daemon, Kommandozeile und App in
-`~/Library/Application Support/Humanitl/run`. `XDG_RUNTIME_DIR` gehört nicht zu einer macOS-Sitzung,
+Unter macOS liegen Socket und Token für Hintergrunddienst, Kommandozeile und App in
+`~/Library/Application Support/Humanitl/run`. `XDG_RUNTIME_DIR` gehört nicht zu einer macOS-Session,
 und `/run/user` gibt es nicht.
 
 Nur wenn dieser Pfad für einen Unix-Socket zu lang ist (104 Bytes, dazu braucht es einen sehr langen
 Kontonamen), nehmen alle drei stattdessen `$TMPDIR/humanitl-<uid>`; dort löscht macOS Dateien, die
 drei Tage niemand angefasst hat. Lehnt ein Client das Verzeichnis dort ab, prüfe es mit `ls -ld`: Es
 muss deinem Konto gehören und den Modus `0700` haben. Den Modus korrigierst du mit `chmod 700`. Ein
-Verzeichnis eines anderen Kontos kann nur ein Administrator entfernen. Starte danach den Daemon neu,
+Verzeichnis eines anderen Kontos kann nur ein Administrator entfernen. Starte danach den Hintergrunddienst neu,
 damit er Socket und Token neu schreibt:
 
 ```sh
@@ -302,7 +302,7 @@ packaging/deb/icons/render.sh
 Herkunft und Lizenz des Icons (Font Awesome Free, CC BY 4.0) stehen in `THIRD_PARTY.md` und
 im Paket in `/usr/share/doc/humanitl/copyright`.
 
-Das `.deb` wird nie auf einem Arbeitsrechner installiert, sondern in einem Wegwerf-Container
+Das `.deb` wird nie auf einem Arbeitsrechner installiert, sondern in einem Einweg-Container
 geprüft, mit `packaging/deb/check-install.sh` (Installation, Bibliotheken, Start der App unter
 Xvfb, Units, Icons, `daemon install --print`, Entfernen mit `--purge`) und
 `packaging/deb/lintian.sh` (keine Fehler, keine Warnungen; jede Ausnahme steht mit ihrem
@@ -316,14 +316,14 @@ Was kein Container zeigt, prüft ein Mensch auf echter Hardware, bei jedem Pre-R
 | Prüfung | Debian 13 GNOME Wayland (Intel) | Debian 13 KDE Wayland (NVIDIA proprietär) | Ubuntu 24.04 GNOME X11 |
 |---|---|---|---|
 | `sudo apt install ./humanitl_…deb` auf einer frischen VM, dann `humanitl daemon install` und `humanitl daemon status` mit Exit 0 | | | |
-| App startet, Einrichten zeigt den Daemon grün | | | |
+| App startet, Einrichten zeigt den Hintergrunddienst grün | | | |
 | Tray-Icon (GNOME braucht die Erweiterung „AppIndicator and KStatusNotifierItem Support"; Einrichten weist darauf hin) | | | |
 | Fenster scharf und vollständig bei 200 % Skalierung | | | |
-| Benachrichtigung bei einer angehaltenen Anfrage | | | |
+| Benachrichtigung bei einer Anfrage, die auf Entscheidung wartet | | | |
 | Sandbox-Start mit einem beschreibbaren Projekt unter `$HOME` unter der Unit | | | |
 | Impeller rendert (Fenster nicht schwarz, `humanitl doctor` ohne `DOCTOR_010`) | | | |
 | AppImage startet ohne mitgeliefertes GTK | | | |
-| [Installationsanleitung](guides/install.md) und [erste Session](guides/first-session.md) Schritt für Schritt auf einer frischen Debian-13-VM nur mit dem `.deb` befolgt, bis zur ersten angehaltenen Anfrage, in unter 15 Minuten | | | |
+| [Installationsanleitung](guides/install.md) und [erste Session](guides/first-session.md) Schritt für Schritt auf einer frischen Debian-13-VM nur mit dem `.deb` befolgt, bis zur ersten Anfrage, die auf Entscheidung wartet, in unter 15 Minuten | | | |
 
 Scheitert Impeller an einem Treiber (schwarzes Fenster, Absturz beim Start), kommt der Befund
 mit Treiber und Version in diese Tabelle. Der Release-Build hat noch keinen Rückfall auf einen

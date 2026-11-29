@@ -28,11 +28,11 @@ Nichts auf dieser Seite ist geschätzt. Die Quellen, in der Reihenfolge ihres Ge
 
 | Angabe | Quelle |
 |---|---|
-| Schlüssel, Typ, Vorgabe, Stufe, Projekt-Profil | `daemon/crates/config/src/model.rs`, daraus erzeugt [`CONFIG.md`](CONFIG.md) |
+| Schlüssel, Typ, Vorgabe, Stufe, Profil im Repository | `daemon/crates/config/src/model.rs`, daraus erzeugt [`CONFIG.md`](CONFIG.md) |
 | Zeilen der Einstellungen | `daemon/crates/config/src/catalog.rs`, `catalog/en.toml`, `catalog/hidden.toml` |
-| Schlüssel der Projektwahl | `PROJECT_CHOICE_KEYS` in `daemon/crates/config/src/project_choice.rs` |
-| Schlüssel einer Sitzung | `SESSION_OVERRIDE_KEYS` und die Modulbeschreibung in `daemon/crates/ipc/src/session.rs` |
-| Sperren einer Firmenvorgabe | `daemon/crates/config/src/policy.rs`, `agents.rs` |
+| Schlüssel der Projekteinstellungen | `PROJECT_CHOICE_KEYS` in `daemon/crates/config/src/project_choice.rs` |
+| Schlüssel einer Session | `SESSION_OVERRIDE_KEYS` und die Modulbeschreibung in `daemon/crates/ipc/src/session.rs` |
+| Sperren der Firma | `daemon/crates/config/src/policy.rs`, `agents.rs` |
 | Felder des Erststarts | `daemon/crates/ipc/src/projects/proposal/fields.rs` |
 | Befehle und Flags | `daemon/bin/humanitl/src/cli.rs`, daraus erzeugt [`reference/cli.md`](reference/cli.md) |
 | Terminal-Ansichten | `daemon/bin/humanitl/src/tui/`, `prefix/`, `ask_terminal.rs` |
@@ -46,13 +46,13 @@ Ebenen ein Schlüssel gesetzt werden kann und wo man ihn heute sieht und ändert
 
 Die Namen von Knöpfen und Reitern stehen so da, wie die englische Oberfläche sie zeigt
 („Start", „Clean up", „Who uses which server"). Gestartet wurde für diese Aufnahme nichts:
-kein Daemon, keine Sandbox, keine App. Die Wege sind am Code nachverfolgt, nicht geklickt; der
+kein Hintergrunddienst, keine Sandbox, keine App. Die Wege sind am Code nachverfolgt, nicht geklickt; der
 gemeinsame Durchgang mit dem Owner am Ende des Sprints prüft sie am laufenden Programm.
 
 ## 2. Inventar der Einstellungen
 
 Das Schema hat 95 Blattschlüssel in 17 Gruppen. [`CONFIG.md`](CONFIG.md) nennt je Schlüssel
-Typ, Vorgabe, Stufe, Projekt-Profil und Wirkung.
+Typ, Vorgabe, Stufe, Profil im Repository und Wirkung.
 
 ### 2.1 Die Ebenen, wie sie heute sind
 
@@ -63,38 +63,38 @@ Stellen, an denen ein Mensch einen Wert setzt:
 |---|---|---|---|
 | – | Vorgabe | im Programm | alle 95 |
 | – | Nutzer | `config.toml`, dazu die Profile unter `profiles/` | alle 95 |
-| PP | Projekt-Profil | `<projekt>/.humanitl/profile.toml`, Block `[config]`, also im Projektordner | die 20 Schlüssel mit Projekt `allowed` |
-| PW | Projektwahl | im Projektregister des Daemons, nie im Projektordner | die 13 Schlüssel aus `PROJECT_CHOICE_KEYS` |
-| Si | Sitzung | nirgends; reist mit dem Start | 12 Schlüssel, siehe unten |
+| PP | Profil im Repository | `<projekt>/.humanitl/profile.toml`, Block `[config]`, also im Projektordner | die 20 Schlüssel mit Projekt `allowed` |
+| PW | Projekteinstellungen | im Projektregister des Hintergrunddienstes, nie im Projektordner | die 13 Schlüssel aus `PROJECT_CHOICE_KEYS` |
+| Si | Session | nirgends; reist mit dem Start | 12 Schlüssel, siehe unten |
 | – | Umgebung und Flag | `HUMANITL_*` und `--gruppe-schlüssel` | Umgebung für alle 95, Flag für 92 |
-| – | Firmenvorgabe | noch keine Datei | heute keiner |
+| – | Firma (gesperrt) | noch keine Datei | heute keiner |
 
 Dazu gehören fünf Feststellungen, die in keiner erzeugten Tabelle stehen:
 
-1. **Es gibt zwei Projekt-Ebenen.** Das Projekt-Profil liegt im Repository und gilt als vom
+1. **Es gibt zwei Projekt-Ebenen.** Das Profil im Repository liegt im Projektordner und gilt als vom
    Angreifer beeinflusst; `humanitl config set --project` und `humanitl llm server assign
-   --project` schreiben dorthin. Die Projektwahl liegt beim Daemon; der Erststart-Bildschirm,
+   --project` schreiben dorthin. Die Projekteinstellungen liegen beim Hintergrunddienst; der Erststart-Bildschirm,
    „Start choice…" und `humanitl settings --project` schreiben dorthin. Beide heißen in den
    Oberflächen „project". Nur zwei Schlüssel kann man auf beiden Ebenen setzen: `llm.server`
    und `sandbox.min_isolation`.
-2. **Die Sitzungsebene ist schmal und nur in der Kommandozeile vollständig.** Sechs Schlüssel
+2. **Die Session-Ebene ist schmal und nur in der Kommandozeile vollständig.** Sechs Schlüssel
    reisen als `Start.cli_overrides` (`llm.endpoint`, `hold.timeout_secs`, `sandbox.backend`,
    `sandbox.podman.runtime`, `sandbox.min_isolation`, `agent.adapter`), sechs weitere in
    eigenen Feldern des Starts (`sandbox.work_dir`, `sandbox.work_mode`, `sandbox.mode`,
    `hold.ask_mode`, `llm.server`, `agent.command`). Jedes andere Flag an `humanitl run` oder
-   `humanitl go` ändert nur, was der Befehl selbst lokal auflöst, und erreicht die Sitzung im
-   Daemon nicht; [`cli.md`](cli.md) sagt das unter „The flags", der Befehl selbst sagt es
+   `humanitl go` ändert nur, was der Befehl selbst lokal auflöst, und erreicht die Session im
+   Hintergrunddienst nicht; [`cli.md`](cli.md) sagt das unter „The flags", der Befehl selbst sagt es
    nicht. Die App schickt beim Start nur Ordnermodus und Backend.
-3. **Die Umgebung gilt dem Prozess, der sie liest.** Der Daemon läuft meist als Nutzer-Unit
+3. **Die Umgebung gilt dem Prozess, der sie liest.** Der Hintergrunddienst läuft meist als Nutzer-Unit
    mit eigener Umgebung und liest nur seine eigene `config.toml`. Aus einem Aufruf von
-   `humanitl run` oder `humanitl go` reist ein Wert deshalb nur als Wunsch dieses Laufs mit,
-   und nur für die Schlüssel der Sitzung: gesetzt durch ein Flag, durch eine Variable
+   `humanitl run` oder `humanitl go` reist ein Wert deshalb nur als Wunsch dieser Session mit,
+   und nur für die Schlüssel der Session: gesetzt durch ein Flag, durch eine Variable
    `HUMANITL_*` des Aufrufs oder durch eine Datei, die `--config` nennt
    (`cmd/run/wish.rs`, `per_run`). Aus der Umgebung reisen so `sandbox.backend`,
    `sandbox.podman.runtime`, `sandbox.min_isolation`, `sandbox.work_mode`, `sandbox.mode`,
    `hold.ask_mode` und `sandbox.work_dir`. Eine Variable für jeden anderen Schlüssel ändert
    nur, was der Befehl lokal auflöst.
-4. **Die Firmenvorgabe ist ein Mechanismus ohne Datei.** `PolicyLocks::of_policy` und
+4. **Die Sperre der Firma ist ein Mechanismus ohne Datei.** `PolicyLocks::of_policy` und
    `SourceLock::of_policy` liefern heute immer „keine Sperre". Auflösung, Herkunft `policy`,
    die nur lesbare Zeile in App und Terminal und die Ablehnung `AGENT_010` sind gebaut und
    durch Tests belegt; setzen kann eine Sperre heute niemand.
@@ -110,30 +110,30 @@ Drei Schlüssel sind Tabellen und haben kein Flag: `llm.servers`, `resolver.over
 
 | Oberfläche | Was sie zeigt | Wohin sie schreibt |
 |---|---|---|
-| App, Einstellungen (Overlay mit `Ctrl+,` in der Sitzung, Reiter „Settings" im Startfenster) | die 27 Zeilen des Katalogs in zehn Kategorien, Suche, Sperre einer Firmenvorgabe; **keine Herkunft**, kein allgemeines Zurücksetzen (nur „Use the start folder" entfernt `sandbox.work_dir`), keine Projekt-Sicht | `SetConfig` in `config.toml`; Server, Schlüssel, Agenten und Proxy über ihre eigenen RPC |
-| App, Erststart-Karte (neuer Ordner oder „Start choice…") | sechs Felder mit Optionen, Vorgabe, Grund einer nicht wählbaren Option, Sperre | `Projects.save_choice`, die Projektwahl |
-| App, Sandbox-Seite | Ordner, Schreibmodus, Schalter „Disposable", Backend der nächsten Sitzung; Untergrenze, Einhängungen, Umgebung und Modellserver mit Herkunft nur lesbar | Ordner in `config.toml`; Modus und Backend nur in den nächsten Start |
-| App, Setup | Modellserver (nur Kontakt), Ordner, Schreibmodus, Wegwerf-Modus | Ordner in `config.toml`; Modus nur in den nächsten Start |
+| App, Einstellungen (Overlay mit `Ctrl+,` in der Session, Reiter „Settings" im Startfenster) | die 27 Zeilen des Katalogs in zehn Kategorien, Suche, Sperre der Firma; **keine Herkunft**, kein allgemeines Zurücksetzen (nur „Use the start folder" entfernt `sandbox.work_dir`), keine Projekt-Sicht | `SetConfig` in `config.toml`; Server, Schlüssel, Agenten und Proxy über ihre eigenen RPC |
+| App, Erststart-Karte (neuer Ordner oder „Start choice…") | sechs Felder mit Optionen, Vorgabe, Grund einer nicht wählbaren Option, Sperre | `Projects.save_choice`, die Projekteinstellungen |
+| App, Sandbox-Seite | Ordner, Schreibmodus, Schalter „Disposable", Backend der nächsten Session; Untergrenze, Einhängungen, Umgebung und Modellserver mit Herkunft nur lesbar | Ordner in `config.toml`; Modus und Backend nur in den nächsten Start |
+| App, Setup | Modellserver (nur Kontakt), Ordner, Schreibmodus, Modus mit Arbeitskopie | Ordner in `config.toml`; Modus nur in den nächsten Start |
 | `humanitl settings` | 25 der 27 Zeilen: Der Katalog behält „Scale" und „Keyboard shortcuts" der App vor (`Def::app()` in `catalog.rs`, `client = app`), und `tui/settings/model.rs` (`shown`) lässt solche Zeilen weg, Suche mit `/`, **Herkunft je Zeile**, Sperre; `x` oder `Entf` entfernt nur ein hinterlegtes Geheimnis | `SetConfig`; eigene Seiten für Server, Zuordnung und Quelle der Agenten |
-| `humanitl settings --project PATH` | dieselben Zeilen mit den Werten eines Starts in diesem Ordner | nur die fünf Zeilen der Projektwahl, über `Projects.save_choice`; alles andere ist dort nur lesbar |
+| `humanitl settings --project PATH` | dieselben Zeilen mit den Werten eines Starts in diesem Ordner | nur die fünf Zeilen der Projekteinstellungen, über `Projects.save_choice`; alles andere ist dort nur lesbar |
 | Erststart-Bildschirm von `humanitl go` | dieselben sechs Felder wie die Karte der App | `Projects.save_choice` |
-| `humanitl config get`, `set`, `edit` | jeden der 95 Schlüssel; `--origin` nennt die Ebene | `config.toml`, mit `--project` das Projekt-Profil |
-| `humanitl config catalog [--project PATH]` | den Katalog des Daemons mit Herkunft und Sperre je Zeile | nichts |
-| `humanitl projects show PATH` | jeden Schlüssel der Projektwahl mit gewähltem Wert, wirksamem Wert und Herkunft | nichts |
+| `humanitl config get`, `set`, `edit` | jeden der 95 Schlüssel; `--origin` nennt die Ebene | `config.toml`, mit `--project` das Profil im Repository |
+| `humanitl config catalog [--project PATH]` | den Katalog des Hintergrunddienstes mit Herkunft und Sperre je Zeile | nichts |
+| `humanitl projects show PATH` | jeden Schlüssel der Projekteinstellungen mit gewähltem Wert, wirksamem Wert und Herkunft | nichts |
 
 Von den 95 Schlüsseln haben 20 eine eigene Zeile im Katalog. 14 weitere sind über ein eigenes
-Bedienelement erreichbar (die Quelle und das Zurückschreiben je Agent, die Verschlüsselung des
-Depots, der Standardserver, Schreibmodus und Profil im Erststart). Die übrigen 61 haben in keiner
+Bedienelement erreichbar (die Quelle und das Zurückschreiben je Agent, die Verschlüsselung der
+isolierten Installationen, der Standardserver, Schreibmodus und Profil im Erststart). Die übrigen 61 haben in keiner
 Ansicht ein Bedienelement: Man ändert sie mit `humanitl config set` oder `humanitl config
 edit`. Sichtbar sind davon nur zwei, und nur lesbar: die wirksame Untergrenze
 `sandbox.min_isolation` im Reiter „Isolation" der Sandbox-Seite und `sandbox.env` im Reiter
 „Environment". Den Wert der anderen zeigt keine App-Ansicht und keine Terminal-Ansicht. Sieben Zeilen des Katalogs sind keine
-Schlüssel: „Agent depot", „Scale", „Keyboard shortcuts", „Connection" des Proxys, „Version",
+Schlüssel: „Agent depot", „Scale", „Keyboard shortcuts", „Connection" des Proxys, „Version", <!-- terms: keep: quotes the label of the settings row on 2026-11-23 -->
 „Restart" und „config.toml".
 
-`humanitl config get --origin` löst im Aufruf selbst auf, ohne den Daemon. Es kennt Vorgabe,
-`config.toml`, Profile, das Projekt-Profil des aktuellen Verzeichnisses, Umgebung und Flags.
-Die Projektwahl und eine Sperre kennt es nicht; deren Herkunft zeigen nur `config catalog
+`humanitl config get --origin` löst im Aufruf selbst auf, ohne den Hintergrunddienst. Es kennt Vorgabe,
+`config.toml`, Profile, das Profil im Repository des aktuellen Verzeichnisses, Umgebung und Flags.
+Die Projekteinstellungen und eine Sperre kennt es nicht; deren Herkunft zeigen nur `config catalog
 --project`, `settings --project` und `projects show`. Auf die Vorgabe zurück führt allgemein
 nur `humanitl config set KEY -`. Die App hat dafür ein einziges Bedienelement: „Use the start
 folder" in den Einstellungen der Sandbox entfernt `sandbox.work_dir`.
@@ -141,7 +141,7 @@ folder" in den Einstellungen der Sandbox entfernt `sandbox.work_dir`.
 ### 2.3 Die Schlüssel
 
 Lesehilfe: „Stufe" ist `x-tier` des Schemas. „Weitere Ebenen" nennt, was über Vorgabe, Nutzer,
-Umgebung und Flag hinausgeht: PP ist das Projekt-Profil, PW die Projektwahl, Si die Sitzung mit
+Umgebung und Flag hinausgeht: PP ist das Profil im Repository, PW die Projekteinstellungen, Si die Session mit
 dem Flag, das den Wert für einen Start setzt. „nur Datei" heißt: nur `humanitl config get`,
 `set` und `edit`, Flag und Umgebung. `settings` meint `humanitl settings`.
 
@@ -158,7 +158,7 @@ Welcher Agent in der Sandbox läuft.
 
 ### `agents`
 
-Woher die Agenten kommen, vom Host oder aus dem Depot.
+Woher die Agenten kommen, vom Host oder isoliert installiert.
 
 | Schlüssel | Vorgabe | Stufe | Weitere Ebenen | Sichtbar und änderbar |
 |---|---|---|---|---|
@@ -177,7 +177,7 @@ Woher die Agenten kommen, vom Host oder aus dem Depot.
 
 ### `audit`
 
-Die Audit-Kette.
+Das manipulationserkennbare Protokoll.
 
 | Schlüssel | Vorgabe | Stufe | Weitere Ebenen | Sichtbar und änderbar |
 |---|---|---|---|---|
@@ -219,7 +219,7 @@ Die Erkennung von Secrets und personenbezogenen Daten.
 
 ### `hold`
 
-Das Anhalten von Anfragen.
+Anfragen, die auf eine Entscheidung warten.
 
 | Schlüssel | Vorgabe | Stufe | Weitere Ebenen | Sichtbar und änderbar |
 |---|---|---|---|---|
@@ -296,7 +296,7 @@ Sandbox, Projektordner und Sandbox-Backend.
 
 | Schlüssel | Vorgabe | Stufe | Weitere Ebenen | Sichtbar und änderbar |
 |---|---|---|---|---|
-| `sandbox.backend` | `"auto"` | basic | PW; Si (`--backend`) | App: Einstellungen (Sandbox), Erststart-Karte (Feld Isolation), Sandbox-Seite (nur für die nächste Sitzung). Terminal: `settings`, `settings --project`, Erststart-Bildschirm, `sandbox backends` |
+| `sandbox.backend` | `"auto"` | basic | PW; Si (`--backend`) | App: Einstellungen (Sandbox), Erststart-Karte (Feld Isolation), Sandbox-Seite (nur für die nächste Session). Terminal: `settings`, `settings --project`, Erststart-Bildschirm, `sandbox backends` |
 | `sandbox.env` | `{}` | advanced | – | nur Datei; App: Sandbox-Seite, Reiter „Environment“, nur lesbar |
 | `sandbox.min_isolation` | `"policy"` | advanced | PP; PW; Si (`--sandbox-min-isolation`, `go --kernel`; hebt nur) | nur Datei; App: Sandbox-Seite, Reiter „Isolation“, nur lesbar |
 | `sandbox.mode` | `"auto"` | basic | PW; Si (`--disposable`, `--direct`) | App: Einstellungen (Sandbox), Erststart-Karte (Feld Ordner), Sandbox-Seite (Schalter „Disposable“), Setup. Terminal: `settings`, `settings --project`, Erststart-Bildschirm, `sandbox plan` |
@@ -322,7 +322,7 @@ Sandbox, Projektordner und Sandbox-Backend.
 
 ### `terminal`
 
-Der Terminal-Client einer Sitzung.
+Der Terminal-Client einer Session.
 
 | Schlüssel | Vorgabe | Stufe | Weitere Ebenen | Sichtbar und änderbar |
 |---|---|---|---|---|
@@ -357,7 +357,7 @@ Die Suche nach neuen Releases.
 
 | Schlüssel | Vorgabe | Stufe | Weitere Ebenen | Sichtbar und änderbar |
 |---|---|---|---|---|
-| `update.check` | `true` | basic | – | App: Einstellungen (Daemon). Terminal: `settings` |
+| `update.check` | `true` | basic | – | App: Einstellungen (Hintergrunddienst). Terminal: `settings` |
 
 ## 3. Inventar der Befehle und Bildschirme
 
@@ -370,24 +370,24 @@ Hilfetexte stehen in der Referenz.
 
 | Befehl | Zweck | In der App | In einer Terminal-Ansicht |
 |---|---|---|---|
-| `run` | Startet eine Sitzung im gespeicherten Projektordner (`sandbox.work_dir`), sonst im aktuellen Verzeichnis, oder zeigt, was ein Profil ergibt. | Startfenster („Start“), Sandbox-Seite („Start“) | – |
+| `run` | Startet eine Session im gespeicherten Projektordner (`sandbox.work_dir`), sonst im aktuellen Verzeichnis, oder zeigt, was ein Profil ergibt. | Startfenster („Start“), Sandbox-Seite („Start“) | – |
 | `go` | Startet einen Agenten im aktuellen Ordner und übergibt ihm das Terminal; am Ende die Frage zu wartenden Änderungen. | Startfenster | Erststart-Bildschirm, Präfix-Ansichten |
 | `sandbox` | Gruppe: Sandbox starten, planen, prüfen. | – | – |
 | `sandbox run` | Startet eine Sandbox mit einem Kommando als Agent und reicht dessen Exit-Code durch. | – | – |
 | `sandbox argv` | Druckt die Kommandozeile des Sandbox-Backends, ohne zu starten. | Sandbox-Seite („Show the exact command“) | – |
-| `sandbox check` | Startet eine kurzlebige Sandbox und misst die drei Garantien. | Sandbox-Seite, Reiter „Isolation“, nur in einer laufenden Sitzung | – |
+| `sandbox check` | Startet eine kurzlebige Sandbox und misst die drei Garantien. | Sandbox-Seite, Reiter „Isolation“, nur in einer laufenden Session | – |
 | `sandbox backends` | Listet die Sandbox-Backends mit Stufe, Zulassung, Wahl und dem, was fehlt. | Sandbox-Seite, Reiter „Isolation“; Einstellungen (Sandbox) | `settings`, Zeile des Backends |
 | `sandbox plan` | Zeigt, was ein Start hier bekäme: Profil, Ordner, Modus, Modellserver mit Herkunft. | Sandbox-Seite (Kopf, „Mounts“, „Environment“), in Teilen | – |
-| `sandbox attach` | Hängt dieses Terminal an die laufende Sitzung. | Startfenster („Attach“), Terminal der Sandbox-Seite | Präfix-Ansichten |
+| `sandbox attach` | Hängt dieses Terminal an die laufende Session. | Startfenster („Attach“), Terminal der Sandbox-Seite | Präfix-Ansichten |
 | `sandbox exec` | Öffnet eine weitere Shell in der laufenden Sandbox. | Terminal-Reiter „+ Shell“ | – |
-| `sandbox changes` | Zeigt die Änderungen eines Wegwerf-Laufs, mit Diff. | Sandbox-Seite („Review changes“) | – |
-| `sandbox apply` | Schreibt Änderungen eines Wegwerf-Laufs in den Projektordner und verwirft den Rest. | Änderungs-Ansicht („Apply selected“, „Apply all“) | – |
-| `sandbox discard` | Verwirft alle Änderungen eines Wegwerf-Laufs. | Änderungs-Ansicht („Discard all“) | – |
+| `sandbox changes` | Zeigt die Änderungen einer Session mit Arbeitskopie, mit Diff. | Sandbox-Seite („Review changes“) | – |
+| `sandbox apply` | Schreibt Änderungen einer Session mit Arbeitskopie in den Projektordner und verwirft den Rest. | Änderungs-Ansicht („Apply selected“, „Apply all“) | – |
+| `sandbox discard` | Verwirft alle Änderungen einer Session mit Arbeitskopie. | Änderungs-Ansicht („Discard all“) | – |
 | `sandbox image` | Gruppe: das Abbild einer Container-Sandbox. | – | – |
 | `sandbox image pull` | Zieht ein Abbild mit festem Digest, direkt über das Netz. | Sandbox-Seite („Pull image…“) | – |
 | `rules` | Gruppe: Regeln. | Rules | – |
 | `rules list` | Listet die Regeln in der Reihenfolge der Auswertung; `--all` auch mitgelieferte und abgelaufene. | Rules | – |
-| `rules add` | Legt eine Regel an. | Rules („New rule“) | Interceptor (`r`) aus einer angehaltenen Anfrage |
+| `rules add` | Legt eine Regel an. | Rules („New rule“) | „Entscheidungen" im Terminal (`r`) aus einer wartenden Anfrage |
 | `rules update` | Ändert eine Regel, auch ihre Gültigkeit (`--expires`). | Rules, Editor der Regel | – |
 | `rules remove` | Entfernt eine Regel. | Rules („Delete rule“, mit „Undo“) | – |
 | `rules reorder` | Verschiebt eine Regel in ihrer Gruppe. | Rules (Ziehen, `Alt+Up`, `Alt+Down`) | – |
@@ -396,32 +396,32 @@ Hilfetexte stehen in der Referenz.
 | `rules enable` | Schaltet sie wieder an. | Rules („Switch on“) | – |
 | `rules reload` | Liest `rules.yaml` neu. | Rules („Reload“) | – |
 | `rules test` | Wertet eine URL gegen den ganzen Regelsatz aus; Exit 0, 10 oder 11. | – | – |
-| `flows` | Gruppe: Flows dieser und früherer Sitzungen. | History | – |
-| `flows list` | Listet Flows mit Filter, auch `state:held`. | History; Warteschlange in Intercept | Interceptor (nur angehaltene) |
-| `flows show` | Zeigt einen Flow oder einen seiner Bodies. | History (Detail), Intercept (Karte) | Interceptor |
-| `flows decide` | Entscheidet eine wartende Anfrage, auf Wunsch mit Regel (`--remember`). | Intercept (Aktionsleiste), Benachrichtigung | Interceptor (`a`, `b`, `r`), Kasten von `--ask terminal` |
-| `sessions` | Zeigt die laufende Sitzung oder die, die ein Start hier bekäme, und wer ohne Regel entscheidet. | Startfenster („Running“), Statusleiste | – |
-| `sessions summary` | Zeigt, was ein Lauf im Projekt hinterlassen hat: Dateien, mögliche Secrets, Verweise nach außen. | – | – |
-| `audit` | Gruppe: Audit-Kette. | Audit | – |
-| `audit verify` | Prüft die Kette: jeden Record, seinen Vorgänger, die Anker. | Audit („Check now“) | – |
+| `flows` | Gruppe: Flows dieser und früherer Sessions. | History | – |
+| `flows list` | Listet Flows mit Filter, auch `state:held`. | History; Warteschlange in Intercept | „Entscheidungen" im Terminal (nur wartende) |
+| `flows show` | Zeigt einen Flow oder einen seiner Bodies. | History (Detail), Intercept (Karte) | „Entscheidungen" im Terminal |
+| `flows decide` | Entscheidet eine wartende Anfrage, auf Wunsch mit Regel (`--remember`). | Intercept (Aktionsleiste), Benachrichtigung | „Entscheidungen" im Terminal (`a`, `b`, `r`), Kasten von `--ask terminal` |
+| `sessions` | Zeigt die laufende Session oder die, die ein Start hier bekäme, und wer ohne Regel entscheidet. | Startfenster („Running“), Statusleiste | – |
+| `sessions summary` | Zeigt, was eine Session im Projekt hinterlassen hat: Dateien, mögliche Secrets, Verweise nach außen. | – | – |
+| `audit` | Gruppe: manipulationserkennbares Protokoll. | Audit | – |
+| `audit verify` | Prüft das manipulationserkennbare Protokoll: jeden Record, seinen Vorgänger, die Anker. | Audit („Check now“) | – |
 | `audit export` | Schreibt die Records als JSONL oder CSV in eine Datei. | Audit („Export“) | – |
 | `config` | Gruppe: Konfiguration und Schema. | Einstellungen | `settings` |
 | `config get` | Druckt den aufgelösten Wert eines oder aller Schlüssel; `--origin` nennt die Ebene. | – | `settings` zeigt Wert und Herkunft seiner Zeilen |
-| `config set` | Schreibt einen Schlüssel in `config.toml`, mit `--project` in das Projekt-Profil. | Einstellungen, für Schlüssel mit Zeile | `settings`, für Schlüssel mit Zeile |
+| `config set` | Schreibt einen Schlüssel in `config.toml`, mit `--project` in das Profil im Repository. | Einstellungen, für Schlüssel mit Zeile | `settings`, für Schlüssel mit Zeile |
 | `config schema` | Druckt das JSON-Schema oder die Liste der Profile. | – | – |
-| `config edit` | Öffnet `config.toml` im Editor und prüft sie danach. | Einstellungen (Daemon, Zeile `config.toml`) | `settings`, Zeile `config.toml` |
-| `config catalog` | Druckt den Einstellungskatalog des Daemons mit Herkunft und Sperre je Zeile. | ist die Quelle der Einstellungen | ist die Quelle von `settings` |
+| `config edit` | Öffnet `config.toml` im Editor und prüft sie danach. | Einstellungen (Hintergrunddienst, Zeile `config.toml`) | `settings`, Zeile `config.toml` |
+| `config catalog` | Druckt den Einstellungskatalog des Hintergrunddienstes mit Herkunft und Sperre je Zeile. | ist die Quelle der Einstellungen | ist die Quelle von `settings` |
 | `config paths` | Druckt, wo Humanitl Daten des Nutzers hält. | – | – |
 | `daemon` | Gruppe: der Hintergrunddienst. | – | – |
-| `daemon status` | Fragt den Daemon, wer er ist. | Statusleiste, Einstellungen (Daemon) | `settings`, Zeile der Version |
+| `daemon status` | Fragt den Hintergrunddienst, wer er ist. | Statusleiste, Einstellungen (Hintergrunddienst) | `settings`, Zeile der Version |
 | `daemon install` | Schreibt die systemd-Unit des Nutzers und startet den Dienst. | Setup („Install and start“) | – |
-| `daemon logs` | Zeigt das Journal des Daemons. | – | – |
-| `daemon restart` | Startet den Dienst neu. | Statusleiste, Einstellungen (Daemon) | `settings`, Zeile des Neustarts |
+| `daemon logs` | Zeigt das Journal des Hintergrunddienstes. | – | – |
+| `daemon restart` | Startet den Dienst neu. | Statusleiste, Einstellungen (Hintergrunddienst) | `settings`, Zeile des Neustarts |
 | `daemon uninstall` | Stoppt den Dienst und entfernt die Unit. | – | – |
-| `daemon retire-if-idle` | Bittet den Daemon, sich zu beenden, wenn keine Sitzung ihn hält. | – | – |
+| `daemon retire-if-idle` | Bittet den Hintergrunddienst, sich zu beenden, wenn keine Session ihn hält. | – | – |
 | `doctor` | Prüft diese Maschine, eine Zeile je Voraussetzung, mit Abhilfe; `--probe` startet eine leere Sandbox je Backend. | Setup (Schritt der Sandbox-Prüfungen), ohne `--probe` | – |
 | `update` | Gruppe: neue Releases. | – | – |
-| `update check` | Fragt jetzt nach einem neueren Release. | Hinweis in der Shell, Einstellungen (Daemon) | `settings`, Zeile der Version |
+| `update check` | Fragt jetzt nach einem neueren Release. | Hinweis in der Shell, Einstellungen (Hintergrunddienst) | `settings`, Zeile der Version |
 | `update apply` | Installiert das neuere Release. | Hinweis in der Shell („Update“) | – |
 | `llm` | Gruppe: Modellserver. | Einstellungen (Models) | `settings` (Models) |
 | `llm discover` | Sucht im lokalen /24 nach Modellservern. | Setup („Find one“) | – |
@@ -433,46 +433,46 @@ Hilfetexte stehen in der Referenz.
 | `llm server` | Gruppe: gespeicherte Modellserver. | Einstellungen (Models) | `settings`, Seite der Server |
 | `llm server ls` | Listet die gespeicherten Server. | Einstellungen (Models), Statusleiste | `settings`, Seite der Server |
 | `llm server add` | Speichert einen Server. | Einstellungen (Models, `Ctrl+N`) | `settings`, Seite der Server (`a`) |
-| `llm server use` | Macht einen Server zum Standard, ab der nächsten Sitzung. | Einstellungen („Make default“), Statusleiste | `settings`, Seite der Server (`Enter`) |
+| `llm server use` | Macht einen Server zum Standard, ab der nächsten Session. | Einstellungen („Make default“), Statusleiste | `settings`, Seite der Server (`Enter`) |
 | `llm server rename` | Benennt einen Server um. | Einstellungen (Models, Detail) | `settings`, Seite der Server (`n`) |
 | `llm server rm` | Entfernt einen Server und seinen Schlüssel. | Einstellungen (Models, Detail) | `settings`, Seite der Server (`x`) |
 | `llm server edit` | Ändert Adresse oder Modelle eines Servers. | Einstellungen (Models, Detail) | `settings`, Seite der Server (`e`, `m`) |
-| `llm server assign` | Lässt ein Sitzungsprofil oder ein Projekt einen gespeicherten Server nutzen. | Einstellungen („Who uses which server“) | `settings`, Seite der Zuordnung |
+| `llm server assign` | Lässt ein Profil oder ein Projekt einen gespeicherten Server nutzen. | Einstellungen („Who uses which server“) | `settings`, Seite der Zuordnung |
 | `llm server unassign` | Nimmt die Zuordnung zurück. | Einstellungen („Who uses which server“) | `settings`, Seite der Zuordnung |
-| `llm server confirm` | Bestätigt den Server, den das Projekt-Profil eines Ordners wählt. | Dialog vor dem Start („Allow this project’s model server?“) | – |
-| `intercept` | Gruppe: das Anhalten pausieren. | Kopfleiste (Pille) | – |
-| `intercept status` | Zeigt, ob das Anhalten an oder pausiert ist. | Kopfleiste (Pille) | – |
-| `intercept pause` | Pausiert das Anhalten bis zum Fortsetzen, zur nächsten Sitzung oder zum Ende des Daemons. | Kopfleiste (Pille, mit Rückfrage) | – |
-| `intercept resume` | Setzt das Anhalten fort. | Kopfleiste (Pille) | – |
+| `llm server confirm` | Bestätigt den Server, den das Profil im Repository eines Ordners wählt. | Dialog vor dem Start („Allow this project’s model server?“) | – |
+| `intercept` | Gruppe: die Entscheidungen pausieren. | Kopfleiste (Pille) | – |
+| `intercept status` | Zeigt, ob die Entscheidungen an oder pausiert sind. | Kopfleiste (Pille) | – |
+| `intercept pause` | Pausiert die Entscheidungen bis zum Fortsetzen, zur nächsten Session oder zum Ende des Hintergrunddienstes. | Kopfleiste (Pille, mit Rückfrage) | – |
+| `intercept resume` | Setzt die Entscheidungen fort. | Kopfleiste (Pille) | – |
 | `egress` | Gruppe: der Entscheidungs-Proxy. | Einstellungen (Decision proxy) | `settings` (Decision proxy) |
-| `egress status` | Zeigt den Entscheidungs-Proxy, den Weg des laufenden Daemons und ob Zugangsdaten liegen. | Einstellungen (Decision proxy) | `settings` |
+| `egress status` | Zeigt den Entscheidungs-Proxy, den Weg des laufenden Hintergrunddienstes und ob Zugangsdaten liegen. | Einstellungen (Decision proxy) | `settings` |
 | `egress check` | Öffnet einen Tunnel durch den Proxy samt TLS-Handschlag, ohne Anfrage. | Einstellungen (Decision proxy, „Connection“) | `settings`, Zeile der Prüfung |
 | `egress auth` | Gruppe: Zugangsdaten des Entscheidungs-Proxys. | Einstellungen (Decision proxy) | `settings` |
 | `egress auth set` | Legt `USER:PASSWORD` im Schlüsselbund ab, gelesen von `stdin`. | Einstellungen (Decision proxy) | `settings` |
 | `egress auth remove` | Entfernt die Zugangsdaten. | Einstellungen (Decision proxy) | `settings` |
-| `agents` | Gruppe: das Agent-Depot. | Einstellungen (Agents) | `settings`, Seite der Agenten (nur Quelle) |
+| `agents` | Gruppe: isoliert installierte Agenten. | Einstellungen (Agents) | `settings`, Seite der Agenten (nur Quelle) |
 | `agents status` | Zeigt je Agent Quelle mit Herkunft oder Sperre, Version, Signatur, Anmeldung, Größe. | Einstellungen (Agents), Karte je Agent | `settings`, Seite der Agenten (nur Quelle) |
 | `agents source` | Setzt, woher ein Agent kommt: `host` oder `depot`. | Einstellungen (Agents), Erststart-Karte | `settings`, Seite der Agenten; Erststart-Bildschirm |
-| `agents remove` | Entfernt das Depot eines Agenten. | Einstellungen (Agents, „Remove“) | – |
-| `agents install` | Installiert einen Agenten in einer Wartungs-Sandbox ins Depot. | Einstellungen (Agents, „Install“) | – |
-| `agents update` | Aktualisiert einen Agenten im Depot oder wechselt auf eine gehaltene Version. | Einstellungen (Agents, „Update“) | – |
-| `agents login` | Meldet einen Agenten des Depots in einer Wartungs-Sandbox an. | Einstellungen (Agents, „Log in“) | – |
+| `agents remove` | Entfernt die isolierte Installation eines Agenten. | Einstellungen (Agents, „Remove“) | – |
+| `agents install` | Installiert einen Agenten in einer Wartungs-Sandbox isoliert. | Einstellungen (Agents, „Install“) | – |
+| `agents update` | Aktualisiert einen isoliert installierten Agenten oder wechselt auf eine noch vorhandene Version. | Einstellungen (Agents, „Update“) | – |
+| `agents login` | Meldet einen isoliert installierten Agenten in einer Wartungs-Sandbox an. | Einstellungen (Agents, „Log in“) | – |
 | `agents callback` | Reicht die Callback-URL des Browsers in die laufende Anmeldung. | Einstellungen (Agents, Feld der Anmeldung) | – |
 | `agents config` | Lässt den Agenten auf einer Kopie seiner Konfiguration laufen und übernimmt Änderungen erst nach Bestätigung; `--show` listet nur. | Einstellungen (Agents, „Configure“, „Show configuration“) | – |
 | `projects` | Gruppe: das Projektregister. | Startfenster | – |
 | `projects ls` | Listet die bekannten Projekte. | Startfenster („Running“, „Recent“) | – |
-| `projects show` | Zeigt ein Projekt mit jedem Schlüssel seiner Projektwahl, dem wirksamen Wert und der Herkunft. | Erststart-Karte über „Start choice…“, ohne Herkunft | `settings --project` |
+| `projects show` | Zeigt ein Projekt mit jedem Schlüssel seiner Projekteinstellungen, dem wirksamen Wert und der Herkunft. | Erststart-Karte über „Start choice…“, ohne Herkunft | `settings --project` |
 | `projects clean` | Räumt auf: Plan mit Größen, Rückfrage, dann Löschen. | Startfenster („Clean up“) | – |
-| `projects forget` | Vergisst Projektwahl und Registereintrag eines Ordners. | – | – |
+| `projects forget` | Vergisst Projekteinstellungen und Registereintrag eines Ordners. | – | – |
 | `projects proposal` | Zeigt den Startvorschlag eines Ordners, den Inhalt des Erststart-Bildschirms. | Erststart-Karte | Erststart-Bildschirm |
 | `app` | Öffnet das Startfenster der App mit einem vorgewählten Ordner. | Startfenster | – |
-| `settings` | Jede Einstellung mit Zeile als Vollbild im Terminal; `--project` zeigt und ändert die Projektwahl. | Einstellungen | ist die Ansicht selbst |
+| `settings` | Jede Einstellung mit Zeile als Vollbild im Terminal; `--project` zeigt und ändert die Projekteinstellungen. | Einstellungen | ist die Ansicht selbst |
 
 Zehn Befehle haben kein Gegenstück in der App: `sandbox run`, `rules test`, `sessions summary`,
 `config get`, `config schema`, `config paths`, `daemon logs`, `daemon uninstall`,
 `daemon retire-if-idle` und `projects forget`. Dazu kommen zwei Schalter, die nur die
 Kommandozeile hat: `doctor --probe` und `projects clean --older-than`. Umgekehrt gibt es eine
-Fähigkeit nur in der App: eine angehaltene Anfrage vor dem Senden bearbeiten und Funde
+Fähigkeit nur in der App: eine wartende Anfrage vor dem Senden bearbeiten und Funde
 pseudonymisieren (der Editor hinter „Edit + Allow"); der Kasten von `--ask terminal` bearbeitet
 mit `e` im `$EDITOR`, aber nur für Kommandos ohne Vollbild.
 
@@ -484,34 +484,34 @@ Sandbox-Seite und die Einstellungen `SandboxBackends`. Es fehlen die Einträge i
 
 ### 3.2 Bildschirme der App
 
-Die App hat zwei Zustände. Ohne angehängte Sitzung zeigt sie das Startfenster, mit Sitzung die
-Sitzungsansicht mit sechs Bereichen in der Leiste links. Ohne Daemon öffnet sie Setup.
+Die App hat zwei Zustände. Ohne angehängte Session zeigt sie das Startfenster, mit Session die
+Session-Ansicht mit sechs Bereichen in der Leiste links. Ohne Hintergrunddienst öffnet sie Setup.
 
 | Bildschirm | Wie man hinkommt | Zweck |
 |---|---|---|
 | Startfenster, „Projects" | Start der App, `humanitl app`, Palette „Go to the start window" | „Running" mit „Attach", „Recent" mit „Start" und „Start choice…", „New project…" |
-| Erststart-Karte | neuer Ordner oder „Start choice…" | Zeile der Vorgaben, „Start", „Customize…" mit sechs Feldern; speichert die Projektwahl |
+| Erststart-Karte | neuer Ordner oder „Start choice…" | Zeile der Vorgaben, „Start", „Customize…" mit sechs Feldern; speichert die Projekteinstellungen |
 | Startfenster, „Clean up" | Reiter | Projekte wählen, „Review cleanup…", Dialog „Delete these items?" mit Größen und „Stays" |
 | Startfenster, „Settings" | Reiter | dieselbe Komponente wie das Einstellungs-Overlay |
-| Intercept | `Ctrl+1` | Warteschlange, Karte der Anfrage mit Grund des Anhaltens und Frist, Domain-Spalte, „Allow", „Block", Notiz, „Remember" |
+| Intercept | `Ctrl+1` | Warteschlange, Karte der Anfrage mit dem Grund, aus dem sie wartet, und Frist, Domain-Spalte, „Allow", „Block", Notiz, „Remember" |
 | Editor | `E` oder „Edit + Allow" | Anfrage vor dem Senden ändern, Funde durch Pseudonyme ersetzen |
 | History | `Ctrl+2` | jede aufgezeichnete Anfrage mit Zustand und „Decided by", Filter, Detail, Export |
 | Rules | `Ctrl+3` | Reiter „Saved" und „Temporary", mitgelieferte Regeln, Reihenfolge, Editor mit „Dry run" |
 | Sandbox | `Ctrl+4` | Terminal des Agenten mit Reitern für weitere Shells; Kopf mit Zustand, Ordner, Backend, Modellserver, „Start", „Stop"; Reiter „Mounts", „Environment", „Isolation", „Log" |
-| Änderungen des Wegwerf-Laufs | Sandbox-Seite, „Review changes (N)" | Liste mit Diff je Datei, „Apply selected", „Apply all", „Discard all" |
-| Audit | `Ctrl+5` | Zustand der Kette, „Check now", Tabelle der Records mit Filter, „Export", Abschnitt „Retention" mit erklärendem Text |
-| Setup | `Ctrl+6`, oder von selbst ohne Daemon und bei einem Schritt, der den Start blockiert | vier Schritte: Hintergrunddienst, Modellserver, Projektordner, Sandbox-Prüfungen |
-| Einstellungen | Zahnrad, `Ctrl+,`, Abhilfe eines Befunds | zehn Kategorien: Models, Agent, Agents, Sandbox, Requests, Interface, Keyboard shortcuts, Network, Decision proxy, Daemon |
+| Änderungen der Session mit Arbeitskopie | Sandbox-Seite, „Review changes (N)" | Liste mit Diff je Datei, „Apply selected", „Apply all", „Discard all" |
+| Audit | `Ctrl+5` | Zustand des manipulationserkennbaren Protokolls, „Check now", Tabelle der Records mit Filter, „Export", Abschnitt „Retention" mit erklärendem Text |
+| Setup | `Ctrl+6`, oder von selbst ohne Hintergrunddienst und bei einem Schritt, der den Start blockiert | vier Schritte: Hintergrunddienst, Modellserver, Projektordner, Sandbox-Prüfungen |
+| Einstellungen | Zahnrad, `Ctrl+,`, Abhilfe eines Befunds | zehn Kategorien: Models, Agent, Agents, Sandbox, Requests, Interface, Keyboard shortcuts, Network, Decision proxy, Hintergrunddienst |
 | Befehlspalette | `Ctrl+K` | Bereiche, Thema, Sprache, Einstellungen, Terminal, Skalierung, Startfenster, „About" |
 
 Ständig sichtbar sind fünf Elemente: die Kopfleiste (Bereich, Pille „Intercept ON" oder
-„PAUSED", Zahl der angehaltenen Anfragen, Zahnrad), die Statusleiste (Daemon und Version,
-Sitzung, „3/3 isolation checks passed", Warteschlange, Modellserver „LLM NAME" mit Umschalter,
+„PAUSED", Zahl der wartenden Anfragen, Zahnrad), die Statusleiste (Hintergrunddienst und Version,
+Session, „3/3 isolation checks passed", Warteschlange, Modellserver „LLM NAME" mit Umschalter,
 Update-Hinweis), das schwebende Terminal (`Ctrl+Shift+P`), das Tray-Symbol mit Zähler und die
 Benachrichtigung des Systems.
 
-Neun Dialoge kommen dazu: Anhalten pausieren, Cloud-Inferenz bestätigen, den Modellserver eines
-Projekt-Profils erlauben, Agent stoppen, Abbild ziehen, Sammelentscheidung über mehrere
+Neun Dialoge kommen dazu: Entscheidungen pausieren, Cloud-Inferenz bestätigen, den Modellserver eines
+Profils im Repository erlauben, Agent stoppen, Abbild ziehen, Sammelentscheidung über mehrere
 Anfragen, dauerhafte Regel speichern, Suche nach Modellservern, die genaue Kommandozeile der
 Sandbox.
 
@@ -519,15 +519,15 @@ Sandbox.
 
 | Ansicht | Wie man hinkommt | Zweck |
 |---|---|---|
-| `humanitl settings` | Befehl; `--project PATH` für die Projektwahl | Kategorien links, Zeilen rechts mit Wert und Herkunft, `/` sucht; Unterseiten für Server, Zuordnung und Quelle der Agenten |
+| `humanitl settings` | Befehl; `--project PATH` für die Projekteinstellungen | Kategorien links, Zeilen rechts mit Wert und Herkunft, `/` sucht; Unterseiten für Server, Zuordnung und Quelle der Agenten |
 | Erststart-Bildschirm | erstes `humanitl go` in einem Ordner, den das Register nicht kennt | Zeile der Vorgaben, „Start" mit `Enter`, „Customize…" mit `a`, `Esc` bricht ab |
-| Einstellungen über dem Agenten | Präfix und `,` in `go`, `sandbox attach`, `run -- CMD` | die globalen Einstellungen, ohne Editor und Neustart |
-| Interceptor | Präfix und `i` | Liste der angehaltenen Anfragen, `a` erlauben, `b` blockieren, `r` Regel in zwei Schritten |
+| Einstellungen über dem Agenten | Präfix und `,` in `go`, `sandbox attach`, `run -- CMD` | die Einstellungen für alle Projekte, ohne Editor und Neustart |
+| „Entscheidungen" im Terminal | Präfix und `i` | Liste der wartenden Anfragen, `a` erlauben, `b` blockieren, `r` Regel in zwei Schritten |
 | Hilfe-Kasten | Präfix und `?` | die Tabelle der Präfix-Tasten |
-| Kasten von `--ask terminal` | `humanitl run --ask terminal -- CMD`, nur ohne Vollbild-Agent | eine angehaltene Anfrage: `a`, `s`, `b`, `r`, `e`, `v`, `n` |
+| Kasten von `--ask terminal` | `humanitl run --ask terminal -- CMD`, nur ohne Vollbild-Agent | eine wartende Anfrage: `a`, `s`, `b`, `r`, `e`, `v`, `n` |
 
 Die Präfixtaste ist `Ctrl+B` (`terminal.prefix`). Dazu kommen zwei Stellen ohne eigene Ansicht:
-die Ladeanimation von `humanitl go` und die Textfrage am Ende eines Wegwerf-Laufs (`[a]pply
+die Ladeanimation von `humanitl go` und die Textfrage am Ende einer Session mit Arbeitskopie (`[a]pply
 all`, `[d]iscard all`, `[v]iew the diffs`, `[k]` für später). Regeln, Verlauf, Audit, Sandbox und
 Aufräumen haben im Terminal keine Ansicht, nur Befehle.
 
@@ -535,12 +535,12 @@ Aufräumen haben im Terminal keine Ansicht, nur Befehle.
 
 Gezählt wird der kürzeste Weg, der heute geht. Ein Schritt ist eine Befehlszeile, ein Klick
 oder eine Taste, die etwas auslöst; das Tippen eines Werts zählt als ein Schritt, ein Akkord
-wie `Ctrl+B i` ebenso. Nicht gezählt werden die Installation, ein laufender Daemon und das
+wie `Ctrl+B i` ebenso. Nicht gezählt werden die Installation, ein laufender Hintergrunddienst und das
 Öffnen der App oder eines Terminals. Wo ein Ablauf etwas voraussetzt, steht es dabei.
 
 ### W1 Erster Start in einem Projektordner
 
-Voraussetzung: Der Agent ist auf dem Host oder im Depot, und für einen Agenten mit lokalem
+Voraussetzung: Der Agent ist auf dem Host oder isoliert installiert, und für einen Agenten mit lokalem
 Modell ist ein Modellserver gespeichert. Der Erststart legt keinen Server an; er wählt nur
 unter den gespeicherten.
 
@@ -552,12 +552,12 @@ unter den gespeicherten.
 | Ohne Klick sichtbar | „Running", „Recent"; auf der Karte der Einleitungssatz, die Zeile der Vorgaben, „Start" mit Fokus, „Customize…" | Name des Ordners, Zeile der Vorgaben (Agent, Ordnermodus, Isolation, wo gefragt wird, Modellserver), „Start" mit Fokus |
 
 Die Vorgaben sind der Start, der ohne Bildschirm geschähe. „Start" speichert sie als
-Projektwahl; der nächste Start im Ordner zeigt keinen Bildschirm mehr.
+Projekteinstellungen; der nächste Start im Ordner zeigt keinen Bildschirm mehr.
 
 Was fehlt oder verwirrt:
 
 - Es gibt drei Wege zu starten, mit zwei Regeln für den Ordner. `humanitl go` und das
-  Startfenster nehmen den genannten Ordner und die Projektwahl. `humanitl run`, Setup („Start a
+  Startfenster nehmen den genannten Ordner und die Projekteinstellungen. `humanitl run`, Setup („Start a
   session") und „Start" auf der Sandbox-Seite nehmen den in `sandbox.work_dir` gespeicherten
   Ordner und erst ohne ihn das aktuelle Verzeichnis.
 - Setup stammt aus der Zeit vor dem Startfenster und führt weiter seinen eigenen Ordner, seinen
@@ -566,22 +566,22 @@ Was fehlt oder verwirrt:
   `humanitl go` benutzt, erfährt das aus einer Zeile beim Start; `--ask terminal` lehnt `go` mit
   `CLI_002` ab.
 - Die Zeile der Vorgaben nennt Werte, keine Folgen. Dass „folder read-write" ein direktes
-  Schreiben in den Projektordner ist, weil die Wegwerf-Schicht hier nicht geht, sagt erst
+  Schreiben in den Projektordner ist, weil die Arbeitskopie hier nicht geht, sagt erst
   `SANDBOX_033` beim Start.
 
-### W2 Anderer Modellserver für ein Projekt oder eine Sitzung
+### W2 Anderer Modellserver für ein Projekt oder eine Session
 
 Voraussetzung: Der Server ist gespeichert (`humanitl llm server add NAME URL`, in der App
 Einstellungen, Models, `Ctrl+N`).
 
 | | App | Terminal |
 |---|---|---|
-| Nur diese Sitzung | kein Weg | `humanitl run --llm NAME` oder `humanitl go claude --llm NAME`: 1 Schritt |
+| Nur diese Session | kein Weg | `humanitl run --llm NAME` oder `humanitl go claude --llm NAME`: 1 Schritt |
 | Dieses Projekt | Einstellungen, Models, Tabelle „Who uses which server", Zeile des Projekts, Server wählen: 4 Schritte. Oder „Start choice…", „Customize…", Feld Modellserver, „Start": 4 Schritte | `humanitl llm server assign NAME --project` im Ordner: 1 Schritt. Oder `humanitl settings --project .`, Zeile „Who uses which server", Server wählen: 3 Schritte |
-| Sehen, was gilt | Sandbox-Seite: „Model server NAME · QUELLE" | `humanitl sandbox plan`: Server und Herkunft (dieser Lauf, das Projekt, ein Profil, `llm.active`) |
+| Sehen, was gilt | Sandbox-Seite: „Model server NAME · QUELLE" | `humanitl sandbox plan`: Server und Herkunft (diese Session, das Projekt, ein Profil, `llm.active`) |
 
-Die Fähigkeit ist vollständig da: der Schlüssel `llm.server`, die Wahl je Lauf, je Projekt und
-je Sitzungsprofil, die Anzeige der Herkunft. `--llm` mit einem Wert ohne `://` ist ein Name,
+Die Fähigkeit ist vollständig da: der Schlüssel `llm.server`, die Wahl je Session, je Projekt und
+je Profil, die Anzeige der Herkunft. `--llm` mit einem Wert ohne `://` ist ein Name,
 mit `://` eine Adresse (`llm.endpoint`).
 
 Was fehlt oder verwirrt:
@@ -589,15 +589,15 @@ Was fehlt oder verwirrt:
 - Das sichtbarste Bedienelement tut das, was der Ablauf vermeiden will: Der Umschalter „LLM
   NAME" in der Statusleiste und „Make default" ändern den Standard für alle Projekte.
 - Die Wahl je Projekt hat zwei Speicherorte. `llm server assign --project` und die Tabelle der
-  Einstellungen schreiben `llm.server` in das Projekt-Profil im Projektordner; eine solche Wahl
+  Einstellungen schreiben `llm.server` in das Profil im Repository, also in den Projektordner; eine solche Wahl
   braucht einmal eine Bestätigung je Ordner (`CONFIG_022`, `llm server confirm`), die die
-  Zuordnung über den Daemon gleich mit ausstellt. Der Erststart und `settings --project`
-  schreiben denselben Schlüssel in die Projektwahl beim Daemon. Keine Oberfläche sagt, welcher
+  Zuordnung über den Hintergrunddienst gleich mit ausstellt. Der Erststart und `settings --project`
+  schreiben denselben Schlüssel in die Projekteinstellungen beim Hintergrunddienst. Keine Oberfläche sagt, welcher
   der beiden Orte gemeint ist.
 - Die Tabelle der Einstellungen kennt als Projekt nur den Ordner aus `sandbox.work_dir`, nicht
   die Projekte des Registers.
-- Die App hat keine Wahl nur für eine Sitzung.
-- Ein Wechsel gilt ab der nächsten Sitzung; eine laufende behält ihren Server.
+- Die App hat keine Wahl nur für eine Session.
+- Ein Wechsel gilt ab der nächsten Session; eine laufende behält ihren Server.
 
 ### W3 Agent wählen und konfigurieren
 
@@ -613,7 +613,7 @@ Was fehlt oder verwirrt:
 Was das Tool selbst verwaltet: Es legt dem Agenten in der Sandbox eine eigene Instruktionsdatei
 und einen Skill `humanitl` hin (`agent.briefing.enabled`, Vorgabe an), wählt den Adapter
 (`agent.adapter`), kann dessen Kommandozeile ersetzen (`agent.command`) und reicht Argumente für
-einen Start durch (`humanitl go claude -- --resume`). Für Agenten im Depot hält es Programm,
+einen Start durch (`humanitl go claude -- --resume`). Für isoliert installierte Agenten hält es Programm,
 Konfiguration und Anmeldung. Die Konfiguration eines Agenten auf dem Host liest es nie.
 
 Was fehlt oder verwirrt:
@@ -623,22 +623,22 @@ Was fehlt oder verwirrt:
 - Optionen je Agent gibt es als Einstellung nur eine (`agent.pi.web_access`), und sie steht nur
   in der Datei. `agent.command` ebenso.
 - Erweiterungen (Skills, Plugins, MCP-Server) zeigt nichts als solche. `agents config --show`
-  listet die Dateien der Konfiguration eines Depot-Agenten und markiert Schlüssel, die Kommandos
+  listet die Dateien der Konfiguration eines isoliert installierten Agenten und markiert Schlüssel, die Kommandos
   ausführen (bei Claude Code unter anderem `mcpServers` und `hooks`); Name, Art und Netzbedarf
   einer Erweiterung nennt es nicht.
 - „Agent" und „Agents" sind zwei Kategorien der Einstellungen: die eine wählt den Adapter, die
-  andere das Depot.
-- Was im Depot je Agent schon geht, ist ungleich; die Tabelle steht in
+  andere die isolierte Installation.
+- Was isoliert installiert je Agent schon geht, ist ungleich; die Tabelle steht in
   [`guides/agent-depot.md`](guides/agent-depot.md).
 
-### W4 Von einer angehaltenen Anfrage erfahren und sie entscheiden
+### W4 Von einer wartenden Anfrage erfahren und sie entscheiden
 
 | | App | Terminal |
 |---|---|---|
 | Erfahren | Warteschlange in Intercept, Zähler in der Kopfleiste, Tray-Symbol mit Zahl, Streifen über dem Terminal („Waiting for you: …"); ist das Fenster nicht vorn, eine Benachrichtigung mit Host, Methode, Pfad, Restzeit und den Knöpfen „Allow", „Block", „Show" (bei einer Anfrage mit offenem Fund ohne „Allow") | ein Klingeln des Terminals je neuer Anfrage (`terminal.bell_on_hold`), höchstens einmal je Sekunde; kein Text im Bild des Agenten |
 | Entscheiden | Anfrage in der Warteschlange, `Enter` oder `A` erlaubt, `B` blockiert: 1 Schritt. Aus der Benachrichtigung: 1 Klick | `Ctrl+B i`, Pfeiltaste, `a` oder `b`: 3 Schritte. Ohne angehängtes Terminal: `humanitl flows list state:held`, dann `humanitl flows decide ID allow`: 2 Schritte |
-| Mit Regel | `R` öffnet „Remember": Dauer (Once, Session, 1 h, Forever) und Ziel (URL, Host, Domain, Host + method), dann „Allow": 3 bis 4 Schritte; „Forever" fragt nach; danach „Undo" | im Interceptor `r`, Ziel, Dauer, `Enter`; oder `flows decide ID allow --remember HOST --remember-expires session`: 1 Schritt mehr |
-| Ohne Klick sichtbar | Warteschlange nach Ziel gruppiert, Karte mit „Held: no rule matches · default: ask" oder der Regel, die fragt, Frist als Ring, Query, Header, Body, Funde | im Interceptor: Methode, Host, Größe, Funde, Wartezeit, Frist |
+| Mit Regel | `R` öffnet „Remember": Dauer (Once, Session, 1 h, Forever) und Ziel (URL, Host, Domain, Host + method), dann „Allow": 3 bis 4 Schritte; „Forever" fragt nach; danach „Undo" | in „Entscheidungen" im Terminal `r`, Ziel, Dauer, `Enter`; oder `flows decide ID allow --remember HOST --remember-expires session`: 1 Schritt mehr |
+| Ohne Klick sichtbar | Warteschlange nach Ziel gruppiert, Karte mit „Held: no rule matches · default: ask" oder der Regel, die fragt, Frist als Ring, Query, Header, Body, Funde | in „Entscheidungen" im Terminal: Methode, Host, Größe, Funde, Wartezeit, Frist |
 
 Schon da sind außerdem: Sammelentscheidung je Gruppe („Send N", „Block N") mit Rückfrage,
 Notiz an den Agenten beim Blockieren, die Pause über Funden („Send anyway", „Pseudonymize",
@@ -649,8 +649,8 @@ Was fehlt oder verwirrt:
 - Wer nur im Terminal sitzt, erfährt von einer Anfrage durch ein Klingeln und von ihrem Ablauf
   gar nicht. Zahl, Restzeit und Ziel stehen erst nach `Ctrl+B i` da.
 - Läuft die Frist ab, wird blockiert; die App zeigt das (Banner, Zähler, Tray-Symbol), das
-  Terminal der Sitzung nicht.
-- In der App erlaubt `Enter` die gewählte Anfrage. Der Interceptor wählt nie von selbst und
+  Terminal der Session nicht.
+- In der App erlaubt `Enter` die gewählte Anfrage. Die Ansicht „Entscheidungen" im Terminal wählt nie von selbst und
   entscheidet nur nach einer ausdrücklichen Taste.
 - Die Dauer einer Regel heißt an vier Stellen verschieden: „Once, Session, 1 h, Forever" in
   „Remember", „this session, until, always" im Editor der Regel, `never`, `session` oder ein
@@ -676,7 +676,7 @@ Was fehlt oder verwirrt:
 - Das Terminal hat keine Ansicht der Regeln, nur Befehle mit einer UUID als Kennung.
 - Die Frage „was geschieht mit dieser URL" beantwortet nur `rules test`; die App hat sie nicht.
   „Dry run" prüft eine einzelne Regel und sagt selbst, dass eine Regel darüber gewinnen kann.
-- Treffer je Regel gibt es nicht. Der Vertrag hat das Feld `hit_count`, der Daemon füllt es
+- Treffer je Regel gibt es nicht. Der Vertrag hat das Feld `hit_count`, der Hintergrunddienst füllt es
   immer mit 0, und nur `rules list --json` gibt es aus.
 - Überdeckte oder tote Regeln erkennt nichts.
 - Die Reihenfolge gilt je Gruppe; eine eigene Regel steht immer vor den mitgelieferten und nie
@@ -685,13 +685,13 @@ Was fehlt oder verwirrt:
 
 ### W6 Änderungen des Agenten prüfen, übernehmen oder verwerfen
 
-Der Ablauf gibt es nur nach einem Wegwerf-Lauf (`sandbox.mode`, Vorgabe `auto`: Wegwerf-Schicht,
-wo das System sie kann). Nach einem direkten Lauf steht alles schon im Projektordner.
+Den Ablauf gibt es nur nach einer Session mit Arbeitskopie (`sandbox.mode`, Vorgabe `auto`: Arbeitskopie,
+wo das System sie kann). Nach einer Session ohne Arbeitskopie steht alles schon im Projektordner.
 
 | | App | Terminal |
 |---|---|---|
 | Weg | Sandbox (`Ctrl+4`), „Review changes (N)", „Apply all", bestätigen | am Ende von `humanitl go` die Frage, `a`; später `humanitl sandbox changes`, `humanitl sandbox apply`, bestätigen |
-| Schritte | 4 | 1 am Ende des Laufs, sonst 3 |
+| Schritte | 4 | 1 am Ende der Session, sonst 3 |
 | Ohne Klick sichtbar | im Startfenster die Marke „Changes waiting" am Projekt; auf der Sandbox-Seite der Knopf mit der Zahl | die Liste der Änderungen vor der Frage; `humanitl projects ls` nennt wartende Änderungen |
 
 Schon da sind: Diff je Textdatei, Größe und Prüfsumme sonst, einzelne Dateien wählen, die
@@ -704,7 +704,7 @@ Was fehlt oder verwirrt:
 - „Apply selected" verwirft alles, was nicht gewählt ist. Der Dialog sagt es, der Knopf nicht.
 - Nach Übernehmen oder Verwerfen gibt es kein Zurück und kein Archiv.
 - Eine Zusammenfassung und Marken für riskante Dateien (Hooks, CI, `.env`, ausführbar) gibt es
-  nicht. `humanitl sessions summary ID` nennt nach einem Lauf geänderte Dateien, mögliche Secrets
+  nicht. `humanitl sessions summary ID` nennt nach einer Session geänderte Dateien, mögliche Secrets
   und Verweise nach außen, hat aber keinen Ort in der App.
 - Nur `humanitl go` fragt am Ende. `humanitl run --disposable` fragt nicht und lässt die Änderungen
   warten, `humanitl sandbox run --disposable` verwirft sie.
@@ -715,7 +715,7 @@ Was fehlt oder verwirrt:
 |---|---|---|
 | Stufe sehen | Sandbox, Kopf: „BACKEND · STUFE"; Reiter „Isolation": die drei Garantien gemessen, die Backends mit Stufe, „Minimum isolation": 2 Schritte | `humanitl sandbox backends`: 1 Schritt |
 | Reichweite sehen | Sandbox, „Mounts" (Satz „The agent sees only /work = …", Tabelle mit Herkunft), „Environment" (Namen, Werte zurückgehalten), „Show the exact command" | `humanitl sandbox plan` und `humanitl sandbox argv`: 2 Schritte |
-| Stufe für eine Sitzung | Sandbox, „Backend for the next session": 2 Schritte | `humanitl go claude --kernel`, `--backend NAME` oder `--sandbox-min-isolation STUFE`: 1 Schritt |
+| Stufe für eine Session | Sandbox, „Backend for the next session": 2 Schritte | `humanitl go claude --kernel`, `--backend NAME` oder `--sandbox-min-isolation STUFE`: 1 Schritt |
 | Stufe für ein Projekt | „Start choice…", „Customize…", Feld Isolation: 4 Schritte | Erststart mit `a`, oder `humanitl settings --project .`, Zeile „Sandbox backend": 3 Schritte |
 | Stufe für alle Projekte | Einstellungen, Sandbox, „Sandbox backend": 3 Schritte | `humanitl config set sandbox.backend qemu`: 1 Schritt |
 | Ordner | Erststart-Karte, Feld Ordner; Sandbox-Seite: „Disposable", „The agent may" | `--disposable`, `--rw`, `--ro` an `go`; `--work-mode` an `run` |
@@ -729,18 +729,18 @@ Was fehlt oder verwirrt:
 - Eine Ansicht „was erreicht der Agent" gibt es nicht an einem Ort. Pfade stehen in „Mounts",
   Umgebung in „Environment", das Netz in den Regeln, die Stufe im Kopf; im Terminal verteilt
   auf `sandbox plan`, `sandbox argv`, `sandbox backends` und `rules list`.
-- Die Sandbox-Seite gibt es nur in der Sitzungsansicht. Vor dem ersten Start zeigt die App die
+- Die Sandbox-Seite gibt es nur in der Session-Ansicht. Vor dem ersten Start zeigt die App die
   Reichweite nicht.
 - `sandbox.min_isolation` hat in keiner Ansicht ein Bedienelement. Das Feld „Isolation" des
-  Erststarts schreibt `sandbox.backend`, nicht die Untergrenze, obwohl diese zur Projektwahl
-  gehört. Setzen lässt sie sich nur mit `config set`, dem Flag und `go --kernel`.
+  Erststarts schreibt `sandbox.backend`, nicht die Untergrenze, obwohl diese zu den
+  Projekteinstellungen gehört. Setzen lässt sie sich nur mit `config set`, dem Flag und `go --kernel`.
 - Die Stufen haben drei Sätze von Namen: `policy`, `namespaces`, `kernel` in der Konfiguration;
   „shared kernel" und „kernel level" im Erststart; „kernel policy over the real paths", „shared
   kernel, own namespaces" und „own kernel in a micro VM" auf der Sandbox-Seite.
-- Der Ordnermodus `auto` weicht auf direktes Schreiben aus, wo die Wegwerf-Schicht nicht geht.
+- Der Ordnermodus `auto` weicht auf direktes Schreiben aus, wo die Arbeitskopie nicht geht.
   Er meldet es (`SANDBOX_033`), aber er startet.
 
-### W8 Eine Sitzung laufen lassen und zurückkommen
+### W8 Eine Session laufen lassen und zurückkommen
 
 | | App | Terminal |
 |---|---|---|
@@ -748,17 +748,17 @@ Was fehlt oder verwirrt:
 | Zurückkommen | Startfenster, „Running", „Attach": 1 Schritt | `humanitl go` im selben Ordner oder `humanitl sandbox attach` von überall: 1 Schritt |
 | Ohne Klick sichtbar | „Running" mit „No terminal attached"; Tray-Symbol mit Zahl; nach der Rückkehr das Banner „The agent has been waiting …" mit „Jump to oldest" | `humanitl sessions`: Zustand und `no terminal attached` |
 
-Die Sitzung läuft im Daemon weiter. Angehaltene Anfragen warten bis zur Frist und werden dann
+Die Session läuft im Hintergrunddienst weiter. Wartende Anfragen warten bis zur Frist und werden dann
 blockiert, nie erlaubt.
 
 Was fehlt oder verwirrt:
 
-- Nur `humanitl go` hängt beim Schließen ab (`terminal.on_close = "detach"`). `humanitl run`
-  stoppt seine Sitzung beim Schließen immer, die App lässt sie immer laufen. Kein Hinweis sagt
+- Nur `humanitl go` lässt die Session beim Schließen weiterlaufen (`terminal.on_close = "detach"`). `humanitl run`
+  stoppt seine Session beim Schließen immer, die App lässt sie immer laufen. Kein Hinweis sagt
   beim ersten Schließen, welches von beiden gerade geschah.
-- Im Terminal gibt es nach dem Anhängen keine Zeile darüber, was seit dem Abhängen geschah.
-- Ein Daemon trägt eine Sitzung. Ein Start in einem zweiten Projekt ist `CLI_005`.
-- `humanitl sessions` nennt einen Zustand der einen Sitzung; eine Liste mit mehreren Zuständen
+- Im Terminal gibt es nach dem Wiederöffnen keine Zeile darüber, was seither geschah.
+- Ein Hintergrunddienst trägt eine Session. Ein Start in einem zweiten Projekt ist `CLI_005`.
+- `humanitl sessions` nennt einen Zustand der einen Session; eine Liste mit mehreren Zuständen
   gibt es nicht.
 
 ### W9 Einen Wert für alle Projekte oder ein Projekt setzen und seine Herkunft sehen
@@ -773,16 +773,16 @@ Was fehlt oder verwirrt:
 Was fehlt oder verwirrt:
 
 - Die App zeigt keine Herkunft und hat kein allgemeines Zurücksetzen. Der Katalog liefert die
-  Herkunft je Zeile; gezeichnet wird nur die Sperre einer Firmenvorgabe. Die Texte „Source" und „Reset to default" stehen im Glossar und in
+  Herkunft je Zeile; gezeichnet wird nur die Sperre der Firma. Die Texte „Source" und „Reset to default" stehen im Glossar und in
   den ARB-Dateien und werden nirgends benutzt.
 - Die App kann keinen Wert für ein Projekt setzen außer über den Erststart. Die Einstellungen
-  sind dort immer global.
+  gelten dort immer für alle Projekte.
 - „Projekt" meint zwei Speicherorte mit verschiedenen Schlüsseln (Abschnitt 2.1). `config set
   --project` und `settings --project` schreiben nicht an dieselbe Stelle.
-- `config get --origin` kennt Projektwahl und Sperre nicht und sagt das nicht.
+- `config get --origin` kennt Projekteinstellungen und Sperre nicht und sagt das nicht.
 - 61 Schlüssel haben kein Bedienelement, 59 davon sind in keiner Ansicht zu sehen. Die Stufen `basic`, `advanced`, `expert` ordnen
   nichts.
-- `config set` nennt in seiner Rückmeldung die Ebene (`global` oder das Projekt-Profil); eine Übersicht, was vom
+- `config set` nennt in seiner Rückmeldung die Ebene (`global` oder das Profil im Repository); eine Übersicht, was vom
   Standard abweicht, und eine Erklärung je Schlüssel im Terminal gibt es nicht.
 - Sechs Schlüssel der Terminal-Ansichten (`terminal.*`, `ui.terminal_notices`) lassen sich in
   `humanitl settings` nicht ändern.
@@ -795,17 +795,17 @@ Was fehlt oder verwirrt:
 | Schritte | 4 | 2 |
 | Ohne Klick sichtbar | die Projekte zur Wahl, „Sessions without a project", der Schalter für wartende Änderungen | der Plan: jeder Posten mit Größe, und was bleibt |
 
-Der Daemon löscht nur genau den Plan, der gezeigt wurde. Der Projektordner und die Audit-Kette
-stehen nie in einem Plan. Fristen laufen von selbst: Aufzeichnungen nach 180 Tagen
-(`recorder.retention_days`), die Audit-Kette nie (`audit.retention_days = 0`).
+Der Hintergrunddienst löscht nur genau den Plan, der gezeigt wurde. Der Projektordner und das
+manipulationserkennbare Protokoll stehen nie in einem Plan. Fristen laufen von selbst: Aufzeichnungen nach 180 Tagen
+(`recorder.retention_days`), das manipulationserkennbare Protokoll nie (`audit.retention_days = 0`).
 
 Was fehlt oder verwirrt:
 
 - Wie viel Platz was belegt, sieht man erst im Plan, nicht vorher und nicht je Kategorie.
 - `--older-than` und `humanitl projects forget` gibt es nur in der Kommandozeile.
 - Drei Wörter stehen nebeneinander: „clean" (Aufzeichnungen, auf Wunsch Wahl und Eintrag),
-  „forget" (Wahl und Eintrag, Aufzeichnungen bleiben), „discard" (wartende Änderungen). Das Depot
-  eines Agenten entfernt ein vierter Ort (`agents remove`, Einstellungen, Agents).
+  „forget" (Wahl und Eintrag, Aufzeichnungen bleiben), „discard" (wartende Änderungen). Die isolierte
+  Installation eines Agenten entfernt ein vierter Ort (`agents remove`, Einstellungen, Agents).
 - Die Fristen stehen nur in der Datei. Der Abschnitt „Retention" im Audit der App erklärt sie
   mit festem Text und einem Befehl zum Kopieren; die wirksamen Werte zeigt er nicht.
 
@@ -813,10 +813,10 @@ Was fehlt oder verwirrt:
 
 | | App | Terminal |
 |---|---|---|
-| Selbsttest | in einer laufenden Sitzung Sandbox, „Isolation": 2 Schritte; die Statusleiste zeigt „3/3 isolation checks passed" ohne Klick | `humanitl sandbox check`: 1 Schritt, Exit 3 bei einem Fehlschlag; `humanitl doctor --probe` prüft jedes zugelassene Backend |
-| Kette prüfen | Audit (`Ctrl+5`), „Check now": 2 Schritte | `humanitl audit verify`: 1 Schritt |
+| Selbsttest | in einer laufenden Session Sandbox, „Isolation": 2 Schritte; die Statusleiste zeigt „3/3 isolation checks passed" ohne Klick | `humanitl sandbox check`: 1 Schritt, Exit 3 bei einem Fehlschlag; `humanitl doctor --probe` prüft jedes zugelassene Backend |
+| Protokoll prüfen | Audit (`Ctrl+5`), „Check now": 2 Schritte | `humanitl audit verify`: 1 Schritt |
 | Export | „Export", Format, Datei: 3 Schritte | `humanitl audit export --format jsonl --out DATEI`: 1 Schritt |
-| Zusammen | 7 Schritte, und nur mit laufender Sitzung | 3 Befehle |
+| Zusammen | 7 Schritte, und nur mit laufender Session | 3 Befehle |
 
 Schon da sind: die Messung der drei Garantien in der laufenden Sandbox mit Beleg je Zeile, die
 gezählten Versuche an der einen Tür vorbei, die Warnungen der Prüfung (ohne Schlüssel, Records
@@ -824,7 +824,7 @@ hinter dem letzten Anker), Export als JSONL und CSV mit Zeitraum, der Export des
 
 Was fehlt oder verwirrt:
 
-- Ohne Sitzung kann die App die Garantien nicht messen; `sandbox check` und `doctor --probe` hat
+- Ohne Session kann die App die Garantien nicht messen; `sandbox check` und `doctor --probe` hat
   sie nicht.
 - Ein Befehl, der Selbsttest und Kettenprüfung bündelt, fehlt, ebenso ein Bericht, den ein
   Mensch ohne das Werkzeug lesen kann.
@@ -848,8 +848,8 @@ Was fehlt oder verwirrt:
 
 - Den Weg vom Fehler des Agenten zur Ursache geht der Mensch selbst: Verlauf filtern, Zeile
   finden, Regel nachschlagen. Eine Frage „warum" an einer Stelle gibt es nicht.
-- Eine abgelaufene Frist ist im Terminal der Sitzung unsichtbar.
-- Das Journal des Daemons hat keinen Ort in der App.
+- Eine abgelaufene Frist ist im Terminal der Session unsichtbar.
+- Das Journal des Hintergrunddienstes hat keinen Ort in der App.
 - Nicht jeder Befund trägt eine Abhilfe als Knopf; welche Codes ohne `fix` sind, ist nicht
   gezählt worden und gehört in das Issue, das die Abhilfen prüft.
 
@@ -865,14 +865,14 @@ sind.
 | `sandbox.work_mode` | `"rw"` | `"ro"` | Mit `sandbox.mode = "auto"` schreibt der Agent in eine Schicht, wo das System sie kann; sonst direkt in den Ordner. |
 | `sandbox.mode` | `"auto"` | `"disposable"` | `auto` weicht mit `SANDBOX_033` auf `direct` aus. `disposable` lehnt den Start ab, wo die Schicht nicht geht (`SANDBOX_030`). |
 | `sandbox.min_isolation` | `"policy"` | `"kernel"` | Die Vorgabe ist die schwächste der drei Stufen, nicht `namespaces`. Unter Linux startet trotzdem nichts unter `namespaces`, weil kein Backend dort schwächer ist. |
-| `sandbox.backend` | `"auto"` | `"qemu"` | `auto` ist bubblewrap unter Linux und Seatbelt unter macOS, nie die Kernel-Stufe, auch wo sie verfügbar ist. |
+| `sandbox.backend` | `"auto"` | `"qemu"` | `auto` ist bubblewrap unter Linux und Seatbelt unter macOS, nie die Stufe „Eigener Kernel", auch wo sie verfügbar ist. |
 | `hold.hard_block_checksum_secrets` | `false` | `true` | Aus heißt: Eine Regel oder eine Freigabe kann ein prüfsummen-sicheres Secret unverändert senden. |
 | `tls.trust_system_store` | `true` | `false` | An heißt: Jede auf dem System installierte CA gilt beim Ziel. |
-| `update.check` | `true` | `false` | Einmal am Tag eine Anfrage an GitHub. Sie sendet nichts über den Nutzer, ist aber Verkehr des Daemons ohne Zutun. |
+| `update.check` | `true` | `false` | Einmal am Tag eine Anfrage an GitHub. Sie sendet nichts über den Nutzer, ist aber Verkehr des Hintergrunddienstes ohne Zutun. |
 | `ui.notifications` | `true` | `false`, oder nur ein Zähler | Die Benachrichtigung zeigt Host, Methode und Pfad und trägt „Allow" und „Block"; bei einer Anfrage mit offenem Fund fehlt „Allow" (`tray/attention_text.dart`). |
-| `agents.source` | `"host"` | `"depot"` | `host` nimmt das Programm des Agenten vom Rechner, nicht seine Konfiguration: Die Sandbox bekommt ein frisches Home. `depot` hält Programm, Konfiguration und Anmeldung beim Daemon. |
-| `agents.encrypt_credentials` | `false` | `true` | Anmeldungen im Depot liegen unverschlüsselt, mit Dateirechten geschützt. |
-| `agents.<id>.credential_writeback` (fünf Schlüssel) | `true` | `false` | Eine Sitzung darf die geprüfte Zugangsdatei ins Depot zurückschreiben. |
+| `agents.source` | `"host"` | `"depot"` | `host` nimmt das Programm des Agenten vom Rechner, nicht seine Konfiguration: Die Sandbox bekommt ein frisches Home. `depot` hält Programm, Konfiguration und Anmeldung beim Hintergrunddienst. |
+| `agents.encrypt_credentials` | `false` | `true` | Anmeldungen isoliert installierter Agenten liegen unverschlüsselt, mit Dateirechten geschützt. |
+| `agents.<id>.credential_writeback` (fünf Schlüssel) | `true` | `false` | Eine Session darf die geprüfte Zugangsdatei in die isolierte Installation zurückschreiben. |
 | `agent.pi.web_access` | `"auto"` | `"off"` | Lädt eine Erweiterung, sobald sie installiert ist. |
 | `egress.proxy_resolve` | `"proxy"` | `"humanitl"` | Wirkt nur mit `egress.proxy`. Mit `proxy` prüft Humanitl private Adressen hinter einem öffentlichen Namen nicht selbst. |
 | `llm.passthrough_paths` | `["/v1/","/api/"]` | die Inferenz-Endpunkte allein | Der Adapter ersetzt die beiden Präfixe durch die Endpunkte, die Inferenz machen; wirksam ist die Vorgabe also enger als ihr Text. |
@@ -882,15 +882,15 @@ Vorgaben ohne eigenen Schlüssel:
 | Verhalten | Heute | Dichter wäre |
 |---|---|---|
 | Agent mit Cloud-Inferenz (Claude Code, Codex, Antigravity CLI) | startet nach einer einmaligen Bestätigung je Agent und Anbieter; `--yes` bestätigt mit. Danach eine Zeile bei jedem Start. | ab Werk gesperrt, mit eigenem Schalter und Herkunft |
-| Modellserver außerhalb des eigenen Netzes | `--llm URL` setzt für einen Lauf eine Durchleitung, die nicht angehalten wird und eigene Block-Regeln überholt; `LLM_006` warnt, die Sitzung startet. | Ablehnung ohne ausdrückliche Freigabe |
-| Durchleitung zum Modellserver | wird aufgezeichnet, nie angehalten | bleibt; sie ist erklärt und sichtbar |
-| Wartungslauf des Depots (`agents install`, `update`, `login`) | die Hosts des Herstellers gehen ohne Anhalten durch; nur auf ausdrücklichen Befehl | bleibt |
+| Modellserver außerhalb des eigenen Netzes | `--llm URL` setzt für eine Session eine Durchleitung, die nie auf eine Entscheidung wartet und eigene Block-Regeln überholt; `LLM_006` warnt, die Session startet. | Ablehnung ohne ausdrückliche Freigabe |
+| Durchleitung zum Modellserver | wird aufgezeichnet, wartet nie auf Entscheidung | bleibt; sie ist erklärt und sichtbar |
+| Wartungslauf der isolierten Installation (`agents install`, `update`, `login`) | die Hosts des Herstellers gehen durch, ohne auf eine Entscheidung zu warten; nur auf ausdrücklichen Befehl | bleibt |
 | Abbild ziehen (`sandbox image pull`) | direkt über das Netz, nicht durch den Proxy; fragt vorher | bleibt |
-| Abhängen beim Schließen (`terminal.on_close = "detach"`) | die Sitzung läuft unbeaufsichtigt weiter; abgelaufene Fristen blockieren | kein Dichtheitsthema, aber eines der Aufsicht |
+| Im Hintergrund weiterlaufen beim Schließen (`terminal.on_close = "detach"`) | die Session läuft unbeaufsichtigt weiter; abgelaufene Fristen blockieren | kein Dichtheitsthema, aber eines der Aufsicht |
 
 Schon dicht sind: Die mitgelieferten Regeln in `rules/default.yaml` enthalten kein `allow`, es
-gibt also keine Start-Allowlist. Eine Anfrage ohne Regel wird angehalten, eine abgelaufene Frist
-blockiert. `findings.enabled` ist an. Die Pause des Anhaltens ist aus, fragt vor dem Einschalten
+gibt also keine Start-Allowlist. Eine Anfrage ohne Regel wartet auf eine Entscheidung, eine abgelaufene Frist
+blockiert. `findings.enabled` ist an. Die Pause der Entscheidungen ist aus, fragt vor dem Einschalten
 und lässt sich nicht dauerhaft setzen. Die Untergrenze der Isolation lässt sich von keiner Ebene
 senken.
 
@@ -901,22 +901,22 @@ Datei, und die Herkunft zeigt die App nirgends.
 ## 6. Lückenliste je Ablauf
 
 Je Ablauf, was die späteren Issues von Sprint 9 hinzufügen, ändern oder nur erreichbar machen
-müssen. „Erreichbar machen" heißt: Die Fähigkeit ist im Daemon und in der Kommandozeile da.
+müssen. „Erreichbar machen" heißt: Die Fähigkeit ist im Hintergrunddienst und in der Kommandozeile da.
 
 | Ablauf | Hinzufügen | Ändern | Nur erreichbar machen |
 |---|---|---|---|
 | W1 | Folgen in der Zeile der Vorgaben; Modellserver im Erststart anlegen | ein Startweg und eine Ordner-Regel statt drei und zwei; Setup auf die Prüfung der Maschine zurückführen | nichts; der Erststart auf einem Bildschirm mit Modellserver und Stufe steht |
-| W2 | Wahl „nur diese Sitzung" in der App und im laufenden Terminal | Umschalter der Statusleiste nicht mehr auf den globalen Standard; einen Speicherort je Projekt benennen | `llm.server` je Lauf, Projekt und Profil; Herkunft des Servers aus `sandbox plan` |
-| W3 | Ansicht der Instruktionsdatei; Liste der Erweiterungen mit Art und Netzbedarf für Depot-Agenten | „Agent" und „Agents" zusammenführen; Seite der Agenten in `humanitl settings` über die Quelle hinaus | Version, Quelle, Anmeldung, Update und `agents config --show`, in der App schon vollständig |
+| W2 | Wahl „nur diese Session" in der App und im laufenden Terminal | Umschalter der Statusleiste nicht mehr auf den Standard für alle Projekte; einen Speicherort je Projekt benennen | `llm.server` je Session, Projekt und Profil; Herkunft des Servers aus `sandbox plan` |
+| W3 | Ansicht der Instruktionsdatei; Liste der Erweiterungen mit Art und Netzbedarf für isoliert installierte Agenten | „Agent" und „Agents" zusammenführen; Seite der Agenten in `humanitl settings` über die Quelle hinaus | Version, Quelle, Anmeldung, Update und `agents config --show`, in der App schon vollständig |
 | W4 | Zahl, Ziel und Restzeit im Terminal ohne Ansichtswechsel; sichtbarer Ablauf einer Frist im Terminal | `Enter` in der Warteschlange; Inhalt und Knöpfe der Benachrichtigung ab Werk aus; eine Benennung der Dauer | Bündelung je Ziel, Dauer der Regel, Sammelentscheidung, „Undo", Notiz |
-| W5 | Zählen der Treffer im Daemon; Erkennen überdeckter Regeln; Ansicht der Regeln im Terminal | Kennung einer Regel, die sich tippen lässt | `rules test` in die App; `dry-run` in „Remember" |
+| W5 | Zählen der Treffer im Hintergrunddienst; Erkennen überdeckter Regeln; Ansicht der Regeln im Terminal | Kennung einer Regel, die sich tippen lässt | `rules test` in die App; `dry-run` in „Remember" |
 | W6 | Zusammenfassung, Marken für riskante Dateien, Archiv mit Zurück | Wortlaut von „Apply selected"; Frage am Ende auch bei `humanitl run` | Prüfung aus dem Startfenster; `sessions summary` in die App |
 | W7 | eine Ansicht der Reichweite; Bedienelement für die Untergrenze | die Namen der Stufen nach Abschnitt 7, das Backend als zweite Angabe; `auto` beim Ordnermodus | Liste der Backends, Plan und Kommandozeile vor dem ersten Start |
-| W8 | Zeile „seit dem Abhängen"; Hinweis beim ersten Schließen | gleiches Verhalten beim Schließen für `run` und `go` | Abhängen, Anhängen und „Running" stehen |
-| W9 | Herkunft und ein allgemeines Zurücksetzen in der App; Projekt-Sicht der Einstellungen in der App; Übersicht der Abweichungen | die zwei Projekt-Ebenen in der Bedienung zu einer zusammenführen (Abschnitt 7); Stufen wirksam machen oder streichen; `config get --origin` um Projektwahl und Sperre ergänzen | Herkunft je Zeile aus dem Katalog; `config set --project` |
+| W8 | Zeile „seit dem Verlassen der Session"; Hinweis beim ersten Schließen | gleiches Verhalten beim Schließen für `run` und `go` | Weiterlaufen im Hintergrund, Wiederöffnen und „Running" stehen |
+| W9 | Herkunft und ein allgemeines Zurücksetzen in der App; Projekt-Sicht der Einstellungen in der App; Übersicht der Abweichungen | die zwei Projekt-Ebenen in der Bedienung zu einer zusammenführen (Abschnitt 7); Stufen wirksam machen oder streichen; `config get --origin` um Projekteinstellungen und Sperre ergänzen | Herkunft je Zeile aus dem Katalog; `config set --project` |
 | W10 | Größen vor dem Plan und je Kategorie | Wörter für Aufräumen, Vergessen, Verwerfen | `--older-than` und `forget` in die App |
-| W11 | ein gebündelter Befehl; ein lesbarer Bericht; „was wir nicht schützen" in der Oberfläche | nichts | `sandbox check` und `doctor --probe` in die App, ohne Sitzung |
-| W12 | die Kette vom Fehler des Agenten zur Ursache; Journal in der App | Ablauf einer Frist als Ereignis im Terminal | `rules test`, „Decided by", `flows show` als Bausteine |
+| W11 | ein gebündelter Befehl; ein lesbarer Bericht; „was wir nicht schützen" in der Oberfläche | nichts | `sandbox check` und `doctor --probe` in die App, ohne Session |
+| W12 | den Weg vom Fehler des Agenten zur Ursache; Journal in der App | Ablauf einer Frist als Ereignis im Terminal | `rules test`, „Decided by", `flows show` als Bausteine |
 
 Über die Abläufe hinweg, in der Reihenfolge ihres Gewichts:
 
@@ -924,13 +924,13 @@ müssen. „Erreichbar machen" heißt: Die Fähigkeit ist im Daemon und in der K
    liefert der Katalog schon; `humanitl settings` zeichnet sie.
 2. **Zwei Projekt-Ebenen unter einem Namen**, und `llm.server` liegt je nach Befehl in der
    einen oder der anderen.
-3. **Das Terminal der Sitzung zeigt keinen Zustand.** Angehaltene Anfragen klingeln, abgelaufene
+3. **Das Terminal der Session zeigt keinen Zustand.** Wartende Anfragen klingeln, abgelaufene
    Fristen sind unsichtbar, und die App ist ab Werk der Ort der Entscheidung.
 4. **61 von 95 Schlüsseln lassen sich nur in der Datei ändern**, darunter die Untergrenze der Isolation, der
    harte Block für Secrets und alle Schlüssel der Terminal-Ansichten. Die Stufen ordnen nichts.
 5. **Mehrere Startwege mit verschiedenen Regeln**: `go` und das Startfenster gegen `run`, Setup
    und die Sandbox-Seite.
-6. **Die Firmenvorgabe hat keine Datei.** Jede Zusage des Sprints, die „Firma" oder „Vorgabe"
+6. **Die Sperre der Firma hat keine Datei.** Jede Zusage des Sprints, die „Firma" oder „Vorgabe"
    nennt, braucht zuerst die Stelle, an der eine Sperre entsteht.
 
 ## 7. Was der Plan von Sprint 9 anders annimmt
@@ -945,8 +945,8 @@ Der Abgleich mit dem Tracking-Issue des Sprints. Die Nummern sind die seiner Lis
 | 1.8, jede Diagnose mit Abhilfe | das Feld `fix` am Diagnostic, der Block der Kommandozeile, der Knopf in der App. Offen ist die Zählung der Codes ohne `fix`. |
 | 2.2 und 2.3, Suche in den Einstellungen | in der App und in `humanitl settings`. |
 | 2.3, Herkunft in der Einstellungs-TUI | je Zeile vorhanden. |
-| 2.4, `config set` nennt seine Ebene | die Rückmeldung nennt `global`; `--project` schreibt in das Projekt-Profil. |
-| 2.5, Sitzungsebene | in der Kommandozeile für Modellserver, Stufe (hebt nur), Ordnermodus und Agent vorhanden; in der App für Ordnermodus und Backend. Offen sind die Auswahl in den Oberflächen und das Netz. |
+| 2.4, `config set` nennt seine Ebene | die Rückmeldung nennt `global`; `--project` schreibt in das Profil im Repository. |
+| 2.5, Session-Ebene | in der Kommandozeile für Modellserver, Stufe (hebt nur), Ordnermodus und Agent vorhanden; in der App für Ordnermodus und Backend. Offen sind die Auswahl in den Oberflächen und das Netz. |
 | 2.6, der aktive Server als sichtbare Regel | die Durchleitung steht als eigene Regel in der Liste und in jeder Aufzeichnung. |
 | 2.8, Agentenseite in der App | Kategorie „Agents" mit Version, Quelle, Signatur, Anmeldung, Update, Konfiguration. Offen sind die Instruktionsdatei, Optionen je Agent und die Seite im Terminal. |
 | 2.11, Erststart auf einem Bildschirm | in App und Terminal vorhanden, mit Modellserver und Isolation als Feldern. |
@@ -954,7 +954,7 @@ Der Abgleich mit dem Tracking-Issue des Sprints. Die Nummern sind die seiner Lis
 | 3.3, Vorschau und Rückgängig | „Dry run" im Editor der Regel, „Undo" nach dem Speichern und dem Löschen. Offen ist die Vorschau in „Remember". |
 | 3.4, Reihenfolge und Verschieben | der Text der Auswertungsfolge, Ziehen und `Alt+Up`, die Anzeige abgelaufener Regeln. |
 | 3.5, Aktionsknöpfe der Benachrichtigung | vorhanden und ab Werk an; der Punkt ist eine Änderung der Vorgabe, kein Bau. |
-| 4.2, `attach` ohne Argument | `humanitl sandbox attach` nimmt schon keines; ein Daemon hat eine Sitzung. |
+| 4.2, `attach` ohne Argument | `humanitl sandbox attach` nimmt schon keines; ein Hintergrunddienst hat eine Session. |
 | 4.5, Größen beim Aufräumen | je Posten im Plan vorhanden. |
 | 4.6, Exit-Codes und `--json` | dokumentiert in der Hilfe von `humanitl` und in [`cli.md`](cli.md). Offen sind `--non-interactive` und die Vervollständigung. |
 
@@ -966,7 +966,7 @@ Der Abgleich mit dem Tracking-Issue des Sprints. Die Nummern sind die seiner Lis
 | Die App zeigt Herkunft und Sperren aus dem Katalog. | Sie zeigt die Sperren. Die Herkunft kommt an und wird nicht gezeichnet. |
 | Es gibt eine Ebene „Firma" (Einstellungsmodell, Cloud-Sperre 2.7). | Es gibt den Mechanismus der Sperre, aber keine Vorgabedatei; heute entsteht nie eine Sperre. |
 | In diesem Sprint gibt es keine Projektdatei im Repository. | Es gibt sie seit HUM-066: `<projekt>/.humanitl/profile.toml` mit `[config]` und `[rules]`. Entschieden am 2026-11-23, siehe unten: Sie bleibt, eine neue kommt nicht dazu. |
-| Die Ebenen heißen Standard, Meins, Projekt, Sitzung, Firma. | Zwischen „Meins" und „Projekt" liegen heute Profile (`profiles/*.toml`, `--profile`), und „Projekt" sind technisch zwei Ebenen; für die Bedienung werden sie eine, siehe unten. |
+| Die Ebenen heißen Standard, Meins, Projekt, Session, Firma. | Zwischen „Meins" und „Projekt" liegen heute Profile (`profiles/*.toml`, `--profile`), und „Projekt" sind technisch zwei Ebenen; für die Bedienung werden sie eine, siehe unten. |
 | Die Isolationsstufen heißen Prozess-Sandbox, Container, Micro-VM. | Die drei Stufen des Codes sind `policy` (Seatbelt), `namespaces` (bubblewrap und Podman) und `kernel` (qemu). Prozess-Sandbox und Container sind dieselbe Stufe. Entschieden am 2026-11-23, siehe unten: Die Namen folgen den Stufen des Codes. |
 | Treffer und letzter Treffer je Regel lassen sich anzeigen (3.4). | `hit_count` steht im Vertrag und ist immer 0; gezählt wird nicht. |
 | Einfach- und Expertenansicht bauen auf den Stufen auf (2.1). | Die Stufen stehen im Schema, aber kein Client liest sie; ihre Verteilung (10, 50, 35) ist nie an einer Oberfläche geprüft worden. |
@@ -989,12 +989,12 @@ nach dem ursprünglichen Wortlaut des Plans.
    Das Sandbox-Backend steht als zweite Angabe neben der Stufe und ist nicht ihr Name. Die
    drei Sätze von Namen aus W7 werden damit einer.
 2. **Projekt-Ebenen.** In der Bedienung gibt es eine Ebene, „dieses Projekt". Technisch
-   bleiben beide: die Projektwahl beim Daemon und das Projekt-Profil im Repository. Wohin
+   bleiben beide: die Projekteinstellungen beim Hintergrunddienst und das Profil im Repository. Wohin
    welcher Befehl schreibt, legt das ADR zum Einstellungsmodell fest (#80); der Vorschlag ist,
-   dass jeder Befehl und jede Ansicht in die Projektwahl des Daemons schreibt. Ein Wert aus
+   dass jeder Befehl und jede Ansicht in die Projekteinstellungen des Hintergrunddienstes schreibt. Ein Wert aus
    der Datei im Repository trägt die Marke „aus dem Repository". Eine neue Projektdatei
    entsteht nicht. Offen für #80 bleiben damit die beiden Befehle, die heute in das
-   Projekt-Profil schreiben (`config set --project`, `llm server assign --project`), und die
+   Profil im Repository schreiben (`config set --project`, `llm server assign --project`), und die
    Bestätigung je Ordner, die eine Wahl von `llm.server` aus dem Repository braucht.
 
 [`guides/first-session.md`](guides/first-session.md) beschreibt noch den Weg vor dem

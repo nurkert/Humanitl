@@ -20,7 +20,7 @@ fn render() -> String {
     // HUM-059: jede Seite unter `docs/` nennt den Stand, für den sie gilt.
     out.push_str("Applies to: Humanitl 0.1\n\n");
     out.push_str(
-        "<!-- Erzeugt aus daemon/crates/core-types/src/diagnostics/codes.rs.\n     \
+        "<!-- Erzeugt aus `daemon/crates/core-types/src/diagnostics/codes.rs`.\n     \
          Nicht von Hand ändern: `UPDATE_DIAG_DOCS=1 cargo test -p humanitl-core --test diag_docs` \
          schreibt die Datei neu. -->\n\n",
     );
@@ -36,7 +36,7 @@ fn render() -> String {
     for area in AREAS {
         let _ = writeln!(
             out,
-            "| {} | `{}` | {:03} | {:03} | {} |",
+            "| `{}` | `{}` | {:03} | {:03} | {} |",
             area.area, area.prefix, area.first, area.last, area.note
         );
     }
@@ -48,7 +48,7 @@ fn render() -> String {
         if codes.is_empty() {
             continue;
         }
-        let _ = writeln!(out, "### Bereich {}\n", area.area);
+        let _ = writeln!(out, "### Bereich `{}`\n", area.area);
         for info in codes {
             let _ = writeln!(out, "#### {}\n", info.code);
             let _ = writeln!(out, "{}\n", info.title);

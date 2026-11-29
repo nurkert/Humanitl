@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Die vollständige Konfiguration eines Humanitl-Laufs.\n\n`deny_unknown_fields` zusammen mit `default` ist Absicht: fehlende Gruppen\nsind erlaubt, Tippfehler nicht.",
+  "description": "Die vollständige Konfiguration von Humanitl.\n\n`deny_unknown_fields` zusammen mit `default` ist Absicht: fehlende Gruppen\nsind erlaubt, Tippfehler nicht.",
   "properties": {
     "agent": {
       "additionalProperties": false,
@@ -65,7 +65,7 @@
           "properties": {
             "web_access": {
               "default": "auto",
-              "description": "Lädt die pi-Erweiterung `pi-web-access` (Websuche und Abruf von Seiten), wenn sie global installiert ist (`sudo npm install -g --ignore-scripts pi-web-access`). `auto` lädt sie, wenn die Sandbox sie findet, `on` ebenso und meldet `AGENT_007`, wenn sie fehlt, `off` lädt sie nie. Jede Anfrage der Erweiterung geht wie jede andere durch den Proxy. Im Projekt-Profil gesperrt: fremden Code in den Agenten zu laden, entscheidet der Nutzer.",
+              "description": "Lädt die pi-Erweiterung `pi-web-access` (Websuche und Abruf von Seiten), wenn sie mit `npm install -g` installiert ist (`sudo npm install -g --ignore-scripts pi-web-access`). `auto` lädt sie, wenn die Sandbox sie findet, `on` ebenso und meldet `AGENT_007`, wenn sie fehlt, `off` lädt sie nie. Jede Anfrage der Erweiterung geht wie jede andere durch den Proxy. Im Profil im Repository gesperrt: fremden Code in den Agenten zu laden, entscheidet der Nutzer.",
               "oneOf": [
                 {
                   "const": "auto",
@@ -127,7 +127,7 @@
         },
         "source": "host"
       },
-      "description": "Woher die Agenten kommen: vom Host oder aus dem Depot des Daemons (ADR-0023). Nicht zu verwechseln mit `agent`, das den Adapter einer Sitzung wählt.",
+      "description": "Woher die Agenten kommen: vom Host oder isoliert installiert (ADR-0023). Nicht zu verwechseln mit `agent`, das den Adapter einer Session wählt.",
       "properties": {
         "agy": {
           "additionalProperties": false,
@@ -140,14 +140,14 @@
           "properties": {
             "credential_writeback": {
               "default": true,
-              "description": "Ob eine Sitzung die geprüfte Zugangsdatei des Agenten ins Depot zurückschreiben darf, damit eine erneuerte Anmeldung die Sitzung überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Sitzung im Depot. Im Projekt-Profil gesperrt.",
+              "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
               "type": "boolean",
               "x-project-scope": "denied",
               "x-tier": "expert"
             },
             "inference": {
               "default": "model-server",
-              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Projekt-Profil gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
+              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Profil im Repository gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
               "oneOf": [
                 {
                   "const": "model-server",
@@ -165,7 +165,7 @@
             },
             "source": {
               "default": null,
-              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält das Depot, bis `humanitl agents remove` es entfernt. Im Projekt-Profil gesperrt; die Projektwahl des Erststart-Bildschirms darf sie je Projekt setzen, eine Sperre der Firmenvorgabe nicht.",
+              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält die isolierte Installation, bis `humanitl agents remove` sie entfernt. Im Profil im Repository gesperrt; die Projekteinstellungen des Erststart-Bildschirms dürfen sie je Projekt setzen, eine Sperre der Firma nicht.",
               "enum": [
                 "host",
                 "depot",
@@ -194,14 +194,14 @@
           "properties": {
             "credential_writeback": {
               "default": true,
-              "description": "Ob eine Sitzung die geprüfte Zugangsdatei des Agenten ins Depot zurückschreiben darf, damit eine erneuerte Anmeldung die Sitzung überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Sitzung im Depot. Im Projekt-Profil gesperrt.",
+              "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
               "type": "boolean",
               "x-project-scope": "denied",
               "x-tier": "expert"
             },
             "inference": {
               "default": "model-server",
-              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Projekt-Profil gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
+              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Profil im Repository gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
               "oneOf": [
                 {
                   "const": "model-server",
@@ -219,7 +219,7 @@
             },
             "source": {
               "default": null,
-              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält das Depot, bis `humanitl agents remove` es entfernt. Im Projekt-Profil gesperrt; die Projektwahl des Erststart-Bildschirms darf sie je Projekt setzen, eine Sperre der Firmenvorgabe nicht.",
+              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält die isolierte Installation, bis `humanitl agents remove` sie entfernt. Im Profil im Repository gesperrt; die Projekteinstellungen des Erststart-Bildschirms dürfen sie je Projekt setzen, eine Sperre der Firma nicht.",
               "enum": [
                 "host",
                 "depot",
@@ -248,14 +248,14 @@
           "properties": {
             "credential_writeback": {
               "default": true,
-              "description": "Ob eine Sitzung die geprüfte Zugangsdatei des Agenten ins Depot zurückschreiben darf, damit eine erneuerte Anmeldung die Sitzung überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Sitzung im Depot. Im Projekt-Profil gesperrt.",
+              "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
               "type": "boolean",
               "x-project-scope": "denied",
               "x-tier": "expert"
             },
             "inference": {
               "default": "model-server",
-              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Projekt-Profil gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
+              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Profil im Repository gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
               "oneOf": [
                 {
                   "const": "model-server",
@@ -273,7 +273,7 @@
             },
             "source": {
               "default": null,
-              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält das Depot, bis `humanitl agents remove` es entfernt. Im Projekt-Profil gesperrt; die Projektwahl des Erststart-Bildschirms darf sie je Projekt setzen, eine Sperre der Firmenvorgabe nicht.",
+              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält die isolierte Installation, bis `humanitl agents remove` sie entfernt. Im Profil im Repository gesperrt; die Projekteinstellungen des Erststart-Bildschirms dürfen sie je Projekt setzen, eine Sperre der Firma nicht.",
               "enum": [
                 "host",
                 "depot",
@@ -293,7 +293,7 @@
         },
         "encrypt_credentials": {
           "default": false,
-          "description": "Ob die Zugangsdateien im Depot verschlüsselt liegen (ChaCha20-Poly1305, HUM-523). Der Schlüssel liegt nur im Schlüsselbund des Systems, nie in einer Datei neben den Daten; ohne erreichbaren Schlüsselbund lehnt der Daemon `true` ab. Umschalten über `humanitl config set agents.encrypt_credentials` oder den Schalter im Abschnitt Agenten: Der Daemon verschlüsselt oder entschlüsselt dabei die vorhandenen Dateien. Der Daemon entschlüsselt für jede Sitzung in ihre Arbeitskopie. Im Projekt-Profil gesperrt.",
+          "description": "Ob die Zugangsdateien isoliert installierter Agenten verschlüsselt liegen (ChaCha20-Poly1305, HUM-523). Der Schlüssel liegt nur im Schlüsselbund des Systems, nie in einer Datei neben den Daten; ohne erreichbaren Schlüsselbund lehnt der Hintergrunddienst `true` ab. Umschalten über `humanitl config set agents.encrypt_credentials` oder den Schalter im Abschnitt Agenten: Der Hintergrunddienst verschlüsselt oder entschlüsselt dabei die vorhandenen Dateien. Der Hintergrunddienst entschlüsselt für jede Session in ihre Arbeitskopie. Im Profil im Repository gesperrt.",
           "type": "boolean",
           "x-project-scope": "denied",
           "x-tier": "advanced"
@@ -309,14 +309,14 @@
           "properties": {
             "credential_writeback": {
               "default": true,
-              "description": "Ob eine Sitzung die geprüfte Zugangsdatei des Agenten ins Depot zurückschreiben darf, damit eine erneuerte Anmeldung die Sitzung überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Sitzung im Depot. Im Projekt-Profil gesperrt.",
+              "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
               "type": "boolean",
               "x-project-scope": "denied",
               "x-tier": "expert"
             },
             "inference": {
               "default": "model-server",
-              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Projekt-Profil gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
+              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Profil im Repository gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
               "oneOf": [
                 {
                   "const": "model-server",
@@ -334,7 +334,7 @@
             },
             "source": {
               "default": null,
-              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält das Depot, bis `humanitl agents remove` es entfernt. Im Projekt-Profil gesperrt; die Projektwahl des Erststart-Bildschirms darf sie je Projekt setzen, eine Sperre der Firmenvorgabe nicht.",
+              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält die isolierte Installation, bis `humanitl agents remove` sie entfernt. Im Profil im Repository gesperrt; die Projekteinstellungen des Erststart-Bildschirms dürfen sie je Projekt setzen, eine Sperre der Firma nicht.",
               "enum": [
                 "host",
                 "depot",
@@ -363,14 +363,14 @@
           "properties": {
             "credential_writeback": {
               "default": true,
-              "description": "Ob eine Sitzung die geprüfte Zugangsdatei des Agenten ins Depot zurückschreiben darf, damit eine erneuerte Anmeldung die Sitzung überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Sitzung im Depot. Im Projekt-Profil gesperrt.",
+              "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
               "type": "boolean",
               "x-project-scope": "denied",
               "x-tier": "expert"
             },
             "inference": {
               "default": "model-server",
-              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Projekt-Profil gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
+              "description": "Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Profil im Repository gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.",
               "oneOf": [
                 {
                   "const": "model-server",
@@ -388,7 +388,7 @@
             },
             "source": {
               "default": null,
-              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält das Depot, bis `humanitl agents remove` es entfernt. Im Projekt-Profil gesperrt; die Projektwahl des Erststart-Bildschirms darf sie je Projekt setzen, eine Sperre der Firmenvorgabe nicht.",
+              "description": "Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält die isolierte Installation, bis `humanitl agents remove` sie entfernt. Im Profil im Repository gesperrt; die Projekteinstellungen des Erststart-Bildschirms dürfen sie je Projekt setzen, eine Sperre der Firma nicht.",
               "enum": [
                 "host",
                 "depot",
@@ -408,16 +408,16 @@
         },
         "source": {
           "default": "host",
-          "description": "Woher die Agenten kommen, für jeden, der unter `agents.<id>.source` nichts sagt: `host` (Vorgabe) sucht das Programm auf dem Rechner, `depot` nimmt Programm, Konfiguration und Anmeldung aus dem Depot unter dem Datenordner des Daemons (`humanitl agents status`). Im Projekt-Profil gesperrt.",
+          "description": "Woher die Agenten kommen, für jeden, der unter `agents.<id>.source` nichts sagt: `host` (Vorgabe) sucht das Programm auf dem Rechner, `depot` nimmt Programm, Konfiguration und Anmeldung aus der isolierten Installation unter dem Datenordner des Hintergrunddienstes (`humanitl agents status`). Im Profil im Repository gesperrt.",
           "oneOf": [
             {
               "const": "host",
-              "description": "Vom Host, wie vor dem Depot: Der Adapter sucht das Programm im `PATH`\nund in den Programmordnern des Nutzers (HUM-278).",
+              "description": "Vom Host, wie vor der isolierten Installation: Der Adapter sucht das Programm im `PATH`\nund in den Programmordnern des Nutzers (HUM-278).",
               "type": "string"
             },
             {
               "const": "depot",
-              "description": "Aus dem Depot des Daemons; nichts davon läuft je außerhalb einer\nSandbox.",
+              "description": "Isoliert installiert, unter dem Datenordner des Hintergrunddienstes; nichts davon läuft je außerhalb einer\nSandbox.",
               "type": "string"
             }
           ],
@@ -437,11 +437,11 @@
         "max_bytes": 0,
         "retention_days": 0
       },
-      "description": "Die Audit-Kette: Anker, Synchronisation, Aufbewahrung.",
+      "description": "Das manipulationserkennbare Protokoll: Anker, Synchronisation, Aufbewahrung.",
       "properties": {
         "anchor_every": {
           "default": 100,
-          "description": "Jeder wievielte Record ein Anker ist, in der Datei und zugleich in der Datenbank. Records hinter dem letzten Anker kann jemand mit Zugriff auf die Datei am Ende abschneiden, ohne dass die Prüfung es merkt; ein kleinerer Wert macht dieses Fenster kleiner. Beim Beenden des Daemons wird immer geankert.",
+          "description": "Jeder wievielte Record ein Anker ist, in der Datei und zugleich in der Datenbank. Records hinter dem letzten Anker kann jemand mit Zugriff auf die Datei am Ende abschneiden, ohne dass die Prüfung es merkt; ein kleinerer Wert macht dieses Fenster kleiner. Beim Beenden des Hintergrunddienstes wird immer geankert.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
@@ -450,7 +450,7 @@
         },
         "fsync_every": {
           "default": 50,
-          "description": "Nach wie vielen Records der Daemon das Audit-Log auf die Platte zwingt (fsync). Spätestens nach einer Sekunde und vor jedem Anker geschieht es ohnehin.",
+          "description": "Nach wie vielen Records der Hintergrunddienst das Audit-Log auf die Platte zwingt (fsync). Spätestens nach einer Sekunde und vor jedem Anker geschieht es ohnehin.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
@@ -459,7 +459,7 @@
         },
         "max_bytes": {
           "default": 0,
-          "description": "Obergrenze für die Größe des Audit-Logs in Bytes; 0 heißt keine Grenze, sonst 2097152 (2 MiB) bis 1099511627776 (1 TiB). Derselbe Lauf wie bei `audit.retention_days`, beim Start und danach täglich, löscht ganze Records am Anfang der Kette, das Älteste zuerst, bis die Datei samt dem Record `audit.pruned` und seinem Anker unter der Grenze liegt; zwischen zwei Läufen kann sie darüber wachsen. Der neueste Record bleibt immer stehen; ist er länger als 1 MiB, kann das Log mit ihm über der Grenze bleiben, und der Daemon meldet das im Protokoll. Eine Kette, die nicht hält, wird nicht gekürzt. Der Lauf braucht kurz Platz für eine Kopie des Rests neben der Datei; fehlt er, bleibt das Log, wie es war, und der nächste Lauf versucht es erneut.",
+          "description": "Obergrenze für die Größe des Audit-Logs in Bytes; 0 heißt keine Grenze, sonst 2097152 (2 MiB) bis 1099511627776 (1 TiB). Derselbe Durchgang wie bei `audit.retention_days`, beim Start und danach täglich, löscht ganze Records am Anfang des Protokolls, das Älteste zuerst, bis die Datei samt dem Record `audit.pruned` und seinem Anker unter der Grenze liegt; zwischen zwei Durchgängen kann sie darüber wachsen. Der neueste Record bleibt immer stehen; ist er länger als 1 MiB, kann das Log mit ihm über der Grenze bleiben, und der Hintergrunddienst meldet das im Protokoll. Ein Protokoll, dessen Verkettung nicht hält, wird nicht gekürzt. Der Durchgang braucht kurz Platz für eine Kopie des Rests neben der Datei; fehlt er, bleibt das Log, wie es war, und der nächste Durchgang versucht es erneut.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer",
@@ -468,7 +468,7 @@
         },
         "retention_days": {
           "default": 0,
-          "description": "Tage, die ein Record im Audit-Log aufgehoben wird; 0 heißt für immer. Ein täglicher Lauf löscht die Records am Anfang der Kette, die älter sind, und dokumentiert den Schnitt mit einem Record `audit.pruned` samt Anker; die Prüfung erkennt den so dokumentierten Anfang an, einen Anfang ohne ihn meldet sie weiter als Bruch. Eine Kette, die nicht hält, wird nicht gekürzt. Was in den gelöschten Records stand, beweist die Kette danach nicht mehr; die Anker in `audit_anchors` bleiben stehen.",
+          "description": "Tage, die ein Record im Audit-Log aufgehoben wird; 0 heißt für immer. Ein täglicher Durchgang löscht die Records am Anfang des Protokolls, die älter sind, und dokumentiert den Schnitt mit einem Record `audit.pruned` samt Anker; die Prüfung erkennt den so dokumentierten Anfang an, einen Anfang ohne ihn meldet sie weiter als Bruch. Ein Protokoll, dessen Verkettung nicht hält, wird nicht gekürzt. Was in den gelöschten Records stand, beweist das Protokoll danach nicht mehr; die Anker in `audit_anchors` bleiben stehen.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
@@ -493,7 +493,7 @@
       "properties": {
         "proxy": {
           "default": null,
-          "description": "Adresse eines Entscheidungs-Proxys des Nutzers als `http://HOST:PORT` (etwa mitmproxy). Gesetzt verlässt jede erlaubte Anfrage des Agenten den Daemon über diesen Proxy; `https` geht als `CONNECT`-Tunnel, in dem Humanitl TLS neu aufbaut, `http` als Anfrage in absoluter Form. Anfragen des Daemons selbst (Suche nach Modellservern, Update-Prüfung) bleiben direkt. Die Prüfung auf private Adressen gilt dem Ziel, nie diesem Proxy; er darf auf `127.0.0.1` laufen. Leer heißt: kein zweiter Proxy, nichts ändert sich. Wirkt nach dem Neustart des Daemons.",
+          "description": "Adresse eines Entscheidungs-Proxys des Nutzers als `http://HOST:PORT` (etwa mitmproxy). Gesetzt verlässt jede erlaubte Anfrage des Agenten den Hintergrunddienst über diesen Proxy; `https` geht als `CONNECT`-Tunnel, in dem Humanitl TLS neu aufbaut, `http` als Anfrage in absoluter Form. Anfragen des Hintergrunddienstes selbst (Suche nach Modellservern, Update-Prüfung) bleiben direkt. Die Prüfung auf private Adressen gilt dem Ziel, nie diesem Proxy; er darf auf `127.0.0.1` laufen. Leer heißt: kein Entscheidungs-Proxy, nichts ändert sich. Wirkt nach dem Neustart des Hintergrunddienstes.",
           "type": [
             "string",
             "null"
@@ -503,7 +503,7 @@
         },
         "proxy_auth_ref": {
           "default": null,
-          "description": "Verweis auf die Zugangsdaten des Entscheidungs-Proxys als `NUTZER:PASSWORT` (geteilt am ersten Doppelpunkt; das Passwort darf Leerzeichen tragen) im Schlüsselbund oder, wenn er nicht antwortet, in einer Datei mit `0600` (`CONFIG_019`), nie die Daten selbst: `secret-service:humanitl/egress-proxy`, unter macOS `keychain:humanitl/egress-proxy`, oder `file:egress-proxy`. Gesetzt wird er mit `humanitl egress auth set` oder in den Einstellungen; der Daemon schickt sie als `Proxy-Authorization: Basic` nur an diesen Proxy. Leer heißt: ohne Anmeldung.",
+          "description": "Verweis auf die Zugangsdaten des Entscheidungs-Proxys als `NUTZER:PASSWORT` (geteilt am ersten Doppelpunkt; das Passwort darf Leerzeichen tragen) im Schlüsselbund oder, wenn er nicht antwortet, in einer Datei mit `0600` (`CONFIG_019`), nie die Daten selbst: `secret-service:humanitl/egress-proxy`, unter macOS `keychain:humanitl/egress-proxy`, oder `file:egress-proxy`. Gesetzt wird er mit `humanitl egress auth set` oder in den Einstellungen; der Hintergrunddienst schickt sie als `Proxy-Authorization: Basic` nur an diesen Proxy. Leer heißt: ohne Anmeldung.",
           "type": [
             "string",
             "null"
@@ -513,7 +513,7 @@
         },
         "proxy_ca": {
           "default": null,
-          "description": "Absoluter Pfad der PEM-Datei mit der CA des Entscheidungs-Proxys, bei mitmproxy `~/.mitmproxy/mitmproxy-ca-cert.pem` (ausgeschrieben, ohne `~`). Ihr wird nur auf dem Weg über `egress.proxy` vertraut, zusätzlich zu den Ankern aus `tls.trust_system_store`, nie auf einer direkten Verbindung. Wirkt nach dem Neustart des Daemons.",
+          "description": "Absoluter Pfad der PEM-Datei mit der CA des Entscheidungs-Proxys, bei mitmproxy `~/.mitmproxy/mitmproxy-ca-cert.pem` (ausgeschrieben, ohne `~`). Ihr wird nur auf dem Weg über `egress.proxy` vertraut, zusätzlich zu den Ankern aus `tls.trust_system_store`, nie auf einer direkten Verbindung. Wirkt nach dem Neustart des Hintergrunddienstes.",
           "type": [
             "string",
             "null"
@@ -541,7 +541,7 @@
         },
         "proxy_response_timeout_secs": {
           "default": 300,
-          "description": "Sekunden, die der Daemon über `egress.proxy` auf den Kopf der Antwort wartet, auch nach einem gestreamten Upload, weil dort ein Mensch entscheiden kann. `CONNECT` und der TLS-Handschlag behalten `limits.connect_timeout_secs` und `limits.header_timeout_secs`. Läuft die Frist ab, bekommt der Agent `502`.",
+          "description": "Sekunden, die der Hintergrunddienst über `egress.proxy` auf den Kopf der Antwort wartet, auch nach einem gestreamten Upload, weil dort ein Mensch entscheiden kann. `CONNECT` und der TLS-Handschlag behalten `limits.connect_timeout_secs` und `limits.header_timeout_secs`. Läuft die Frist ab, bekommt der Agent `502`.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer",
@@ -670,7 +670,7 @@
         },
         "timeout_secs": {
           "default": 300,
-          "description": "Sekunden, die eine angehaltene Anfrage auf eine Entscheidung wartet, bevor sie als Zeitüberschreitung endet.",
+          "description": "Sekunden, die eine Anfrage auf eine Entscheidung wartet, bevor sie als Zeitüberschreitung endet.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer",
@@ -720,7 +720,7 @@
         },
         "event_buffer": {
           "default": 1024,
-          "description": "Länge der Ereignis-Warteschlange je Client. Läuft sie über, meldet der Daemon `Lagged`.",
+          "description": "Länge der Ereignis-Warteschlange je Client. Läuft sie über, meldet der Hintergrunddienst `Lagged`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer",
@@ -747,7 +747,7 @@
         },
         "hold_max_bytes": {
           "default": 268435456,
-          "description": "Größte Summe der Bodies aller angehaltenen Flows. Darüber antwortet der Proxy mit 503.",
+          "description": "Größte Summe der Bodies aller Flows, die auf eine Entscheidung warten. Darüber antwortet der Proxy mit 503.",
           "format": "uint64",
           "minimum": 0,
           "type": "integer",
@@ -765,7 +765,7 @@
         },
         "max_client_connections": {
           "default": 256,
-          "description": "Größte Zahl gleichzeitiger Verbindungen aus der Sandbox je Sitzung. Darüber antwortet der Proxy mit 503 und schließt; eine Uhr je Spanne allein hindert einen Prozess nicht daran, dieselben Ressourcen über viele Verbindungen zu binden.",
+          "description": "Größte Zahl gleichzeitiger Verbindungen aus der Sandbox je Session. Darüber antwortet der Proxy mit 503 und schließt; eine Uhr je Spanne allein hindert einen Prozess nicht daran, dieselben Ressourcen über viele Verbindungen zu binden.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
@@ -801,7 +801,7 @@
         },
         "registry_max_finished_flows": {
           "default": 10000,
-          "description": "Größte Zahl abgeschlossener Flows, die der Daemon im Speicher behält. Darüber fällt der älteste abgeschlossene heraus; die Aufzeichnung hat ihn da längst. Gehaltene und laufende Flows zählen nicht und fallen nie heraus. Ohne Aufzeichnung zeigt die Liste nur diese letzten Flows.",
+          "description": "Größte Zahl abgeschlossener Flows, die der Hintergrunddienst im Speicher behält. Darüber fällt der älteste abgeschlossene heraus; die Aufzeichnung hat ihn da längst. Wartende und laufende Flows zählen nicht und fallen nie heraus. Ohne Aufzeichnung zeigt die Liste nur diese letzten Flows.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
@@ -852,7 +852,7 @@
         },
         "cloud": {
           "default": "allow",
-          "description": "Ob Inferenz diesen Rechner oder das eigene Netz verlassen darf (GitHub #113). `allow` (Vorgabe) lässt einen Modellserver außerhalb und die eigenen Provider eines Agenten (`agents.<id>.inference = \"own\"`) zu, hinter dem Hinweis auf Cloud-Inferenz (`LLM_010`, `LLM_011`). `block` hält die Inferenz lokal: Ein Start, dessen Agent sie an einen Anbieter außerhalb schicken würde, wird mit `LLM_014` abgelehnt, auch mit Bestätigung; es entsteht keine Durchreiche zu einem Host außerhalb, und `humanitl llm server add` und `use` sowie die Wahl eines Servers in der App lehnen einen Server außerhalb ab. Lokal ist, was auch keinen Hinweis auf Cloud-Inferenz auslöst: Loopback, private Adressen, Namen des eigenen Netzes und ein gespeicherter Server mit `local = true`. Über alle Ebenen gilt der strengste Wert: Projekt-Profil, Projektwahl, Profil, Umgebung und Sitzung können die Sperre einschalten, nie ausschalten, wenn eine andere Ebene sie gesetzt hat. Die eigene Update-Prüfung von Humanitl ist ein eigener Schalter (`update.check`), den die Sperre nicht berührt.",
+          "description": "Ob Inferenz diesen Rechner oder das eigene Netz verlassen darf (GitHub #113). `allow` (Vorgabe) lässt einen Modellserver außerhalb und die eigenen Provider eines Agenten (`agents.<id>.inference = \"own\"`) zu, hinter dem Hinweis auf Cloud-Inferenz (`LLM_010`, `LLM_011`). `block` hält die Inferenz lokal: Ein Start, dessen Agent sie an einen Anbieter außerhalb schicken würde, wird mit `LLM_014` abgelehnt, auch mit Bestätigung; es entsteht keine Durchreiche zu einem Host außerhalb, und `humanitl llm server add` und `use` sowie die Wahl eines Servers in der App lehnen einen Server außerhalb ab. Lokal ist, was auch keinen Hinweis auf Cloud-Inferenz auslöst: Loopback, private Adressen, Namen des eigenen Netzes und ein gespeicherter Server mit `local = true`. Über alle Ebenen gilt der strengste Wert: Profil im Repository, Projekteinstellungen, Profil, Umgebung und Session können die Sperre einschalten, nie ausschalten, wenn eine andere Ebene sie gesetzt hat. Die eigene Update-Prüfung von Humanitl ist ein eigener Schalter (`update.check`), den die Sperre nicht berührt.",
           "oneOf": [
             {
               "const": "allow",
@@ -870,7 +870,7 @@
         },
         "endpoint": {
           "default": null,
-          "description": "OpenAI-kompatibler Endpunkt im LAN. Verkehr dorthin wird nicht angehalten, aber protokolliert.",
+          "description": "OpenAI-kompatibler Endpunkt im LAN. Verkehr dorthin wartet nie auf eine Entscheidung, wird aber aufgezeichnet.",
           "type": [
             "string",
             "null"
@@ -903,7 +903,7 @@
         },
         "server": {
           "default": null,
-          "description": "Der Name eines Eintrags aus `llm.servers`, der für die Sitzung statt `llm.active` gilt: gesetzt im Projekt-Profil, in einem Profil oder für einen Lauf (`humanitl run --llm NAME`). Er wählt nur unter den gespeicherten Servern und legt nie selbst einen Endpunkt, ein Modell oder einen Schlüssel fest. Rangfolge: Lauf vor Projekt vor Profil vor `llm.active`. Ein Name, den es nicht gibt, lässt die Sitzung nicht starten.",
+          "description": "Der Name eines Eintrags aus `llm.servers`, der für die Session statt `llm.active` gilt: gesetzt im Profil im Repository, in einem Profil oder für eine Session (`humanitl run --llm NAME`). Er wählt nur unter den gespeicherten Servern und legt nie selbst einen Endpunkt, ein Modell oder einen Schlüssel fest. Rangfolge: Session vor Projekt vor Profil vor `llm.active`. Ein Name, den es nicht gibt, lässt die Session nicht starten.",
           "type": [
             "string",
             "null"
@@ -934,7 +934,7 @@
               },
               "local": {
                 "default": false,
-                "description": "Markiert einen Server im eigenen Netz, dessen Name öffentlich aussieht, als lokal: Sitzungen mit ihm zeigen keinen Hinweis auf Cloud-Inferenz. Ein Name unter `.local`, `.lan`, `.home.arpa` oder `.internal`, `localhost` und private Adressen gelten ohne Markierung als lokal. Ändert sich der Endpunkt auf eine andere Herkunft, fällt die Markierung weg (HUM-516). Ein Wahrheitswert; gesetzt wird sie mit `humanitl llm server add|edit NAME --local[=false]` oder in den Einstellungen, nie aus einem Projekt (GitHub #115).",
+                "description": "Markiert einen Server im eigenen Netz, dessen Name öffentlich aussieht, als lokal: Sessions mit ihm zeigen keinen Hinweis auf Cloud-Inferenz. Ein Name unter `.local`, `.lan`, `.home.arpa` oder `.internal`, `localhost` und private Adressen gelten ohne Markierung als lokal. Ändert sich der Endpunkt auf eine andere Herkunft, fällt die Markierung weg (HUM-516). Ein Wahrheitswert; gesetzt wird sie mit `humanitl llm server add|edit NAME --local[=false]` oder in den Einstellungen, nie aus einem Projekt (GitHub #115).",
                 "type": "boolean"
               },
               "models": {
@@ -949,7 +949,7 @@
             "type": "object"
           },
           "default": {},
-          "description": "Gespeicherte Modellserver, je Name ein Eintrag mit `endpoint`, `models` und `api_key_ref` (`secret-service:humanitl/NAME`, unter macOS `keychain:humanitl/NAME`). Der Eintrag, den `llm.active` nennt, liefert `llm.endpoint`, `llm.models` und `llm.api_key_ref`; die flachen Schlüssel sind seine Ansicht. Ein Name hat 1 bis 32 Zeichen `a-z`, `0-9`, `-` und `_`. Gepflegt wird die Tabelle mit `humanitl llm server` oder in den Einstellungen; ein Wechsel gilt ab der nächsten Sitzung. Ein Eintrag mit `local = true` ist ein Server im eigenen Netz, dessen Name öffentlich aussieht: Sitzungen mit ihm zeigen keinen Hinweis auf Cloud-Inferenz (HUM-516), und unter `llm.cloud = \"block\"` bleibt er wählbar. Gesetzt und entfernt wird die Markierung mit `humanitl llm server add|edit NAME --local[=false]` oder in den Einstellungen; ein Projekt setzt sie nie (GitHub #115).",
+          "description": "Gespeicherte Modellserver, je Name ein Eintrag mit `endpoint`, `models` und `api_key_ref` (`secret-service:humanitl/NAME`, unter macOS `keychain:humanitl/NAME`). Der Eintrag, den `llm.active` nennt, liefert `llm.endpoint`, `llm.models` und `llm.api_key_ref`; die flachen Schlüssel sind seine Ansicht. Ein Name hat 1 bis 32 Zeichen `a-z`, `0-9`, `-` und `_`. Gepflegt wird die Tabelle mit `humanitl llm server` oder in den Einstellungen; ein Wechsel gilt ab der nächsten Session. Ein Eintrag mit `local = true` ist ein Server im eigenen Netz, dessen Name öffentlich aussieht: Sessions mit ihm zeigen keinen Hinweis auf Cloud-Inferenz (HUM-516), und unter `llm.cloud = \"block\"` bleibt er wählbar. Gesetzt und entfernt wird die Markierung mit `humanitl llm server add|edit NAME --local[=false]` oder in den Einstellungen; ein Projekt setzt sie nie (GitHub #115).",
           "type": "object",
           "x-project-scope": "denied",
           "x-tier": "advanced"
@@ -1009,7 +1009,7 @@
         },
         "retention_days": {
           "default": 180,
-          "description": "Tage, die eine Aufzeichnung (Anfragen, Antworten, Bodies) aufgehoben wird; 0 heißt nie löschen. Ein täglicher Lauf löscht, was älter ist, und vermerkt jede Löschung im Audit-Log (`recorder.retention_applied`). Die Frist setzt die Speicherbegrenzung aus DSGVO Art. 5 Abs. 1 lit. e um: Personenbezogenes in Anfragen bleibt nicht länger als nötig liegen. Die Audit-Kette löscht dieser Lauf nie.",
+          "description": "Tage, die eine Aufzeichnung (Anfragen, Antworten, Bodies) aufgehoben wird; 0 heißt nie löschen. Ein täglicher Durchgang löscht, was älter ist, und vermerkt jede Löschung im Audit-Log (`recorder.retention_applied`). Die Frist setzt die Speicherbegrenzung aus DSGVO Art. 5 Abs. 1 lit. e um: Personenbezogenes in Anfragen bleibt nicht länger als nötig liegen. Das manipulationserkennbare Protokoll löscht dieser Durchgang nie.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer",
@@ -1043,7 +1043,7 @@
         },
         "nameserver": {
           "default": null,
-          "description": "Nameserver als `IP:Port`, ohne Port gilt 53. Gesetzt fragt der Daemon nach einer Freigabe nur noch diesen Server, über UDP mit TCP-Rückfall, und weder `/etc/resolv.conf` noch `/etc/hosts`. Leer bedeutet: der Namensdienst des Systems.",
+          "description": "Nameserver als `IP:Port`, ohne Port gilt 53. Gesetzt fragt der Hintergrunddienst nach einer Freigabe nur noch diesen Server, über UDP mit TCP-Rückfall, und weder `/etc/resolv.conf` noch `/etc/hosts`. Leer bedeutet: der Namensdienst des Systems.",
           "type": [
             "string",
             "null"
@@ -1081,7 +1081,7 @@
         },
         "test_ca": {
           "default": null,
-          "description": "Zusätzliche CA für Tests, als PEM und mit absolutem Pfad. Gilt nur, wenn\nder Daemon mit `--allow-test-ca` gestartet wurde; ohne das Flag wird der\nSchlüssel nicht angenommen. Ein nicht absoluter Pfad wird schon beim\nLaden abgelehnt, mit und ohne Flag, statt gegen das Arbeitsverzeichnis\naufgelöst zu werden. Nur in Testläufen setzen, nie im Alltag.",
+          "description": "Zusätzliche CA für Tests, als PEM und mit absolutem Pfad. Gilt nur, wenn\nder Hintergrunddienst mit `--allow-test-ca` gestartet wurde; ohne das Flag wird der\nSchlüssel nicht angenommen. Ein nicht absoluter Pfad wird schon beim\nLaden abgelehnt, mit und ohne Flag, statt gegen das aktuelle Verzeichnis\naufgelöst zu werden. Nur in Testläufen setzen, nie im Alltag.",
           "type": [
             "string",
             "null"
@@ -1125,11 +1125,11 @@
         "work_dir": null,
         "work_mode": "rw"
       },
-      "description": "Welches Sandbox-Profil mit welchem Arbeitsverzeichnis startet.",
+      "description": "Welches Sandbox-Profil mit welchem Projektordner startet.",
       "properties": {
         "backend": {
           "default": "auto",
-          "description": "Welches Sandbox-Backend startet. `auto`, die Vorgabe, ist bubblewrap unter Linux und Seatbelt unter macOS. Ein gewähltes Backend fällt nie auf ein anderes zurück: Gibt es es auf diesem System nicht, lehnt der Start mit `SANDBOX_034` ab; liegt es unter `sandbox.min_isolation`, mit `SANDBOX_035`; verlangt das Sandbox-Profil ein anderes, mit `SANDBOX_036`. `qemu`, die Kernel-Stufe unter Linux auf x86-64, ist seit HUM-449 zugelassen: Ein Start damit läuft in einer Micro-VM mit eigenem Gastkern, und fehlt eine ihrer Voraussetzungen, lehnt er mit `SANDBOX_045` ab; unter macOS gibt es sie nicht. Im Projekt-Profil gesperrt; ein Client darf den Schlüssel für eine Sitzung setzen (`cli_overrides`), die Untergrenze gilt auch dann.",
+          "description": "Welches Sandbox-Backend startet. `auto`, die Vorgabe, ist bubblewrap unter Linux und Seatbelt unter macOS. Ein gewähltes Backend fällt nie auf ein anderes zurück: Gibt es es auf diesem System nicht, lehnt der Start mit `SANDBOX_034` ab; liegt es unter `sandbox.min_isolation`, mit `SANDBOX_035`; verlangt das Sandbox-Profil ein anderes, mit `SANDBOX_036`. `qemu`, die Stufe „Eigener Kernel\" unter Linux auf x86-64, ist seit HUM-449 zugelassen: Ein Start damit läuft in einer Micro-VM mit eigenem Gastkern, und fehlt eine ihrer Voraussetzungen, lehnt er mit `SANDBOX_045` ab; unter macOS gibt es sie nicht. Im Profil im Repository gesperrt; ein Client darf den Schlüssel für eine Session setzen (`cli_overrides`), die Untergrenze gilt auch dann.",
           "oneOf": [
             {
               "const": "auto",
@@ -1153,7 +1153,7 @@
             },
             {
               "const": "qemu",
-              "description": "Die Kernel-Stufe: eine Micro-VM mit eigenem Gastkern, unter Linux auf\nx86-64 (HUM-464, ADR-0021).",
+              "description": "Die Stufe „Eigener Kernel\": eine Micro-VM mit eigenem Gastkern, unter Linux auf\nx86-64 (HUM-464, ADR-0021).",
               "type": "string"
             }
           ],
@@ -1172,16 +1172,16 @@
         },
         "min_isolation": {
           "default": "policy",
-          "description": "Die schwächste Isolationsstufe, mit der eine Sitzung starten darf: `policy` (eine Richtlinie des Kerns, Seatbelt), `namespaces` (eigene Namensräume über dem Kern des Hosts, bubblewrap und Podman) oder `kernel` (ein eigener Gastkern in einer Micro-VM, das Backend `qemu`). Liegt das gewählte Backend darunter, lehnt der Start mit `SANDBOX_035` ab, statt ein anderes zu nehmen. Über alle Ebenen gilt der strengste Wert, nicht der oberste: Ein Projekt-Profil darf die Untergrenze heben, und weder ein Projekt noch die Umgebung noch die Kommandozeile senkt sie unter das, was eine andere Ebene verlangt.",
+          "description": "Die schwächste Isolationsstufe, mit der eine Session starten darf: `policy` (Kernel-Richtlinie, Seatbelt), `namespaces` (Namensräume über dem geteilten Kernel des Hosts, bubblewrap und Podman) oder `kernel` (ein eigener Gastkern in einer Micro-VM, das Backend `qemu`). Liegt das gewählte Backend darunter, lehnt der Start mit `SANDBOX_035` ab, statt ein anderes zu nehmen. Über alle Ebenen gilt der strengste Wert, nicht der oberste: Ein Profil im Repository darf die Untergrenze heben, und weder ein Projekt noch die Umgebung noch die Kommandozeile senkt sie unter das, was eine andere Ebene verlangt.",
           "oneOf": [
             {
               "const": "policy",
-              "description": "Eine Richtlinie des Kerns über einem Prozess, der die echten Pfade sieht.",
+              "description": "Eine Kernel-Richtlinie über einem Prozess, der die echten Pfade sieht.",
               "type": "string"
             },
             {
               "const": "namespaces",
-              "description": "Eigene Namensräume über dem geteilten Kern des Hosts.",
+              "description": "Namensräume über dem geteilten Kernel des Hosts.",
               "type": "string"
             },
             {
@@ -1195,7 +1195,7 @@
         },
         "mode": {
           "default": "auto",
-          "description": "Wohin die Änderungen des Agenten gehen. `direct` schreibt in das Projektverzeichnis; `disposable` legt es nur lesbar unter eine Schicht (unter Linux im Arbeitsspeicher), und nach dem Lauf entscheidet der Mensch, welche Änderungen er übernimmt (`humanitl sandbox changes`, `apply`, `discard`). `auto`, die Vorgabe, ist `disposable`, wo das System es kann (Linux, bubblewrap 0.11 oder neuer, Laufzeitverzeichnis auf tmpfs, Projekt schreibbar eingehängt), sonst `direct`, und der Start sagt dann mit `SANDBOX_033`, warum (HUM-357). Ein ausdrücklich gesetztes `disposable` fällt nie zurück: Wo es nicht geht, lehnt der Start mit `SANDBOX_030` ab. Unter macOS ist die Schicht ein APFS-Klon des Projekts statt eines Overlays; geht der Klon nicht, gilt dieselbe Regel (HUM-374).",
+          "description": "Wohin die Änderungen des Agenten gehen. `direct` schreibt in den Projektordner; `disposable` legt ihn nur lesbar unter eine Schicht (unter Linux im Arbeitsspeicher), und nach der Session entscheidet der Mensch, welche Änderungen er übernimmt (`humanitl sandbox changes`, `apply`, `discard`). `auto`, die Vorgabe, ist `disposable`, wo das System es kann (Linux, bubblewrap 0.11 oder neuer, Laufzeitverzeichnis auf tmpfs, Projekt schreibbar eingehängt), sonst `direct`, und der Start sagt dann mit `SANDBOX_033`, warum (HUM-357). Ein ausdrücklich gesetztes `disposable` fällt nie zurück: Wo es nicht geht, lehnt der Start mit `SANDBOX_030` ab. Unter macOS ist die Schicht ein APFS-Klon des Projekts statt eines Overlays; geht der Klon nicht, gilt dieselbe Regel (HUM-374).",
           "oneOf": [
             {
               "const": "auto",
@@ -1204,12 +1204,12 @@
             },
             {
               "const": "direct",
-              "description": "In das Projektverzeichnis selbst, wie vor HUM-350.",
+              "description": "In den Projektordner selbst, wie vor HUM-350.",
               "type": "string"
             },
             {
               "const": "disposable",
-              "description": "In eine Schicht im Arbeitsspeicher über dem nur lesbaren Projektverzeichnis.",
+              "description": "In eine Schicht im Arbeitsspeicher über dem nur lesbaren Projektordner.",
               "type": "string"
             }
           ],
@@ -1232,7 +1232,7 @@
           "properties": {
             "cpus": {
               "default": null,
-              "description": "Zahl der CPUs der Sandbox, mindestens 1 und höchstens die Zahl der CPUs, die der Daemon nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).",
+              "description": "Zahl der CPUs der Sandbox, mindestens 1 und höchstens die Zahl der CPUs, die der Hintergrunddienst nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -1244,7 +1244,7 @@
             },
             "image": {
               "default": null,
-              "description": "Das Abbild für `rootfs = \"image\"`, immer mit Digest (`name@sha256:` und 64 Hex-Ziffern); bei `rootfs = \"image\"` Pflicht. Vor jedem Start prüft der Daemon, dass genau dieser Digest im lokalen Speicher liegt (sonst `SANDBOX_043`); ein Start zieht nie, das tut nur `humanitl sandbox image pull`, und das Ziehen nutzt das Netz direkt, nicht durch den Proxy.",
+              "description": "Das Abbild für `rootfs = \"image\"`, immer mit Digest (`name@sha256:` und 64 Hex-Ziffern); bei `rootfs = \"image\"` Pflicht. Vor jedem Start prüft der Hintergrunddienst, dass genau dieser Digest im lokalen Speicher liegt (sonst `SANDBOX_043`); ein Start zieht nie, das tut nur `humanitl sandbox image pull`, und das Ziehen nutzt das Netz direkt, nicht durch den Proxy.",
               "type": [
                 "string",
                 "null"
@@ -1275,7 +1275,7 @@
             },
             "program": {
               "default": null,
-              "description": "Das Programm `podman`, als absoluter Pfad. Leer heißt: die Suche im `PATH` des Daemons.",
+              "description": "Das Programm `podman`, als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes.",
               "type": [
                 "string",
                 "null"
@@ -1347,11 +1347,11 @@
             "vhost_device_vsock": null,
             "virtiofsd": null
           },
-          "description": "Einstellungen der Kernel-Stufe, einer Micro-VM mit eigenem Gastkern (HUM-464, ADR-0021). Sie wirken, wenn `sandbox.backend` sie wählt; die Stufe ist seit HUM-449 zugelassen, und die Liste der Backends und `humanitl doctor` prüfen, ob ihre Voraussetzungen da sind.",
+          "description": "Einstellungen der Stufe „Eigener Kernel\", einer Micro-VM mit eigenem Gastkern (HUM-464, ADR-0021). Sie wirken, wenn `sandbox.backend` sie wählt; die Stufe ist seit HUM-449 zugelassen, und die Liste der Backends und `humanitl doctor` prüfen, ob ihre Voraussetzungen da sind.",
           "properties": {
             "cpus": {
               "default": null,
-              "description": "Zahl der virtuellen CPUs der Micro-VM, mindestens 1 und höchstens die Zahl der CPUs, die der Daemon nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).",
+              "description": "Zahl der virtuellen CPUs der Micro-VM, mindestens 1 und höchstens die Zahl der CPUs, die der Hintergrunddienst nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -1395,7 +1395,7 @@
             },
             "qemu": {
               "default": null,
-              "description": "Der Emulator der Maschine (`qemu-system-x86_64`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Daemons.",
+              "description": "Der Emulator der Maschine (`qemu-system-x86_64`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes.",
               "type": [
                 "string",
                 "null"
@@ -1414,7 +1414,7 @@
             },
             "vhost_device_vsock": {
               "default": null,
-              "description": "Das vsock-Gerät der Tür (`vhost-device-vsock`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Daemons.",
+              "description": "Das vsock-Gerät der Tür (`vhost-device-vsock`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes.",
               "type": [
                 "string",
                 "null"
@@ -1424,7 +1424,7 @@
             },
             "virtiofsd": {
               "default": null,
-              "description": "Der Dienst für die Dateisysteme des Gasts (`virtiofsd`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Daemons, danach `/usr/libexec/virtiofsd`.",
+              "description": "Der Dienst für die Dateisysteme des Gasts (`virtiofsd`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes, danach `/usr/libexec/virtiofsd`.",
               "type": [
                 "string",
                 "null"
@@ -1439,7 +1439,7 @@
         },
         "work_dir": {
           "default": null,
-          "description": "Projektverzeichnis, das als `/work` eingehängt wird. Leer bedeutet: das aktuelle Verzeichnis.",
+          "description": "Projektordner, der als `/work` eingehängt wird. Leer bedeutet: das aktuelle Verzeichnis.",
           "type": [
             "string",
             "null"
@@ -1449,7 +1449,7 @@
         },
         "work_mode": {
           "default": "rw",
-          "description": "Ob der Agent im Projektverzeichnis schreiben darf.",
+          "description": "Ob der Agent im Projektordner schreiben darf.",
           "oneOf": [
             {
               "const": "ro",
@@ -1479,11 +1479,11 @@
         "prefix": "ctrl-b",
         "splash": true
       },
-      "description": "Das Terminal der Kommandozeile, wenn sie an einer Sitzung hängt.",
+      "description": "Das Terminal der Kommandozeile, wenn sie an einer Session hängt.",
       "properties": {
         "bell_on_hold": {
           "default": true,
-          "description": "Eine neu gehaltene Anfrage klingelt im Terminal der Sitzung (`humanitl sandbox attach`, `humanitl run -- CMD` an einem Terminal, `humanitl go`): ein `BEL`-Byte zwischen zwei ganzen Stücken der Ausgabe des Agenten, nie mitten in einer Steuerfolge, höchstens eines je Sekunde. Text schreibt die Kommandozeile dafür nie in das Terminal des Agenten. Solange eine Ansicht über dem Agenten steht (Einstellungen, Interceptor, Hilfe), klingelt nichts; der Interceptor zeigt die neue Anfrage selbst. `false` schaltet die Glocke ab; die Oberfläche und die Benachrichtigung des Systems melden die Anfrage weiter.",
+          "description": "Eine neue Anfrage, die auf eine Entscheidung wartet, klingelt im Terminal der Session (`humanitl sandbox attach`, `humanitl run -- CMD` an einem Terminal, `humanitl go`): ein `BEL`-Byte zwischen zwei ganzen Stücken der Ausgabe des Agenten, nie mitten in einer Steuerfolge, höchstens eines je Sekunde. Text schreibt die Kommandozeile dafür nie in das Terminal des Agenten. Solange eine Ansicht über dem Agenten steht (Einstellungen, Entscheidungen, Hilfe), klingelt nichts; die Ansicht „Entscheidungen\" zeigt die neue Anfrage selbst. `false` schaltet die Glocke ab; die Oberfläche und die Benachrichtigung des Systems melden die Anfrage weiter.",
           "type": "boolean",
           "x-project-scope": "denied",
           "x-tier": "advanced"
@@ -1497,16 +1497,16 @@
         },
         "on_close": {
           "default": "detach",
-          "description": "Was das Schließen des Terminals von `humanitl go` mit der Sitzung tut (GitHub #13): `detach` (Vorgabe) hängt nur dieses Terminal ab, die Sitzung läuft im Daemon weiter, ein späteres `humanitl go` im selben Ordner, `humanitl sandbox attach` oder die Oberfläche hängen sich wieder an, und `humanitl sessions` zeigt sie ohne angehängtes Terminal. `stop` beendet die Sitzung wie vor #13. Der Schlüssel gilt für eine Sitzung, die dieses `go` gestartet hat: Ein zweites `go`, das sich an eine laufende Sitzung gehängt hat, stoppt sie nie, auch nicht auf `SIGTERM`. Geschlossen heißt `SIGHUP`, etwa durch ein geschlossenes Fenster oder eine abgerissene SSH-Verbindung; `SIGTERM` stoppt eine Sitzung, die dieses `go` gestartet hat, immer. Gilt nur für `humanitl go`: `humanitl run` stoppt seine Sitzung beim Schließen immer, die Oberfläche lässt sie immer laufen. Eine abgehängte Sitzung mit gehaltenen Anfragen wartet, bis jemand entscheidet oder `hold.timeout_secs` abläuft; ihre Anfragen stehen weiter in der Oberfläche, im Interceptor eines neuen Anschlusses und unter `humanitl intercept`.",
+          "description": "Was das Schließen des Terminals von `humanitl go` mit der Session tut (GitHub #13): `detach` (Vorgabe) schließt nur dieses Terminal, die Session läuft im Hintergrund weiter, ein späteres `humanitl go` im selben Ordner, `humanitl sandbox attach` oder die Oberfläche öffnen sie wieder, und `humanitl sessions` zeigt sie ohne offenes Terminal. `stop` beendet die Session wie vor #13. Der Schlüssel gilt für eine Session, die dieses `go` gestartet hat: Ein zweites `go`, das eine laufende Session wieder geöffnet hat, stoppt sie nie, auch nicht auf `SIGTERM`. Geschlossen heißt `SIGHUP`, etwa durch ein geschlossenes Fenster oder eine abgerissene SSH-Verbindung; `SIGTERM` stoppt eine Session, die dieses `go` gestartet hat, immer. Gilt nur für `humanitl go`: `humanitl run` stoppt seine Session beim Schließen immer, die Oberfläche lässt sie immer laufen. Eine Session im Hintergrund mit wartenden Anfragen wartet, bis jemand entscheidet oder `hold.timeout_secs` abläuft; ihre Anfragen stehen weiter in der Oberfläche, in Entscheidungen eines Terminals, das sie wieder öffnet, und unter `humanitl intercept`.",
           "oneOf": [
             {
               "const": "detach",
-              "description": "Nur das Terminal abhängen; die Sitzung läuft weiter.",
+              "description": "Nur das Terminal schließen; die Session läuft im Hintergrund weiter.",
               "type": "string"
             },
             {
               "const": "stop",
-              "description": "Die Sitzung stoppen, wie vor GitHub #13.",
+              "description": "Die Session stoppen, wie vor GitHub #13.",
               "type": "string"
             }
           ],
@@ -1522,7 +1522,7 @@
         },
         "splash": {
           "default": true,
-          "description": "Die Ladeanimation von `humanitl go`: eine sich drehende Faust aus dem Logo, solange die Wegwerf-Sitzung startet, mindestens eine Sekunde lang und nie länger als der Start. Sie erscheint nur, wenn Ausgabe und Fehlerausgabe ein Terminal sind und `--json` fehlt, mit `NO_COLOR` ohne Farbe. `false` schaltet sie ab.",
+          "description": "Die Ladeanimation von `humanitl go`: eine sich drehende Faust aus dem Logo, solange die Session startet, mindestens eine Sekunde lang und nie länger als der Start. Sie erscheint nur, wenn Ausgabe und Fehlerausgabe ein Terminal sind und `--json` fehlt, mit `NO_COLOR` ohne Farbe. `false` schaltet sie ab.",
           "type": "boolean",
           "x-project-scope": "denied",
           "x-tier": "advanced"
@@ -1537,11 +1537,11 @@
       "default": {
         "trust_system_store": true
       },
-      "description": "Wem der Daemon auf dem Weg zum Ziel vertraut.",
+      "description": "Wem der Hintergrunddienst auf dem Weg zum Ziel vertraut.",
       "properties": {
         "trust_system_store": {
           "default": true,
-          "description": "Vertraut beim Ziel den Wurzeln aus der Zertifikatsablage des Systems (`/etc/ssl/certs`), wie `curl` und der Browser: Eine Firmen-CA oder eine mit `update-ca-certificates` installierte CA wird angenommen. Aus gelten nur die öffentlichen Wurzeln aus `webpki-roots`. Wirkt nach dem Neustart des Daemons; das Projekt-Profil kann den Schlüssel nicht setzen.",
+          "description": "Vertraut beim Ziel den Wurzeln aus der Zertifikatsablage des Systems (`/etc/ssl/certs`), wie `curl` und der Browser: Eine Firmen-CA oder eine mit `update-ca-certificates` installierte CA wird angenommen. Aus gelten nur die öffentlichen Wurzeln aus `webpki-roots`. Wirkt nach dem Neustart des Hintergrunddienstes; das Profil im Repository kann den Schlüssel nicht setzen.",
           "type": "boolean",
           "x-project-scope": "denied",
           "x-tier": "advanced"
@@ -1588,7 +1588,7 @@
         },
         "terminal_notices": {
           "default": true,
-          "description": "Hinweiszeile des Daemons, wenn eine Anfrage des Agenten auf eine Entscheidung wartet oder entschieden ist. Sie geht als eigener Rahmen an jeden Client, nie in den Bytestrom des Agenten: Wer am Terminal sitzt, sieht sie in der Fußzeile der Einstellungen über dem Agenten; in das Terminal des Agenten schreibt die Kommandozeile sie nicht (GitHub #12), dort klingelt statt dessen `terminal.bell_on_hold`; nur wenn ihre Ausgabe in eine Datei oder Pipe geht, steht sie dort zwischen den Bytes. Die Oberfläche zeigt sie im Streifen über dem Terminal. Der Streifen bleibt in jedem Fall, weil er aus dem Ereignisstrom kommt; dieser Schalter betrifft nur den Rahmen.",
+          "description": "Hinweiszeile des Hintergrunddienstes, wenn eine Anfrage des Agenten auf eine Entscheidung wartet oder entschieden ist. Sie geht als eigener Rahmen an jeden Client, nie in den Bytestrom des Agenten: Wer am Terminal sitzt, sieht sie in der Fußzeile der Einstellungen über dem Agenten; in das Terminal des Agenten schreibt die Kommandozeile sie nicht (GitHub #12), dort klingelt statt dessen `terminal.bell_on_hold`; nur wenn ihre Ausgabe in eine Datei oder Pipe geht, steht sie dort zwischen den Bytes. Die Oberfläche zeigt sie im Streifen über dem Terminal. Der Streifen bleibt in jedem Fall, weil er aus dem Ereignisstrom kommt; dieser Schalter betrifft nur den Rahmen.",
           "type": "boolean",
           "x-project-scope": "allowed",
           "x-tier": "advanced"
@@ -1630,7 +1630,7 @@
       "properties": {
         "check": {
           "default": true,
-          "description": "Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus fragt der Daemon nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen\"). Das Projekt-Profil kann den Schlüssel nicht setzen.",
+          "description": "Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus fragt der Hintergrunddienst nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen\"). Das Profil im Repository kann den Schlüssel nicht setzen.",
           "type": "boolean",
           "x-project-scope": "denied",
           "x-tier": "basic"

@@ -1345,7 +1345,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-10-24 | K-06: the session's first process takes the background service's pseudo-terminal as controlling terminal, `--new-session` stays; K-17: a caller's command gets the configured agent bound beside it, never itself | HUM-280 |
 | 2026-10-29 | B1: the agent's own permission prompts are no boundary; OpenCode's for `webfetch` and `bash` are off | HUM-308 |
 | 2026-10-29 | K-18: further shells next to the agent through a socket pair only the background service and PID 1 hold, forked inside with the agent's filter on top | HUM-299 |
-| 2026-10-29 | B1: a globally installed pi extension (`pi-web-access`) runs inside the agent with all its restrictions; its requests pass the proxy and wait for a decision there when no rule decides them; `agent.pi.web_access` closed to profiles in the repository | HUM-309 |
+| 2026-10-29 | B1: a pi extension installed with `npm install -g` (`pi-web-access`) runs inside the agent with all its restrictions; its requests pass the proxy and wait for a decision there when no rule decides them; `agent.pi.web_access` closed to profiles in the repository | HUM-309 |
 | 2026-10-30 | K-19 to K-23: macOS with Seatbelt; shared loopback, no PID namespace, paths instead of descriptors, a deprecated interface, host-local side channels | HUM-323, HUM-327, HUM-331 |
 
 | 2026-10-30 | K-24: the working copy, an overlay over the read-only project with the upper layer in RAM and a size cap; changes reach the project only through a checked apply | HUM-350 |

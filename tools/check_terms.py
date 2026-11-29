@@ -62,6 +62,11 @@ the `why` of a diagnostic (#141): the argument of `.why(…)`, with a
 of an entry (`DAEMON_001 => "daemon", …`) and the fields `area` and `prefix`
 are names, not texts.
 
+A markdown surface reads the lines outside fenced code blocks, on an English
+surface also outside `<!-- lang: de -->` blocks. Its `blocks` (globs, minus
+`blocks_exclude`) name pages of another language whose German blocks it reads,
+and nothing else of them: the German table in an English page (#143).
+
 A `pending` surface is counted and printed and never fails.
 
 Usage:
@@ -184,6 +189,11 @@ class Surface:
     # Rust only: `"why"` reads just the literals that become the `why` of a
     # diagnostic (see `why_regions`); `"all"` reads every literal.
     select: str = "all"
+    # Markdown only: pages of another language whose blocks in this surface's
+    # language (`<!-- lang: de -->` … `<!-- /lang -->`) are read, and nothing
+    # else of them: the German lines of an English page (#143).
+    blocks: tuple[str, ...] = ()
+    blocks_exclude: tuple[str, ...] = ()
 
 
 @dataclass
@@ -411,6 +421,8 @@ def load_surfaces(path: Path) -> list[Surface]:
         select = entry.get("select", "all")
         if select not in ("all", "why") or (select != "all" and kind != "rust"):
             raise SystemExit(f"check_terms: {path}: surface {name}: select must be all or, for Rust files, why")
+        if kind != "markdown" and any(option in entry for option in ("blocks", "blocks_exclude")):
+            raise SystemExit(f"check_terms: {path}: surface {name}: blocks and blocks_exclude are for markdown files")
         kept = []
         for key, entry_keep in keep.items():
             word = entry_keep.get("word") if isinstance(entry_keep, dict) else None
@@ -431,6 +443,8 @@ def load_surfaces(path: Path) -> list[Surface]:
             exclude_keys=tuple(entry.get("exclude_keys", ())),
             keep=tuple(kept),
             select=select,
+            blocks=tuple(entry.get("blocks", ())),
+            blocks_exclude=tuple(entry.get("blocks_exclude", ())),
         ))
     return surfaces
 
@@ -448,6 +462,13 @@ def glob_all(root: Path, patterns: tuple[str, ...]) -> set[Path]:
 
 def surface_files(root: Path, surface: Surface) -> list[Path]:
     return sorted(glob_all(root, surface.include) - glob_all(root, surface.exclude))
+
+
+def block_files(root: Path, surface: Surface) -> list[Path]:
+    """The pages of a markdown surface read only for their blocks in its
+    language; a page the surface reads whole is not read twice."""
+    whole = glob_all(root, surface.include) - glob_all(root, surface.exclude)
+    return sorted(glob_all(root, surface.blocks) - glob_all(root, surface.blocks_exclude) - whole)
 
 
 # --- Rust -------------------------------------------------------------------
@@ -842,13 +863,37 @@ def arb_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segmen
     return segments
 
 
+# The keys of a translation's front matter whose values are names.
+FRONT_MATTER_NAME = re.compile(r"(?:source|source-sha256|lang):")
+
+
+def front_matter_end(lines: list[str]) -> int:
+    """The number of the line that closes the front matter, or 0."""
+    if not lines or lines[0].strip() != "---":
+        return 0
+    for number, line in enumerate(lines[1:], start=2):
+        if line.strip() == "---":
+            return number
+    return 0
+
+
 def markdown_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segment]:
+    """The lines of [files], and of the surface's `blocks` pages only the
+    lines inside a block of the surface's language."""
+    pages = [(path, False) for path in files] + [(path, True) for path in block_files(root, surface)]
     segments = []
-    for path in files:
+    for path, blocks_only in pages:
         relative = path.relative_to(root).as_posix()
         fenced = False
         german = False
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        # The front matter of a translation names its original, the hash and
+        # the language (`source: guides/agent-depot.md`): names, no prose. A
+        # line with any other key is read like the text.
+        skip = front_matter_end(lines)
+        for number, line in enumerate(lines, start=1):
+            if number <= skip and (number in (1, skip) or FRONT_MATTER_NAME.match(line)):
+                continue
             stripped = line.strip()
             if stripped.startswith(("```", "~~~")):
                 fenced = not fenced
@@ -860,6 +905,8 @@ def markdown_segments(root: Path, surface: Surface, files: list[Path]) -> list[S
                 german = False
                 continue
             if fenced or (german and surface.language != "de"):
+                continue
+            if blocks_only and not (german and surface.language == "de"):
                 continue
             segments.append(Segment(relative, line, [number] * len(line), links=True))
     return segments

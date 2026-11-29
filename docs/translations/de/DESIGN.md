@@ -384,7 +384,7 @@ Die geteilte Pille hinter dem [Freigabeventil](#release-valve). Linke Hälfte:
 die schlichte Aktion einmal; wer sie `holdToConfirm` (400 ms) lang hält, füllt
 sie und führt die gemerkte Variante aus. Rechte Hälfte: ein Chevron, der das
 Raster aus Gültigkeit und Ziel öffnet. Beide Hälften sind eigene Fokusstopps;
-gehaltenes Enter oder Leertaste tut dasselbe wie der gehaltene Zeiger.
+gehaltenes Enter oder Leertaste tut dasselbe wie der gehaltene Zeiger. <!-- terms: keep: a pressed and held pointer, a gesture, not a request that waits -->
 Zustände: Ruhe (6 Prozent Füllung), Hover, gedrückt, Halten (die Füllung wächst
 auf 20 Prozent), fokussiert je Hälfte.
 
@@ -405,9 +405,9 @@ Hover und Auswahl teilen sich nie eine Füllung: Enter sendet die ausgewählte
 Zeile, und Senden lässt sich nicht rückgängig machen. Der Aktionsplatz ist immer
 reserviert (28 px) und verschiebt nie Text.
 
-| Angehalten | Hover | Ausgewählt |
+| Wartend | Hover | Ausgewählt |
 |---|---|---|
-| ![Zeile der Warteschlange, angehalten](img/design-row-held.png) | ![Zeile der Warteschlange, Hover](img/design-row-hover.png) | ![Zeile der Warteschlange, ausgewählt](img/design-row-selected.png) |
+| ![Zeile der Warteschlange, wartend](img/design-row-held.png) | ![Zeile der Warteschlange, Hover](img/design-row-hover.png) | ![Zeile der Warteschlange, ausgewählt](img/design-row-selected.png) |
 
 ### HStateGlyph
 
@@ -493,7 +493,7 @@ zu blinken. Pfeil nach oben oder unten (`HPopoverArrow`).
 
 Hinweise schweben; sie nehmen nie ein Band des Layouts ein (HUM-302).
 `HNoticeLayer` legt sie oben rechts über ihre Region, 8 px von den Rändern: für
-globale Hinweise das Fenster unterhalb der Kopfzeile der Bereiche (in der echten
+fensterweite Hinweise das Fenster unterhalb der Kopfzeile der Bereiche (in der echten
 Höhe der Kopfzeile, die mit der Textgröße wächst), für ihre Funde die Fläche
 unter dem Kopf der Sandbox (nie über den unteren beiden Zeilen des Terminals).
 Die Karten der Warteschlange stehen unten rechts in der Listenfläche, damit die
@@ -509,13 +509,13 @@ seiner Beschriftung beim Hover. Nur die erste Zeile der Karte (ihr `header`, die
 Badges einer Diagnose) hält sich davon frei; der Text darunter läuft bis an den
 inneren Rand. Eine Diagnose als Hinweis ist eine `HDiagnosticCard` mit
 `dense: true` und demselben Schließen in ihrem Platz `dismiss`. Hinweise nehmen
-keinen Fokus, binden keine Taste und schließen nicht mit Escape; globale
+keinen Fokus, binden keine Taste und schließen nicht mit Escape; fensterweite
 Hinweise warten, solange irgendeine Ebene (`HLayerScope.openLayers`) offen ist.
 
 ### HKeepClear und das schwebende Terminal
 
 `HKeepClear` markiert eine Region, die nichts Schwebendes von sich aus verdeckt
-(HUM-300): den Bereich der Warteschlange, die Aktionsleiste von Anhalten, jede
+(HUM-300): den Bereich der Warteschlange, die Aktionsleiste von Entscheidungen, jede
 Hinweisspalte eines `HNoticeLayer`, jedes `HSheet` und jedes `HModal` in der
 Arbeitsfläche (die Befehlspalette nimmt sich aus, sie liegt über allem). Es
 zeichnet nichts und nimmt weder Zeiger noch Fokus; eine Region in einem
@@ -609,15 +609,15 @@ aktiven Abschnitt und einer Statusleiste von 24 px. Bereiche sind dauerhaft und
 in der Größe veränderbar; Sheets kommen von rechts; Modals gibt es nur für
 destruktive Bestätigungen.
 
-![Anhalten-Bildschirm mit drei angehaltenen Anfragen](img/design-intercept-layout.png)
+![Bildschirm Entscheidungen mit drei Anfragen, die auf eine Entscheidung warten](img/design-intercept-layout.png)
 
 ### Shell
 
 | Teil | Größe | Hinweise |
 |---|---|---|
 | Kopfzeile | 40 px | App-Zeichen, Session, Isolationsring, Fenstersteuerung |
-| Icon-Leiste | 48 px eingeklappt, 200 px ausgeklappt | Anhalten, Verlauf, Regeln, Sandbox, Audit, Einrichten; `Ctrl+0` schaltet um |
-| Statusleiste | 24 px | Verbindung zum Daemon, leiser Text |
+| Icon-Leiste | 48 px eingeklappt, 200 px ausgeklappt | Entscheidungen, Verlauf, Regeln, Sandbox, Audit, Einrichten; `Ctrl+0` schaltet um |
+| Statusleiste | 24 px | Verbindung zum Hintergrunddienst, leiser Text |
 | Kopf eines Bereichs | 48 px, Rand eingeschlossen | `paneHeaderHeight`, immer `HPaneHeader`; dieselbe Reihe wie der erste Eintrag der Leiste |
 | Eintrag der Leiste | 48 px | `railItemHeight`; beginnt direkt unter der Kopfzeile |
 | Markierung des aktiven Abschnitts | 2 px Akzent an der Leiste, volle Höhe des Eintrags | `selectionRail` |
@@ -628,11 +628,11 @@ Die Regeln stehen in [docs/UX.md, Abschnitt 3.7](UX.md#37-layout-grid).
 
 ![Icon-Leiste, ausgeklappt](img/design-icon-rail.png)
 
-### Anhalten: drei Bereiche
+### Entscheidungen: drei Bereiche
 
 | Bereich | Vorgabeanteil | Mindestbreite | Inhalt |
 |---|---|---|---|
-| Warteschlange | 28 % | 280 px | Angehaltene Anfragen, nach Host gruppiert |
+| Warteschlange | 28 % | 280 px | Anfragen, die auf eine Entscheidung warten, nach Host gruppiert |
 | Inspektor | 44 % | 480 px | Die Anfragekarte, die Aktionsleiste oder der Editor |
 | Kontext (Domain) | 28 % | 260 px | Was über die Ziel-Domain bekannt ist |
 
@@ -655,7 +655,7 @@ und eine Zeile sendet nie; Senden braucht die vollständige URL auf der Karte.
 Hosts werden nie am Ende gekürzt. Der vollständige Aufbau steht in
 [docs/UX.md, Abschnitt 3.4](UX.md#34-the-queue-row-written-out). Ein Absperrband
 von 4 px läuft unter dem Kopf der Warteschlange, solange mindestens eine Anfrage
-angehalten ist.
+auf eine Entscheidung wartet.
 
 ### Weitere feste Breiten
 
@@ -690,21 +690,21 @@ Die Tabelle führt jede Belegung so, wie die App sie in 0.1 hat, geprüft gegen
 
 | Taste | Aktion | Intent | Wo |
 |---|---|---|---|
-| `Enter`, `A`, `Ctrl+F` | Die ausgewählte Anfrage einmal senden, unverändert | `AllowIntent` | Anhalten |
-| `B`, `Ctrl+L` | Die ausgewählte Anfrage blockieren | `BlockIntent` | Anhalten |
-| `Ctrl+Enter` | Mit der Notiz blockieren, aus dem Notizfeld heraus | `BlockIntent` | Anhalten |
-| `E` | Den Editor für die ausgewählte Anfrage öffnen | `EditIntent` | Anhalten |
-| `N` | Die Notiz zum Blockieren fokussieren | `NoteIntent` | Anhalten |
-| `Shift+Enter` | Das Merk-Raster öffnen, ohne zu entscheiden | `OpenRememberIntent` | Anhalten |
-| `1` bis `4` | Gültigkeit beim Merken: einmal, Session, eine Stunde, immer | `RememberDurationIntent` | Anhalten |
-| `Shift+1` bis `Shift+4` | Ziel beim Merken: genaue URL, Host, Domain, Host und Methode | `RememberTargetIntent` | Anhalten |
-| `Ctrl+Shift+F` | Die Auswahl oder die Gruppe unter dem Cursor senden | `AllowGroupIntent` | Anhalten |
-| `Ctrl+Shift+L` | Die Auswahl oder die Gruppe unter dem Cursor blockieren | `BlockGroupIntent` | Anhalten |
-| `Ctrl+A` | Die Gruppe unter dem Cursor auswählen | `SelectGroupIntent` | Anhalten |
-| `Left`, `Right` | Die Gruppe zuklappen oder öffnen | `ToggleGroupIntent` | Anhalten |
-| `Shift+J` | Anfragen einreihen, die während des Lesens ankamen | `MergeArrivalsIntent` | Anhalten |
-| `J`, `Down` / `K`, `Up` | Nächste / vorige Zeile | `NextFlowIntent` / `PrevFlowIntent` | Anhalten, Verlauf |
-| `Esc` | Das Coach-Mark schließen | `CloseCoachMarkIntent` | Anhalten |
+| `Enter`, `A`, `Ctrl+F` | Die ausgewählte Anfrage einmal senden, unverändert | `AllowIntent` | Entscheidungen |
+| `B`, `Ctrl+L` | Die ausgewählte Anfrage blockieren | `BlockIntent` | Entscheidungen |
+| `Ctrl+Enter` | Mit der Notiz blockieren, aus dem Notizfeld heraus | `BlockIntent` | Entscheidungen |
+| `E` | Den Editor für die ausgewählte Anfrage öffnen | `EditIntent` | Entscheidungen |
+| `N` | Die Notiz zum Blockieren fokussieren | `NoteIntent` | Entscheidungen |
+| `Shift+Enter` | Das Merk-Raster öffnen, ohne zu entscheiden | `OpenRememberIntent` | Entscheidungen |
+| `1` bis `4` | Gültigkeit beim Merken: einmal, Session, eine Stunde, immer | `RememberDurationIntent` | Entscheidungen |
+| `Shift+1` bis `Shift+4` | Ziel beim Merken: genaue URL, Host, Domain, Host und Methode | `RememberTargetIntent` | Entscheidungen |
+| `Ctrl+Shift+F` | Die Auswahl oder die Gruppe unter dem Cursor senden | `AllowGroupIntent` | Entscheidungen |
+| `Ctrl+Shift+L` | Die Auswahl oder die Gruppe unter dem Cursor blockieren | `BlockGroupIntent` | Entscheidungen |
+| `Ctrl+A` | Die Gruppe unter dem Cursor auswählen | `SelectGroupIntent` | Entscheidungen |
+| `Left`, `Right` | Die Gruppe zuklappen oder öffnen | `ToggleGroupIntent` | Entscheidungen |
+| `Shift+J` | Anfragen einreihen, die während des Lesens ankamen | `MergeArrivalsIntent` | Entscheidungen |
+| `J`, `Down` / `K`, `Up` | Nächste / vorige Zeile | `NextFlowIntent` / `PrevFlowIntent` | Entscheidungen, Verlauf |
+| `Esc` | Das Coach-Mark schließen | `CloseCoachMarkIntent` | Entscheidungen |
 | `S` / `P` / `Esc` | Trotzdem senden / pseudonymisieren / schließen, in der Fund-Pause | `SendAnywayIntent` / `PseudonymizeIntent` / `CloseFindingsPauseIntent` | Fund-Pause |
 | `Ctrl+R` | Die Auswahl pseudonymisieren | `PseudonymizeSelectionIntent` | Editor |
 | `Ctrl+Enter` | Die editierte Version senden | `SendEditedIntent` | Editor |
@@ -713,7 +713,7 @@ Die Tabelle führt jede Belegung so, wie die App sie in 0.1 hat, geprüft gegen
 | `Enter` | Die ausgewählte Zeile öffnen | `OpenFlowIntent` | Verlauf |
 | `/` | Den Filter fokussieren | `FilterIntent` | Verlauf |
 | `Alt+Up`, `Alt+Down` | Eine Regel nach oben oder unten schieben | `MoveRuleIntent` | Regeln |
-| `Ctrl+1` bis `Ctrl+6` | Zu Anhalten, Verlauf, Regeln, Sandbox, Audit, Einrichten wechseln | `NavIntent` | Überall |
+| `Ctrl+1` bis `Ctrl+6` | Zu Entscheidungen, Verlauf, Regeln, Sandbox, Audit, Einrichten wechseln | `NavIntent` | Überall |
 | `Ctrl+K` | Befehlspalette | `PaletteIntent` | Überall |
 | `Ctrl+,` | Einstellungen | `SettingsIntent` | Überall |
 | `Ctrl+0` | Die Icon-Leiste aus- oder einklappen | `ToggleRailIntent` | Überall |
@@ -723,7 +723,7 @@ Die Tabelle führt jede Belegung so, wie die App sie in 0.1 hat, geprüft gegen
 | `Ctrl` + `+` (auch `Ctrl+=`, `+` im Ziffernblock) / `Ctrl` + `-` (auch `-` im Ziffernblock) | Terminaltext eine Stufe größer / kleiner, 10 bis 28 px, über Neustarts erhalten; `Ctrl` + Mausrad über dem Terminal tut dasselbe (HUM-301) | `TerminalZoomIntent` | Solange ein Terminal gezeigt wird, auch darin |
 | `Ctrl+Shift+0` (auch `Ctrl` + `0` im Ziffernblock) | Terminaltext zurück auf seine Vorgabegröße; nicht `Ctrl+0`, das ist die Leiste (HUM-301) | `TerminalZoomIntent` | Solange ein Terminal gezeigt wird, auch darin |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` (`Cmd+C` / `Cmd+V` auf Apple-Plattformen) | Die Auswahl im Terminal kopieren / ins Terminal einfügen; schlichtes `Ctrl+C` und `Ctrl+V` bleiben beim Agenten (HUM-313), außer dass schlichtes `Ctrl+C` kopiert, solange Text ausgewählt ist (HUM-353, nicht auf Apple-Plattformen) | `TerminalClipboardActivator`, kein Intent | Nur im Terminal |
-| `Ctrl+Shift+T` | Eine weitere Shell in der laufenden Sandbox als Tab des Terminals öffnen; nur solange der Daemon `sandbox.exec` anbietet und eine Session läuft (HUM-314) | `OpenShellIntent` | Nur im Terminal und seinen Tabs |
+| `Ctrl+Shift+T` | Eine weitere Shell in der laufenden Sandbox als Tab des Terminals öffnen; nur solange der Hintergrunddienst `sandbox.exec` anbietet und eine Session läuft (HUM-314) | `OpenShellIntent` | Nur im Terminal und seinen Tabs |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Voriger / nächster Tab des Terminals, über das Ende hinweg; ist der Tab des Agenten allein, bleiben die Akkorde beim Agenten (HUM-314) | `SwitchTerminalTabIntent` | Nur im Terminal und seinen Tabs |
 
 Drei Intents aus CONVENTIONS 3.9 haben in 0.1 keine Belegung, weil eine Taste,
@@ -794,7 +794,7 @@ Nachweise als drei gelesen werden, nicht als ein Schalter. Was nie animiert
 ### Freigabeventil
 
 Senden ist eine geteilte Pille (`HPill`, genutzt von der Aktionsleiste von
-Anhalten). Die linke Hälfte sagt „Senden" und sendet die Anfrage einmal. Die
+Entscheidungen). Die linke Hälfte sagt „Senden" und sendet die Anfrage einmal. Die
 rechte Hälfte, ein Chevron, öffnet das Raster aus Gültigkeit mal Ziel. Wer die
 linke Hälfte 400 ms lang hält, füllt sie grün und sendet die Anfrage mit der
 gemerkten Regel; die Beschriftung wechselt während des Haltens auf die gemerkte
@@ -816,7 +816,7 @@ Ergebnisse. Der Ring ist ein Ghost-Knopf: Ein Klick öffnet den Abschnitt Sandbo
 auf seinem Tab Isolation, der jede Garantie mit dem Nachweis aufführt, den der
 Shim geschrieben hat, die genaue Kommandozeile der Sandbox öffnet und für die
 erklärte Ausnahme eine vierte Zeile in der Warnfarbe hinzufügt, zum Beispiel
-„Ausnahme: LLM unter 192.168.1.20:11434, Passthrough, geloggt, nie angehalten".
+„Ausnahme: LLM unter 192.168.1.20:11434, Passthrough, aufgezeichnet, wartet nie auf Entscheidung".
 
 Zustände des Rings von links nach rechts: 3 von 3 bestanden, 2 von 3 mit einem
 fehlgeschlagen, kein Bericht (alle fehlgeschlagen), noch nicht gemessen.
@@ -858,7 +858,7 @@ Zentrale Begriffe (die vollständige Liste steht in
 
 | Begriff | Englisch | Deutsch | Hinweis |
 |---|---|---|---|
-| Zustand angehalten | Held | Angehalten | Nie „abgefangen" |
+| Zustand wartet auf Entscheidung | Waits for a decision | Wartet auf Entscheidung | Nie „abgefangen" |
 | Knopf Senden an einer Anfrage | Allow | Senden | Der Knopf sagt, was passiert |
 | Erlauben in einer Regel | Allow | Erlauben | Nur in Regeln |
 | Blockieren | Block | Blockieren | Nie „Ablehnen" |

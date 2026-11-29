@@ -16,11 +16,11 @@ No German text may contain a word of the second table.
 Since sprint 9 (#79) every concept a user meets has exactly one word in each
 language, the same in the CLI, the terminal views, the app, the documentation
 and the diagnostics. The sections "Concepts", "Isolation levels" and "Setting
-levels" fix these words. Where today's texts still use an older word, the
-[replacement table](#replacement-table) names it; it is the work list of the
-terminology sweep that follows as its own issue. Until that sweep lands, the
-table "UI terms" describes the ARB files as they are, and the sweep changes a
-row there together with its key.
+levels" fix these words. The [replacement table](#replacement-table) names the
+older words these replaced; it was the work list of the terminology sweep (#138
+to #143), which ended on 2026-11-29. Since then `tools/check_terms.py` keeps
+every old word out of the texts users read, and the table "UI terms" names the
+words the ARB files carry today.
 
 ## Principles
 
@@ -267,10 +267,10 @@ they replace (HUM-086). Sandbox, Diagnostic and Finding stay unchanged.
 
 ## Replacement table
 
-The work list of the terminology sweep (#79 decides, a later issue sweeps).
+The work list of the terminology sweep (#79 decided, #138 to #143 swept).
 Each row names the old words, the new word from "Concepts", "Isolation
-levels" or "Setting levels", what stays, and how often the old words occur
-today.
+levels" or "Setting levels", what stays, and how often the old words occurred
+when the sweep began.
 
 How the numbers were counted, on `main` at `cc6dc233` (2026-11-23): whole
 words, case-insensitive, with the English pattern in the English areas and
@@ -291,14 +291,15 @@ places to replace blindly.
 their inflections. A word marked `(noun)` counts only as that noun, spelled
 as written, and `(noun: …)` lists its forms instead: the German verbs
 "laufen" and "anhalten" stay free, the old nouns "Lauf" and "Anhalten"
-do not (#169).
+do not (#169). Row 1 lists the adjective forms „gehaltene" and „gehaltenen" that
+way (#143), because the participle „gehalten" also has other senses.
 
 <!-- lang: de -->
 | # | Old (en) | Old (de) | New (en) | New (de) | Stays | CLI | ARB en | ARB de | Diagnostics | Docs en | Docs de |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | held | angehalten | waits for a decision | wartet auf Entscheidung | `held`, `stateHeld`, `historyChipHeld`, `trayTooltipHeld` as keys; the verb "hold"/„anhalten"; "Hold to block", "Hold to send" (a gesture); "Held to the Seatbelt profile" (`sandboxGuaranteeProfileMacos`, another sense) | 5 | 42 | 37 | 0 | 269 | 138 |
+| 1 | held | angehalten, gehalten (noun: „gehaltene", „gehaltenen", „Gehaltene", „Gehaltenen") | waits for a decision | wartet auf Entscheidung | `held`, `stateHeld`, `historyChipHeld`, `trayTooltipHeld` as keys; the verb "hold"/„anhalten"; "Hold to block", "Hold to send" (a gesture); "Held to the Seatbelt profile" (`sandboxGuaranteeProfileMacos`, another sense) | 5 | 42 | 37 | 0 | 269 | 138 |
 | 2 | hold timeout, hold budget, hold limit | Haltefrist, Haltegrenze | decision deadline; for the size limit "size limit for a decision" | Entscheidungsfrist; für die Größe „Größengrenze für Entscheidungen" | `hold.timeout_secs`, `limits.hold_body_cap_bytes`, `LIMIT_001` | 1 | 3 | 2 | 0 | 6 | 1 |
-| 3 | Intercept (name of the view) | Anhalten (noun: „Anhalten", „Anhaltens") | Decisions | Entscheidungen | `shellNavIntercept`, `features/intercept`, `humanitl intercept`; "Intercept" as the name of a function in Burp | 6 | 7 | 1 | 2 | 67 | – |
+| 3 | Intercept (name of the view), Interceptor | Anhalten (noun: „Anhalten", „Anhaltens"), Interceptor | Decisions | Entscheidungen | `shellNavIntercept`, `features/intercept`, `humanitl intercept`; "Intercept" as the name of a function in Burp | 6 | 7 | 1 | 2 | 67 | – |
 | 4 | disposable, disposable sandbox, disposable layer | Wegwerf, Wegwerf-Sandbox, Wegwerf-Schicht | working copy | Arbeitskopie | `sandbox.mode = "disposable"`, `--disposable`, `SANDBOX_030` to `SANDBOX_033` | 6 | 19 | 19 | 13 | 186 | 61 |
 | 5 | run (as a noun for a session: "disposable run", "the last run", "the run", "this run", "one run", "each run", "a sandbox run") | Lauf (noun: „Lauf", „Laufs", „Laufes", „Läufe", „Läufen"), Wegwerf-Lauf | session; "session with a working copy" | Session; „Session mit Arbeitskopie" | the command `humanitl run`; the verb "run"; "configuration run" of an agent | 6 | 16 | 19 | 9 | 145 | 139 |
 | 6 | depot, agent depot | Depot, Agent-Depot | Agents (installed in isolation); as a source "installed in isolation" | Agenten (isoliert installiert); als Quelle „isoliert installiert" | `depot`, `agents.<id>.source`, `humanitl agents`, `AGENT_008` and the other codes | 20 | 40 | 37 | 30 | 243 | 168 |
@@ -324,6 +325,14 @@ the table "UI terms" (keys `stateHeld`, `shellNavIntercept`, `commonDaemon`,
 `auditChainTitle` and `sandboxWorkDirectory`); the sweep changes such a row in
 the same commit as the ARB text, or `make l10n-lint` fails. The terms "local proxy" and
 "upstream proxy" have no old word in today's texts; "preset" has no text yet.
+
+The sweep ended on 2026-11-29 with #143. Since then every surface in
+`tools/terms-surfaces.toml` is enforced, and `python3 tools/check_terms.py --counts`
+counts 0 old words in every row on each of the ten surfaces (`cli`, `arb-en`, `arb-de`,
+`arb-diag-en`, `arb-diag-de`, `diagnostics`, `diagnostics-de`, `diagnostics-why`,
+`docs-en`, `docs-de`); the identifiers of the column "Stays", quoted names and lines
+marked `terms: keep` are not counted. The numbers in the table are those of the start,
+on `cc6dc233`.
 
 ## Deviations from the specification
 

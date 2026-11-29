@@ -22,18 +22,18 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="images/readme/intercept-light.png">
-  <img src="images/readme/intercept-dark.png" width="100%" alt="Humanitl, Bereich Intercept: 15 angehaltene Anfragen an registry.npmjs.org, die erste mit allen Kopfzeilen, darunter Allow, Edit + Allow und Block; rechts das Domain-Panel mit Katalogeintrag, registrierbarer Domain und Rang.">
+  <img src="images/readme/intercept-dark.png" width="100%" alt="Humanitl, Bereich Intercept: 15 Anfragen an registry.npmjs.org, die auf Entscheidung warten, die erste mit allen Kopfzeilen, darunter Allow, Edit + Allow und Block; rechts das Domain-Panel mit Katalogeintrag, registrierbarer Domain und Rang.">
 </picture>
 
-<p align="center"><sub>Die macOS-App spielt im Demo-Modus des Daemons ein aufgezeichnetes <code>npm install</code> ab: 15 Anfragen angehalten, keine gesendet. Die Oberfläche im Bild ist englisch; die App gibt es auf Deutsch und Englisch.</sub></p>
+<p align="center"><sub>Die macOS-App spielt im Demo-Modus des Hintergrunddienstes ein aufgezeichnetes <code>npm install</code> ab: 15 Anfragen warten auf Entscheidung, keine gesendet. Die Oberfläche im Bild ist englisch; die App gibt es auf Deutsch und Englisch.</sub></p>
 
 Der Agent läuft ohne Netzwerk-Interface (unter macOS gibt es Interfaces, aber jeder Weg nach draußen
 außer der Tür wird verweigert). Sein einziger Weg nach draußen ist ein moderierender Proxy auf dem
-Host: Eine Anfrage, die keine Regel entscheidet, wird angehalten, mit Kopfzeilen, Parametern und
+Host: Eine Anfrage, die keine Regel entscheidet, wartet auf deine Entscheidung, mit Kopfzeilen, Parametern und
 Body gezeigt und erst nach deiner Freigabe weitergeleitet. Ohne Halt gehen nur Anfragen, die eine
-`allow`-Regel trifft, und die erklärte LLM-Durchleitung zum Sprachmodell. Du kannst das Anhalten auch
+`allow`-Regel trifft, und die erklärte LLM-Durchleitung zum Sprachmodell. Du kannst die Entscheidungen auch
 bewusst pausieren, in der Kopfleiste oder mit `humanitl intercept pause`: Bis du wieder einschaltest,
-eine neue Sitzung startest oder den Daemon neu startest, gehen Anfragen, die sonst auf dich warten
+eine neue Session startest oder den Hintergrunddienst neu startest, gehen Anfragen, die sonst auf dich warten
 würden, sofort hinaus, jede als `paused` aufgezeichnet, unter einem laufenden Absperrband; Block-Regeln
 und die Sandbox bleiben, und nichts in der Sandbox kann die Pause setzen. Wenn du es wählst, entscheidet
 statt dir ein abfangender Proxy deiner Wahl hinter Humanitl (`egress.proxy` mit
@@ -48,10 +48,10 @@ weiter, und die App sagt es an jeder Karte.
 
 1. **Der Agent läuft versiegelt.** bubblewrap und seccomp unter Linux, Seatbelt unter macOS; sein
    einziger Weg hinaus ist der Proxy von Humanitl.
-2. **Jede unbekannte Anfrage wird angehalten.** Du siehst Methode, Host, Kopfzeilen, Query und Body,
+2. **Jede unbekannte Anfrage wartet auf deine Entscheidung.** Du siehst Methode, Host, Kopfzeilen, Query und Body,
    den Grund des Halts und was die Domain ist.
 3. **Du entscheidest.** Freigeben, bearbeiten und freigeben, blockieren oder als Regel merken; jede
-   Entscheidung landet in einem Audit-Log mit Hash-Kette.
+   Entscheidung landet in einem manipulationserkennbaren Protokoll mit verketteten Hashes.
 
 ## Warum
 
@@ -69,7 +69,7 @@ Jede lässt sich in der laufenden Sandbox selbst prüfen. Unter Linux:
 1. **Kein Netzwerk-Interface. Es gibt keinen Weg nach draußen.** `bwrap --unshare-all`: nur `lo`,
    keine Adresse, keine Route, kein DNS, kein ICMP, kein QUIC, keine Raw-Sockets. Prüfung:
    `ip link` zeigt nur `lo`.
-2. **Genau eine Tür: ein Socket, der zu Humanitl führt.** Der Proxy-Socket des Daemons ist als
+2. **Genau eine Tür: ein Socket, der zu Humanitl führt.** Der Proxy-Socket des Hintergrunddienstes ist als
    einzelne Datei in die Sandbox gebunden. Prüfung:
 
    ```sh
@@ -86,13 +86,13 @@ Jede lässt sich in der laufenden Sandbox selbst prüfen. Unter Linux:
 
 ### Unter macOS
 
-macOS kennt keinen Netzwerk-Namespace und kein seccomp. Dort ist die Sandbox Seatbelt: Der Daemon
-schreibt je Sitzung ein Profil, und der Kernel hält den Shim und jeden seiner Prozesse daran fest.
+macOS kennt keinen Netzwerk-Namespace und kein seccomp. Dort ist die Sandbox Seatbelt: Der Hintergrunddienst
+schreibt je Session ein Profil, und der Kernel hält den Shim und jeden seiner Prozesse daran fest.
 
 | # | Linux | macOS |
 |---|---|---|
 | 1 | Kein Netzwerk-Interface | **Kein Weg nach draußen.** Die Interfaces gibt es, aber jedes `connect`, `bind` und `sendto` außer zur Tür endet in `EPERM`; es gibt keine Namensauflösung. |
-| 2 | Genau eine Tür | **Genau eine Tür.** Erlaubt sind der Proxy-Socket des Daemons, der Loopback-Port der Sitzung, über den der Shim zu ihm weiterreicht, und ein zweiter, zufälliger Port der Sitzung für den eigenen lokalen Server des Agenten. |
+| 2 | Genau eine Tür | **Genau eine Tür.** Erlaubt sind der Proxy-Socket des Hintergrunddienstes, der Loopback-Port der Session, über den der Shim zu ihm weiterreicht, und ein zweiter, zufälliger Port der Session für den eigenen lokalen Server des Agenten. |
 | 3 | seccomp | **Der Kernel hält den Prozess am Profil fest.** `AF_ROUTE`, `AF_SYSTEM`, `AF_NDRV` und Raw-Sockets werden schon bei `socket(2)` verweigert. |
 
 Einzelheiten in [`docs/SECURITY.md` Abschnitt 12](docs/SECURITY.md#12-macos-seatbelt-instead-of-bubblewrap).
@@ -107,7 +107,7 @@ geteilten Kern des Hosts ([`docs/SECURITY.md` Abschnitt 13](docs/SECURITY.md#13-
 
 ### Unter Linux wahlweise: ein eigener Kern
 
-Unter Linux auf x86-64 lässt sich die Kernel-Stufe wählen, das Backend `qemu` (`--backend qemu` oder
+Unter Linux auf x86-64 lässt sich die Stufe „Eigener Kernel" wählen, das Backend `qemu` (`--backend qemu` oder
 `sandbox.backend = "qemu"`; `auto` bleibt bubblewrap): Der Agent läuft in einer Micro-VM mit eigenem
 Gastkern, die drei Garantien trägt der Host, sodass sie auch mit Root im Gast halten, und die
 Escape-Suite läuft mit Root im Gast im CI-Job `escape-tests-qemu` gegen sie
@@ -124,7 +124,7 @@ humanitl sandbox check                                                 # Linux
 /Applications/Humanitl.app/Contents/MacOS/bin/humanitl sandbox check   # macOS
 ```
 
-Der Shim misst die drei Garantien bei jedem Start. Schlägt eine fehl, wird die Sitzung gestoppt;
+Der Shim misst die drei Garantien bei jedem Start. Schlägt eine fehl, wird die Session gestoppt;
 ein „trotzdem starten" gibt es nicht. Die Escape-Tests ESC-1 bis ESC-5 und die Seatbelt-Suite
 laufen in der CI bei jedem Commit.
 
@@ -136,27 +136,27 @@ Seitenkanäle sind erklärt, in der App sichtbar und nicht geschlossen
 
 - **Die LLM-Durchleitung zum Sprachmodell:** Daten können hinaus. Dein Modell sieht jeden Prompt des
   Agenten ohne Halt; dieser Host gehört zu dem, dem du vertraust. Ein Projekt kann für seine
-  Sitzungen einen anderen deiner gespeicherten Modellserver wählen, also gehört jeder gespeicherte
+  Sessions einen anderen deiner gespeicherten Modellserver wählen, also gehört jeder gespeicherte
   Server dazu. Mit einem Cloud-Modell ist dieser Host der Anbieter: Was der Agent liest, geht als
   Teil seiner Anfragen dorthin, so gewollt und kein Leck der Sandbox; Humanitl sagt das in der
-  Kopfzeile der Sitzung, beim Start und in `humanitl doctor` und fragt einmal je Agent und Anbieter
+  Kopfzeile der Session, beim Start und in `humanitl doctor` und fragt einmal je Agent und Anbieter
   ([Cloud-Inferenz](docs/SECURITY.md#cloud-inference-hum-516)).
-- **Das Projektverzeichnis `/work`:** Daten können hinaus. Es ist beschreibbar; was der Agent dort
+- **Der Projektordner `/work`:** Daten können hinaus. Er ist beschreibbar; was der Agent dort
   hinterlässt, trägt vielleicht später ein Mensch hinaus.
 - **Die Terminalausgabe** kommt vom Agenten und wird gefiltert, nicht geglaubt.
 - **Hostnamen** stehen im Klartext in der Aufzeichnung und in jedem Export.
-- **Paket-Caches** gelten je Projekt und tragen Daten zwischen den Sitzungen dieses Projekts.
-- **Die Zugangsdatei des Depots** ([Abschnitt 5.7](docs/SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation)):
-  Mit einem Agenten aus dem Depot geht eine erneuerte Anmeldung zurück ins Depot, damit die nächste
-  Sitzung angemeldet startet. Nur diese eine Datei, geprüft gegen das Format des Agenten, nie älter
-  und nie von einem anderen Konto; innerhalb ihres Formats kann eine Sitzung der nächsten trotzdem
+- **Paket-Caches** gelten je Projekt und tragen Daten zwischen den Sessions dieses Projekts.
+- **Die Zugangsdatei eines isoliert installierten Agenten** ([Abschnitt 5.7](docs/SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation)):
+  Mit einem isoliert installierten Agenten geht eine erneuerte Anmeldung zurück in seine isolierte Installation, damit die nächste
+  Session angemeldet startet. Nur diese eine Datei, geprüft gegen das Format des Agenten, nie älter
+  und nie von einem anderen Konto; innerhalb ihres Formats kann eine Session der nächsten trotzdem
   ein paar Bytes hinterlassen. Jede Rückschrift steht im Audit-Log;
   `agents.<id>.credential_writeback = false` schaltet sie ab. `agents.encrypt_credentials = true`
   hält die Datei auf der Platte verschlüsselt, der Schlüssel nur im Schlüsselbund des Systems; der
-  Daemon entschlüsselt sie trotzdem für jede Sitzung.
+  Hintergrunddienst entschlüsselt sie trotzdem für jede Session.
 
 **Und du bist der Klassifikator:** Eine freigegebene Anfrage geht hinaus, also lies, was du
-freigibst. Antworten und WebSocket-Frames werden aufgezeichnet, aber nicht angehalten, es gibt kein HTTP/2
+freigibst. Antworten und WebSocket-Frames werden aufgezeichnet, warten aber nicht auf Entscheidung, es gibt kein HTTP/2
 zum Ziel, und die Isolationsprüfung läuft, wenn der Agent schon gestartet ist
 ([Abschnitt 5.6](docs/SECURITY.md#56-other-known-limits)).
 
@@ -165,17 +165,17 @@ zum Ziel, und die Isolationsprüfung läuft, wenn der Agent schon gestartet ist
 Siehe [`docs/SECURITY.md`](docs/SECURITY.md#what-is-different-and-what-follows):
 
 - **K-19, geteiltes Loopback:** Jeder lokale Prozess jedes Kontos erreicht den Loopback-Port der
-  Tür und damit den Proxy, mit den Regeln der Sitzung; was eine `allow`-Regel oder die LLM-Durchleitung
+  Tür und damit den Proxy, mit den Regeln der Session; was eine `allow`-Regel oder die LLM-Durchleitung
   durchlässt, geht ohne Halt hinaus.
-- **K-20, kein PID-Namespace:** Ein Prozess, der eine eigene Sitzung startet, überlebt die Sandbox
-  und kann, solange der Daemon läuft, weiter Anfragen über den Proxy-Socket stellen. Bis HUM-331
-  das schließt: nach einer Sitzung, der du nicht traust, `humanitl daemon restart`.
+- **K-20, kein PID-Namespace:** Ein Prozess, der eine eigene Session startet, überlebt die Sandbox
+  und kann, solange der Hintergrunddienst läuft, weiter Anfragen über den Proxy-Socket stellen. Bis HUM-331
+  das schließt: nach einer Session, der du nicht traust, `humanitl daemon restart`.
 - **K-21, Sperrliste statt Freigabeliste beim Lesen:** Die Sandbox liest alles außerhalb von
   `/Users`, `/Volumes`, `/private/var/folders`, `/private/tmp` und `/private/var/tmp`, darunter ganz `/etc`,
   `/opt/homebrew` und `/usr/local/etc`. Zugangsdaten in einer Konfigurationsdatei dort kann der Agent
   lesen und ohne Halt an die LLM-Durchleitung schicken. Geheimnisse gehören ins Home-Verzeichnis.
 - **K-22, Seatbelt ist abgekündigt:** Getestet auf macOS 15 (CI) und benutzt auf macOS 27, andere
-  Versionen nicht. Eine rote Isolationszeile stoppt die Sitzung auf jeder Version.
+  Versionen nicht. Eine rote Isolationszeile stoppt die Session auf jeder Version.
 - **K-23, Seitenkanäle innerhalb des Hosts:** POSIX-Semaphore und Shared Memory, das Systemlog.
   Keiner davon verlässt den Rechner.
 
@@ -217,7 +217,7 @@ Das Archiv `humanitl-<version>-linux-x86_64.tar.gz` ist für Server und Skripte 
 **macOS** (Apple Silicon und Intel, macOS 12 oder neuer): `Humanitl-<version>-macos.dmg` öffnen und
 Humanitl nach „Programme" ziehen. Die App ist nur ad hoc signiert; den ersten Start einmal unter
 Systemeinstellungen › Datenschutz & Sicherheit › „Dennoch öffnen" erlauben; so bleibt die
-Gatekeeper-Prüfung der App erhalten. Der Einrichtungsbildschirm installiert den Daemon als launchd-Agent.
+Gatekeeper-Prüfung der App erhalten. Der Einrichtungsbildschirm installiert den Hintergrunddienst als launchd-Agent.
 
 **Prüfsummen:** `sha256sum -c SHA256SUMS --ignore-missing` (macOS:
 `shasum -a 256 -c SHA256SUMS --ignore-missing`). Releases vor 1.0.0 sind **nicht signiert**;
@@ -227,14 +227,14 @@ Signaturen kommen mit 1.0.0; Einzelheiten in
 
 Alles Weitere in [`docs/guides/install.md`](docs/guides/install.md).
 
-## Erste Sitzung
+## Erste Session
 
 1. App öffnen; der Einrichtungsbildschirm prüft Hintergrunddienst, Sandbox und Modellserver.
 2. Modellserver eintragen und testen.
 3. Den Projektordner wählen, den der Agent sehen darf.
-4. Sitzung starten und die Isolationsprüfung lesen: drei grüne Zeilen und eine gelbe für das
+4. Session starten und die Isolationsprüfung lesen: drei grüne Zeilen und eine gelbe für das
    Modell.
-5. Die erste angehaltene Anfrage entscheiden: freigeben, blockieren oder als Regel merken.
+5. Über die erste wartende Anfrage entscheiden: freigeben, blockieren oder als Regel merken.
 
 Die Tour durch die App, die Kommandozeile, die Architektur und den Stand gibt es im
 [englischen README](README.md); die übrige Dokumentation ist ebenfalls englisch. Sicherheitslücken

@@ -7,10 +7,10 @@ lang: de
 
 Applies to: Humanitl 0.1
 
-<!-- Generated from daemon/bin/humanitl/src/cli.rs by `cargo xtask docs`.
+<!-- Generated from `daemon/bin/humanitl/src/cli.rs` by `cargo xtask docs`.
      Do not edit by hand: change the clap definitions and rerun the task. -->
 
-`humanitl` ist ein dünner Client des Daemons (ADR-018): Jedes Unterkommando ruft einen RPC
+`humanitl` ist ein dünner Client des Hintergrunddienstes (ADR-018): Jedes Unterkommando ruft einen RPC
 von `humanitld` auf oder liest eine lokale Datei und formatiert die Antwort. Diese Seite ist
 der `--help`-Text jedes Befehls, aus dem Code erzeugt. Was die Befehle im Einzelnen tun,
 Schritt für Schritt, beschreibt [`docs/cli.md`](../cli.md); welchen RPC jedes Unterkommando
@@ -23,14 +23,14 @@ bedient, steht in [`parity.md`](parity.md).
 - [`humanitl sandbox run`](#humanitl-sandbox-run) Eine Sandbox mit CMD als Agent starten und mit dessen Exit-Code enden
 - [`humanitl sandbox argv`](#humanitl-sandbox-argv) Die bwrap-Kommandozeile für das aktuelle Profil ausgeben, ohne sie zu starten
 - [`humanitl sandbox check`](#humanitl-sandbox-check) Eine kurzlebige Sandbox starten und die drei Isolationsgarantien zeigen
-- [`humanitl sandbox attach`](#humanitl-sandbox-attach) Dieses Terminal an die laufende Session anhängen
+- [`humanitl sandbox attach`](#humanitl-sandbox-attach) Die laufende Session in diesem Terminal wieder öffnen
 - [`humanitl sandbox exec`](#humanitl-sandbox-exec) Eine weitere Shell in der laufenden Sandbox öffnen, neben dem Agenten
-- [`humanitl sandbox changes`](#humanitl-sandbox-changes) Zeigen, was ein Wegwerf-Lauf geändert hat: geänderte, angelegte und gelöschte Dateien, mit einem Diff für Textdateien und Größe und Hash für andere
-- [`humanitl sandbox apply`](#humanitl-sandbox-apply) Die Änderungen eines Wegwerf-Laufs in den Projektordner schreiben und den Rest verwerfen
-- [`humanitl sandbox discard`](#humanitl-sandbox-discard) Alle Änderungen eines Wegwerf-Laufs verwerfen. Fragt vorher nach
+- [`humanitl sandbox changes`](#humanitl-sandbox-changes) Zeigen, was eine Session mit Arbeitskopie geändert hat: geänderte, angelegte und gelöschte Dateien, mit einem Diff für Textdateien und Größe und Hash für andere
+- [`humanitl sandbox apply`](#humanitl-sandbox-apply) Die Änderungen einer Session mit Arbeitskopie in den Projektordner schreiben und den Rest verwerfen
+- [`humanitl sandbox discard`](#humanitl-sandbox-discard) Alle Änderungen einer Session mit Arbeitskopie verwerfen. Fragt vorher nach
 - [`humanitl rules`](#humanitl-rules) Regeln auflisten, hinzufügen, ändern, umsortieren, im Probelauf testen und neu laden
 - [`humanitl rules list`](#humanitl-rules-list) Die Regeln in der Reihenfolge auflisten, in der sie ausgewertet werden
-- [`humanitl rules add`](#humanitl-rules-add) Eine Regel hinzufügen. Der Daemon prüft sie und antwortet mit dem ganzen Satz
+- [`humanitl rules add`](#humanitl-rules-add) Eine Regel hinzufügen. Der Hintergrunddienst prüft sie und antwortet mit dem ganzen Satz
 - [`humanitl rules update`](#humanitl-rules-update) Eine Regel ändern. Was nicht angegeben ist, bleibt, wie es ist
 - [`humanitl rules remove`](#humanitl-rules-remove) Eine Regel entfernen
 - [`humanitl rules reorder`](#humanitl-rules-reorder) Eine Regel an eine andere Stelle innerhalb ihrer eigenen Gruppe verschieben
@@ -43,10 +43,10 @@ bedient, steht in [`parity.md`](parity.md).
 - [`humanitl flows list`](#humanitl-flows-list) Flows auflisten, neueste zuerst; --asc kehrt die Reihenfolge um
 - [`humanitl flows show`](#humanitl-flows-show) Einen Flow zeigen oder einen seiner Bodys
 - [`humanitl flows decide`](#humanitl-flows-decide) Über einen wartenden Flow entscheiden: senden oder blockieren
-- [`humanitl sessions`](#humanitl-sessions) Was der Agent während eines Sandbox-Laufs im Projekt hinterlassen hat
-- [`humanitl sessions summary`](#humanitl-sessions-summary) Zeigen, was ein Sandbox-Lauf im Projekt geändert hat
-- [`humanitl audit`](#humanitl-audit) Die Audit-Kette prüfen und exportieren
-- [`humanitl audit verify`](#humanitl-audit-verify) Die Hash-Kette prüfen: jeden Eintrag, seinen Vorgänger und die Anker
+- [`humanitl sessions`](#humanitl-sessions) Die Session und wer über eine Anfrage ohne Regel entscheidet; mit einem Unterkommando, was der Agent während einer Session im Projekt hinterlassen hat
+- [`humanitl sessions summary`](#humanitl-sessions-summary) Zeigen, was eine Session in einer Sandbox im Projekt geändert hat
+- [`humanitl audit`](#humanitl-audit) Das manipulationserkennbare Protokoll prüfen und exportieren
+- [`humanitl audit verify`](#humanitl-audit-verify) Das manipulationserkennbare Protokoll prüfen: jeden Eintrag, seinen Vorgänger und die Anker
 - [`humanitl audit export`](#humanitl-audit-export) Die Einträge in eine Datei schreiben, als JSON-Zeilen oder als CSV
 - [`humanitl config`](#humanitl-config) Die aufgelöste Konfiguration und ihr Schema
 - [`humanitl config get`](#humanitl-config-get) Den aufgelösten Wert eines Schlüssels ausgeben, ohne Schlüssel den jedes Schlüssels
@@ -54,12 +54,12 @@ bedient, steht in [`parity.md`](parity.md).
 - [`humanitl config schema`](#humanitl-config-schema) Das JSON-Schema der Konfiguration ausgeben oder die Liste der Profile
 - [`humanitl config edit`](#humanitl-config-edit) config.toml in $VISUAL oder $EDITOR öffnen und danach prüfen
 - [`humanitl daemon`](#humanitl-daemon) Der Hintergrunddienst
-- [`humanitl daemon status`](#humanitl-daemon-status) Den Daemon fragen, wer er ist
-- [`humanitl daemon install`](#humanitl-daemon-install) Die systemd-User-Unit schreiben, die den Daemon bei der Anmeldung startet
-- [`humanitl daemon logs`](#humanitl-daemon-logs) Das Journal des Daemons zeigen: journalctl --user -u humanitld
+- [`humanitl daemon status`](#humanitl-daemon-status) Den Hintergrunddienst fragen, wer er ist
+- [`humanitl daemon install`](#humanitl-daemon-install) Die systemd-User-Unit schreiben, die den Hintergrunddienst bei der Anmeldung startet
+- [`humanitl daemon logs`](#humanitl-daemon-logs) Das Journal des Hintergrunddienstes zeigen: journalctl --user -u humanitld
 - [`humanitl daemon restart`](#humanitl-daemon-restart) Den Hintergrunddienst neu starten: launchctl kickstart auf macOS, systemctl --user restart auf Linux
-- [`humanitl daemon uninstall`](#humanitl-daemon-uninstall) Den Dienst stoppen und deaktivieren und die Unit entfernen, die daemon install geschrieben hat
-- [`humanitl daemon retire-if-idle`](#humanitl-daemon-retire-if-idle) Den Daemon bitten, sich sofort zu beenden, wenn ihn keine Agenten-Session hält (nach einem Upgrade)
+- [`humanitl daemon uninstall`](#humanitl-daemon-uninstall) Den Dienst stoppen und deaktivieren und die Unit entfernen, die `daemon install` geschrieben hat
+- [`humanitl daemon retire-if-idle`](#humanitl-daemon-retire-if-idle) Den Hintergrunddienst bitten, sich sofort zu beenden, wenn ihn keine Agenten-Session hält (nach einem Upgrade)
 - [`humanitl doctor`](#humanitl-doctor) Diesen Rechner prüfen: eine Zeile je Voraussetzung, mit Abhilfe
 - [`humanitl llm`](#humanitl-llm) LLM-Server im lokalen Netz finden
 - [`humanitl llm discover`](#humanitl-llm-discover) Das lokale /24 nach OpenAI-kompatiblen Servern und Ollama durchsuchen
@@ -77,7 +77,7 @@ bedient, steht in [`parity.md`](parity.md).
 
 ## Konfigurationsflags
 
-Jeder Blattschlüssel des Konfigurationsschemas ist auch ein globales Flag: Aus
+Jeder Blattschlüssel des Konfigurationsschemas ist auch ein Flag jedes Befehls: Aus
 `hold.timeout_secs` wird `--hold-timeout-secs` und die Umgebungsvariable
 `HUMANITL_HOLD__TIMEOUT_SECS`. Ein Flag gewinnt gegen die Umgebung, die gegen Profile und
 `config.toml` gewinnt. Typen, Vorgabewerte und die Bedeutung jedes Schlüssels stehen in

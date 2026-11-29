@@ -25,6 +25,20 @@ fn escape(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
 
+/// Die Spalte „Typ": Die Werte einer Auswahl sind Bezeichner und stehen in
+/// Backticks, damit kein Wert als Wort im Text gilt (#143).
+fn type_cell(label: &str) -> String {
+    if label.contains(" | ") {
+        label
+            .split(" | ")
+            .map(|value| format!("`{value}`"))
+            .collect::<Vec<_>>()
+            .join(" \\| ")
+    } else {
+        escape(label)
+    }
+}
+
 fn render() -> String {
     let mut out = String::new();
     render_preamble(&mut out);
@@ -33,31 +47,31 @@ fn render() -> String {
     out
 }
 
-/// Wo das Projekt-Profil gesucht wird und welches Profil es wählen darf.
+/// Wo das Profil im Repository gesucht wird und welches Profil es wählen darf.
 fn render_project_directory(out: &mut String) {
     out.push_str(
         "`<projekt>` ist `sandbox.work_dir`, sonst das aktuelle Verzeichnis — nicht umgekehrt:\n\
          Wer mit `--work` aus einem fremden Verzeichnis heraus arbeitet, bekommt das Profil des\n\
          Projekts, an dem er arbeitet. Der Schlüssel ist auf der Projekt-Ebene gesperrt, deshalb\n\
-         kann das Projekt-Profil nicht bestimmen, wo nach ihm gesucht wird. Sein `name` wählt nur\n\
+         kann das Profil im Repository nicht bestimmen, wo nach ihm gesucht wird. Sein `name` wählt nur\n\
          unter den mitgelieferten Profilen; jeder andere Wunsch wird übergangen und mit\n\
-         `CONFIG_009` gemeldet (`docs/profiles.md`). Ein Profil, das das Projekt-Profil wählt,\n\
+         `CONFIG_009` gemeldet (`docs/profiles.md`). Ein Profil, das das Profil im Repository wählt,\n\
          lädt seinen eingebetteten Text, Schlüssel und Regeln; eine eigene Datei gleichen Namens\n\
          unter `profiles/` gilt nur, wenn der Mensch das Profil selbst wählt (`--profile`). Für\n\
-         ein Profil, das das Projekt-Profil wählt, gilt die Grenze des Projekt-Profils: Ein\n\
+         ein Profil, das das Profil im Repository wählt, gilt die Grenze des Profils im Repository: Ein\n\
          Schlüssel, der in der Spalte „Projekt\" `denied` hat, und jede Regel außer `block` und\n\
          `ask` werden übergangen, je mit einer Warnung `CONFIG_003`, und der Start läuft weiter.\n\
          Wählt der Mensch dasselbe Profil selbst, gilt es ganz.\n\n",
     );
 }
 
-/// Titel, Sichtbarkeitsstufen, Projekt-Profil und Reihenfolge der Quellen.
+/// Titel, Sichtbarkeitsstufen, Profil im Repository und Reihenfolge der Quellen.
 fn render_preamble(out: &mut String) {
     out.push_str("# Konfiguration\n\n");
     // HUM-059: jede Seite unter `docs/` nennt den Stand, für den sie gilt.
     out.push_str("Applies to: Humanitl 0.1\n\n");
     out.push_str(
-        "<!-- Erzeugt aus daemon/crates/config/src/model.rs.\n     \
+        "<!-- Erzeugt aus `daemon/crates/config/src/model.rs`.\n     \
          Nicht von Hand ändern: `UPDATE_CONFIG_DOCS=1 cargo test -p humanitl-config --test config_docs` \
          schreibt die Datei neu. -->\n\n",
     );
@@ -73,18 +87,18 @@ fn render_preamble(out: &mut String) {
     out.push_str("| `advanced` | Hinter „Mehr anzeigen\". |\n");
     out.push_str("| `expert` | Nur in `config.toml` und hier. |\n\n");
 
-    out.push_str("## Projekt-Profil\n\n");
+    out.push_str("## Profil im Repository\n\n");
     out.push_str(
         "`<projekt>/.humanitl/profile.toml` liegt im geklonten Repository und ist damit\n\
          Angreifer-beeinflusst: Wer ein Repository klont, führt dessen Profil aus. Die Spalte\n\
-         „Projekt\" sagt für jedes Feld, ob das Projekt-Profil es setzen darf (im JSON-Schema\n\
+         „Projekt\" sagt für jedes Feld, ob das Profil im Repository es setzen darf (im JSON-Schema\n\
          `x-project-scope`).\n\n",
     );
     out.push_str("| Projekt | Bedeutung |\n|---|---|\n");
-    out.push_str("| `allowed` | Das Projekt-Profil darf den Wert setzen. |\n");
+    out.push_str("| `allowed` | Das Profil im Repository darf den Wert setzen. |\n");
     out.push_str(
-        "| `denied` | Nur Vorgabewerte, `config.toml`, globales Profil, Umgebung oder \
-         Kommandozeile dürfen den Wert setzen. Im Projekt-Profil ist der Schlüssel \
+        "| `denied` | Nur Vorgabewerte, `config.toml`, eigene Profile, Umgebung oder \
+         Kommandozeile dürfen den Wert setzen. Im Profil im Repository ist der Schlüssel \
          `CONFIG_003`, auch unter einem alten Namen. |\n\n",
     );
     out.push_str(
@@ -128,10 +142,10 @@ fn render_preamble(out: &mut String) {
          `allowed` |\n",
     );
     out.push_str(
-        "| 6 | die Projektwahl, die der Daemon je Projekt auf dem Host hält (HUM-532); nur die \
+        "| 6 | die Projekteinstellungen, die der Hintergrunddienst je Projekt auf dem Host hält (HUM-532); nur die \
          Schlüssel des Erststart-Bildschirms, Herkunft `project-choice` |\n\
          | 7 | Umgebungsvariablen `HUMANITL_*` |\n| 8 | Argumente der Kommandozeile |\n| 9 | \
-         Sperren einer Firmenvorgabe (HUM-534), nur lesbar, Herkunft `policy` |\n\n",
+         Sperren der Firma (HUM-534), nur lesbar, Herkunft `policy` |\n\n",
     );
     out.push_str(
         "Ein Profil hat neben `[config]` nur `name`, `description` und `[rules]` (HUM-066,\n\
@@ -172,7 +186,7 @@ fn render_fields(out: &mut String) {
                 out,
                 "| `{}` | {} | `{}` | {} | {} | {} | {} |",
                 field.path,
-                escape(&field.type_label),
+                type_cell(&field.type_label),
                 field.default_literal(),
                 field.tier,
                 field.project_scope,
@@ -205,7 +219,7 @@ fn render_aliases_and_paths(out: &mut String) {
     out.push_str(
         "Diese Schlüssel gab es einmal und gibt es nicht mehr. Sie haben keinen Nachfolger. Wer\n\
          sie noch in einer Datei stehen hat, bekommt beim Laden eine Warnung (`CONFIG_005`) mit\n\
-         dem Issue und dem Grund; der Wert wird übergangen, und der Daemon startet trotzdem. Ein\n\
+         dem Issue und dem Grund; der Wert wird übergangen, und der Hintergrunddienst startet trotzdem. Ein\n\
          harter Fehler wäre hier die Strafe für eine Entscheidung, die nicht der Nutzer getroffen\n\
          hat (`backlog/CONVENTIONS.md` 4.25).\n\n\
          Die Spalte „Form\" sagt, was mit dem geschieht, was **unter** dem Schlüssel steht. Bei\n\
@@ -237,13 +251,14 @@ fn render_aliases_and_paths(out: &mut String) {
     out.push_str("| Konfiguration | `$XDG_CONFIG_HOME/humanitl/config.toml` |\n");
     out.push_str("| Regeln | `$XDG_CONFIG_HOME/humanitl/rules.yaml` |\n");
     out.push_str("| Profile | `$XDG_CONFIG_HOME/humanitl/profiles/<name>.toml` |\n");
-    out.push_str("| Projekt-Profil | `<projekt>/.humanitl/profile.toml` |\n");
+    out.push_str("| Profil im Repository | `<projekt>/.humanitl/profile.toml` |\n");
     out.push_str("| Datenbank | `$XDG_DATA_HOME/humanitl/humanitl.db` |\n");
     out.push_str("| Blobs | `$XDG_DATA_HOME/humanitl/blobs/<hex[0..2]>/<sha256-hex>` |\n");
     out.push_str("| Audit | `$XDG_DATA_HOME/humanitl/audit/audit.jsonl` |\n");
     out.push_str("| CA | `$XDG_DATA_HOME/humanitl/ca/ca.crt`, `ca.key` (0600) |\n");
     out.push_str(
-        "| Daemon-Socket | `$XDG_RUNTIME_DIR/humanitl/daemon.sock` (0600, Verzeichnis 0700) |\n",
+        "| Socket des Hintergrunddienstes | `$XDG_RUNTIME_DIR/humanitl/daemon.sock` (0600, Verzeichnis \
+         0700) |\n",
     );
     out.push_str("| Proxy-Socket | `$XDG_RUNTIME_DIR/humanitl/proxy/proxy.sock` |\n");
     out.push_str("| Token | `$XDG_RUNTIME_DIR/humanitl/token` (0600) |\n\n");
