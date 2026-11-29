@@ -173,9 +173,9 @@ Was die Regeln in diesem Modus weiter tun:
 Mit `hold.hard_block_checksum_secrets` sperrt das System eine Anfrage mit einem
 prüfsummen-sicheren Geheimnis (`403`); mitmproxy sieht kein Byte davon.
 
-## 5. Den Daemon neu starten und prüfen
+## 5. Den Hintergrunddienst neu starten und prüfen
 
-Die Schlüssel `egress.*` wirken, wenn der Daemon startet. Starte ihn neu, solange
+Die Schlüssel `egress.*` wirken, wenn der Hintergrunddienst startet. Starte ihn neu, solange
 keine Session läuft:
 
 ```sh
@@ -185,7 +185,7 @@ humanitl egress check
 ```
 
 `humanitl egress status` zeigt, was in `config.toml` steht und welchen Weg hinaus
-der laufende Daemon nimmt. `humanitl egress check` baut durch mitmproxy einen
+der laufende Hintergrunddienst nimmt. `humanitl egress check` baut durch mitmproxy einen
 Tunnel zu `example.com:443` und darin den TLS-Handschlag auf; es schickt keine
 Anfrage, in mitmproxy wartet also nichts auf dich. Ein Fehler nennt seine Ursache
 mit einer Abhilfe, etwa einen Proxy, der nicht erreichbar ist, oder ein Zertifikat,
@@ -221,13 +221,13 @@ Filter gilt für alles, was ankommt, auch für die Durchreiche zum Sprachmodell 
 für Regeln `allow`. Soll der Verkehr zum Modellserver nicht auf dich warten, lass
 ihn aus dem Filter heraus, etwa `~q & !~d api\.example-llm\.com` (`!` ist nicht).
 
-An einer angehaltenen Anfrage, wie im Tutorial beschrieben:
+An einer Anfrage, die in mitmproxy wartet, wie im Tutorial beschrieben:
 
 - `a` lässt sie unverändert weiter; mitmproxy schickt sie an das Ziel, und der
   Agent bekommt dessen Antwort.
 - `X` beendet sie („kill"), sie wird nicht weitergeleitet.
 
-`mitmweb` nimmt dieselbe Option `intercept` und lässt eine angehaltene Anfrage im
+`mitmweb` nimmt dieselbe Option `intercept` und lässt eine wartende Anfrage im
 Browser weiter oder beendet sie.
 
 Um mit einer klaren Antwort abzulehnen statt zu beenden, nimm die Option
@@ -251,14 +251,14 @@ Der Statuscode `444` lässt mitmproxy ohne Antwort auflegen.
 | weitergelassen | die Antwort des Ziels, unverändert |
 | abgelehnt mit `block_list` und `403` | das `403` von mitmproxy, unverändert, sofort |
 | `block_list` mit `444` | `502`, sofort, hinter Humanitl geschlossen (`upstream_proxy_closed`; seit HUM-555 aus dem Code abgeleitet, mit mitmproxy nicht noch einmal ausprobiert) |
-| beendet, während sie angehalten war (`X`) | `502` von Humanitl, nach `egress.proxy_response_timeout_secs` (seit HUM-555 nicht noch einmal ausprobiert) |
+| beendet, während sie wartete (`X`) | `502` von Humanitl, nach `egress.proxy_response_timeout_secs` (seit HUM-555 nicht noch einmal ausprobiert) |
 | niemand entscheidet | `502` von Humanitl, nach `egress.proxy_response_timeout_secs` |
 
-Beobachtet: Eine Anfrage, die beendet wurde, während sie angehalten war, ging nicht
+Beobachtet: Eine Anfrage, die beendet wurde, während sie wartete, ging nicht
 weiter, aber ihre Verbindung blieb offen, also wartet Humanitl bis zur Frist. In
 mitmproxy 12.3.1 markiert
 [`Flow.kill()`](https://github.com/mitmproxy/mitmproxy/blob/v12.3.1/mitmproxy/flow.py)
-einen angehaltenen Fluss als nicht mehr abgefangen, ohne ihn fortzusetzen, und ein
+einen wartenden Fluss als nicht mehr `intercepted`, ohne ihn fortzusetzen, und ein
 Kommentar dort nennt die Art, wie das Beenden signalisiert wird, „not ideal"
 ([mitmproxy#4711](https://github.com/mitmproxy/mitmproxy/issues/4711)). Soll der
 Agent eine Ablehnung sofort erfahren, lehne mit `block_list` ab. Schlösse ein
@@ -319,11 +319,11 @@ und im [Bedrohungsmodell](../THREAT-MODEL.md); kurz:
   gesperrt hat, und die Durchreiche zum Sprachmodell. Wer die Flüsse von mitmproxy
   lesen kann, kann sie lesen.
 - Die Isolierung wandert nicht: Der Agent erreicht nur Humanitl, die Verbindung zu
-  mitmproxy beginnt im Daemon.
+  mitmproxy beginnt im Hintergrunddienst.
 - Die für eine Session erklärte Durchreiche zum Sprachmodell ist ein `allow`, das
   vor deinen eigenen Sperrregeln steht; sie geht über mitmproxy hinaus und wird als
   `passthrough` aufgezeichnet.
-- Anfragen, die der Daemon selbst stellt (Suche nach Modellservern,
+- Anfragen, die der Hintergrunddienst selbst stellt (Suche nach Modellservern,
   Update-Prüfung), bleiben direkt.
 - Humanitl spricht mit mitmproxy nur `http://`; TLS zum Proxy selbst und SOCKS gibt
   es nicht.
@@ -334,7 +334,7 @@ und im [Bedrohungsmodell](../THREAT-MODEL.md); kurz:
 
 ## Zurück
 
-Entferne die Schlüssel und starte den Daemon neu; Humanitl ist wieder der einzige
+Entferne die Schlüssel und starte den Hintergrunddienst neu; Humanitl ist wieder der einzige
 Proxy:
 
 ```sh

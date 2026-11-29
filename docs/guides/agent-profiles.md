@@ -592,7 +592,7 @@ pi has no web tool of its own. The npm package `pi-web-access` (MIT,
 `web_search`, `fetch_content`, `source_check` and `get_search_content`.
 `pi install npm:pi-web-access` does not help here: it writes to `~/.pi/agent`
 on your machine, and pi's agent directory in the sandbox is a fresh tmpfs.
-Install the package globally, next to pi:
+Install the package with `npm install -g`, next to pi:
 
 ```sh
 sudo npm install -g --ignore-scripts pi-web-access

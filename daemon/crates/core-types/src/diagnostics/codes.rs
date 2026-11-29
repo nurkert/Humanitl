@@ -1300,7 +1300,7 @@ registry! {
     /// Client, der die Oberfläche nicht ist, darf eine freigegebene Anfrage
     /// nicht umlenken.
     EDIT_001 => "edit", "Ziel der bearbeiteten Anfrage weicht ab", "#edit_001",
-        "Host, Port oder Schema der bearbeiteten Anfrage weichen nach der Normalisierung von der gehaltenen ab.",
+        "Host, Port oder Schema der bearbeiteten Anfrage weichen nach der Normalisierung von der wartenden ab.",
         "Kein Fix: Wer ein anderes Ziel will, stellt eine neue Anfrage; über diese hier hat niemand für dieses Ziel entschieden.";
     /// Die Methode der bearbeiteten Anfrage ist kein Token.
     EDIT_002 => "edit", "Methode der bearbeiteten Anfrage ungültig", "#edit_002",
@@ -1512,11 +1512,11 @@ registry! {
     /// Die Warteschlange ist voll: `limits.hold_max_flows` gehaltene Flüsse
     /// oder `limits.hold_max_bytes` gehaltene Bytes. Die neue Anfrage wird mit
     /// `503` geblockt (`BlockReason::HoldMaxFlows` oder `HoldMemory`); keine
-    /// gehaltene wird verdrängt. Der `why` nennt, wie viele Flüsse mit wie
+    /// wartende wird verdrängt. Der `why` nennt, wie viele Flüsse mit wie
     /// vielen Bytes gerade warten (HUM-057).
     LIMIT_002 => "limits", "Warteschlange voll", "#limit_002",
-        "Eine neue Anfrage sollte gehalten werden, während die Warteschlange schon `limits.hold_max_flows` Flüsse oder `limits.hold_max_bytes` Bytes hält, oder ein Rumpf passt beim Puffern nicht mehr in `limits.hold_max_bytes`.",
-        "Kein Fix-Knopf: Die Warteschlange abarbeiten. Eine höhere Grenze hilft nur, wenn die gehaltenen Anfragen wirklich gebraucht werden.";
+        "Eine neue Anfrage müsste auf eine Entscheidung warten, während die Warteschlange schon `limits.hold_max_flows` Flüsse oder `limits.hold_max_bytes` Bytes hält, oder ein Rumpf passt beim Puffern nicht mehr in `limits.hold_max_bytes`.",
+        "Kein Fix-Knopf: Die Warteschlange abarbeiten. Eine höhere Grenze hilft nur, wenn die wartenden Anfragen wirklich gebraucht werden.";
     /// Das Entpacken eines Rumpfs für die Suche lief gegen
     /// `limits.max_decompress_ratio`: Aus wenigen gepackten Bytes wären mehr
     /// entpackte entstanden, als das Verhältnis erlaubt. Abgebrochen wird

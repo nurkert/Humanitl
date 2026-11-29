@@ -8,7 +8,7 @@ lang: de
 Applies to: Humanitl 0.1
 
 Eine Regel entscheidet eine Anfrage, ohne einen Menschen zu fragen. Ohne passende
-Regel wird jede Anfrage angehalten, und ein Mensch entscheidet (`ask`). Diese Seite
+Regel wartet jede Anfrage auf eine Entscheidung, und ein Mensch entscheidet (`ask`). Diese Seite
 beschreibt das Dateiformat von `rules.yaml`, wie eine Regel passt, in welcher
 Reihenfolge Regeln ausgewertet werden und welche Regeln Humanitl mitbringt.
 
@@ -27,17 +27,17 @@ Reihenfolge Regeln ausgewertet werden und welche Regeln Humanitl mitbringt.
 
 | Quelle | Ort | Geschrieben von | Entfernbar |
 |---|---|---|---|
-| Deine dauerhaften Regeln | `$XDG_CONFIG_HOME/humanitl/rules.yaml`, Modus `0600` | dem Daemon, im Auftrag der Oberfläche und von `humanitl rules add/update/remove` | ja |
-| Deine Session-Regeln | nur im Speicher | dem Daemon, wenn eine Regel mit `expires: session` angelegt wird | ja, und sie enden mit der Session |
+| Deine dauerhaften Regeln | `$XDG_CONFIG_HOME/humanitl/rules.yaml`, Modus `0600` | dem Hintergrunddienst, im Auftrag der Oberfläche und von `humanitl rules add/update/remove` | ja |
+| Deine Session-Regeln | nur im Speicher | dem Hintergrunddienst, wenn eine Regel mit `expires: session` angelegt wird | ja, und sie enden mit der Session |
 | Profilregeln | `[rules].inline` und `[rules].files` eines Profils | dir, im Profil | nein, sie gehören zum Profil |
 | Mitgelieferte Regeln | [`rules/default.yaml`](../../rules/default.yaml) und der Agenten-Adapter | dem Build | nein; abschalten mit `disabled_bundled` |
 
-Der Daemon liest `rules.yaml` beim Start. Hast du die Datei von Hand bearbeitet,
-führe `humanitl rules reload` aus; der Daemon beobachtet die Datei nicht.
+Der Hintergrunddienst liest `rules.yaml` beim Start. Hast du die Datei von Hand bearbeitet,
+führe `humanitl rules reload` aus; der Hintergrunddienst beobachtet die Datei nicht.
 
 Das Einlesen ist streng. Ein unbekannter Schlüssel, eine unbekannte Methode, ein
 Muster, das sich nicht kompilieren lässt, oder eine doppelte ID ist ein Fehler, und
-**ein Fehler kostet die Regel, in der er steht, nie die anderen**. Der Daemon nennt
+**ein Fehler kostet die Regel, in der er steht, nie die anderen**. Der Hintergrunddienst nennt
 die Regel mit Zeile und Grund beim Start, in `humanitl rules list`, im
 Regel-Bildschirm und in der Zeile `rules` von `humanitl doctor`; die übrigen Regeln
 gelten. Was bis zur Reparatur an ihrem Platz gilt, hängt davon ab, was sich noch
@@ -53,7 +53,7 @@ lesen ließ:
   Host und jede Adresse; jedes `allow` darunter, deine eigenen wie die
   mitgelieferten, fragt dann bis zur Reparatur. Eine Regel darunter kann deshalb
   nie durchlassen, was die kaputte Regel vielleicht gestoppt hätte.
-- Ein Ersatz behält den Rang einer Sitzungsregel, wenn `expires: session` lesbar
+- Ein Ersatz behält den Rang einer Session-Regel, wenn `expires: session` lesbar
   dasteht; sonst gilt er ohne Ende bis zur Reparatur.
 
 Der Ersatz steht nicht in der Liste der Regeln. Positionen (`humanitl rules reorder`, eine Position, die mit einer neuen Regel
@@ -61,15 +61,15 @@ kommt, Umsortieren in der App) zählen nur die Regeln, die du siehst; eine
 Regel direkt hinter der Regel über einem kaputten Eintrag landet hinter dessen
 Ersatz. Eine Änderung, die eine Regel über einen Ersatz höbe (eine neue Regel
 davor oder eine Regel, die von darunter nach darüber rückt, auch wenn die Regel
-direkt darüber weiter nach unten wandert), lehnt der Daemon mit `RULES_009` ab,
+direkt darüber weiter nach unten wandert), lehnt der Hintergrunddienst mit `RULES_009` ab,
 bis der Eintrag repariert ist; Anlegen am Ende und Löschen gehen immer.
 
 Der Eintrag bleibt in `rules.yaml`, wie du ihn geschrieben hast: Schreibt der
-Daemon die Datei, setzt er den Eintrag an seinen Platz zurück. Nur ein Fehler, der
+Hintergrunddienst die Datei, setzt er den Eintrag an seinen Platz zurück. Nur ein Fehler, der
 die ganze Datei betrifft, weist sie zurück: kein gültiges YAML, ein unbekannter
 Schlüssel der obersten Ebene, eine fehlende oder unbekannte `version` oder ein
 Eintrag in `disabled_bundled`, der keine Regel-ID ist. Dann gilt keine deiner
-dauerhaften Regeln, bei einem Reload läuft der Daemon mit dem letzten gültigen
+dauerhaften Regeln, bei einem Reload läuft der Hintergrunddienst mit dem letzten gültigen
 Regelsatz weiter, und er schreibt die Datei nicht, bis sie wieder lesbar ist
 (`RULES_009`). Warnungen weisen nie etwas zurück; sie werden neben den geladenen
 Regeln gemeldet.
@@ -78,7 +78,7 @@ Regeln gemeldet.
 
 Jeder umzäunte `yaml`-Block auf dieser Seite ist eine vollständige `rules.yaml` und
 wird vom Test `rules_reference_examples`
-(`daemon/crates/rules/tests/reference_examples.rs`) mit dem Parser des Daemons
+(`daemon/crates/rules/tests/reference_examples.rs`) mit dem Parser des Hintergrunddienstes
 eingelesen. Ein Block, der sich nicht einlesen lässt, lässt den Build scheitern.
 Ausschnitte, die zurückgewiesen werden sollen, stehen als `text`, nie als `yaml`.
 
@@ -92,7 +92,7 @@ Innerhalb eines Blocks ist ein Kommentarpaar wie dieses eine Probe:
 Der Test wertet die Probe allein gegen diesen Block aus, mit der echten
 Regelauswertung, und vergleicht das Urteil. Der Befehl ist der, den du selbst
 ausführen kannst (siehe [Eine Regel ausprobieren](#trying-a-rule)); seine erste
-Ausgabezeile ist das Urteil. Gegen einen laufenden Daemon kann die Antwort abweichen,
+Ausgabezeile ist das Urteil. Gegen einen laufenden Hintergrunddienst kann die Antwort abweichen,
 wenn eine mitgelieferte Regel oder eine deiner Regeln zuerst passt; die Proben auf
 dieser Seite beschreiben deshalb den Block für sich. Der mitgelieferte Block in
 [Mitgelieferte Regeln](#bundled-rules) wird zusätzlich Regel für Regel mit
@@ -155,12 +155,12 @@ vorhandenen Bedingungen zutreffen.
 ### `id`
 
 Eine UUID in der üblichen Form mit Bindestrichen, zum Beispiel
-`01920000-0000-7000-8000-000000000001`. Der Daemon erzeugt IDs nach UUIDv7; der
+`01920000-0000-7000-8000-000000000001`. Der Hintergrunddienst erzeugt IDs nach UUIDv7; der
 Parser nimmt jede UUID-Version an.
 
 - Lass sie weg, wenn du eine Regel von Hand schreibst. Bei jedem Einlesen wird eine
   neue ID erzeugt, also bekommt eine Regel ohne ID nach jedem Neuladen eine andere
-  ID. Der Daemon schreibt jede Regel mit ihrer ID zurück, wenn er die Datei das
+  ID. Der Hintergrunddienst schreibt jede Regel mit ihrer ID zurück, wenn er die Datei das
   nächste Mal speichert.
 - Zwei Regeln mit derselben ID weisen die Datei zurück (`RULES_007`).
 - Text, der keine UUID ist, weist die Datei zurück (`RULES_001`).
@@ -173,8 +173,8 @@ Was mit einer passenden Anfrage geschieht.
 |---|---|---|
 | `allow` | Ohne Nachfrage weitergeleitet. Funde von Secrets können sie trotzdem stoppen (harte Sperre). | `0` |
 | `block` | Mit `403` zurückgewiesen, ohne Nachfrage. | `10` |
-| `ask` | Für einen Menschen angehalten, genau wie ohne Regel. Nützlich, um einen engen Fall vor einem breiteren `allow` zu halten. | `11` |
-| `redact` | Vom Parser angenommen, aber wie `ask` angehalten, bis es den Pseudonymisierer gibt. | `11` |
+| `ask` | Wartet auf die Entscheidung eines Menschen, genau wie ohne Regel. Nützlich, um einen engen Fall vor einem breiteren `allow` zu halten. | `11` |
+| `redact` | Vom Parser angenommen, wartet aber wie `ask` auf eine Entscheidung, bis es den Pseudonymisierer gibt. | `11` |
 
 Werte sind kleingeschrieben; `Allow` ist ein Fehler.
 
@@ -215,7 +215,7 @@ ein Fehler (`RULES_001`).
 
 - Ohne `method` passt die Regel auf jede bekannte Methode.
 - Eine Anfrage mit unbekannter Methode (zum Beispiel `PROPFIND`) passt nie auf eine
-  Regel und wird immer angehalten.
+  Regel und wartet immer auf eine Entscheidung.
 - Eine leere Liste (`method: []`) ist gültiges YAML und passt auf nichts. Die Regel
   entscheidet dann nie etwas.
 
@@ -366,11 +366,11 @@ Wie lange die Regel gilt.
   nach RFC 3339 ist, ist ein Fehler (`RULES_001`).
 - Setz Zeitstempel in Anführungszeichen, damit YAML sie als Text behält.
 - Abgelaufene Regeln werden bei der Auswertung übersprungen und entfernt, wenn der
-  Daemon den Regelsatz bereinigt.
+  Hintergrunddienst den Regelsatz bereinigt.
 - Session-Regeln sind das, was die Oberfläche mit der Gültigkeit „diese Session"
   anlegt und was `humanitl rules add --expires session` anlegt. Wird eine Regel mit
   `expires: session` aus einer Datei gelesen, ist sie an die Session gebunden, in der
-  der Daemon läuft, wenn er die Datei liest.
+  der Hintergrunddienst läuft, wenn er die Datei liest.
 
 ```yaml
 version: 1
@@ -401,7 +401,7 @@ Nur von Belang für Anfrage-Bodies über `limits.hold_body_cap_bytes` (standardm
 32 MiB). Eine solche Anfrage passt nicht in den Puffer, den ein Mensch prüft, und
 wird mit `413` blockiert, auch wenn eine Regel den Host erlaubt. Eine Regel mit
 `action: allow` oder `action: ask` und `stream: true` lässt sie als Strom hinaus,
-ungeprüft und ohne Vorschau. Mit `ask` wird der Kopf angehalten, und der Body fließt
+ungeprüft und ohne Vorschau. Mit `ask` wartet der Kopf auf eine Entscheidung, und der Body fließt
 erst, nachdem ein Mensch zugestimmt hat. Solange
 `hold.hard_block_checksum_secrets` an ist, greift `stream: true` nie.
 
@@ -418,7 +418,7 @@ darf das Ziel geöffnet werden.
 - Das Flag öffnet das Ziel; es entscheidet nichts. Es gilt für jede Aktion, also
   hält `action: ask` mit `allow_private: true` jede Anfrage an und kann einen
   privaten Host trotzdem erreichen, nachdem ein Mensch zugestimmt hat. Das ist die
-  Regel, die der Daemon vorschlägt, wenn er eine private Adresse zurückweist.
+  Regel, die der Hintergrunddienst vorschlägt, wenn er eine private Adresse zurückweist.
 - Die mitgelieferte LLM-Durchleitung setzt es, weil ein lokales Modell meist im
   eigenen Netz steht.
 - Bei `block` hat es keine Wirkung.
@@ -431,7 +431,7 @@ nichts. Text, der keine UUID ist, ist ein Fehler (`RULES_001`).
 
 ### `bundled`
 
-Sagt, woher eine Regel kommt. Eine Datei kann das nicht entscheiden: Der Daemon
+Sagt, woher eine Regel kommt. Eine Datei kann das nicht entscheiden: Der Hintergrunddienst
 setzt die Markierung nur für Regeln, die er aus `rules/default.yaml` und vom
 Agenten-Adapter lädt. In `rules.yaml` oder einem Profil wird `bundled: true`
 übergangen und als Warnung gemeldet (`RULES_010`); die Regel wirkt an ihrem Platz in
@@ -444,7 +444,7 @@ könnte sich selbst befördern.
 ### `passthrough_llm`
 
 Kennzeichnet die erklärte Durchleitung zum Sprachmodell: Eine passende Anfrage wird
-weitergeleitet, ohne angehalten zu werden, vollständig aufgezeichnet, und Funde darin
+weitergeleitet, ohne auf eine Entscheidung zu warten, vollständig aufgezeichnet, und Funde darin
 erzeugen eine Warnung (`LLM_005`), statt sie zu stoppen. Das ist der eine erklärte
 Seitenkanal (siehe [SECURITY.md](../SECURITY.md)).
 
@@ -457,7 +457,7 @@ Seitenkanal (siehe [SECURITY.md](../SECURITY.md)).
   Flag entfernt und gemeldet.
 - Eine Durchleitung, die nicht einen einzelnen Host, einen Port, ein Schema und eine
   Pfadbedingung nennt, ist eine Warnung (`RULES_008`): Alles, was sie abdeckt, geht
-  hinaus, ohne angehalten zu werden.
+  hinaus, ohne auf eine Entscheidung zu warten.
 
 ### `note`
 
@@ -552,7 +552,7 @@ Host-Vergleichstabelle der Regel-Engine. Jede Zeile ist ein Test in
 | `*.github.com`, einfache Regel | `api.github.com` mit WebSocket-Upgrade | nein, also `ask` | ein Upgrade braucht `upgrade: websocket` |
 
 Den letzten Fall von Test 4, ein `POST` mit 40 MB, entscheidet keine Regel: Zuerst
-greift die Body-Obergrenze, und die Anfrage wird gepuffert und angehalten oder
+greift die Body-Obergrenze, und die Anfrage wird gepuffert und wartet auf eine Entscheidung oder wird
 oberhalb der Grenze blockiert, nie gestreamt, außer eine Regel sagt `stream: true`
 (siehe [`stream`](#stream)).
 
@@ -653,8 +653,8 @@ die Secret-Detektoren und für den Menschen da.
 3. Innerhalb eines Rangs gilt die Reihenfolge der Liste, und **die erste passende
    Regel gewinnt**.
 4. Abgelaufene und abgeschaltete Regeln werden übersprungen, als gäbe es sie nicht.
-5. Passt keine Regel, lautet das Urteil `ask`: Die Anfrage wird für einen Menschen
-   angehalten.
+5. Passt keine Regel, lautet das Urteil `ask`: Die Anfrage wartet auf die
+   Entscheidung eines Menschen.
 
 Folgen:
 
@@ -699,7 +699,7 @@ rules:
 
 ## Eine Regel ausprobieren
 
-`humanitl rules test <URL>` fragt den laufenden Daemon, wie er eine Anfrage an diese
+`humanitl rules test <URL>` fragt den laufenden Hintergrunddienst, wie er eine Anfrage an diese
 URL entscheiden würde, mit dem vollständigen Regelsatz einschließlich der
 mitgelieferten Regeln:
 
@@ -712,7 +712,7 @@ humanitl rules test https://api.github.com/repos --json
 
 | Flag | Bedeutung |
 |---|---|
-| `URL` | Eine vollständige URL mit Schema, ohne `#fragment`. Die Normalisierung (Punycode, abschließender Punkt, Schreibweise) übernimmt der Daemon. |
+| `URL` | Eine vollständige URL mit Schema, ohne `#fragment`. Die Normalisierung (Punycode, abschließender Punkt, Schreibweise) übernimmt der Hintergrunddienst. |
 | `--method M` | Die Methode der gedachten Anfrage, eine der neun bekannten Methoden, ohne Rücksicht auf Groß- und Kleinschreibung. Vorgabe `GET`. |
 | `--upgrade websocket` | Die gedachte Anfrage verlangt ein WebSocket-Upgrade. |
 | `--json` | Ein JSON-Objekt mit `verdict`, `matched`, `rule_id`, `origin`, `position` und `passthrough`. |
@@ -752,8 +752,8 @@ rules:
 
 Die mitgelieferte Durchleitung zum Modell wird in Rang 1 ausgewertet, vor dieser
 Regel, also bleibt das Modell erreichbar. Das Profil setzt außerdem
-`hold.ask_mode = "none"`: Eine Anfrage, die keine Regel entscheidet, wird nicht für
-einen Menschen angehalten, sondern läuft sofort in die Zeitüberschreitung, und der
+`hold.ask_mode = "none"`: Eine Anfrage, die keine Regel entscheidet, wartet nicht auf
+die Entscheidung eines Menschen, sondern läuft sofort in die Zeitüberschreitung, und der
 Agent bekommt `504`. Die Durchleitung selbst wird aus `llm.endpoint` und
 `llm.passthrough_paths` gebaut (siehe
 [Die LLM-Durchleitung](#the-llm-passthrough)); um weitere Modellpfade
@@ -762,8 +762,8 @@ schreiben.
 
 ### npm, PyPI und GitHub, nur lesend
 
-Paket-Downloads und Klonen ohne Nachfrage; Veröffentlichen und Pushen werden
-weiterhin angehalten:
+Paket-Downloads und Klonen ohne Nachfrage; Veröffentlichen und Pushen warten
+weiterhin auf eine Entscheidung:
 
 ```yaml
 version: 1
@@ -887,8 +887,8 @@ Setz nicht `scheme: wss`; der Handshake reist als `https`-Anfrage (siehe
 
 Ein Anfrage-Body über `limits.hold_body_cap_bytes` wird mit `413` blockiert
 (`LIMIT_001`), auch wenn eine Regel den Host erlaubt. Um einen solchen Upload
-hinauszulassen, braucht eine Regel `stream: true`. Mit `ask` wird der Kopf
-angehalten, und der Body fließt erst, nachdem du zugestimmt hast; mit `allow` geht er
+hinauszulassen, braucht eine Regel `stream: true`. Mit `ask` wartet der Kopf
+auf eine Entscheidung, und der Body fließt erst, nachdem du zugestimmt hast; mit `allow` geht er
 sofort. In beiden Fällen wird der Body nicht nach Secrets durchsucht und hat keine
 Vorschau.
 
@@ -977,7 +977,7 @@ rules:
 ```
 
 Gründe: genau ein Host, ein Schema und ein Port, weil das die eine Art von Anfrage
-ist, die nicht angehalten wird; jeder Endpunkt nur mit der Methode, die er braucht,
+ist, die nie auf eine Entscheidung wartet; jeder Endpunkt nur mit der Methode, die er braucht,
 `POST` zum Rechnen und `GET` für Auskunft, weil eine Regel eine Liste von Methoden
 für alle ihre Pfade trägt; nur die Inferenz-Endpunkte als genaue Pfade, damit
 Endpunkte, die den Server verändern (Datei-Uploads, Fine-Tuning, Modelle laden und
@@ -1121,7 +1121,7 @@ rules:
 | `…0005` | `opncd.ai` | block | Das Teilen einer Session lädt das ganze Gespräch hoch. Teilen ist auch per Konfiguration aus; das hier ist das zweite Schloss. |
 | `…0006` | `**.exa.ai` | block | Gehostetes Websuche-Backend des Werkzeugs websearch von OpenCode. |
 | `…0007` | `**.parallel.ai` | block | Gehostetes Websuche-Backend (Parallel). |
-| `…0008` | `registry.npmjs.org`, `GET`/`HEAD` | ask | OpenCode installiert Provider-Pakete bei der ersten Nutzung; mit Absicht angehalten, damit du erfährst, was das ist. |
+| `…0008` | `registry.npmjs.org`, `GET`/`HEAD` | ask | OpenCode installiert Provider-Pakete bei der ersten Nutzung; wartet mit Absicht auf eine Entscheidung, damit du erfährst, was das ist. |
 | `…0009` | `models.opencode.ai` | block | Der Host des Modellkatalogs, den das installierte OpenCode tatsächlich nutzt. |
 | `…000a` | `opencode.ai`, Pfad `/share/**` | block | Links zum Teilen, für den Fall, dass der Upload zurück auf den Haupthost wandert. |
 | `…0101` | `pi.dev`, Pfad `/api/**` | block | Versionsprüfung, Modellkatalog und Installer von pi. Abgeschaltet durch `PI_OFFLINE`; das hier ist das zweite Schloss. |

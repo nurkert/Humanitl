@@ -2,7 +2,7 @@
 
 Applies to: Humanitl 0.1
 
-<!-- Erzeugt aus daemon/crates/core-types/src/diagnostics/codes.rs.
+<!-- Erzeugt aus `daemon/crates/core-types/src/diagnostics/codes.rs`.
      Nicht von Hand ändern: `UPDATE_DIAG_DOCS=1 cargo test -p humanitl-core --test diag_docs` schreibt die Datei neu. -->
 
 Jeder nicht-grüne Zustand trägt einen Code der Form `BEREICH_NNN`. Der Code steht in der
@@ -14,31 +14,31 @@ Entfernen eines Codes.
 
 | Bereich | Präfix | Von | Bis | Wofür |
 |---|---|---|---|---|
-| daemon | `DAEMON` | 001 | 019 | 001-004 Start, Erreichbarkeit, Version des Hintergrunddienstes, 005-008 die Nutzer-Unit von `daemon install` (HUM-044), 009 Abschied (HUM-142), 010 Nutzersitzung, 011 Binaries aus dem `AppImage`, 012 `journalctl` (HUM-070), 013 der von systemd übergebene Socket (HUM-053), 014 `daemon uninstall` (HUM-077) |
-| ipc | `IPC` | 001 | 009 | gRPC-Schnittstelle, Token, Aufrufe gegen den Zustand |
-| config | `CONFIG` | 001 | 029 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550) |
-| sandbox | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Stufe Eigener Kernel (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe Eigener Kernel (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe Eigener Kernel (HUM-486) |
-| proxy | `PROXY` | 001 | 019 | Anfragen, Caps, Protokoll, 010-011 Grenzen der Verbindung (HUM-120), 012-019 Entscheidungs-Proxy hinter Humanitl (HUM-511) |
-| tls | `TLS` | 001 | 009 | CA, Zertifikate, Handschlag |
-| llm | `LLM` | 001 | 019 | LLM-Endpunkt und seine Antworten, 009 der Zugangsschlüssel (HUM-140), 010-011 Inferenz bei einem Anbieter außerhalb dieses Rechners (HUM-516, Bereich dafür bis 019 erweitert) |
-| rules | `RULES` | 001 | 019 | 001-008 Regeldatei und Muster, 009-011 Regelspeicher (HUM-027) |
-| findings | `FINDINGS` | 001 | 009 | Detektoren für Secrets und personenbezogene Daten |
-| catalog | `CATALOG` | 001 | 009 | Gebündelter Domain-Katalog und Rangliste |
-| terminal | `TERM` | 001 | 009 | Terminal-Anbindung des Agenten |
-| recorder | `RECORDER` | 001 | 009 | Datenbank und Blob-Speicher |
-| limits | `LIMIT` | 001 | 009 | Budgets und Zeitgrenzen |
-| audit | `AUDIT` | 001 | 009 | manipulationserkennbares Protokoll und Export |
-| doctor | `DOCTOR` | 001 | 019 | Selbsttest der Installation |
-| cli | `CLI` | 001 | 009 | Kommandozeile und ihre Vorbedingungen |
-| ui | `UI` | 001 | 009 | Oberflaeche und was ihr die Arbeitsumgebung verweigert |
-| agent | `AGENT` | 001 | 029 | 001-007 Agent-Adapter: Startkommando, Vorlagen, Vorprüfung vor dem Start; 008-029 isoliert installierte Agenten (ADR-0023, HUM-518 bis HUM-520) |
-| edit | `EDIT` | 001 | 009 | Die bearbeitete Anfrage einer `AllowEdited`-Entscheidung (HUM-047) |
-| hold | `HOLD` | 001 | 009 | Was eine Freigabe verweigert, obwohl ein Mensch sie wollte: 004 ein bestätigtes Geheimnis unter `hold.hard_block_checksum_secrets` (HUM-049); 001-003 sind nicht vergeben |
-| update | `UPDATE` | 001 | 009 | Updates of Humanitl itself (HUM-382): asking GitHub for the latest release, the signed manifest, the download and the exchange of the app bundle |
+| `daemon` | `DAEMON` | 001 | 019 | 001-004 Start, Erreichbarkeit, Version des Hintergrunddienstes, 005-008 die Nutzer-Unit von `daemon install` (HUM-044), 009 Abschied (HUM-142), 010 Nutzersitzung, 011 Binaries aus dem `AppImage`, 012 `journalctl` (HUM-070), 013 der von systemd übergebene Socket (HUM-053), 014 `daemon uninstall` (HUM-077) |
+| `ipc` | `IPC` | 001 | 009 | gRPC-Schnittstelle, Token, Aufrufe gegen den Zustand |
+| `config` | `CONFIG` | 001 | 029 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550) |
+| `sandbox` | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Stufe Eigener Kernel (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe Eigener Kernel (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe Eigener Kernel (HUM-486) |
+| `proxy` | `PROXY` | 001 | 019 | Anfragen, Caps, Protokoll, 010-011 Grenzen der Verbindung (HUM-120), 012-019 Entscheidungs-Proxy hinter Humanitl (HUM-511) |
+| `tls` | `TLS` | 001 | 009 | CA, Zertifikate, Handschlag |
+| `llm` | `LLM` | 001 | 019 | LLM-Endpunkt und seine Antworten, 009 der Zugangsschlüssel (HUM-140), 010-011 Inferenz bei einem Anbieter außerhalb dieses Rechners (HUM-516, Bereich dafür bis 019 erweitert) |
+| `rules` | `RULES` | 001 | 019 | 001-008 Regeldatei und Muster, 009-011 Regelspeicher (HUM-027) |
+| `findings` | `FINDINGS` | 001 | 009 | Detektoren für Secrets und personenbezogene Daten |
+| `catalog` | `CATALOG` | 001 | 009 | Gebündelter Domain-Katalog und Rangliste |
+| `terminal` | `TERM` | 001 | 009 | Terminal-Anbindung des Agenten |
+| `recorder` | `RECORDER` | 001 | 009 | Datenbank und Blob-Speicher |
+| `limits` | `LIMIT` | 001 | 009 | Budgets und Zeitgrenzen |
+| `audit` | `AUDIT` | 001 | 009 | manipulationserkennbares Protokoll und Export |
+| `doctor` | `DOCTOR` | 001 | 019 | Selbsttest der Installation |
+| `cli` | `CLI` | 001 | 009 | Kommandozeile und ihre Vorbedingungen |
+| `ui` | `UI` | 001 | 009 | Oberflaeche und was ihr die Arbeitsumgebung verweigert |
+| `agent` | `AGENT` | 001 | 029 | 001-007 Agent-Adapter: Startkommando, Vorlagen, Vorprüfung vor dem Start; 008-029 isoliert installierte Agenten (ADR-0023, HUM-518 bis HUM-520) |
+| `edit` | `EDIT` | 001 | 009 | Die bearbeitete Anfrage einer `AllowEdited`-Entscheidung (HUM-047) |
+| `hold` | `HOLD` | 001 | 009 | Was eine Freigabe verweigert, obwohl ein Mensch sie wollte: 004 ein bestätigtes Geheimnis unter `hold.hard_block_checksum_secrets` (HUM-049); 001-003 sind nicht vergeben |
+| `update` | `UPDATE` | 001 | 009 | Updates of Humanitl itself (HUM-382): asking GitHub for the latest release, the signed manifest, the download and the exchange of the app bundle |
 
 ## Codes
 
-### Bereich daemon
+### Bereich `daemon`
 
 #### DAEMON_001
 
@@ -152,7 +152,7 @@ Deinstallation unvollständig
 
 **Fix.** `CopyCommand` mit dem genauen `systemctl`-Aufruf, der scheiterte, sonst `ls -ld` auf den Pfad, der stehen blieb.
 
-### Bereich ipc
+### Bereich `ipc`
 
 #### IPC_001
 
@@ -210,7 +210,7 @@ Pause-Anfrage ohne Operation
 
 **Fix.** `CopyCommand` mit `humanitl intercept status`, das den Stand liest; sonst ohne Fix.
 
-### Bereich config
+### Bereich `config`
 
 #### CONFIG_001
 
@@ -412,7 +412,7 @@ Data location not printable
 
 **Fix.** Set the variable the sentence names to a path without control characters, then run the command again. No fix action: the right path is known only to the person.
 
-### Bereich sandbox
+### Bereich `sandbox`
 
 #### SANDBOX_001
 
@@ -822,7 +822,7 @@ Own kernel: vsock device silent
 
 **Fix.** No automatic fix: start the session again. If it repeats, install a vsock device program newer than 0.3.0, or point the setting of the isolation level Own kernel that names it at a build from the upstream repository that carries the fix, and report the sentence.
 
-### Bereich proxy
+### Bereich `proxy`
 
 #### PROXY_001
 
@@ -960,7 +960,7 @@ Decision proxy answered too late
 
 **Fix.** `ChangeSetting` on `egress.proxy_response_timeout_secs` with a longer wait.
 
-### Bereich tls
+### Bereich `tls`
 
 #### TLS_001
 
@@ -1002,7 +1002,7 @@ CA-Dateien unbrauchbar
 
 **Fix.** Bei verdorbenem Material `CopyCommand`, das das CA-Verzeichnis löscht, damit es neu entsteht; sonst kein Fix.
 
-### Bereich llm
+### Bereich `llm`
 
 #### LLM_001
 
@@ -1116,7 +1116,7 @@ Cloud inference locked
 
 **Fix.** Choose a model server on this machine or in your network (`humanitl llm server use NAME`, or a saved server marked `local = true`), or `agents.<id>.inference = "model-server"`. Only the level that set the lock can switch it off.
 
-### Bereich rules
+### Bereich `rules`
 
 #### RULES_001
 
@@ -1206,7 +1206,7 @@ Probelauf konnte die Aufzeichnung nicht lesen
 
 **Fix.** Kein Fix: Ohne Verkehr gibt es nichts zu prüfen.
 
-### Bereich findings
+### Bereich `findings`
 
 #### FINDINGS_001
 
@@ -1232,7 +1232,7 @@ Fund in einer Notiz
 
 **Fix.** Kein Fix: Die Entscheidung steht. Wer den Wert nicht senden will, blockt erneut mit einer anderen Notiz.
 
-### Bereich catalog
+### Bereich `catalog`
 
 #### CATALOG_001
 
@@ -1250,7 +1250,7 @@ Rangliste nicht lesbar
 
 **Fix.** Kein Fix: Die Sortierung fällt auf die Reihenfolge der Funde zurück.
 
-### Bereich terminal
+### Bereich `terminal`
 
 #### TERM_001
 
@@ -1276,7 +1276,7 @@ Terminal unsuitable for a full-screen view
 
 **Fix.** `CopyCommand` with the command that needs no full-screen view; otherwise enlarge the window and run the command again.
 
-### Bereich recorder
+### Bereich `recorder`
 
 #### RECORDER_001
 
@@ -1318,7 +1318,7 @@ Aufzeichnung läuft wieder
 
 **Fix.** Kein Fix: Was während der Störung geschah, fehlt in der History und wird nicht nachgetragen.
 
-### Bereich limits
+### Bereich `limits`
 
 #### LIMIT_001
 
@@ -1332,9 +1332,9 @@ Rumpf über der Größengrenze für Entscheidungen
 
 Warteschlange voll
 
-**Auslöser.** Eine neue Anfrage sollte gehalten werden, während die Warteschlange schon `limits.hold_max_flows` Flüsse oder `limits.hold_max_bytes` Bytes hält, oder ein Rumpf passt beim Puffern nicht mehr in `limits.hold_max_bytes`.
+**Auslöser.** Eine neue Anfrage müsste auf eine Entscheidung warten, während die Warteschlange schon `limits.hold_max_flows` Flüsse oder `limits.hold_max_bytes` Bytes hält, oder ein Rumpf passt beim Puffern nicht mehr in `limits.hold_max_bytes`.
 
-**Fix.** Kein Fix-Knopf: Die Warteschlange abarbeiten. Eine höhere Grenze hilft nur, wenn die gehaltenen Anfragen wirklich gebraucht werden.
+**Fix.** Kein Fix-Knopf: Die Warteschlange abarbeiten. Eine höhere Grenze hilft nur, wenn die wartenden Anfragen wirklich gebraucht werden.
 
 #### LIMIT_003
 
@@ -1368,7 +1368,7 @@ Ereignis-Puffer übergelaufen
 
 **Fix.** Kein Fix: Die Oberfläche lädt über `ListFlows` nach.
 
-### Bereich audit
+### Bereich `audit`
 
 #### AUDIT_001
 
@@ -1442,7 +1442,7 @@ Audit-Anfrage ungültig
 
 **Fix.** `CopyCommand` mit `humanitl audit --help`; der Text nennt das Feld, das nicht stimmt.
 
-### Bereich doctor
+### Bereich `doctor`
 
 #### DOCTOR_001
 
@@ -1564,7 +1564,7 @@ Probe start of the isolation level Own kernel failed
 
 **Fix.** The fix of the inner finding when it has one (a package, a setting of the isolation level Own kernel); otherwise `OpenUrl` on this page.
 
-### Bereich cli
+### Bereich `cli`
 
 #### CLI_001
 
@@ -1622,7 +1622,7 @@ Desktop app not installed or not starting
 
 **Fix.** `OpenUrl` on the installation guide; the desktop app comes with the package `humanitl` (Linux) or the `Humanitl.app` from the release (macOS).
 
-### Bereich ui
+### Bereich `ui`
 
 #### UI_002
 
@@ -1640,7 +1640,7 @@ Ordnerdialog nicht verfügbar
 
 **Fix.** `CopyCommand` mit `humanitl run`, im Projektordner auszuführen.
 
-### Bereich agent
+### Bereich `agent`
 
 #### AGENT_001
 
@@ -1802,13 +1802,13 @@ Credential encryption not possible
 
 **Fix.** `CopyCommand` with the package of `secret-tool` when it is missing, or `humanitl agents login <id>` when a file does not open with the stored key; otherwise none, unlock the keyring and try again.
 
-### Bereich edit
+### Bereich `edit`
 
 #### EDIT_001
 
 Ziel der bearbeiteten Anfrage weicht ab
 
-**Auslöser.** Host, Port oder Schema der bearbeiteten Anfrage weichen nach der Normalisierung von der gehaltenen ab.
+**Auslöser.** Host, Port oder Schema der bearbeiteten Anfrage weichen nach der Normalisierung von der wartenden ab.
 
 **Fix.** Kein Fix: Wer ein anderes Ziel will, stellt eine neue Anfrage; über diese hier hat niemand für dieses Ziel entschieden.
 
@@ -1836,7 +1836,7 @@ Bearbeiteter Body über der Grenze
 
 **Fix.** `ChangeSetting` auf `limits.hold_body_cap_bytes`, oder weniger schicken.
 
-### Bereich hold
+### Bereich `hold`
 
 #### HOLD_004
 
@@ -1846,7 +1846,7 @@ Bestätigtes Geheimnis gesperrt
 
 **Fix.** `ChangeSetting` auf `hold.hard_block_checksum_secrets = false`; sonst geht die Anfrage nur ohne den Wert hinaus, im Editor ersetzt oder vom Agenten neu gestellt.
 
-### Bereich update
+### Bereich `update`
 
 #### UPDATE_001
 

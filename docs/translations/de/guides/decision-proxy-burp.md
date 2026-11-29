@@ -140,8 +140,8 @@ Nach einem solchen Start galten alle drei Einstellungen. Das JAR braucht dein
 eigenes Java; PortSwigger nennt
 [„Java 21"](https://portswigger.net/burp/documentation/desktop/troubleshooting/launch-from-command-line)
 als Mindestversion, die nativen Installer bringen ihr eigenes mit. Startest du Burp
-aus dem Installer, lade die Datei nach dem Start: Settings, „Manage global
-settings", „Project settings", „Load project settings" (diese Menünamen im
+aus dem Installer, lade die Datei nach dem Start: Settings,
+`Manage global settings`, „Project settings", „Load project settings" (diese Menünamen im
 Probelauf beobachtet). Ob der installierte Starter `--config-file` nimmt, ist im
 Probelauf der KI nicht beobachtet (offen für den Durchgang mit dem Eigentümer,
 HUM-553).
@@ -161,12 +161,12 @@ Fall, den Burp ohne
 behandelt.
 
 Ob Burp das Ziel kontaktiert, bevor du entscheidest: Im Probelauf beobachtet hat
-Burp eine angehaltene Anfrage vor „Forward" nicht an das Ziel geschickt, mit beiden
-Werten von `egress.proxy_resolve`. Von 16 angehaltenen Anfragen, bei denen das
+Burp eine wartende Anfrage vor „Forward" nicht an das Ziel geschickt, mit beiden
+Werten von `egress.proxy_resolve`. Von 16 wartenden Anfragen, bei denen das
 Verbindungsprotokoll des Ziels gelesen wurde, während die Anfrage wartete (6 bis 12
 Sekunden), hinterließen 15 vor der Entscheidung keine Verbindung am Ziel. Einmal sah
-das Ziel einen TLS-Handschlag ohne Anfrage in dem Moment, in dem eine angehaltene
-Anfrage bei Burp ankam; die 10 angehaltenen Anfragen danach wiederholten das nicht.
+das Ziel einen TLS-Handschlag ohne Anfrage in dem Moment, in dem eine wartende
+Anfrage bei Burp ankam; die 10 wartenden Anfragen danach wiederholten das nicht.
 Nimm es als möglich: Das Ziel kann erfahren, dass jemand verbindet (deine Adresse,
 der Name in SNI), bevor du entscheidest. mitmproxy tut das mit seinen Vorgaben
 jedes Mal, siehe
@@ -245,9 +245,9 @@ Regeln in diesem Modus weiter tun, ist dasselbe wie mit mitmproxy, siehe
 geht sofort über Burp hinaus; `ask` oder keine Regel geht ohne Halt an Burp;
 `redact` hält weiter in Humanitl.
 
-## 5. Den Daemon neu starten und prüfen
+## 5. Den Hintergrunddienst neu starten und prüfen
 
-Die Schlüssel `egress.*` wirken, wenn der Daemon startet. Starte ihn neu, solange
+Die Schlüssel `egress.*` wirken, wenn der Hintergrunddienst startet. Starte ihn neu, solange
 keine Session läuft:
 
 ```sh
@@ -265,12 +265,12 @@ hat dieselbe Prüfung unter „Entscheidungs-Proxy", „Verbindung prüfen".
 Im Probelauf beobachtet: Die Prüfung bestand gegen Burp mit `egress.proxy_resolve`
 auf `proxy` und auf `humanitl`, mit `proxy` auch bei eingeschaltetem „Verify
 upstream TLS". Der Probelauf rief den Code der Prüfung aus dem Proxy-Crate von
-Humanitl auf, nicht den Befehl `humanitl` gegen einen laufenden Daemon; Befehl und
+Humanitl auf, nicht den Befehl `humanitl` gegen einen laufenden Hintergrunddienst; Befehl und
 Knopf in der App sind im Probelauf der KI nicht beobachtet (offen für den Durchgang
 mit dem Eigentümer, HUM-553). Die Prüfung zeigt, dass Humanitl Burp erreicht und
 seiner CA vertraut. Sie zeigt nicht, dass Burp das Ziel erreicht: Burp schließt den
 Handschlag mit Humanitl ab, ohne das Ziel zu kontaktieren (im Probelauf an
-angehaltenen Anfragen beobachtet).
+wartenden Anfragen beobachtet).
 
 ## 6. In Burp abfangen und entscheiden
 
@@ -282,7 +282,7 @@ schalte es also nach jedem Start ein. Ob das Abfangen beim Start von Burp an ist
 ist eine Nutzereinstellung,
 [„Default Proxy interception state"](https://portswigger.net/burp/documentation/desktop/settings/tools/proxy).
 
-An einer angehaltenen Anfrage, wie
+An einer Anfrage, die in Burp wartet, wie
 [Intercepting messages](https://portswigger.net/burp/documentation/desktop/tools/proxy/intercept-messages)
 es beschreibt:
 
@@ -300,9 +300,9 @@ Abfangregeln in den Proxy settings
 [„control which messages are stalled"](https://portswigger.net/burp/documentation/desktop/settings/tools/proxy)
 für dich. Im Probelauf beobachtet: Ein frisches Burp hat eine Regel eingeschaltet,
 „File extension Does not match `(^gif$|^jpg$|^png$|^css$|^js$|^ico$|^svg$|^eot$|^woff$|^woff2$|^ttf$)`".
-Mit ihr wurde eine Anfrage des Agenten nach `/lib/app.js` nicht angehalten,
+Mit ihr wurde eine Anfrage des Agenten nach `/lib/app.js` nicht aufgehalten,
 obwohl das Abfangen an war: Burp kontaktierte das Ziel binnen 76 Millisekunden (das
-Ziel protokollierte die Verbindung; es lehnte sie ab, weil in diesem Lauf „Verify
+Ziel protokollierte die Verbindung; es lehnte sie ab, weil in diesem Durchgang „Verify
 upstream TLS" an war). Die Datei aus Schritt 1 schaltet die Regel ab; dann stand
 dieselbe Anfrage in der Intercept-Liste von Burp, und das Ziel sah 6 Sekunden lang
 bis „Drop" keine Verbindung (im Probelauf beobachtet). Startest du Burp
@@ -433,11 +433,11 @@ und im [Bedrohungsmodell](../THREAT-MODEL.md); kurz:
   Ziels unterscheiden: Ein „Drop" mit Fehlerseite erscheint im Audit und in der
   Historie als `200`.
 - Die Isolierung wandert nicht: Der Agent erreicht nur Humanitl, die Verbindung zu
-  Burp beginnt im Daemon.
+  Burp beginnt im Hintergrunddienst.
 - Die für eine Session erklärte Durchreiche zum Sprachmodell ist ein `allow`, das
   vor deinen eigenen Sperrregeln steht; sie geht über Burp hinaus und wird als
   `passthrough` aufgezeichnet.
-- Anfragen, die der Daemon selbst stellt (Suche nach Modellservern,
+- Anfragen, die der Hintergrunddienst selbst stellt (Suche nach Modellservern,
   Update-Prüfung), bleiben direkt.
 - Humanitl spricht mit Burp nur `http://`; TLS zum Proxy selbst und SOCKS gibt es
   nicht.
@@ -457,14 +457,14 @@ Home-Verzeichnis. Sie nahm die Lizenz an, wählte Community Edition und ein
 vorübergehendes Projekt, exportierte die CA wie oben und klickte Intercept, Forward
 und Drop mit `java.awt.Robot`, den Bildschirm las sie aus Screenshots.
 
-Statt eines laufenden Daemons nutzte der Probelauf den Proxy von Humanitl aus der
+Statt eines laufenden Hintergrunddienstes nutzte der Probelauf den Proxy von Humanitl aus der
 Testunterstützung des Proxy-Crates: denselben Egress-Code mit `hold.ask_mode =
 "upstream"`, `egress.proxy = http://127.0.0.1:8080`, der exportierten CA als
 `egress.proxy_ca` und beiden Werten von `egress.proxy_resolve`. Der Agent war ein
 Client, der `CONNECT` und TLS mit diesem Proxy sprach. Das Ziel war ein kleiner
 TLS-Server auf `127.0.0.1` mit einem selbstsignierten Zertifikat für
 `upstream.test`, dem nichts vertraute; er schrieb jede Verbindung mit Zeitstempel
-mit, und der Probelauf las dieses Protokoll, während eine Anfrage angehalten war,
+mit, und der Probelauf las dieses Protokoll, während eine Anfrage wartete,
 und wieder nach der Entscheidung; so zählte er Kontakte vor der Entscheidung. Die
 Seite des Agenten protokollierte Status, Rumpf und Zeit jeder Antwort. Diese
 Protokolle und die Screenshots bleiben bei den Notizen zum Probelauf von HUM-524
@@ -477,7 +477,7 @@ Im Probelauf der KI nicht beobachtet, offen für den Durchgang mit dem Eigentüm
 (HUM-553):
 
 - `humanitl egress check` und „Verbindung prüfen" in der App gegen Burp, mit einem
-  echten Daemon nach `humanitl daemon restart`.
+  echten Hintergrunddienst nach `humanitl daemon restart`.
 - Eine echte Agenten-Session durch Humanitl und Burp, samt Durchreiche zum
   Sprachmodell.
 - Ein Ziel mit einem Zertifikat einer öffentlichen CA, mit eingeschaltetem „Verify
@@ -489,7 +489,7 @@ Im Probelauf der KI nicht beobachtet, offen für den Durchgang mit dem Eigentüm
 
 ## Zurück
 
-Entferne die Schlüssel und starte den Daemon neu; Humanitl ist wieder der einzige
+Entferne die Schlüssel und starte den Hintergrunddienst neu; Humanitl ist wieder der einzige
 Proxy:
 
 ```sh

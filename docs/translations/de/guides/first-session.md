@@ -1,6 +1,6 @@
 ---
 source: guides/first-session.md
-source-sha256: f3d050d58a87a24017799929e776e4ae30319a4ae6c2557bc25d81c1ddc885d3
+source-sha256: d7bb6edd022df5637526fef2487277bcf9ac2681b792a97b95bd3a6538c5e2ab
 lang: de
 ---
 # Deine erste Session
@@ -8,8 +8,8 @@ lang: de
 Applies to: Humanitl 0.1
 
 Diese Anleitung führt durch eine erste Session in der Desktop-App, vom Bildschirm
-„Einrichten“ bis zu einer verifizierten Audit-Kette. Sie setzt eine fertige
-[Installation](install.md) voraus: Der Daemon antwortet auf `humanitl daemon status`,
+„Einrichten“ bis zu einem verifizierten manipulationserkennbaren Protokoll. Sie setzt eine fertige
+[Installation](install.md) voraus: Der Hintergrunddienst antwortet auf `humanitl daemon status`,
 `humanitl sandbox check` zeigt drei `✓`, und OpenCode ist dort installiert, wo die
 Sandbox es findet. Außerdem brauchst du in deinem Netz einen Modellserver mit einer
 OpenAI-kompatiblen API, etwa Ollama, llama.cpp oder vLLM.
@@ -32,13 +32,13 @@ Seitenleiste, „Einrichten“ (`Ctrl+6`).
 ![Der Bildschirm „Einrichten“ mit seinen vier Zeilen und dem Knopf „Agent starten“](../img/setup-checklist.png)
 
 „Vier Dinge müssen stimmen, bevor ein Agent läuft.“ Jede Zeile ist die Antwort des
-Daemons über diesen Rechner:
+Hintergrunddienstes über diesen Rechner:
 
 | Zeile | Wird grün, wenn |
 |---|---|
-| Hintergrunddienst | der Daemon antwortet. Ohne ihn bietet die Zeile „Installieren und starten“ an. |
+| Hintergrunddienst | der Hintergrunddienst antwortet. Ohne ihn bietet die Zeile „Installieren und starten“ an. |
 | Dein Modellserver | der Endpunkt angesprochen wurde und geantwortet hat. |
-| Projektordner | ein Ordner gewählt ist und der Daemon zustimmt, ihn einzuhängen. |
+| Projektordner | ein Ordner gewählt ist und der Hintergrunddienst zustimmt, ihn einzuhängen. |
 | Sandbox-Prüfung | jede Vorbedingung der Sandbox erfüllt ist: bubblewrap, User-Namespaces, seccomp, Laufzeitverzeichnis. |
 
 Eine Zeile zeigt „in Ordnung“, „wissenswert“, „nicht gemessen“ oder „sperrt den Start“.
@@ -79,7 +79,7 @@ Das Ansprechen speichert den Server nicht. Öffne die Einstellungen mit `Ctrl+,`
    `config.toml`.
 
 Wie das Einstellungsblatt sagt, werden Änderungen in `config.toml` geschrieben und
-wirken beim nächsten Start des Daemons. Starte ihn einmal neu, während keine Session
+wirken beim nächsten Start des Hintergrunddienstes. Starte ihn einmal neu, während keine Session
 läuft:
 
 ```sh
@@ -93,14 +93,14 @@ den Server noch einmal an, damit seine Zeile grün wird.
 
 Drücke in der Zeile „Projektordner“ auf „Projektordner wählen“ und wähle
 `~/demo-project`. Das Wählen startet nichts: Die App speichert den Ordner als
-`sandbox.work_dir` in deiner `config.toml` und fragt den Daemon, was ein Start damit
-einhängen würde, und die Zeile wird grün, wenn der Daemon zustimmt. Du wählst ihn
+`sandbox.work_dir` in deiner `config.toml` und fragt den Hintergrunddienst, was ein Start damit
+einhängen würde, und die Zeile wird grün, wenn der Hintergrunddienst zustimmt. Du wählst ihn
 einmal: `humanitl run` und `humanitl sandbox run` nutzen denselben Ordner aus jedem
 Verzeichnis, und `--work DIR` wählt für einen einzelnen Aufruf einen anderen.
 „Der Agent darf“ schaltet zwischen „lesen und schreiben“ (die Vorgabe) und „nur lesen“
 um.
 
-Der Ordner ist das Einzige von dir, was der Agent sieht, als `/work`. Der Daemon weist
+Der Ordner ist das Einzige von dir, was der Agent sieht, als `/work`. Der Hintergrunddienst weist
 Ordner zurück, die er nicht einhängt, etwa dein Heimatverzeichnis selbst oder einen Pfad
 außerhalb davon (`SANDBOX_006`), und speichert sie nicht; die Karte unter der Zeile
 bietet dann „Anderen Ordner wählen“ an. Einige Dateien im Projekt sind absichtlich vor
@@ -109,12 +109,12 @@ unter „Einhängungen“ auf.
 
 ## 4. Starten
 
-Mit vier grünen Zeilen drückst du „Agent starten“. Der Daemon baut die Sandbox, startet
-OpenCode darin, misst die drei Isolationsgarantien, und die App wechselt zu „Anhalten“
+Mit vier grünen Zeilen drückst du „Agent starten“. Der Hintergrunddienst baut die Sandbox, startet
+OpenCode darin, misst die drei Isolationsgarantien, und die App wechselt zu „Entscheidungen“
 (`Ctrl+1`). Scheitert der Start, bleibt die App auf dem Bildschirm „Einrichten“, und die
 Zeile trägt den Befund, damit du siehst, warum.
 
-Die Kopfzeile zeigt jetzt „Anhalten AN“, die Zahl der angehaltenen Anfragen und in der
+Die Kopfzeile zeigt jetzt „Entscheidungen AN“, die Zahl der Anfragen, die auf eine Entscheidung warten, und in der
 Statusleiste „3/3 Isolationsprüfungen bestanden“.
 
 ## 5. Die Isolationsprüfung lesen
@@ -136,8 +136,8 @@ und trägt den Beleg dazu.“
 
 Jede Zeile muss „belegt“ sagen. „gilt nicht“ stoppt die Session; „nicht gemessen“ ist
 auch kein Bestehen. Darunter nennt der Bereich die eine erklärte Ausnahme, den
-Modellserver: „Ausnahme: LLM unter http://192.168.1.50:11434, Passthrough, geloggt, nie
-angehalten.“ „Versuche an der einen Tür vorbei“ zählt, was der Agent außerhalb von HTTP
+Modellserver: „Ausnahme: LLM unter http://192.168.1.50:11434, Passthrough, aufgezeichnet, wartet nie
+auf Entscheidung.“ „Versuche an der einen Tür vorbei“ zählt, was der Agent außerhalb von HTTP
 versucht und der Filter verweigert hat. „Den genauen Sandbox-Befehl anzeigen“ öffnet die
 vollständige bubblewrap-Kommandozeile, aus der jede Tabelle auf diesem Bildschirm
 gelesen wird.
@@ -145,31 +145,31 @@ gelesen wird.
 Was die drei Garantien bedeuten und was sie nicht abdecken, steht in
 [SECURITY.md](../SECURITY.md) und [THREAT-MODEL.md](../THREAT-MODEL.md).
 
-## 6. Über die erste angehaltene Anfrage entscheiden
+## 6. Über die erste wartende Anfrage entscheiden
 
 Gib OpenCode in seinem Terminal eine Aufgabe, zum Beispiel „Fetch https://example.com and
 summarise it“. OpenCode fragt nicht in seiner eigenen Oberfläche, bevor es eine Seite
 abruft oder einen Befehl ausführt; dafür ist Humanitl die eine Stelle, die fragt
-(HUM-308). Die Anfrage verlässt den Agenten, erreicht Humanitl und wird angehalten.
-Sehr oft kommt die erste angehaltene Anfrage sogar früher: OpenCode installiert beim
+(HUM-308). Die Anfrage verlässt den Agenten, erreicht Humanitl und wartet
+auf eine Entscheidung. Sehr oft kommt die erste solche Anfrage sogar früher: OpenCode installiert beim
 ersten Gebrauch sein Provider-Paket von `registry.npmjs.org`, und eine mitgelieferte
 Regel hält diese Anfrage an, damit du sie siehst.
 
-Eine angehaltene Anfrage erscheint in „Anhalten“, und eine Desktop-Benachrichtigung
+Eine Anfrage, die auf eine Entscheidung wartet, erscheint in „Entscheidungen“, und eine Desktop-Benachrichtigung
 erscheint, wenn das Fenster nicht im Vordergrund ist.
 
-![Der Bildschirm „Anhalten“ mit drei angehaltenen Anfragen](../img/intercept-held.png)
+![Der Bildschirm „Entscheidungen“ mit drei Anfragen, die auf eine Entscheidung warten](../img/intercept-held.png)
 
 Die linke Spalte ist die Warteschlange, die mittlere die Karte der Anfrage, die rechte
-der Domain-Bereich. Die Karte sagt, warum die Anfrage angehalten wurde: „Angehalten:
-keine Regel · Vorgabe: fragen“ oder „Angehalten: Regel … sagt fragen“ für eine
+der Domain-Bereich. Die Karte sagt, warum die Anfrage wartet: „Wartet auf Entscheidung:
+keine Regel · Vorgabe: fragen“ oder „Wartet auf Entscheidung: Regel … sagt fragen“ für eine
 mitgelieferte Nachfrage-Regel. Darüber ein Countdown: Läuft er ab, wird die Anfrage
 blockiert, und der Agent bekommt `504` (`hold.timeout_secs`, als Vorgabe 300 Sekunden).
 Beim ersten Mal erklärt ein Hinweis den Bildschirm: „Diese Anfrage wartet auf dich“.
 
 | Aktion | Taste | Wirkung |
 |---|---|---|
-| „Senden“ | `Enter` oder `A` | sendet die Anfrage unverändert; die Antwort wird aufgezeichnet, nicht angehalten |
+| „Senden“ | `Enter` oder `A` | sendet die Anfrage unverändert; die Antwort wird aufgezeichnet und wartet nicht |
 | „Blockieren“ | `B` | der Agent bekommt `403` und darf es erneut versuchen |
 | Notiz | `N` | eine Notiz für den Agenten; „Mit Notiz blockieren“ schickt sie im Rumpf der Blockade mit |
 | „Bearbeiten + Senden“ | `E` | öffnet den Editor (Schritt 8) |
@@ -232,23 +232,23 @@ ihrem Zustand, Methode, Host, Pfad, Status, Größe, Dauer, Funden und „Entsch
 ![Die Tabelle des Verlaufs](../img/history-table.png)
 
 Der Filter nimmt Begriffe wie `host:registry.npmjs.org decision:block
-since:1h`; die Chips „Angehalten“, „Blockiert“, „Mit Funden“ und „Editiert“ setzen
+since:1h`; die Chips „Wartet auf Entscheidung“, „Blockiert“, „Mit Funden“ und „Editiert“ setzen
 häufige davon. Verkehr zum Modellserver ist als Vorgabe ausgeblendet („LLM-Verkehr
 ausgeblendet“). Wähle eine Zeile aus, um die Anfrage, die Antwort und, bei einer
 bearbeiteten Anfrage, die bearbeitete Fassung zu sehen. „Exportieren“ schreibt die
 Auswahl oder die gefilterten Anfragen in eine Datei; die Datei enthält Hosts,
 vollständige Pfade, alle Kopfzeilen und beide Rümpfe im Klartext.
 
-## 10. Die Audit-Kette verifizieren
+## 10. Das manipulationserkennbare Protokoll verifizieren
 
-Öffne „Audit“ (`Ctrl+5`) und drücke „Jetzt prüfen“. Der Daemon prüft jeden Eintrag der
-Audit-Kette gegen seinen Vorgänger, seinen MAC und die Anker, und der Status wechselt zu
+Öffne „Audit“ (`Ctrl+5`) und drücke „Jetzt prüfen“. Der Hintergrunddienst prüft jeden Eintrag des
+manipulationserkennbaren Protokolls gegen seinen Vorgänger, seinen MAC und die Anker, und der Status wechselt zu
 „Verifiziert“, mit der Zahl der Einträge und Anker und der Zeit des letzten Ankers.
-„Kette gebrochen ab Sequenz …“ nennt den ersten Eintrag, der nicht passt, und warum.
+„Protokoll gebrochen ab Sequenz …“ nennt den ersten Eintrag, der nicht passt, und warum.
 
 Die Tabelle darunter listet die Einträge auf, etwa Entscheidungen und Regeländerungen,
 mit einem Filter nach Art, Session und Zeit. „Exportieren“ schreibt sie als JSONL
-(vollständig) oder CSV (Übersicht). Was die Kette belegt und was nicht, steht in
+(vollständig) oder CSV (Übersicht). Was das Protokoll belegt und was nicht, steht in
 [SECURITY.md](../SECURITY.md).
 
 Wenn du fertig bist, beendet „Stoppen“ auf dem Bildschirm „Sandbox“ die Session; Dateien
@@ -256,7 +256,7 @@ in `/work` bleiben.
 
 ## Ohne die App
 
-Jeder Schritt hat einen Befehl. App und Kommandozeile sprechen mit demselben Daemon und
+Jeder Schritt hat einen Befehl. App und Kommandozeile sprechen mit demselben Hintergrunddienst und
 sehen dieselbe Warteschlange, dieselben Regeln und denselben Verlauf.
 
 | Schritt | Befehl |
@@ -269,8 +269,8 @@ sehen dieselbe Warteschlange, dieselben Regeln und denselben Verlauf.
 | Einen Zugangsschlüssel hinterlegen | `humanitl llm key set` (liest den Schlüssel von stdin) |
 | Im Projekt starten | `cd ~/demo-project && humanitl run` |
 | Isolationsprüfung | `humanitl run` gibt die drei Garantien aus, bevor der Agent startet; `humanitl sandbox check` misst sie für sich |
-| In den laufenden Agenten tippen | `humanitl sandbox attach` (lösen mit `Ctrl+A d`) |
-| Angehaltene Anfragen auflisten | `humanitl flows list state:held` |
+| In den laufenden Agenten tippen | `humanitl sandbox attach` (`Ctrl+B d` lässt ihn im Hintergrund weiterlaufen) |
+| Die Anfragen auflisten, die auf eine Entscheidung warten | `humanitl flows list state:held` |
 | Eine davon ansehen | `humanitl flows show <id>` |
 | Sie senden und eine Regel merken | `humanitl flows decide <id> allow --remember registry.npmjs.org --remember-method GET --remember-expires session` |
 | Sie mit einer Notiz blockieren | `humanitl flows decide <id> block --note "not needed"` |
@@ -279,7 +279,7 @@ sehen dieselbe Warteschlange, dieselben Regeln und denselben Verlauf.
 | Fragen, was die Regeln zu einer URL sagen | `humanitl rules test https://registry.npmjs.org/left-pad` (Exit 0 erlauben, 10 blockieren, 11 nachfragen) |
 | Verlauf | `humanitl flows list host:registry.npmjs.org` |
 | Verlauf mit dem Verkehr zum Modell | `humanitl flows list --passthrough` |
-| Die Audit-Kette verifizieren | `humanitl audit verify` |
+| Das manipulationserkennbare Protokoll verifizieren | `humanitl audit verify` |
 
 Eine Anfrage zu bearbeiten, bevor sie hinausgeht, geht nur in der App.
 

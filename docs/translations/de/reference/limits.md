@@ -7,7 +7,7 @@ lang: de
 
 Applies to: Humanitl 0.1
 
-Jede harte Grenze des Daemons lebt in der Gruppe `limits` von `config.toml`
+Jede harte Grenze des Hintergrunddienstes lebt in der Gruppe `limits` von `config.toml`
 (`backlog/CONVENTIONS.md` 4.4, HUM-057). Jede hat eine Vorgabe, die zu einem
 Coding-Agenten auf einem Laptop passt, und jede Überschreitung endet in einem
 festen Zustand mit einer Diagnose, nie in einem stillen Abbruch.
@@ -25,14 +25,14 @@ oder im Einstellungsdialog (Stufen `advanced` und `expert`).
 | `limits.preview_cap_bytes` (Alias `preview.cap_bytes`) | 8 MiB | expert | Der Secret-Scan und die Vorschau sehen nur den Anfang; die Entscheidung bleibt möglich, die Funde gelten als unvollständig. | `FINDINGS_002` |
 | `limits.event_buffer` (Alias `ipc.event_buffer`) | 1024 | expert | Ein Abonnent des Ereignisstroms, der mehr Ereignisse verpasst, bekommt `Lagged` und lädt über `ListFlows` neu. Der Proxy wartet nie auf ihn. | `LIMIT_006` (nur im Log, `Info`) |
 | `limits.max_decompress_ratio` (Alias `preview.max_decompress_ratio`) | 100 | expert | Das Dekodieren eines Bodys für Scan und Vorschau bricht ab, sobald mehr herauskäme als das Verhältnis mal die gepackte Größe; geprüft wird beim Dekodieren, nicht danach. | `LIMIT_003` (keine Abhilfe), `FINDINGS_002`, wenn statt des Verhältnisses die Vorschau-Grenze griff |
-| `limits.hold_max_flows` | 200 | advanced | Eine neue Anfrage, die angehalten werden müsste, wird mit `503` blockiert (`BlockReason::HoldMaxFlows`); keine angehaltene Anfrage wird verdrängt. Ab 80 % zeigt die Statusleiste die Auslastung bernsteinfarben, bei 100 % rot. | `LIMIT_002` |
+| `limits.hold_max_flows` | 200 | advanced | Eine neue Anfrage, die auf eine Entscheidung warten müsste, wird mit `503` blockiert (`BlockReason::HoldMaxFlows`); keine wartende Anfrage wird verdrängt. Ab 80 % zeigt die Statusleiste die Auslastung bernsteinfarben, bei 100 % rot. | `LIMIT_002` |
 | `limits.hold_max_bytes` | 256 MiB | advanced | Summe aller Bodys in Bearbeitung: reserviert beim Puffern, freigegeben nach Weiterleiten, Blockieren, Zeitüberschreitung oder Abbruch. Eine Anfrage, die nicht mehr hineinpasst, bekommt `503` (`BlockReason::HoldMemory`), auch mitten im Puffern. Ein angehaltener Kopf unter `stream: true` zählt nur das schon gelesene Präfix. | `LIMIT_002` |
 | `limits.connect_timeout_secs` (Alias `upstream.connect_timeout_secs`) | 10 s | advanced | Der Verbindungsaufbau zum Ziel bricht ab; der Flow wird `Failed`, der Client bekommt `502`. | `PROXY_003` |
-| `limits.header_timeout_secs` | 30 s | expert | Ein Client, der seinen Anfragekopf nicht in dieser Zeit sendet, wird getrennt; es entsteht kein Flow. Deckt auch die Pause vor der nächsten Anfrage auf einer Keep-alive-Verbindung und den TLS-Handshake nach `CONNECT` ab, nie während eine Anfrage angehalten ist. Bei einem gestreamten Upload auch die Zeit vom Ende des Bodys bis zu den Antwort-Headern des Ziels. | `LIMIT_005` (nur im Log), `LIMIT_004` (Upload ohne Antwort) |
+| `limits.header_timeout_secs` | 30 s | expert | Ein Client, der seinen Anfragekopf nicht in dieser Zeit sendet, wird getrennt; es entsteht kein Flow. Deckt auch die Pause vor der nächsten Anfrage auf einer Keep-alive-Verbindung und den TLS-Handshake nach `CONNECT` ab, nie während eine Anfrage auf eine Entscheidung wartet. Bei einem gestreamten Upload auch die Zeit vom Ende des Bodys bis zu den Antwort-Headern des Ziels. | `LIMIT_005` (nur im Log), `LIMIT_004` (Upload ohne Antwort) |
 | `limits.body_timeout_secs` | 300 s | expert | Stille **zwischen zwei Chunks** eines Bodys, nie die Gesamtdauer. Anfrage-Body: `408` mit `Connection: close`. Gestreamter Antwort-Body: Der Strom wird abgeschnitten und als gekürzt aufgezeichnet. Gestreamter Upload, den das Ziel nicht mehr liest: Er scheitert. | `PROXY_011` (Anfrage), `LIMIT_004` (Antwort, Upload) |
 | `limits.recorder_max_body_bytes` (Alias `recorder.max_body_bytes`) | 32 MiB | expert | Was darüber hinausgeht, speichert die Aufzeichnung nicht; die Zeile trägt `truncated` und die volle Größe. | keine, Markierung `truncated` am Body |
 | `limits.max_client_connections` | 256 | expert | Die Accept-Schleife antwortet mit `503` und `Connection: close`, statt die Verbindung anzunehmen und liegen zu lassen. | `PROXY_010` (einmal pro Minute zusammengefasst) |
-| `limits.registry_max_finished_flows` | 10 000 | expert | Der älteste abgeschlossene Flow verlässt den Speicher des Daemons; die Aufzeichnung hat ihn schon. Gehaltene und laufende Flows zählen nie und fallen nie heraus. Ohne Aufzeichnung zeigt `ListFlows` nur die letzten abgeschlossenen Flows. Für das Projekt-Profil gesperrt. | keine |
+| `limits.registry_max_finished_flows` | 10 000 | expert | Der älteste abgeschlossene Flow verlässt den Speicher des Hintergrunddienstes; die Aufzeichnung hat ihn schon. Wartende und laufende Flows zählen nie und fallen nie heraus. Ohne Aufzeichnung zeigt `ListFlows` nur die letzten abgeschlossenen Flows. Für ein Profil im Repository gesperrt. | keine |
 
 Die Spezifikation von HUM-057 nannte drei Schlüssel anders
 (`limits.hold_memory_cap_bytes`, `limits.upstream_connect_timeout_secs`,

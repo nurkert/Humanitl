@@ -949,7 +949,7 @@ Key terms (the full list is [docs/GLOSSARY.md](GLOSSARY.md#ui-terms)):
 <!-- lang: de -->
 | Concept | English | German | Note |
 |---|---|---|---|
-| Held state | Held | Angehalten | Never "abgefangen" |
+| State that waits for a decision | Waits for a decision | Wartet auf Entscheidung | Never "abgefangen" |
 | Allow button on a request | Allow | Senden | The button says what happens |
 | Allow in a rule | Allow | Erlauben | Only in rules |
 | Block | Block | Blockieren | Never "Ablehnen" |

@@ -354,7 +354,7 @@ The first screen is not the empty queue but the question whether anyone answers 
 1. **The background service does not answer yet.** Splash, full-screen, after the thresholds from 2.11: below `HMotion.waitVisible` nothing, after that visible and standing for at least `HMotion.waitMinVisible`. No spinner, no progress bar for something whose duration nobody knows. A splash that flashes up on a quick start is worse than no splash.
 2. **The background service is missing at start-up.** Setup screen. The `Diagnostic` is the one important thing of the screen (3.1): `why` from the background service or from the transport error, `fix` as a filled control. Nothing else on this screen competes for it.
 <!-- lang: de -->
-3. **The daemon is running, but no session.** The queue does not say the agent is working without a network — nobody is working. It names the next event the human triggers: en "Once a session runs, every request the agent makes appears here.", de "Sobald eine Session läuft, erscheint hier jede Anfrage des Agenten." The only action is en "Start session" / de "Session starten", and it is filled because the screen is empty (3.1).
+3. **The background service is running, but no session.** The queue does not say the agent is working without a network — nobody is working. It names the next event the human triggers: en "Once a session runs, every request the agent makes appears here.", de "Sobald eine Session läuft, erscheint hier jede Anfrage des Agenten." The only action is en "Start session" / de "Session starten", and it is filled because the screen is empty (3.1).
 <!-- /lang -->
 4. **The connection breaks while the queue is running.** The shell stays. The setup screen replaces it only on a cold start, never in the middle of work — whoever has twelve waiting requests on the screen would otherwise lose the screen and not learn what has happened to the agent. Instead: the queue is marked as a frozen snapshot (timestamp in the header, all countdowns stop, all decision keys still), above it a banner with reason, consequence for the agent and the one action en "Reconnect" / de "Erneut verbinden".
 
@@ -369,9 +369,9 @@ The sentence is built from the hold reason of the flow, not from a constant:
 <!-- lang: de -->
 | Reason | en | de |
 |---|---|---|
-| no rule matched | "Held: no rule matches · default: ask" | "Angehalten: keine Regel · Vorgabe: fragen" (HUM-052: shorter, so that the sentence is not cut off in the action bar) |
-| a rule says ask | "Held: rule `<rule sentence>` says ask" | "Angehalten: Regel `<Regelsatz>` sagt fragen" |
-| a finding | "Held: an AWS access key was found in the body" | "Angehalten: im Body steht ein AWS-Zugangsschlüssel" |
+| no rule matched | "Waits for a decision: no rule matches · default: ask" | "Wartet auf Entscheidung: keine Regel · Vorgabe: fragen" (HUM-052: shorter, so that the sentence is not cut off in the action bar) |
+| a rule says ask | "Waits for a decision: rule `<rule sentence>` says ask" | "Wartet auf Entscheidung: Regel `<Regelsatz>` sagt fragen" |
+| a finding | "Waits for a decision: an AWS access key was found in the body" | "Wartet auf Entscheidung: im Body steht ein AWS-Zugangsschlüssel" |
 | unknown | names what is known, and invents no reason | likewise |
 <!-- /lang -->
 
@@ -433,7 +433,7 @@ Explicitly **no** modal. The rule "never a modal for a single decision" (5.4) co
 A timeout is not a decision by a human but the absence of one. It is therefore the event that must leave the most trace, and today it leaves the least.
 
 <!-- lang: de -->
-- **Before**, the app warns once, at the row and in the action bar of the flow concerned, never as a toast: host, consequence and remaining time in one sentence — en "registry.npmjs.org auto-blocks in 0:30", de "registry.npmjs.org wird in 0:30 blockiert". As soon as the daemon knows extending, exactly one extension stands next to it. Until then the warning with the consequence named is the minimum.
+- **Before**, the app warns once, at the row and in the action bar of the flow concerned, never as a toast: host, consequence and remaining time in one sentence — en "registry.npmjs.org auto-blocks in 0:30", de "registry.npmjs.org wird in 0:30 blockiert". As soon as the background service knows extending, exactly one extension stands next to it. Until then the warning with the consequence named is the minimum.
 <!-- /lang -->
 - **At the instant of expiry** the rail sweeps to `timedOut` as with any other decision, and the row stays for three seconds as a grey row with the strip en "Blocked (timed out)" / de "Blockiert (Zeit abgelaufen)". That already stands in HUM-029; here stands that it is the same choreography as for a human decision, because the consequence for the agent is the same.
 - **Afterwards** the status bar permanently carries a counter: en "{n} timed out this session", de "{n} abgelaufen in dieser Session". A click filters History to it. Whoever was away for five minutes must see on coming back that six requests were refused, without opening History and without remembering a banner they never saw.

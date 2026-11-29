@@ -92,7 +92,7 @@ network decision, and both are left at OpenCode's default.
 ### Third-party agent extensions (HUM-309)
 
 With `agent.pi.web_access` at `auto` (the default) or `on`, pi loads the npm package
-`pi-web-access` when you have installed it globally. That is third-party code running inside the
+`pi-web-access` when you have installed it with `npm install -g`. That is third-party code running inside the
 agent process, so it sits on the untrusted side of B1 like the agent itself and gets no right the
 agent does not have: the same namespaces, seccomp filter and mounts; its directory lies in a
 read-only mount (normally `/usr`); it leaves only through the proxy, and every request it makes is
@@ -2311,7 +2311,7 @@ passthrough or the tamper-evident log gets a line here and in the change history
 | 0.1.0 | A `br` body with the large-window marker (outside RFC 7932) is not decoded but reported as a gap; five bytes of it made the decoder reserve 512 MiB, up to 1 GiB, outside the decompression budget (HUM-425). |
 | 0.1.x | Further shells next to the agent: the background service asks PID 1 over an unnamed `SOCK_SEQPACKET` pair only it and PID 1 hold; the shim forks the shell from inside with the agent's filter on top, proven by a refused `AF_UNIX`; at most four, ending with their process or the sandbox (HUM-299). |
 | 0.1.x | The stream mode of the terminals: the shim opens the pseudo-terminals of the agent and of every further shell, and the background service talks to them over one stream socket in frames with fixed maximum lengths, oversized frames, unknown kinds and unknown ids dropped; the stream carries no byte for the proxy, the agent's filter refuses `AF_VSOCK` and `AF_UNIX`, and the end of the stream ends the sandbox (HUM-443). |
-| 0.1.x | pi loads the globally installed extension `pi-web-access` (`agent.pi.web_access`, default `auto`, closed to profiles in the repository); its requests go through the proxy like every other (HUM-309). |
+| 0.1.x | pi loads the extension `pi-web-access` installed with `npm install -g` (`agent.pi.web_access`, default `auto`, closed to profiles in the repository); its requests go through the proxy like every other (HUM-309). |
 | 0.1.x | macOS: the working copy on an APFS clone, masks removed from the clone and denied in it, the real project sealed, the clone renamed before it is read, and a failed clone that is never silent: `auto` warns with `SANDBOX_033`, an explicit `disposable` refuses with `SANDBOX_030` (HUM-374, K-24). |
 | 0.1.x | Updates from inside the app: a daily check of GitHub (`update.check`, default on), manifests signed with Ed25519 and checked against a built-in key, size and SHA-256 checked while downloading, code signature and version checked before an atomic swap with restore; APT and dnf packages through `pkexec` and their package manager (HUM-382, [Updates](#updates-from-inside-the-app), K-25). |
 | 0.1.x | Pausing decisions: requests that would wait for a person pass with the reason `paused` while a person keeps the pause on (no change without a hold deadline); block rules, the hard block, the sandbox and the recording stay; settable only over the background service socket, never from the sandbox; ends on resume, with the next session and with the background service; start and end in the audit log (HUM-407, [Pausing decisions](#pausing-decisions), K-26). |

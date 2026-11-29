@@ -8,11 +8,11 @@ lang: de
 Applies to: Humanitl 0.1
 
 Diese Anleitung bringt einen Linux-Desktop-Rechner vom Nullzustand zu einem
-laufenden Humanitl-Daemon mit bestandener Sandbox-Prüfung. Das dauert etwa zehn
+laufenden Hintergrunddienst von Humanitl mit bestandener Sandbox-Prüfung. Das dauert etwa zehn
 Minuten. Der nächste Schritt danach ist [deine erste Session](first-session.md).
 
 Humanitl gibt es für x86_64 in fünf Formen. Alle enthalten dieselben vier
-Programme: die Desktop-App, die Kommandozeile `humanitl`, den Daemon `humanitld`
+Programme: die Desktop-App, die Kommandozeile `humanitl`, den Hintergrunddienst `humanitld`
 und den statischen Shim `humanitl-shim`, der in der Sandbox läuft.
 
 | Form | Datei | Am besten für |
@@ -80,7 +80,7 @@ Die Archiv-Form entpackt nach `~/.local/lib/humanitl`, verlinkt `humanitl`,
 `~/.local/lib/humanitl/INSTALLED-FILES`. Abhängigkeiten installiert sie nicht:
 Die Sandbox braucht `bubblewrap` aus deiner Distribution, die App GTK 3.
 
-Der Daemon läuft immer als **systemd-Benutzerdienst** des Menschen, der ihn
+Der Hintergrunddienst läuft immer als **systemd-Benutzerdienst** des Menschen, der ihn
 nutzt, nie als Systemdienst und nie mit `sudo`. Er liest das
 Laufzeitverzeichnis, die Konfiguration und die Aufzeichnung eines einzigen
 Menschen und von niemandem sonst. Deshalb schaltet ihn auch kein Paket von sich
@@ -92,15 +92,15 @@ in der App.
 | Was | Warum | So prüfst du es |
 |---|---|---|
 | Debian 13 oder Ubuntu 24.04, oder neuer, auf x86_64; für das RPM Fedora 40 oder neuer oder openSUSE Tumbleweed; für das AUR-Paket ein aktuelles Arch Linux | die Programme werden auf Ubuntu 24.04 gebaut und brauchen glibc 2.39 oder neuer, was RHEL 9 (2.34) und openSUSE Leap 15 (2.31) nicht haben | `cat /etc/os-release`, `ldd --version` |
-| systemd mit einer Benutzersitzung | der Daemon ist ein Benutzerdienst | `systemctl --user is-system-running` antwortet `running` |
+| systemd mit einer Benutzersitzung | der Hintergrunddienst ist ein Benutzerdienst | `systemctl --user is-system-running` antwortet `running` |
 | bubblewrap 0.8.0 oder neuer | das Sandbox-Backend; ältere Versionen werden zurückgewiesen (`SANDBOX_002`) | `bwrap --version` |
 | unprivilegierte User-Namespaces | bubblewrap öffnet die Sandbox ohne setuid | siehe [User-Namespaces](#user-namespaces) |
 | ein Kernel mit seccomp, 5.4 oder neuer | die dritte Garantie, keine neuen Sockets | `grep Seccomp /proc/self/status` |
 | GTK 3, GLib, EGL und GLES 2 | die Desktop-App | das `.deb`, das `.rpm` und das AUR-Paket ziehen sie nach |
-| `libayatana-appindicator3-1` (optional) | das Tray-Symbol; ohne sie läuft die App, und der Fenstertitel trägt die Zahl der angehaltenen Anfragen | `humanitl doctor`, Zeile `tray` |
+| `libayatana-appindicator3-1` (optional) | das Tray-Symbol; ohne sie läuft die App, und der Fenstertitel trägt die Zahl der Anfragen, die auf Entscheidung warten | `humanitl doctor`, Zeile `tray` |
 | `libsecret-tools` (empfohlen) | bewahrt einen Zugangsschlüssel für den Modellserver im Schlüsselbund des Systems auf; ohne es liegt der Schlüssel in einer Datei mit Modus `0600` | `command -v secret-tool` |
 | `podman` 4.9.0 oder neuer und `uidmap` (empfohlen) | Podman als zweites Sandbox-Backend, nur wenn du es wählst (`sandbox.backend = "podman"` oder `--backend podman`); ohne Root braucht es dazu 65536 untergeordnete IDs für dein Konto in `/etc/subuid` und `/etc/subgid`. bubblewrap bleibt die Vorgabe und läuft ohne beide | `humanitl sandbox backends` |
-| `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` und ein Gastkern (vorgeschlagen) | die Kernel-Stufe, eine Micro-VM mit eigenem Gastkern (`sandbox.backend = "qemu"` oder `--backend qemu`), nur wenn du sie wählst. `/dev/kvm` muss für dich lesbar und schreibbar sein (`sudo usermod -aG kvm "$USER"`, danach neu anmelden); der Gastkern ist als Vorgabe der des Hosts, der lesbar sein und virtiofs eingebaut haben muss (`CONFIG_VIRTIO_FS=y`), sonst nennt `sandbox.qemu.kernel` einen anderen. `vhost-device-vsock` ist in Debian testing und unstable paketiert, noch nicht in Debian 13 oder Ubuntu 24.04 | `humanitl sandbox backends`, `humanitl doctor` |
+| `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` und ein Gastkern (vorgeschlagen) | die Stufe „Eigener Kernel", eine Micro-VM mit eigenem Gastkern (`sandbox.backend = "qemu"` oder `--backend qemu`), nur wenn du sie wählst. `/dev/kvm` muss für dich lesbar und schreibbar sein (`sudo usermod -aG kvm "$USER"`, danach neu anmelden); der Gastkern ist als Vorgabe der des Hosts, der lesbar sein und virtiofs eingebaut haben muss (`CONFIG_VIRTIO_FS=y`), sonst nennt `sandbox.qemu.kernel` einen anderen. `vhost-device-vsock` ist in Debian testing und unstable paketiert, noch nicht in Debian 13 oder Ubuntu 24.04 | `humanitl sandbox backends`, `humanitl doctor` |
 
 Das `.deb` gibt bubblewrap, EGL und GLES 2 als Abhängigkeiten an, also
 installiert apt sie; das `.rpm` und das AUR-Paket geben dasselbe an, für dnf,
@@ -108,10 +108,10 @@ zypper und pacman. GTK 3 und GLib kommen über die Bibliotheken der App mit. Die
 Tray-Bibliothek und `libsecret-tools` sind optional; das Paket empfiehlt
 `libsecret-tools`, `podman` und `uidmap`, hängt nie von ihnen ab und installiert
 und läuft mit bubblewrap allein (`apt install --no-install-recommends` lässt sie weg).
-Die Programme der Kernel-Stufe schlägt es nur vor, also installiert apt sie
+Die Programme der Stufe „Eigener Kernel" schlägt es nur vor, also installiert apt sie
 nicht; `sudo apt install qemu-system-x86 virtiofsd vhost-device-vsock` tut es dort, wo alle drei
 paketiert sind (Debian testing und unstable); unter Debian 13 oder Ubuntu 24.04 fehlt
-`vhost-device-vsock`, und die Kernel-Stufe bleibt dort nicht verfügbar (`SANDBOX_045`), bis es
+`vhost-device-vsock`, und die Stufe „Eigener Kernel" bleibt dort nicht verfügbar (`SANDBOX_045`), bis es
 kommt.
 Das RPM schlägt dieselben Programme vor, und das AUR-Paket führt sie als
 optionale Abhängigkeiten.
@@ -194,7 +194,7 @@ Was das Paket wohin legt:
 Das Paket schreibt nichts unter `/etc`, `/var` oder in dein Home-Verzeichnis.
 Seine einzigen Paketskripte laden nach einer Installation, einem Upgrade oder
 einer Entfernung die Benutzer-Units angemeldeter Benutzer neu und starten einen
-laufenden Daemon neu, der keine Agenten-Session hat (siehe [Update](#update)
+laufenden Hintergrunddienst neu, der keine Agenten-Session hat (siehe [Update](#update)
 und `docs/INSTALL.md`).
 
 ### Den Benutzerdienst einschalten
@@ -207,32 +207,32 @@ systemctl --user daemon-reload
 systemctl --user enable --now humanitld.socket
 ```
 
-Eingeschaltet wird nur der Socket, nicht der Dienst. systemd startet den Daemon
+Eingeschaltet wird nur der Socket, nicht der Dienst. systemd startet den Hintergrunddienst
 bei der ersten Verbindung, aus der App oder von der Kommandozeile, und der
 Socket-Pfad `$XDG_RUNTIME_DIR/humanitl/daemon.sock` bleibt über Neustarts des
-Dienstes hinweg bestehen. Ein Client, der noch kein Token des Daemons findet,
+Dienstes hinweg bestehen. Ein Client, der noch kein Token des Hintergrunddienstes findet,
 wartet bis zu zehn Sekunden, bis der Dienst hochgekommen ist, endet dann mit
-`DAEMON_001` und verweist auf `humanitl daemon logs`. Soll der Daemon stattdessen
+`DAEMON_001` und verweist auf `humanitl daemon logs`. Soll der Hintergrunddienst stattdessen
 mit jeder Anmeldung starten, führe zusätzlich
 `systemctl --user enable humanitld.service` aus.
 
 Willst du eine Einstellung der Unit ändern, kopiere sie nicht. Lege mit
 `systemctl --user edit humanitld.service` ein Drop-in an; eine Kopie unter
 `~/.config/systemd/user/` würde die Unit des Pakets vor jedem Update verdecken.
-Warum die Unit so gehärtet ist, wie sie ist, und wie du dem Daemon ein
+Warum die Unit so gehärtet ist, wie sie ist, und wie du dem Hintergrunddienst ein
 beschreibbares Projekt außerhalb deines Home-Verzeichnisses gibst, steht in den
 [Notizen für Maintainer](../INSTALL.md#hardening).
 
 Statt des Befehls bietet die App denselben Schritt an: Die erste Zeile ihres
 Einrichtungsbildschirms, „Hintergrunddienst", zeigt den Knopf „Installieren und
-starten", wenn kein Daemon antwortet. Er führt das `humanitl` neben der App aus,
+starten", wenn kein Hintergrunddienst antwortet. Er führt das `humanitl` neben der App aus,
 nie eines aus `PATH`, und wird grün, sobald der Dienst antwortet.
 
 ## Das RPM installieren
 
 Für Fedora 40 und neuer und openSUSE Tumbleweed. Das RPM enthält dieselben
 Dateien unter denselben Pfaden wie das `.deb` (siehe die Tabelle oben); nur die
-Lizenztexte liegen unter `/usr/share/licenses/humanitl/`. Der Release-Lauf
+Lizenztexte liegen unter `/usr/share/licenses/humanitl/`. Der Releaselauf
 installiert, prüft und entfernt es in einem Fedora-44-Container; Tumbleweed wird
 nicht getestet. Ältere Systeme wie RHEL 9 oder openSUSE Leap 15 weisen es
 zurück, weil ihre glibc älter als 2.39 ist.
@@ -255,14 +255,14 @@ Home-Verzeichnis, und `humanitl daemon install` schaltet nur den mitgelieferten
 Socket ein (siehe [Den Benutzerdienst einschalten](#enable-the-user-service)).
 Seine Scriptlets laden nach einer Installation, einem Upgrade oder einer
 Entfernung die Benutzer-Units angemeldeter Benutzer neu und starten einen
-laufenden Daemon neu, der keine Agenten-Session hat.
+laufenden Hintergrunddienst neu, der keine Agenten-Session hat.
 
 ## Aus dem AUR installieren
 
 Das AUR-Paket `humanitl-bin` nimmt das Archiv
 `humanitl-<version>-linux-x86_64.tar.gz` eines Release, prüft dessen SHA-256 und
 installiert es mit demselben Aufbau wie das `.deb`, Units und Menüeintrag
-eingeschlossen. Der Release-Lauf baut es mit makepkg und installiert und
+eingeschlossen. Der Releaselauf baut es mit makepkg und installiert und
 entfernt es in einem Arch-Linux-Container. Der Maintainer veröffentlicht es nach
 jedem Release von Hand im AUR, deshalb kann es eine Weile hinter der
 Release-Seite zurückliegen; solange
@@ -293,7 +293,7 @@ chmod +x Humanitl-<version>-x86_64.AppImage
 
 `--cli` reicht alles dahinter an die Kommandozeile im Image weiter.
 `daemon install` erkennt, dass es aus einem AppImage läuft (`$APPIMAGE`), und
-kopiert den Daemon, den Shim, den Domain-Katalog und das Sandbox-Profil nach
+kopiert den Hintergrunddienst, den Shim, den Domain-Katalog und das Sandbox-Profil nach
 `~/.local/lib/humanitl/<version>.<stamp>/`, weil der Einhängepunkt des Images
 mit dem Prozess verschwindet. Danach schreibt es
 `~/.config/systemd/user/humanitld.service`, das
@@ -320,15 +320,15 @@ humanitl-<version>-linux-x86_64/bin/humanitl daemon status
 ```
 
 `daemon install` schreibt `~/.config/systemd/user/humanitld.service` mit dem
-Pfad des Daemons im entpackten Verzeichnis und schaltet es ein. Auf diesem Weg
-gibt es keine Socket-Unit; der Daemon bindet seinen Socket selbst. Lass das
+Pfad des Hintergrunddienstes im entpackten Verzeichnis und schaltet es ein. Auf diesem Weg
+gibt es keine Socket-Unit; der Hintergrunddienst bindet seinen Socket selbst. Lass das
 Verzeichnis, wo es ist, oder führe `daemon install` nach dem Verschieben erneut
 aus.
 
 ## Unter macOS installieren
 
 Humanitl wird für macOS 12 oder neuer gebaut, auf Apple Silicon und Intel; der
-Release-Lauf testet es unter macOS 15, und benutzt wurde es unter macOS 27. Auf
+Releaselauf testet es unter macOS 15, und benutzt wurde es unter macOS 27. Auf
 anderen Versionen sagt dir die Isolationsprüfung bei jedem Start, ob die Sandbox
 hält. Das Release enthält `Humanitl-<version>-macos.dmg` und dieselbe App als
 `Humanitl-<version>-macos.zip`.
@@ -345,7 +345,7 @@ hält. Das Release enthält `Humanitl-<version>-macos.dmg` und dieselbe App als
 3. Auf dem Einrichtungsbildschirm führt „Dienst einrichten"
    `humanitl daemon install` aus. Es schreibt
    `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`, und launchd startet
-   den Daemon jetzt und bei jeder Anmeldung. Sein Log ist
+   den Hintergrunddienst jetzt und bei jeder Anmeldung. Sein Log ist
    `~/Library/Logs/Humanitl/humanitld.log`.
 
 Die Kommandozeile liegt in der App; verlinke sie in deinen `PATH`, wenn du sie
@@ -415,7 +415,7 @@ humanitl doctor
 humanitl sandbox check
 ```
 
-`humanitl daemon status` fragt den Daemon, wer er ist, und endet mit 0:
+`humanitl daemon status` fragt den Hintergrunddienst, wer er ist, und endet mit 0:
 
 ```
 FIELD         VALUE
@@ -462,7 +462,7 @@ geschrieben hat. `humanitl daemon logs` zeigt das Journal des Dienstes
 Vordergrund eines Terminals und endet mit ihm.
 
 **Kein `XDG_RUNTIME_DIR`.** Ohne logind gibt es womöglich kein
-`/run/user/<uid>`. Daemon, Kommandozeile und App weichen dann auf ein
+`/run/user/<uid>`. Hintergrunddienst, Kommandozeile und App weichen dann auf ein
 Verzeichnis unter `$TMPDIR` aus, das ein anderes Konto zuerst anlegen könnte,
 und Humanitl weigert sich, eines zu benutzen, das ihm nicht gehört
 (`DAEMON_001`, `DAEMON_004`). Die Abhilfe ist ein eigenes Laufzeitverzeichnis
@@ -484,11 +484,11 @@ Jeder Code ist in [DIAGNOSTICS.md](../DIAGNOSTICS.md) erklärt.
 
 - **Paket:** Installiere das neuere `.deb` mit `sudo apt install ./…deb` (oder
   `apt upgrade` aus dem APT-Repository). Sonst gibt es nichts zu tippen: Das
-  Paket lädt deine Benutzer-Units neu und startet deinen Daemon mit der neuen
-  Version neu. Läuft eine Agenten-Session, läuft der Daemon weiter, bis sie
-  endet; ein Daemon jedes Release nach 0.0.6 beendet sich dann von selbst, und
+  Paket lädt deine Benutzer-Units neu und startet deinen Hintergrunddienst mit der neuen
+  Version neu. Läuft eine Agenten-Session, läuft der Hintergrunddienst weiter, bis sie
+  endet; ein Hintergrunddienst jedes Release nach 0.0.6 beendet sich dann von selbst, und
   die nächste Verbindung startet die neue Version. Bis dahin nennt die
-  Statusleiste der App die andere Version und bietet **Daemon aktualisieren** an,
+  Statusleiste der App die andere Version und bietet **Hintergrunddienst aktualisieren** an,
   sobald keine Session läuft; auf der Kommandozeile entspricht dem
   `systemctl --user daemon-reload && systemctl --user restart humanitld`.
 - **RPM:** `sudo dnf install ./humanitl-<newer>-1.x86_64.rpm` (openSUSE:
@@ -517,7 +517,7 @@ Es findet heraus, wie Humanitl installiert ist (das Paket in dpkg, rpm oder
 pacman, das Archiv unter `~/.local` oder `--prefix`, die App unter Programme),
 und nennt jeden Fund; findet es nichts, sagt es das und ändert nichts. Dann,
 jeden Schritt vorher gezeigt und erfragt: Es bricht ab, solange eine
-Agenten-Sitzung läuft (beende sie selbst, dann das Skript noch einmal), ruft
+Agenten-Session läuft (beende sie selbst, dann das Skript noch einmal), ruft
 `humanitl daemon uninstall` auf, solange das Programm noch da ist, entfernt das
 Programm auf dem Weg, auf dem es kam (`apt-get remove --purge`, `dnf remove`,
 der AUR-Helfer oder `pacman -R`, die Pfade in `INSTALLED-FILES`, die App), ruft
@@ -603,13 +603,13 @@ dir, nicht dem Paket, und bleiben, wo sie sind:
 |---|---|
 | `~/.config/humanitl/config.toml` | deine Konfiguration ([CONFIG.md](../CONFIG.md)) |
 | `~/.config/humanitl/rules.yaml` | deine gespeicherten Regeln ([Regel-Referenz](../reference/rules.md)) |
-| `~/.config/humanitl/profiles/` | deine eigenen Session-Profile und unter `sandbox/` deine eigenen Sandbox-Profile |
+| `~/.config/humanitl/profiles/` | deine eigenen Profile und unter `sandbox/` deine eigenen Sandbox-Profile |
 | `~/.local/share/humanitl/humanitl.db` | die Aufzeichnung: jede Anfrage und jede Antwort |
 | `~/.local/share/humanitl/blobs/` | Bodies von Anfragen und Antworten aus der Aufzeichnung |
-| `~/.local/share/humanitl/audit/audit.jsonl` | die Audit-Kette |
+| `~/.local/share/humanitl/audit/audit.jsonl` | das manipulationserkennbare Protokoll |
 | `~/.local/share/humanitl/ca/ca.key`, `ca.crt` | die lokale CA, die der Proxy in der Sandbox benutzt; sie wird nie in die Vertrauensablage des Rechners aufgenommen |
 | `~/.local/share/humanitl/keys/` | ein als Datei gespeicherter Zugangsschlüssel, wenn der Schlüsselbund (unter macOS das Keychain) nicht verfügbar war |
-| `$XDG_RUNTIME_DIR/humanitl/` | Socket und Token des Daemons; nach der Abmeldung weg |
+| `$XDG_RUNTIME_DIR/humanitl/` | Socket und Token des Hintergrunddienstes; nach der Abmeldung weg |
 
 Die Tabelle geht von den Vorgaben `XDG_CONFIG_HOME=~/.config` und
 `XDG_DATA_HOME=~/.local/share` aus; `humanitl config paths` nennt die
@@ -625,6 +625,6 @@ entfernen:
 rm -r ~/.config/humanitl ~/.local/share/humanitl
 ```
 
-Das lässt sich nicht rückgängig machen. Exportiere die Audit-Kette vorher, wenn
+Das lässt sich nicht rückgängig machen. Exportiere das manipulationserkennbare Protokoll vorher, wenn
 du sie später brauchst
 (`humanitl audit export --format jsonl --out audit-export.jsonl`).

@@ -1,6 +1,6 @@
 ---
 source: GLOSSARY.md
-source-sha256: 6119f45792bcbba8d8dcb3830d18fead6faaba7285e8b9479d2c93067f359321
+source-sha256: ab97d86dd77346eddfc8692d89f5f0c70bc15254a36fef8c3573ab3779cec602
 lang: de
 ---
 # Glossar
@@ -22,12 +22,12 @@ Wort der zweiten Tabelle enthalten.
 Seit Sprint 9 (#79) hat jeder Begriff, dem ein Nutzer begegnet, genau ein Wort
 je Sprache, dasselbe in der Kommandozeile, den Terminal-Ansichten, der App, der
 Dokumentation und den Diagnosen. Die Abschnitte „Begriffe",
-„Isolationsstufen" und „Einstellungsebenen" legen diese Wörter fest. Wo die
-heutigen Texte noch ein älteres Wort benutzen, nennt es die
-[Ersetzungstabelle](#replacement-table); sie ist die Arbeitsliste der
-Begriffsbereinigung, die als eigenes Issue folgt. Bis diese Bereinigung landet,
-beschreibt die Tabelle „UI terms" die ARB-Dateien, wie sie sind, und die
-Bereinigung ändert dort eine Zeile zusammen mit ihrem Schlüssel.
+„Isolationsstufen" und „Einstellungsebenen" legen diese Wörter fest. Die
+[Ersetzungstabelle](#replacement-table) nennt die älteren Wörter, die sie
+ersetzt haben; sie war die Arbeitsliste der Begriffsbereinigung (#138 bis #143),
+die am 2026-11-29 endete. Seitdem hält `tools/check_terms.py` jedes alte Wort aus
+den Texten, die Nutzer lesen, und die Tabelle „UI terms" nennt die Wörter, die
+die ARB-Dateien heute tragen.
 
 ## Grundsätze
 
@@ -112,7 +112,7 @@ Satz: wovor sie schützt, wovor sie nicht schützt, was sie kostet.
 
 | Stufe | en | de | Backends | Schützt vor / schützt nicht vor / kostet |
 |---|---|---|---|---|
-| `policy` | Kernel policy (macOS, Seatbelt) | Kernel-Richtlinie (macOS, Seatbelt) | Seatbelt | Der macOS-Kernel erlaubt dem Agenten Netz nur zu Humanitl (dessen Socket und ein Loopback-Port) und zu einem zweiten Loopback-Port für den eigenen lokalen Server des Agenten; er darf die Systembäume lesen, in den privaten Bäumen `/Users`, `/Volumes`, `/private/tmp`, `/private/var/tmp` und `/private/var/folders` aber nur den Projektordner, das Sitzungsverzeichnis, die zusätzlichen Ordner des Profils und einzeln genannte Dateien; schreiben darf er nur im Projektordner (wenn er schreibbar ist), im Sitzungsverzeichnis und auf den geplanten Pfaden, und maskierte Pfade sind verweigert; aber der Agent läuft auf deinem Kernel und über deinen echten Pfaden, sodass ein Fehler im Kernel oder in Seatbelt nicht eingedämmt ist; unter macOS braucht sie keine zusätzliche Installation. |
+| `policy` | Kernel policy (macOS, Seatbelt) | Kernel-Richtlinie (macOS, Seatbelt) | Seatbelt | Der macOS-Kernel erlaubt dem Agenten Netz nur zu Humanitl (dessen Socket und ein Loopback-Port) und zu einem zweiten Loopback-Port für den eigenen lokalen Server des Agenten; er darf die Systembäume lesen, in den privaten Bäumen `/Users`, `/Volumes`, `/private/tmp`, `/private/var/tmp` und `/private/var/folders` aber nur den Projektordner, das Session-Verzeichnis, die zusätzlichen Ordner des Profils und einzeln genannte Dateien; schreiben darf er nur im Projektordner (wenn er schreibbar ist), im Session-Verzeichnis und auf den geplanten Pfaden, und maskierte Pfade sind verweigert; aber der Agent läuft auf deinem Kernel und über deinen echten Pfaden, sodass ein Fehler im Kernel oder in Seatbelt nicht eingedämmt ist; unter macOS braucht sie keine zusätzliche Installation. |
 | `namespaces` | Namespaces (shared kernel; bubblewrap, Podman) | Namensräume (geteilter Kernel; bubblewrap, Podman) | bubblewrap, Podman | Der Agent bekommt keine Netzschnittstelle außer Loopback, eine eigene Sicht auf die Dateien mit nur dem Projektordner und den geplanten Einhängungen und einen seccomp-Filter, der begrenzt, welche Sockets er öffnen darf (unter bubblewrap: nur `SOCK_STREAM`-Sockets über IPv4 und IPv6, jede andere Familie und Art verweigert, das Protokoll ungeprüft; Podman setzt sein eigenes Profil), aber er teilt den Kernel des Hosts, sodass ein Fehler im Kernel nicht eingedämmt ist; sie braucht keine virtuelle Maschine und startet schnell. |
 | `kernel` | Own kernel (micro-VM, QEMU) | Eigener Kernel (Micro-VM, QEMU) | QEMU | Der Agent läuft auf einem eigenen Gastkernel in einer Micro-VM, sodass ein Fehler im Gastkernel den Host nicht direkt erreicht, aber ein Fehler in QEMU oder KVM ist nicht eingedämmt, und die Stufe gibt es nur unter Linux auf x86-64 mit `/dev/kvm`; sie kostet zusätzliche Pakete, mehr Arbeitsspeicher und einen längeren Start. |
 
@@ -264,10 +264,10 @@ das sie ersetzen (HUM-086). Sandbox, Diagnostic und Finding bleiben unverändert
 
 ## Ersetzungstabelle
 
-Die Arbeitsliste der Begriffsbereinigung (#79 entscheidet, ein späteres Issue
-bereinigt). Jede Zeile nennt die alten Wörter, das neue Wort aus „Begriffe",
+Die Arbeitsliste der Begriffsbereinigung (#79 hat entschieden, #138 bis #143
+haben bereinigt). Jede Zeile nennt die alten Wörter, das neue Wort aus „Begriffe",
 „Isolationsstufen" oder „Einstellungsebenen", was bleibt, und wie oft die alten
-Wörter heute vorkommen. Die Spalte „Bleibt" ist Englisch wie im Original, weil
+Wörter zu Beginn der Bereinigung vorkamen. Die Spalte „Bleibt" ist Englisch wie im Original, weil
 sie Bezeichner und Schlüssel aufzählt.
 
 Wie gezählt wurde, auf `main` bei `cc6dc233` (2026-11-23): ganze Wörter, ohne
@@ -290,13 +290,14 @@ ersetzt.
 samt ihrer Beugungen. Ein Wort mit der Notiz `(noun)` zählt nur als dieses
 Nomen, so geschrieben, wie es dasteht, und `(noun: …)` zählt stattdessen seine
 Formen auf: Die Verben „laufen" und „anhalten" bleiben frei, die alten Nomen
-„Lauf" und „Anhalten" nicht (#169).
+„Lauf" und „Anhalten" nicht (#169). Zeile 1 nennt so die Adjektivformen „gehaltene"
+und „gehaltenen" (#143), weil das Partizip „gehalten" auch andere Bedeutungen hat.
 
 | # | Alt (en) | Alt (de) | Neu (en) | Neu (de) | Bleibt | CLI | ARB en | ARB de | Diagnosen | Docs en | Docs de |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | held | angehalten | waits for a decision | wartet auf Entscheidung | `held`, `stateHeld`, `historyChipHeld`, `trayTooltipHeld` as keys; the verb "hold"/„anhalten"; "Hold to block", "Hold to send" (a gesture); "Held to the Seatbelt profile" (`sandboxGuaranteeProfileMacos`, another sense) | 5 | 42 | 37 | 0 | 269 | 138 |
+| 1 | held | angehalten, gehalten (noun: „gehaltene", „gehaltenen", „Gehaltene", „Gehaltenen") | waits for a decision | wartet auf Entscheidung | `held`, `stateHeld`, `historyChipHeld`, `trayTooltipHeld` as keys; the verb "hold"/„anhalten"; "Hold to block", "Hold to send" (a gesture); "Held to the Seatbelt profile" (`sandboxGuaranteeProfileMacos`, another sense) | 5 | 42 | 37 | 0 | 269 | 138 |
 | 2 | hold timeout, hold budget, hold limit | Haltefrist, Haltegrenze | decision deadline; for the size limit "size limit for a decision" | Entscheidungsfrist; für die Größe „Größengrenze für Entscheidungen" | `hold.timeout_secs`, `limits.hold_body_cap_bytes`, `LIMIT_001` | 1 | 3 | 2 | 0 | 6 | 1 |
-| 3 | Intercept (name of the view) | Anhalten (noun: „Anhalten", „Anhaltens") | Decisions | Entscheidungen | `shellNavIntercept`, `features/intercept`, `humanitl intercept`; "Intercept" as the name of a function in Burp | 6 | 7 | 1 | 2 | 67 | – |
+| 3 | Intercept (name of the view), Interceptor | Anhalten (noun: „Anhalten", „Anhaltens"), Interceptor | Decisions | Entscheidungen | `shellNavIntercept`, `features/intercept`, `humanitl intercept`; "Intercept" as the name of a function in Burp | 6 | 7 | 1 | 2 | 67 | – |
 | 4 | disposable, disposable sandbox, disposable layer | Wegwerf, Wegwerf-Sandbox, Wegwerf-Schicht | working copy | Arbeitskopie | `sandbox.mode = "disposable"`, `--disposable`, `SANDBOX_030` to `SANDBOX_033` | 6 | 19 | 19 | 13 | 186 | 61 |
 | 5 | run (as a noun for a session: "disposable run", "the last run", "the run", "this run", "one run", "each run", "a sandbox run") | Lauf (noun: „Lauf", „Laufs", „Laufes", „Läufe", „Läufen"), Wegwerf-Lauf | session; "session with a working copy" | Session; „Session mit Arbeitskopie" | the command `humanitl run`; the verb "run"; "configuration run" of an agent | 6 | 16 | 19 | 9 | 145 | 139 |
 | 6 | depot, agent depot | Depot, Agent-Depot | Agents (installed in isolation); as a source "installed in isolation" | Agenten (isoliert installiert); als Quelle „isoliert installiert" | `depot`, `agents.<id>.source`, `humanitl agents`, `AGENT_008` and the other codes | 20 | 40 | 37 | 30 | 243 | 168 |
@@ -322,6 +323,14 @@ Zeilen der Tabelle „UI terms" (Schlüssel `stateHeld`, `shellNavIntercept`,
 ändert so eine Zeile im selben Commit wie den ARB-Text, sonst schlägt
 `make l10n-lint` fehl. Die Begriffe „lokaler Proxy" und „Upstream-Proxy" haben
 in den heutigen Texten kein altes Wort; „Preset" hat noch keinen Text.
+
+Die Bereinigung endete am 2026-11-29 mit #143. Seitdem ist jeder Bereich in
+`tools/terms-surfaces.toml` erzwungen, und `python3 tools/check_terms.py --counts`
+zählt in jeder Zeile 0 alte Wörter, in jedem der zehn Bereiche (`cli`, `arb-en`, `arb-de`,
+`arb-diag-en`, `arb-diag-de`, `diagnostics`, `diagnostics-de`, `diagnostics-why`,
+`docs-en`, `docs-de`); die Bezeichner der Spalte „Bleibt", zitierte Namen und Zeilen mit
+der Markierung `terms: keep` zählen nicht. Die Zahlen der Tabelle sind die vom Anfang, auf
+`cc6dc233`.
 
 ## Abweichungen von der Spezifikation
 

@@ -17,7 +17,9 @@
 #   the table `keep` names, per key, the one old word that stays (`word`) and
 #   why (`reason`), since a JSON value cannot carry the marker `terms: keep`.
 # - `markdown`: every line outside fenced code blocks; on an English surface
-#   also outside `<!-- lang: de -->` blocks.
+#   also outside `<!-- lang: de -->` blocks. On the German surface, `blocks`
+#   (globs, minus `blocks_exclude`) names the English pages whose
+#   `<!-- lang: de -->` blocks are read, and only those lines (#143).
 #
 # `status = "enforced"` fails on every occurrence of an old word of the
 # replacement table in `docs/GLOSSARY.md`; `status = "pending"` only counts.
@@ -124,7 +126,7 @@ exclude = [
 ]
 
 [surfaces.docs-de]
-status = "pending"
+status = "enforced"
 language = "de"
 kind = "markdown"
 include = [
@@ -139,3 +141,8 @@ exclude = [
   "docs/translations/de/adr/**",
   "docs/translations/de/GLOSSARY.md",
 ]
+# The German blocks of the English pages (`docs/UX.md` quotes the German
+# texts of the app beside the English ones). The glossary names the old words
+# on purpose, and the ADRs are history.
+blocks = ["README.md", "docs/**/*.md"]
+blocks_exclude = ["docs/GLOSSARY.md", "docs/adr/**", "docs/translations/**"]

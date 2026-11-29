@@ -40,7 +40,7 @@ const KIB: u64 = 1024;
 /// 1 MiB in Bytes, für die Vorgabewerte unten.
 const MIB: u64 = 1024 * KIB;
 
-/// Die vollständige Konfiguration eines Humanitl-Laufs.
+/// Die vollständige Konfiguration von Humanitl.
 ///
 /// `deny_unknown_fields` zusammen mit `default` ist Absicht: fehlende Gruppen
 /// sind erlaubt, Tippfehler nicht.
@@ -61,7 +61,7 @@ pub struct Config {
     /// Namensauflösung nach der Entscheidung.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub resolver: ResolverConfig,
-    /// Wem der Daemon auf dem Weg zum Ziel vertraut.
+    /// Wem der Hintergrunddienst auf dem Weg zum Ziel vertraut.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub tls: TlsConfig,
     /// Ein Entscheidungs-Proxy des Nutzers hinter Humanitl (ADR-0022, HUM-511).
@@ -73,7 +73,7 @@ pub struct Config {
     /// Rücktausch von Pseudonymen in Antworten.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub pseudonyms: PseudonymConfig,
-    /// Welches Sandbox-Profil mit welchem Arbeitsverzeichnis startet.
+    /// Welches Sandbox-Profil mit welchem Projektordner startet.
     // Die Gruppe ist im Projekt-Profil erlaubt, weil `sandbox.min_isolation`
     // es ist (HUM-431): Ein Projekt darf die Untergrenze nur heben, nie
     // senken. Jeder andere Schlüssel unter `sandbox` bleibt gesperrt.
@@ -82,19 +82,19 @@ pub struct Config {
     /// Welcher Agent in der Sandbox läuft.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub agent: AgentRef,
-    /// Woher die Agenten kommen: vom Host oder aus dem Depot des Daemons (ADR-0023). Nicht zu verwechseln mit `agent`, das den Adapter einer Sitzung wählt.
+    /// Woher die Agenten kommen: vom Host oder isoliert installiert (ADR-0023). Nicht zu verwechseln mit `agent`, das den Adapter einer Session wählt.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub agents: crate::agents::AgentsConfig,
     /// Aufzeichnung der Flows.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub recorder: RecorderConfig,
-    /// Die Audit-Kette: Anker, Synchronisation, Aufbewahrung.
+    /// Das manipulationserkennbare Protokoll: Anker, Synchronisation, Aufbewahrung.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub audit: AuditConfig,
     /// Sprache, Erscheinungsbild und Meldungen der Oberfläche.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "allowed"))]
     pub ui: UiConfig,
-    /// Das Terminal der Kommandozeile, wenn sie an einer Sitzung hängt.
+    /// Das Terminal der Kommandozeile, wenn sie an einer Session hängt.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub terminal: TerminalConfig,
     /// Schalter für unfertige Wege. Alles hier darf ohne Ankündigung wegfallen.
@@ -109,7 +109,7 @@ pub struct Config {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct LlmConfig {
-    /// OpenAI-kompatibler Endpunkt im LAN. Verkehr dorthin wird nicht angehalten, aber protokolliert.
+    /// OpenAI-kompatibler Endpunkt im LAN. Verkehr dorthin wartet nie auf eine Entscheidung, wird aber aufgezeichnet.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"), with = "Option<String>")]
     pub endpoint: Option<url::Url>,
     /// Pfadpräfixe, die als LLM-Passthrough gelten. Ein Präfix soll einen Endpunkt benennen, keine ganze API-Fläche: Der Agent-Adapter ersetzt `/v1/` und `/api/` deshalb durch die Endpunkte, die Inferenz machen, damit `POST /api/pull` und `POST /v1/files` nicht ungefragt hinausgehen. Ein Pfad, der mehr nennt, bleibt stehen, wie er hier steht.
@@ -121,19 +121,19 @@ pub struct LlmConfig {
     /// Verweis auf den Zugangsschlüssel des Endpunkts, nie der Schlüssel selbst: `secret-service:humanitl/llm` für den Schlüsselbund des Systems, unter macOS `keychain:humanitl/llm`, oder `file:llm` für eine Datei mit `0600` unter `$XDG_DATA_HOME/humanitl/keys`. Gesetzt wird er mit `humanitl llm key set` oder in den Einstellungen; der Agent bekommt den Schlüssel als Datei in der Sandbox, nie über die Kommandozeile. Leer heißt: kein Schlüssel.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub api_key_ref: Option<String>,
-    /// Gespeicherte Modellserver, je Name ein Eintrag mit `endpoint`, `models` und `api_key_ref` (`secret-service:humanitl/NAME`, unter macOS `keychain:humanitl/NAME`). Der Eintrag, den `llm.active` nennt, liefert `llm.endpoint`, `llm.models` und `llm.api_key_ref`; die flachen Schlüssel sind seine Ansicht. Ein Name hat 1 bis 32 Zeichen `a-z`, `0-9`, `-` und `_`. Gepflegt wird die Tabelle mit `humanitl llm server` oder in den Einstellungen; ein Wechsel gilt ab der nächsten Sitzung. Ein Eintrag mit `local = true` ist ein Server im eigenen Netz, dessen Name öffentlich aussieht: Sitzungen mit ihm zeigen keinen Hinweis auf Cloud-Inferenz (HUM-516), und unter `llm.cloud = "block"` bleibt er wählbar. Gesetzt und entfernt wird die Markierung mit `humanitl llm server add|edit NAME --local[=false]` oder in den Einstellungen; ein Projekt setzt sie nie (GitHub #115).
+    /// Gespeicherte Modellserver, je Name ein Eintrag mit `endpoint`, `models` und `api_key_ref` (`secret-service:humanitl/NAME`, unter macOS `keychain:humanitl/NAME`). Der Eintrag, den `llm.active` nennt, liefert `llm.endpoint`, `llm.models` und `llm.api_key_ref`; die flachen Schlüssel sind seine Ansicht. Ein Name hat 1 bis 32 Zeichen `a-z`, `0-9`, `-` und `_`. Gepflegt wird die Tabelle mit `humanitl llm server` oder in den Einstellungen; ein Wechsel gilt ab der nächsten Session. Ein Eintrag mit `local = true` ist ein Server im eigenen Netz, dessen Name öffentlich aussieht: Sessions mit ihm zeigen keinen Hinweis auf Cloud-Inferenz (HUM-516), und unter `llm.cloud = "block"` bleibt er wählbar. Gesetzt und entfernt wird die Markierung mit `humanitl llm server add|edit NAME --local[=false]` oder in den Einstellungen; ein Projekt setzt sie nie (GitHub #115).
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub servers: BTreeMap<String, LlmServer>,
     /// Der Name des aktiven Eintrags aus `llm.servers`. Nur sein Endpunkt bekommt den hinterlegten Zugangsschlüssel und gilt als LLM-Passthrough. Leer, solange es keine Einträge gibt.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub active: Option<String>,
-    /// Der Name eines Eintrags aus `llm.servers`, der für die Sitzung statt `llm.active` gilt: gesetzt im Projekt-Profil, in einem Profil oder für einen Lauf (`humanitl run --llm NAME`). Er wählt nur unter den gespeicherten Servern und legt nie selbst einen Endpunkt, ein Modell oder einen Schlüssel fest. Rangfolge: Lauf vor Projekt vor Profil vor `llm.active`. Ein Name, den es nicht gibt, lässt die Sitzung nicht starten.
+    /// Der Name eines Eintrags aus `llm.servers`, der für die Session statt `llm.active` gilt: gesetzt im Profil im Repository, in einem Profil oder für eine Session (`humanitl run --llm NAME`). Er wählt nur unter den gespeicherten Servern und legt nie selbst einen Endpunkt, ein Modell oder einen Schlüssel fest. Rangfolge: Session vor Projekt vor Profil vor `llm.active`. Ein Name, den es nicht gibt, lässt die Session nicht starten.
     // Erlaubt im Projekt-Profil (HUM-400), als einziger Schlüssel unter
     // `llm`: Der Name wählt nur aus, was der Nutzer selbst gespeichert hat;
     // Endpunkt, Modelle und Schlüssel bleiben gesperrt.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub server: Option<String>,
-    /// Ob Inferenz diesen Rechner oder das eigene Netz verlassen darf (GitHub #113). `allow` (Vorgabe) lässt einen Modellserver außerhalb und die eigenen Provider eines Agenten (`agents.<id>.inference = "own"`) zu, hinter dem Hinweis auf Cloud-Inferenz (`LLM_010`, `LLM_011`). `block` hält die Inferenz lokal: Ein Start, dessen Agent sie an einen Anbieter außerhalb schicken würde, wird mit `LLM_014` abgelehnt, auch mit Bestätigung; es entsteht keine Durchreiche zu einem Host außerhalb, und `humanitl llm server add` und `use` sowie die Wahl eines Servers in der App lehnen einen Server außerhalb ab. Lokal ist, was auch keinen Hinweis auf Cloud-Inferenz auslöst: Loopback, private Adressen, Namen des eigenen Netzes und ein gespeicherter Server mit `local = true`. Über alle Ebenen gilt der strengste Wert: Projekt-Profil, Projektwahl, Profil, Umgebung und Sitzung können die Sperre einschalten, nie ausschalten, wenn eine andere Ebene sie gesetzt hat. Die eigene Update-Prüfung von Humanitl ist ein eigener Schalter (`update.check`), den die Sperre nicht berührt.
+    /// Ob Inferenz diesen Rechner oder das eigene Netz verlassen darf (GitHub #113). `allow` (Vorgabe) lässt einen Modellserver außerhalb und die eigenen Provider eines Agenten (`agents.<id>.inference = "own"`) zu, hinter dem Hinweis auf Cloud-Inferenz (`LLM_010`, `LLM_011`). `block` hält die Inferenz lokal: Ein Start, dessen Agent sie an einen Anbieter außerhalb schicken würde, wird mit `LLM_014` abgelehnt, auch mit Bestätigung; es entsteht keine Durchreiche zu einem Host außerhalb, und `humanitl llm server add` und `use` sowie die Wahl eines Servers in der App lehnen einen Server außerhalb ab. Lokal ist, was auch keinen Hinweis auf Cloud-Inferenz auslöst: Loopback, private Adressen, Namen des eigenen Netzes und ein gespeicherter Server mit `local = true`. Über alle Ebenen gilt der strengste Wert: Profil im Repository, Projekteinstellungen, Profil, Umgebung und Session können die Sperre einschalten, nie ausschalten, wenn eine andere Ebene sie gesetzt hat. Die eigene Update-Prüfung von Humanitl ist ein eigener Schalter (`update.check`), den die Sperre nicht berührt.
     // Erlaubt im Projekt-Profil (GitHub #113): Wie bei
     // `sandbox.min_isolation` gewinnt über alle Ebenen der strengste Wert
     // (`crate::load`); ein Projekt kann die Sperre nur einschalten.
@@ -229,7 +229,7 @@ pub struct LlmServer {
     pub models: Vec<String>,
     /// Verweis auf den Zugangsschlüssel dieses Servers, wie `llm.api_key_ref`.
     pub api_key_ref: Option<String>,
-    /// Markiert einen Server im eigenen Netz, dessen Name öffentlich aussieht, als lokal: Sitzungen mit ihm zeigen keinen Hinweis auf Cloud-Inferenz. Ein Name unter `.local`, `.lan`, `.home.arpa` oder `.internal`, `localhost` und private Adressen gelten ohne Markierung als lokal. Ändert sich der Endpunkt auf eine andere Herkunft, fällt die Markierung weg (HUM-516). Ein Wahrheitswert; gesetzt wird sie mit `humanitl llm server add|edit NAME --local[=false]` oder in den Einstellungen, nie aus einem Projekt (GitHub #115).
+    /// Markiert einen Server im eigenen Netz, dessen Name öffentlich aussieht, als lokal: Sessions mit ihm zeigen keinen Hinweis auf Cloud-Inferenz. Ein Name unter `.local`, `.lan`, `.home.arpa` oder `.internal`, `localhost` und private Adressen gelten ohne Markierung als lokal. Ändert sich der Endpunkt auf eine andere Herkunft, fällt die Markierung weg (HUM-516). Ein Wahrheitswert; gesetzt wird sie mit `humanitl llm server add|edit NAME --local[=false]` oder in den Einstellungen, nie aus einem Projekt (GitHub #115).
     pub local: bool,
 }
 
@@ -241,7 +241,7 @@ impl LlmConfig {
     /// jeder Stelle, die den Schlüssel benutzt, noch einmal geprüft wird:
     /// Ein Verweis wirkt nur zusammen mit dem Endpunkt **desselben**
     /// Eintrags. Ohne gespeicherte Server sind das die flachen Schlüssel;
-    /// mit ihnen muss der Eintrag, den die Sitzung gewählt hat
+    /// mit ihnen muss der Eintrag, den die Session gewählt hat
     /// ([`LlmConfig::selected_server`]), genau diesen Verweis tragen, kein
     /// anderer Eintrag denselben, und sein Endpunkt dieselbe Herkunft
     /// (Schema, Host, Port) haben wie `llm.endpoint`.
@@ -282,8 +282,8 @@ impl LlmConfig {
     }
 
     /// Der Name des Eintrags, der für diese Auflösung gilt (HUM-400):
-    /// `llm.server`, wenn ein Projekt, ein Profil oder der Lauf ihn setzt,
-    /// sonst `llm.active`. Nie der global aktive, wenn die Sitzung einen
+    /// `llm.server`, wenn ein Projekt, ein Profil oder die Session ihn setzt,
+    /// sonst `llm.active`. Nie der Eintrag aus `llm.active`, wenn die Session einen
     /// anderen gewählt hat: Nur der Endpunkt des gewählten bekommt seinen
     /// Schlüssel.
     #[must_use]
@@ -313,11 +313,11 @@ impl LlmConfig {
     }
 }
 
-/// Wie eine Anfrage angehalten und beantwortet wird.
+/// Wie eine Anfrage auf eine Entscheidung wartet und beantwortet wird.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct HoldConfig {
-    /// Sekunden, die eine angehaltene Anfrage auf eine Entscheidung wartet, bevor sie als Zeitüberschreitung endet.
+    /// Sekunden, die eine Anfrage auf eine Entscheidung wartet, bevor sie als Zeitüberschreitung endet.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "allowed"))]
     pub timeout_secs: u64,
     /// Wo gefragt wird: in der Oberfläche, im Terminal, gar nicht, oder `upstream`: Eine Anfrage ohne Regel oder mit `ask` wird nicht gehalten, sondern geht an den Entscheidungs-Proxy aus `egress.proxy`, der dort entscheidet (nur mit `egress.proxy`). `block` bleibt endgültig, `redact` hält weiter hier.
@@ -364,7 +364,7 @@ impl Default for HoldConfig {
     }
 }
 
-/// Wo gefragt wird, wenn eine Anfrage angehalten ist.
+/// Wo gefragt wird, wenn eine Anfrage auf eine Entscheidung wartet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AskMode {
@@ -390,7 +390,7 @@ pub struct Limits {
     /// Größte Menge Body, die die Oberfläche als Vorschau bekommt.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "allowed"))]
     pub preview_cap_bytes: u64,
-    /// Länge der Ereignis-Warteschlange je Client. Läuft sie über, meldet der Daemon `Lagged`.
+    /// Länge der Ereignis-Warteschlange je Client. Läuft sie über, meldet der Hintergrunddienst `Lagged`.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "allowed"))]
     pub event_buffer: usize,
     /// Höchstes erlaubtes Verhältnis von entpackten zu gepackten Bytes einer Vorschau.
@@ -399,7 +399,7 @@ pub struct Limits {
     /// Größte Zahl gleichzeitig angehaltener Flows. Darüber antwortet der Proxy mit 503.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub hold_max_flows: u32,
-    /// Größte Summe der Bodies aller angehaltenen Flows. Darüber antwortet der Proxy mit 503.
+    /// Größte Summe der Bodies aller Flows, die auf eine Entscheidung warten. Darüber antwortet der Proxy mit 503.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub hold_max_bytes: u64,
     /// Sekunden bis zum Aufbau der Verbindung zum Ziel.
@@ -418,10 +418,10 @@ pub struct Limits {
     // `Allow` den ganzen Body schickt.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub recorder_max_body_bytes: u64,
-    /// Größte Zahl gleichzeitiger Verbindungen aus der Sandbox je Sitzung. Darüber antwortet der Proxy mit 503 und schließt; eine Uhr je Spanne allein hindert einen Prozess nicht daran, dieselben Ressourcen über viele Verbindungen zu binden.
+    /// Größte Zahl gleichzeitiger Verbindungen aus der Sandbox je Session. Darüber antwortet der Proxy mit 503 und schließt; eine Uhr je Spanne allein hindert einen Prozess nicht daran, dieselben Ressourcen über viele Verbindungen zu binden.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "allowed"))]
     pub max_client_connections: u32,
-    /// Größte Zahl abgeschlossener Flows, die der Daemon im Speicher behält. Darüber fällt der älteste abgeschlossene heraus; die Aufzeichnung hat ihn da längst. Gehaltene und laufende Flows zählen nicht und fallen nie heraus. Ohne Aufzeichnung zeigt die Liste nur diese letzten Flows.
+    /// Größte Zahl abgeschlossener Flows, die der Hintergrunddienst im Speicher behält. Darüber fällt der älteste abgeschlossene heraus; die Aufzeichnung hat ihn da längst. Wartende und laufende Flows zählen nicht und fallen nie heraus. Ohne Aufzeichnung zeigt die Liste nur diese letzten Flows.
     // Gesperrt für das Projekt-Profil (HUM-556): Der Wert begrenzt den Speicher
     // des Daemons über eine lange Sitzung. Ein geklontes Repository könnte ihn
     // sonst so weit heben, dass die Grenze keine mehr ist.
@@ -452,7 +452,7 @@ impl Default for Limits {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ResolverConfig {
-    /// Nameserver als `IP:Port`, ohne Port gilt 53. Gesetzt fragt der Daemon nach einer Freigabe nur noch diesen Server, über UDP mit TCP-Rückfall, und weder `/etc/resolv.conf` noch `/etc/hosts`. Leer bedeutet: der Namensdienst des Systems.
+    /// Nameserver als `IP:Port`, ohne Port gilt 53. Gesetzt fragt der Hintergrunddienst nach einer Freigabe nur noch diesen Server, über UDP mit TCP-Rückfall, und weder `/etc/resolv.conf` noch `/etc/hosts`. Leer bedeutet: der Namensdienst des Systems.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub nameserver: Option<String>,
     /// Feste Zuordnungen von Hostname zu Adresse, vor jeder Abfrage. Nicht leer meldet der Start als `CONFIG_016`, damit der Testhebel nicht unbemerkt in einem Alltagslauf steht.
@@ -465,9 +465,9 @@ pub struct ResolverConfig {
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub prefer: IpPreference,
     /// Zusätzliche CA für Tests, als PEM und mit absolutem Pfad. Gilt nur, wenn
-    /// der Daemon mit `--allow-test-ca` gestartet wurde; ohne das Flag wird der
+    /// der Hintergrunddienst mit `--allow-test-ca` gestartet wurde; ohne das Flag wird der
     /// Schlüssel nicht angenommen. Ein nicht absoluter Pfad wird schon beim
-    /// Laden abgelehnt, mit und ohne Flag, statt gegen das Arbeitsverzeichnis
+    /// Laden abgelehnt, mit und ohne Flag, statt gegen das aktuelle Verzeichnis
     /// aufgelöst zu werden. Nur in Testläufen setzen, nie im Alltag.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub test_ca: Option<PathBuf>,
@@ -487,12 +487,12 @@ impl Default for ResolverConfig {
 
 /// Vertrauen auf dem Weg zum Ziel (HUM-257).
 ///
-/// Betrifft nur die Verbindungen des Daemons zum Ziel und zum LLM-Endpunkt.
+/// Betrifft nur die Verbindungen des Hintergrunddienstes zum Ziel und zum LLM-Endpunkt.
 /// Die CA, die der Proxy für die Sandbox ausstellt, ist davon unberührt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct TlsConfig {
-    /// Vertraut beim Ziel den Wurzeln aus der Zertifikatsablage des Systems (`/etc/ssl/certs`), wie `curl` und der Browser: Eine Firmen-CA oder eine mit `update-ca-certificates` installierte CA wird angenommen. Aus gelten nur die öffentlichen Wurzeln aus `webpki-roots`. Wirkt nach dem Neustart des Daemons; das Projekt-Profil kann den Schlüssel nicht setzen.
+    /// Vertraut beim Ziel den Wurzeln aus der Zertifikatsablage des Systems (`/etc/ssl/certs`), wie `curl` und der Browser: Eine Firmen-CA oder eine mit `update-ca-certificates` installierte CA wird angenommen. Aus gelten nur die öffentlichen Wurzeln aus `webpki-roots`. Wirkt nach dem Neustart des Hintergrunddienstes; das Profil im Repository kann den Schlüssel nicht setzen.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub trust_system_store: bool,
 }
@@ -510,24 +510,24 @@ impl Default for TlsConfig {
 ///
 /// Ohne `egress.proxy` ist nichts davon wirksam: Humanitl ist der einzige
 /// Proxy, löst erst nach seiner Entscheidung auf und prüft jedes Ziel auf
-/// private Adressen (ADR-0006). Jeder Schlüssel ist im Projekt-Profil
+/// private Adressen (ADR-0006). Jeder Schlüssel ist im Profil im Repository
 /// gesperrt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct EgressConfig {
-    /// Adresse eines Entscheidungs-Proxys des Nutzers als `http://HOST:PORT` (etwa mitmproxy). Gesetzt verlässt jede erlaubte Anfrage des Agenten den Daemon über diesen Proxy; `https` geht als `CONNECT`-Tunnel, in dem Humanitl TLS neu aufbaut, `http` als Anfrage in absoluter Form. Anfragen des Daemons selbst (Suche nach Modellservern, Update-Prüfung) bleiben direkt. Die Prüfung auf private Adressen gilt dem Ziel, nie diesem Proxy; er darf auf `127.0.0.1` laufen. Leer heißt: kein zweiter Proxy, nichts ändert sich. Wirkt nach dem Neustart des Daemons.
+    /// Adresse eines Entscheidungs-Proxys des Nutzers als `http://HOST:PORT` (etwa mitmproxy). Gesetzt verlässt jede erlaubte Anfrage des Agenten den Hintergrunddienst über diesen Proxy; `https` geht als `CONNECT`-Tunnel, in dem Humanitl TLS neu aufbaut, `http` als Anfrage in absoluter Form. Anfragen des Hintergrunddienstes selbst (Suche nach Modellservern, Update-Prüfung) bleiben direkt. Die Prüfung auf private Adressen gilt dem Ziel, nie diesem Proxy; er darf auf `127.0.0.1` laufen. Leer heißt: kein Entscheidungs-Proxy, nichts ändert sich. Wirkt nach dem Neustart des Hintergrunddienstes.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"), with = "Option<String>")]
     pub proxy: Option<url::Url>,
-    /// Absoluter Pfad der PEM-Datei mit der CA des Entscheidungs-Proxys, bei mitmproxy `~/.mitmproxy/mitmproxy-ca-cert.pem` (ausgeschrieben, ohne `~`). Ihr wird nur auf dem Weg über `egress.proxy` vertraut, zusätzlich zu den Ankern aus `tls.trust_system_store`, nie auf einer direkten Verbindung. Wirkt nach dem Neustart des Daemons.
+    /// Absoluter Pfad der PEM-Datei mit der CA des Entscheidungs-Proxys, bei mitmproxy `~/.mitmproxy/mitmproxy-ca-cert.pem` (ausgeschrieben, ohne `~`). Ihr wird nur auf dem Weg über `egress.proxy` vertraut, zusätzlich zu den Ankern aus `tls.trust_system_store`, nie auf einer direkten Verbindung. Wirkt nach dem Neustart des Hintergrunddienstes.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub proxy_ca: Option<PathBuf>,
-    /// Verweis auf die Zugangsdaten des Entscheidungs-Proxys als `NUTZER:PASSWORT` (geteilt am ersten Doppelpunkt; das Passwort darf Leerzeichen tragen) im Schlüsselbund oder, wenn er nicht antwortet, in einer Datei mit `0600` (`CONFIG_019`), nie die Daten selbst: `secret-service:humanitl/egress-proxy`, unter macOS `keychain:humanitl/egress-proxy`, oder `file:egress-proxy`. Gesetzt wird er mit `humanitl egress auth set` oder in den Einstellungen; der Daemon schickt sie als `Proxy-Authorization: Basic` nur an diesen Proxy. Leer heißt: ohne Anmeldung.
+    /// Verweis auf die Zugangsdaten des Entscheidungs-Proxys als `NUTZER:PASSWORT` (geteilt am ersten Doppelpunkt; das Passwort darf Leerzeichen tragen) im Schlüsselbund oder, wenn er nicht antwortet, in einer Datei mit `0600` (`CONFIG_019`), nie die Daten selbst: `secret-service:humanitl/egress-proxy`, unter macOS `keychain:humanitl/egress-proxy`, oder `file:egress-proxy`. Gesetzt wird er mit `humanitl egress auth set` oder in den Einstellungen; der Hintergrunddienst schickt sie als `Proxy-Authorization: Basic` nur an diesen Proxy. Leer heißt: ohne Anmeldung.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub proxy_auth_ref: Option<String>,
     /// Wer den Namen des Ziels auflöst, wenn `egress.proxy` gesetzt ist. `proxy` (Vorgabe): Humanitl löst nichts auf und schickt `CONNECT host:port`, der Entscheidungs-Proxy löst nach seiner Entscheidung auf; Humanitl lehnt vorher nur private IP-Literale und lokale Namen ab (`localhost`, `*.localhost`, `*.local`, `*.internal`, `*.home.arpa` und jeden Namen ohne Punkt, etwa `metadata`), und das bei beiden Werten, bevor irgendetwas aufgelöst wird. Ein öffentlicher Name, der auf eine private Adresse zeigt, ist dann Sache des Entscheidungs-Proxys. `humanitl`: Humanitl löst nach seiner Entscheidung auf, prüft die Adresse wie ohne zweiten Proxy und schickt `CONNECT IP:PORT`; die DNS-Anfrage verlässt den Rechner dann, bevor der Entscheidungs-Proxy entschieden hat.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub proxy_resolve: ProxyResolve,
-    /// Sekunden, die der Daemon über `egress.proxy` auf den Kopf der Antwort wartet, auch nach einem gestreamten Upload, weil dort ein Mensch entscheiden kann. `CONNECT` und der TLS-Handschlag behalten `limits.connect_timeout_secs` und `limits.header_timeout_secs`. Läuft die Frist ab, bekommt der Agent `502`.
+    /// Sekunden, die der Hintergrunddienst über `egress.proxy` auf den Kopf der Antwort wartet, auch nach einem gestreamten Upload, weil dort ein Mensch entscheiden kann. `CONNECT` und der TLS-Handschlag behalten `limits.connect_timeout_secs` und `limits.header_timeout_secs`. Läuft die Frist ab, bekommt der Agent `502`.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub proxy_response_timeout_secs: u64,
 }
@@ -659,35 +659,35 @@ impl Default for PseudonymConfig {
     }
 }
 
-/// Verweis auf das Sandbox-Profil und das Arbeitsverzeichnis.
+/// Verweis auf das Sandbox-Profil und den Projektordner.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct SandboxRef {
     /// Name des Profils unter `profiles/sandbox/`, ohne Endung.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub profile: String,
-    /// Projektverzeichnis, das als `/work` eingehängt wird. Leer bedeutet: das aktuelle Verzeichnis.
+    /// Projektordner, der als `/work` eingehängt wird. Leer bedeutet: das aktuelle Verzeichnis.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"))]
     pub work_dir: Option<PathBuf>,
-    /// Ob der Agent im Projektverzeichnis schreiben darf.
+    /// Ob der Agent im Projektordner schreiben darf.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"))]
     pub work_mode: WorkMode,
-    /// Wohin die Änderungen des Agenten gehen. `direct` schreibt in das Projektverzeichnis; `disposable` legt es nur lesbar unter eine Schicht (unter Linux im Arbeitsspeicher), und nach dem Lauf entscheidet der Mensch, welche Änderungen er übernimmt (`humanitl sandbox changes`, `apply`, `discard`). `auto`, die Vorgabe, ist `disposable`, wo das System es kann (Linux, bubblewrap 0.11 oder neuer, Laufzeitverzeichnis auf tmpfs, Projekt schreibbar eingehängt), sonst `direct`, und der Start sagt dann mit `SANDBOX_033`, warum (HUM-357). Ein ausdrücklich gesetztes `disposable` fällt nie zurück: Wo es nicht geht, lehnt der Start mit `SANDBOX_030` ab. Unter macOS ist die Schicht ein APFS-Klon des Projekts statt eines Overlays; geht der Klon nicht, gilt dieselbe Regel (HUM-374).
+    /// Wohin die Änderungen des Agenten gehen. `direct` schreibt in den Projektordner; `disposable` legt ihn nur lesbar unter eine Schicht (unter Linux im Arbeitsspeicher), und nach der Session entscheidet der Mensch, welche Änderungen er übernimmt (`humanitl sandbox changes`, `apply`, `discard`). `auto`, die Vorgabe, ist `disposable`, wo das System es kann (Linux, bubblewrap 0.11 oder neuer, Laufzeitverzeichnis auf tmpfs, Projekt schreibbar eingehängt), sonst `direct`, und der Start sagt dann mit `SANDBOX_033`, warum (HUM-357). Ein ausdrücklich gesetztes `disposable` fällt nie zurück: Wo es nicht geht, lehnt der Start mit `SANDBOX_030` ab. Unter macOS ist die Schicht ein APFS-Klon des Projekts statt eines Overlays; geht der Klon nicht, gilt dieselbe Regel (HUM-374).
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"))]
     pub mode: SandboxMode,
     /// Zusätzliche Umgebungsvariablen für die Sandbox; sie überschreiben gleichnamige Einträge aus dem `[env]` des Profils. Der Schlüssel lässt sich aus der Umgebung des Prozesses setzen und ist damit nur so vertrauenswürdig wie die Shell, aus der Humanitl startet; die Variablen des dynamischen Linkers (`LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH`) werden deshalb abgelehnt, sie liefen vor dem seccomp-Filter des Shims.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub env: BTreeMap<String, String>,
-    /// Welches Sandbox-Backend startet. `auto`, die Vorgabe, ist bubblewrap unter Linux und Seatbelt unter macOS. Ein gewähltes Backend fällt nie auf ein anderes zurück: Gibt es es auf diesem System nicht, lehnt der Start mit `SANDBOX_034` ab; liegt es unter `sandbox.min_isolation`, mit `SANDBOX_035`; verlangt das Sandbox-Profil ein anderes, mit `SANDBOX_036`. `qemu`, die Kernel-Stufe unter Linux auf x86-64, ist seit HUM-449 zugelassen: Ein Start damit läuft in einer Micro-VM mit eigenem Gastkern, und fehlt eine ihrer Voraussetzungen, lehnt er mit `SANDBOX_045` ab; unter macOS gibt es sie nicht. Im Projekt-Profil gesperrt; ein Client darf den Schlüssel für eine Sitzung setzen (`cli_overrides`), die Untergrenze gilt auch dann.
+    /// Welches Sandbox-Backend startet. `auto`, die Vorgabe, ist bubblewrap unter Linux und Seatbelt unter macOS. Ein gewähltes Backend fällt nie auf ein anderes zurück: Gibt es es auf diesem System nicht, lehnt der Start mit `SANDBOX_034` ab; liegt es unter `sandbox.min_isolation`, mit `SANDBOX_035`; verlangt das Sandbox-Profil ein anderes, mit `SANDBOX_036`. `qemu`, die Stufe „Eigener Kernel" unter Linux auf x86-64, ist seit HUM-449 zugelassen: Ein Start damit läuft in einer Micro-VM mit eigenem Gastkern, und fehlt eine ihrer Voraussetzungen, lehnt er mit `SANDBOX_045` ab; unter macOS gibt es sie nicht. Im Profil im Repository gesperrt; ein Client darf den Schlüssel für eine Session setzen (`cli_overrides`), die Untergrenze gilt auch dann.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"))]
     pub backend: SandboxBackendName,
-    /// Die schwächste Isolationsstufe, mit der eine Sitzung starten darf: `policy` (eine Richtlinie des Kerns, Seatbelt), `namespaces` (eigene Namensräume über dem Kern des Hosts, bubblewrap und Podman) oder `kernel` (ein eigener Gastkern in einer Micro-VM, das Backend `qemu`). Liegt das gewählte Backend darunter, lehnt der Start mit `SANDBOX_035` ab, statt ein anderes zu nehmen. Über alle Ebenen gilt der strengste Wert, nicht der oberste: Ein Projekt-Profil darf die Untergrenze heben, und weder ein Projekt noch die Umgebung noch die Kommandozeile senkt sie unter das, was eine andere Ebene verlangt.
+    /// Die schwächste Isolationsstufe, mit der eine Session starten darf: `policy` (Kernel-Richtlinie, Seatbelt), `namespaces` (Namensräume über dem geteilten Kernel des Hosts, bubblewrap und Podman) oder `kernel` (ein eigener Gastkern in einer Micro-VM, das Backend `qemu`). Liegt das gewählte Backend darunter, lehnt der Start mit `SANDBOX_035` ab, statt ein anderes zu nehmen. Über alle Ebenen gilt der strengste Wert, nicht der oberste: Ein Profil im Repository darf die Untergrenze heben, und weder ein Projekt noch die Umgebung noch die Kommandozeile senkt sie unter das, was eine andere Ebene verlangt.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub min_isolation: MinIsolation,
     /// Einstellungen der Container-Engine als Backend (HUM-433). Sie wirken, wenn `sandbox.backend` die Engine wählt; ihre Stufe ist `namespaces` und zugelassen. Die Stufe `kernel` ist ein eigenes Backend mit der Gruppe `sandbox.qemu`.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub podman: PodmanConfig,
-    /// Einstellungen der Kernel-Stufe, einer Micro-VM mit eigenem Gastkern (HUM-464, ADR-0021). Sie wirken, wenn `sandbox.backend` sie wählt; die Stufe ist seit HUM-449 zugelassen, und die Liste der Backends und `humanitl doctor` prüfen, ob ihre Voraussetzungen da sind.
+    /// Einstellungen der Stufe „Eigener Kernel", einer Micro-VM mit eigenem Gastkern (HUM-464, ADR-0021). Sie wirken, wenn `sandbox.backend` sie wählt; die Stufe ist seit HUM-449 zugelassen, und die Liste der Backends und `humanitl doctor` prüfen, ob ihre Voraussetzungen da sind.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub qemu: QemuConfig,
 }
@@ -731,7 +731,7 @@ pub enum SandboxBackendName {
     Podman,
     /// Seatbelt mit `sandbox-exec`, unter macOS.
     Seatbelt,
-    /// Die Kernel-Stufe: eine Micro-VM mit eigenem Gastkern, unter Linux auf
+    /// Die Stufe „Eigener Kernel": eine Micro-VM mit eigenem Gastkern, unter Linux auf
     /// x86-64 (HUM-464, ADR-0021).
     Qemu,
 }
@@ -755,10 +755,10 @@ impl SandboxBackendName {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum MinIsolation {
-    /// Eine Richtlinie des Kerns über einem Prozess, der die echten Pfade sieht.
+    /// Eine Kernel-Richtlinie über einem Prozess, der die echten Pfade sieht.
     #[default]
     Policy,
-    /// Eigene Namensräume über dem geteilten Kern des Hosts.
+    /// Namensräume über dem geteilten Kernel des Hosts.
     Namespaces,
     /// Ein eigener Gastkern in einer Micro-VM.
     Kernel,
@@ -796,7 +796,7 @@ impl MinIsolation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PodmanConfig {
-    /// Das Programm `podman`, als absoluter Pfad. Leer heißt: die Suche im `PATH` des Daemons.
+    /// Das Programm `podman`, als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub program: Option<PathBuf>,
     /// Die OCI-Laufzeit: `crun`, die den Kern des Hosts teilt (Stufe `namespaces`). Einen eigenen Gastkern startet nicht Podman, sondern das Backend `qemu`; die frühere Laufzeit dafür lehnt das Laden mit `CONFIG_023` ab.
@@ -805,13 +805,13 @@ pub struct PodmanConfig {
     /// Die Wurzel der Sandbox: `host` ist ein leeres, nur lesbares Verzeichnis mit den Einhängungen des Sandbox-Profils, `image` ein lokales OCI-Abbild aus `sandbox.podman.image`, das ein Start nie zieht.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub rootfs: PodmanRootfs,
-    /// Das Abbild für `rootfs = "image"`, immer mit Digest (`name@sha256:` und 64 Hex-Ziffern); bei `rootfs = "image"` Pflicht. Vor jedem Start prüft der Daemon, dass genau dieser Digest im lokalen Speicher liegt (sonst `SANDBOX_043`); ein Start zieht nie, das tut nur `humanitl sandbox image pull`, und das Ziehen nutzt das Netz direkt, nicht durch den Proxy.
+    /// Das Abbild für `rootfs = "image"`, immer mit Digest (`name@sha256:` und 64 Hex-Ziffern); bei `rootfs = "image"` Pflicht. Vor jedem Start prüft der Hintergrunddienst, dass genau dieser Digest im lokalen Speicher liegt (sonst `SANDBOX_043`); ein Start zieht nie, das tut nur `humanitl sandbox image pull`, und das Ziehen nutzt das Netz direkt, nicht durch den Proxy.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub image: Option<String>,
     /// Arbeitsspeicher der Sandbox in MiB, mindestens 256 und höchstens der Arbeitsspeicher des Hosts. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden: Ein Wert über diesem Rechner hält kein anderes Backend auf. Leer heißt: der Start leitet ihn vom Host ab (die Hälfte seines Arbeitsspeichers, höchstens 4096), damit die Vorgabe auf jedem Rechner gilt.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub memory_mib: Option<u64>,
-    /// Zahl der CPUs der Sandbox, mindestens 1 und höchstens die Zahl der CPUs, die der Daemon nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).
+    /// Zahl der CPUs der Sandbox, mindestens 1 und höchstens die Zahl der CPUs, die der Hintergrunddienst nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub cpus: Option<u32>,
     /// Größte Zahl von Prozessen und Threads in der Sandbox, mindestens 64.
@@ -839,7 +839,7 @@ impl Default for PodmanConfig {
 
 /// Die OCI-Laufzeit unter Podman (HUM-431).
 ///
-/// Seit HUM-464 nur noch die des geteilten Kerns: Die Kernel-Stufe ist ein
+/// Seit HUM-464 nur noch die des geteilten Kerns: Die Stufe „Eigener Kernel" ist ein
 /// eigenes Backend (`sandbox.backend = "qemu"`, ADR-0021). Den früheren Wert
 /// lehnt das Laden mit `CONFIG_023` ab.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -861,12 +861,12 @@ impl PodmanRuntime {
 }
 
 /// Der Wert von `sandbox.podman.runtime`, den es bis HUM-464 gab: die
-/// Laufzeit der Kernel-Stufe unter Podman. Das Laden lehnt ihn aus jeder
-/// Ebene mit `CONFIG_023` ab und nennt den Weg zum Backend der Kernel-Stufe,
+/// Laufzeit der Stufe „Eigener Kernel" unter Podman. Das Laden lehnt ihn aus jeder
+/// Ebene mit `CONFIG_023` ab und nennt den Weg zum Backend der Stufe „Eigener Kernel",
 /// statt ihn als unbekannten Wert (`CONFIG_003`) abzutun.
 pub(crate) const RETIRED_KERNEL_RUNTIME: &str = "krun";
 
-/// Die Einstellungen der Kernel-Stufe, Backend `qemu` (HUM-464, ADR-0021).
+/// Die Einstellungen der Stufe „Eigener Kernel", Backend `qemu` (HUM-464, ADR-0021).
 ///
 /// Wie unter [`PodmanConfig`] schwächt keiner der Werte eine der drei
 /// Garantien: Netz, Geräte, Gefängnisse der Hilfsprozesse und die eine Tür
@@ -876,7 +876,7 @@ pub(crate) const RETIRED_KERNEL_RUNTIME: &str = "krun";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct QemuConfig {
-    /// Zahl der virtuellen CPUs der Micro-VM, mindestens 1 und höchstens die Zahl der CPUs, die der Daemon nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).
+    /// Zahl der virtuellen CPUs der Micro-VM, mindestens 1 und höchstens die Zahl der CPUs, die der Hintergrunddienst nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).
     #[schemars(extend(
         "x-tier" = "advanced",
         "x-project-scope" = "denied"
@@ -906,19 +906,19 @@ pub struct QemuConfig {
         "x-project-scope" = "denied"
     ))]
     pub start_timeout_secs: u64,
-    /// Der Emulator der Maschine (`qemu-system-x86_64`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Daemons.
+    /// Der Emulator der Maschine (`qemu-system-x86_64`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes.
     #[schemars(extend(
         "x-tier" = "expert",
         "x-project-scope" = "denied"
     ))]
     pub qemu: Option<PathBuf>,
-    /// Der Dienst für die Dateisysteme des Gasts (`virtiofsd`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Daemons, danach `/usr/libexec/virtiofsd`.
+    /// Der Dienst für die Dateisysteme des Gasts (`virtiofsd`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes, danach `/usr/libexec/virtiofsd`.
     #[schemars(extend(
         "x-tier" = "expert",
         "x-project-scope" = "denied"
     ))]
     pub virtiofsd: Option<PathBuf>,
-    /// Das vsock-Gerät der Tür (`vhost-device-vsock`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Daemons.
+    /// Das vsock-Gerät der Tür (`vhost-device-vsock`), als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes.
     #[schemars(extend(
         "x-tier" = "expert",
         "x-project-scope" = "denied"
@@ -952,7 +952,7 @@ pub enum PodmanRootfs {
     Image,
 }
 
-/// Wohin die Änderungen des Agenten am Projektverzeichnis gehen (HUM-350).
+/// Wohin die Änderungen des Agenten am Projektordner gehen (HUM-350).
 ///
 /// Ob der Mensch einen Modus gewählt hat oder die Vorgabe gilt, steht im Wert
 /// selbst (HUM-357): `auto` ist die Vorgabe und darf auf `direct`
@@ -967,9 +967,9 @@ pub enum SandboxMode {
     /// einem Hinweis (HUM-357).
     #[default]
     Auto,
-    /// In das Projektverzeichnis selbst, wie vor HUM-350.
+    /// In den Projektordner selbst, wie vor HUM-350.
     Direct,
-    /// In eine Schicht im Arbeitsspeicher über dem nur lesbaren Projektverzeichnis.
+    /// In eine Schicht im Arbeitsspeicher über dem nur lesbaren Projektordner.
     Disposable,
 }
 
@@ -997,7 +997,7 @@ impl SandboxMode {
     }
 }
 
-/// Ob das Projektverzeichnis schreibbar eingehängt wird.
+/// Ob der Projektordner schreibbar eingehängt wird.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkMode {
@@ -1040,7 +1040,7 @@ impl Default for AgentRef {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct PiAgentConfig {
-    /// Lädt die pi-Erweiterung `pi-web-access` (Websuche und Abruf von Seiten), wenn sie global installiert ist (`sudo npm install -g --ignore-scripts pi-web-access`). `auto` lädt sie, wenn die Sandbox sie findet, `on` ebenso und meldet `AGENT_007`, wenn sie fehlt, `off` lädt sie nie. Jede Anfrage der Erweiterung geht wie jede andere durch den Proxy. Im Projekt-Profil gesperrt: fremden Code in den Agenten zu laden, entscheidet der Nutzer.
+    /// Lädt die pi-Erweiterung `pi-web-access` (Websuche und Abruf von Seiten), wenn sie mit `npm install -g` installiert ist (`sudo npm install -g --ignore-scripts pi-web-access`). `auto` lädt sie, wenn die Sandbox sie findet, `on` ebenso und meldet `AGENT_007`, wenn sie fehlt, `off` lädt sie nie. Jede Anfrage der Erweiterung geht wie jede andere durch den Proxy. Im Profil im Repository gesperrt: fremden Code in den Agenten zu laden, entscheidet der Nutzer.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub web_access: PiWebAccess,
 }
@@ -1080,7 +1080,7 @@ pub struct RecorderConfig {
     /// Bodies bis zu dieser Größe stehen in der Datenbank, größere als Datei im Blob-Speicher.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "allowed"))]
     pub inline_max_bytes: u64,
-    /// Tage, die eine Aufzeichnung (Anfragen, Antworten, Bodies) aufgehoben wird; 0 heißt nie löschen. Ein täglicher Lauf löscht, was älter ist, und vermerkt jede Löschung im Audit-Log (`recorder.retention_applied`). Die Frist setzt die Speicherbegrenzung aus DSGVO Art. 5 Abs. 1 lit. e um: Personenbezogenes in Anfragen bleibt nicht länger als nötig liegen. Die Audit-Kette löscht dieser Lauf nie.
+    /// Tage, die eine Aufzeichnung (Anfragen, Antworten, Bodies) aufgehoben wird; 0 heißt nie löschen. Ein täglicher Durchgang löscht, was älter ist, und vermerkt jede Löschung im Audit-Log (`recorder.retention_applied`). Die Frist setzt die Speicherbegrenzung aus DSGVO Art. 5 Abs. 1 lit. e um: Personenbezogenes in Anfragen bleibt nicht länger als nötig liegen. Das manipulationserkennbare Protokoll löscht dieser Durchgang nie.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub retention_days: u32,
 }
@@ -1095,25 +1095,25 @@ impl Default for RecorderConfig {
     }
 }
 
-/// Die Audit-Kette in `audit.jsonl` (HUM-050).
+/// Das manipulationserkennbare Protokoll in `audit.jsonl` (HUM-050).
 ///
-/// Die ganze Gruppe ist für das Projekt-Profil gesperrt: Ein geklontes
+/// Die ganze Gruppe ist für das Profil im Repository gesperrt: Ein geklontes
 /// Repository, das `anchor_every` hochsetzt, vergrößerte das Fenster, in dem
 /// ein gekürztes Log unbemerkt bleibt, und eines, das `fsync_every` hochsetzt,
 /// das, in dem ein Absturz Records kostet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AuditConfig {
-    /// Jeder wievielte Record ein Anker ist, in der Datei und zugleich in der Datenbank. Records hinter dem letzten Anker kann jemand mit Zugriff auf die Datei am Ende abschneiden, ohne dass die Prüfung es merkt; ein kleinerer Wert macht dieses Fenster kleiner. Beim Beenden des Daemons wird immer geankert.
+    /// Jeder wievielte Record ein Anker ist, in der Datei und zugleich in der Datenbank. Records hinter dem letzten Anker kann jemand mit Zugriff auf die Datei am Ende abschneiden, ohne dass die Prüfung es merkt; ein kleinerer Wert macht dieses Fenster kleiner. Beim Beenden des Hintergrunddienstes wird immer geankert.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub anchor_every: u32,
-    /// Tage, die ein Record im Audit-Log aufgehoben wird; 0 heißt für immer. Ein täglicher Lauf löscht die Records am Anfang der Kette, die älter sind, und dokumentiert den Schnitt mit einem Record `audit.pruned` samt Anker; die Prüfung erkennt den so dokumentierten Anfang an, einen Anfang ohne ihn meldet sie weiter als Bruch. Eine Kette, die nicht hält, wird nicht gekürzt. Was in den gelöschten Records stand, beweist die Kette danach nicht mehr; die Anker in `audit_anchors` bleiben stehen.
+    /// Tage, die ein Record im Audit-Log aufgehoben wird; 0 heißt für immer. Ein täglicher Durchgang löscht die Records am Anfang des Protokolls, die älter sind, und dokumentiert den Schnitt mit einem Record `audit.pruned` samt Anker; die Prüfung erkennt den so dokumentierten Anfang an, einen Anfang ohne ihn meldet sie weiter als Bruch. Ein Protokoll, dessen Verkettung nicht hält, wird nicht gekürzt. Was in den gelöschten Records stand, beweist das Protokoll danach nicht mehr; die Anker in `audit_anchors` bleiben stehen.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub retention_days: u32,
-    /// Obergrenze für die Größe des Audit-Logs in Bytes; 0 heißt keine Grenze, sonst 2097152 (2 MiB) bis 1099511627776 (1 TiB). Derselbe Lauf wie bei `audit.retention_days`, beim Start und danach täglich, löscht ganze Records am Anfang der Kette, das Älteste zuerst, bis die Datei samt dem Record `audit.pruned` und seinem Anker unter der Grenze liegt; zwischen zwei Läufen kann sie darüber wachsen. Der neueste Record bleibt immer stehen; ist er länger als 1 MiB, kann das Log mit ihm über der Grenze bleiben, und der Daemon meldet das im Protokoll. Eine Kette, die nicht hält, wird nicht gekürzt. Der Lauf braucht kurz Platz für eine Kopie des Rests neben der Datei; fehlt er, bleibt das Log, wie es war, und der nächste Lauf versucht es erneut.
+    /// Obergrenze für die Größe des Audit-Logs in Bytes; 0 heißt keine Grenze, sonst 2097152 (2 MiB) bis 1099511627776 (1 TiB). Derselbe Durchgang wie bei `audit.retention_days`, beim Start und danach täglich, löscht ganze Records am Anfang des Protokolls, das Älteste zuerst, bis die Datei samt dem Record `audit.pruned` und seinem Anker unter der Grenze liegt; zwischen zwei Durchgängen kann sie darüber wachsen. Der neueste Record bleibt immer stehen; ist er länger als 1 MiB, kann das Log mit ihm über der Grenze bleiben, und der Hintergrunddienst meldet das im Protokoll. Ein Protokoll, dessen Verkettung nicht hält, wird nicht gekürzt. Der Durchgang braucht kurz Platz für eine Kopie des Rests neben der Datei; fehlt er, bleibt das Log, wie es war, und der nächste Durchgang versucht es erneut.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub max_bytes: u64,
-    /// Nach wie vielen Records der Daemon das Audit-Log auf die Platte zwingt (fsync). Spätestens nach einer Sekunde und vor jedem Anker geschieht es ohnehin.
+    /// Nach wie vielen Records der Hintergrunddienst das Audit-Log auf die Platte zwingt (fsync). Spätestens nach einer Sekunde und vor jedem Anker geschieht es ohnehin.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub fsync_every: u32,
 }
@@ -1142,7 +1142,7 @@ pub struct UiConfig {
     /// Meldung des Systems, wenn eine Anfrage wartet und das Fenster nicht vorn ist.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub notifications: bool,
-    /// Hinweiszeile des Daemons, wenn eine Anfrage des Agenten auf eine Entscheidung wartet oder entschieden ist. Sie geht als eigener Rahmen an jeden Client, nie in den Bytestrom des Agenten: Wer am Terminal sitzt, sieht sie in der Fußzeile der Einstellungen über dem Agenten; in das Terminal des Agenten schreibt die Kommandozeile sie nicht (GitHub #12), dort klingelt statt dessen `terminal.bell_on_hold`; nur wenn ihre Ausgabe in eine Datei oder Pipe geht, steht sie dort zwischen den Bytes. Die Oberfläche zeigt sie im Streifen über dem Terminal. Der Streifen bleibt in jedem Fall, weil er aus dem Ereignisstrom kommt; dieser Schalter betrifft nur den Rahmen.
+    /// Hinweiszeile des Hintergrunddienstes, wenn eine Anfrage des Agenten auf eine Entscheidung wartet oder entschieden ist. Sie geht als eigener Rahmen an jeden Client, nie in den Bytestrom des Agenten: Wer am Terminal sitzt, sieht sie in der Fußzeile der Einstellungen über dem Agenten; in das Terminal des Agenten schreibt die Kommandozeile sie nicht (GitHub #12), dort klingelt statt dessen `terminal.bell_on_hold`; nur wenn ihre Ausgabe in eine Datei oder Pipe geht, steht sie dort zwischen den Bytes. Die Oberfläche zeigt sie im Streifen über dem Terminal. Der Streifen bleibt in jedem Fall, weil er aus dem Ereignisstrom kommt; dieser Schalter betrifft nur den Rahmen.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub terminal_notices: bool,
 }
@@ -1180,7 +1180,7 @@ pub enum Theme {
     System,
 }
 
-/// Das Terminal der Kommandozeile, wenn sie an einer Sitzung hängt
+/// Das Terminal der Kommandozeile, wenn sie an einer Session hängt
 /// (`humanitl sandbox attach`, `humanitl run -- CMD` an einem Terminal,
 /// `humanitl go`; HUM-279, GitHub #10), und die Ladeanimation von
 /// `humanitl go` (HUM-496).
@@ -1200,13 +1200,13 @@ pub struct TerminalConfig {
     /// `Ctrl+,` öffnet die Einstellungen ohne Präfix, aber nur, solange der Agent im Terminal das kitty-Tastaturprotokoll eingeschaltet hat (`CSI > Flags u`, abgeschaltet mit `CSI < u`): Nur dann schickt das Terminal für diese Taste eine eigene Folge (`CSI 44 ; 5 u`). Die Kommandozeile schaltet das Protokoll nie selbst ein. Mit `false` oder ohne Präfix (`terminal.prefix = "none"`) geht auch diese Folge an den Agenten.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub direct_keys: bool,
-    /// Die Ladeanimation von `humanitl go`: eine sich drehende Faust aus dem Logo, solange die Wegwerf-Sitzung startet, mindestens eine Sekunde lang und nie länger als der Start. Sie erscheint nur, wenn Ausgabe und Fehlerausgabe ein Terminal sind und `--json` fehlt, mit `NO_COLOR` ohne Farbe. `false` schaltet sie ab.
+    /// Die Ladeanimation von `humanitl go`: eine sich drehende Faust aus dem Logo, solange die Session startet, mindestens eine Sekunde lang und nie länger als der Start. Sie erscheint nur, wenn Ausgabe und Fehlerausgabe ein Terminal sind und `--json` fehlt, mit `NO_COLOR` ohne Farbe. `false` schaltet sie ab.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub splash: bool,
-    /// Eine neu gehaltene Anfrage klingelt im Terminal der Sitzung (`humanitl sandbox attach`, `humanitl run -- CMD` an einem Terminal, `humanitl go`): ein `BEL`-Byte zwischen zwei ganzen Stücken der Ausgabe des Agenten, nie mitten in einer Steuerfolge, höchstens eines je Sekunde. Text schreibt die Kommandozeile dafür nie in das Terminal des Agenten. Solange eine Ansicht über dem Agenten steht (Einstellungen, Interceptor, Hilfe), klingelt nichts; der Interceptor zeigt die neue Anfrage selbst. `false` schaltet die Glocke ab; die Oberfläche und die Benachrichtigung des Systems melden die Anfrage weiter.
+    /// Eine neue Anfrage, die auf eine Entscheidung wartet, klingelt im Terminal der Session (`humanitl sandbox attach`, `humanitl run -- CMD` an einem Terminal, `humanitl go`): ein `BEL`-Byte zwischen zwei ganzen Stücken der Ausgabe des Agenten, nie mitten in einer Steuerfolge, höchstens eines je Sekunde. Text schreibt die Kommandozeile dafür nie in das Terminal des Agenten. Solange eine Ansicht über dem Agenten steht (Einstellungen, Entscheidungen, Hilfe), klingelt nichts; die Ansicht „Entscheidungen" zeigt die neue Anfrage selbst. `false` schaltet die Glocke ab; die Oberfläche und die Benachrichtigung des Systems melden die Anfrage weiter.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub bell_on_hold: bool,
-    /// Was das Schließen des Terminals von `humanitl go` mit der Sitzung tut (GitHub #13): `detach` (Vorgabe) hängt nur dieses Terminal ab, die Sitzung läuft im Daemon weiter, ein späteres `humanitl go` im selben Ordner, `humanitl sandbox attach` oder die Oberfläche hängen sich wieder an, und `humanitl sessions` zeigt sie ohne angehängtes Terminal. `stop` beendet die Sitzung wie vor #13. Der Schlüssel gilt für eine Sitzung, die dieses `go` gestartet hat: Ein zweites `go`, das sich an eine laufende Sitzung gehängt hat, stoppt sie nie, auch nicht auf `SIGTERM`. Geschlossen heißt `SIGHUP`, etwa durch ein geschlossenes Fenster oder eine abgerissene SSH-Verbindung; `SIGTERM` stoppt eine Sitzung, die dieses `go` gestartet hat, immer. Gilt nur für `humanitl go`: `humanitl run` stoppt seine Sitzung beim Schließen immer, die Oberfläche lässt sie immer laufen. Eine abgehängte Sitzung mit gehaltenen Anfragen wartet, bis jemand entscheidet oder `hold.timeout_secs` abläuft; ihre Anfragen stehen weiter in der Oberfläche, im Interceptor eines neuen Anschlusses und unter `humanitl intercept`.
+    /// Was das Schließen des Terminals von `humanitl go` mit der Session tut (GitHub #13): `detach` (Vorgabe) schließt nur dieses Terminal, die Session läuft im Hintergrund weiter, ein späteres `humanitl go` im selben Ordner, `humanitl sandbox attach` oder die Oberfläche öffnen sie wieder, und `humanitl sessions` zeigt sie ohne offenes Terminal. `stop` beendet die Session wie vor #13. Der Schlüssel gilt für eine Session, die dieses `go` gestartet hat: Ein zweites `go`, das eine laufende Session wieder geöffnet hat, stoppt sie nie, auch nicht auf `SIGTERM`. Geschlossen heißt `SIGHUP`, etwa durch ein geschlossenes Fenster oder eine abgerissene SSH-Verbindung; `SIGTERM` stoppt eine Session, die dieses `go` gestartet hat, immer. Gilt nur für `humanitl go`: `humanitl run` stoppt seine Session beim Schließen immer, die Oberfläche lässt sie immer laufen. Eine Session im Hintergrund mit wartenden Anfragen wartet, bis jemand entscheidet oder `hold.timeout_secs` abläuft; ihre Anfragen stehen weiter in der Oberfläche, in Entscheidungen eines Terminals, das sie wieder öffnet, und unter `humanitl intercept`.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub on_close: OnClose,
 }
@@ -1223,15 +1223,15 @@ impl Default for TerminalConfig {
     }
 }
 
-/// Was das Schließen des Terminals von `humanitl go` mit der Sitzung tut
+/// Was das Schließen des Terminals von `humanitl go` mit der Session tut
 /// (`terminal.on_close`, GitHub #13).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OnClose {
-    /// Nur das Terminal abhängen; die Sitzung läuft weiter.
+    /// Nur das Terminal schließen; die Session läuft im Hintergrund weiter.
     #[default]
     Detach,
-    /// Die Sitzung stoppen, wie vor GitHub #13.
+    /// Die Session stoppen, wie vor GitHub #13.
     Stop,
 }
 
@@ -1304,7 +1304,7 @@ impl DetachKeys {
         }
     }
 
-    /// Wie das Präfix heißt, für den Hinweis beim Anhängen und die Hilfe:
+    /// Wie das Präfix heißt, für den Hinweis beim Wiederöffnen und die Hilfe:
     /// `Ctrl+B`. `None` ohne Präfix.
     #[must_use]
     pub fn label(self) -> Option<String> {
@@ -1329,12 +1329,12 @@ impl DetachKeys {
 /// Updates von Humanitl selbst (HUM-382).
 ///
 /// Die Frage nach einem neueren Release ist die eine Verbindung, die der
-/// Daemon für sich selbst aufbaut: zu `api.github.com` und `github.com`, nie
+/// Hintergrunddienst für sich selbst aufbaut: zu `api.github.com` und `github.com`, nie
 /// über den Proxy der Sandbox.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct UpdateConfig {
-    /// Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus fragt der Daemon nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen"). Das Projekt-Profil kann den Schlüssel nicht setzen.
+    /// Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus fragt der Hintergrunddienst nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen"). Das Profil im Repository kann den Schlüssel nicht setzen.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"))]
     pub check: bool,
 }
@@ -1363,7 +1363,7 @@ mod tests {
     use super::{DetachKeys, LlmConfig};
 
     /// Jede Angabe wird zu dem Byte, das das Terminal für diese Taste
-    /// schickt, und zu dem Namen, den der Hinweis beim Anhängen nennt
+    /// schickt, und zu dem Namen, den der Hinweis beim Wiederöffnen nennt
     /// (HUM-279).
     #[test]
     fn a_detach_spec_names_the_byte_the_terminal_sends() {

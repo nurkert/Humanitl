@@ -3,66 +3,66 @@ source: guides/agent-depot.md
 source-sha256: 73647f9dbdaa40223df04413985c78220b2999b6b0d0597f9115941c0990b70c
 lang: de
 ---
-# Das Agent-Depot
+# Isoliert installierte Agenten
 
 Applies to: Humanitl 0.1
 
 Standardmäßig nimmt Humanitl den Agenten von diesem Rechner: Der Adapter findet sein Programm im
-`PATH` des Daemons oder in deinen bin-Ordnern und bindet genau diese eine Datei nur lesbar in die
-Sandbox. Das **Agent-Depot** ist der andere Weg: Humanitl installiert den Agenten einmal unter
+`PATH` des Hintergrunddienstes oder in deinen bin-Ordnern und bindet genau diese eine Datei nur lesbar in die
+Sandbox. **Isoliert installieren** ist der andere Weg: Humanitl installiert den Agenten einmal unter
 seinem eigenen Datenordner, in einer Sandbox, und jede Session nimmt ihn von dort. Der Agent muss
 dann auf diesem Rechner gar nicht vorhanden sein.
 
-Beim Stand von HUM-522 läuft Claude Code aus dem Depot nur mit API-Schlüssel oder Gateway; eine
-Abo-Anmeldung im Depot geht noch nicht (siehe [Heutige Grenzen](#current-limits)).
+Beim Stand von HUM-522 läuft isoliert installiertes Claude Code nur mit API-Schlüssel oder Gateway; eine
+Abo-Anmeldung in seiner isolierten Installation geht noch nicht (siehe [Heutige Grenzen](#current-limits)).
 
-Diese Anleitung sagt, wann sich das Depot lohnt, wie man darauf umschaltet, was es schützt und was
+Diese Anleitung sagt, wann sich die isolierte Installation lohnt, wie man darauf umschaltet, was es schützt und was
 nicht, und was heute geht. Die Entscheidung dahinter ist [ADR-0023](../adr/0023-agent-depot.md); die
-Sicherheitsaussage steht in [SECURITY, das Agent-Depot](../SECURITY.md#agents-installed-in-isolation-hum-518-adr-0023)
+Sicherheitsaussage steht in [SECURITY, isoliert installierte Agenten](../SECURITY.md#agents-installed-in-isolation-hum-518-adr-0023)
 und [Abschnitt 5.7](../SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation), die Bedrohung in
 [K-36](../THREAT-MODEL.md#k-36-agents-installed-in-isolation). Jeder Befehl steht in
 [`docs/cli.md`](../cli.md#humanitl-agents) und in der [CLI-Referenz](../reference/cli.md).
 
-## Wann sich das Depot lohnt
+## Wann sich die isolierte Installation lohnt
 
 Nimm es, wenn:
 
 - **du den Agenten nicht auf diesem Rechner haben willst.** Ein auf dem Host installierter Agent
   kann außerhalb jeder Sandbox laufen, sich selbst aktualisieren und dein ganzes Home-Verzeichnis
-  lesen. Aus dem Depot läuft er nur in einer Sandbox von Humanitl; nichts aus dem Depot wird auf
-  dem Host gestartet, nicht einmal `--version` (Status und `doctor` lesen die Version aus dem
-  `manifest.json` des Depots).
+  lesen. Isoliert installiert läuft er nur in einer Sandbox von Humanitl; nichts aus seiner isolierten
+  Installation wird auf dem Host gestartet, nicht einmal `--version` (Status und `doctor` lesen die
+  Version aus dem `manifest.json` der isolierten Installation).
 - **du selbst bestimmen willst, wann sich der Agent ändert.** Die Version ist angeheftet. Nur
   `humanitl agents update` ändert sie, eine laufende Session behält die Version, mit der sie
   startete, und in einer Session ist der Programmordner nur lesbar, sodass sich der Agent nicht
   selbst aktualisieren kann.
-- **deine Firma es verlangt.** Eine Firmenvorgabe kann die Quelle auf das Depot festlegen (siehe
-  [Firmenvorgabe](#company-lock)).
+- **deine Firma es verlangt.** Deine Firma kann die Quelle auf `depot` sperren (siehe
+  [Sperre der Firma](#company-lock)).
 
-Bleib beim Host, wenn du den Agenten ohnehin auch außerhalb von Humanitl nutzt, oder wo das Depot
-noch nicht läuft: Mit der Kernel-Stufe wird eine Depot-Session abgelehnt, und unter macOS
-(Seatbelt) wird der Installationslauf abgelehnt, sodass sich dort kein Depot füllen lässt
+Bleib beim Host, wenn du den Agenten ohnehin auch außerhalb von Humanitl nutzt, oder wo ein isoliert
+installierter Agent noch nicht läuft: Mit der Stufe „Eigener Kernel" wird eine solche Session abgelehnt, und unter macOS
+(Seatbelt) wird der Installationslauf abgelehnt, sodass sich dort nichts isoliert installieren lässt
 (`AGENT_015`, siehe [Heutige Grenzen](#current-limits)).
 
 ## Was heute geht
 
-| Agent | Installation ins Depot | Anmeldung im Depot | Session aus dem Depot |
+| Agent | Isoliert installieren | Anmeldung in der isolierten Installation | Session isoliert installiert |
 |---|---|---|---|
 | Claude Code (`claude`) | ja, von `downloads.claude.ai`, das signierte `manifest.json` des Herstellers geprüft mit dem `gpg` des Hosts | noch nicht: `humanitl agents login claude` antwortet mit `AGENT_014` | ja, mit dem Zugangsschlüssel, den Humanitl verwahrt (unten) |
-| Codex (`codex`) | ja, das ganze Paket des Herstellers von `releases.openai.com`, geprüft gegen seine Liste der Prüfsummen (keine Signatur) | erklärt (Geräte-Anmeldung), mit dem echten `codex` nicht erprobt | aus dem Depot, aber siehe [Heutige Grenzen](#current-limits) |
-| OpenCode (`opencode`) | ja, das Release-Archiv von GitHub, geprüft gegen den SHA-256, den GitHub für ein unveränderliches Release nennt (keine Signatur, keine Liste des Herstellers) | ja: `humanitl agents login opencode` startet `opencode auth login` in seinem Terminal; Provider wählen und seinen Schlüssel einfügen | ja, mit den im Depot gespeicherten Anmeldungen |
+| Codex (`codex`) | ja, das ganze Paket des Herstellers von `releases.openai.com`, geprüft gegen seine Liste der Prüfsummen (keine Signatur) | erklärt (Geräte-Anmeldung), mit dem echten `codex` nicht erprobt | isoliert installiert, aber siehe [Heutige Grenzen](#current-limits) |
+| OpenCode (`opencode`) | ja, das Release-Archiv von GitHub, geprüft gegen den SHA-256, den GitHub für ein unveränderliches Release nennt (keine Signatur, keine Liste des Herstellers) | ja: `humanitl agents login opencode` startet `opencode auth login` in seinem Terminal; Provider wählen und seinen Schlüssel einfügen | ja, mit den in der isolierten Installation gespeicherten Anmeldungen |
 | pi | kein Rezept: `AGENT_015` | nein | nein |
 | Antigravity CLI (`agy`) | nein: `AGENT_015` nennt den Grund (keine gewählte Version abrufbar, keine signierte Prüfung) | keine, nur API-Schlüssel: `humanitl agents login agy` antwortet mit `AGENT_014` | nein, es gibt keine Installation |
 
 Warum, und was daraus folgt, steht unter [Heutige Grenzen](#current-limits).
 
-## Claude Code aus dem Depot, Schritt für Schritt
+## Claude Code isoliert installiert, Schritt für Schritt
 
 Voraussetzungen neben einem funktionierenden Humanitl unter Linux ([Installation](install.md)):
-`gpg` auf dem Host (`/usr/bin/gpg` oder `/usr/local/bin/gpg`), weil der Daemon die Signatur des
+`gpg` auf dem Host (`/usr/bin/gpg` oder `/usr/local/bin/gpg`), weil der Hintergrunddienst die Signatur des
 Herstellers selbst prüft, und `curl` unter `/usr`, weil der Installationslauf mit dem nur lesbar
 eingebundenen `/usr` des Hosts lädt. Claude Code selbst braucht der Host nicht, und es stört dort
-auch nicht: Mit dem Depot sind die Installationsorte des Hosts, die das Rezept nennt
+auch nicht: Mit `depot` als Quelle sind die Installationsorte des Hosts, die das Rezept nennt
 (`/usr/bin/claude`, `/usr/local/bin/claude`, `/usr/lib/node_modules/@anthropic-ai/claude-code`,
 `/usr/local/lib/node_modules/@anthropic-ai/claude-code`), in jeder Session verdeckt.
 
@@ -72,16 +72,16 @@ auch nicht: Mit dem Depot sind die Installationsorte des Hosts, die das Rezept n
 humanitl agents source claude depot
 ```
 
-Das schreibt `agents.claude.source = "depot"` in deine `config.toml` (dasselbe wie `humanitl config
-set agents.claude.source depot`). `humanitl agents source claude host` schaltet zurück und behält
-das Depot bis `humanitl agents remove claude`. `agents.source` setzt die Vorgabe für jeden Agenten.
-Keinen dieser Schlüssel kann ein Projekt-Profil setzen.
+Das schreibt `agents.claude.source = "depot"` in deine `config.toml` (dasselbe wie
+`humanitl config set agents.claude.source depot`). `humanitl agents source claude host` schaltet zurück und behält
+die isolierte Installation bis `humanitl agents remove claude`. `agents.source` setzt die Vorgabe für jeden Agenten.
+Keinen dieser Schlüssel kann ein Profil im Repository setzen.
 
 Für ein einzelnes Projekt hat der Erststart-Bildschirm (`humanitl go` oder „New" im Startfenster der
-App) neben dem Agenten ein Feld „Quelle": Es speichert die Quelle in der Projektwahl, über der
-`config.toml`. Ist keine Quelle gesetzt, wählt es das Depot vor, wenn der Agent nur dort installiert
+App) neben dem Agenten ein Feld „Quelle": Es speichert die Quelle in den Projekteinstellungen, über der
+`config.toml`. Ist keine Quelle gesetzt, wählt es die isolierte Installation vor, wenn der Agent nur dort installiert
 ist; eine gesetzte Quelle bleibt, wie sie ist. Ein Start dieses
-Projekts nimmt dann die gespeicherte Quelle und nie die andere. Ohne Projektwahl gilt die
+Projekts nimmt dann die gespeicherte Quelle und nie die andere. Ohne Projekteinstellungen gilt die
 Einstellung oben.
 
 ### 2. Installieren
@@ -91,15 +91,15 @@ humanitl agents install claude                  # die aktuelle Version des Herst
 humanitl agents install claude --version 2.1.90 # oder eine feste
 ```
 
-Der Befehl fragt vorher (mit `--yes` nicht) und hängt dann dieses Terminal an den
+Der Befehl fragt vorher (mit `--yes` nicht) und verbindet dann dieses Terminal mit dem
 **Wartungslauf**: eine Sandbox mit den drei Garantien und dem Proxy, ohne Projekt. Ohne Halt geht
-nur `downloads.claude.ai` hinaus, als Regel dieses Laufs, die mit seinem Ende geht; jede andere
-Anfrage wird gehalten wie in jeder Session. Der Lauf lädt nur herunter: Manifest, Signatur, den
+nur `downloads.claude.ai` hinaus, als Regel dieses Wartungslaufs, die mit seinem Ende geht; jede andere
+Anfrage wartet auf eine Entscheidung wie in jeder Session. Der Wartungslauf lädt nur herunter: Manifest, Signatur, den
 Schlüssel des Herstellers und das Programm. Der Installer des Herstellers wird nicht ausgeführt,
-und in deinem `~/.local/bin` landet nichts. Nach dem Lauf prüft der Daemon den geladenen Baum,
+und in deinem `~/.local/bin` landet nichts. Nach dem Wartungslauf prüft der Hintergrunddienst den geladenen Baum,
 prüft die Signatur von `manifest.json` gegen den in Humanitl festen Fingerabdruck, vergleicht den
-SHA-256 des Programms mit dem Manifest und schaltet erst dann das Depot auf die neue Version. Ein
-gescheiterter Lauf ändert nichts.
+SHA-256 des Programms mit dem Manifest und schaltet erst dann die isolierte Installation auf die neue Version. Ein
+gescheiterter Wartungslauf ändert nichts.
 
 ```sh
 humanitl agents status claude
@@ -110,7 +110,7 @@ zeigt Quelle, Version und `verified`.
 ### 3. Claude Code seinen Zugang geben
 
 Du brauchst einen API-Schlüssel von Anthropic, angelegt in der Anthropic Console, oder Adresse und
-Schlüssel eines Gateways. Claude Code kann im Depot noch keine Abo-Anmeldung behalten (siehe
+Schlüssel eines Gateways. Isoliert installiertes Claude Code kann noch keine Abo-Anmeldung behalten (siehe
 [Heutige Grenzen](#current-limits)). Seinen Zugang bekommt es stattdessen von Humanitl, auf
 demselben Weg wie vom Host:
 
@@ -137,14 +137,14 @@ humanitl go
 
 Der erste Start von Claude Code mit einem Anbieter außerhalb dieses Rechners fragt einmal, ob das
 gewollt ist (Cloud-Inferenz); die Antwort gilt für diesen Agenten und Anbieter. Dann startet Claude
-Code aus dem Depot in einer Wegwerf-Session. Starte es noch einmal: Humanitl fragt nicht erneut
+Code isoliert installiert, in einer Session mit Arbeitskopie. Starte es noch einmal: Humanitl fragt nicht erneut
 nach dem Hinweis und gibt jeder Session den Schlüssel aus seinem Schlüsselbund, sodass für den
 Zugang keine Anmeldung nötig ist. Belegt ist das in der CI mit einem Stellvertreter-Programm für
 den Weg mit API-Schlüssel und Gateway (siehe [Was die CI belegt](#what-ci-proves)); was ein echtes
 Claude Code bei einem Start mit leerem Konfigurationsordner von sich aus fragt, ist noch nicht
 gemessen (siehe unten).
 
-Jede Session arbeitet auf ihrer eigenen Kopie der Konfiguration des Depots; was der Agent dort
+Jede Session arbeitet auf ihrer eigenen Kopie der Konfiguration der isolierten Installation; was der Agent dort
 schreibt, geht mit der Session. Eine Einstellung, die bleiben soll, geht über `humanitl agents
 config claude`: Der Agent läuft auf einer Kopie, du siehst jede geänderte Datei mit den
 hervorgehobenen Schlüsseln, die Befehle ausführen (`hooks`, `apiKeyHelper`, `statusLine`,
@@ -152,43 +152,44 @@ hervorgehobenen Schlüsseln, die Befehle ausführen (`hooks`, `apiKeyHelper`, `s
 
 Was ein echtes Claude Code beim allerersten Start mit API-Schlüssel und leerem
 Konfigurationsordner zeigt, und ob sich das in jeder frischen Kopie wiederholt, ist noch nicht
-gemessen; das macht der gemeinsame Probedurchgang (HUM-553). Die CI belegt die Kette mit einem
+gemessen; das macht der gemeinsame Probedurchgang (HUM-553). Die CI belegt den ganzen Weg mit einem
 Stellvertreter-Programm an Stelle von Claude Code (unten).
 
 ### 5. Aktualisieren, zurück, entfernen
 
 ```sh
 humanitl agents update claude                   # die aktuelle Version des Herstellers
-humanitl agents update claude --version 2.1.90  # zurück auf eine Version, die das Depot noch hält, ohne Lauf
-humanitl agents remove claude                   # das ganze Depot: Programm, Konfiguration, Anmeldung
+humanitl agents update claude --version 2.1.90  # zurück auf eine Version, die die isolierte Installation noch hält, ohne Wartungslauf
+humanitl agents remove claude                   # die ganze isolierte Installation: Programm, Konfiguration, Anmeldung
 ```
 
-Ein Wartungslauf zur Zeit, und nur, solange keine Session im Daemon läuft (`CLI_005`). `remove`
-fragt vorher und wird abgelehnt, solange eine Session oder ein Lauf das Depot nutzt
+Ein Wartungslauf zur Zeit, und nur, solange keine Session im Hintergrunddienst läuft (`CLI_005`). `remove`
+fragt vorher und wird abgelehnt, solange eine Session oder ein Wartungslauf die isolierte Installation nutzt
 (`AGENT_018`); die Einstellung der Quelle bleibt, wie sie ist.
 
-## Was das Depot schützt
+## Was die isolierte Installation schützt
 
 - **Kein Agent auf dem Host.** Das Programm liegt unter `$XDG_DATA_HOME/humanitl/agents/<id>/`, im
-  Besitz des Nutzers des Daemons, Ordner `0700`, Dateien `0600` oder `0700`, geprüft bei jedem
+  Besitz des Nutzers des Hintergrunddienstes, Ordner `0700`, Dateien `0600` oder `0700`, geprüft bei jedem
   Öffnen (`AGENT_013`). Es läuft nur in einer Sandbox.
-- **Eine geprüfte, angeheftete Version.** Für Claude Code prüft der Daemon die Signatur des
+- **Eine geprüfte, angeheftete Version.** Für Claude Code prüft der Hintergrunddienst die Signatur des
   Herstellers mit dem `gpg` des Hosts und den SHA-256 des Programms. Codex signiert nichts; dort
-  prüft der Daemon seine eigene Kopie der Kette des Herstellers: Die Release-Metadaten nennen den
-  SHA-256 von `codex-package_SHA256SUMS`, diese Liste den SHA-256 des Paketarchivs. Für die Kette
+  prüft der Hintergrunddienst seine eigene Kopie der Prüfkette des Herstellers: Die Release-Metadaten nennen den
+  SHA-256 von `codex-package_SHA256SUMS`, diese Liste den SHA-256 des Paketarchivs. Für diese Prüfkette
   bürgt TLS zu `releases.openai.com`, dasselbe Vertrauen wie beim Installer des Herstellers.
-  OpenCode veröffentlicht beides nicht; dort prüft der Daemon die Release-Metadaten von GitHub: Das
+  OpenCode veröffentlicht beides nicht; dort prüft der Hintergrunddienst die Release-Metadaten von GitHub: Das
   Release muss unveränderlich sein, und das Archiv muss den SHA-256 haben, den GitHub dafür nennt.
   Dieser Anker ist schwächer: Der SHA-256 ist der von GitHub, beim Hochladen berechnet, nicht der
   des Herstellers (ADR-0023, Nachtrag 2026-11-27). Die
   Session bindet den aufgelösten Versionsordner nur lesbar ein, nie den Verweis `current`, sodass
   ein Update nie eine laufende Session ändert.
-- **Aus einer Session bleibt nichts im Depot.** Eine Session bekommt eine schreibbare Arbeitskopie
-  der Konfiguration des Depots, die mit ihrem Ende gelöscht wird. Zurück ins Depot darf nur die
+- **Aus einer Session bleibt nichts in der isolierten Installation.** Eine Session bekommt eine
+  schreibbare Arbeitskopie der Konfiguration der isolierten Installation, die mit ihrem Ende
+  gelöscht wird. Zurück in die isolierte Installation darf nur die
   eine Zugangsdatei, die der Adapter erklärt, und nur über den Wächter der Rückschrift (nächster
-  Punkt). Claude Code erklärt noch keine, also geht gar nichts ins Depot zurück.
+  Punkt). Claude Code erklärt noch keine, also geht gar nichts in die isolierte Installation zurück.
 - **Der Wächter der Rückschrift.** Wo ein Adapter das Format seiner Zugangsdatei erklärt, liest
-  der Daemon genau diese Datei mit `O_NOFOLLOW`, höchstens 64 KiB, prüft jeden Schlüssel gegen das
+  der Hintergrunddienst genau diese Datei mit `O_NOFOLLOW`, höchstens 64 KiB, prüft jeden Schlüssel gegen das
   Format, lehnt ein Token ab, das älter ist als das gespeicherte, lehnt **ein anderes Konto** ab
   (nur ein Anmeldelauf, den du startest, kann das Konto ändern), schreibt seine eigene
   Serialisierung atomar und protokolliert jedes Ergebnis nur mit SHA-256
@@ -198,17 +199,17 @@ fragt vorher und wird abgelehnt, solange eine Session oder ein Lauf das Depot nu
   Agenten nennt, über einen Pfad, einen Wrapper oder eine Einbindung (`AGENT_017`), und die
   bekannten Installationsorte des Hosts sind in der Sandbox verdeckt.
 
-## Was das Depot nicht schützt
+## Was die isolierte Installation nicht schützt
 
-- **Dein Projekt.** Das Depot umfasst Programm und Konfiguration des Agenten, nicht `/work`. Was
-  der Agent ins Projekt schreibt, bleibt dort wie in jeder Session; eine Wegwerf-Session lässt dich
+- **Dein Projekt.** Die isolierte Installation umfasst Programm und Konfiguration des Agenten, nicht `/work`. Was
+  der Agent ins Projekt schreibt, bleibt dort wie in jeder Session; eine Session mit Arbeitskopie lässt dich
   es prüfen, bevor es übernommen wird
   ([SECURITY 5.2](../SECURITY.md#52-the-project-folder-work)).
-- **Dein eigener Nutzer auf dem Host.** Das Depot sind Dateien deines Nutzers. Jeder andere
+- **Dein eigener Nutzer auf dem Host.** Die isolierte Installation besteht aus Dateien deines Nutzers. Jeder andere
   Prozess, der als du läuft, kann sie ändern wie jede Datei in deinem Home
   ([SECURITY 5.6](../SECURITY.md#56-other-known-limits),
-  [außerhalb des Umfangs](../SECURITY.md#out-of-scope)). Das Depot hält den Agenten vom Host fern;
-  es hält den Host nicht vom Depot fern.
+  [außerhalb des Umfangs](../SECURITY.md#out-of-scope)). Die isolierte Installation hält den Agenten vom Host
+  fern; sie hält den Host nicht von der isolierten Installation fern.
 - **Ein Seitenkanal über die Zugangsdatei.** Innerhalb ihres Formats gehört die Zugangsdatei der
   Session: Eine kompromittierte Session kann ein Token desselben Kontos schreiben, das nicht
   funktioniert, oder eines, das ein paar Bytes für die nächste Session trägt. Das ist ein
@@ -223,24 +224,24 @@ fragt vorher und wird abgelehnt, solange eine Session oder ein Lauf das Depot nu
 - **Parallele Sessions mit wechselndem Token.** Zwei Sessions, die dieselbe Anmeldung bei einem
   Anbieter erneuern, der sein Refresh-Token bei jeder Nutzung tauscht, können einander das Token
   ungültig machen; dann meldest du dich neu an.
-- **Die Zugangsdatei auf der Platte.** Sie liegt unverschlüsselt im Depot, `0600`, wie die eigene
+- **Die Zugangsdatei auf der Platte.** Sie liegt unverschlüsselt in der isolierten Installation, `0600`, wie die eigene
   Datei des Herstellers auf dem Host. Verschlüsselung mit einem Schlüssel aus dem Schlüsselbund ist
   geplant (HUM-523).
-- **Eine absichtliche Kopie.** Die Firmenvorgabe hält Humanitl davon ab, einen Host-Agenten zu
+- **Eine absichtliche Kopie.** Die Sperre der Firma hält Humanitl davon ab, einen Host-Agenten zu
   starten. Gegen jemanden, der ein Agenten-Programm an einen Pfad kopiert, den kein Rezept nennt,
   schützt sie nicht.
-- **Inferenz.** Das Depot ändert, woher das Programm kommt, nicht, wohin seine Anfragen gehen.
+- **Inferenz.** Die isolierte Installation ändert, woher das Programm kommt, nicht, wohin seine Anfragen gehen.
   Alles, was der Agent an sein Modell schickt, geht wie bisher über die Durchreiche hinaus.
 
-## Firmenvorgabe
+## Sperre der Firma
 
-ADR-0023 lässt eine Firmenvorgabe die Quelle auf `depot` festlegen, je Agent oder für alle; eine
+ADR-0023 lässt deine Firma die Quelle auf `depot` sperren, je Agent oder für alle; eine
 Sperre darf nur `depot` nennen, nie `host` (`AGENT_010`). Solange gesperrt ist, lehnen `humanitl
 agents source`, `humanitl config set`, die Einstellungen in der App und jeder andere Weg, die Quelle
 zu schreiben, `host` gleichermaßen ab, App und CLI zeigen die Einstellung als von der Firma
 festgelegt, und die Installationsorte des Hosts sind in jeder Session verdeckt. Der Auflöser und
 jeder Schreibweg nehmen die Sperre schon als Eingabe. **Die Vorgabedatei selbst gibt es noch nicht**
-(BACKLOG Abschnitt 9, Punkt 21): Bis dahin ist keine Sperre aktiv, und das Depot ist nur, was du
+(BACKLOG Abschnitt 9, Punkt 21): Bis dahin ist keine Sperre aktiv, und `depot` ist nur, was du
 wählst.
 
 ## Heutige Grenzen
@@ -248,20 +249,20 @@ wählst.
 - **Anmeldung von Claude Code.** Der Hersteller dokumentiert weder die Schlüssel von
   `.credentials.json` noch, welche Felder von `.claude.json` eine Session braucht, um angemeldet zu
   starten. Humanitl rät nie ein Format; bis sie im gemeinsamen Probedurchgang gemessen sind
-  (HUM-553, Punkt 3), antwortet `humanitl agents login claude` mit `AGENT_014`, und Claude Code aus
-  dem Depot läuft nur mit API-Schlüssel oder Gateway.
+  (HUM-553, Punkt 3), antwortet `humanitl agents login claude` mit `AGENT_014`, und isoliert installiertes
+  Claude Code läuft nur mit API-Schlüssel oder Gateway.
 - **Codex.** `humanitl agents install codex [--version V]` übernimmt das Paket des Herstellers
   (`codex-package-<target>.tar.gz`) ganz: `bin/codex` neben seinen Helfern, gestartet über den
-  Verweis `codex -> bin/codex`, wie es der Installer des Herstellers tut (HUM-566). Der Lauf prüft
-  das Archiv gegen die Liste, bevor `tar` es auspackt, und der Daemon prüft die Kette noch einmal
-  an seiner eigenen Kopie; die Bindung zwischen Archiv und ausgepacktem Baum ruht auf dem Lauf, der
+  Verweis `codex -> bin/codex`, wie es der Installer des Herstellers tut (HUM-566). Der Wartungslauf prüft
+  das Archiv gegen die Liste, bevor `tar` es auspackt, und der Hintergrunddienst prüft die Prüfkette noch einmal
+  an seiner eigenen Kopie; die Bindung zwischen Archiv und ausgepacktem Baum ruht auf dem Wartungslauf, der
   nichts Heruntergeladenes ausführt. Ob das echte `codex` von dort läuft, und die
-  Geräte-Anmeldung, misst der gemeinsame Probedurchgang (HUM-553, Punkt 4). Eine Session aus dem
-  Depot liest `config.toml` aus der Kopie des Depots, die `sandbox_mode = "danger-full-access"`
+  Geräte-Anmeldung, misst der gemeinsame Probedurchgang (HUM-553, Punkt 4). Eine Session des isoliert
+  installierten Codex liest `config.toml` aus der Kopie der isolierten Installation, die `sandbox_mode = "danger-full-access"`
   noch nicht trägt; Codex' eigene Sandbox startet in der von Humanitl nicht, also setze den
   Schlüssel mit `humanitl agents config codex`, bis der Adapter seine Vorgaben selbst dort ablegt.
 - **Antigravity CLI.** Der Adapter ist da (HUM-517). `agy` legt seine Anmeldung im Schlüsselbund
-  des Systems ab, und der Schlüsselbund des Hosts kommt nie in eine Sandbox; im Depot läuft es
+  des Systems ab, und der Schlüsselbund des Hosts kommt nie in eine Sandbox; isoliert installiert läuft es
   deshalb nur mit einem Gemini-API-Schlüssel (`humanitl llm key set`), und `humanitl agents login
   agy` antwortet mit `AGENT_014`. `humanitl agents install agy` antwortet mit `AGENT_015` und dem
   Grund (entschieden in HUM-566): Das Manifest des Herstellers nennt die aktuelle Version, und
@@ -269,22 +270,22 @@ wählst.
   Version; es zeigt auf das Programm unter
   `storage.googleapis.com`, einem Host aller Cloud-Storage-Buckets; und die einzige Prüfung ist
   ein SHA-512 in demselben unsignierten Manifest. Ein Konfigurationslauf antwortet ebenfalls mit
-  `AGENT_015`: Keine Variable verlegt `~/.gemini` von `agy`, also trägt das Depot nur das Programm,
+  `AGENT_015`: Keine Variable verlegt `~/.gemini` von `agy`, also trägt die isolierte Installation nur das Programm,
   und jede Session schreibt ihre Einstellungen neu.
 - **OpenCode.** `humanitl agents install opencode [--version V]` übernimmt das Release-Archiv
   (`opencode-<ziel>.tar.gz`, unter macOS `.zip`) von `github.com/anomalyco/opencode/releases` und
   behält das eine Programm `opencode` von dessen oberster Ebene (#110). Installiert wird nur
-  OpenCode 1, wie es der Installer des Herstellers tut; ohne `--version` nimmt der Lauf das neueste
+  OpenCode 1, wie es der Installer des Herstellers tut; ohne `--version` nimmt der Wartungslauf das neueste
   `v1.x.y` der Release-Liste. Unter x86_64 nimmt er den Build `baseline`, der auf jeder
   x86_64-CPU läuft. Geprüft wird gegen den Digest, den GitHub für ein unveränderliches Release
   nennt, einen schwächeren Anker als Signatur oder Liste des Herstellers. OpenCode hält seine
-  Anmeldungen in `auth.json` in seinem Datenverzeichnis, also ist die Kopie des Depots sein
+  Anmeldungen in `auth.json` in seinem Datenverzeichnis, also ist die Kopie der isolierten Installation sein
   `XDG_DATA_HOME` und die Zugangsdatei `opencode/auth.json`; die eigene Konfiguration des Adapters
   (`XDG_CONFIG_HOME/opencode`, `OPENCODE_CONFIG`) wird wie bei einer Installation auf dem Host
   geschrieben. **Anmeldungen:** `humanitl agents login opencode` startet `opencode auth login`
-  im Terminal des Laufs; wähle einen Provider und füge seinen Schlüssel ein (die eigene
-  Browser-Anmeldung eines Providers erreicht Hosts, die das Rezept nicht nennt, und sie werden wie
-  jede Anfrage angehalten). Nur dieser Lauf speichert `auth.json` und fügt einen Provider hinzu.
+  im Terminal des Anmeldelaufs; wähle einen Provider und füge seinen Schlüssel ein (die eigene
+  Browser-Anmeldung eines Providers erreicht Hosts, die das Rezept nicht nennt, und sie warten wie
+  jede Anfrage auf eine Entscheidung). Nur dieser Anmeldelauf speichert `auth.json` und fügt einen Provider hinzu.
   Eine Session erneuert, was gespeichert ist (ein aufgefrischtes OAuth-Token geht über den Wächter
   zurück), fügt aber nie einen Provider hinzu und entfernt keinen: Ein `/connect` in einer Session
   gilt nur für diese Session, und an ihrem Ende lehnt der Wächter die Datei ab (`AGENT_012`, „the
@@ -301,14 +302,14 @@ wählst.
   Herstellers beim Tag `v1.19.6`
   (`github.com/anomalyco/opencode`, Commit `f4e363c`) und die REST-Dokumentation von GitHub zu
   Releases (`immutable`, `assets[].digest`).
-- **pi** hat kein Rezept fürs Depot; mit `depot` antwortet es mit `AGENT_015`.
-- **Backends.** Die Kernel-Stufe lehnt eine Depot-Session ab; Seatbelt (macOS) und die
-  Kernel-Stufe lehnen Installations-, Update-, Anmelde- und Konfigurationsläufe ab (`AGENT_015`).
-- **Ein Lauf zur Zeit**, und nur, solange keine Session im Daemon läuft (`CLI_005`).
+- **pi** hat kein Rezept für eine isolierte Installation; mit `depot` antwortet es mit `AGENT_015`.
+- **Backends.** Die Stufe „Eigener Kernel" lehnt die Session eines isoliert installierten Agenten ab; Seatbelt (macOS) und die
+  Stufe „Eigener Kernel" lehnen Installations-, Update-, Anmelde- und Konfigurationsläufe ab (`AGENT_015`).
+- **Ein Wartungslauf zur Zeit**, und nur, solange keine Session im Hintergrunddienst läuft (`CLI_005`).
 
 ## Was die CI belegt
 
-`daemon/crates/ipc/tests/depot_maintenance.rs` fährt die Kette in einer echten Sandbox hinter dem
+`daemon/crates/ipc/tests/depot_maintenance.rs` fährt den ganzen Weg in einer echten Sandbox hinter dem
 echten Proxy, ohne dass etwas den Rechner verlässt: die Quelle über den RPC umgeschaltet,
 `install claude --version 2.1.90` mit dem eigenen Rezept von Humanitl für Claude Code gegen einen
 Stellvertreter von `downloads.claude.ai` (ein Stellvertreter-Programm und ein Manifest, signiert

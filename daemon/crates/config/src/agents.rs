@@ -49,11 +49,11 @@ use crate::paths::Paths;
 )]
 #[serde(rename_all = "snake_case")]
 pub enum AgentSource {
-    /// Vom Host, wie vor dem Depot: Der Adapter sucht das Programm im `PATH`
+    /// Vom Host, wie vor der isolierten Installation: Der Adapter sucht das Programm im `PATH`
     /// und in den Programmordnern des Nutzers (HUM-278).
     #[default]
     Host,
-    /// Aus dem Depot des Daemons; nichts davon läuft je außerhalb einer
+    /// Isoliert installiert, unter dem Datenordner des Hintergrunddienstes; nichts davon läuft je außerhalb einer
     /// Sandbox.
     Depot,
 }
@@ -83,7 +83,7 @@ impl AgentSource {
 /// `agents.<id>` in [`AgentsConfig`] und dessen Zweig in
 /// [`AgentsConfig::settings`]. Ein Agent kommt mit genau einer Zeile hier
 /// und einem Eintrag `KnownAgent` im Rezeptverzeichnis des Sandbox-Crates
-/// dazu (ADR-0023, „Adding an agent to the depot"); ein Feld je Agent statt
+/// dazu (ADR-0023, Abschnitt „Adding an agent"); ein Feld je Agent statt
 /// einer Tabelle, damit das Schema jedes Blatt nennt.
 macro_rules! known_agents {
     ($($id:ident => $doc:literal),+ $(,)?) => {
@@ -92,7 +92,7 @@ macro_rules! known_agents {
         pub const KNOWN_AGENTS: &[&str] = &[$(stringify!($id)),+];
 
         /// `agents.<id>.source` je bekanntem Agenten, in derselben
-        /// Reihenfolge: die Schlüssel, die eine Projektwahl über die Quelle
+        /// Reihenfolge: die Schlüssel, die die Projekteinstellungen über die Quelle
         /// trägt (GitHub #15, ADR-0023 Nachtrag).
         pub const SOURCE_KEYS: [&str; [$(stringify!($id)),+].len()] =
             [$(concat!("agents.", stringify!($id), ".source")),+];
@@ -101,10 +101,10 @@ macro_rules! known_agents {
         #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
         #[serde(default, deny_unknown_fields)]
         pub struct AgentsConfig {
-            /// Woher die Agenten kommen, für jeden, der unter `agents.<id>.source` nichts sagt: `host` (Vorgabe) sucht das Programm auf dem Rechner, `depot` nimmt Programm, Konfiguration und Anmeldung aus dem Depot unter dem Datenordner des Daemons (`humanitl agents status`). Im Projekt-Profil gesperrt.
+            /// Woher die Agenten kommen, für jeden, der unter `agents.<id>.source` nichts sagt: `host` (Vorgabe) sucht das Programm auf dem Rechner, `depot` nimmt Programm, Konfiguration und Anmeldung aus der isolierten Installation unter dem Datenordner des Hintergrunddienstes (`humanitl agents status`). Im Profil im Repository gesperrt.
             #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
             pub source: AgentSource,
-            /// Ob die Zugangsdateien im Depot verschlüsselt liegen (ChaCha20-Poly1305, HUM-523). Der Schlüssel liegt nur im Schlüsselbund des Systems, nie in einer Datei neben den Daten; ohne erreichbaren Schlüsselbund lehnt der Daemon `true` ab. Umschalten über `humanitl config set agents.encrypt_credentials` oder den Schalter im Abschnitt Agenten: Der Daemon verschlüsselt oder entschlüsselt dabei die vorhandenen Dateien. Der Daemon entschlüsselt für jede Sitzung in ihre Arbeitskopie. Im Projekt-Profil gesperrt.
+            /// Ob die Zugangsdateien isoliert installierter Agenten verschlüsselt liegen (ChaCha20-Poly1305, HUM-523). Der Schlüssel liegt nur im Schlüsselbund des Systems, nie in einer Datei neben den Daten; ohne erreichbaren Schlüsselbund lehnt der Hintergrunddienst `true` ab. Umschalten über `humanitl config set agents.encrypt_credentials` oder den Schalter im Abschnitt Agenten: Der Hintergrunddienst verschlüsselt oder entschlüsselt dabei die vorhandenen Dateien. Der Hintergrunddienst entschlüsselt für jede Session in ihre Arbeitskopie. Im Profil im Repository gesperrt.
             #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
             pub encrypt_credentials: bool,
             $(
@@ -139,16 +139,16 @@ known_agents! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentSourceSettings {
-    /// Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält das Depot, bis `humanitl agents remove` es entfernt. Im Projekt-Profil gesperrt; die Projektwahl des Erststart-Bildschirms darf sie je Projekt setzen, eine Sperre der Firmenvorgabe nicht.
+    /// Woher dieser Agent kommt, `host` oder `depot`; ungesetzt gilt `agents.source`. Zurück auf `host` behält die isolierte Installation, bis `humanitl agents remove` sie entfernt. Im Profil im Repository gesperrt; die Projekteinstellungen des Erststart-Bildschirms dürfen sie je Projekt setzen, eine Sperre der Firma nicht.
     #[schemars(
         schema_with = "optional_source_schema",
         extend("x-tier" = "advanced", "x-project-scope" = "denied")
     )]
     pub source: Option<AgentSource>,
-    /// Ob eine Sitzung die geprüfte Zugangsdatei des Agenten ins Depot zurückschreiben darf, damit eine erneuerte Anmeldung die Sitzung überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Sitzung im Depot. Im Projekt-Profil gesperrt.
+    /// Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub credential_writeback: bool,
-    /// Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Projekt-Profil gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.
+    /// Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Profil im Repository gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub inference: AgentInference,
 }
@@ -230,7 +230,7 @@ impl Locked {
     pub const SOURCE: AgentSource = AgentSource::Depot;
 }
 
-/// Die Sperren einer Firmenvorgabe. Jede nennt `depot`; eine auf `host` lässt
+/// Die Sperren der Firma. Jede nennt `depot`; eine auf `host` lässt
 /// sich nicht bauen ([`SourceLock::lock`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceLock {
@@ -248,7 +248,7 @@ impl SourceLock {
     /// Die Sperren aus der Firmen-Vorgabedatei.
     ///
     /// Die Datei gibt es noch nicht (BACKLOG Abschnitt 9, Punkt 21); bis dahin
-    /// ist das immer [`SourceLock::none`]. Daemon und CLI lesen die Sperre nur
+    /// ist das immer [`SourceLock::none`]. Hintergrunddienst und CLI lesen die Sperre nur
     /// hier, damit die Datei später an genau einer Stelle dazukommt.
     #[must_use]
     pub fn of_policy(paths: &Paths) -> Self {
@@ -261,7 +261,7 @@ impl SourceLock {
     /// # Errors
     ///
     /// `AGENT_010`, wenn die Sperre `host` nennt: Eine Vorgabe darf den
-    /// Agenten nur ins Depot zwingen, nie auf den Host (ADR-0023 Punkt 1).
+    /// Agenten nur in die isolierte Installation zwingen, nie auf den Host (ADR-0023 Punkt 1).
     pub fn lock(
         mut self,
         scope: LockScope,
@@ -330,7 +330,7 @@ impl SourceOrigin {
 /// Die wirksame Quelle eines Agenten, mit Herkunft und Sperre.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectiveSource {
-    /// Host oder Depot.
+    /// Host oder isoliert installiert.
     pub source: AgentSource,
     /// Welche Stelle das entschieden hat.
     pub origin: SourceOrigin,
@@ -339,7 +339,7 @@ pub struct EffectiveSource {
 }
 
 impl EffectiveSource {
-    /// Ob das Programm dieses Agenten aus dem Depot kommen muss.
+    /// Ob das Programm dieses Agenten aus der isolierten Installation kommen muss.
     #[must_use]
     pub fn is_depot(&self) -> bool {
         self.source == AgentSource::Depot
@@ -444,7 +444,7 @@ pub fn refuse_locked_write(
 }
 
 /// Die Hinweise beim Laden: `depot` für einen Agenten, dessen Adapter noch
-/// kein Rezept für das Depot hat. Gültig bleibt die Einstellung; der Start
+/// kein Rezept für eine isolierte Installation hat. Gültig bleibt die Einstellung; der Start
 /// antwortet mit `AGENT_015`. Ob es ein Rezept gibt, sagt `has_recipe`, die
 /// Schicht, die das Rezeptverzeichnis kennt (`humanitl_sandbox`); diese Crate
 /// führt keine Liste davon.

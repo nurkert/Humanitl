@@ -539,6 +539,87 @@ def test_select_is_for_rust_surfaces_only() -> None:
     expect(output.returncode != 0 and "select must be" in output.stderr, output.stderr)
 
 
+DE_BLOCKS = SURFACES.replace(
+    'include = ["de/**/*.md"]\nexclude = []\n',
+    'include = ["de/**/*.md"]\nexclude = []\nblocks = ["en/**/*.md"]\nblocks_exclude = ["en/glossary.md"]\n',
+)
+
+
+def german_found(root: Path) -> list[tuple[str, int, str]]:
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    return [(o.path, o.line, o.word.lower()) for o in result.occurrences["docs-de"]]
+
+
+def test_the_german_surface_reads_the_german_blocks_of_english_pages() -> None:
+    page = (
+        "The daemon is English prose here.\n"
+        "<!-- lang: de -->\n"
+        '| held | „Angehalten: keine Regel" |\n'
+        "<!-- /lang -->\n"
+        "Die Sitzung outside a block is not read.\n"
+    )
+    root = tree({
+        "en/page.md": page,
+        "en/glossary.md": page,
+        "de/page.md": "Die Sitzung läuft.\n",
+    }, DE_BLOCKS)
+    expect(german_found(root) == [("de/page.md", 1, "sitzung"), ("en/page.md", 3, "angehalten")],
+           f"only the German blocks of an English page, and not of an excluded one: {german_found(root)}")
+
+
+def test_blocks_are_for_markdown_surfaces_only() -> None:
+    surfaces = SURFACES.replace('include = ["src/**/*.rs"]\n', 'include = ["src/**/*.rs"]\nblocks = ["en/*.md"]\n')
+    root = tree({}, surfaces)
+    try:
+        check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    except SystemExit as stop:
+        expect("blocks" in str(stop), f"the refusal names the option: {stop}")
+    else:
+        FAILURES.append("blocks on a Rust surface must be refused")
+
+
+def test_the_front_matter_of_a_translation_is_not_prose() -> None:
+    root = tree({"de/guides/page.md": (
+        "---\n"
+        "source: guides/daemon.md\n"
+        "lang: de\n"
+        "---\n"
+        "# Der Hintergrunddienst\n"
+    )})
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    lines = [(o.line, o.word) for o in result.occurrences["docs-de"]]
+    expect(lines == [], f"front matter names files: {lines}")
+
+
+def test_another_key_of_the_front_matter_is_prose() -> None:
+    root = tree({"de/page.md": (
+        "---\n"
+        "source: daemon.md\n"
+        "description: Die Sitzung\n"
+        "---\n"
+        "Text.\n"
+    )})
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    lines = [(o.line, o.word) for o in result.occurrences["docs-de"]]
+    expect(lines == [(3, "Sitzung")], f"only source, source-sha256 and lang are names: {lines}")
+
+
+def test_the_glossary_counts_the_old_view_and_the_held_adjective() -> None:
+    glossary = (ROOT / "docs" / "GLOSSARY.md").read_text(encoding="utf-8")
+    root = tree({
+        "docs/GLOSSARY.md": glossary,
+        "de/page.md": (
+            "Der Interceptor listet die gehaltenen Anfragen.\n"
+            "Gehaltene Flows bleiben.\n"
+            "Die Taste wird gedrückt gehalten, und die Sandbox bleibt gehalten.\n"
+        ),
+    })
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    found_words = [(o.line, o.word) for o in result.occurrences["docs-de"]]
+    expect(sorted(found_words) == [(1, "Interceptor"), (1, "gehaltenen"), (2, "Gehaltene")],
+           f"the view and the held adjective count, the participle stays free: {found_words}")
+
+
 def test_a_trailing_double_star_excludes_the_files_below() -> None:
     root = Path(tempfile.mkdtemp())
     (root / "docs" / "translations" / "en").mkdir(parents=True)
