@@ -45,6 +45,8 @@ use crate::cli::SessionsCmd;
 use crate::cmd::{Context, EXIT_OK, Failure, from_proto, status_diagnostic};
 use crate::render::table;
 
+mod status;
+
 /// Ab dieser Minor zählt der Daemon die Clients am Terminal (GitHub #13).
 const TERMINAL_CLIENTS_MINOR: u32 = 62;
 
@@ -67,17 +69,27 @@ const SYMLINK_HEADERS: [&str; 3] = ["PATH", "TARGET", "LEAVES PROJECT"];
 pub async fn run(ctx: &Context, cmd: Option<&SessionsCmd>) -> Result<u8, Failure> {
     match cmd {
         Some(SessionsCmd::Summary { id }) => summary(ctx, ctx.connect().await?, id).await,
+        Some(SessionsCmd::Watch { session }) => status::watch(ctx, session.as_deref()).await,
         None => current(ctx).await,
     }
 }
 
-/// `sessions` ohne Unterkommando: Sitzung, Zustand und Moduszeile (HUM-512).
+/// `sessions` ohne Unterkommando: der Stand jeder Sitzung (GitHub #144),
+/// darunter Zustand und Moduszeile (HUM-512).
 ///
-/// Aus derselben Momentaufnahme wie `humanitl sandbox plan`, also mit den
-/// Flags eines Starts hier (`--profile`, `--ask`, `--llm`); läuft eine
-/// Sandbox, ist es ihre Sitzung.
+/// Die Moduszeile kommt aus derselben Momentaufnahme wie
+/// `humanitl sandbox plan`, also mit den Flags eines Starts hier
+/// (`--profile`, `--ask`, `--llm`); läuft eine Sandbox, ist es ihre Sitzung.
+/// Der Stand darüber kommt aus `Sessions{follow: false}`; ein
+/// Hintergrunddienst vor 1.64 kennt den Aufruf nicht, und es bleibt die
+/// Zeile der Sitzung wie zuvor.
 async fn current(ctx: &Context) -> Result<u8, Failure> {
     let (status, minor) = crate::cmd::plan::snapshot(ctx).await?;
+    let answer = if minor >= status::SESSIONS_MINOR {
+        status::once(&mut ctx.connect().await?).await?
+    } else {
+        None
+    };
     let state = v1::SandboxState::try_from(status.state).map_or("unknown", |state| match state {
         v1::SandboxState::Starting => "starting",
         v1::SandboxState::Running => "running",
@@ -103,7 +115,28 @@ async fn current(ctx: &Context) -> Result<u8, Failure> {
             })),
             // `null` an einem Daemon, der nicht zählt (GitHub #13).
             "terminal_clients": (minor >= TERMINAL_CLIENTS_MINOR).then_some(status.terminal_clients),
+            // Der Schnappschuss dieser Sitzung aus `Sessions` (GitHub #144);
+            // `null` ohne laufende Sitzung und an einem Hintergrunddienst
+            // vor 1.64.
+            "status": answer.as_ref().and_then(|answer| {
+                answer
+                    .sessions
+                    .iter()
+                    .find(|snapshot| snapshot.session_id == status.session_id)
+                    .map(status::status_json)
+            }),
+            "service": answer
+                .as_ref()
+                .and_then(|answer| answer.daemon.as_ref())
+                .map(status::daemon_json),
         }));
+        return Ok(EXIT_OK);
+    }
+    if let Some(answer) = answer.as_ref().filter(|answer| !answer.sessions.is_empty()) {
+        status::print(ctx, answer);
+        ctx.render
+            .line(&crate::cmd::plan::decided_by_line(&status, minor));
+        print_cloud(ctx, &status);
         return Ok(EXIT_OK);
     }
     let sandbox = if status.sandbox_id.is_empty() {
@@ -118,7 +151,15 @@ async fn current(ctx: &Context) -> Result<u8, Failure> {
     ));
     ctx.render
         .line(&crate::cmd::plan::decided_by_line(&status, minor));
-    // Die Statuszeile nennt, wohin die Inferenz geht (HUM-516).
+    if let Some(daemon) = answer.as_ref().and_then(|answer| answer.daemon.as_ref()) {
+        ctx.render.line(&crate::status_text::service(daemon));
+    }
+    print_cloud(ctx, &status);
+    Ok(EXIT_OK)
+}
+
+/// Wohin die Inferenz geht (HUM-516), als Zeile unter dem Stand.
+fn print_cloud(ctx: &Context, status: &v1::sandbox_event::Status) {
     if let Some(cloud) = status.cloud_inference.as_ref() {
         let colour = crate::cmd::cloud::colour_wanted(
             std::env::var_os("NO_COLOR").as_deref(),
@@ -127,7 +168,6 @@ async fn current(ctx: &Context) -> Result<u8, Failure> {
         ctx.render
             .line(&crate::cmd::cloud::short_line(cloud, colour));
     }
-    Ok(EXIT_OK)
 }
 
 /// Was am Terminal einer laufenden Sitzung hängt, als Teil der Zeile

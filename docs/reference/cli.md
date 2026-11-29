@@ -43,8 +43,9 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl flows list`](#humanitl-flows-list) List flows, newest first; --asc turns the order around
 - [`humanitl flows show`](#humanitl-flows-show) Show one flow, or one of its bodies
 - [`humanitl flows decide`](#humanitl-flows-decide) Decide one waiting flow: allow it or block it
-- [`humanitl sessions`](#humanitl-sessions) Show the session and who decides a request without a rule
+- [`humanitl sessions`](#humanitl-sessions) Show what every session is doing
 - [`humanitl sessions summary`](#humanitl-sessions-summary) Show what a session in a sandbox changed in the project
+- [`humanitl sessions watch`](#humanitl-sessions-watch) Follow the status of every session as it changes
 - [`humanitl audit`](#humanitl-audit) Verify and export the tamper-evident log
 - [`humanitl audit verify`](#humanitl-audit-verify) Check the tamper-evident log
 - [`humanitl audit export`](#humanitl-audit-export) Write the records to a file, as JSON lines or as CSV
@@ -137,7 +138,7 @@ Decide:
   rules      List, add, change, reorder, dry-run and reload rules
   egress     Show and check the decision proxy behind Humanitl
 Inspect:
-  sessions   Show the session and who decides a request without a rule
+  sessions   Show what every session is doing
   flows      List and show recorded flows
   audit      Verify and export the tamper-evident log
   projects   List, show and clean up known projects
@@ -1449,14 +1450,15 @@ Options:
 ## humanitl sessions
 
 ```text
-Show the session and who decides a request without a rule.
+Show what every session is doing.
 
-With a subcommand, it shows what the agent left in the project during a session. Without a subcommand: the running session, or the one a start here would get, its state and the mode line: who decides a request without a rule, with `hold.ask_mode = "upstream"` the decision proxy as `HOST:PORT` and who resolves names.
+Without a subcommand: one block per session with every field of its status (requests that wait for a decision, the last block, isolation level, folder mode, network mode, model server, agent, changes and passed deadlines), the line of the background service, and below it the mode line: who decides a request without a rule, with `hold.ask_mode = "upstream"` the decision proxy as `HOST:PORT` and who resolves names. Without a running session, the state and mode line of the one a start here would get. `watch` follows the status; `summary` shows what the agent left in the project during a session.
 
 Usage: humanitl sessions [OPTIONS] [COMMAND]
 
 Commands:
   summary  Show what a session in a sandbox changed in the project
+  watch    Follow the status of every session as it changes
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1493,6 +1495,39 @@ Usage: humanitl sessions summary [OPTIONS] <ID>
 Arguments:
   <ID>
           The id of the sandbox run
+
+Options:
+      --json
+          Machine-readable output, one JSON value
+
+      --config <PATH>
+          Read this config file instead of the usual one
+
+  -v, --verbose...
+          Explain what is happening; repeat for more
+
+  -q, --quiet
+          Only the result, no notes
+
+      --profile <NAME>
+          Use this profile (or that sandbox profile)
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## humanitl sessions watch
+
+```text
+Follow the status of every session as it changes.
+
+Prints a new complete status whenever something in it changes, at most four times a second per session; with --json one JSON object per line, with the key `snapshot`, `daemon` or `ended_session_id`. A countdown is no change: the deadline stands in the status, and `server_time` corrects the clock. Ends when the background service closes the stream.
+
+Usage: humanitl sessions watch [OPTIONS] [SESSION]
+
+Arguments:
+  [SESSION]
+          Only this session; without it every session of the background service
 
 Options:
       --json

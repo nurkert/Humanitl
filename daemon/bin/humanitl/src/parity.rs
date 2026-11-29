@@ -107,6 +107,9 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.Sandbox", "sandbox image pull"),
     ("Humanitl.Sandbox", "sandbox plan"),
     ("Humanitl.SandboxBackends", "sandbox backends"),
+    // Der Stand jeder Sitzung (GitHub #144).
+    ("Humanitl.Sessions", "sessions"),
+    ("Humanitl.Sessions", "sessions watch"),
     ("Humanitl.SetConfig", "settings"),
     // Bis es `flows watch` gibt, liest nur die Moderation im Terminal den
     // Ereignisstrom mit.
@@ -147,7 +150,10 @@ mod tests {
                 .find_subcommand(word)
                 .ok_or_else(|| format!("`{path}` is not a subcommand"))?;
         }
-        if leaf.has_subcommands() {
+        // Eine Gruppe, die auch ohne Unterkommando etwas tut (`sessions`,
+        // GitHub #144), ist selbst ein Unterkommando; eine, die eines
+        // verlangt, nicht.
+        if leaf.has_subcommands() && leaf.is_subcommand_required_set() {
             return Err(format!("`{path}` is a group, not a subcommand"));
         }
         while let Some(word) = words.next() {
@@ -203,6 +209,8 @@ mod tests {
         assert!(resolve(&root, "run --ask terminal").is_ok());
         assert!(resolve(&root, "flows watch").is_err());
         assert!(resolve(&root, "flows").is_err());
+        // Ohne Unterkommando zeigt `sessions` den Stand (GitHub #144).
+        assert!(resolve(&root, "sessions").is_ok());
         assert!(resolve(&root, "flows show --bodies").is_err());
     }
 

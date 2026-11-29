@@ -933,3 +933,51 @@ async fn a_direct_target_that_closes_without_an_answer_stays_connect() {
         .unwrap_err();
     assert_eq!(failure.error, UpstreamError::Connect);
 }
+
+/// Steht die Verbindung und scheitert danach der TLS-Handschlag, nennt der
+/// Fehler die angeheftete Adresse (GitHub #144): Der Status ordnet den
+/// Modellserver damit auch nach einem Fehlschlag ein. Eine Verbindung, die
+/// gar nicht stand, nennt keine. Mutationsbeweis: Ohne
+/// `after_connecting` hinter dem Verbinden fehlt die Adresse, und der Test
+/// wird rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tls_failure_after_the_connect_names_the_address_it_connected_to() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt as _;
+        while let Ok((mut socket, _)) = listener.accept().await {
+            // Kein TLS: Klartext, dann zu.
+            let _ = socket.write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n").await;
+            let _ = socket.shutdown().await;
+        }
+    });
+    let resolver = Arc::new(MockResolver::answering(PUBLIC));
+    let upstream = upstream(&Config::default(), &resolver);
+    let loopback = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let failure = upstream
+        .forward(
+            &request(Scheme::Https, HostName::Ip(loopback), port),
+            Bytes::new(),
+            true,
+        )
+        .await
+        .expect_err("plain text is no TLS");
+    assert_eq!(failure.error, UpstreamError::Tls, "{failure:?}");
+    assert_eq!(failure.peer, Some(loopback));
+
+    // Niemand hört: Die Verbindung stand nie, also keine Adresse.
+    let closed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let closed_port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let refused = upstream
+        .forward(
+            &request(Scheme::Https, HostName::Ip(loopback), closed_port),
+            Bytes::new(),
+            true,
+        )
+        .await
+        .expect_err("nobody listens");
+    assert_eq!(refused.error, UpstreamError::Connect);
+    assert_eq!(refused.peer, None);
+}

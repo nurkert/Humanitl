@@ -138,6 +138,9 @@ struct HubState {
     writer: bool,
     /// Wie viele Clients angemeldet sind, schreibend und lesend (#13).
     clients: usize,
+    /// Wann der letzte Client ging (GitHub #144); `None`, solange keiner
+    /// ging.
+    detached_at: Option<std::time::SystemTime>,
     /// Die Zeilen, die auf die nächste Grenze warten.
     pending: Vec<Arc<str>>,
     /// Der Exit-Code, sobald der Agent beendet ist.
@@ -248,6 +251,7 @@ impl TerminalHub {
                     rows,
                     writer: false,
                     clients: 0,
+                    detached_at: None,
                     pending: Vec::new(),
                     finished: None,
                 }),
@@ -404,6 +408,14 @@ impl TerminalHub {
         lock(&self.inner.state).clients
     }
 
+    /// Wann die Zahl der Clients zuletzt auf 0 fiel (GitHub #144); `None`,
+    /// solange nie einer ging. Der Status einer Sitzung zählt von hier, was
+    /// geschah, während niemand zusah.
+    #[must_use]
+    pub fn detached_at(&self) -> Option<std::time::SystemTime> {
+        lock(&self.inner.state).detached_at
+    }
+
     /// Meldet einen Client an.
     ///
     /// # Errors
@@ -480,6 +492,9 @@ impl TerminalHub {
     fn release_client(&self) {
         let mut state = lock(&self.inner.state);
         state.clients = state.clients.saturating_sub(1);
+        if state.clients == 0 {
+            state.detached_at = Some(std::time::SystemTime::now());
+        }
     }
 }
 

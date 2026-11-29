@@ -290,6 +290,9 @@ struct Inner {
     /// Wie viele Ströme von `Terminal` gerade offen sind (#13), wie die
     /// Clients am Terminal des Agenten im echten Dienst.
     terminal_clients: u32,
+    /// Wann die simulierte Sandbox anlief (GitHub #144): einmal gesetzt, nicht
+    /// bei jeder Momentaufnahme neu.
+    started_at: SystemTime,
 }
 
 impl FakeState {
@@ -319,6 +322,7 @@ impl FakeState {
                 hold_bytes: 0,
                 hold_count: 0,
                 terminal_clients: 0,
+                started_at: SystemTime::now(),
             }),
             events,
         }
@@ -508,6 +512,13 @@ impl FakeState {
         self.lock().flows.values().map(FakeFlow::summary).collect()
     }
 
+    /// Die Bytes der gehaltenen Rümpfe, wie sie `Held.queue_bytes` trägt
+    /// (GitHub #144).
+    #[must_use]
+    pub fn hold_bytes(&self) -> u64 {
+        self.lock().hold_bytes
+    }
+
     /// Meldet ein sitzungsweites Diagnostic im Ereignisstrom.
     pub fn emit_diagnostic(&self, diagnostic: &Diagnostic, at: SystemTime) {
         self.emit(v1::FlowEvent {
@@ -668,7 +679,21 @@ impl FakeState {
 
     /// Setzt den Zustand der simulierten Sandbox.
     pub fn set_sandbox_state(&self, state: v1::SandboxState) {
-        self.lock().sandbox_state = state;
+        let mut inner = self.lock();
+        let was_running = matches!(
+            inner.sandbox_state,
+            v1::SandboxState::Running | v1::SandboxState::Stopping
+        );
+        if state == v1::SandboxState::Running && !was_running {
+            inner.started_at = SystemTime::now();
+        }
+        inner.sandbox_state = state;
+    }
+
+    /// Wann die simulierte Sandbox anlief.
+    #[must_use]
+    pub fn started_at(&self) -> SystemTime {
+        self.lock().started_at
     }
 
     /// Wie viele Clients am Terminal hängen (#13).

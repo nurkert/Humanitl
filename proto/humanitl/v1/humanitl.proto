@@ -124,6 +124,14 @@ service Humanitl {
   // hier nichts. Ein Daemon vor Minor 45 kennt den Aufruf nicht
   // (`UNIMPLEMENTED`).
   rpc Projects(ProjectsRequest) returns (ProjectsResponse);
+  // Der Stand jeder Sitzung dieses Daemons und des Daemons selbst
+  // (ADR-0026 Punkt 1, GitHub #144): je Sitzung ein vollstaendiger
+  // `SessionStatus`, dazu einmal `DaemonStatus`. Mit `follow` kommt danach
+  // ein neuer vollstaendiger Schnappschuss, sobald sich ein Feld aendert,
+  // hoechstens vier je Sekunde und Sitzung; ein langsamer Client ueberspringt
+  // Staende und faellt nie zurueck. Ein Daemon vor Minor 64 kennt den Aufruf
+  // nicht (`UNIMPLEMENTED`); `Info.capabilities` nennt `sessions.status`.
+  rpc Sessions(SessionsRequest) returns (stream SessionsEvent);
 }
 
 // ---------- Info ----------
@@ -3633,4 +3641,269 @@ message AgentSourceOption {
   repeated Diagnostic reasons = 3;
   // Wahr fuer die wirksame Quelle (`agents.<id>.source`, Sperre).
   bool selected = 4;
+}
+
+// ---------- Stand der Sitzungen (ADR-0026, GitHub #144) ----------
+
+// Die Anfrage von `Sessions`.
+message SessionsRequest {
+  // Leer: jede Sitzung dieses Daemons (heute hoechstens eine).
+  repeated string session_ids = 1;
+  // Falsch: je Sitzung ein `snapshot` und ein `daemon`, dann endet der Strom.
+  // Wahr: dasselbe, danach ein neues Ereignis, sobald sich darin etwas
+  // aendert.
+  bool follow = 2;
+}
+
+// Ein Ereignis von `Sessions`.
+message SessionsEvent {
+  oneof event {
+    // Vollstaendig; ersetzt jeden frueheren Schnappschuss derselben
+    // `session_id`.
+    SessionStatus snapshot = 1;
+    // Die Sitzung ist beendet; Clients lassen sie fallen. Die Aufzeichnung
+    // behaelt sie.
+    string ended_session_id = 2;
+    // Der Hintergrunddienst und die Summen ueber alle Sitzungen.
+    DaemonStatus daemon = 3;
+  }
+}
+
+// Der ganze Stand einer Sitzung, weit unter 4 KiB.
+message SessionStatus {
+  string session_id = 1;
+  string sandbox_id = 2;
+  // Das Projekt des Registers (ADR-0024) und sein Ordner.
+  string project_id = 3;
+  string project_dir = 4;
+  SandboxState state = 5;
+  google.protobuf.Timestamp started_at = 6;
+  // Die Terminals, die jetzt haengen; 0 heisst, sie laeuft im Hintergrund.
+  uint32 terminal_clients = 7;
+  // Steigt je Schnappschuss einer Sitzung um eins; ein Client verwirft einen
+  // Schnappschuss, der aelter ist als sein letzter.
+  uint64 revision = 8;
+  // Die Uhr des Daemons, an der ein Client seinen Countdown berichtigt.
+  google.protobuf.Timestamp server_time = 9;
+
+  Holds holds = 10;
+  AgentStatus agent = 11;
+  ModelServerStatus model_server = 12;
+  IsolationStatus isolation = 13;
+  FolderStatus folder = 14;
+  NetworkStatus network = 15;
+  repeated PendingChanges changes = 16;
+  LastBlock last_block = 17;
+  Expiries expiries = 18;
+}
+
+// Der Hintergrunddienst selbst.
+message DaemonStatus {
+  string version = 1;
+  ServiceState state = 2;
+  // Was ihn weniger als ganz arbeiten laesst, das Schwerste zuerst: eine
+  // Aufzeichnung, die nicht schreibt, Ereignisse, die das Audit-Log nie
+  // erreichten (`AUDIT_006`, `LIMIT_006`), ein Abonnent, der hinter den
+  // Ereignisstrom fiel (`LIMIT_006`). Eine unbrauchbare CA meldet er hier
+  // noch nicht.
+  repeated Diagnostic problems = 3;
+  uint32 sessions = 4;
+  // Summe ueber alle Sitzungen.
+  uint32 holds = 5;
+  // Summe ueber alle Sitzungen.
+  uint32 expired_since_detach = 6;
+  // Summe ueber alle Sitzungen.
+  uint32 pending_changes = 7;
+}
+
+// Die Anfragen einer Sitzung, die auf eine Entscheidung warten.
+message Holds {
+  uint32 count = 1;
+  // Die naechste Frist; ein Client zaehlt von hier herunter.
+  google.protobuf.Timestamp nearest_deadline = 2;
+  string nearest_flow_id = 3;
+  // Die Belegung des Byte-Budgets der Warteschlange (`limits.hold_max_bytes`)
+  // des ganzen Hintergrunddiensts, ueber alle Sitzungen: Das Budget ist eines.
+  uint64 queue_bytes = 4;
+}
+
+// Der Agent einer Sitzung.
+message AgentStatus {
+  // Die Kennung des Adapters, etwa `claude` oder `opencode`.
+  string id = 1;
+  // Leer, wenn der Daemon sie nicht kennt; nie geraten, und nie durch
+  // Ausfuehren des Agenten erfragt.
+  string version = 2;
+  AgentSource source = 3;
+  SettingLevel source_level = 4;
+  string source_mark = 5;
+}
+
+// Der Modellserver einer Sitzung.
+message ModelServerStatus {
+  string name = 1;
+  SettingLevel level = 2;
+  string mark = 3;
+  Reach reach = 4;
+  // Wohin die Inferenz geht (HUM-516); fehlt, wenn sie hier bleibt.
+  CloudInference cloud_inference = 5;
+  // Was mit ihm nicht stimmt, etwa `LLM_001`.
+  Diagnostic problem = 6;
+}
+
+// Die Isolation einer Sitzung.
+message IsolationStatus {
+  IsolationLevel level = 1;
+  string backend = 2;
+  // Die wirksame Untergrenze (`sandbox.min_isolation`).
+  IsolationLevel min_level = 3;
+  SettingLevel min_level_source = 4;
+  string min_level_source_mark = 5;
+  // Vom Start gesetzt, nie geschlossen: Eine Sitzung unter der Untergrenze
+  // startet nicht (`SANDBOX_035`), eine laufende traegt deshalb `true`.
+  bool floor_met = 6;
+}
+
+// Wie der Projektordner in der Sitzung liegt.
+message FolderStatus {
+  FolderMode mode = 1;
+  SettingLevel level = 2;
+  string mark = 3;
+  // `SANDBOX_033` fuer ein aufgeloestes `auto`.
+  Diagnostic notice = 4;
+}
+
+// Wer eine Anfrage ohne Regel entscheidet.
+message NetworkStatus {
+  NetworkMode mode = 1;
+  SettingLevel level = 2;
+  string mark = 3;
+  // `ui` oder `terminal`; leer sonst, auch fuer `hold.ask_mode = "none"`
+  // („niemand wird gefragt").
+  string ask_where = 4;
+  // Die Pause des Abfangens (HUM-407).
+  bool paused = 5;
+  // `hold.timeout_secs`.
+  google.protobuf.Duration decision_deadline = 6;
+}
+
+// Die wartenden Aenderungen einer Schicht.
+message PendingChanges {
+  // Hoechstens 10 000; darueber `truncated`.
+  uint32 count = 1;
+  // Wann der Daemon zum ersten Mal eine Aenderung gezaehlt hat; die Uhr des
+  // Daemons, nie eine Dateizeit.
+  google.protobuf.Timestamp since = 2;
+  bool truncated = 3;
+  // Ob die Aenderungen jetzt durchgesehen werden koennen (nach dem Ende der
+  // Sitzung, die sie schrieb).
+  bool reviewable = 4;
+  // Die Sitzung, deren Schicht hier wartet, wenn es nicht diese ist und der
+  // Daemon sie kennt; sonst leer.
+  string from_session_id = 5;
+  // Wahr, wenn die Aenderungen dieser Schicht nicht gezaehlt werden (der
+  // Klon des Projekts unter macOS): `count` ist dann 0 und heisst nicht
+  // „keine Aenderungen".
+  bool not_counted = 6;
+}
+
+// Die neueste Anfrage der Sitzung, die Humanitl nicht zugestellt hat.
+message LastBlock {
+  string flow_id = 1;
+  string host = 2;
+  google.protobuf.Timestamp at = 3;
+  WhyOutcome outcome = 4;
+  // Der Code des eigenen Befunds des Flows, wo es einen gibt.
+  string code = 5;
+}
+
+// Die abgelaufenen Fristen einer Sitzung.
+message Expiries {
+  uint32 count = 1;
+  google.protobuf.Timestamp last_at = 2;
+  // Fehlt, solange ein Terminal haengt.
+  SinceDetach since_detach = 3;
+  // Was geschah, seit das letzte Terminal ging.
+  message SinceDetach {
+    // Wann `terminal_clients` zuletzt auf 0 fiel.
+    google.protobuf.Timestamp at = 1;
+    uint32 expired = 2;
+    uint32 blocked = 3;
+    uint32 waiting_now = 4;
+  }
+}
+
+enum ServiceState {
+  SERVICE_STATE_UNSPECIFIED = 0;
+  SERVICE_STATE_RUNNING = 1;
+  SERVICE_STATE_DEGRADED = 2;
+}
+
+// Woher das Programm des Agenten kommt; die beiden Werte `host` und `depot`
+// der RPC `Agents`.
+enum AgentSource {
+  AGENT_SOURCE_UNSPECIFIED = 0;
+  // „on this computer"
+  AGENT_SOURCE_HOST = 1;
+  // „installed in isolation"
+  AGENT_SOURCE_DEPOT = 2;
+}
+
+// Wo ein Modellserver liegt; nie in die freundliche Richtung geraten.
+enum Reach {
+  REACH_UNSPECIFIED = 0;
+  REACH_LOCAL = 1;
+  REACH_LAN = 2;
+  REACH_CLOUD = 3;
+  // Vor der ersten Verbindung eines Namens; „not checked yet".
+  REACH_UNKNOWN = 4;
+}
+
+enum FolderMode {
+  FOLDER_MODE_UNSPECIFIED = 0;
+  FOLDER_MODE_WORKING_COPY = 1;
+  FOLDER_MODE_DIRECT = 2;
+  FOLDER_MODE_READ_ONLY = 3;
+}
+
+enum NetworkMode {
+  NETWORK_MODE_UNSPECIFIED = 0;
+  NETWORK_MODE_ASK = 1;
+  NETWORK_MODE_BLOCK = 2;
+  NETWORK_MODE_DECISION_PROXY = 3;
+}
+
+// Die sichtbaren Ebenen eines Werts (ADR-0025 Punkt 1); geteilt mit
+// `GetConfig` (ADR-0025 Punkt 11).
+enum SettingLevel {
+  SETTING_LEVEL_UNSPECIFIED = 0;
+  SETTING_LEVEL_DEFAULT = 1;
+  SETTING_LEVEL_MINE = 2;
+  SETTING_LEVEL_THIS_PROJECT = 3;
+  SETTING_LEVEL_THIS_SESSION = 4;
+  SETTING_LEVEL_COMPANY = 5;
+}
+
+// Wie eine Anfrage endete (ADR-0026 Punkt 3); `LastBlock.outcome` und
+// spaeter die Kette von `Why`.
+enum WhyOutcome {
+  WHY_OUTCOME_UNSPECIFIED = 0;
+  WHY_OUTCOME_DELIVERED = 1;
+  WHY_OUTCOME_DESTINATION_ANSWERED_ERROR = 2;
+  WHY_OUTCOME_BLOCKED_BY_PERSON = 3;
+  WHY_OUTCOME_BLOCKED_BY_RULE = 4;
+  WHY_OUTCOME_BLOCKED_BY_NETWORK_MODE = 5;
+  WHY_OUTCOME_DEADLINE_PASSED = 6;
+  WHY_OUTCOME_SECRET_BLOCKED = 7;
+  WHY_OUTCOME_LIMIT = 8;
+  WHY_OUTCOME_AUTHORITY_MISMATCH = 9;
+  WHY_OUTCOME_CLIENT_TLS_REFUSED = 10;
+  WHY_OUTCOME_CLIENT_GAVE_UP = 11;
+  WHY_OUTCOME_PRIVATE_ADDRESS = 12;
+  WHY_OUTCOME_DNS_FAILED = 13;
+  WHY_OUTCOME_CONNECT_FAILED = 14;
+  WHY_OUTCOME_UPSTREAM_TIMEOUT = 15;
+  WHY_OUTCOME_UPSTREAM_TLS_FAILED = 16;
+  WHY_OUTCOME_DECISION_PROXY_CLOSED = 17;
+  WHY_OUTCOME_NO_ROUTE = 18;
 }

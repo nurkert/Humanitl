@@ -69,7 +69,7 @@
 //! Flows.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 use dashmap::DashMap;
@@ -168,6 +168,17 @@ pub struct FlowRecord {
     /// darüber kommt, fällt weg, damit ein Fluss mit vielen Befunden die
     /// Registry nicht wachsen lässt.
     pub diagnostics: Vec<humanitl_core::Diagnostic>,
+    /// Die Adresse, mit der der Weg zum Ziel verband, sobald eine Antwort
+    /// kam; `None` vorher, ohne Antwort und hinter einem Entscheidungs-Proxy,
+    /// der selbst auflöst (GitHub #144). Der Status einer Sitzung ordnet
+    /// damit ihren Modellserver ein (`humanitl_core::net::reach_of`).
+    pub peer: Option<std::net::IpAddr>,
+    /// `flows.error` eines abgebrochenen Handschlags des Clients
+    /// (`tls_handshake_failed:<klasse>`, HUM-316), wie der Handler ihn in die
+    /// Aufzeichnung schreibt; sonst `None` (GitHub #144). Der Status einer
+    /// Sitzung zählt einen solchen Flow nur bei einer abgelehnten oder
+    /// abgerissenen Klasse als Fehlschlag.
+    pub error: Option<String>,
 }
 
 /// So viele Befunde behält ein [`FlowRecord`] höchstens.
@@ -197,6 +208,8 @@ impl FlowRecord {
             unresolved_findings: None,
             send_refusal: flow.send_refusal.clone(),
             diagnostics: Vec::new(),
+            peer: None,
+            error: None,
         };
         record.refresh_deadline();
         record
@@ -372,7 +385,6 @@ impl FlowFilter {
 ///
 /// Eine je Daemon, geteilt zwischen Proxy und gRPC-Schicht; `Send + Sync`,
 /// üblicherweise in einem `Arc`.
-#[derive(Debug)]
 pub struct FlowRegistry {
     flows: DashMap<FlowId, FlowRecord>,
     events: broadcast::Sender<FlowEvent>,
@@ -381,7 +393,25 @@ pub struct FlowRegistry {
     finished: Mutex<VecDeque<FlowId>>,
     /// `limits.registry_max_finished_flows`, mindestens 1.
     max_finished: usize,
+    /// Wer jedes Ereignis zusammen mit dem Datensatz sieht, solange der noch
+    /// da ist ([`FlowRegistry::observe_with`], GitHub #144).
+    observer: std::sync::RwLock<Option<Observer>>,
 }
+
+impl std::fmt::Debug for FlowRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FlowRegistry")
+            .field("flows", &self.flows.len())
+            .field("max_finished", &self.max_finished)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Ein Zuhörer, der jedes Ereignis mit dem Datensatz seines Flows sieht.
+///
+/// Er läuft unter der Sperre des Datensatzes und darf die Registry deshalb
+/// nicht anfassen; er soll kurz sein.
+pub type Observer = Arc<dyn Fn(&FlowEvent, &FlowRecord) + Send + Sync>;
 
 impl FlowRegistry {
     /// Eine leere Registry mit einem Ereignisstrom der Kapazität
@@ -403,6 +433,39 @@ impl FlowRegistry {
             events,
             finished: Mutex::new(VecDeque::new()),
             max_finished,
+            observer: std::sync::RwLock::new(None),
+        }
+    }
+
+    /// Setzt den Zuhörer, der jedes fortgeschriebene Ereignis zusammen mit
+    /// dem Datensatz seines Flows sieht, bevor die Registry einen
+    /// abgeschlossenen Flow vergisst (GitHub #144). Ein zweiter Aufruf
+    /// ersetzt den ersten.
+    pub fn observe_with(&self, observer: Observer) {
+        *self
+            .observer
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(observer);
+    }
+
+    /// Zeigt dem Zuhörer ein Ereignis mit seinem Datensatz.
+    fn tell(&self, event: &FlowEvent, record: &FlowRecord) {
+        let observer = self
+            .observer
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(observer) = observer {
+            observer(event, record);
+        }
+    }
+
+    /// Hält die Adresse fest, mit der der Weg zum Ziel dieses Flows verband
+    /// ([`FlowRecord::peer`], GitHub #144). Ein unbekannter Flow ändert
+    /// nichts.
+    pub fn set_peer(&self, id: FlowId, peer: std::net::IpAddr) {
+        if let Some(mut record) = self.flows.get_mut(&id) {
+            record.peer = Some(peer);
         }
     }
 
@@ -452,6 +515,7 @@ impl FlowRegistry {
             let finished = !record.state.is_terminal() && next.is_terminal();
             record.state = next;
             record.absorb(&event);
+            self.tell(&event, record);
             (event, finished)
         };
         // Erst den Guard fallen lassen, dann verdrängen und senden: kein Guard
@@ -487,6 +551,7 @@ impl FlowRegistry {
             // Kein Übergang, aber möglicherweise eine Zahl: ein
             // `ResponseChunk` zählt zur Größe der Antwort.
             record.absorb(event);
+            self.tell(event, record);
             return;
         };
         let at = event.at().unwrap_or_else(SystemTime::now);
@@ -495,6 +560,7 @@ impl FlowRegistry {
                 let finished = !record.state.is_terminal() && next.is_terminal();
                 record.state = next;
                 record.absorb(event);
+                self.tell(event, record);
                 // Der Guard muss weg sein, bevor `retire` in derselben
                 // Tabelle löscht: `DashMap` sperrt je Splitter, und der
                 // älteste Flow kann im selben liegen.

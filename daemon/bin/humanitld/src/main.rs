@@ -3077,6 +3077,7 @@ mod tests {
         let resolved = humanitl_config::Resolved {
             config,
             origins: std::collections::BTreeMap::new(),
+            beneath: std::collections::BTreeMap::new(),
             profiles: Vec::new(),
             diagnostics: Vec::new(),
         };

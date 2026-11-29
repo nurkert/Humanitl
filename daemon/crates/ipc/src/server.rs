@@ -85,7 +85,7 @@ use crate::{
 /// sein alter Name kommen erst mit
 /// [`IpcServer::with_sandbox`] dazu, also genau dann, wenn dieser Daemon
 /// wirklich eine Sandbox planen und starten kann (HUM-040, HUM-376).
-pub const CAPABILITIES: &[&str] = &["hold", "proxy.h1"];
+pub const CAPABILITIES: &[&str] = &["hold", "proxy.h1", crate::status::CAPABILITY];
 
 /// Vorgabe für `ListFlowsRequest.limit`, wie im Vertrag beschrieben.
 pub const DEFAULT_PAGE_LIMIT: usize = 200;
@@ -184,6 +184,61 @@ pub struct IpcServer {
     /// Pfaden dieses Dienstes ([`humanitl_config::PolicyLocks::of_policy`]).
     /// Tests setzen eine.
     policy_locks: Option<humanitl_config::PolicyLocks>,
+    /// Das Gedächtnis der RPC `Sessions` (GitHub #144): `revision` und die
+    /// Zählung der Schichten, für jeden Abonnenten dieselben.
+    status: crate::status::StatusService,
+    /// Wann zuletzt ein Abonnent hinter den Ereignisstrom fiel (`LIMIT_006`),
+    /// für die Probleme des Hintergrunddiensts.
+    lags: Arc<LagRecord>,
+    /// Was die Anfragen jeder Sitzung ergaben, unabhängig davon, wie lange
+    /// die Registry sie behält (GitHub #144).
+    ledger: Arc<crate::status::outcomes::Ledger>,
+    /// Die festgelegten Uhrzeiten der Fristen (GitHub #144).
+    deadlines: Arc<crate::status::outcomes::Deadlines>,
+}
+
+/// Wann zuletzt ein Abonnent hinter den Ereignisstrom fiel (GitHub #144).
+#[derive(Debug, Default)]
+struct LagRecord {
+    /// Sekunden seit 1970; 0, solange keiner fiel.
+    last: std::sync::atomic::AtomicU64,
+    /// Wie viele Ereignisse dabei zusammen fehlten.
+    dropped: std::sync::atomic::AtomicU64,
+}
+
+impl LagRecord {
+    /// So lange gilt ein übergelaufener Puffer als Problem.
+    const RECENT: Duration = Duration::from_secs(60);
+
+    fn note(&self, dropped: u64) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs());
+        self.last.store(now, std::sync::atomic::Ordering::Relaxed);
+        self.dropped
+            .fetch_add(dropped, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// `LIMIT_006`, wenn in der letzten Minute ein Abonnent zurückfiel.
+    fn problem(&self) -> Option<Diagnostic> {
+        let last = self.last.load(std::sync::atomic::Ordering::Relaxed);
+        if last == 0 {
+            return None;
+        }
+        let at = std::time::UNIX_EPOCH + Duration::from_secs(last);
+        let recent = std::time::SystemTime::now()
+            .duration_since(at)
+            .map_or(true, |since| since < Self::RECENT);
+        recent.then(|| {
+            Diagnostic::builder(codes::LIMIT_006, Severity::Warning)
+                .why(format!(
+                    "a client fell behind the event stream within the last minute and reloads; {} \
+                     events were dropped for it so far (limits.event_buffer)",
+                    self.dropped.load(std::sync::atomic::Ordering::Relaxed)
+                ))
+                .build()
+        })
+    }
 }
 
 /// Woraus der Update-RPC liest (HUM-382).
@@ -305,7 +360,7 @@ impl IpcServer {
                 "the LLM endpoint probe is not available in this background service"
             );
         }
-        Self {
+        let server = Self {
             registry,
             queue,
             info: v1::Info {
@@ -362,7 +417,13 @@ impl IpcServer {
             config_events: crate::config_events::ConfigEvents::new(),
             app_requests: crate::app_requests::AppRequests::new(),
             policy_locks: None,
-        }
+            status: crate::status::StatusService::new(),
+            lags: Arc::new(LagRecord::default()),
+            ledger: Arc::default(),
+            deadlines: Arc::default(),
+        };
+        feed_ledger(&server.registry, Arc::clone(&server.ledger));
+        server
     }
 
     /// Derselbe Dienst mit diesen Sperren einer Firmenvorgabe (HUM-534); für
@@ -900,11 +961,13 @@ impl IpcServer {
         // Jeder Wechsel der Pause nennt den Daemon, von dem er stammt
         // (HUM-407): dieselbe Kennung wie `Info.session_id`.
         let instance = self.info.session_id.clone();
+        let lags = Arc::clone(&self.lags);
         let live = BroadcastStream::new(self.registry.subscribe()).map(move |item| {
             let event = match item {
                 Ok(event) => event,
                 Err(BroadcastStreamRecvError::Lagged(n)) => {
                     log_lagged(n);
+                    lags.note(n);
                     // Unter den verlorenen Ereignissen kann der eine Befund
                     // sein, mit dem eine Störung der Aufzeichnung begann; er
                     // kommt nur einmal. Hinter `Lagged` folgt deshalb, was
@@ -1036,12 +1099,23 @@ impl IpcServer {
     /// Ankunft geordnet, weil `cursor` und `since_flow_id` auf Flow-Ids
     /// zeigen; [`FlowId`] ist ein UUID der Fassung 7 und damit selbst die Zeitachse.
     fn summaries(&self) -> Vec<v1::FlowSummary> {
-        let mut rows = self.registry.list(&FlowFilter::default());
-        rows.sort_unstable_by_key(|row| row.id);
-        rows.into_iter()
-            .filter_map(|row| self.registry.get(row.id))
-            .map(|record| convert::record_to_summary(&record, self.domains.as_deref()))
-            .collect()
+        summaries_of(&self.registry, self.domains.as_deref())
+    }
+
+    /// Die Quelle der RPC `Sessions` über diesem Dienst (GitHub #144).
+    fn status_source(&self) -> Arc<dyn crate::status::StatusSource> {
+        Arc::new(DaemonStatusSource {
+            queue: Arc::clone(&self.queue),
+            registry: Arc::clone(&self.registry),
+            sandbox: self.sandbox.clone(),
+            intercept: self.intercept.clone(),
+            recorder: self.recorder.clone(),
+            audit: self.audit.clone(),
+            lags: Arc::clone(&self.lags),
+            version: self.info.daemon_version.clone(),
+            ledger: Arc::clone(&self.ledger),
+            deadlines: Arc::clone(&self.deadlines),
+        })
     }
 
     /// Eine Seite der Flow-Historie.
@@ -1733,6 +1807,172 @@ async fn preview_of(recorder: &Recorder, detail: &RecordedDetail) -> String {
     }
 }
 
+/// Jeder Flow der Registry in ihrer Wire-Form, nach Ankunft.
+fn summaries_of(registry: &FlowRegistry, domains: Option<&DomainTable>) -> Vec<v1::FlowSummary> {
+    let mut rows = registry.list(&FlowFilter::default());
+    rows.sort_unstable_by_key(|row| row.id);
+    rows.into_iter()
+        .filter_map(|row| registry.get(row.id))
+        .map(|record| convert::record_to_summary(&record, domains))
+        .collect()
+}
+
+/// Füttert das Gedächtnis der Enden mit jedem Ereignis der Registry, im
+/// selben Augenblick, in dem die Registry es fortschreibt (GitHub #144):
+/// Der Datensatz ist dann noch da, auch wenn die Registry ihn gleich danach
+/// vergisst, und kein Rückstand eines Zuhörers verliert ein Ende.
+fn feed_ledger(registry: &FlowRegistry, ledger: Arc<crate::status::outcomes::Ledger>) {
+    registry.observe_with(Arc::new(move |event, record| {
+        // Was das Ledger nicht braucht (`ResponseChunk` vor allem), kostet
+        // unter der Sperre des Datensatzes nichts.
+        if !crate::status::outcomes::Ledger::wants(event) {
+            return;
+        }
+        let facts = crate::status::outcomes::FlowFacts {
+            session_id: record.session.to_string(),
+            host: record.request.authority.host.to_string(),
+            error: record.error.clone().unwrap_or_default(),
+            passthrough: record.decision_source == Some(humanitl_core::DecisionSource::Passthrough),
+            peer: record.peer,
+            code: record
+                .send_refusal
+                .as_ref()
+                .map(|diagnostic| diagnostic.code.as_str().to_owned())
+                .unwrap_or_default(),
+        };
+        let id = record.id;
+        ledger.observe(event, &|flow| (flow == id).then(|| facts.clone()));
+    }));
+}
+
+/// Woraus der echte Daemon den Stand seiner Sitzungen baut (GitHub #144):
+/// die Sandbox für die Sitzung, die Warteschlange für die gehaltenen
+/// Anfragen, die Registry für die Flows, und für die Probleme des Diensts
+/// Aufzeichnung, Audit-Log und Ereignisstrom.
+struct DaemonStatusSource {
+    queue: Arc<HoldQueue>,
+    registry: Arc<FlowRegistry>,
+    sandbox: Option<SandboxService>,
+    intercept: Option<Arc<humanitl_core::InterceptPause>>,
+    recorder: Option<Recorder>,
+    audit: Option<AuditHandle>,
+    lags: Arc<LagRecord>,
+    version: String,
+    ledger: Arc<crate::status::outcomes::Ledger>,
+    deadlines: Arc<crate::status::outcomes::Deadlines>,
+}
+
+impl crate::status::StatusSource for DaemonStatusSource {
+    fn sessions(&self) -> Vec<crate::status::snapshot::SessionFacts> {
+        let sessions: Vec<crate::status::snapshot::SessionFacts> = self
+            .sandbox
+            .as_ref()
+            .and_then(SandboxService::status_facts)
+            .into_iter()
+            .collect();
+        // Eine Sitzung, die nicht mehr läuft, braucht ihre Liste der letzten
+        // Enden nicht mehr (GitHub #144).
+        let live: Vec<String> = sessions
+            .iter()
+            .map(|facts| facts.sandbox.session_id.clone())
+            .collect();
+        self.ledger.compact(&live);
+        sessions
+    }
+
+    fn holding(&self) -> crate::status::snapshot::Holding {
+        // Die Frist steht in der Warteschlange als `Instant`; ihre Uhrzeit
+        // wird einmal festgelegt und bleibt (`Deadlines`).
+        let holds: Vec<crate::status::snapshot::Hold> = self
+            .queue
+            .pending_ids()
+            .into_iter()
+            .filter_map(|id| {
+                let deadline = self.queue.deadline(id)?;
+                let session = self.registry.get(id)?.session;
+                let flow_id = id.to_string();
+                Some(crate::status::snapshot::Hold {
+                    deadline: self.deadlines.wall(&flow_id, deadline),
+                    flow_id,
+                    session_id: session.to_string(),
+                })
+            })
+            .collect();
+        let held: Vec<String> = holds.iter().map(|hold| hold.flow_id.clone()).collect();
+        self.deadlines.keep_only(&held);
+        crate::status::snapshot::Holding {
+            holds,
+            queue_bytes: self.queue.queue_bytes(),
+        }
+    }
+
+    fn outcomes(
+        &self,
+        session_id: &str,
+        detached: Option<std::time::SystemTime>,
+    ) -> crate::status::outcomes::Outcomes {
+        self.ledger.outcomes(session_id, detached)
+    }
+
+    fn paused(&self) -> bool {
+        self.intercept
+            .as_deref()
+            .is_some_and(|pause| pause.status().paused_since.is_some())
+    }
+
+    fn problems(&self) -> Vec<Diagnostic> {
+        let mut problems: Vec<Diagnostic> = self
+            .recorder
+            .as_ref()
+            .map(Recorder::outage)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, diagnostic)| diagnostic)
+            .collect();
+        if let Some(dropped) = self
+            .audit
+            .as_ref()
+            .map(AuditHandle::dropped)
+            .filter(|dropped| *dropped > 0)
+        {
+            problems.push(
+                Diagnostic::builder(codes::AUDIT_006, Severity::Error)
+                    .why(format!(
+                        "{dropped} audit event(s) were never written: the audit writer had \
+                         already ended"
+                    ))
+                    .build(),
+            );
+        }
+        if let Some(lost) = self
+            .audit
+            .as_ref()
+            .map(AuditHandle::events_dropped)
+            .filter(|lost| *lost > 0)
+        {
+            problems.push(
+                Diagnostic::builder(codes::LIMIT_006, Severity::Warning)
+                    .why(format!(
+                        "{lost} flow event(s) never reached the tamper-evident log: its writer \
+                         fell behind the event stream, and the log records only the gap \
+                         (audit.events_dropped)"
+                    ))
+                    .build(),
+            );
+        }
+        problems.extend(self.lags.problem());
+        problems
+    }
+
+    fn version(&self) -> String {
+        self.version.clone()
+    }
+
+    fn wakes(&self) -> crate::status::Wakes {
+        crate::status::Wakes::Core(self.registry.subscribe())
+    }
+}
+
 /// Zerlegt einen Body in die Stücke, die `GetBody` streamt.
 ///
 /// Die Stückelung selbst steht in [`crate::body::chunks`], damit der Fake
@@ -1753,6 +1993,19 @@ impl v1::humanitl_server::Humanitl for IpcServer {
     type TerminalStream = BoxStream<Result<v1::TerminalOutput, Status>>;
     type DiscoverLlmStream = BoxStream<Result<v1::DiscoverResult, Status>>;
     type UpdateStream = BoxStream<Result<v1::UpdateEvent, Status>>;
+    type SessionsStream = BoxStream<Result<v1::SessionsEvent, Status>>;
+
+    /// Der Stand jeder Sitzung (GitHub #144, [`crate::status`]).
+    async fn sessions(
+        &self,
+        request: Request<v1::SessionsRequest>,
+    ) -> Result<Response<Self::SessionsStream>, Status> {
+        let stream = self
+            .status
+            .answer(self.status_source(), request.into_inner())
+            .map(Ok);
+        Ok(Response::new(Box::pin(stream)))
+    }
 
     async fn get_info(&self, _request: Request<()>) -> Result<Response<v1::Info>, Status> {
         let mut info = self.info.clone();
@@ -3525,7 +3778,312 @@ mod tests {
         let mut expected: Vec<&str> = CAPABILITIES.to_vec();
         expected.push("update");
         assert_eq!(info.capabilities, expected);
+        // Der Stand der Sitzungen (GitHub #144).
+        assert!(
+            info.capabilities
+                .iter()
+                .any(|name| name == "sessions.status")
+        );
         assert!(!info.session_id.is_empty());
+    }
+
+    /// Ohne Sandbox gibt es keine Sitzung zu melden; `Sessions` antwortet mit
+    /// dem Stand des Hintergrunddiensts allein und endet (GitHub #144).
+    #[tokio::test]
+    async fn sessions_without_a_sandbox_answer_with_the_daemon_alone() {
+        use tokio_stream::StreamExt as _;
+        let queue = queue();
+        let server = server(&queue);
+        let events: Vec<v1::SessionsEvent> = server
+            .sessions(Request::new(v1::SessionsRequest::default()))
+            .await
+            .unwrap()
+            .into_inner()
+            .map(Result::unwrap)
+            .collect()
+            .await;
+        assert_eq!(events.len(), 1, "{events:?}");
+        let Some(v1::sessions_event::Event::Daemon(daemon)) = &events[0].event else {
+            panic!("only the daemon: {events:?}");
+        };
+        assert_eq!(daemon.sessions, 0);
+        assert_eq!(daemon.state, v1::ServiceState::Running as i32);
+        assert_eq!(daemon.version, env!("CARGO_PKG_VERSION"));
+    }
+
+    /// Treibt `flow` durch `inputs` und veröffentlicht jedes Ereignis, wie
+    /// es der Handler täte.
+    fn drive(queue: &HoldQueue, flow: &mut Flow, inputs: Vec<TransitionInput>) {
+        for input in inputs {
+            let event = flow.apply(input, SystemTime::now()).unwrap();
+            queue.publish(event);
+        }
+    }
+
+    /// Wartet, bis `ready` gilt, höchstens zwei Sekunden.
+    async fn until(mut ready: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if ready() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Eine abgelaufene Frist und die letzte nicht zugestellte Anfrage
+    /// bleiben im Status, auch wenn die Registry den Flow vergisst
+    /// (`limits.registry_max_finished_flows = 1`, GitHub #144).
+    /// Mutationsbeweis: Wer `outcomes` aus den Zeilen der Registry liest
+    /// (`Outcomes::from_flows`), verliert beides und macht diesen Test rot.
+    #[tokio::test]
+    async fn expiries_and_the_last_block_outlive_the_registry() {
+        let limits = Limits {
+            registry_max_finished_flows: 1,
+            ..Limits::default()
+        };
+        let queue = Arc::new(HoldQueue::with_registry(
+            &limits,
+            Arc::new(FlowRegistry::new(&limits)),
+        ));
+        let session = SessionId::new();
+        let server = IpcServer::new(Arc::clone(&queue), &Config::default(), Some(session));
+        let source = server.status_source();
+
+        let mut expired = analyzed(session, "expired.example");
+        queue
+            .registry()
+            .insert(FlowRecord::new(&expired, &ConnMeta::plain(session)));
+        queue.publish(expired.received_event());
+        drive(
+            &queue,
+            &mut expired,
+            vec![
+                TransitionInput::Hold {
+                    deadline: std::time::Instant::now(),
+                    queue_bytes: 0,
+                    queue_count: 1,
+                },
+                TransitionInput::Timeout,
+                TransitionInput::Record,
+            ],
+        );
+        let mut delivered = analyzed(session, "delivered.example");
+        queue
+            .registry()
+            .insert(FlowRecord::new(&delivered, &ConnMeta::plain(session)));
+        queue.publish(delivered.received_event());
+        drive(
+            &queue,
+            &mut delivered,
+            vec![
+                TransitionInput::Hold {
+                    deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
+                    queue_bytes: 0,
+                    queue_count: 1,
+                },
+                TransitionInput::Decide {
+                    decision: humanitl_core::Decision::Allow,
+                    source: humanitl_core::DecisionSource::User,
+                },
+                TransitionInput::Forward,
+                TransitionInput::Respond { status: 200 },
+                TransitionInput::Record,
+            ],
+        );
+        let key = session.to_string();
+        until(|| {
+            queue.registry().get(expired.id).is_none()
+                && source.outcomes(&key, None).last_failure.is_some()
+        })
+        .await;
+        assert!(
+            queue.registry().get(expired.id).is_none(),
+            "the registry forgot the expired flow"
+        );
+        let outcomes = source.outcomes(&key, None);
+        assert_eq!(outcomes.expired, 1);
+        let last = outcomes.last_failure.expect("the last block stays");
+        assert_eq!(last.flow_id, expired.id.to_string());
+        assert_eq!(last.host, "expired.example");
+        assert_eq!(last.outcome, humanitl_core::why::WhyOutcome::DeadlinePassed);
+    }
+
+    /// Eine Antwort der Durchreiche hält fest, mit welcher Adresse der Weg zu
+    /// ihrem Host verband (GitHub #144): Aus ihr wird die Lage des
+    /// Modellservers.
+    #[tokio::test]
+    async fn an_answered_passthrough_tells_the_status_where_the_model_server_is() {
+        let queue = queue();
+        let session = SessionId::new();
+        let server = IpcServer::new(Arc::clone(&queue), &Config::default(), Some(session));
+        let source = server.status_source();
+        let key = session.to_string();
+        assert_eq!(source.outcomes(&key, None).llm_peer, None);
+
+        let mut flow = analyzed(session, "llama.example");
+        queue
+            .registry()
+            .insert(FlowRecord::new(&flow, &ConnMeta::plain(session)));
+        queue.publish(flow.received_event());
+        drive(
+            &queue,
+            &mut flow,
+            vec![
+                TransitionInput::Decide {
+                    decision: humanitl_core::Decision::Allow,
+                    source: humanitl_core::DecisionSource::Passthrough,
+                },
+                TransitionInput::Forward,
+            ],
+        );
+        let public: std::net::IpAddr = "93.184.216.34".parse().unwrap();
+        queue.registry().set_peer(flow.id, public);
+        drive(
+            &queue,
+            &mut flow,
+            vec![TransitionInput::Respond { status: 200 }],
+        );
+        until(|| source.outcomes(&key, None).llm_peer.is_some()).await;
+        assert_eq!(
+            source.outcomes(&key, None).llm_peer,
+            Some(("llama.example".to_owned(), public))
+        );
+        assert_eq!(
+            humanitl_core::net::reach_of(public),
+            humanitl_core::net::Reach::Cloud
+        );
+    }
+
+    /// Die Quelle des Daemons mit einer erfundenen Sitzung davor.
+    struct WithSession {
+        inner: Arc<dyn crate::status::StatusSource>,
+        session: String,
+    }
+    impl crate::status::StatusSource for WithSession {
+        fn sessions(&self) -> Vec<crate::status::snapshot::SessionFacts> {
+            let mut facts = crate::status::tests::facts();
+            facts.sandbox.session_id.clone_from(&self.session);
+            vec![facts]
+        }
+        fn holding(&self) -> crate::status::snapshot::Holding {
+            self.inner.holding()
+        }
+        fn outcomes(
+            &self,
+            session_id: &str,
+            detached: Option<SystemTime>,
+        ) -> crate::status::outcomes::Outcomes {
+            self.inner.outcomes(session_id, detached)
+        }
+        fn paused(&self) -> bool {
+            self.inner.paused()
+        }
+        fn problems(&self) -> Vec<Diagnostic> {
+            self.inner.problems()
+        }
+        fn version(&self) -> String {
+            self.inner.version()
+        }
+        fn wakes(&self) -> crate::status::Wakes {
+            self.inner.wakes()
+        }
+    }
+
+    /// Ein gehaltener Flow, dessen Frist nur herunterzählt, ändert den Stand
+    /// nicht: Die Uhrzeit seiner Frist steht fest (GitHub #144).
+    /// Mutationsbeweis: Wer sie bei jedem Bau aus „jetzt plus Rest" rechnet,
+    /// erzeugt mit jedem Takt einen neuen Schnappschuss und macht diesen Test
+    /// rot.
+    #[tokio::test(start_paused = true)]
+    async fn a_countdown_sends_no_second_snapshot() {
+        use tokio_stream::StreamExt as _;
+
+        let queue = queue();
+        let session = SessionId::new();
+        let server = IpcServer::new(Arc::clone(&queue), &Config::default(), Some(session));
+        let mut flow = analyzed(session, "held.example");
+        queue
+            .registry()
+            .insert(FlowRecord::new(&flow, &ConnMeta::plain(session)));
+        queue.publish(flow.received_event());
+        let holder = Arc::clone(&queue);
+        let (held_tx, held_rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            let waiting = holder.hold(&mut flow, deadline).unwrap();
+            let _ = held_tx.send(());
+            let _ = waiting.await;
+        });
+        held_rx.await.unwrap();
+
+        let source = Arc::new(WithSession {
+            inner: server.status_source(),
+            session: session.to_string(),
+        });
+        let mut stream = crate::status::StatusService::new().answer(
+            source,
+            v1::SessionsRequest {
+                session_ids: Vec::new(),
+                follow: true,
+            },
+        );
+        let mut snapshots = Vec::new();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while let Some(event) = stream.next().await {
+                if let Some(v1::sessions_event::Event::Snapshot(status)) = event.event {
+                    snapshots.push(status);
+                }
+            }
+        })
+        .await;
+        assert_eq!(
+            snapshots.len(),
+            1,
+            "a countdown is no change: {snapshots:?}"
+        );
+        assert_eq!(
+            snapshots[0].holds.as_ref().map(|holds| holds.count),
+            Some(1)
+        );
+    }
+
+    /// Ereignisse, die das Audit-Log nie erreichten (`audit.events_dropped`),
+    /// sind ein Problem des Hintergrunddiensts (GitHub #144).
+    #[tokio::test]
+    async fn events_the_audit_log_lost_are_a_problem_of_the_daemon() {
+        let (_dir, writer) = discover_log();
+        let queue = queue();
+        let server = server(&queue).with_audit(writer.handle());
+        assert!(server.status_source().problems().is_empty());
+        writer.handle().record(
+            None,
+            humanitl_audit::RecordKind::AuditEventsDropped(
+                humanitl_audit::kinds::AuditEventsDropped {
+                    dropped: 9,
+                    open_flows: 1,
+                },
+            ),
+        );
+        let problems = server.status_source().problems();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].code, codes::LIMIT_006);
+        assert!(
+            problems[0].why.contains("9 flow event"),
+            "{}",
+            problems[0].why
+        );
+    }
+
+    /// Ein Abonnent, der hinter den Ereignisstrom fiel, ist eine Minute lang
+    /// ein Problem des Hintergrunddiensts (`LIMIT_006`, GitHub #144).
+    #[test]
+    fn a_recent_lag_is_a_problem_of_the_daemon() {
+        let lags = super::LagRecord::default();
+        assert!(lags.problem().is_none());
+        lags.note(7);
+        let problem = lags.problem().expect("a recent lag");
+        assert_eq!(problem.code, codes::LIMIT_006);
+        assert!(problem.why.contains('7'), "{}", problem.why);
     }
 
     /// `Doctor` antwortet seit HUM-075 und misst dabei nichts im Netz.

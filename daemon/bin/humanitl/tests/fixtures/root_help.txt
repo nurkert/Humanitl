@@ -12,7 +12,7 @@ Decide:
   rules      List, add, change, reorder, dry-run and reload rules
   egress     Show and check the decision proxy behind Humanitl
 Inspect:
-  sessions   Show the session and who decides a request without a rule
+  sessions   Show what every session is doing
   flows      List and show recorded flows
   audit      Verify and export the tamper-evident log
   projects   List, show and clean up known projects

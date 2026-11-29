@@ -108,7 +108,7 @@ pub use crate::model::{
     ProxyResolve, PseudonymConfig, QemuConfig, RecorderConfig, ResolverConfig, SandboxBackendName,
     SandboxMode, SandboxRef, TerminalConfig, Theme, TlsConfig, UiConfig, UpdateConfig, WorkMode,
 };
-pub use crate::origin::{Origin, Resolved};
+pub use crate::origin::{Origin, Resolved, SESSION_SETTING_KEYS, SettingLevel, visible_level};
 pub use crate::paths::{
     APP_DIR, DIR_MODE, DataLocation, FILE_MODE, MAC_APP_DIR, Paths, RuntimeDir,
 };

@@ -425,3 +425,42 @@ async fn allow_private_belongs_to_the_rule_and_ends_with_it() {
         "and it says why: {body}"
     );
 }
+
+/// Eine Antwort der Durchreiche hält die Adresse fest, mit der der Weg zum
+/// Modell verband (GitHub #144): Daran ordnet der Status einer Sitzung ihren
+/// Modellserver ein. Vorher steht keine da.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answered_passthrough_keeps_the_address_it_connected_to() {
+    let upstream = FakeUpstream::ollama().await;
+    let port = upstream.port();
+    let proxy = ProxyBuilder::new()
+        .rules(&rules(port))
+        .allow_private(false)
+        .start()
+        .await;
+    let registry = std::sync::Arc::clone(proxy.queue.registry());
+    assert!(
+        registry
+            .list(&humanitl_proxy::FlowFilter::default())
+            .iter()
+            .all(|row| registry
+                .get(row.id)
+                .and_then(|record| record.peer)
+                .is_none())
+    );
+    let mut client = proxy.client().await;
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri(format!("http://127.0.0.1:{port}/api/tags"))
+        .header("host", format!("127.0.0.1:{port}"))
+        .body(Full::new(Bytes::new()))
+        .unwrap();
+    let response = client.send(request).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let peers: Vec<_> = registry
+        .list(&humanitl_proxy::FlowFilter::default())
+        .iter()
+        .filter_map(|row| registry.get(row.id).and_then(|record| record.peer))
+        .collect();
+    assert_eq!(peers, ["127.0.0.1".parse::<std::net::IpAddr>().unwrap()]);
+}

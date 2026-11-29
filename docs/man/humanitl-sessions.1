@@ -2,14 +2,14 @@
 .el .ds Aq '
 .TH humanitl-sessions 1 "" Humanitl "Humanitl Manual"
 .SH NAME
-humanitl\-sessions \- Show the session and who decides a request without a rule
+humanitl\-sessions \- Show what every session is doing
 .SH SYNOPSIS
 \fBhumanitl sessions\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIsubcommands\fR]
 .SH DESCRIPTION
 .PP
-Show the session and who decides a request without a rule.
+Show what every session is doing.
 .PP
-With a subcommand, it shows what the agent left in the project during a session. Without a subcommand: the running session, or the one a start here would get, its state and the mode line: who decides a request without a rule, with \fBhold.ask_mode = "upstream"\fR the decision proxy as \fBHOST:PORT\fR and who resolves names.
+Without a subcommand: one block per session with every field of its status (requests that wait for a decision, the last block, isolation level, folder mode, network mode, model server, agent, changes and passed deadlines), the line of the background service, and below it the mode line: who decides a request without a rule, with \fBhold.ask_mode = "upstream"\fR the decision proxy as \fBHOST:PORT\fR and who resolves names. Without a running session, the state and mode line of the one a start here would get. \fBwatch\fR follows the status; \fBsummary\fR shows what the agent left in the project during a session.
 .SH OPTIONS
 .TP
 \fB\-\-json\fR
@@ -33,5 +33,8 @@ Print help (see a summary with \*(Aq\-h\*(Aq)
 .TP
 humanitl\-sessions\-summary(1)
 Show what a session in a sandbox changed in the project
+.TP
+humanitl\-sessions\-watch(1)
+Follow the status of every session as it changes
 .SH "SEE ALSO"
 \fBhumanitl\fR(1)

@@ -260,6 +260,7 @@ impl SessionResolver {
                     origins: std::collections::BTreeMap::new(),
                     profiles: Vec::new(),
                     diagnostics: Vec::new(),
+                    beneath: std::collections::BTreeMap::new(),
                 },
             )
         }

@@ -18,6 +18,8 @@
 //! - [`shell`] Werte als Wörter der Shell für Behebungsvorschläge
 //! - [`sandbox_notice`] was ein Sandbox-Backend während einer Sitzung meldet
 //!   (HUM-477)
+//! - [`net`] wo eine Adresse liegt, für den Stand einer Sitzung (GitHub #144)
+//! - [`why`] wie eine Anfrage endete (ADR-0026 Punkt 3)
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
@@ -32,12 +34,14 @@ pub mod host;
 pub mod http;
 pub mod ids;
 pub mod intercept;
+pub mod net;
 pub mod rule;
 pub mod sandbox_notice;
 pub mod secret_mask;
 pub mod shell;
 pub mod terminal;
 pub mod time;
+pub mod why;
 
 /// Zweiter Name für [`diagnostics`], wie ihn HUM-063 verwendet.
 pub use crate::diagnostics as diag;

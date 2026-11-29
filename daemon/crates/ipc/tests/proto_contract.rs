@@ -1621,6 +1621,15 @@ const EXPECTED_RPCS: &[(&str, &str, &str, bool, bool)] = &[
         false,
         false,
     ),
+    // Der Stand jeder Sitzung (GitHub #144): ein Strom vollständiger
+    // Schnappschüsse.
+    (
+        "Sessions",
+        ".humanitl.v1.SessionsRequest",
+        ".humanitl.v1.SessionsEvent",
+        false,
+        true,
+    ),
 ];
 
 #[test]
