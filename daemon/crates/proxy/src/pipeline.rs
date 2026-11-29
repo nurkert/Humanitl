@@ -604,6 +604,7 @@ impl RulesPipeline {
 /// als fünfzehn Minuten gewarnt wurde, `total` alle Funde der Anfrage. Der zweite Satz sagt, warum die
 /// übrigen fehlen, und dass keiner verloren ist.
 #[must_use]
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 fn llm_warning_sentence(host: &str, new: usize, total: usize) -> String {
     format!(
         "this request to your language model at {host} carries potential secret(s) or personal \

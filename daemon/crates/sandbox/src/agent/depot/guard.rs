@@ -166,11 +166,11 @@ fn check_maintenance(request: &PlanRequest<'_>) -> Result<(), Diagnostic> {
             return refused("carries an agent program other than the one it runs");
         }
     } else if depot.maintenance_program.is_some() {
-        return refused("names an agent to run without its depot mount");
+        return refused("names an agent to run without the mount of its isolated installation");
     }
     if profile.mounts.work.dst != Path::new(MAINTENANCE_HOME_DST) {
         return refused(&format!(
-            "puts its work directory at {} instead of {MAINTENANCE_HOME_DST}",
+            "puts its working directory at {} instead of {MAINTENANCE_HOME_DST}",
             profile.mounts.work.dst.display()
         ));
     }
@@ -181,7 +181,7 @@ fn check_maintenance(request: &PlanRequest<'_>) -> Result<(), Diagnostic> {
         return refused("binds further places of the host");
     }
     if depot.maintenance_home.as_deref() != Some(session.work_src.as_path()) {
-        return refused("names another directory than its own work directory");
+        return refused("names another directory than its own working directory");
     }
     Ok(())
 }

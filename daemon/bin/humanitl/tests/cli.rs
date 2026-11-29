@@ -2639,8 +2639,9 @@ fn sandbox_attach_speaks_the_terminal_rpc() {
     // aus dem Bild des Agenten (`tests/tty.rs`). Ohne diese Messung wäre der
     // Rahmen ein Feld, das niemand anzeigt.
     assert!(
-        stdout(&output)
-            .contains("\r\n[humanitl] fake daemon: a request would wait for you here\r\n"),
+        stdout(&output).contains(
+            "\r\n[humanitl] fake background service: a request would wait for you here\r\n"
+        ),
         "the notice of the daemon stands in its own line: {:?}",
         stdout(&output)
     );

@@ -105,12 +105,12 @@ To end the session, quit Claude Code as usual, or stop it in the app on the Sand
 ## 5. Clean up
 
 **Changes.** What happened to the folder depends on the folder mode of the first-start screen.
-When its line of defaults said `disposable folder`, the agent wrote into a working copy, not
-into `~/shop`. When it said `folder read-write`, this system cannot keep a working copy here
+When its line of defaults said `Working copy`, the agent wrote into a working copy, not
+into `~/shop`. When it said `Direct into the project folder`, this system cannot keep a working copy here
 (the default `auto` then falls back to direct writes, and the start names the reason with
 `SANDBOX_033`): the agent wrote straight into `~/shop`, and there is nothing to decide. Whoever
 needs writes kept out of the folder starts with `humanitl go claude --disposable`, or chooses
-`disposable folder` under "Customize…"; where the system cannot do that, the start refuses with
+`Working copy` under "Customize…"; where the system cannot do that, the start refuses with
 `SANDBOX_030` instead of writing into the folder.
 
 After a session with a working copy that ends at a terminal, the command lists the changes and asks: `[a]pply

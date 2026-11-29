@@ -1256,7 +1256,7 @@ impl ShellDoor {
             let mut control = SendAncillaryBuffer::new(&mut space);
             let fds = [follower];
             if !control.push(SendAncillaryMessage::ScmRights(&fds)) {
-                return Err(refused("cannot attach the terminal to the request"));
+                return Err(refused("cannot pass the terminal along with the request"));
             }
             sendmsg(
                 socket,

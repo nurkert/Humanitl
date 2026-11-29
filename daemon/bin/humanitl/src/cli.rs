@@ -848,7 +848,7 @@ pub struct GoArgs {
     #[arg(long)]
     pub ro: bool,
 
-    /// Start at the isolation level Own kernel (a guest kernel of its own)
+    /// Start at the isolation level "Own kernel" (a guest kernel of its own)
     /// for this start: raises `sandbox.min_isolation` to "kernel" like
     /// --sandbox-min-isolation kernel. Where that level is not available the
     /// start is refused with its finding; it never falls back to a weaker

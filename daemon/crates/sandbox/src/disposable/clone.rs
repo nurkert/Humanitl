@@ -141,6 +141,7 @@ pub(crate) fn volume_problem(kind: &str, project: &Path) -> Option<String> {
 }
 
 /// Warum `clonefile` scheiterte, in den Worten des Menschen.
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 pub(crate) fn clone_problem(err: Errno, project: &Path, layer: &Path) -> String {
     match err {
         Errno::XDEV => format!(

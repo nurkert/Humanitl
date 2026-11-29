@@ -105,7 +105,7 @@ void main() {
     expect(client.proposalCalls.single.$1, '/home/dev/fresh');
     expect(
       tester.widget<Text>(find.byKey(const Key('first-start-defaults'))).data,
-      'Claude Code from the host · disposable folder · shared kernel · '
+      'Claude Code from the host · Working copy · Namespaces · '
       'ask in the app · model server local · profile default',
     );
     // Die Felder stehen erst hinter „Anpassen…".
@@ -155,22 +155,22 @@ void main() {
     await _customize(tester);
 
     expect(find.byKey(const Key('first-start-field-isolation')), findsOne);
-    expect(_segment(tester, 'isolation', 'shared kernel').enabled, isTrue);
-    expect(_segment(tester, 'isolation', 'kernel level').enabled, isFalse);
+    expect(_segment(tester, 'isolation', 'Namespaces').enabled, isTrue);
+    expect(_segment(tester, 'isolation', 'Own kernel').enabled, isFalse);
     final Text reason = tester.widget<Text>(
       find.descendant(
         of: find.byKey(const Key('first-start-reason-isolation-kernel')),
         matching: find.byType(Text),
       ),
     );
-    expect(reason.data, startsWith('kernel level: '));
+    expect(reason.data, startsWith('Own kernel: '));
     expect(reason.data, contains('/dev/kvm'));
 
     final int asked = client.proposalCalls.length;
     await tester.tap(
       find.descendant(
         of: find.byKey(const Key('first-start-options-isolation')),
-        matching: find.text('kernel level'),
+        matching: find.text('Own kernel'),
       ),
       warnIfMissed: false,
     );
@@ -203,7 +203,7 @@ void main() {
     );
     expect(locked.data, contains('/etc/humanitl/policy.toml'));
     // Ein ungesperrtes Feld daneben bleibt wählbar.
-    expect(_segment(tester, 'folder_mode', 'folder read-only').enabled, isTrue);
+    expect(_segment(tester, 'folder_mode', 'Read only').enabled, isTrue);
   });
 
   testWidgets('Enter on an option chooses it and asks the daemon again; it '
@@ -380,7 +380,10 @@ void main() {
       findsOneWidget,
     );
     expect(_segment(tester, 'agent_source', 'host').enabled, isTrue);
-    expect(_segment(tester, 'agent_source', 'agent depot').enabled, isFalse);
+    expect(
+      _segment(tester, 'agent_source', 'installed in isolation').enabled,
+      isFalse,
+    );
     final Text reason = tester.widget<Text>(
       find.descendant(
         of: find.byKey(const Key('first-start-reason-agent_source-depot')),
@@ -393,7 +396,7 @@ void main() {
     // Die Zeile der Vorgaben nennt die Quelle beim Agenten, nicht doppelt.
     expect(
       tester.widget<Text>(find.byKey(const Key('first-start-defaults'))).data,
-      isNot(contains('agent depot')),
+      isNot(contains('installed in isolation')),
     );
   });
 
@@ -415,7 +418,7 @@ void main() {
       tester
           .widget<Text>(find.byKey(const Key('first-start-value-agent_source')))
           .data,
-      'agent depot',
+      'installed in isolation',
     );
     final Text locked = tester.widget<Text>(
       find.descendant(
@@ -457,7 +460,7 @@ void main() {
     await tester.tap(
       find.descendant(
         of: find.byKey(const Key('first-start-options-folder_mode')),
-        matching: find.text('folder read-only'),
+        matching: find.text('Read only'),
       ),
     );
     await _settle(tester);

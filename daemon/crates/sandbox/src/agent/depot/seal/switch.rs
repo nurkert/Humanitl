@@ -94,7 +94,7 @@ fn hold(paths: &Paths) -> Result<Held, Diagnostic> {
         .map_err(|found| {
             unavailable(
                 &format!(
-                    "another switch of the encryption holds the depot ({})",
+                    "another switch of the encryption holds the isolated installation ({})",
                     found.why
                 ),
                 None,
@@ -236,8 +236,8 @@ fn switch_held(
                 return Err(unopened(
                     depot.agent(),
                     &file,
-                    "is not sealed, and the depot is (a damaged header or a format this daemon \
-                     does not know)",
+                    "is not sealed, and the isolated installation is (a damaged header or a format \
+                     this background service does not know)",
                 ));
             }
             found.push((depot.clone(), file, bytes));
@@ -531,8 +531,8 @@ fn sweep_temps(paths: &Paths) -> Result<(), Diagnostic> {
 fn check_key_id(agents: &Path, key: &SealKey) -> Result<(), Diagnostic> {
     match super::state_key_id(agents) {
         Some(recorded) if recorded != key.id() => Err(unavailable(
-            "the keyring entry humanitl/agents-depot holds another key than the one the depot \
-             was encrypted with",
+            "the keyring entry `humanitl/agents-depot` holds another key than the one the isolated \
+             installation was encrypted with",
             None,
         )),
         _ => Ok(()),

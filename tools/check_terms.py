@@ -55,12 +55,28 @@ attribute such as `#[arg(value_parser = ["host", "depot"])]`). Any other
 literal is text: `println!("daemon")` fails.
 
 A Rust surface with `select = "why"` reads only the literals that become
-the `why` of a diagnostic (#141): the argument of `.why(…)`, with a
-`format!` in it, the value bound by `let why = …;` or by the variable a
-`.why(name)` of the same file passes on, the value assigned by
-`x.why = …;`, and the field `why: …` of a struct literal. In the diagnostics register the area
+the `why` or the `title` of a diagnostic (#141): the argument of `.why(…)` and
+`.title(…)`, with a `format!` in it, the value bound by `let why = …;` or by
+the variable a `.why(name)` of the same file passes on, the value assigned by
+`x.why = …;`, the field `why: …` of a struct literal, and the value of each
+`let what = …;` of the same function that such a sentence names inline
+(`.why(format!("{what}, and …"))`). In the diagnostics register the area
 of an entry (`DAEMON_001 => "daemon", …`) and the fields `area` and `prefix`
 are names, not texts.
+
+It also reads what diagnostic helpers build (#168): the whole body of each
+helper, except its log lines (`tracing::warn!(…)`), and the arguments of
+every call to a helper's name in any file of the surface, a helper of
+another crate included (`work_dir_refused(dir, from, "it is not a
+directory")`). A helper is a function whose signature returns `Diagnostic`,
+a `DiagnosticBuilder`, `Box<Diagnostic>` or `Option<Diagnostic>`, found
+without a marker; a function that returns the sentence itself (`-> String`)
+is one when the comment line `// terms: diagnostic` stands among the comments
+and attributes above it. The return type finds the constructors of
+diagnostics, hundreds of them, so that a new one is read without anyone
+remembering a marker; only the rarer sentence builders carry one. Detection
+through `.why(helper(…))` was the alternative and is not used: it misses the
+literals handed to a helper as arguments, the common case.
 
 A markdown surface reads the lines outside fenced code blocks, on an English
 surface also outside `<!-- lang: de -->` blocks. Its `blocks` (globs, minus
@@ -84,6 +100,7 @@ import re
 import sys
 import tomllib
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -537,6 +554,9 @@ class RustScan:
     # The source with every literal, char literal and comment blanked out,
     # so that brackets and keywords can be found in the code alone.
     code: str = ""
+    # The diagnostic helpers defined in the file: name and the source range
+    # of the body, braces included (see `diagnostic_helpers`).
+    helpers: list[tuple[str, int, int]] = field(default_factory=list)
 
     def is_identifier(self, index: int) -> bool:
         """Whether the literal at [index] is an identifier, not a text."""
@@ -555,14 +575,81 @@ class RustScan:
             and (not entry[2] or any(s <= entry[1][0] < e for s, e in self.clap_items if entry[1]))
         ]
 
-    def why_texts(self) -> list[tuple[str, list[int], bool]]:
-        """The string literals that become the `why` of a diagnostic."""
-        regions = why_regions(self.code)
+    def why_texts(self, helpers: frozenset[str] = frozenset()) -> list[tuple[str, list[int], bool]]:
+        """The string literals that become the `why` of a diagnostic: in
+        the regions of `why_regions` with the locals their sentences name
+        inline (see `interpolated`), and outside log lines in the bodies of
+        this file's diagnostic helpers and in the arguments of every call to
+        one of [helpers] (see `helper_regions`)."""
+        why = why_regions(self.code)
+        calls = helper_regions(self.code, self.helpers, helpers)
+        regions = Spans(why + self.interpolated(Spans(why + calls)))
+        built = Spans(calls)
+        logs = Spans((m.end(), bracket_end(self.code, m.end(), 1)) for m in LOG_CALL.finditer(self.code))
+
+        def read(start: int) -> bool:
+            # A log line in a helper is read by people who run the service,
+            # not shown with the diagnostic.
+            return start in regions or (start in built and start not in logs)
+
         return [
             entry for index, entry in enumerate(self.strings)
-            if not entry[2] and not self.is_identifier(index)
-            and any(s <= self.starts[index] < e for s, e in regions)
+            if not entry[2] and not self.is_identifier(index) and read(self.starts[index])
         ]
+
+    def interpolated(self, spans: Spans) -> list[tuple[int, int]]:
+        """The values of the locals a sentence in [spans] names inline
+        (`{what}` in `.why(format!("{what}, and …"))`): each `let what = …;`
+        of the same function before that sentence, up to its semicolon."""
+        bodies = function_bodies(self.code)
+        regions = []
+        for index, (text, _, is_doc) in enumerate(self.strings):
+            start = self.starts[index]
+            if is_doc or start not in spans:
+                continue
+            names = set(INLINE_NAME.findall(text))
+            enclosing = [(s, e) for s, e in bodies if s <= start < e]
+            if not names or not enclosing:
+                continue
+            body = max(enclosing)  # the innermost function: the latest start
+            binding = re.compile(rf"\blet\s+(?:mut\s+)?(?:{'|'.join(sorted(names))})\b[^=;{{}}]*=(?!=)")
+            for match in binding.finditer(self.code, body[0], start):
+                regions.append((match.end(), bracket_end(self.code, match.end(), 0)))
+        return regions
+
+
+# A value named inline in a format string: `{what}`, `{what:?}`, not `{{`.
+INLINE_NAME = re.compile(r"(?<!\{)\{([a-z_][a-z0-9_]*)(?::[^{}]*)?\}")
+
+
+def function_bodies(code: str) -> list[tuple[int, int]]:
+    """The bodies of the functions in [code], braces included."""
+    bodies = []
+    for match in FN_ITEM.finditer(code):
+        body = bracket_end(code, match.end(), 1) + 1
+        while body < len(code) and code[body] not in "{;":
+            body += 1
+        if body < len(code) and code[body] == "{":
+            bodies.append((body, bracket_end(code, body + 1, 1) + 1))
+    return bodies
+
+
+class Spans:
+    """Source ranges, merged, for a quick `offset in spans`."""
+
+    def __init__(self, ranges: Iterable[tuple[int, int]]) -> None:
+        merged: list[list[int]] = []
+        for start, end in sorted(ranges):
+            if merged and start <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        self.starts = [start for start, _ in merged]
+        self.ends = [end for _, end in merged]
+
+    def __contains__(self, offset: int) -> bool:
+        index = bisect.bisect_right(self.starts, offset) - 1
+        return index >= 0 and offset < self.ends[index]
 
 
 # Where a `why` begins: the argument of `.why(…)`; the value bound to a
@@ -571,7 +658,7 @@ class RustScan:
 # `.why(detail.to_owned())`); the value assigned to a field `why`
 # (`diagnostic.why = format!(…);`); and the field `why` in a struct literal
 # (`Diagnostic { why: format!(…), … }`).
-WHY_CALL = re.compile(r"\.\s*why\s*\(")
+WHY_CALL = re.compile(r"\.\s*(?:why|title)\s*\(")
 WHY_ARGUMENT = re.compile(r"\.\s*why\s*\(\s*&?([a-z_][a-z0-9_]*)\s*(?:\.\s*(?:to_owned|to_string|into|clone)\s*\(\s*\)\s*)?\)")
 WHY_ASSIGNMENT = re.compile(r"\.\s*why\s*(?:\+=|=(?![=>]))")
 # `why:` as a field, not `why::` (a path) and not inside `{why:?}` (blanked).
@@ -618,6 +705,64 @@ def bracket_end(code: str, start: int, depth: int, comma: bool = False) -> int:
         elif depth == floor == 0 and (char == ";" or (comma and char == ",")):
             return i
     return len(code)
+
+
+# A diagnostic helper (#168): a function whose return value is a diagnostic,
+# or whose text ends up in one. Its signature returns `Diagnostic`, a
+# `DiagnosticBuilder`, `Box<Diagnostic>` or `Option<Diagnostic>` (a
+# `Result<_, Diagnostic>` does not count: the error is built in its body,
+# where `.why(…)` finds it), or the comment line `// terms: diagnostic` stands
+# among the comments and attributes above it (a helper that returns the
+# sentence, `fn reason(…) -> &'static str`).
+FN_ITEM = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^(){};]*>)?\s*\(")
+DIAGNOSTIC_RETURN = re.compile(
+    r"\s*->\s*(?:(?:Box|Option)\s*<\s*)?(?:\w+::)*Diagnostic(?:Builder\s*<[^<>]*>)?\s*>?\s*(?:where\b.*)?",
+    re.DOTALL,
+)
+# A log line (`tracing::warn!(…)`, `debug!(…)`): its text goes to the journal.
+LOG_CALL = re.compile(r"(?<![\w])(?:tracing\s*::\s*)?(?:trace|debug|info|warn|error|event)\s*!\s*[(\[{]")
+HELPER_MARKER = re.compile(r"//\s*terms:\s*diagnostic\b")
+
+
+def diagnostic_helpers(source: str, code: str) -> list[tuple[str, int, int]]:
+    """The diagnostic helpers defined in [source] ([code] is the source with
+    literals and comments blanked): name and the range of the body."""
+    helpers = []
+    for match in FN_ITEM.finditer(code):
+        params_end = bracket_end(code, match.end(), 1)
+        body = params_end + 1
+        while body < len(code) and code[body] not in "{;":
+            body += 1
+        if body >= len(code) or code[body] == ";":
+            continue  # a declaration in a trait, without a body
+        # The comments and attributes above the item: back to the end of the
+        # item or statement before it.
+        before = max(code.rfind(c, 0, match.start()) for c in "{};")
+        marked = HELPER_MARKER.search(source, before + 1, match.start()) is not None
+        if marked or DIAGNOSTIC_RETURN.fullmatch(code, params_end + 1, body):
+            helpers.append((match.group(1), body, bracket_end(code, body + 1, 1) + 1))
+    return helpers
+
+
+# A call: a name, maybe with a turbofish, and its opening parenthesis; not the
+# definition `fn name(`.
+CALL = re.compile(r"(?<![\w])(?<!fn )(?<!fn\t)([A-Za-z_][A-Za-z0-9_]*)\s*(?:::\s*<[^(){};]*>\s*)?\(")
+
+
+def helper_regions(
+    code: str, local: list[tuple[str, int, int]], helpers: frozenset[str]
+) -> list[tuple[int, int]]:
+    """The bodies of the [local] diagnostic helpers, and the arguments of
+    each call to one of [helpers], the helpers of all files of the surface:
+    `work_dir_refused(dir, from, "it is not a directory")`,
+    `Self::refused(…)`, `self.refused(…)`. A helper shares its name with a
+    function of another crate at most by chance; that function's calls are
+    then read too, which costs a marker at worst."""
+    regions = [(start, end) for _, start, end in local]
+    for match in CALL.finditer(code):
+        if match.group(1) in helpers:
+            regions.append((match.end(), bracket_end(code, match.end(), 1)))
+    return regions
 
 
 CLAP_DERIVE = re.compile(r"#\[derive\([^\]]*\b(?:Parser|Args|Subcommand|ValueEnum)\b")
@@ -783,7 +928,11 @@ def scan_rust(source: str) -> RustScan:
     code = list(source)
     for start, end in blanked:
         code[start:end] = " " * (min(end, n) - start)
-    return RustScan(strings, test_modules, clap_items, compared, names, starts, "".join(code))
+    blanked_code = "".join(code)
+    return RustScan(
+        strings, test_modules, clap_items, compared, names, starts, blanked_code,
+        diagnostic_helpers(source, blanked_code),
+    )
 
 
 def module_dir(path: Path) -> Path:
@@ -803,15 +952,21 @@ def rust_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segme
             base = module_dir(path)
             test_paths.add(base / f"{name}.rs")
             test_paths.add(base / name)
+
+    def is_test(path: Path) -> bool:
+        return "tests" in path.relative_to(root).parts[:-1] or any(
+            path == t or t in path.parents for t in test_paths
+        )
+
+    code_files = {path: entry for path, entry in scans.items() if not is_test(path)}
+    # The diagnostic helpers of all files outside test code: a helper of one
+    # crate is called in another (`work_dir_refused`).
+    helpers = frozenset(name for _, scan in code_files.values() for name, _, _ in scan.helpers)
     segments = []
-    for path, (source, scan) in scans.items():
+    for path, (source, scan) in code_files.items():
         relative = path.relative_to(root)
-        if "tests" in relative.parts[:-1]:
-            continue
-        if any(path == t or t in path.parents for t in test_paths):
-            continue
         starts = line_starts(source)
-        texts = scan.why_texts() if surface.select == "why" else scan.help_texts()
+        texts = scan.why_texts(helpers) if surface.select == "why" else scan.help_texts()
         for text, offsets, is_doc in texts:
             lines = [bisect.bisect_right(starts, o) for o in offsets]
             segments.append(Segment(relative.as_posix(), text, lines, placeholders=not is_doc))

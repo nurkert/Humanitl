@@ -233,8 +233,15 @@ async fn without_kvm_the_kernel_level_is_sandbox_045_and_the_default_is_shared()
     let shared = option(isolation, SHARED_KERNEL);
     assert!(shared.available, "{shared:?}");
     assert!(proposal.defaults_line.starts_with("Defaults: "));
+    // Die geteilte Stufe heißt nach dem Backend dieser Plattform: auf macOS
+    // die Kernel-Richtlinie von Seatbelt, sonst die Namespaces.
+    let shared_label = if cfg!(target_os = "macos") {
+        "Kernel policy"
+    } else {
+        "Namespaces"
+    };
     assert!(
-        proposal.defaults_line.contains("shared kernel"),
+        proposal.defaults_line.contains(shared_label),
         "{}",
         proposal.defaults_line
     );

@@ -166,7 +166,7 @@ async fn an_agent_only_in_the_depot_preselects_the_depot_and_the_saved_choice_pl
         Some("depot")
     );
     assert!(
-        proposal.defaults_line.contains("from the depot"),
+        proposal.defaults_line.contains("installed in isolation"),
         "{}",
         proposal.defaults_line
     );
@@ -495,7 +495,7 @@ async fn the_agent_of_a_start_keeps_its_shown_source_in_the_saved_choice() {
     assert_eq!(field(&proposal, AGENT).value, "claude");
     assert_eq!(field(&proposal, AGENT_SOURCE).value, "depot");
     assert!(
-        proposal.defaults_line.contains("from the depot"),
+        proposal.defaults_line.contains("installed in isolation"),
         "{}",
         proposal.defaults_line
     );

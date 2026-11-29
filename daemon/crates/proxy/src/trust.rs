@@ -317,6 +317,7 @@ fn bundled_roots() -> RootCertStore {
 /// CA in die Ablage. `update-ca-certificates` übernimmt nur, was vorher als
 /// `.crt` unter `/usr/local/share/ca-certificates/` liegt, deshalb steht das
 /// im `why` und nicht nur der Befehl.
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 pub(crate) fn untrusted_issuer(target: &str, source: TrustSource) -> (String, FixAction) {
     let base = format!(
         "the certificate of {target} is signed by an authority this machine does not trust"
@@ -324,9 +325,9 @@ pub(crate) fn untrusted_issuer(target: &str, source: TrustSource) -> (String, Fi
     match source {
         TrustSource::BundledByConfig => (
             format!(
-                "{base}; tls.trust_system_store is off, so only the bundled public roots count \
-                 and a company or self-installed CA is never accepted. Switching it on takes \
-                 effect when the daemon restarts"
+                "{base}; tls.trust_system_store is off, so only the bundled public roots count and \
+                 a company or self-installed CA is never accepted. Switching it on takes effect \
+                 when the background service restarts"
             ),
             FixAction::ChangeSetting {
                 key: "tls.trust_system_store".to_owned(),
@@ -338,7 +339,7 @@ pub(crate) fn untrusted_issuer(target: &str, source: TrustSource) -> (String, Fi
                 "{base} (or the server does not send its intermediate certificate). If this is \
                  your organisation's CA, copy it as a .crt file to \
                  /usr/local/share/ca-certificates/, run update-ca-certificates and restart the \
-                 daemon"
+                 background service"
             ),
             FixAction::CopyCommand("sudo update-ca-certificates".to_owned()),
         ),
@@ -425,7 +426,10 @@ mod tests {
         let (why, fix) = untrusted_issuer("llm.example:443", TrustSource::BundledByConfig);
         assert!(why.contains("llm.example:443"), "{why}");
         assert!(why.contains("tls.trust_system_store"), "{why}");
-        assert!(why.contains("when the daemon restarts"), "{why}");
+        assert!(
+            why.contains("when the background service restarts"),
+            "{why}"
+        );
         assert!(
             matches!(fix, FixAction::ChangeSetting { ref key, .. } if key == "tls.trust_system_store")
         );

@@ -763,6 +763,7 @@ fn starts_own_program(named: &OsStr, adapter: &dyn AgentAdapter) -> bool {
 }
 
 /// The sentence of `AGENT_004` for a native program.
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 fn native_unreachable_why(ctx: &AgentContext, binary: &Path) -> String {
     if ctx.sandbox_view.seatbelt {
         return format!(
@@ -785,6 +786,7 @@ fn native_unreachable_why(ctx: &AgentContext, binary: &Path) -> String {
 
 /// Der Anfang der Befunde unter macOS: Es gibt keine Einhängungen, das Profil
 /// verbietet das Lesen dieser Bäume (HUM-377).
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 fn seatbelt_denies(binary: &Path) -> String {
     format!(
         "{} is on this machine, but the Seatbelt profile lets the sandbox read neither {} \
@@ -909,6 +911,7 @@ fn not_on_the_sandbox_path(ctx: &AgentContext, binary: &Path, docs: &str) -> Dia
 ///
 /// The program and its installer come from the adapter (HUM-274), so a
 /// finding about pi names pi.
+// terms: diagnostic: the sentence becomes the `why` of a diagnostic
 fn not_found_why(
     ctx: &AgentContext,
     path: Option<&OsStr>,

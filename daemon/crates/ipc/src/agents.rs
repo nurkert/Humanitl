@@ -80,7 +80,7 @@ fn answer_op(
             let agent = known(&set.agent)?;
             let source = AgentSource::parse(&set.source).ok_or_else(|| {
                 refused(&format!(
-                    "{:?} is no agent source; it takes host or depot",
+                    "{:?} is no agent source; it takes `host` or `depot` (installed in isolation)",
                     set.source
                 ))
             })?;
@@ -121,8 +121,8 @@ fn answer_op(
             | v1::agents_request::Op::DeliverCallback(_),
         ) => {
             return Err(refused(
-                "install, update, login, configuration and a callback run in a maintenance \
-                 session of the daemon's sandbox service, not here",
+                "install, update, login, configuration and a callback run in a maintenance run of \
+                 the background service, not here",
             ));
         }
         // HUM-520: the confirmation of a configuration run, or its discard.
@@ -439,10 +439,10 @@ pub fn insert_doctor_lines(
         .map(|agent| {
             let state = agent_status(paths, config, lock, None, agent);
             let evidence = if state.version.is_empty() {
-                format!("{} from the depot: not installed", agent.display_name)
+                format!("{}: not installed in isolation", agent.display_name)
             } else {
                 format!(
-                    "{} {} from the depot, {}",
+                    "{} {} installed in isolation, {}",
                     agent.display_name,
                     state.version,
                     if state.logged_in {
@@ -485,7 +485,7 @@ pub fn insert_doctor_lines(
 fn known(agent: &str) -> Result<&'static KnownAgent, Diagnostic> {
     humanitl_sandbox::agent::depot::recipe::known(agent).ok_or_else(|| {
         refused(&format!(
-            "{agent:?} is no agent of the depot; known: {}",
+            "{agent:?} is no agent of the isolated installation; known: {}",
             KNOWN
                 .iter()
                 .map(|agent| agent.id)

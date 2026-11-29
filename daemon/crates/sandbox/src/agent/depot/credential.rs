@@ -707,7 +707,7 @@ fn read_stored(
         Err(err) => {
             return Err(refused(
                 agent,
-                &format!("credentials/ of the depot cannot be opened ({err})"),
+                &format!("credentials/ of the isolated installation cannot be opened ({err})"),
             ));
         }
     };
@@ -1256,8 +1256,12 @@ pub fn prepare_named_fields(
         }
     };
     let existing = match &config_fd {
-        Some(fd) => read_capped(fd.as_fd(), named.file, NAMED_FILE_CAP)
-            .map_err(|what| refused(agent, &format!("the depot's {} {what}", named.file)))?,
+        Some(fd) => read_capped(fd.as_fd(), named.file, NAMED_FILE_CAP).map_err(|what| {
+            refused(
+                agent,
+                &format!("the isolated installation's {} {what}", named.file),
+            )
+        })?,
         None => None,
     };
     let mut target = match existing {
@@ -1266,7 +1270,10 @@ pub fn prepare_named_fields(
             _ => {
                 return Err(refused(
                     agent,
-                    &format!("the depot's {} is no JSON object", named.file),
+                    &format!(
+                        "the isolated installation's {} is no JSON object",
+                        named.file
+                    ),
                 ));
             }
         },
@@ -1280,7 +1287,7 @@ pub fn prepare_named_fields(
         return Err(refused(
             agent,
             &format!(
-                "the depot's {} would grow beyond {} MiB",
+                "the isolated installation's {} would grow beyond {} MiB",
                 named.file,
                 NAMED_FILE_CAP / (1024 * 1024)
             ),
@@ -1315,7 +1322,10 @@ pub fn write_named_fields(
             let _ = std::fs::remove_file(&temp);
             refused(
                 agent,
-                &format!("the depot's {} cannot be written ({what})", named.file),
+                &format!(
+                    "the isolated installation's {} cannot be written ({what})",
+                    named.file
+                ),
             )
         })?;
     // Replaced: a directory that cannot be synced now is no refusal.
@@ -1341,7 +1351,7 @@ pub fn lock(depot: &Depot) -> Result<CredentialLock, Diagnostic> {
             refused(
                 depot.agent(),
                 &format!(
-                    "another write-back of the agent holds the depot ({})",
+                    "another write-back of the agent holds the isolated installation ({})",
                     found.why
                 ),
             )

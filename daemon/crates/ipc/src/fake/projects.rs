@@ -44,7 +44,7 @@ pub(super) fn answer(
                     || (get.project_id.is_empty() && get.path == project.path)
             }) else {
                 return Err(refused(
-                    "the fake daemon knows only the project of its session",
+                    "the fake background service knows only the project of its session",
                 ));
             };
             let defaults = humanitl_config::load(&Sources::empty()).ok();
@@ -114,7 +114,8 @@ fn proposal(
         None if asked.project_id.is_empty() && asked.path.starts_with('/') => asked.path.clone(),
         None => {
             return Err(refused(
-                "the fake daemon proposes for an absolute folder or the project of its session",
+                "the fake background service proposes for an absolute folder or the project of its \
+                 session",
             ));
         }
     };

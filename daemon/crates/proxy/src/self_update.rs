@@ -373,7 +373,7 @@ pub fn bound_to_kind(
 ) -> Result<(), Diagnostic> {
     let file = expected_file(manifest_name, release.version).ok_or_else(|| {
         manifest_refused(format!(
-            "{manifest_name} is not a manifest this daemon knows"
+            "{manifest_name} is not a manifest this background service knows"
         ))
     })?;
     let expected = format!("{prefix}v{}/{file}", release.version);

@@ -98,6 +98,10 @@ impl Origin {
     }
 }
 
+/// Der Text bleibt bei den alten Wörtern (#168): `humanitl config get --json`
+/// und `list --json` schreiben ihn ins Feld `origin`, und Skripte vergleichen
+/// ihn. Die Wörter des Glossars für die Ebenen trägt die Oberfläche, nicht
+/// dieser Text.
 impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -105,10 +109,13 @@ impl fmt::Display for Origin {
             Self::Global => f.write_str("config.toml"),
             Self::ProfileBuiltin(name) => write!(f, "profile builtin {name}"),
             Self::ProfileGlobal(name) => write!(f, "profile {name}"),
+            // terms: keep: `humanitl config get` and `list` write this text into `origin` of --json
             Self::ProfileProject(path) => write!(f, "project profile {}", path.display()),
+            // terms: keep: `humanitl config get` and `list` write this text into `origin` of --json
             Self::ProjectChoice => f.write_str("project choice"),
             Self::Env(key) => write!(f, "env {key}"),
             Self::Cli => f.write_str("command line"),
+            // terms: keep: `humanitl config get` and `list` write this text into `origin` of --json
             Self::Policy(by) => write!(f, "company policy {by}"),
         }
     }

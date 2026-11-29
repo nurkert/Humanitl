@@ -485,6 +485,7 @@ impl<T> Reading<T> {
     /// mitgeliefertes „it" ergäbe an derselben Stelle „`/proc/modules` it does
     /// not exist" — genau so stand es am 2026-09-05 in der Ausgabe.
     #[must_use]
+    // terms: diagnostic: the sentence becomes the `why` of a diagnostic
     pub fn missing_because(&self) -> Option<String> {
         match self {
             Self::Found(_) => None,

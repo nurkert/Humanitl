@@ -9,9 +9,14 @@
 #   clap turns them into help texts. A literal that is one lower-case word
 #   without spaces (`"daemon"`, `"held"`, `"daemon.sock"`) is an identifier
 #   and is skipped. `select = "why"` narrows a Rust surface to the literals
-#   that become the `why` of a diagnostic: the argument of `.why(…)` and the
-#   value of `let why = …;` or of the variable a `.why(name)` passes on. The
-#   areas and prefixes of the diagnostics register are names, not texts.
+#   that become the `why` of a diagnostic: the argument of `.why(…)` and
+#   `.title(…)`, the value of `let why = …;` or of the variable a `.why(name)`
+#   passes on, the value of a local such a sentence names inline (`{what}`),
+#   and what a diagnostic helper builds (#168): the body of a
+#   function that returns a `Diagnostic` or carries the comment line
+#   `// terms: diagnostic`, without its log lines, and the arguments of every
+#   call to it. The areas and prefixes of the diagnostics register are names,
+#   not texts.
 # - `arb`: the message values of an ARB file, not the `@` metadata. The globs
 #   `include_keys` and `exclude_keys` choose the message keys of a surface;
 #   the table `keep` names, per key, the one old word that stays (`word`) and

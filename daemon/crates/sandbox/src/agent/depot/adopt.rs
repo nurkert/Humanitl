@@ -610,14 +610,14 @@ impl Staging {
             return Err(failed(
                 depot.agent(),
                 Step::Commit,
-                &format!("the depot holds version {version} already"),
+                &format!("the isolated installation holds version {version} already"),
             ));
         }
         std::fs::rename(&self.path, &dst).map_err(|err| {
             failed(
                 depot.agent(),
                 Step::Commit,
-                &format!("the version cannot be moved into the depot ({err})"),
+                &format!("the version cannot be moved into the isolated installation ({err})"),
             )
         })?;
         self.armed = false;

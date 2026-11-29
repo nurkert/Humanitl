@@ -244,7 +244,7 @@ impl ServerChoice {
             ServerSource::Project(path) => format!("remove {SERVER} from {}", path.display()),
             ServerSource::Profile(name) => format!("remove {SERVER} from the profile {name}"),
             ServerSource::ProjectChoice => {
-                format!("save the project choice again without {SERVER}")
+                format!("save the setting for this project again without {SERVER}")
             }
             ServerSource::Config | ServerSource::Default => {
                 format!("remove {SERVER} from config.toml")

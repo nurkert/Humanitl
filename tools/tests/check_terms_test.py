@@ -479,7 +479,7 @@ exclude = []
 
 def test_a_why_surface_reads_only_the_sentences_of_a_diagnostic() -> None:
     root = tree({"src/lib.rs": (
-        "fn a() -> Diagnostic {\n"
+        "fn a() -> Result<(), Diagnostic> {\n"
         "    println!(\"the daemon is up\");\n"
         "    Diagnostic::builder(X, S)\n"
         "        .why(format!(\"the daemon {} is gone\", name))\n"
@@ -517,6 +517,87 @@ def test_a_why_assigned_or_set_as_a_field_is_read_too() -> None:
     expect(found(root) == [("src/lib.rs", 3, "daemon"), ("src/lib.rs", 4, "the last run"),
                            ("src/lib.rs", 5, "daemon")],
            f"assignments and fields count, the next field and a comparison do not: {found(root)}")
+
+
+def test_what_a_diagnostic_helper_builds_is_read() -> None:
+    root = tree({
+        "src/sandbox/work_dir.rs": (
+            "pub fn work_dir_refused(dir: &Path, why: &str) -> Diagnostic {\n"
+            "    tracing::warn!(\"the daemon refused a folder\");\n"
+            "    let shown = format!(\"{} (a disposable folder)\", dir.display());\n"
+            "    Diagnostic::builder(X, S).why(format!(\"{shown}: {why}\")).build()\n"
+            "}\n"
+            "fn boxed(x: u8)\n"
+            "    -> Box<humanitl_core_types::Diagnostic>\n"
+            "{\n"
+            "    Box::new(refused(\"the last run\"))\n"
+            "}\n"
+            "fn builder() -> DiagnosticBuilder<HasWhy> { b(\"a held request\") }\n"
+            "fn maybe() -> Option<Diagnostic> { None.or(Some(\"the daemon\")) }\n"
+            "fn wrapped() -> Result<(), Diagnostic> { let note = \"the daemon\"; Ok(()) }\n"
+            "fn text() -> String { \"the daemon\".to_owned() }\n"
+        ),
+        "src/ipc/work_dir.rs": (
+            "fn check(dir: &Path) -> Result<(), Diagnostic> {\n"
+            "    println!(\"the daemon checks\");\n"
+            "    Err(work_dir_refused(dir, \"a disposable folder is absolute\"))\n"
+            "        .or_else(|_| Self::work_dir_refused(dir, &format!(\"the daemon {x}\")))\n"
+            "        .or_else(|_| other_refused(dir, \"the daemon\"))\n"
+            "}\n"
+        ),
+    }, WHY_SURFACES)
+    expect(found(root) == [("src/ipc/work_dir.rs", 3, "disposable"),
+                           ("src/ipc/work_dir.rs", 4, "daemon"),
+                           ("src/sandbox/work_dir.rs", 3, "disposable"),
+                           ("src/sandbox/work_dir.rs", 9, "the last run"),
+                           ("src/sandbox/work_dir.rs", 11, "held"),
+                           ("src/sandbox/work_dir.rs", 12, "daemon")],
+           f"the bodies of the helpers without their log lines and the arguments of their calls "
+           f"count, a Result, a String and another function do not: {found(root)}")
+
+
+def test_a_marked_sentence_helper_and_a_title_are_read() -> None:
+    root = tree({"src/lib.rs": (
+        "/// Says why.\n"
+        "// terms: diagnostic: the sentence becomes the why\n"
+        "#[must_use]\n"
+        "fn reason(x: u8) -> String { format!(\"the daemon has {x}\") }\n"
+        "fn plain(x: u8) -> String { format!(\"the daemon has {x}\") }\n"
+        "fn a() -> Result<(), Diagnostic> {\n"
+        "    let shown = reason(\"the last run\");\n"
+        "    Err(Diagnostic::builder(X, S).title(\"Daemon gone\").why(shown).build())\n"
+        "}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    fn plain() -> Diagnostic { d(\"the daemon in a test\") }\n"
+        "}\n"
+    )}, WHY_SURFACES)
+    expect(found(root) == [("src/lib.rs", 4, "daemon"), ("src/lib.rs", 7, "the last run"),
+                           ("src/lib.rs", 8, "daemon")],
+           f"a marked helper, its call and a title count; a helper in a test module "
+           f"does not make another function one: {found(root)}")
+
+
+def test_a_local_named_inline_in_a_why_is_read() -> None:
+    root = tree({"src/lib.rs": (
+        "fn refuse(x: bool) -> Result<(), Diagnostic> {\n"
+        "    let what = if x {\n"
+        "        \"the daemon session\".to_owned()\n"
+        "    } else {\n"
+        "        format!(\"the last run of {}\", y)\n"
+        "    };\n"
+        "    let other = \"the daemon elsewhere\";\n"
+        "    Err(Diagnostic::builder(X, S).why(format!(\"{what}, and {other:?} too\")).build())\n"
+        "}\n"
+        "fn later() {\n"
+        "    let what = \"the daemon of another function\";\n"
+        "    let unused = \"the daemon unnamed\";\n"
+        "    println!(\"{what}\");\n"
+        "}\n"
+    )}, WHY_SURFACES)
+    expect(found(root) == [("src/lib.rs", 3, "daemon"), ("src/lib.rs", 5, "the last run"),
+                           ("src/lib.rs", 7, "daemon")],
+           f"the locals the why names inline count, those of another function do not: {found(root)}")
 
 
 def test_the_areas_of_the_register_are_names() -> None:

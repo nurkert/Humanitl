@@ -246,7 +246,11 @@ fn a_tree_that_names_the_program_itself_is_refused() {
     let (before, found) = install(&fixture, &release);
     let found = found.unwrap_err();
     assert_failed_at(&found, "tree");
-    assert!(found.why.contains("only the daemon"), "{}", found.why);
+    assert!(
+        found.why.contains("only the background service"),
+        "{}",
+        found.why
+    );
     assert_eq!(snapshot(&fixture.agents()), before);
 }
 
@@ -264,7 +268,11 @@ fn a_file_or_directory_named_like_the_program_is_refused() {
         let (before, found) = install(&fixture, &release);
         let found = found.unwrap_err();
         assert_failed_at(&found, "tree");
-        assert!(found.why.contains("only the daemon"), "{}", found.why);
+        assert!(
+            found.why.contains("only the background service"),
+            "{}",
+            found.why
+        );
         assert_eq!(snapshot(&fixture.agents()), before);
     }
 }

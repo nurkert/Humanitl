@@ -371,8 +371,9 @@ impl CredentialKeys {
                 let key = SealKey::from_hex(text.expose()).ok_or_else(not_a_key)?;
                 if self.memory().as_ref().is_some_and(|known| *known != key) {
                     return Err(unavailable(
-                        "the keyring entry humanitl/agents-depot holds another key than the one \
-                         this daemon read before; the files may be sealed with the earlier one",
+                        "the keyring entry `humanitl/agents-depot` holds another key than the one \
+                         this background service read before; the files may be sealed with the \
+                         earlier one",
                         None,
                     ));
                 }
@@ -406,8 +407,8 @@ impl CredentialKeys {
             .then(|| FixAction::CopyCommand("sudo apt-get install libsecret-tools".to_owned()));
         unavailable(
             &format!(
-                "the system keyring cannot be used ({why}); the key of the depot's credential \
-                 files lies only there, never in a file next to the data"
+                "the system keyring cannot be used ({why}); the key of the credential files of the \
+                 isolated installation lies only there, never in a file next to the data"
             ),
             fix,
         )
@@ -416,15 +417,15 @@ impl CredentialKeys {
 
 fn no_entry() -> Diagnostic {
     unavailable(
-        "the system keyring holds no key humanitl/agents-depot, and the credential files of the \
-         depot are sealed with one",
+        "the system keyring holds no key `humanitl/agents-depot`, and the credential files of the \
+         isolated installation are sealed with one",
         None,
     )
 }
 
 fn not_a_key() -> Diagnostic {
     unavailable(
-        "the keyring entry humanitl/agents-depot is no key of the depot",
+        "the keyring entry `humanitl/agents-depot` is no key of the isolated installation",
         None,
     )
 }
@@ -528,8 +529,9 @@ pub fn for_disk(
         && keys.configured()? == Some(true)
     {
         return Err(unavailable(
-            "agents.encrypt_credentials is true and the depot is not encrypted yet; the next \
-             start of a session from the depot encrypts it, and no plain login is written before",
+            "agents.encrypt_credentials is true and the isolated installation is not encrypted \
+             yet; the next start of a session from it encrypts it, and no plain login is written \
+             before",
             Some(FixAction::CopyCommand(format!(
                 "humanitl config set {SETTING} true"
             ))),
@@ -559,8 +561,8 @@ pub fn from_disk(
             return Err(unopened(
                 depot.agent(),
                 file,
-                "is not sealed, and the depot is (a damaged header or a format this daemon does \
-                 not know)",
+                "is not sealed, and the isolated installation is (a damaged header or a format \
+                 this background service does not know)",
             ));
         }
         return Ok(Zeroizing::new(stored.to_vec()));

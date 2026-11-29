@@ -365,7 +365,7 @@ Options:
           Let the agent only read the project folder for this start
 
       --kernel
-          Start at the isolation level Own kernel (a guest kernel of its own) for this start: raises `sandbox.min_isolation` to "kernel" like --sandbox-min-isolation kernel. Where that level is not available the start is refused with its finding; it never falls back to a weaker level
+          Start at the isolation level "Own kernel" (a guest kernel of its own) for this start: raises `sandbox.min_isolation` to "kernel" like --sandbox-min-isolation kernel. Where that level is not available the start is refused with its finding; it never falls back to a weaker level
 
       --profile <NAME>
           Use this profile for the session; falls back to the sandbox profile of that name when no profile of that name exists
