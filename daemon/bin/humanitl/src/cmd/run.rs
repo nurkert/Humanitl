@@ -1825,12 +1825,14 @@ fn chain(resolved: &humanitl_config::Resolved) -> String {
     let chain: Vec<String> = resolved
         .profile_chain()
         .iter()
-        .map(humanitl_config::Origin::to_string)
+        .map(humanitl_config::Origin::label)
         .collect();
     if chain.is_empty() {
         "none".to_owned()
     } else {
-        chain.join(" then ")
+        // Ein Name einer Ebene trägt selbst ein Komma („Mine (all projects),
+        // from profile …"); das Semikolon trennt die Glieder der Kette.
+        chain.join("; then ")
     }
 }
 
@@ -2062,13 +2064,14 @@ mod tests {
             },
         );
 
-        assert!(text.contains("profile builtin default"), "{text}");
-        assert!(text.contains("profile builtin llm-only"), "{text}");
+        assert!(text.contains("from the bundled profile default"), "{text}");
+        assert!(text.contains("from the bundled profile llm-only"), "{text}");
         assert!(text.contains("ask mode: None"), "{text}");
         assert_eq!(inline_rules(&resolved), 1);
         assert_eq!(
             chain(&resolved),
-            "profile builtin default then profile builtin llm-only"
+            "Mine (all projects), from the bundled profile default; then Mine (all projects), \
+             from the bundled profile llm-only"
         );
     }
 

@@ -1461,14 +1461,20 @@ Ohne `KEY` wird jedes Blattfeld als Zeile gezeigt:
 ```
 $ humanitl config get --origin
 KEY                    VALUE    ORIGIN
-hold.ask_mode          ui       default
-hold.timeout_secs      300      default
-llm.endpoint           -        default
-sandbox.work_mode      rw       config.toml
+hold.ask_mode          ui       Default
+hold.timeout_secs      300      Default
+llm.endpoint           -        Default
+sandbox.work_mode      rw       Mine (all projects), from config.toml
 ```
 
 Ohne `--origin` entfällt die dritte Spalte, damit die Tabelle in ein Terminal
 passt; mit `--json` ist sie immer da, weil eine Spalte dort keine Breite kostet.
+
+Die Spalte nennt die Einstellungsebene in den Worten des [Glossars](GLOSSARY.md#setting-levels),
+dazu, woher der Wert kommt: „This project, from the repository PATH",
+„overridden by environment variable NAME". Das Feld `origin` von `--json` behält
+seinen festen Text (`config.toml`, `project profile PATH`, `env NAME`), weil
+Skripte ihn vergleichen.
 
 Mit `KEY` steht nur der Wert auf `stdout`: `$(humanitl config get
 hold.timeout_secs)` ist also die Zahl und kein Satz darüber. Welche Schicht ihn

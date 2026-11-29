@@ -478,6 +478,10 @@ pub(crate) fn choice_fields(
                 .and_then(|resolved| resolved.origin(key))
                 .map(|origin| origin.kind().to_owned())
                 .unwrap_or_default(),
+            origin_label: resolved
+                .and_then(|resolved| resolved.origin(key))
+                .map(|origin| sanitize_note(&origin.label()))
+                .unwrap_or_default(),
         })
         .collect()
 }

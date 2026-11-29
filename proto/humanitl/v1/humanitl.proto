@@ -2465,6 +2465,14 @@ message SettingsEntry {
   // Nur dann schreibt ein Client ihn fuer ein Projekt, und zwar ueber
   // `Projects.save_choice`, nie ueber `SetConfig`.
   bool in_project_choice = 15;
+  // Die Herkunft fuer Menschen, wie der Daemon sie benennt (#175, ADR-0025):
+  // die Ebene des Glossars mit ihrer Marke, etwa "This project, from the
+  // repository PATH". Clients zeigen diesen Text und leiten ihn nie aus
+  // `origin` ab; `origin` bleibt die Kennung fuer Maschinen.
+  string origin_label = 16;
+  // Die kurze Form von `origin_label` fuer eine schmale Spalte, hoechstens
+  // 19 Zeichen; ein Wert aus dem Repository bleibt darin erkennbar.
+  string origin_short_label = 17;
 }
 
 // Woher der Wert eines Feldes stammt.
@@ -2474,6 +2482,10 @@ message FieldOrigin {
   // `profile_project`, `project-choice` (HUM-532), `env`, `cli` oder
   // `policy` (eine Sperre der Firmenvorgabe, HUM-534).
   string origin = 2;
+  // Dieselbe Herkunft fuer Menschen, wie `SettingsEntry.origin_label` (#175).
+  string label = 3;
+  // Die kurze Form, wie `SettingsEntry.origin_short_label` (#175).
+  string short_label = 4;
 }
 
 // Setzt genau einen Konfigurationsschluessel.
@@ -3516,6 +3528,8 @@ message ProjectChoiceField {
   string effective = 3;
   // Die Herkunft des wirksamen Werts wie in `FieldOrigin.origin`.
   string origin = 4;
+  // Dieselbe Herkunft fuer Menschen, wie `FieldOrigin.label` (#175).
+  string origin_label = 5;
 }
 
 // Antwort auf `Projects`.

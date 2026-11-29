@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use humanitl_config::agents::SourceLock;
 use humanitl_config::catalog;
 use humanitl_config::value::{check_value, parse_value, to_toml};
-use humanitl_config::{Language, Paths, PolicyLocks, ProfileSelection, Resolved, schema};
+use humanitl_config::{Language, Origin, Paths, PolicyLocks, ProfileSelection, Resolved, schema};
 use humanitl_core::diagnostics::codes::{CONFIG_003, CONFIG_014};
 use humanitl_core::{Diagnostic, Severity};
 use humanitl_sandbox::profile::CA_CERT_DST;
@@ -608,7 +608,7 @@ pub fn catalog_for(
             .origins
             .iter()
             .find(|origin| origin.key == id)
-            .map(|origin| origin.origin.clone())
+            .cloned()
             .unwrap_or_default()
     };
     v1::SettingsCatalog {
@@ -630,29 +630,44 @@ pub fn catalog_for(
             .entries
             .into_iter()
             .filter(|entry| entry.id != "sandbox.mode" || scope.offers_disposable)
-            .map(|entry| v1::SettingsEntry {
-                id: entry.id.to_owned(),
-                category: entry.category.to_owned(),
-                order: entry.order,
-                origin: origin_of(entry.id),
-                lock: lock_of(entry.id, scope),
-                in_project_choice: humanitl_config::is_choice_key(entry.id),
-                title: entry.title,
-                help: entry.help,
-                details: entry.details,
-                keywords: entry.keywords,
-                control: entry.control.as_str().to_owned(),
-                choices: entry
-                    .choices
-                    .into_iter()
-                    .map(|choice| v1::SettingsChoice {
-                        value: choice.value,
-                        title: choice.title,
-                    })
-                    .collect(),
-                next_session: entry.next_session,
-                tier: entry.tier.as_str().to_owned(),
-                client: entry.client.as_str().to_owned(),
+            .map(|entry| {
+                let origin = origin_of(entry.id);
+                let lock = lock_of(entry.id, scope);
+                // Eine gesperrte Zeile zeigt die Ebene der Firma, mit dem,
+                // der sperrt (#175); sonst die Herkunft des Werts.
+                let (origin_label, origin_short_label) = match &lock {
+                    Some(lock) => {
+                        let by = Origin::Policy(lock.locked_by.clone());
+                        (by.label(), by.short_label().to_owned())
+                    }
+                    None => (origin.label, origin.short_label),
+                };
+                v1::SettingsEntry {
+                    id: entry.id.to_owned(),
+                    category: entry.category.to_owned(),
+                    order: entry.order,
+                    origin: origin.origin,
+                    origin_label,
+                    origin_short_label,
+                    lock,
+                    in_project_choice: humanitl_config::is_choice_key(entry.id),
+                    title: entry.title,
+                    help: entry.help,
+                    details: entry.details,
+                    keywords: entry.keywords,
+                    control: entry.control.as_str().to_owned(),
+                    choices: entry
+                        .choices
+                        .into_iter()
+                        .map(|choice| v1::SettingsChoice {
+                            value: choice.value,
+                            title: choice.title,
+                        })
+                        .collect(),
+                    next_session: entry.next_session,
+                    tier: entry.tier.as_str().to_owned(),
+                    client: entry.client.as_str().to_owned(),
+                }
             })
             .collect(),
     }

@@ -1520,14 +1520,20 @@ Without `KEY`, every leaf field is shown as a line:
 ```
 $ humanitl config get --origin
 KEY                    VALUE    ORIGIN
-hold.ask_mode          ui       default
-hold.timeout_secs      300      default
-llm.endpoint           -        default
-sandbox.work_mode      rw       config.toml
+hold.ask_mode          ui       Default
+hold.timeout_secs      300      Default
+llm.endpoint           -        Default
+sandbox.work_mode      rw       Mine (all projects), from config.toml
 ```
 
 Without `--origin` the third column is left out so that the table fits into a
 terminal; with `--json` it is always there, since a column costs no width there.
+
+The column names the setting level in the words of the [glossary](GLOSSARY.md#setting-levels),
+with where the value comes from: "This project, from the repository PATH",
+"overridden by environment variable NAME". The field `origin` of `--json` keeps
+its fixed text (`config.toml`, `project profile PATH`, `env NAME`), because
+scripts compare it.
 
 With `KEY`, only the value is on `stdout` — `$(humanitl config get
 hold.timeout_secs)` is thus the number and not a sentence about it. Which layer

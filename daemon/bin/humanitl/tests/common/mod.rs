@@ -837,6 +837,7 @@ fn known_project_answer(path: &Path) -> v1::ProjectsResponse {
             chosen: "claude".to_owned(),
             effective: "claude".to_owned(),
             origin: "project-choice".to_owned(),
+            origin_label: "This project".to_owned(),
         }],
         ..v1::ProjectsResponse::default()
     }

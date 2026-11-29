@@ -42,7 +42,7 @@ const KEPT_ACTIONS: &[&str] = &["block", "ask"];
 /// Projekt-Profils, das die Wahl getroffen hat.
 pub(crate) fn hold_to_project_scope(profile: &mut Profile, project: &Path) -> Vec<Diagnostic> {
     let name = profile.source.name();
-    let origin = profile.source.origin();
+    let origin = profile.source.origin().label();
     let mut notes = Vec::new();
 
     let mut kept = std::collections::BTreeMap::new();
@@ -55,7 +55,7 @@ pub(crate) fn hold_to_project_scope(profile: &mut Profile, project: &Path) -> Ve
                 format!("{written_as} (the old name of {path})")
             };
             notes.push(ignored(format!(
-                "{key} (from {origin}) is ignored: the profile from the repository {} names the \
+                "{key} [{origin}] is ignored: the profile from the repository {} names the \
                  profile {name}, and a profile named there may set only the keys the profile from \
                  the repository itself may set. Choose the profile yourself with --profile {name} \
                  to apply it in full.",
@@ -75,7 +75,7 @@ pub(crate) fn hold_to_project_scope(profile: &mut Profile, project: &Path) -> Ve
             continue;
         }
         notes.push(ignored(format!(
-            "rule {} of [rules].inline (action {}, from {origin}) is ignored: the profile from the \
+            "rule {} of [rules].inline (action {}) [{origin}] is ignored: the profile from the \
              repository {} names the profile {name}, and a profile named there may only bring \
              rules that block or ask. Choose the profile yourself with --profile {name} to apply \
              it in full.",
@@ -90,7 +90,7 @@ pub(crate) fn hold_to_project_scope(profile: &mut Profile, project: &Path) -> Ve
     // fragt. Sie bleibt deshalb ganz draußen.
     for file in std::mem::take(&mut profile.rules.files) {
         notes.push(ignored(format!(
-            "the rule file {} of [rules].files (from {origin}) is ignored: the profile from the \
+            "the rule file {} of [rules].files [{origin}] is ignored: the profile from the \
              repository {} names the profile {name}, and a profile named there may only bring \
              inline rules that block or ask. Choose the profile yourself with --profile {name} to \
              apply it in full.",

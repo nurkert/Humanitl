@@ -1,6 +1,6 @@
 ---
 source: GLOSSARY.md
-source-sha256: ab97d86dd77346eddfc8692d89f5f0c70bc15254a36fef8c3573ab3779cec602
+source-sha256: d244c3d5bda15aa67cf4eca8f35dbd9280cd3b87ee0a72b1fb4a500e4e3ea62f
 lang: de
 ---
 # Glossar
@@ -129,7 +129,7 @@ Wert der Firma steht über allen.
 | Ebene | en | de | Bedeutung | Herkunft im Code |
 |---|---|---|---|---|
 | Standard | Default | Standard | Der Wert, der in Humanitl eingebaut ist. | `Origin::Default` |
-| Meins | Mine (all projects) | Meins (alle Projekte) | Dein eigener Wert für jedes Projekt, in deiner `config.toml`. | `Origin::Global` |
+| Meins | Mine (all projects) | Meins (alle Projekte) | Dein eigener Wert für jedes Projekt, in deiner `config.toml`; ein Wert aus einem deiner Profile trägt die Marke "from profile NAME" / „aus Profil NAME", einer aus einem Profil, das mit Humanitl kommt, "from the bundled profile NAME" / „aus dem mitgelieferten Profil NAME". | `Origin::Global`, `Origin::ProfileGlobal`, `Origin::ProfileBuiltin` |
 | Dieses Projekt | This project | Dieses Projekt | Dein Wert für ein Projekt; ein Wert aus der Datei `.humanitl/profile.toml` im Repository des Projekts trägt die Marke "from the repository" / „aus dem Repository". | `Origin::ProjectChoice`, `Origin::ProfileProject` |
 | Diese Session | Only this session | Nur diese Session | Ein Wert für einen Start, der mit der Session endet. | `Origin::Cli` (`Start.cli_overrides`, die Felder von `Start`) |
 | Firma | Company (locked) | Firma (gesperrt) | Ein Wert, den deine Firma festlegt; auf keiner anderen Ebene lässt er sich ändern. | `Origin::Policy` |
@@ -139,7 +139,8 @@ sie gewinnen, zeigt der Wert "overridden by environment variable
 `HUMANITL_…`" / „überschrieben durch Umgebungsvariable `HUMANITL_…`" oder
 "overridden by flag `--…`" / „überschrieben durch Flag `--…`". Ein Wert aus
 einem Profil oder Preset trägt die Marke "from profile NAME" / „aus Profil
-NAME" oder "from preset NAME" / „aus Preset NAME"; wo genau Profile und Presets
+NAME" ("from the bundled profile NAME" / „aus dem mitgelieferten Profil NAME"
+für eines, das mit Humanitl kommt) oder "from preset NAME" / „aus Preset NAME"; wo genau Profile und Presets
 zwischen den Ebenen liegen, entscheidet das ADR zum Einstellungsmodell (#80).
 
 ## Projektbegriffe

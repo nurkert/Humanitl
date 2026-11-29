@@ -18,7 +18,7 @@ use std::path::Path;
 
 use humanitl_config::value::{check_value, parse_value, scalar, to_toml};
 use humanitl_config::write_check::{ProbeContext, Scope, check_write};
-use humanitl_config::{ProfileSource, ProjectScope, Resolved, alias, schema};
+use humanitl_config::{Origin, ProfileSource, ProjectScope, Resolved, alias, schema};
 use humanitl_core::diagnostics::codes;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use serde_json::{Value, json};
@@ -195,8 +195,9 @@ fn catalog_line(entry: &humanitl_ipc::v1::SettingsEntry) -> String {
         format!("[{}]", entry.id),
         entry.control.clone(),
     ];
-    if !entry.origin.is_empty() {
-        parts.push(format!("from {}", entry.origin));
+    // Die Herkunft, wie der Daemon sie benennt; `--json` trägt die Art (#175).
+    if !entry.origin_label.is_empty() {
+        parts.push(entry.origin_label.clone());
     }
     if entry.client == "app" {
         parts.push("(app only)".to_owned());
@@ -329,29 +330,36 @@ fn get(ctx: &Context, key: Option<&str>, origin: bool) -> Result<u8, Failure> {
 fn one(ctx: &Context, resolved: &Resolved, key: &str) -> Result<u8, Failure> {
     let path = canonical_path(ctx, key)?;
     let value = value_at(resolved, &path)?;
-    let origin = resolved.origin(&path).map(ToString::to_string);
+    let origin = resolved.origin(&path);
 
     if ctx.render.is_json() {
         ctx.render.value(&json!({
             "key": path,
             "value": value,
-            "origin": origin,
+            "origin": origin_json(origin),
         }));
         return Ok(EXIT_OK);
     }
 
     ctx.render.line(&scalar(&value));
-    if let Some(origin) = origin {
+    if let Some(origin) = origin.map(Origin::label) {
         // Die Herkunft steht auf `stderr` und nicht hinter `-v`: Wer den Wert
         // liest, will wissen, welche Ebene ihn gesetzt hat — sonst ist eine
         // überraschende Sandbox nicht zu erklären (HUM-066). In eine Pipe
         // gerät sie trotzdem nicht; dort steht nur der Wert.
         ctx.render.note(&format!(
-            "{path} comes from {origin}; {} sets it for one session",
+            "{path}: {origin}; {} sets it for one session",
             flag_for(&path)
         ));
     }
     Ok(EXIT_OK)
+}
+
+/// Das Feld `origin` von `config get --json`: der feste Text von
+/// [`Origin`]s `Display`, nicht [`Origin::label`], denn Skripte vergleichen
+/// ihn (#175); ohne Herkunft `null`.
+fn origin_json(origin: Option<&Origin>) -> Value {
+    origin.map_or(Value::Null, |origin| Value::String(origin.to_string()))
 }
 
 /// `config get` ohne Schlüssel: jedes Blattfeld als `key = value`.
@@ -360,20 +368,18 @@ fn one(ctx: &Context, resolved: &Resolved, key: &str) -> Result<u8, Failure> {
 /// passt; mit `--origin` kommt sie als dritte Spalte dazu. Im JSON-Modus steht
 /// sie immer, denn dort kostet eine Spalte keine Breite.
 fn all(ctx: &Context, resolved: &Resolved, origin: bool) -> Result<u8, Failure> {
-    let mut rows: Vec<(String, Value, Option<String>)> = Vec::new();
+    let mut rows: Vec<(String, Value, Option<&Origin>)> = Vec::new();
     for path in schema::leaf_paths() {
         let value = value_at(resolved, path)?;
-        rows.push((
-            path.to_owned(),
-            value,
-            resolved.origin(path).map(ToString::to_string),
-        ));
+        rows.push((path.to_owned(), value, resolved.origin(path)));
     }
 
     if ctx.render.is_json() {
         let values: Vec<Value> = rows
             .iter()
-            .map(|(key, value, from)| json!({ "key": key, "value": value, "origin": from }))
+            .map(|(key, value, from)| {
+                json!({ "key": key, "value": value, "origin": origin_json(*from) })
+            })
             .collect();
         ctx.render.value(&json!({ "values": values }));
         return Ok(EXIT_OK);
@@ -384,7 +390,7 @@ fn all(ctx: &Context, resolved: &Resolved, origin: bool) -> Result<u8, Failure> 
         .map(|(key, value, from)| {
             let mut row = vec![key.clone(), scalar(value)];
             if origin {
-                row.push(from.clone().unwrap_or_else(|| "-".to_owned()));
+                row.push(from.map_or_else(|| "-".to_owned(), Origin::label));
             }
             row
         })
@@ -998,11 +1004,45 @@ mod tests {
     use humanitl_config::{Env, Sources};
     use serde_json::json;
 
-    use super::{flag_for, scalar, suggestions, value_at};
+    use super::{flag_for, origin_json, scalar, suggestions, value_at};
 
     fn resolved(pairs: [(&str, &str); 1]) -> humanitl_config::Resolved {
         let sources = Sources::empty().with_env(Env::from_pairs(pairs));
         humanitl_config::load(&sources).expect("the defaults load")
+    }
+
+    /// Das Feld `origin` von `config get --json` und `list --json` für jede
+    /// Variante, so wie es serialisiert hinausgeht (#175): Skripte
+    /// vergleichen es, darum bleibt es Zeichen für Zeichen, wie es war.
+    #[test]
+    fn the_json_origin_is_pinned_for_every_variant() {
+        use humanitl_config::Origin;
+        let pinned = [
+            (Origin::Default, "\"default\""),
+            (Origin::Global, "\"config.toml\""),
+            (
+                Origin::ProfileBuiltin("llm-only".to_owned()),
+                "\"profile builtin llm-only\"",
+            ),
+            (Origin::ProfileGlobal("work".to_owned()), "\"profile work\""),
+            (
+                Origin::ProfileProject("/p/.humanitl/profile.toml".into()),
+                "\"project profile /p/.humanitl/profile.toml\"",
+            ),
+            (Origin::ProjectChoice, "\"project choice\""),
+            (
+                Origin::Env("HUMANITL_HOLD__TIMEOUT_SECS".to_owned()),
+                "\"env HUMANITL_HOLD__TIMEOUT_SECS\"",
+            ),
+            (Origin::Cli, "\"command line\""),
+            (Origin::Policy("acme".to_owned()), "\"company policy acme\""),
+        ];
+        for (origin, wire) in pinned {
+            let written = serde_json::to_string(&json!({ "origin": origin_json(Some(&origin)) }))
+                .expect("JSON");
+            assert_eq!(written, format!("{{\"origin\":{wire}}}"), "{origin:?}");
+        }
+        assert_eq!(origin_json(None), serde_json::Value::Null);
     }
 
     #[test]
@@ -1087,8 +1127,8 @@ mod tests {
         // keinen.
         let (key, involved) = finding(
             CONFIG_003,
-            "ui.theme (from /home/x/hold.timeout_secs/config.toml) expects one of \
-             system | light | dark, found \"hold.timeout_secs\"",
+            "ui.theme [This project, from the repository /home/x/hold.timeout_secs/profile.toml] \
+             expects one of system | light | dark, found \"hold.timeout_secs\"",
         );
         assert_eq!(key.as_deref(), Some("ui.theme"));
         assert_eq!(involved, vec!["ui.theme".to_owned()]);

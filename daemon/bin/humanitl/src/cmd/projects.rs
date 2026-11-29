@@ -538,7 +538,11 @@ fn print_detail(ctx: &Context, shown: &v1::ProjectsResponse) {
         };
         ctx.render.line(&format!(
             "  {} = {}{chosen} [{}]",
-            field.key, field.effective, field.origin
+            field.key,
+            field.effective,
+            // Die Herkunft, wie der Daemon sie benennt; `--json` trägt die
+            // Art (#175).
+            field.origin_label
         ));
     }
     for diagnostic in &diagnostics {

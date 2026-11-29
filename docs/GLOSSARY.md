@@ -127,7 +127,7 @@ weakest to strongest; a locked company value is above all of them.
 | Level | en | de | Meaning | Origin in code |
 |---|---|---|---|---|
 | default | Default | Standard | The value built into Humanitl. | `Origin::Default` |
-| mine | Mine (all projects) | Meins (alle Projekte) | Your own value for every project, kept in your `config.toml`. | `Origin::Global` |
+| mine | Mine (all projects) | Meins (alle Projekte) | Your own value for every project, kept in your `config.toml`; a value from one of your profiles carries the mark "from profile NAME" / „aus Profil NAME", one from a profile that ships with Humanitl "from the bundled profile NAME" / „aus dem mitgelieferten Profil NAME". | `Origin::Global`, `Origin::ProfileGlobal`, `Origin::ProfileBuiltin` |
 | this project | This project | Dieses Projekt | Your value for one project; a value that comes from the file `.humanitl/profile.toml` in the project's repository carries the mark "from the repository" / „aus dem Repository". | `Origin::ProjectChoice`, `Origin::ProfileProject` |
 | this session | Only this session | Nur diese Session | A value for one start that ends with the session. | `Origin::Cli` (`Start.cli_overrides`, the fields of `Start`) |
 | company | Company (locked) | Firma (gesperrt) | A value your company fixes; it cannot be changed on any other level. | `Origin::Policy` |
@@ -138,8 +138,9 @@ own. Where they win, the value shows "overridden by environment variable
 `HUMANITL_…`" / „überschrieben durch Umgebungsvariable `HUMANITL_…`" or
 "overridden by flag `--…`" / „überschrieben durch Flag `--…`". A value from a
 profile or a preset carries the mark "from profile NAME" / „aus Profil NAME"
-or "from preset NAME" / „aus Preset NAME"; where exactly profiles and presets
-sit between the levels is decided by the ADR on the settings model (#80).
+("from the bundled profile NAME" / „aus dem mitgelieferten Profil NAME" for
+one that ships with Humanitl) or "from preset NAME" / „aus Preset NAME"; where
+exactly profiles and presets sit between the levels is decided by the ADR on the settings model (#80).
 
 ## Project terms
 
