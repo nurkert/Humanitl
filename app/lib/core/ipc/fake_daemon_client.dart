@@ -100,7 +100,8 @@ class FakeDaemonClient
         FakeCloudInference,
         FakeAgents,
         FakeProjects,
-        FakeStartProposal
+        FakeStartProposal,
+        FakeSessions
     implements DaemonClient {
   /// Creates a fake that answers `GetInfo` with [info] (or [defaultInfo]),
   /// or throws [infoFailure] when given, and replays [script] (or
@@ -214,6 +215,11 @@ class FakeDaemonClient
       'big_body' || 'big-body' => FakeDaemonClient.bigBody(),
       // HUM-351: eine Wegwerf-Sandbox, deren Aenderungen warten.
       'disposable' => FakeDaemonClient.disposable(),
+      // #148: die Chipreihe über der Session, einmal mit wartenden Anfragen,
+      // letzter Blockade und Änderungen, einmal mit einem Problem des
+      // Hintergrunddiensts.
+      'sessions' => FakeSessions.sessionsClient(),
+      'sessions:problem' => FakeSessions.sessionsClient(problem: true),
       _ => FakeDaemonClient(),
     };
   }
@@ -6977,4 +6983,288 @@ mixin FakeProjects {
       bytesFreed: plan.totalBytes,
     );
   }
+}
+
+/// `Sessions` (ADR-0026 point 1, #148): complete status snapshots of the
+/// sessions and of the background service.
+///
+/// Without a [sessionsScenario] the fake answers only the status of the
+/// background service, as a background service without a session does. The
+/// app asks only a fake whose `info` names `sessions.status`
+/// ([sessionsInfo]); every other fake keeps the displays of before.
+///
+/// With [sessionsFlows] the count of waiting requests and the nearest
+/// deadline of every snapshot come from the flows the fake holds, as the
+/// background service counts them, and a change is sent within half a
+/// second. [sessionsClient] builds such a fake, so the queue and the chip
+/// row never disagree.
+mixin FakeSessions {
+  /// What `GetInfo` answers for a fake that answers `Sessions`.
+  static final DaemonInfo sessionsInfo = FakeDaemonClient.defaultInfo.copyWith(
+    capabilities: <String>[
+      ...FakeDaemonClient.defaultInfo.capabilities,
+      sessionsStatusCapability,
+    ],
+  );
+
+  /// The project of the scenarios: the id of the first entry of
+  /// `Projects(list)`, so the start window finds it.
+  static const String sessionsProjectId =
+      '7d0f3c1e-0000-4000-8000-000000000001';
+
+  /// Its folder: the one the fake keeps as `sandbox.work_dir`, so a session
+  /// view of that folder finds the session too.
+  static const String sessionsProjectDir = FakeDaemonClient.defaultWorkDir;
+
+  /// The events every `Sessions` starts with, built from the fake's clock;
+  /// null for a background service without a session.
+  List<SessionsEvent> Function(DateTime now)? sessionsScenario;
+
+  /// The clock the scenarios are built with; the wall clock when null.
+  DateTime Function()? sessionsClock;
+
+  /// The flows the fake holds, when the waiting requests of a snapshot are
+  /// counted from them; null keeps the scenario's count.
+  Iterable<Flow> Function()? sessionsFlows;
+
+  /// How often `Sessions` was asked for.
+  int sessionsCalls = 0;
+
+  final StreamController<SessionsEvent> _sessionsLive =
+      StreamController<SessionsEvent>.broadcast();
+
+  /// Sends [event] to every `Sessions` that follows, as a change would.
+  void pushSessions(SessionsEvent event) => _sessionsLive.add(event);
+
+  /// [status] with the waiting requests the fake holds right now.
+  SessionStatus _counted(SessionStatus status, int revision) {
+    final List<Flow> held = <Flow>[
+      for (final Flow flow in sessionsFlows?.call() ?? const <Flow>[])
+        if (flow.state.isHeld) flow,
+    ];
+    DateTime? nearest;
+    String nearestId = '';
+    for (final Flow flow in held) {
+      final DateTime? deadline = flow.deadline;
+      if (deadline != null && (nearest == null || deadline.isBefore(nearest))) {
+        nearest = deadline;
+        nearestId = flow.id.value;
+      }
+    }
+    return status.copyWith(
+      revision: revision,
+      serverTime: (sessionsClock ?? DateTime.now)(),
+      holds: Holds(
+        count: held.length,
+        nearestDeadline: nearest,
+        nearestFlowId: nearestId,
+      ),
+    );
+  }
+
+  /// `Sessions`.
+  Stream<SessionsEvent> sessions({
+    List<String> sessionIds = const <String>[],
+    bool follow = true,
+  }) {
+    sessionsCalls++;
+    StreamSubscription<SessionsEvent>? live;
+    Timer? poll;
+    late final StreamController<SessionsEvent> out;
+    out = StreamController<SessionsEvent>(
+      onListen: () {
+        final DateTime now = (sessionsClock ?? DateTime.now)();
+        final List<SessionsEvent> first =
+            sessionsScenario?.call(now) ??
+            <SessionsEvent>[
+              const SessionsEvent.daemon(
+                DaemonStatus(
+                  version: '0.0.0-fake',
+                  state: ServiceState.running,
+                ),
+              ),
+            ];
+        SessionStatus? followed;
+        for (final SessionsEvent event in first) {
+          if (event case SessionsEventSnapshot(:final SessionStatus status)) {
+            if (sessionIds.isNotEmpty &&
+                !sessionIds.contains(status.sessionId)) {
+              continue;
+            }
+            if (sessionsFlows != null) {
+              followed = _counted(status, status.revision);
+              out.add(SessionsEvent.snapshot(followed));
+              continue;
+            }
+          }
+          out.add(event);
+        }
+        if (!follow) {
+          unawaited(out.close());
+          return;
+        }
+        live = _sessionsLive.stream.listen(out.add);
+        final SessionStatus? base = followed;
+        if (base != null) {
+          SessionStatus shown = base;
+          poll = Timer.periodic(const Duration(milliseconds: 500), (Timer _) {
+            final SessionStatus next = _counted(shown, shown.revision + 1);
+            if (next.holds != shown.holds) {
+              shown = next;
+              out.add(SessionsEvent.snapshot(next));
+            }
+          });
+        }
+      },
+      onCancel: () async {
+        poll?.cancel();
+        await live?.cancel();
+      },
+    );
+    return out.stream;
+  }
+
+  /// The fake of the scenarios `sessions` and `sessions:problem`: a running
+  /// session in [sessionsProjectDir] with two requests that wait for a
+  /// decision (42 seconds left), a request whose deadline passed and 14
+  /// changes; with [problem] the background service reports a problem.
+  static FakeDaemonClient sessionsClient({
+    bool problem = false,
+    DateTime Function()? clock,
+  }) {
+    final FakeDaemonClient client = FakeDaemonClient(
+      info: sessionsInfo,
+      script: FakeDaemonClient.burstScript(
+        count: 2,
+        spacing: const Duration(milliseconds: 10),
+        budget: const Duration(seconds: 42),
+      ),
+      clock: clock,
+    );
+    client
+      ..sessionsScenario = problem ? serviceProblem : sessionWithHolds
+      ..sessionsClock = clock
+      ..sessionsFlows = (() => client.state.flows.values)
+      // Die Session läuft: Die Warteschlange zeigt dann nicht „Session
+      // starten", während die Chipreihe von einer laufenden spricht.
+      ..sandbox = client.sandbox.copyWith(
+        state: SandboxState.running,
+        agentRunning: true,
+        sandboxId: FakeDaemonClient.defaultSandbox,
+        startedAt: (clock ?? DateTime.now)().subtract(
+          const Duration(hours: 2, minutes: 5),
+        ),
+      );
+    return client;
+  }
+
+  /// A session with two requests that wait for a decision (the nearest
+  /// deadline in 42 seconds), a request whose deadline passed, and 14
+  /// changes in its working copy.
+  static List<SessionsEvent> sessionWithHolds(DateTime now) => <SessionsEvent>[
+    SessionsEvent.snapshot(sessionWithHoldsStatus(now)),
+    const SessionsEvent.daemon(
+      DaemonStatus(
+        version: '0.0.0-fake',
+        state: ServiceState.running,
+        sessions: 1,
+        holds: 2,
+        pendingChanges: 14,
+      ),
+    ),
+  ];
+
+  /// The snapshot of [sessionWithHolds]; [reach] and [secondsLeft] vary it
+  /// for the goldens.
+  static SessionStatus sessionWithHoldsStatus(
+    DateTime now, {
+    int holds = 2,
+    int revision = 1,
+    int secondsLeft = 42,
+    Reach reach = Reach.lan,
+  }) => SessionStatus(
+    sessionId: FakeDaemonClient.defaultSession.value,
+    sandboxId: FakeDaemonClient.defaultSandbox.value,
+    projectId: sessionsProjectId,
+    projectDir: sessionsProjectDir,
+    state: SandboxState.running,
+    startedAt: now.subtract(const Duration(hours: 2, minutes: 5)),
+    terminalClients: 1,
+    revision: revision,
+    serverTime: now,
+    holds: Holds(
+      count: holds,
+      nearestDeadline: holds == 0
+          ? null
+          : now.add(Duration(seconds: secondsLeft)),
+      nearestFlowId: holds == 0 ? '' : '018f0002-0000-7000-8000-000000000001',
+    ),
+    agent: const AgentStatus(
+      id: 'claude',
+      version: '2.1.3',
+      source: AgentOrigin.depot,
+      sourceLevel: SettingLevel.thisProject,
+    ),
+    modelServer: ModelServerStatus(
+      name: reach == Reach.cloud ? 'anthropic' : 'llama-lan',
+      level: SettingLevel.thisProject,
+      reach: reach,
+    ),
+    isolation: const IsolationStatus(
+      level: IsolationLevel.namespaces,
+      backend: 'bubblewrap',
+      minLevel: IsolationLevel.namespaces,
+      minLevelSource: SettingLevel.defaultLevel,
+      floorMet: true,
+    ),
+    folder: const FolderStatus(
+      mode: FolderMode.workingCopy,
+      level: SettingLevel.defaultLevel,
+    ),
+    network: const NetworkStatus(
+      mode: NetworkMode.ask,
+      level: SettingLevel.defaultLevel,
+      askWhere: 'ui',
+      decisionDeadline: Duration(minutes: 5),
+    ),
+    changes: <PendingChanges>[
+      PendingChanges(
+        count: 14,
+        since: now.subtract(const Duration(hours: 2)),
+        reviewable: true,
+        fromSessionId: FakeDaemonClient.defaultSession.value,
+      ),
+    ],
+    lastBlock: LastBlock(
+      flowId: '018f0003-0000-7000-8000-0000000000b1',
+      host: 'registry.npmjs.org',
+      at: now.subtract(const Duration(minutes: 3)),
+      outcome: WhyOutcome.deadlinePassed,
+    ),
+    expiries: Expiries(
+      count: 1,
+      lastAt: now.subtract(const Duration(minutes: 3)),
+    ),
+  );
+
+  /// The session of [sessionWithHolds] on a background service with a
+  /// problem: events it could not write to the tamper-evident log.
+  static List<SessionsEvent> serviceProblem(DateTime now) => <SessionsEvent>[
+    SessionsEvent.snapshot(sessionWithHoldsStatus(now)),
+    const SessionsEvent.daemon(
+      DaemonStatus(
+        version: '0.0.0-fake',
+        state: ServiceState.degraded,
+        problems: <Diagnostic>[
+          Diagnostic(
+            code: 'LIMIT_006',
+            severity: Severity.warning,
+            why: 'the event buffer of the background service is full',
+          ),
+        ],
+        sessions: 1,
+        holds: 2,
+      ),
+    ),
+  ];
 }

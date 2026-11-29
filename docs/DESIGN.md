@@ -715,6 +715,7 @@ confirmations.
 | Part | Size | Notes |
 |---|---|---|
 | Header bar | 40 px | App mark, session, isolation ring, window controls |
+| Chip row | 40 px, border included | Under the header bar while a session view is open; rail, panes and sheets start under it; the fields of the status line (#148, [docs/UX.md, section 4.14](UX.md#414-the-chip-row-above-a-session)) |
 | Icon rail | 48 px collapsed, 200 px expanded | Decisions, History, Rules, Sandbox, Audit, Setup; `Ctrl+Shift+0` toggles |
 | Status bar | 24 px | Background service connection, quiet text |
 | Pane header | 48 px, border included | `paneHeaderHeight`, always `HPaneHeader`; the same row as the first rail item |

@@ -593,6 +593,14 @@ class TestDaemonClient implements DaemonClient {
     DateTime? to,
   }) async => throw const DaemonException(_noAuditLog);
 
+  // Dieser Client nennt `sessions.status` nicht; die App fragt ihn nie
+  // (#148).
+  @override
+  Stream<SessionsEvent> sessions({
+    List<String> sessionIds = const <String>[],
+    bool follow = true,
+  }) => const Stream<SessionsEvent>.empty();
+
   @override
   Future<void> close() async {
     for (final StreamController<FlowEvent> controller in streams) {

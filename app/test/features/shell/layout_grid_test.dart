@@ -8,11 +8,14 @@
 // Fehler, die HUM-286 behebt, entstehen genau dort, wo zwei Flächen
 // nebeneinander stehen, die jede für sich richtig aussieht.
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Flow;
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/features/intercept/providers/flows.dart';
 import 'package:humanitl/features/intercept/providers/now.dart';
@@ -63,17 +66,44 @@ List<Override> _overrides(List<FlowDetail> details) => <Override>[
   ),
 ];
 
+/// A client whose background service answers `Sessions` with a session in
+/// the project of the session view, so the chip row stands (#148).
+class _SessionsClient extends TestDaemonClient {
+  @override
+  Future<DaemonInfo> getInfo() async => (await super.getInfo()).copyWith(
+    capabilities: const <String>[sessionsStatusCapability],
+  );
+
+  @override
+  Stream<SessionsEvent> sessions({
+    List<String> sessionIds = const <String>[],
+    bool follow = true,
+  }) async* {
+    yield SessionsEvent.snapshot(
+      FakeSessions.sessionWithHoldsStatus(testStart),
+    );
+    yield const SessionsEvent.daemon(DaemonStatus(state: ServiceState.running));
+    if (follow) {
+      // Offen wie ein `Sessions`, das folgt.
+      await Completer<void>().future;
+    }
+  }
+}
+
 Future<void> _pump(
   WidgetTester tester, {
   Size size = const Size(1280, 800),
   double textScale = 1,
+  bool sessionView = false,
 }) async {
   if (textScale != 1) {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   }
   final List<FlowDetail> details = _details();
-  final TestDaemonClient client = TestDaemonClient();
+  final TestDaemonClient client = sessionView
+      ? _SessionsClient()
+      : TestDaemonClient();
   for (final FlowDetail detail in details) {
     client.details[detail.summary.id] = detail;
   }
@@ -100,6 +130,16 @@ double _row(double textScale) =>
 double _headerBarBottom(WidgetTester tester) =>
     tester.getRect(find.byType(HeaderBar)).bottom;
 
+/// Die Linie, unter der Rail, Panes und Blätter beginnen: unter der
+/// Chipreihe, solange sie über einer Session steht (#148), sonst unter der
+/// Kopfleiste des Fensters.
+double _gridTop(WidgetTester tester) {
+  final Finder chips = find.byKey(const Key('status-chip-row'));
+  return chips.evaluate().isEmpty
+      ? _headerBarBottom(tester)
+      : tester.getRect(chips).bottom;
+}
+
 /// Jede sichtbare Kopfzeile, mit ihrem Rechteck.
 List<Rect> _paneHeaders(WidgetTester tester) => <Rect>[
   for (final Element element in find.byType(HPaneHeader).evaluate())
@@ -117,7 +157,7 @@ void _expectOneGrid(
   double textScale = 1,
 }) {
   final double row = _row(textScale);
-  final double top = _headerBarBottom(tester);
+  final double top = _gridTop(tester);
   final double bottom = top + row;
   final List<Rect> headers = _paneHeaders(tester);
   expect(headers, isNotEmpty, reason: '$where: no pane header on screen');
@@ -177,7 +217,7 @@ void _expectSheetOnGrid(
   expect(lines, isNotEmpty, reason: '$where: the sheet header has a divider');
   expect(
     tester.getRect(sheet).top,
-    _headerBarBottom(tester),
+    _gridTop(tester),
     reason: '$where: the sheet hangs under the window header, like a pane',
   );
   expect(
@@ -222,6 +262,21 @@ void main() {
     expect(panel.left, moreOrLessEquals(HSpace.x4));
     expect(panel.right, moreOrLessEquals(window.width - HSpace.x4));
     _expectOneGrid(tester, 'Intercept with settings', Section.intercept);
+  });
+
+  // #148: Über einer Session steht die Chipreihe, 40 px hoch, direkt unter
+  // der Kopfleiste; Rail und Panes beginnen unter ihr, auf einer Linie.
+  testWidgets('session view: the chip row stands between header and panes', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, sessionView: true);
+    final Rect row = tester.getRect(find.byKey(const Key('status-chip-row')));
+    expect(row.top, _headerBarBottom(tester));
+    expect(row.height, 40);
+    _expectOneGrid(tester, 'Decisions under the chip row', Section.intercept);
+    await tester.tap(_railEntry(Section.sandbox));
+    await tester.pumpAndSettle();
+    _expectOneGrid(tester, 'Sandbox under the chip row', Section.sandbox);
   });
 
   for (final Section section in <Section>[

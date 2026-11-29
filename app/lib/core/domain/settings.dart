@@ -212,6 +212,17 @@ final class ConfigValues {
     _ => true,
   };
 
+  /// `ui.status_fields`, the fields of the status line and the chip row
+  /// (ADR-0026 point 2, #148); null when the key is not set, which means all
+  /// nine.
+  List<String>? get uiStatusFields => switch (at('ui.status_fields')) {
+    final List<Object?> names => <String>[
+      for (final Object? name in names)
+        if (name is String) name,
+    ],
+    _ => null,
+  };
+
   /// `tls.trust_system_store`, default true (HUM-257).
   bool get tlsTrustSystemStore => switch (at(FormKeys.tlsTrustSystemStore)) {
     final bool on => on,
