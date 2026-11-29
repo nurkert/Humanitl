@@ -11,6 +11,17 @@ other people's servers. They are checked by hand before a release.
 This replaces `lychee --offline --include-fragments` from the spec: the same
 two checks, without a binary that CI would have to download and pin.
 
+Translations under docs/translations/<lang>/ (HUM-346) are checked the way the
+website renders them (#171, website/src/lib/remark-docs.mjs and
+rehype-docs.mjs): a relative Markdown link or image path resolves against
+the original docs/<path>, not against the translation; raw HTML href/src is
+not rewritten and resolves against the translation itself. A #fragment is
+checked against the page the site shows in the translation's language: the
+translation of the target when there is one, otherwise the original. A
+translated page carries the ids of the original's headings and its own
+explicit anchors; only when the heading structure differs does it keep its own
+heading ids, with every heading id of the original added as an empty anchor.
+
 Usage:
   scripts/ci/check-doc-links.py               check the repository
   scripts/ci/check-doc-links.py FILE...       check these files only
@@ -76,11 +87,15 @@ def slug(text: str) -> str:
     return "".join(kept).replace(" ", "-")
 
 
-def anchors_of(path: Path, cache: dict[Path, set[str]]) -> set[str]:
-    if path in cache:
-        return cache[path]
-    names: set[str] = set()
-    seen: dict[str, int] = {}
+def headings_of(path: Path) -> list[tuple[int, str]]:
+    """ATX headings outside code fences as (level, text), and explicit anchors as (0, id).
+
+    Known limitation: setext headings (a line underlined with === or ---) are
+    not counted. The documentation uses ATX headings only; a setext heading
+    would shift the comparison of heading levels between a translation and its
+    original.
+    """
+    found: list[tuple[int, str]] = []
     fenced = None
     for line in path.read_text(encoding="utf-8").splitlines():
         match = FENCE.match(line)
@@ -93,59 +108,154 @@ def anchors_of(path: Path, cache: dict[Path, set[str]]) -> set[str]:
             continue
         heading = HEADING.match(line)
         if heading:
-            base = slug(heading.group(2))
-            count = seen.get(base, 0)
-            seen[base] = count + 1
-            names.add(base if count == 0 else f"{base}-{count}")
+            found.append((len(heading.group(1)), heading.group(2)))
         for anchor in EXPLICIT_ANCHOR.findall(line):
-            names.add(anchor)
+            found.append((0, anchor))
+    return found
+
+
+def heading_ids(entries: list[tuple[int, str]]) -> set[str]:
+    """The ids of the headings among `entries`, numbered on repeats like GitHub does."""
+    names: set[str] = set()
+    seen: dict[str, int] = {}
+    for level, text in entries:
+        if level == 0:
+            continue
+        base = slug(text)
+        count = seen.get(base, 0)
+        seen[base] = count + 1
+        names.add(base if count == 0 else f"{base}-{count}")
+    return names
+
+
+def anchors_of(path: Path, cache: dict) -> set[str]:
+    if path in cache:
+        return cache[path]
+    entries = headings_of(path)
+    names = heading_ids(entries) | {text for level, text in entries if level == 0}
     cache[path] = names
     return names
 
 
-def check_file(path: Path, cache: dict[Path, set[str]]) -> list[str]:
+def original_of(path: Path, root: Path) -> Path | None:
+    """The original of a translation docs/translations/<lang>/<p>, that is docs/<p>; else None."""
+    translations = (root / "docs" / "translations").resolve()
+    try:
+        parts = path.resolve().relative_to(translations).parts
+    except ValueError:
+        return None
+    if len(parts) < 2:
+        return None
+    return (root / "docs").resolve().joinpath(*parts[1:])
+
+
+def translation_anchors(path: Path, original: Path, cache: dict) -> set[str]:
+    """The ids a translated page carries on the website (rehype-docs.mjs, applySourceIds).
+
+    Same heading levels in the same order: every heading takes the id of the
+    original's heading at its place. Otherwise the page keeps its own heading
+    ids and gains every heading id of the original as an empty anchor
+    (keepSourceAnchors). Explicit <a id> anchors of the translation stay; those
+    of the original do not, the page renders the translation's text.
+    """
+    key = ("translation", path)
+    if key in cache:
+        return cache[key]
+    own = headings_of(path)
+    theirs = headings_of(original)
+    names = heading_ids(theirs) | {text for level, text in own if level == 0}
+    if [level for level, _ in own if level] != [level for level, _ in theirs if level]:
+        names |= heading_ids(own)
+    cache[key] = names
+    return names
+
+
+def rendered_anchors(page: Path, lang: str, cache: dict, root: Path) -> tuple[Path, set[str]]:
+    """The page the website shows for the Markdown file `page` in `lang`, with its ids.
+
+    The site sends a link to a page of the reader's language (docs.ts,
+    resolveVersion): the translation docs/translations/<lang>/<p> when there is
+    one, otherwise the original.
+    """
+    original = original_of(page, root)
+    if original is not None:
+        if not original.is_file():
+            return page, anchors_of(page, cache)
+        return page, translation_anchors(page, original, cache)
+    try:
+        relative = page.resolve().relative_to((root / "docs").resolve())
+    except ValueError:
+        return page, anchors_of(page, cache)
+    translated = (root / "docs" / "translations" / lang / relative).resolve()
+    if translated.is_file():
+        return translated, translation_anchors(translated, page, cache)
+    return page, anchors_of(page, cache)
+
+
+def check_file(path: Path, cache: dict, root: Path = ROOT) -> list[str]:
     errors = []
+    original = original_of(path, root)
+    if original is not None and not original.is_file():
+        return [f"{os.path.relpath(path, root)}:1: translation without an original: "
+                f"{os.path.relpath(original, root)} does not exist"]
+    lang = path.resolve().relative_to((root / "docs" / "translations").resolve()).parts[0] \
+        if original is not None else None
     lines = strip_code(path.read_text(encoding="utf-8").splitlines())
     for number, line in enumerate(lines, start=1):
-        targets = MD_LINK.findall(line) + HTML_LINK.findall(line)
+        # Die Website liest Markdown-Links und -Bilder einer Übersetzung relativ
+        # zum Original (remark-docs.mjs); rohes HTML schreibt sie nicht um, es
+        # gilt relativ zur übersetzten Seite selbst.
+        targets = [(t, original or path) for t in MD_LINK.findall(line)]
+        targets += [(t, path) for t in HTML_LINK.findall(line)]
         for srcset in HTML_SRCSET.findall(line):
-            targets += [c.split()[0] for c in srcset.split(",") if c.strip()]
-        for target in targets:
+            targets += [(c.split()[0], path) for c in srcset.split(",") if c.strip()]
+        for target, link_base in targets:
             if SCHEME.match(target) or target.startswith("//"):
                 continue
             file_part, _, fragment = target.partition("#")
-            file_part = unquote(file_part)
+            # `../UX.md?x=1#a` zeigt auf UX.md (remark-docs.mjs).
+            file_part = unquote(file_part.partition("?")[0])
+            where = f"{os.path.relpath(path, root)}:{number}"
             if file_part:
-                resolved = (path.parent / file_part).resolve()
+                resolved = (link_base.parent / file_part).resolve()
             else:
                 resolved = path.resolve()
-            where = f"{os.path.relpath(path, ROOT)}:{number}"
             if not resolved.exists():
-                errors.append(f"{where}: link target does not exist: {target}")
+                via = (f" (relative to {os.path.relpath(link_base, root)})"
+                       if link_base != path else "")
+                errors.append(f"{where}: link target does not exist: {target}{via}")
                 continue
             if fragment and resolved.is_file() and resolved.suffix == ".md":
-                if unquote(fragment) not in anchors_of(resolved, cache):
+                # Nur eine Übersetzung wird hier nach der Website geprüft; README.md
+                # und die Originale liest man auch auf GitHub, mit den Ankern der Datei.
+                if lang is None:
+                    shown, names = resolved, anchors_of(resolved, cache)
+                else:
+                    shown, names = rendered_anchors(resolved, lang, cache, root)
+                if unquote(fragment) not in names:
                     errors.append(f"{where}: no heading or anchor #{fragment} in "
-                                  f"{os.path.relpath(resolved, ROOT)}")
+                                  f"{os.path.relpath(shown, root)}")
     return errors
 
 
 def default_files(root: Path) -> list[Path]:
     files = [root / name for name in TOP_LEVEL if (root / name).is_file()]
-    # Übersetzungen (HUM-346) behalten Linkziele und Anker ihres Originals,
-    # gelten also relativ zu docs/<source> statt zur eigenen Datei. Sie prüft
-    # website/scripts/check-translations.mjs, nicht dieses Skript.
-    translations = root / "docs" / "translations"
-    files += sorted(p for p in (root / "docs").rglob("*.md")
-                    if translations not in p.parents)
+    # Übersetzungen (HUM-346) gehören dazu (#171): Ihre relativen Ziele gelten
+    # relativ zum Original, check_file liest sie so, wie die Website es tut.
+    files += sorted((root / "docs").rglob("*.md"))
     return files
 
 
-def run(files: list[Path]) -> int:
-    cache: dict[Path, set[str]] = {}
+def collect(files: list[Path], root: Path = ROOT) -> list[str]:
+    cache: dict = {}
     errors = []
     for path in files:
-        errors += check_file(path, cache)
+        errors += check_file(path, cache, root)
+    return errors
+
+
+def run(files: list[Path]) -> int:
+    errors = collect(files)
     for error in errors:
         print(f"check-doc-links: {error}", file=sys.stderr)
     if errors:
@@ -160,7 +270,8 @@ def self_test() -> int:
     cases = {
         "valid": ("[a](other.md#second-heading) [b](other.md) [c](#local) "
                   "[d](sub/) [e](https://example.com/x) ![i](img.png) "
-                  "`[skip](missing.md)` [f](other.md#explicit) [g](other.md#second-heading-1)",
+                  "`[skip](missing.md)` [f](other.md#explicit) [g](other.md#second-heading-1) "
+                  "[h](other.md?plain=1#second-heading)",
                   None),
         "missing-file": ("[a](nothere.md)", "link target does not exist: nothere.md"),
         "missing-fragment": ("[a](other.md#nope)", "no heading or anchor #nope"),
@@ -187,9 +298,80 @@ def self_test() -> int:
             elif want is not None and not any(want in e for e in errors):
                 print(f"self-test: {name}: expected '{want}', got {errors}", file=sys.stderr)
                 failures += 1
+    failures += translation_self_test()
     if failures == 0:
-        print(f"check-doc-links: self-test ok ({len(cases)} cases)")
+        print(f"check-doc-links: self-test ok ({len(cases) + len(TRANSLATION_CASES)} cases)")
     return 1 if failures else 0
+
+
+# Übersetzungen (#171): Jeder Fall legt docs/translations/de/page.md neben ein
+# Original docs/page.md und erwartet den Fehler mit Datei und Zeile. Er läuft über
+# default_files, damit eine abgeschaltete Suche nach Übersetzungen auffällt.
+TRANSLATION_CASES = {
+    # Relativ zum Original: other.md und img.png liegen nur unter docs/. Rohes
+    # HTML gilt relativ zur Übersetzung: local.png liegt nur neben ihr.
+    "translation-valid": ("[a](other.md#second-heading) [b](#local) [c](img.png) "
+                          "[d](#eigener-anker) [e](guide/) [f](linked.md#shared) "
+                          "[g](linked.md#nur-deutsch) [h](other.md?plain=1#second-heading) "
+                          '<img src="local.png">', None, {}),
+    "translation-missing-anchor": ("[a](other.md#nope)",
+                                   "docs/translations/de/page.md:5: no heading or anchor #nope "
+                                   "in docs/other.md", {}),
+    # Eine übersetzte Überschrift trägt auf der Website die ID des Originals.
+    "translation-own-heading-id": ("[a](#lokal)", "docs/translations/de/page.md:5: "
+                                   "no heading or anchor #lokal", {}),
+    "translation-missing-file": ("[a](missing.md)", "docs/translations/de/page.md:5: "
+                                 "link target does not exist: missing.md", {}),
+    # Ein Link auf eine übersetzte Seite landet auf der Übersetzung: Der
+    # explizite Anker des englischen Originals steht dort nicht.
+    "translation-target-english-anchor": ("[a](linked.md#only-english)",
+                                          "docs/translations/de/page.md:5: no heading or anchor "
+                                          "#only-english in docs/translations/de/linked.md", {}),
+    "translation-target-own-heading-id": ("[a](linked.md#geteilt)",
+                                          "docs/translations/de/page.md:5: no heading or anchor "
+                                          "#geteilt in docs/translations/de/linked.md", {}),
+    "translation-html-relative-to-page": ('<img src="img.png">',
+                                          "docs/translations/de/page.md:5: link target does not "
+                                          "exist: img.png", {}),
+    "translation-without-original": ("", "docs/translations/de/orphan.md:1: translation without "
+                                     "an original: docs/orphan.md does not exist",
+                                     {"translations/de/orphan.md": "# Waise\n"}),
+    # Abweichende Gliederung: Die Seite behält ihre eigenen IDs (keepSourceAnchors).
+    "translation-structure-fallback": ("## Zusatz\n\n[a](#lokal) [b](#local) [c](#zusatz)",
+                                       None, {}),
+}
+
+
+def translation_self_test() -> int:
+    failures = 0
+    for name, (body, want, extra) in TRANSLATION_CASES.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            docs = base / "docs"
+            german = docs / "translations" / "de"
+            german.mkdir(parents=True)
+            (docs / "guide").mkdir()
+            (docs / "img.png").write_bytes(b"")
+            (german / "local.png").write_bytes(b"")
+            (docs / "other.md").write_text("# Other\n\n## Second heading\n", encoding="utf-8")
+            (docs / "linked.md").write_text(
+                "# Linked\n\n## Shared\n\n<a id=\"only-english\"></a>\n", encoding="utf-8")
+            (german / "linked.md").write_text(
+                "# Verlinkt\n\n## Geteilt\n\n<a id=\"nur-deutsch\"></a>\n", encoding="utf-8")
+            (docs / "page.md").write_text("# Page\n\n## Local\n", encoding="utf-8")
+            (german / "page.md").write_text(
+                f"# Seite\n\n## Lokal\n\n{body}\n\n<a id=\"eigener-anker\"></a>\n",
+                encoding="utf-8")
+            for relative, content in extra.items():
+                (docs / relative).write_text(content, encoding="utf-8")
+            errors = collect(default_files(base), base)
+        if want is None and errors:
+            print(f"self-test: {name}: expected no error, got {errors}", file=sys.stderr)
+            failures += 1
+        elif want is not None and not any(want in e for e in errors):
+            print(f"self-test: {name}: expected '{want}', got {errors}", file=sys.stderr)
+            failures += 1
+    return failures
 
 
 def main(argv: list[str]) -> int:
