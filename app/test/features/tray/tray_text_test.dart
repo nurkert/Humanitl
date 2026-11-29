@@ -4,6 +4,7 @@
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/features/tray/attention_text.dart';
 import 'package:humanitl/features/tray/desktop_ports.dart';
 import 'package:humanitl/features/tray/providers/attention.dart';
@@ -145,6 +146,91 @@ void main() {
       expect(face.detail, contains('unknown'));
       expect(face.count, 0);
       expect(trayFaceLabelOf(face), '?');
+    });
+
+    test('the menu has the start window between show and quit', () {
+      final TrayFace face = trayFace(en, const AttentionState());
+      expect(face.menuStartWindow, 'Start window');
+      expect(
+        trayFace(de, const AttentionState()).menuStartWindow,
+        'Startfenster',
+      );
+    });
+  });
+
+  // Die Summen des Hintergrunddiensts (#149, ADR-0026 Punkt 2): eine Zeile
+  // je Summe, die nicht null ist, in beiden Sprachen.
+  group('the_tray_says_the_sums_of_the_background_service', () {
+    const DaemonStatus sums = DaemonStatus(
+      state: ServiceState.running,
+      holds: 3,
+      expiredSinceDetach: 1,
+    );
+    const AttentionState alert = AttentionState(
+      tray: TrayIconState.alert,
+      held: 3,
+      sums: sums,
+    );
+
+    test('badge and both lines in en', () {
+      final TrayFace face = trayFace(en, alert);
+      expect(trayFaceLabelOf(face), '3');
+      expect(face.title, '3 requests wait for a decision');
+      expect(face.detail, '1 blocked: decision deadline passed');
+    });
+
+    test('badge and both lines in de', () {
+      final TrayFace face = trayFace(de, alert);
+      expect(trayFaceLabelOf(face), '3');
+      expect(face.title, '3 Anfragen warten auf Entscheidung');
+      expect(face.detail, '1 blockiert: Entscheidungsfrist abgelaufen');
+    });
+
+    test('every sum that is not zero gets its own line, in order', () {
+      final TrayFace face = trayFace(
+        en,
+        const AttentionState(
+          tray: TrayIconState.alert,
+          held: 2,
+          sums: DaemonStatus(
+            state: ServiceState.degraded,
+            holds: 2,
+            expiredSinceDetach: 4,
+            pendingChanges: 14,
+            problems: <Diagnostic>[
+              Diagnostic(
+                code: 'LLM_005',
+                severity: Severity.warning,
+                title: 'x',
+                why: 'y',
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(face.detail.split('\n'), <String>[
+        '4 blocked: decision deadline passed',
+        '14 changes waiting',
+        'Background service: 1 problem',
+      ]);
+    });
+
+    test('a sum of zero says nothing', () {
+      final TrayFace face = trayFace(
+        en,
+        const AttentionState(sums: DaemonStatus(state: ServiceState.running)),
+      );
+      expect(face.title, 'The queue is open');
+      expect(face.detail, isEmpty);
+      expect(trayFaceLabelOf(face), '');
+    });
+
+    test('degraded without a named problem', () {
+      final TrayFace face = trayFace(
+        de,
+        const AttentionState(sums: DaemonStatus(state: ServiceState.degraded)),
+      );
+      expect(face.detail, 'Hintergrunddienst: eingeschränkt');
     });
   });
 

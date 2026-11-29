@@ -20,6 +20,7 @@ class SettingsTab extends StatelessWidget {
     this.focusKey,
     this.focusSerial = 0,
     this.daemonRestart,
+    this.readOnly = false,
     super.key,
   });
 
@@ -32,12 +33,16 @@ class SettingsTab extends StatelessWidget {
   /// See [SettingsPanel.daemonRestart].
   final Widget? daemonRestart;
 
+  /// See [SettingsPanel.readOnly].
+  final bool readOnly;
+
   @override
   Widget build(BuildContext context) => SettingsPanel(
     autofocus: false,
     focusKey: focusKey,
     focusSerial: focusSerial,
     daemonRestart: daemonRestart,
+    readOnly: readOnly,
     frame: _frame,
   );
 

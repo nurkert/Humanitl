@@ -105,12 +105,18 @@ class AgentSetupPane extends ConsumerWidget {
       selected: selected,
       onSelect: notifier.select,
     );
-    final Widget panel = state.loading
-        ? const HSkeleton(rows: 4)
-        : KeyedSubtree(
-            key: ValueKey<SetupStepId>(selected),
-            child: _step(view),
-          );
+    // Eingefroren bleiben die Schritte lesbar, aber keiner läuft (#149).
+    final bool live = startLive(ref);
+    final Widget panel = ReadOnlyArea(
+      readOnly: !live,
+      dim: true,
+      child: state.loading
+          ? const HSkeleton(rows: 4)
+          : KeyedSubtree(
+              key: ValueKey<SetupStepId>(selected),
+              child: _step(view),
+            ),
+    );
     return StartPage(
       key: const Key('agent-setup'),
       title: agentName.isEmpty
@@ -129,6 +135,7 @@ class AgentSetupPane extends ConsumerWidget {
         child: Text(l10n.agentSetupClose),
       ),
       children: <Widget>[
+        StartFrozenNote(text: l10n.agentSetupFrozen),
         // Was den Start aufhielt und kein Schritt löst, steht über den
         // Schritten, wie unter der Liste: nichts, was der Daemon sagte,
         // geht verloren.

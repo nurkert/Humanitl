@@ -24,6 +24,7 @@ final class DesktopBridge: NSObject, UNUserNotificationCenterDelegate {
   private var statusItem: NSStatusItem?
   private let countEntry = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   private let showEntry = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+  private let startWindowEntry = NSMenuItem(title: "", action: nil, keyEquivalent: "")
   private let quitEntry = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 
   // Button sets are registered per set of labels: a category is fixed once it
@@ -130,11 +131,14 @@ final class DesktopBridge: NSObject, UNUserNotificationCenterDelegate {
     menu.autoenablesItems = false
     showEntry.target = self
     showEntry.action = #selector(showPressed)
+    startWindowEntry.target = self
+    startWindowEntry.action = #selector(startWindowPressed)
     quitEntry.target = self
     quitEntry.action = #selector(quitPressed)
     // Informative and nothing else, as on Linux (`docs/UX.md` 8).
     countEntry.isEnabled = false
     menu.addItem(showEntry)
+    menu.addItem(startWindowEntry)
     menu.addItem(.separator())
     menu.addItem(countEntry)
     menu.addItem(quitEntry)
@@ -147,6 +151,7 @@ final class DesktopBridge: NSObject, UNUserNotificationCenterDelegate {
     let label = face["title"] as? String ?? ""
     countEntry.title = label
     showEntry.title = face["menuShow"] as? String ?? ""
+    startWindowEntry.title = face["menuStartWindow"] as? String ?? ""
     quitEntry.title = face["menuQuit"] as? String ?? ""
     if let button = statusItem?.button {
       button.image = DesktopBridge.image(from: face["pixmaps"] as? [[String: Any]] ?? [])
@@ -184,6 +189,12 @@ final class DesktopBridge: NSObject, UNUserNotificationCenterDelegate {
 
   @objc private func showPressed() {
     trayChannel?.invokeMethod("command", arguments: "show")
+  }
+
+  // The start window: the session view is left, the session keeps running
+  // (#149). Dart does both; this only reports the press.
+  @objc private func startWindowPressed() {
+    trayChannel?.invokeMethod("command", arguments: "startWindow")
   }
 
   @objc private func quitPressed() {

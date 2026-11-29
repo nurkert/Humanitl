@@ -2311,5 +2311,14 @@
   "statusChipHoldsShort": "{count} wartend",
   "statusChipServiceShortProblems": "{count, plural, =1{Dienst: 1 Problem} other{Dienst: {count} Probleme}}",
   "statusChipServiceShortDegraded": "Dienst: eingeschränkt",
-  "statusChipServiceShortUnreachable": "Dienst: nicht erreichbar"
+  "statusChipServiceShortUnreachable": "Dienst: nicht erreichbar",
+  "trayMenuStartWindow": "Startfenster",
+  "trayTooltipExpired": "{count, plural, =1{1 blockiert: Entscheidungsfrist abgelaufen} other{{count} blockiert: Entscheidungsfrist abgelaufen}}",
+  "trayTooltipPendingChanges": "{count, plural, =1{1 Änderung wartet} other{{count} Änderungen warten}}",
+  "trayTooltipServiceProblems": "{count, plural, =1{Hintergrunddienst: 1 Problem} other{Hintergrunddienst: {count} Probleme}}",
+  "trayTooltipServiceDegraded": "Hintergrunddienst: eingeschränkt",
+  "startFrozenLists": "Letzter bekannter Stand: Diese Listen bleiben, wie sie waren, bis der Hintergrunddienst wieder antwortet.",
+  "startFrozenConsequence": "Starten, Wieder öffnen und Aufräumen gehen erst wieder, wenn der Dienst wieder da ist.",
+  "settingsReadOnlyFrozen": "Nur lesen: Änderungen warten, bis der Hintergrunddienst wieder antwortet.",
+  "agentSetupFrozen": "Letzter bekannter Stand: Kein Schritt läuft, bis der Hintergrunddienst wieder antwortet."
 }

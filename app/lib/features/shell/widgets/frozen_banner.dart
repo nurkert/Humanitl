@@ -32,6 +32,7 @@ class FrozenBanner extends StatelessWidget {
     required this.diagnostic,
     required this.onReconnect,
     this.settling = false,
+    this.consequence,
     super.key,
   });
 
@@ -46,6 +47,11 @@ class FrozenBanner extends StatelessWidget {
   /// Versucht die Verbindung erneut.
   final VoidCallback onReconnect;
 
+  /// Die Folge, wo sie nicht die der Warteschlange ist: Über dem Startfenster
+  /// steht keine Warteschlange, dort sagt das Banner, was ausbleibt (#149).
+  /// Null nimmt den Satz der Shell.
+  final String? consequence;
+
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
@@ -56,9 +62,10 @@ class FrozenBanner extends StatelessWidget {
     final String title = settling
         ? l10n.shellReconnectingTitle
         : l10n.shellFrozenTitle;
+    final String consequence = this.consequence ?? l10n.shellFrozenConsequence;
     return Semantics(
       container: true,
-      label: '$title. ${l10n.shellFrozenConsequence}',
+      label: '$title. $consequence',
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: settling
@@ -97,7 +104,7 @@ class FrozenBanner extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      l10n.shellFrozenConsequence,
+                      consequence,
                       key: const Key('shell-frozen-consequence'),
                       style: tokens.typography.ui12.tinted(tokens.colors.fg1),
                     ),

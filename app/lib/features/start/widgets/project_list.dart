@@ -64,6 +64,8 @@ class ProjectsPane extends ConsumerWidget {
     final AppLocalizations l10n = context.l10n;
     final AsyncValue<List<ProjectEntry>> projects = ref.watch(projectsProvider);
     final StartLaunch launch = ref.watch(startLaunchProvider);
+    // Eingefroren (#149): Nichts, was den Hintergrunddienst braucht.
+    final bool live = startLive(ref);
     // Der Stand der Depots für die Zeilen und für die Prüfung vor einem
     // Start (GitHub #111); dieselbe Quelle wie die Einstellungen.
     ref
@@ -92,30 +94,38 @@ class ProjectsPane extends ConsumerWidget {
     final List<ProjectEntry> all = projects.value ?? const <ProjectEntry>[];
     final List<ProjectEntry> running = runningProjects(all);
     final List<ProjectEntry> recent = recentProjects(all);
+    final bool canChoose = launch.busyPath == null && live;
     return StartPage(
       key: const Key('start-projects'),
       title: l10n.startNavProjects,
-      action: HButton(
-        key: const Key('start-new-project'),
-        variant: HButtonVariant.primary,
-        leading: HGlyphIcon(
-          HGlyph.plus,
-          size: 14,
-          color: tokens.colors.onAccent,
-        ),
-        onPressed: launch.busyPath != null
-            ? null
-            : () => unawaited(
-                chooseWorkDir(
-                  ref,
-                  (String path) => unawaited(
-                    ref.read(firstStartProvider.notifier).openFolder(path),
+      action: dimWhenOff(
+        off: !live,
+        child: HButton(
+          key: const Key('start-new-project'),
+          variant: HButtonVariant.primary,
+          // Aus, trägt das Plus die Farbe der Beschriftung eines abgeschalteten
+          // Knopfs; auf der Akzentfarbe gedacht, verschwände es sonst im
+          // dunklen Thema (#149).
+          leading: HGlyphIcon(
+            HGlyph.plus,
+            size: 14,
+            color: canChoose ? tokens.colors.onAccent : tokens.colors.fg2,
+          ),
+          onPressed: !canChoose
+              ? null
+              : () => unawaited(
+                  chooseWorkDir(
+                    ref,
+                    (String path) => unawaited(
+                      ref.read(firstStartProvider.notifier).openFolder(path),
+                    ),
                   ),
                 ),
-              ),
-        child: Text(l10n.startNewProject),
+          child: Text(l10n.startNewProject),
+        ),
       ),
       children: <Widget>[
+        const StartFrozenNote(),
         for (final Diagnostic diagnostic in <Diagnostic>[
           ?ref.watch(folderDialogFailureProvider),
           // Ein Pfad aus `humanitl app`, der kein Ordner ist (HUM-539).
@@ -188,11 +198,16 @@ class _ListFailed extends ConsumerWidget {
             style: tokens.typography.ui13.tinted(tokens.colors.fg1),
           ),
         SizedBox(height: tokens.spacing.x3),
-        HButton(
-          key: const Key('start-retry'),
-          onPressed: () =>
-              unawaited(ref.read(projectsProvider.notifier).reload()),
-          child: Text(context.l10n.startRetry),
+        // Eingefroren käme die Wiederholung nicht an (#149).
+        dimWhenOff(
+          off: !startLive(ref),
+          child: HButton(
+            key: const Key('start-retry'),
+            onPressed: startLive(ref)
+                ? () => unawaited(ref.read(projectsProvider.notifier).reload())
+                : null,
+            child: Text(context.l10n.startRetry),
+          ),
         ),
       ],
     );
@@ -279,21 +294,27 @@ class _ProjectRow extends ConsumerWidget {
     final DaemonInfo? info = ref.watch(daemonInfoProvider).value;
     final bool oldDaemon =
         !entry.running && info != null && !info.startsByProjectId;
-    final Widget button = entry.running
-        ? HButton(
-            key: Key('start-attach-${entry.projectId}'),
-            size: HButtonSize.sm,
-            onPressed: () => launch.attach(entry),
-            child: Text(l10n.startAttach),
-          )
-        : HButton(
-            key: Key('start-start-${entry.projectId}'),
-            size: HButtonSize.sm,
-            onPressed: entry.startable && !busy && !oldDaemon
-                ? () => unawaited(launch.startRecent(entry))
-                : null,
-            child: Text(busy ? l10n.startStarting : l10n.startStart),
-          );
+    // Eingefroren (#149): Die Zeile ist der letzte bekannte Stand; weder
+    // Start noch Wieder öffnen erreichen den Hintergrunddienst.
+    final bool live = startLive(ref);
+    final Widget button = dimWhenOff(
+      off: !live,
+      child: entry.running
+          ? HButton(
+              key: Key('start-attach-${entry.projectId}'),
+              size: HButtonSize.sm,
+              onPressed: live ? () => launch.attach(entry) : null,
+              child: Text(l10n.startAttach),
+            )
+          : HButton(
+              key: Key('start-start-${entry.projectId}'),
+              size: HButtonSize.sm,
+              onPressed: entry.startable && !busy && !oldDaemon && live
+                  ? () => unawaited(launch.startRecent(entry))
+                  : null,
+              child: Text(busy ? l10n.startStarting : l10n.startStart),
+            ),
+    );
     // Der Ordner aus `humanitl app` (HUM-539): markiert wie der gewählte
     // Reiter der Leiste, mit Fläche und Balken in der Farbe der Marke.
     // Gestartet wird erst mit dem Knopf der Zeile.
@@ -395,7 +416,7 @@ class _ProjectRow extends ConsumerWidget {
             child: ProjectAgentCell(
               entry: entry,
               dim: dim,
-              enabled: !entry.running && entry.startable && !busy,
+              enabled: !entry.running && entry.startable && !busy && live,
             ),
           ),
           SizedBox(
@@ -420,23 +441,27 @@ class _ProjectRow extends ConsumerWidget {
                   // Schmal geworden (große Schrift, längere Übersetzung)
                   // kürzt sich die Beschriftung, der Startknopf nie.
                   Flexible(
-                    child: HButton(
-                      key: Key('start-choice-${entry.projectId}'),
-                      variant: HButtonVariant.ghost,
-                      semanticsLabel: l10n.firstStartChangeChoiceLabel(
-                        entry.displayName,
-                      ),
-                      onPressed: entry.startable && !busy && !oldDaemon
-                          ? () => unawaited(
-                              ref
-                                  .read(firstStartProvider.notifier)
-                                  .openProject(entry),
-                            )
-                          : null,
-                      child: Text(
-                        l10n.firstStartChangeChoice,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    child: dimWhenOff(
+                      off: !live,
+                      child: HButton(
+                        key: Key('start-choice-${entry.projectId}'),
+                        variant: HButtonVariant.ghost,
+                        semanticsLabel: l10n.firstStartChangeChoiceLabel(
+                          entry.displayName,
+                        ),
+                        onPressed:
+                            entry.startable && !busy && !oldDaemon && live
+                            ? () => unawaited(
+                                ref
+                                    .read(firstStartProvider.notifier)
+                                    .openProject(entry),
+                              )
+                            : null,
+                        child: Text(
+                          l10n.firstStartChangeChoice,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ),

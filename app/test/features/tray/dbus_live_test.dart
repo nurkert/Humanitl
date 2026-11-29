@@ -140,6 +140,7 @@ TrayFace faceWith(int count) => TrayFace(
   title: '$count requests held',
   detail: '',
   menuShow: 'Show Humanitl',
+  menuStartWindow: 'Start window',
   menuQuit: 'Quit',
 );
 
@@ -210,7 +211,28 @@ void main() {
     );
     final DBusStruct root = layout.returnValues[1] as DBusStruct;
     final DBusArray children = root.children.toList()[2] as DBusArray;
-    expect(children.children, hasLength(4));
+    expect(children.children, hasLength(5));
+    // Der Eintrag „Startfenster" steht zweiter, unter „Humanitl zeigen"
+    // (#149).
+    final DBusStruct second =
+        (children.children.toList()[1] as DBusVariant).value as DBusStruct;
+    final DBusDict entry = second.children.toList()[1] as DBusDict;
+    expect(
+      (entry.children[const DBusString('label')]! as DBusVariant).value,
+      const DBusString('Start window'),
+    );
+    // Ein Klick darauf kommt als eigener Befehl an.
+    final Future<TrayCommand> command = tray.commands.first;
+    await menu.callMethod('com.canonical.dbusmenu', 'Event', <DBusValue>[
+      (second.children.first as DBusInt32),
+      const DBusString('clicked'),
+      DBusVariant(const DBusString('')),
+      const DBusUint32(0),
+    ], replySignature: DBusSignature(''));
+    expect(
+      await command.timeout(const Duration(seconds: 5)),
+      TrayCommand.startWindow,
+    );
 
     await tray.dispose();
     await host.close();

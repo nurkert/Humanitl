@@ -10,6 +10,8 @@
 /// session running.
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/domain/domain.dart';
@@ -35,15 +37,34 @@ projectsProvider =
 /// The notifier behind [projectsProvider].
 class ProjectsNotifier extends AsyncNotifier<List<ProjectEntry>> {
   @override
-  Future<List<ProjectEntry>> build() =>
-      ref.watch(daemonClientProvider).listProjects();
+  Future<List<ProjectEntry>> build() {
+    // Kommt die Verbindung zurück, ist die Liste der letzte bekannte Stand
+    // von vorher (#149): Sie wird neu gelesen, ohne dass sie dazwischen
+    // verschwindet.
+    ref.listen<bool>(linkLiveProvider, (bool? previous, bool live) {
+      if (previous == false && live) {
+        unawaited(reload());
+      }
+    });
+    return ref.watch(daemonClientProvider).listProjects();
+  }
 
   /// Reads the list again: after a start, after a cleanup (a deleted
   /// project must not stay in an open list) and on "Try again".
   Future<void> reload() async {
-    state = await AsyncValue.guard(
+    // Eingefroren bleibt der letzte bekannte Stand stehen, statt einer
+    // Liste, die nicht kommt (#149); die Rückkehr liest neu.
+    if (!ref.read(linkLiveProvider)) {
+      return;
+    }
+    final AsyncValue<List<ProjectEntry>> read = await AsyncValue.guard(
       () => ref.read(daemonClientProvider).listProjects(),
     );
+    // Das Startfenster kann inzwischen zu sein, etwa weil die Verbindung
+    // zurückkam und gleich darauf eine Sitzung geöffnet wurde.
+    if (ref.mounted) {
+      state = read;
+    }
   }
 }
 
@@ -80,6 +101,11 @@ class StartLaunchNotifier extends Notifier<StartLaunch> {
 
   /// Opens the session view of the running session in [entry].
   void attach(ProjectEntry entry) {
+    // Eingefroren öffnet nichts eine Sitzung, deren Stand niemand kennt
+    // (#149).
+    if (!ref.read(linkLiveProvider)) {
+      return;
+    }
     state = const StartLaunch();
     ref
         .read(sessionViewProvider.notifier)
@@ -172,6 +198,8 @@ class StartLaunchNotifier extends Notifier<StartLaunch> {
           d.severity == Severity.error || d.severity == Severity.blocking,
     );
     try {
+      // Eingefroren startet nichts (#149).
+      requireLive(ref);
       await for (final SandboxUpdate update in client.startSandbox(
         projectId: projectId,
       )) {

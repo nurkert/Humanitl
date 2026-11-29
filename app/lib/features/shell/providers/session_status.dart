@@ -72,6 +72,7 @@ final class SessionsBoard {
     this.sessions = const <String, ShownSession>{},
     this.daemon,
     this.capable = false,
+    this.current = false,
   });
 
   /// A board without a session, of a background service that does not
@@ -87,6 +88,12 @@ final class SessionsBoard {
   /// Whether the background service answers `Sessions` at all; only then
   /// does a chip row stand.
   final bool capable;
+
+  /// Whether [daemon] came on the stream that is open now (#149): false from
+  /// a break of the connection or of the stream until the new stream sent
+  /// its status of the background service. The chip row keeps showing the
+  /// last status; the tray counts only a current one.
+  final bool current;
 
   /// The session of [view]: the one in its project, by id or by folder.
   ShownSession? of(SessionView view) {
@@ -104,12 +111,14 @@ final class SessionsBoard {
   bool operator ==(Object other) =>
       other is SessionsBoard &&
       other.capable == capable &&
+      other.current == current &&
       other.daemon == daemon &&
       mapEquals(other.sessions, sessions);
 
   @override
   int get hashCode => Object.hash(
     capable,
+    current,
     daemon,
     Object.hashAllUnordered(sessions.entries.map((e) => (e.key, e.value))),
   );
@@ -182,7 +191,15 @@ class SessionStatusNotifier extends Notifier<SessionsBoard> {
     }
     _wait = ref.read(reconnectBackoffProvider);
     ref.listen<bool>(linkLiveProvider, (bool? previous, bool live) {
-      if (live && _source == null) {
+      if (!live) {
+        // Ein Bruch der Verbindung schließt auch den Strom (#149): Was er
+        // danach noch brächte, käme von einem Dienst, der nicht antwortet,
+        // und die Rückkehr soll mit einem frischen Stand beginnen statt mit
+        // einem Strom, der nichts Neues meldet.
+        _close();
+        return;
+      }
+      if (_source == null) {
         _retry?.cancel();
         _retry = null;
         _wait = ref.read(reconnectBackoffProvider);
@@ -207,6 +224,27 @@ class SessionStatusNotifier extends Notifier<SessionsBoard> {
 
   DaemonClient get _client => ref.read(daemonClientProvider);
 
+  /// Closes the stream and marks the status of the background service as
+  /// not current; the board keeps the snapshots.
+  void _close() {
+    _retry?.cancel();
+    _retry = null;
+    final StreamSubscription<SessionsEvent>? source = _source;
+    _source = null;
+    unawaited(source?.cancel());
+    _stale();
+  }
+
+  void _stale() {
+    if (state.current) {
+      state = SessionsBoard(
+        capable: state.capable,
+        daemon: state.daemon,
+        sessions: state.sessions,
+      );
+    }
+  }
+
   void _connect() {
     if (_disposed || _source != null || !ref.read(linkLiveProvider)) {
       return;
@@ -229,6 +267,9 @@ class SessionStatusNotifier extends Notifier<SessionsBoard> {
     if (_disposed) {
       return;
     }
+    // Bis der neue Strom seinen Status schickt, sind die Summen unbekannt
+    // (#149), auch wenn der Herzschlag weiter antwortet.
+    _stale();
     _retry?.cancel();
     _retry = Timer(_wait, () {
       _retry = null;
@@ -252,6 +293,7 @@ class SessionStatusNotifier extends Notifier<SessionsBoard> {
         }
         state = SessionsBoard(
           capable: true,
+          current: state.current,
           daemon: state.daemon,
           sessions: <String, ShownSession>{
             ...state.sessions,
@@ -264,6 +306,7 @@ class SessionStatusNotifier extends Notifier<SessionsBoard> {
       case SessionsEventEnded(:final String sessionId):
         state = SessionsBoard(
           capable: true,
+          current: state.current,
           daemon: state.daemon,
           sessions: <String, ShownSession>{
             for (final MapEntry<String, ShownSession> entry
@@ -276,6 +319,7 @@ class SessionStatusNotifier extends Notifier<SessionsBoard> {
         _resync = null;
         state = SessionsBoard(
           capable: true,
+          current: true,
           daemon: status,
           sessions: named == null
               ? state.sessions

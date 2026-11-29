@@ -10,6 +10,7 @@
 /// either is wrong one second after it was drawn (`docs/UX.md` 4.9).
 library;
 
+import '../../core/domain/domain.dart';
 import '../../l10n/l10n.dart';
 import 'desktop_ports.dart';
 import 'providers/attention.dart';
@@ -45,17 +46,28 @@ String waitedSentence(AppLocalizations l10n, Duration waited) {
 }
 
 /// What the tray shows for [state].
+///
+/// With the sums of the background service (#149, ADR-0026 point 2) the
+/// first line counts the waiting requests of every session, and below it
+/// stands one line for each sum that is not zero: requests blocked because
+/// their decision deadline passed since the last detach, waiting changes,
+/// and the problems of the background service.
 TrayFace trayFace(AppLocalizations l10n, AttentionState state) {
+  final DaemonStatus? sums = state.sums;
   final (String title, String detail) = switch (state.tray) {
+    TrayIconState.offline => (
+      l10n.trayTooltipOffline,
+      l10n.trayTooltipOfflineDetail,
+    ),
+    _ when sums != null => (
+      sums.holds == 0 ? l10n.trayTooltipIdle : l10n.trayTooltipHeld(sums.holds),
+      _sumLines(l10n, sums).join('\n'),
+    ),
     TrayIconState.idle => (l10n.trayTooltipIdle, ''),
     TrayIconState.held => (l10n.trayTooltipHeld(state.held), ''),
     TrayIconState.alert => (
       state.held == 0 ? l10n.trayTooltipIdle : l10n.trayTooltipHeld(state.held),
       l10n.trayTooltipTimedOut(state.timedOutAway),
-    ),
-    TrayIconState.offline => (
-      l10n.trayTooltipOffline,
-      l10n.trayTooltipOfflineDetail,
     ),
   };
   return TrayFace(
@@ -64,9 +76,24 @@ TrayFace trayFace(AppLocalizations l10n, AttentionState state) {
     title: title,
     detail: detail,
     menuShow: l10n.trayMenuShow,
+    menuStartWindow: l10n.trayMenuStartWindow,
     menuQuit: l10n.trayMenuQuit,
   );
 }
+
+/// The tooltip lines of [sums] below the first one, each only when not
+/// zero. The words are the app's, every number is the background
+/// service's.
+List<String> _sumLines(AppLocalizations l10n, DaemonStatus sums) => <String>[
+  if (sums.expiredSinceDetach > 0)
+    l10n.trayTooltipExpired(sums.expiredSinceDetach),
+  if (sums.pendingChanges > 0)
+    l10n.trayTooltipPendingChanges(sums.pendingChanges),
+  if (sums.problems.isNotEmpty)
+    l10n.trayTooltipServiceProblems(sums.problems.length)
+  else if (sums.state == ServiceState.degraded)
+    l10n.trayTooltipServiceDegraded,
+];
 
 /// The window title for [state].
 String windowTitle(AppLocalizations l10n, AttentionState state) =>

@@ -112,6 +112,7 @@ class SettingsPanel extends ConsumerStatefulWidget {
     this.focusSerial = 0,
     this.daemonRestart,
     this.onOpenSession,
+    this.readOnly = false,
     super.key,
   });
 
@@ -152,6 +153,13 @@ class SettingsPanel extends ConsumerStatefulWidget {
   /// Shows the terminal of the running session (HUM-521); null for a host
   /// without a shell.
   final VoidCallback? onOpenSession;
+
+  /// Whether the page can be read but not changed (#149): the host passes
+  /// true while the connection to the background service is frozen. The
+  /// categories, the search and the scrolling stay; the rows, the retry and
+  /// the restart take no input ([ReadOnlyArea]), and a line over the page
+  /// says why.
+  final bool readOnly;
 
   /// The width of the column of categories, and the narrower one below
   /// [narrowBelow] of panel width.
@@ -565,6 +573,25 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             ),
           );
 
+    // Immer dieselbe Gestalt: Ein Bruch nimmt einem offenen Formular darunter
+    // nicht seinen Zustand, nur die Eingabe (#149).
+    final Widget shown = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (widget.readOnly)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x3),
+            child: Text(
+              l10n.settingsReadOnlyFrozen,
+              key: const Key('settings-read-only'),
+              style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+            ),
+          ),
+        ReadOnlyArea(readOnly: widget.readOnly, child: page),
+      ],
+    );
+
     return SettingsScope(
       key: const Key('settings-panel'),
       controller: _settings,
@@ -626,7 +653,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                               constraints: const BoxConstraints(
                                 maxWidth: SettingsPanel.pageMaxWidth,
                               ),
-                              child: page,
+                              child: shown,
                             ),
                           ),
                         ),

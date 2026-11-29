@@ -7,3 +7,4 @@ library;
 export 'package:humanitl_ui/humanitl_ui.dart';
 
 export 'sandbox_platform.dart';
+export 'read_only_area.dart';

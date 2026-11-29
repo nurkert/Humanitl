@@ -119,11 +119,20 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
             expanded: _expanded,
             onToggle: () => setState(() => _expanded = !_expanded),
             onStart: () => unawaited(notifier.start()),
+            live: startLive(ref),
           ),
           if (_expanded) ...<Widget>[
             SizedBox(height: tokens.spacing.x5),
             StartSectionLabel(text: l10n.firstStartChoiceTitle),
-            _Fields(proposal: proposal, enabled: !state.saving),
+            // Eingefroren keine Wahl: Jede fragte den Hintergrunddienst
+            // (#149).
+            dimWhenOff(
+              off: !startLive(ref),
+              child: _Fields(
+                proposal: proposal,
+                enabled: !state.saving && startLive(ref),
+              ),
+            ),
           ],
         ],
       ],
@@ -139,6 +148,7 @@ class _Summary extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     required this.onStart,
+    required this.live,
   });
 
   final StartProposal proposal;
@@ -146,6 +156,9 @@ class _Summary extends StatelessWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback onStart;
+
+  /// False while the connection is frozen (#149): "Start" is off.
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
@@ -180,14 +193,18 @@ class _Summary extends StatelessWidget {
             SizedBox(height: tokens.spacing.x5),
             Row(
               children: <Widget>[
-                HButton(
-                  key: const Key('first-start-start'),
-                  variant: HButtonVariant.primary,
-                  size: HButtonSize.md,
-                  autofocus: true,
-                  onPressed: state.canStart ? onStart : null,
-                  child: Text(
-                    state.saving ? l10n.startStarting : l10n.startStart,
+                dimWhenOff(
+                  off: !live,
+                  child: HButton(
+                    key: const Key('first-start-start'),
+                    variant: HButtonVariant.primary,
+                    size: HButtonSize.md,
+                    autofocus: true,
+                    // Eingefroren (#149): kein Start ohne Hintergrunddienst.
+                    onPressed: state.canStart && live ? onStart : null,
+                    child: Text(
+                      state.saving ? l10n.startStarting : l10n.startStart,
+                    ),
                   ),
                 ),
                 SizedBox(width: tokens.spacing.x2),

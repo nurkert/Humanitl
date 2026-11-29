@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/client_providers.dart';
+import '../../../core/ipc/connection.dart';
 import '../../../core/ipc/daemon_client.dart';
 import 'projects.dart';
 
@@ -131,6 +132,8 @@ class CleanupNotifier extends Notifier<CleanupState> {
     state = state._copy(busy: true, diagnostic: () => null, result: () => null);
     final DaemonClient client = ref.read(daemonClientProvider);
     try {
+      // Eingefroren kein Plan und kein Löschen (#149).
+      requireLive(ref);
       final CleanupPlan plan = await client.projectsCleanupPlan(
         state.selection,
       );
@@ -168,6 +171,7 @@ class CleanupNotifier extends Notifier<CleanupState> {
     state = state._copy(busy: true);
     final DaemonClient client = ref.read(daemonClientProvider);
     try {
+      requireLive(ref);
       final CleanupResult result = await client.projectsCleanup(
         plan.selection,
         plan.digest,

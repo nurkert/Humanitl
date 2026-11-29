@@ -107,6 +107,7 @@ void main() {
             title: '3 requests wait for a decision',
             detail: '',
             menuShow: 'Show Humanitl',
+            menuStartWindow: 'Start window',
             menuQuit: 'Quit',
           ),
         )
