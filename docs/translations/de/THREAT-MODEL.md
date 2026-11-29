@@ -1269,7 +1269,8 @@ gilt als verloren: Endet er doch noch, fehlt sein `flow.responded`, und eine Zur
 zählt in `session.ended` noch einmal. Ein Flow, dessen Ereignis `Failed` in eine Lücke fällt, hat
 kein `flow.failed` (HUM-565): Das `Recorded` danach nennt nur den Flow, nicht, wie er endete, also
 zeigt das Protokoll die Entscheidung und die Lücke, aber weder ein Scheitern noch dessen Grund; der
-steht weiter in der Aufzeichnung. Ein abgeschlossener Flow, der die Registry verlassen hat,
+steht weiter in der Aufzeichnung. Das Feld `failed` von `session.ended` zählt nur die geschriebenen
+`flow.failed` und übersieht einen solchen Flow ebenso, ist also eine untere Grenze (#145). Ein abgeschlossener Flow, der die Registry verlassen hat,
 verliert, was nur die Registry wusste (ob der Scan die ganze Anfrage sah, den Fund der harten Sperre
 seiner Zeile), und ohne Aufzeichnung zeigt `ListFlows` nur die letzten abgeschlossenen Flows.
 
@@ -1412,6 +1413,7 @@ Gegen diese Angreifer gibt es keine Abwehr, und Humanitl behauptet das auch nich
 | 2026-11-25 | K-02: `agents.<id>.inference`; ohne Modellserver starten OpenCode und pi nicht (`LLM_012`); `own` (Opt-in, im Profil im Repository gesperrt, nur für einen Adapter, der eigene Provider erklärt, sonst `LLM_013`) lässt OpenCode OpenCode Zen nutzen, mit einer Durchreiche nur auf dessen Inferenz-Pfaden, hinter Hinweis und Bestätigung | GitHub #112 |
 | 2026-11-25 | K-02: die Sperre der Cloud-Inferenz `llm.cloud = "block"`: ein Start mit Inferenz nach außen ist `LLM_014`, auch bestätigt, keine Durchreiche zu einem Host, der nicht lokal ist, kein Modellserver außerhalb lässt sich anlegen oder wählen; es gilt der strengste Wert aller Ebenen, so dass Profil im Repository oder Session die Sperre einschalten und nie ausschalten | GitHub #113 |
 | 2026-11-27 | K-36: Eine Installation darf gegen den Digest geprüft werden, den GitHub für ein unveränderliches Release nennt, wo der Anbieter weder Signatur noch Liste veröffentlicht (OpenCode): Der Hintergrunddienst lehnt ein Release ab, das nicht unveränderlich ist, und ein Archiv ohne genau einen passenden Digest; Restrisiko: Der Digest ist der von GitHub, nicht der des Anbieters, also besteht ein Release, das jemand über das Repository des Anbieters veröffentlicht, der dort veröffentlichen kann. Eine Zugangsdatei darf ein Verzeichnis tief in der Kopie liegen (`opencode/auth.json` unter `XDG_DATA_HOME`); der Wächter öffnet jedes Verzeichnis auf dem Weg mit `O_NOFOLLOW`, ein Pfad mit `..` oder ein absoluter wird abgelehnt. Ein Format einer Zugangsdatei darf eine Zuordnung von Einträgen erklärter Arten sein (die Provider von OpenCode); die Rückschrift einer Session muss genau die gespeicherten Einträge enthalten, also kann eine Session keinen Provider hinzufügen, dessen Konto sie kontrolliert; das tut nur ein Anmeldelauf, den der Mensch startet | #110 |
+| 2026-11-29 | K-38: `session.ended` zählt gescheiterte Flows in `failed`, die `flow.failed`, die der Audit-Sink für die Session geschrieben hat; ein Ereignis `Failed`, das in einer Lücke verloren geht, fehlt auch dort, die Zahl ist also eine untere Grenze; ein früher geschriebenes `session.ended` hat das Feld nicht und bleibt gültig | #145 |
 
 Jede sicherheitsrelevante Änderung am Shim, an der Mount-Erlaubnisliste, am Filter oder an der
 Durchleitung bekommt hier eine Zeile. Schwachstellen werden gemeldet, wie in

@@ -2172,7 +2172,12 @@ a block never stand in the log; the path of a request only as SHA-256; the host 
 A flow whose way to the target fails (DNS, connect, TLS, private address, timeout, or the decision
 proxy behind closing without an answer) ends with `flow.failed`, which carries only the flow and the
 reason `upstream_*` that the agent also reads in its `502` (HUM-565); without it such a flow ended
-after `flow.decided` without a result.
+after `flow.decided` without a result. `session.ended` counts these records in its field `failed`
+(#145): the number of `flow.failed` records the audit sink wrote for the session, not the number of
+flows that failed. A flow whose `Failed` event falls into a gap of the sink (`audit.events_dropped`,
+point 2 below) has no `flow.failed` and is not counted, so `failed` is a lower bound. A
+`session.ended` written before #145 has no `failed` field; it verifies and exports unchanged, and
+nothing reads the missing field as `0`.
 
 The HMAC key lives at `$XDG_DATA_HOME/humanitl/keys/audit.key` (`0600` in a `0700` directory,
 refused with `AUDIT_005` if others can read it or it belongs to another user). **Head anchoring:**

@@ -1244,7 +1244,8 @@ waiting for a decision or silent in its response that long, counts as lost: if i
 is missing, and a retraction after that point counts once more in `session.ended`. A flow whose
 `Failed` event falls into a gap has no `flow.failed` (HUM-565): the `Recorded` after it names only
 the flow, not how it ended, so the chain shows the decision and the gap but neither a failure nor
-its reason, which stays in the recording. A finished flow
+its reason, which stays in the recording; the field `failed` of `session.ended` counts only the
+`flow.failed` records written and misses such a flow too, so it is a lower bound (#145). A finished flow
 that has left the registry loses what only the registry knew (whether the scan saw the whole
 request, the hard-block finding of its row), and without a recording `ListFlows` shows only the last
 finished flows.
@@ -1417,6 +1418,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-11-25 | K-02: `agents.<id>.inference`; without a model server OpenCode and pi do not start (`LLM_012`); `own` (opt-in, locked in the profile in the repository, only for an adapter that declares its own providers, else `LLM_013`) lets OpenCode use OpenCode Zen with a passthrough on its inference paths only, behind the cloud notice and the confirmation | GitHub #112 |
 | 2026-11-25 | K-02: the cloud lock `llm.cloud = "block"`: a start with inference outside is `LLM_014` even when confirmed, no passthrough to a host that is not local, no model server outside can be added or chosen; the strictest value of all levels applies, so a profile in the repository or a session switches it on and never off | GitHub #113 |
 | 2026-11-27 | K-36: an install may be checked against GitHub's digest of an immutable release where the vendor publishes neither a signature nor a list (OpenCode): the background service refuses a release that is not immutable and an archive without exactly one matching digest; residual: the digest is GitHub's, not the vendor's, so a release published through the vendor's repository by anyone who can publish there passes. A credential file may lie one directory deep in the copy (`opencode/auth.json` under `XDG_DATA_HOME`); the guard opens every directory on the way with `O_NOFOLLOW`, and a path with `..` or an absolute one is refused. A credential format may be a map of entries of declared kinds (OpenCode's providers); a session's write-back must hold exactly the stored entries, so a session cannot add a provider whose account it controls; only a login run the person starts does | #110 |
+| 2026-11-29 | K-38: `session.ended` counts failed flows in `failed`, the `flow.failed` records the audit sink wrote for the session; a `Failed` event lost in a gap is missing there too, so the count is a lower bound; a `session.ended` written before has no field and stays valid | #145 |
 
 Every security-relevant change to the shim, the mount allowlist, the filter or the passthrough gets
 a line here. Vulnerabilities are reported as described in

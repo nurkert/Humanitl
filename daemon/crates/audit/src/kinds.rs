@@ -132,6 +132,13 @@ pub struct SessionEnded {
     /// An den Entscheidungs-Proxy hinter Humanitl weitergereicht, statt hier
     /// zu warten (`hold.ask_mode = "upstream"`, HUM-512).
     pub upstream: u64,
+    /// Die `flow.failed`-Records, die der Sink für diese Sitzung geschrieben
+    /// hat (GitHub #145). Ein Flow, dessen `Failed` in eine Lücke des Sinks
+    /// fiel (`audit.events_dropped`), fehlt hier wie im Log; die Zahl ist
+    /// also eine untere Grenze, keine vollständige Zählung. Ein Record von
+    /// vor #145 trägt das Feld nicht, und er bleibt so: Die Kette rechnet
+    /// über die Zeile, wie sie steht, und kein Leser setzt `0` ein.
+    pub failed: u64,
 }
 
 impl SessionEnded {
@@ -152,6 +159,7 @@ impl SessionEnded {
             "passthrough": self.passthrough,
             "paused": self.paused,
             "upstream": self.upstream,
+            "failed": self.failed,
         })
     }
 }

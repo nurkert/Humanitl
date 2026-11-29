@@ -699,7 +699,7 @@ class _RowState extends State<_Row> {
                         child: _Cell(
                           width: null,
                           child: Text(
-                            auditSummary(row),
+                            auditSummary(row, l10n),
                             style: tokens.typography.ui12.tinted(
                               tokens.colors.fg1,
                             ),
@@ -784,7 +784,12 @@ String auditFormatTimestamp(DateTime at) {
 /// Methode und Host stehen in `flow.received`. Angezeigt wird deshalb, was da
 /// ist — Methode und Host, sobald ein Record sie führt, sonst wer entschieden
 /// hat. Erfunden wird nichts.
-String auditSummary(AuditRecordRow row) {
+///
+/// `session.ended` nennt die gescheiterten Flows, sobald es welche gab
+/// (GitHub #145). `failed` ist, was das Protokoll geschrieben hat, eine untere
+/// Grenze; fehlt das Feld (ein Record von vor #145) oder ist es `0`, steht
+/// nichts da, und auf keinen Fall eine erfundene Null.
+String auditSummary(AuditRecordRow row, AppLocalizations l10n) {
   final Map<String, Object?> data = auditData(row);
   String? text(String key) {
     final Object? value = data[key];
@@ -822,6 +827,11 @@ String auditSummary(AuditRecordRow row) {
     // `daemon_stopping` (HUM-407). Ihr Beginn trägt keine Daten.
     case 'intercept.resumed':
       return text('reason') ?? '';
+    case 'session.ended':
+      final Object? failed = data['failed'];
+      return failed is int && failed > 0
+          ? l10n.auditSessionEndedFailed(failed)
+          : '';
     default:
       return '';
   }

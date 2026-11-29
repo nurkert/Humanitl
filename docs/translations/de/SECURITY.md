@@ -2040,7 +2040,13 @@ zu einer Blockierung stehen nie im Log; der Pfad einer Anfrage nur als SHA-256; 
 Klartext. Ein Fluss, dessen Weg zum Ziel scheitert (DNS, Verbindung, TLS, private Adresse, Frist
 oder der Entscheidungs-Proxy dahinter, der ohne Antwort schließt), endet mit `flow.failed`, das
 nur den Fluss und den Grund `upstream_*` trägt, den auch der Agent in seinem `502` liest
-(HUM-565); ohne ihn endete ein solcher Fluss nach `flow.decided` ohne Ergebnis.
+(HUM-565); ohne ihn endete ein solcher Fluss nach `flow.decided` ohne Ergebnis. `session.ended`
+zählt diese Einträge im Feld `failed` (#145): die Zahl der `flow.failed`, die der Audit-Sink für
+die Session geschrieben hat, nicht die Zahl der gescheiterten Flüsse. Ein Fluss, dessen Ereignis
+`Failed` in eine Lücke des Sinks fällt (`audit.events_dropped`, Punkt 2 unten), hat kein
+`flow.failed` und wird nicht gezählt; `failed` ist also eine untere Grenze. Ein `session.ended` von
+vor #145 hat kein Feld `failed`; es besteht die Prüfung und geht unverändert in den Export, und
+nichts liest das fehlende Feld als `0`.
 
 Der HMAC-Schlüssel liegt unter `$XDG_DATA_HOME/humanitl/keys/audit.key` (`0600` in einem
 Verzeichnis mit `0700`, mit `AUDIT_005` verweigert, wenn andere ihn lesen können oder er einem
