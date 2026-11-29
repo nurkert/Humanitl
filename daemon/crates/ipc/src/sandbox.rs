@@ -9498,7 +9498,7 @@ mod tests {
                 .inner
                 .apply_session(&confirmed(&[("llm.cloud", "block")]), Some(project.clone()))
                 .expect_err("locked for the session"),
-            "command line",
+            "Only this session, from the command line",
         );
         let choice = humanitl_config::ProjectChoice::from_pairs([("llm.cloud", "block")]).unwrap();
         locked(
@@ -9506,7 +9506,7 @@ mod tests {
                 .inner
                 .apply_session_with_choice(&confirmed(&[]), Some(project.clone()), Some(choice))
                 .expect_err("locked by the project choice"),
-            "project choice",
+            "This project",
         );
         std::fs::create_dir_all(project.join(".humanitl")).unwrap();
         std::fs::write(
@@ -9523,7 +9523,7 @@ mod tests {
                 .inner
                 .apply_session(&start, Some(project.clone()))
                 .expect_err("locked by the project profile"),
-            "project profile",
+            "This project, from the repository",
         );
         // Without any lock the same confirmed start passes the gate.
         std::fs::remove_file(project.join(".humanitl/profile.toml")).unwrap();

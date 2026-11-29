@@ -100,7 +100,9 @@ Host fällt auf `block` mit dem Hinweis „llm-only profile".
 
 Von unten nach oben; die höhere Schicht gewinnt. Jedes Feld merkt sich, aus welcher Schicht
 sein Wert stammt (`Origin`), und sowohl die App als auch `humanitl config get
---origin` zeigen es an.
+--origin` zeigen es als Einstellungsebene des Glossars an, etwa „Mine (all projects),
+from profile NAME". Das Feld `origin` von `humanitl config get --json` trägt den
+festen Text der letzten Spalte, den Skripte vergleichen.
 
 | Schicht | Quelle | `Origin` |
 |---|---|---|

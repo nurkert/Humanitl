@@ -209,9 +209,9 @@ pub fn unconfirmed(found: &CloudInference) -> Diagnostic {
 #[must_use]
 pub fn doctor_line(config: &Config, cloud_from: Option<&Origin>) -> v1::DoctorCheck {
     let lock = format!(
-        "llm.cloud = {} (from {})",
+        "llm.cloud = {} [{}]",
         config.llm.cloud.as_str(),
-        cloud_from.unwrap_or(&Origin::Default)
+        cloud_from.unwrap_or(&Origin::Default).label()
     );
     match cloud_inference(config) {
         None => v1::DoctorCheck {
@@ -361,10 +361,10 @@ mod tests {
         for (from, named) in [
             (
                 Origin::ProfileProject("/p/.humanitl/profile.toml".into()),
-                "project profile /p/.humanitl/profile.toml",
+                "[This project, from the repository /p/.humanitl/profile.toml]",
             ),
-            (Origin::ProjectChoice, "project choice"),
-            (Origin::Cli, "command line"),
+            (Origin::ProjectChoice, "[This project]"),
+            (Origin::Cli, "[Only this session, from the command line]"),
         ] {
             let refused = super::gate(
                 &paths,
@@ -632,7 +632,7 @@ mod tests {
             line.evidence
         );
         assert!(
-            line.evidence.contains("llm.cloud = allow (from default)"),
+            line.evidence.contains("llm.cloud = allow [Default]"),
             "{}",
             line.evidence
         );
@@ -647,8 +647,7 @@ mod tests {
         let line = doctor_line(&locked_local, Some(&Origin::ProjectChoice));
         assert_eq!(line.status, v1::CheckStatus::Ok as i32);
         assert!(
-            line.evidence
-                .contains("llm.cloud = block (from project choice)"),
+            line.evidence.contains("llm.cloud = block [This project]"),
             "{}",
             line.evidence
         );
@@ -658,7 +657,7 @@ mod tests {
         assert_eq!(line.status, v1::CheckStatus::Fail as i32);
         assert!(
             line.evidence
-                .contains("llm.cloud = block (from config.toml)"),
+                .contains("llm.cloud = block [Mine (all projects), from config.toml]"),
             "{}",
             line.evidence
         );

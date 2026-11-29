@@ -11,9 +11,17 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use humanitl_core::Diagnostic;
+use humanitl_core::block::sanitize_note;
 
 use crate::model::Config;
 use crate::profile::Profile;
+
+/// Die sichtbaren Ebenen des Glossars (`docs/GLOSSARY.md`, „Setting levels").
+const DEFAULT_LEVEL: &str = "Default";
+const MINE_LEVEL: &str = "Mine (all projects)";
+const PROJECT_LEVEL: &str = "This project";
+const SESSION_LEVEL: &str = "Only this session";
+const COMPANY_LEVEL: &str = "Company (locked)";
 
 /// Die Ebene, aus der ein Wert stammt.
 ///
@@ -88,6 +96,61 @@ impl Origin {
         }
     }
 
+    /// Die Ebene in den Worten des Glossars, für Menschen (#175).
+    ///
+    /// Die sichtbare Ebene nach ADR-0025 Punkt 6 und `docs/GLOSSARY.md`
+    /// („Setting levels"), dahinter die Marke, die sagt, woher genau der Wert
+    /// kommt: „This project, from the repository PATH", „Company (locked),
+    /// from NAME", „Mine (all projects), from config.toml". Umgebung und
+    /// Kommandozeile sind keine Ebene; ein Wert aus der Umgebung zeigt
+    /// „overridden by environment variable NAME".
+    ///
+    /// Das ist der Text der Sätze, des `config`-Befehls ohne `--json`, des
+    /// Doctors und der TUI. Das Feld `origin` von `--json` trägt weiter
+    /// [`Display`](fmt::Display), denn Skripte vergleichen es.
+    #[must_use]
+    // terms: diagnostic: the label becomes part of the `why` of diagnostics
+    pub fn label(&self) -> String {
+        // Name, Pfad und Variable kommen aus Dateisystem, Umgebung oder
+        // Firmenvorgabe; ohne Steuerzeichen erreicht das Label ein Terminal
+        // sicher, auch über Doctor und `config get` (#175).
+        let clean = sanitize_note;
+        match self {
+            Self::Default => DEFAULT_LEVEL.to_owned(),
+            Self::Global => format!("{MINE_LEVEL}, from config.toml"),
+            Self::ProfileBuiltin(name) => {
+                format!("{MINE_LEVEL}, from the bundled profile {}", clean(name))
+            }
+            Self::ProfileGlobal(name) => format!("{MINE_LEVEL}, from profile {}", clean(name)),
+            Self::ProfileProject(path) => format!(
+                "{PROJECT_LEVEL}, from the repository {}",
+                clean(&path.display().to_string())
+            ),
+            Self::ProjectChoice => PROJECT_LEVEL.to_owned(),
+            Self::Env(key) => format!("overridden by environment variable {}", clean(key)),
+            Self::Cli => format!("{SESSION_LEVEL}, from the command line"),
+            Self::Policy(by) => format!("{COMPANY_LEVEL}, from {}", clean(by)),
+        }
+    }
+
+    /// Die kurze Form von [`Origin::label`] für eine schmale Spalte (#175),
+    /// höchstens 19 Zeichen: die Ebene ohne Namen und Pfad. Ein Wert aus dem
+    /// Repository bleibt auch hier von der eigenen Projektwahl
+    /// unterscheidbar („This project (repo)"), denn ein geklontes Repository
+    /// zählt als Angreifer. Das ganze Label gehört daneben in die Erklärung.
+    #[must_use]
+    pub const fn short_label(&self) -> &'static str {
+        match self {
+            Self::Default => DEFAULT_LEVEL,
+            Self::Global | Self::ProfileBuiltin(_) | Self::ProfileGlobal(_) => MINE_LEVEL,
+            Self::ProfileProject(_) => "This project (repo)",
+            Self::ProjectChoice => PROJECT_LEVEL,
+            Self::Env(_) => "Overridden by env",
+            Self::Cli => SESSION_LEVEL,
+            Self::Policy(_) => COMPANY_LEVEL,
+        }
+    }
+
     /// Ob die Ebene ein Profil ist.
     #[must_use]
     pub const fn is_profile(&self) -> bool {
@@ -98,10 +161,10 @@ impl Origin {
     }
 }
 
-/// Der Text bleibt bei den alten Wörtern (#168): `humanitl config get --json`
-/// und `list --json` schreiben ihn ins Feld `origin`, und Skripte vergleichen
-/// ihn. Die Wörter des Glossars für die Ebenen trägt die Oberfläche, nicht
-/// dieser Text.
+/// Der Wert des Feldes `origin` von `humanitl config get --json` und
+/// `list --json`, sonst nichts: Skripte vergleichen ihn, darum bleibt er
+/// Zeichen für Zeichen, wie er ist (#168, #175). Was Menschen lesen, baut
+/// [`Origin::label`]; dieser Text gehört in keinen Satz.
 impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -109,13 +172,10 @@ impl fmt::Display for Origin {
             Self::Global => f.write_str("config.toml"),
             Self::ProfileBuiltin(name) => write!(f, "profile builtin {name}"),
             Self::ProfileGlobal(name) => write!(f, "profile {name}"),
-            // terms: keep: `humanitl config get` and `list` write this text into `origin` of --json
             Self::ProfileProject(path) => write!(f, "project profile {}", path.display()),
-            // terms: keep: `humanitl config get` and `list` write this text into `origin` of --json
             Self::ProjectChoice => f.write_str("project choice"),
             Self::Env(key) => write!(f, "env {key}"),
             Self::Cli => f.write_str("command line"),
-            // terms: keep: `humanitl config get` and `list` write this text into `origin` of --json
             Self::Policy(by) => write!(f, "company policy {by}"),
         }
     }
@@ -215,6 +275,104 @@ mod tests {
         assert_eq!(
             Origin::ProfileBuiltin("llm-only".to_owned()).rank(),
             Origin::ProfileGlobal("default".to_owned()).rank()
+        );
+    }
+
+    /// Jede Variante einmal, mit dem veränderlichen Teil.
+    fn every_variant() -> [Origin; 9] {
+        [
+            Origin::Default,
+            Origin::Global,
+            Origin::ProfileBuiltin("llm-only".to_owned()),
+            Origin::ProfileGlobal("work".to_owned()),
+            Origin::ProfileProject(PathBuf::from("/p/.humanitl/profile.toml")),
+            Origin::ProjectChoice,
+            Origin::Env("HUMANITL_HOLD__TIMEOUT_SECS".to_owned()),
+            Origin::Cli,
+            Origin::Policy("acme".to_owned()),
+        ]
+    }
+
+    /// Das Feld `origin` von `humanitl config get --json` und `list --json`
+    /// ist dieser Text, und Skripte vergleichen ihn (#175): Er bleibt Zeichen
+    /// für Zeichen, auch wenn die Wörter für Menschen sich ändern.
+    #[test]
+    fn the_json_origin_stays_byte_for_byte() {
+        let pinned: Vec<String> = every_variant().iter().map(ToString::to_string).collect();
+        assert_eq!(
+            pinned,
+            [
+                "default",
+                "config.toml",
+                "profile builtin llm-only",
+                "profile work",
+                "project profile /p/.humanitl/profile.toml",
+                "project choice",
+                "env HUMANITL_HOLD__TIMEOUT_SECS",
+                "command line",
+                "company policy acme",
+            ]
+        );
+    }
+
+    /// Was Menschen lesen, sind die Ebenen des Glossars mit ihrer Marke
+    /// (ADR-0025 Punkt 6, `docs/GLOSSARY.md` „Setting levels").
+    #[test]
+    fn the_label_speaks_the_glossary() {
+        let labels: Vec<String> = every_variant().iter().map(Origin::label).collect();
+        assert_eq!(
+            labels,
+            [
+                "Default",
+                "Mine (all projects), from config.toml",
+                "Mine (all projects), from the bundled profile llm-only",
+                "Mine (all projects), from profile work",
+                "This project, from the repository /p/.humanitl/profile.toml",
+                "This project",
+                "overridden by environment variable HUMANITL_HOLD__TIMEOUT_SECS",
+                "Only this session, from the command line",
+                "Company (locked), from acme",
+            ]
+        );
+    }
+
+    /// Ein Pfad mit ESC, OSC und Zeilenumbruch wird im Label zu Text ohne
+    /// Steuerzeichen (#175): Das Label geht ungefiltert in Doctor und
+    /// `config get`.
+    #[test]
+    fn the_label_carries_no_control_characters() {
+        let hostile = [
+            Origin::ProfileProject(PathBuf::from(
+                "/p/\u{1b}[2J\u{1b}]0;owned\u{7}\nx/.humanitl/profile.toml",
+            )),
+            Origin::ProfileGlobal("a\u{1b}[31mb".to_owned()),
+            Origin::ProfileBuiltin("a\rb".to_owned()),
+            Origin::Env("HUMANITL_X\u{9b}2J".to_owned()),
+            Origin::Policy("acme\u{1b}]8;;http://x\u{7}".to_owned()),
+        ];
+        for origin in hostile {
+            let label = origin.label();
+            assert!(
+                !label.chars().any(char::is_control),
+                "{origin:?} gave {label:?}"
+            );
+        }
+        assert_eq!(
+            Origin::ProfileProject(PathBuf::from("/p/a\nb/.humanitl/profile.toml")).label(),
+            "This project, from the repository /p/a b/.humanitl/profile.toml"
+        );
+    }
+
+    /// Die kurze Form passt in die Spalte der TUI und hält die Herkunft aus
+    /// dem Repository von der eigenen Projektwahl getrennt.
+    #[test]
+    fn the_short_label_fits_and_keeps_the_repository_apart() {
+        for origin in every_variant() {
+            assert!(origin.short_label().len() <= 19, "{origin:?}");
+        }
+        assert_ne!(
+            Origin::ProfileProject(PathBuf::from("/p/.humanitl/profile.toml")).short_label(),
+            Origin::ProjectChoice.short_label()
         );
     }
 

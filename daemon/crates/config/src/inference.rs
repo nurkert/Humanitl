@@ -121,10 +121,11 @@ pub fn lock_of(resolved: &Resolved) -> Option<Origin> {
 pub fn locked(subject: &str, provider: &str, by: &Origin) -> Diagnostic {
     Diagnostic::builder(LLM_014, Severity::Blocking)
         .why(format!(
-            "llm.cloud is block, set in {by}: inference stays on this machine or in your \
+            "llm.cloud is block [{}]: inference stays on this machine or in your \
              network. {subject} {provider}, outside of it, so nothing was done. No confirmation \
              of the cloud inference notice lifts the lock, and no other level switches it off; \
-             choose a model server on this machine or in your network."
+             choose a model server on this machine or in your network.",
+            by.label()
         ))
         .fix(FixAction::OpenUrl(LOCK_DOCS_URL.to_owned()))
         .build()

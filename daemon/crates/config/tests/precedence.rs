@@ -869,7 +869,7 @@ fn a_project_that_brings_the_retired_port_map_gets_nothing() {
         diagnostic.why
     );
     assert!(
-        diagnostic.why.contains("project profile"),
+        diagnostic.why.contains("This project, from the repository"),
         "why must name the layer the value came from: {}",
         diagnostic.why
     );
@@ -1002,21 +1002,21 @@ fn the_retired_port_map_warns_on_every_layer_it_can_come_from() {
             },
         ),
         (
-            "profile legacy",
+            "Mine (all projects), from profile legacy",
             Sources {
                 profiles: vec![ProfileSource::File(profile)],
                 ..Sources::empty()
             },
         ),
         (
-            "project profile",
+            "This project, from the repository",
             Sources {
                 profile_project: Some(project),
                 ..Sources::empty()
             },
         ),
         (
-            "env HUMANITL_EXPERIMENTAL__UPSTREAM_PORT_MAP",
+            "overridden by environment variable HUMANITL_EXPERIMENTAL__UPSTREAM_PORT_MAP",
             Sources::empty().with_env(Env::from_pairs([(
                 "HUMANITL_EXPERIMENTAL__UPSTREAM_PORT_MAP",
                 value,

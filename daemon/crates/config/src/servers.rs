@@ -933,7 +933,7 @@ pub(crate) fn project(
         .cloned()
         .unwrap_or_default();
     let servers_origin = origins.get(SERVERS).cloned().unwrap_or(Origin::Default);
-    let active_origin = origins.get(ACTIVE).cloned().unwrap_or(Origin::Default);
+    let active_origin = level_of(origins, ACTIVE);
     let active = flat
         .get(ACTIVE)
         .and_then(TomlValue::as_str)
@@ -951,8 +951,7 @@ pub(crate) fn project(
     if servers.is_empty() {
         if let Some(name) = active {
             diagnostics.push(no_active(&format!(
-                "{ACTIVE} (from {active_origin}) names the server {name}, and {SERVERS} has no \
-                 entries"
+                "{ACTIVE} [{active_origin}] names the server {name}, and {SERVERS} has no entries"
             )));
             clear_view(flat, origins);
         } else {
@@ -983,7 +982,8 @@ pub(crate) fn project(
 
     let Some(selected) = selected else {
         diagnostics.push(no_active(&format!(
-            "{SERVERS} (from {servers_origin}) has entries, and {ACTIVE} names none of them"
+            "{SERVERS} [{}] has entries, and {ACTIVE} names none of them",
+            servers_origin.label()
         )));
         clear_view(flat, origins);
         return Ok(Projection {
@@ -993,9 +993,9 @@ pub(crate) fn project(
     };
     let Some(entry) = servers.get(&selected).and_then(TomlValue::as_table) else {
         // Der Wähler, der den Namen trägt, nicht immer `llm.active`.
-        let selector_origin = origins.get(selector).cloned().unwrap_or(Origin::Default);
+        let selector_origin = level_of(origins, selector);
         diagnostics.push(no_active(&format!(
-            "{selector} (from {selector_origin}) names the server {selected}, and {SERVERS} has \
+            "{selector} [{selector_origin}] names the server {selected}, and {SERVERS} has \
              no such entry (servers: {})",
             servers.keys().cloned().collect::<Vec<_>>().join(", ")
         )));
@@ -1152,8 +1152,9 @@ fn copy_entry(
             // Schlüssel in den aktiven Eintrag.
             refused.severity = Severity::Warning;
             refused.why = format!(
-                "{SERVERS}.{name}.endpoint (from {servers_origin}): {}; the endpoint is \
+                "{SERVERS}.{name}.endpoint [{}]: {}; the endpoint is \
                  ignored until it is corrected",
+                servers_origin.label(),
                 refused.why
             );
             diagnostics.push(refused);
@@ -1194,10 +1195,11 @@ fn entry_findings(
         findings.push(
             Diagnostic::builder(CONFIG_021, Severity::Warning)
                 .why(format!(
-                    "the servers {} (from {servers_origin}) refer to the same access key; it is \
+                    "the servers {} [{}] refer to the same access key; it is \
                      sent for none of them until each has a key of its own: remove api_key_ref \
                      from all but one of them in config.toml, then set a key for the others",
-                    shared.iter().cloned().collect::<Vec<_>>().join(", ")
+                    shared.iter().cloned().collect::<Vec<_>>().join(", "),
+                    servers_origin.label()
                 ))
                 .fix(FixAction::CopyCommand("humanitl config edit".to_owned()))
                 .build(),
@@ -1217,8 +1219,9 @@ fn entry_findings(
         if let Err(mut refused) = check_endpoint(name, text) {
             refused.severity = Severity::Warning;
             refused.why = format!(
-                "{SERVERS}.{name}.endpoint (from {servers_origin}): {}; the server cannot be \
+                "{SERVERS}.{name}.endpoint [{}]: {}; the server cannot be \
                  activated until it is corrected",
+                servers_origin.label(),
                 refused
                     .why
                     .replacen(crate::llm_endpoint::SETTING, "the endpoint", 1)
@@ -1254,7 +1257,7 @@ fn withhold_split_key(
     if !flat.contains_key(KEY) {
         return;
     }
-    let shown = |path: &str| origins.get(path).cloned().unwrap_or(Origin::Default);
+    let shown = |path: &str| level_of(origins, path);
     let label = |selector: &str| {
         if selector == ACTIVE {
             "the active server"
@@ -1264,18 +1267,18 @@ fn withhold_split_key(
     };
     let why = match selected {
         Some((name, selector)) if layer_of(ENDPOINT) > layer_of(selector) => Some(format!(
-            "{ENDPOINT} from {} overrides {} {name}; its key is not sent",
+            "{ENDPOINT} [{}] overrides {} {name}; its key is not sent",
             shown(ENDPOINT),
             label(selector)
         )),
         Some((name, selector)) if layer_of(KEY) > layer_of(selector) => Some(format!(
-            "{KEY} from {} is not the key of {} {name}; it is not sent",
+            "{KEY} [{}] is not the key of {} {name}; it is not sent",
             shown(KEY),
             label(selector)
         )),
         None if flat.contains_key(ENDPOINT) && layer_of(ENDPOINT) != layer_of(KEY) => {
             Some(format!(
-                "{ENDPOINT} from {} and {KEY} from {} do not come from one place; the stored \
+                "{ENDPOINT} [{}] and {KEY} [{}] do not come from one place; the stored \
                  key is not sent to an endpoint it was not stored for",
                 shown(ENDPOINT),
                 shown(KEY)
@@ -1338,14 +1341,22 @@ fn shared_references(servers: &toml::Table) -> BTreeSet<String> {
         .collect()
 }
 
+/// Die Ebene eines Schlüssels für einen Satz, `Default` ohne Herkunft (#175).
+fn level_of(origins: &BTreeMap<String, Origin>, key: &str) -> String {
+    origins
+        .get(key)
+        .map_or_else(|| Origin::Default.label(), Origin::label)
+}
+
 /// Ein Eintrag ist eine Tabelle mit nur den Feldern aus [`FIELDS`] und der
 /// Markierung [`LOCAL`] als Wahrheitswert (GitHub #115).
 fn check_entry_shape(name: &str, entry: &TomlValue, origin: &Origin) -> Result<(), Diagnostic> {
     let Some(table) = entry.as_table() else {
         return Err(Diagnostic::builder(CONFIG_003, Severity::Error)
             .why(format!(
-                "{SERVERS}.{name} (from {origin}) is not a table; a server is \
-                 [{SERVERS}.{name}] with endpoint, models and api_key_ref"
+                "{SERVERS}.{name} [{}] is not a table; a server is \
+                 [{SERVERS}.{name}] with endpoint, models and api_key_ref",
+                origin.label()
             ))
             .build());
     };
@@ -1359,8 +1370,9 @@ fn check_entry_shape(name: &str, entry: &TomlValue, origin: &Origin) -> Result<(
             }
             return Err(Diagnostic::builder(CONFIG_003, Severity::Error)
                 .why(format!(
-                    "{SERVERS}.{name}.{LOCAL} (from {origin}) is not a boolean; write \
-                     {LOCAL} = true for a server in your own network, or leave it out"
+                    "{SERVERS}.{name}.{LOCAL} [{}] is not a boolean; write \
+                     {LOCAL} = true for a server in your own network, or leave it out",
+                    origin.label()
                 ))
                 .build());
         }
@@ -1374,7 +1386,8 @@ fn check_entry_shape(name: &str, entry: &TomlValue, origin: &Origin) -> Result<(
         };
         return Err(Diagnostic::builder(CONFIG_002, Severity::Error)
             .why(format!(
-                "{SERVERS}.{name}.{key} (from {origin}) is not a setting; {hint}"
+                "{SERVERS}.{name}.{key} [{}] is not a setting; {hint}",
+                origin.label()
             ))
             .build());
     }
@@ -1709,6 +1722,29 @@ mod tests {
             edited_outside(&saved, "vpn", Some("https://other.example.com/v1"), None).as_deref(),
             Some("other.example.com"),
             "a new origin loses it"
+        );
+    }
+
+    /// Der Satz nennt die Ebene in den Worten des Glossars, nicht den Text
+    /// von `--json` (#175).
+    #[test]
+    fn a_broken_entry_names_its_level_for_people() {
+        let origin = Origin::ProfileProject(std::path::PathBuf::from("/p/.humanitl/profile.toml"));
+        let refused = check_entry_shape("work", &TomlValue::Integer(1), &origin).unwrap_err();
+        assert_eq!(
+            refused.why,
+            "llm.servers.work [This project, from the repository /p/.humanitl/profile.toml] is \
+             not a table; a server is [llm.servers.work] with endpoint, models and api_key_ref"
+        );
+        let entry = TomlValue::Table(table("endpoint = \"http://h\"\nmodel = \"m\"\n"));
+        let refused =
+            check_entry_shape("work", &entry, &Origin::Policy("acme".to_owned())).unwrap_err();
+        assert!(
+            refused.why.starts_with(
+                "llm.servers.work.model [Company (locked), from acme] is not a setting"
+            ),
+            "{}",
+            refused.why
         );
     }
 

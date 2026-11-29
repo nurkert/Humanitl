@@ -69,8 +69,9 @@ pub fn keys_named_in(diagnostic: &Diagnostic) -> (Option<String>, Vec<String>) {
 /// - `<key> = <found> is out of range; allowed is <allowed> (default …)`
 ///   (`validate::out_of_range`): der Schlüssel vorn und die Grenze, die einen
 ///   zweiten nennen kann (`at least limits.hold_body_cap_bytes (…)`).
-/// - `<key> (from <origin>) expects <expected>, found <found>`
-///   (`load::bad_value`): nur der Schlüssel vorn.
+/// - `<key> [<level>] expects <expected>, found <found>`
+///   (`load::bad_value`, die Ebene aus [`crate::Origin::label`]): nur der
+///   Schlüssel vorn.
 ///
 /// Jeder andere Text zählt als Ganzes. Das liest im Zweifel einen Schlüssel
 /// zu viel, und ein Schlüssel zu viel verhindert ein Schreiben, statt eines
@@ -85,8 +86,8 @@ fn key_regions(why: &str) -> Vec<&str> {
             .map_or(allowed, |(allowed, _)| allowed);
         return vec![subject, allowed];
     }
-    if let Some((subject, rest)) = why.split_once(" (from ")
-        && rest.contains(" expects ")
+    if let Some((subject, rest)) = why.split_once(" [")
+        && rest.contains("] expects ")
     {
         return vec![subject];
     }

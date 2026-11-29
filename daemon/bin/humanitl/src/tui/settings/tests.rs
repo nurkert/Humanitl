@@ -60,9 +60,19 @@ fn entry(id: &str, category: &str, order: u32, title: &str, control: &str) -> v1
         title: title.to_owned(),
         control: control.to_owned(),
         origin: "default".to_owned(),
+        origin_label: "Default".to_owned(),
+        origin_short_label: "Default".to_owned(),
         tier: "basic".to_owned(),
         ..v1::SettingsEntry::default()
     }
+}
+
+/// Setzt die Herkunft eines Eintrags, wie der Daemon sie schickt: Art, Label
+/// und kurze Form aus derselben `Origin` (#175).
+fn set_origin(entry: &mut v1::SettingsEntry, origin: &humanitl_config::Origin) {
+    entry.origin = origin.kind().to_owned();
+    entry.origin_label = origin.label();
+    entry.origin_short_label = origin.short_label().to_owned();
 }
 
 fn choices(pairs: &[(&str, &str)]) -> Vec<v1::SettingsChoice> {
@@ -95,7 +105,7 @@ fn fake_catalog() -> v1::SettingsCatalog {
         ("disposable", "Disposable"),
     ]);
     mode.in_project_choice = true;
-    mode.origin = "global".to_owned();
+    set_origin(&mut mode, &humanitl_config::Origin::Global);
     let mut folder = entry("sandbox.work_dir", "sandbox", 0, "Project folder", "path");
     folder.help = "Mounted as /work. Without one, the folder Humanitl starts in.".to_owned();
     folder.in_project_choice = true;
@@ -107,9 +117,16 @@ fn fake_catalog() -> v1::SettingsCatalog {
         "switch",
     );
     trust.help = "Trust the certificates of this system, for example a company CA".to_owned();
+    set_origin(
+        &mut trust,
+        &humanitl_config::Origin::ProfileProject("/p/.humanitl/profile.toml".into()),
+    );
     let mut language = entry("ui.language", "interface", 0, "Language", "choice");
     language.choices = choices(&[("en", "English"), ("de", "Deutsch")]);
-    language.origin = "policy".to_owned();
+    set_origin(
+        &mut language,
+        &humanitl_config::Origin::Policy("/etc/humanitl/policy.toml".to_owned()),
+    );
     language.lock = Some(v1::SettingLock {
         locked_by: "/etc/humanitl/policy.toml".to_owned(),
         read_only: true,
@@ -201,7 +218,7 @@ impl Fake {
                 }
                 for entry in &mut catalog.entries {
                     if &entry.id == key {
-                        entry.origin = "project-choice".to_owned();
+                        set_origin(entry, &humanitl_config::Origin::ProjectChoice);
                     }
                 }
             }
@@ -588,8 +605,8 @@ fn the_list_shows_categories_in_catalog_order_with_origin_and_value() {
         lines,
         [
             " humanitl · Settings                                        Mine (all projects)",
-            " Agent           │› Project folder         default         /home/u/p",
-            " Sandbox         │  Where the agent writes global          Disposable",
+            " Agent           │› Project folder         Default             /home/u/p",
+            " Sandbox         │  Where the agent writes Mine (all projects) Disposable",
             " Network         │",
             " Interface       │",
             " Decision proxy  │",
@@ -627,7 +644,29 @@ fn search_finds_rows_across_categories_and_keywords() {
     assert!(!lines.iter().any(|line| line.starts_with("/mitm")));
 }
 
-/// Eine gesperrte Zeile ist nur lesbar: Herkunft `policy`, die Vorgabe und
+/// Ein Wert aus dem Repository ist auch bei 80 Spalten von der eigenen
+/// Projektwahl zu unterscheiden (#175): kurz in der Spalte, mit Pfad in der
+/// Erklärung, beides vom Daemon.
+#[test]
+fn a_value_from_the_repository_is_marked_in_the_row_and_the_detail() {
+    let mut fake = Fake::new();
+    let (mut screen, _far) = open(&mut fake, None);
+    go_to_category(&mut screen, "Network");
+    let lines = shot(&mut screen, "repo", (80, 14));
+    assert!(
+        line_with(&lines, "System certificates").contains("This project (repo)"),
+        "{lines:#?}"
+    );
+    // Die Erklärung bricht um; Label und Pfad stehen beide darin.
+    let text = lines.join(" ");
+    assert!(
+        text.contains("Origin: This project, from the repository"),
+        "{lines:#?}"
+    );
+    assert!(text.contains("/p/.humanitl/profile.toml"), "{lines:#?}");
+}
+
+/// Eine gesperrte Zeile ist nur lesbar: Ebene „Company (locked)", die Vorgabe und
 /// ihr Grund stehen da, und weder `Enter` noch Leertaste noch `x` schicken
 /// etwas.
 #[test]
@@ -643,7 +682,7 @@ fn a_locked_row_is_read_only_and_names_the_policy() {
     pump(&mut screen, &mut far, &mut fake);
     assert_eq!(fake.writes(), 0, "a locked row sends nothing");
     let lines = shot(&mut screen, "locked", (80, 14));
-    assert!(line_with(&lines, "Language").contains("policy, locked"));
+    assert!(line_with(&lines, "Language").contains("Company (locked)"));
     assert!(
         lines
             .join(" ")
@@ -779,14 +818,17 @@ fn a_refusal_of_the_daemon_appears_at_the_row() {
     );
     let lines = shot(&mut screen, "refused", (80, 16));
     let text = lines.join(" ");
-    assert!(line_with(&lines, "Address").contains("refused"));
+    assert!(
+        line_with(&lines, "Address").contains("refused"),
+        "{lines:#?}"
+    );
     assert!(text.contains("CONFIG_003"), "{lines:#?}");
     assert!(text.contains("why: egress.proxy takes http://HOST:PORT"));
     assert!(text.contains("fix: humanitl config set egress.proxy http://127.0.0.1:8080"));
 }
 
 /// Projektebene mit zwei Projekten: `--project A` zeigt den Wert von A mit
-/// Herkunft `project-choice`, B den seinen; `sandbox.mode` umschalten
+/// der Ebene „This project", B den seinen; `sandbox.mode` umschalten
 /// schickt `save_choice` für A und kein `SetConfig`. Eine Zeile außerhalb
 /// der Projektwahl ist dort nur lesbar.
 #[test]
@@ -811,7 +853,7 @@ fn the_project_layer_reads_and_writes_the_project_choice() {
     let lines = shot(&mut b, "project-b", (80, 12));
     let row = line_with(&lines, "Where the agent writes");
     assert!(
-        row.contains("project-choice") && row.ends_with("Direct"),
+        row.contains("This project") && row.ends_with("Direct"),
         "{row}"
     );
 
@@ -821,7 +863,7 @@ fn the_project_layer_reads_and_writes_the_project_choice() {
     assert!(lines[0].ends_with("project /p/a"));
     let row = line_with(&lines, "Where the agent writes");
     assert!(
-        row.contains("project-choice") && row.ends_with("Disposable"),
+        row.contains("This project") && row.ends_with("Disposable"),
         "{row}"
     );
 

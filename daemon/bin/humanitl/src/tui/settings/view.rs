@@ -93,8 +93,8 @@ const MAX_CATEGORY_WIDTH: u16 = 22;
 /// Die breiteste Spalte der Namen.
 const MAX_TITLE_WIDTH: usize = 26;
 
-/// Die Breite der Spalte der Herkunft.
-const ORIGIN_WIDTH: usize = 15;
+/// Die größte Breite der Spalte der Herkunft: „Mine (all projects)".
+const MAX_ORIGIN_WIDTH: usize = 19;
 
 /// Zeichnet den ganzen Bildschirm.
 pub fn draw(screen: &SettingsScreen, frame: &mut Frame<'_>, theme: Theme) {
@@ -261,6 +261,14 @@ fn rows(screen: &SettingsScreen, frame: &mut Frame<'_>, area: Rect, theme: Theme
         .max()
         .unwrap_or(0)
         .min(MAX_TITLE_WIDTH);
+    // So breit wie die längste Ebene der Liste: Wo alles `Default` ist,
+    // bleibt der Platz dem Wert und der Marke `refused`.
+    let origin_width = entries
+        .iter()
+        .map(|entry| Span::raw(origin_text(entry)).width())
+        .max()
+        .unwrap_or(0)
+        .min(MAX_ORIGIN_WIDTH);
     let offset = scroll(screen.row, entries.len(), area.height);
     let lines: Vec<Line<'_>> = entries
         .iter()
@@ -268,32 +276,34 @@ fn rows(screen: &SettingsScreen, frame: &mut Frame<'_>, area: Rect, theme: Theme
         .skip(offset)
         .map(|(index, entry)| {
             let selected = index == screen.row;
-            row_line(screen, entry, selected, title_width, theme)
+            row_line(screen, entry, selected, (title_width, origin_width), theme)
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-/// Eine Zeile: Markierung, Name, Herkunft (oder `locked`), Wert.
+/// Die kurze Herkunft eines Eintrags, wie der Daemon sie benennt (#175); das
+/// ganze Label steht in der Erklärung darunter.
+fn origin_text(entry: &v1::SettingsEntry) -> String {
+    model::clean(&entry.origin_short_label)
+}
+
+/// Eine Zeile: Markierung, Name, Herkunft (oder die Sperre), Wert.
 fn row_line<'a>(
     screen: &SettingsScreen,
     entry: &v1::SettingsEntry,
     selected: bool,
-    title_width: usize,
+    (title_width, origin_width): (usize, usize),
     theme: Theme,
 ) -> Line<'a> {
     let marker = if selected { "›" } else { " " };
-    let origin = if entry.lock.is_some() {
-        "policy, locked".to_owned()
-    } else {
-        model::clean(&entry.origin)
-    };
+    let origin = origin_text(entry);
     let mut spans = vec![
         Span::raw(format!(
             "{marker} {} ",
             fit(&model::clean(&entry.title), title_width)
         )),
-        Span::styled(format!("{} ", fit(&origin, ORIGIN_WIDTH)), theme.hint()),
+        Span::styled(format!("{} ", fit(&origin, origin_width)), theme.hint()),
         Span::raw(display::shown_value(screen, entry)),
     ];
     if screen
@@ -418,6 +428,14 @@ fn entry_lines<'a>(
     };
     if !help.is_empty() {
         lines.push(Line::raw(model::clean(help)));
+    }
+    // Das ganze Label, wo die Spalte nur die kurze Form trägt: der Pfad des
+    // Repositorys, der Name der Umgebungsvariable, wer sperrt (#175).
+    if entry.origin_label != entry.origin_short_label && !entry.origin_label.is_empty() {
+        lines.push(Line::styled(
+            format!("Origin: {}", model::clean(&entry.origin_label)),
+            theme.hint(),
+        ));
     }
     if entry.next_session {
         lines.push(Line::styled(

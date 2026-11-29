@@ -740,15 +740,19 @@ impl Merge {
                 // gespeichert: Dort bleibt es eine Ablehnung.
                 if entry.origin == Origin::Cli {
                     refused.why = format!(
-                        "{} (from {}): {}",
-                        entry.written_as, entry.origin, refused.why
+                        "{} [{}]: {}",
+                        entry.written_as,
+                        entry.origin.label(),
+                        refused.why
                     );
                     return Err(refused);
                 }
                 refused.severity = Severity::Warning;
                 refused.why = format!(
-                    "{} (from {}): {}; the endpoint is ignored until it is corrected",
-                    entry.written_as, entry.origin, refused.why
+                    "{} [{}]: {}; the endpoint is ignored until it is corrected",
+                    entry.written_as,
+                    entry.origin.label(),
+                    refused.why
                 );
                 self.diagnostics.push(refused);
                 // Wirklich nicht gesetzt, nicht nur übergangen (Review zu
@@ -772,7 +776,7 @@ impl Merge {
             if let Some(retired) = retired_value(
                 &entry.path,
                 entry.value.as_str(),
-                &format!("{} (from {})", entry.written_as, entry.origin),
+                &format!("{} [{}]", entry.written_as, entry.origin.label()),
             ) {
                 return Err(retired);
             }
@@ -1083,10 +1087,11 @@ pub(crate) fn is_mount_key(path: &str) -> bool {
 fn project_mount_refused(entry: &Entry) -> Diagnostic {
     Diagnostic::builder(CONFIG_003, Severity::Error)
         .why(format!(
-            "{} (from {}) tries to mount host paths from the profile in the repository. Only your own \
+            "{} [{}] tries to mount host paths from the profile in the repository. Only your own \
              profiles may do that: mounts live in the sandbox profile under profiles/sandbox/, \
              and a cloned repository does not get to bring host paths into the sandbox.",
-            entry.written_as, entry.origin
+            entry.written_as,
+            entry.origin.label()
         ))
         .build()
 }
@@ -1106,10 +1111,10 @@ fn project_scope_denied(entry: &Entry) -> Diagnostic {
     };
     Diagnostic::builder(CONFIG_003, Severity::Error)
         .why(format!(
-            "{key} (from {}) may not be set by the profile from the repository: the file is part of the \
+            "{key} [{}] may not be set by the profile from the repository: the file is part of the \
              repository and cannot decide trust-relevant settings; move this setting to \
              config.toml or to a profile of your own",
-            entry.origin
+            entry.origin.label()
         ))
         .build()
 }
@@ -1127,8 +1132,11 @@ fn project_scope_denied(entry: &Entry) -> Diagnostic {
 fn retired_key(entry: &Entry, gone: &alias::Retired) -> Diagnostic {
     Diagnostic::builder(CONFIG_005, Severity::Warning)
         .why(format!(
-            "{} (from {}) was removed with {}: {}. The value is ignored; delete the line.",
-            entry.written_as, entry.origin, gone.since, gone.why
+            "{} [{}] was removed with {}: {}. The value is ignored; delete the line.",
+            entry.written_as,
+            entry.origin.label(),
+            gone.since,
+            gone.why
         ))
         .build()
 }
@@ -1137,15 +1145,17 @@ fn unknown_key(entry: &Entry, severity: Severity) -> Diagnostic {
     let known_group = schema::field(&entry.path).is_some_and(|field| field.group);
     let why = if known_group {
         format!(
-            "{} (from {}) is a group of settings, not a value",
-            entry.written_as, entry.origin
+            "{} [{}] is a group of settings, not a value",
+            entry.written_as,
+            entry.origin.label()
         )
     } else {
         let hint =
             nearest(&entry.path).map_or_else(String::new, |near| format!("; did you mean {near}?"));
         format!(
-            "{} (from {}) is not a key of the schema{hint}",
-            entry.written_as, entry.origin
+            "{} [{}] is not a key of the schema{hint}",
+            entry.written_as,
+            entry.origin.label()
         )
     };
     let mut builder = Diagnostic::builder(CONFIG_002, severity).why(why);
@@ -1241,8 +1251,9 @@ fn check_value(field: &Field, entry: &Entry) -> Result<(), Diagnostic> {
 fn bad_value(entry: &Entry, expected: &str, found: &str) -> Diagnostic {
     Diagnostic::builder(CONFIG_003, Severity::Error)
         .why(format!(
-            "{} (from {}) expects {expected}, found {found}",
-            entry.written_as, entry.origin
+            "{} [{}] expects {expected}, found {found}",
+            entry.written_as,
+            entry.origin.label()
         ))
         .maybe_fix(crate::value::reset_fix(&entry.path))
         .build()
@@ -1280,8 +1291,8 @@ fn alias_diagnostics(
             out.push(
                 Diagnostic::builder(CONFIG_005, Severity::Info)
                     .why(format!(
-                        "{written_as} (from {origin}) is the old name of {path} and still works; \
-                         rename it."
+                        "{written_as} [{}] is the old name of {path} and still works; rename it.",
+                        origin.label()
                     ))
                     // Der Wert, wie `config set` ihn nimmt: eine
                     // Zeichenkette ohne Anführungszeichen (HUM-507).
@@ -1295,15 +1306,16 @@ fn alias_diagnostics(
             );
             continue;
         };
+        let (origin, canonical) = (origin.label(), canonical.label());
         let why = if layer > canonical_layer {
             format!(
-                "{written_as} (from {origin}) and {path} (from {canonical}) name the same \
-                 setting; {written_as} wins because {origin} ranks higher. Rename it to {path}."
+                "{written_as} [{origin}] and {path} [{canonical}] name the same setting; \
+                 {written_as} wins because its layer is applied later. Rename it to {path}."
             )
         } else {
             format!(
-                "{written_as} (from {origin}) and {path} (from {canonical}) name the same \
-                 setting; {path} wins. Remove {written_as}."
+                "{written_as} [{origin}] and {path} [{canonical}] name the same setting; {path} \
+                 wins. Remove {written_as}."
             )
         };
         out.push(
@@ -1404,6 +1416,14 @@ mod tests {
             "the higher layer wins, whatever the band says: {}",
             out[0].why
         );
+        // Der ganze Satz, mit den Ebenen in den Worten des Glossars (#175).
+        assert_eq!(
+            out[0].why,
+            "hold.body_cap_bytes [Mine (all projects), from the bundled profile llm-only] and \
+             limits.hold_body_cap_bytes [Mine (all projects), from profile default] name the \
+             same setting; hold.body_cap_bytes wins because its layer is applied later. Rename it to \
+             limits.hold_body_cap_bytes."
+        );
 
         // Und umgekehrt, mit denselben Bändern und getauschten Ebenen.
         let alias_uses = BTreeMap::from([(
@@ -1453,7 +1473,13 @@ mod tests {
         assert_eq!(warning.code, CONFIG_003);
         assert_eq!(warning.severity, Severity::Warning);
         assert!(warning.why.contains("a double quote"), "{}", warning.why);
-        assert!(warning.why.contains("config.toml"), "{}", warning.why);
+        assert!(
+            warning
+                .why
+                .starts_with("llm.endpoint [Mine (all projects), from config.toml]: "),
+            "{}",
+            warning.why
+        );
         assert_eq!(
             warning.fix,
             Some(FixAction::ChangeSetting {

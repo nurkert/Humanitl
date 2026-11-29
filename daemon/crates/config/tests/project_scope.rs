@@ -117,7 +117,7 @@ fn assert_denied(diagnostic: &Diagnostic, key: &str, profile: &std::path::Path) 
     assert_eq!(diagnostic.severity, Severity::Error);
     assert!(diagnostic.why.contains(key), "{key}: {}", diagnostic.why);
     assert!(
-        diagnostic.why.contains("project profile"),
+        diagnostic.why.contains("This project, from the repository"),
         "the layer must be named: {}",
         diagnostic.why
     );
@@ -376,7 +376,7 @@ fn every_denied_key_is_rejected_from_a_project_profile() {
             ..Sources::empty()
         }) {
             assert!(
-                !diagnostic.why.contains("project profile"),
+                !diagnostic.why.contains("This project, from the repository"),
                 "{path}: the global profile hit the boundary: {}",
                 diagnostic.why
             );

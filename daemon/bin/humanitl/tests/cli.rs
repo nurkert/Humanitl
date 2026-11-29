@@ -922,7 +922,7 @@ fn a_bundled_profile_reaches_config_get_with_its_origin() {
     assert_eq!(code(&output), 0, "{}", stderr(&output));
     assert_eq!(stdout(&output).trim(), "none");
     assert!(
-        stderr(&output).contains("profile builtin llm-only"),
+        stderr(&output).contains("Mine (all projects), from the bundled profile llm-only"),
         "the origin explains which layer won: {}",
         stderr(&output)
     );
@@ -3814,7 +3814,7 @@ fn config_get_table_and_json() {
     );
     assert!(
         text.lines()
-            .any(|line| line.starts_with("hold.timeout_secs") && line.contains("default")),
+            .any(|line| line.starts_with("hold.timeout_secs") && line.ends_with("Default")),
         "{text}"
     );
 
@@ -3831,6 +3831,104 @@ fn config_get_table_and_json() {
     assert_eq!(timeout["value"], 300);
     assert_eq!(timeout["origin"], "default");
     assert!(stderr(&json).is_empty(), "stderr must stay clean");
+}
+
+/// Die Herkunft hat zwei Gesichter (#175): Die Tabelle und der Hinweis auf
+/// `stderr` nennen die Ebene in den Worten des Glossars, das Feld `origin` von
+/// `--json` behält Zeichen für Zeichen den Text, den Skripte vergleichen.
+#[test]
+fn config_get_shows_the_level_and_keeps_the_json_origin() {
+    let harness = Harness::new();
+    let file = harness.path("config/humanitl/config.toml");
+    std::fs::create_dir_all(file.parent().expect("a directory")).expect("the config directory");
+    std::fs::write(&file, "[hold]\ntimeout_secs = 42\n").expect("the config file");
+    std::fs::create_dir_all(harness.path("work/.humanitl")).expect("the project directory");
+    let project = harness.path("work/.humanitl/profile.toml");
+    std::fs::write(&project, "[config.ui]\nlanguage = \"de\"\n").expect("the project profile");
+    let run = |args: &[&str]| {
+        let mut command = harness.command();
+        command
+            .env("HUMANITL_LIMITS__HOLD_MAX_FLOWS", "7")
+            .args(args);
+        command.output().expect("the binary runs")
+    };
+
+    let table = run(&["config", "get", "--origin"]);
+    assert_eq!(code(&table), 0, "{}", stderr(&table));
+    let text = stdout(&table);
+    let row = |key: &str| {
+        text.lines()
+            .find(|line| line.starts_with(&format!("{key} ")))
+            .unwrap_or_else(|| panic!("a row for {key}: {text}"))
+            .to_owned()
+    };
+    assert!(
+        row("hold.timeout_secs").ends_with("Mine (all projects), from config.toml"),
+        "{text}"
+    );
+    // Auf macOS liegt das Temp-Verzeichnis hinter dem Symlink `/var` →
+    // `/private/var`; der Dienst nennt den aufgelösten Pfad.
+    let project = std::fs::canonicalize(&project).expect("the project profile resolves");
+    assert!(
+        row("ui.language").ends_with(&format!(
+            "This project, from the repository {}",
+            project.display()
+        )),
+        "{text}"
+    );
+    assert!(
+        row("limits.hold_max_flows")
+            .ends_with("overridden by environment variable HUMANITL_LIMITS__HOLD_MAX_FLOWS"),
+        "{text}"
+    );
+    assert!(row("hold.ask_mode").ends_with("Default"), "{text}");
+
+    let one = run(&["config", "get", "ui.language"]);
+    assert_eq!(code(&one), 0, "{}", stderr(&one));
+    assert!(
+        stderr(&one).contains(&format!(
+            "ui.language: This project, from the repository {};",
+            project.display()
+        )),
+        "{}",
+        stderr(&one)
+    );
+
+    // Das Feld `origin` von `--json` bleibt, wie Skripte es kennen.
+    let json = run(&["--json", "config", "get"]);
+    assert_eq!(code(&json), 0, "{}", stderr(&json));
+    let value: serde_json::Value =
+        serde_json::from_str(stdout(&json).trim()).expect("one JSON value");
+    let origin_of = |key: &str| {
+        value["values"]
+            .as_array()
+            .expect("an array of leaves")
+            .iter()
+            .find(|row| row["key"] == key)
+            .map_or_else(
+                || panic!("a leaf {key}: {value}"),
+                |row| row["origin"].clone(),
+            )
+    };
+    assert_eq!(origin_of("hold.timeout_secs"), "config.toml");
+    assert_eq!(
+        origin_of("ui.language"),
+        format!("project profile {}", project.display()).as_str()
+    );
+    assert_eq!(
+        origin_of("limits.hold_max_flows"),
+        "env HUMANITL_LIMITS__HOLD_MAX_FLOWS"
+    );
+    assert_eq!(origin_of("hold.ask_mode"), "default");
+
+    let json = run(&["--json", "config", "get", "ui.language"]);
+    assert_eq!(code(&json), 0, "{}", stderr(&json));
+    let value: serde_json::Value =
+        serde_json::from_str(stdout(&json).trim()).expect("one JSON value");
+    assert_eq!(
+        value["origin"],
+        format!("project profile {}", project.display()).as_str()
+    );
 }
 
 /// `config set hold.timeout_secs 5m` schreibt 300 und lässt die Datei sonst,
@@ -7238,7 +7336,7 @@ fn config_catalog_prints_the_catalog_of_the_daemon() {
     let out = stdout(&text);
     assert!(out.starts_with("Models\n"), "{out}");
     assert!(
-        out.contains("  Hold timeout  [hold.timeout_secs]  number  from default"),
+        out.contains("  Hold timeout  [hold.timeout_secs]  number  Default\n"),
         "{out}"
     );
     assert!(out.contains("[ui.scale]  special  (app only)"), "{out}");

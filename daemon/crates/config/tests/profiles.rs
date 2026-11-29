@@ -451,7 +451,7 @@ fn project_profile_cannot_choose_the_sandbox_profile_or_the_agent_command() {
         let diagnostic = home.resolve_err(&ProfileSelection::any(), &[]);
         assert_eq!(diagnostic.code.as_str(), "CONFIG_003", "{line}");
         assert!(
-            diagnostic.why.contains("project profile"),
+            diagnostic.why.contains("This project, from the repository"),
             "{line}: {}",
             diagnostic.why
         );

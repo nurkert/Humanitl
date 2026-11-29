@@ -138,6 +138,10 @@ pub fn config_snapshot_to_proto(
             .map(|(key, origin)| v1::FieldOrigin {
                 key: key.clone(),
                 origin: origin.kind().to_owned(),
+                // Ein Pfad im Label kommt aus dem Dateisystem; Steuerzeichen
+                // erreichen kein Terminal (#175).
+                label: humanitl_core::block::sanitize_note(&origin.label()),
+                short_label: origin.short_label().to_owned(),
             })
             .collect(),
         diagnostics: resolved

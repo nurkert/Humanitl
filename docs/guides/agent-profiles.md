@@ -95,7 +95,9 @@ profile".
 
 From bottom to top; the higher layer wins. Every field remembers which layer
 its value came from (`Origin`), and both the app and `humanitl config get
---origin` show it.
+--origin` show it as a setting level of the glossary, such as "Mine (all projects),
+from profile NAME". The field `origin` of `humanitl config get --json` carries
+the fixed text of the last column, which scripts compare.
 
 | Layer | Source | `Origin` |
 |---|---|---|
