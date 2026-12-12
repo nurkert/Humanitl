@@ -92,6 +92,12 @@ const SITES: &[Site] = &[
         why: "raised: prüft selbst mit check_setting",
     },
     Site {
+        file: "crates/config/src/inference.rs",
+        body: "key: \"agent.adapter\".to_owned(), value: (*first).to_owned(),",
+        samples: &[("agent.adapter", "opencode")],
+        why: "der erste Eintrag von humanitl_core::agents::AGENT_IDS (GitHub #197)",
+    },
+    Site {
         file: "crates/config/src/load.rs",
         body: "key: BACKEND.to_owned(), value: KERNEL_LEVEL_BACKEND.to_owned(),",
         samples: &[("sandbox.backend", ANY_ALLOWED)],
@@ -123,14 +129,14 @@ const SITES: &[Site] = &[
         why: "das Backend, das ein Profil verlangt, nur wenn es zugelassen ist",
     },
     Site {
-        file: "crates/sandbox/src/agent/opencode.rs",
+        file: "crates/sandbox/src/agent/common.rs",
         body: "key: \"llm.endpoint\".to_owned(), value: EXAMPLE_ENDPOINT.to_owned(),",
         samples: &[("llm.endpoint", "https://api.example.com/v1")],
         why: "Konstante",
     },
     Site {
         file: "crates/sandbox/src/doctor/checks.rs",
-        body: "key: \"llm.endpoint\".to_owned(), value: opencode::EXAMPLE_ENDPOINT.to_owned(),",
+        body: "key: \"llm.endpoint\".to_owned(), value: EXAMPLE_ENDPOINT.to_owned(),",
         samples: &[("llm.endpoint", "https://api.example.com/v1")],
         why: "Konstante",
     },

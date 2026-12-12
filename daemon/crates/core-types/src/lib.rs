@@ -7,6 +7,7 @@
 //! Aufbau:
 //!
 //! - [`ids`] typisierte Identifikatoren (UUID v7)
+//! - [`agents`] die Kennungen der eingebauten Agenten (GitHub #197)
 //! - [`host`] Normalisierung von Hostnamen
 //! - [`http`] Anfrage, Authority, Body-Verweis
 //! - [`finding`] Funde der Detektoren
@@ -25,6 +26,7 @@
 
 mod hex;
 
+pub mod agents;
 pub mod block;
 pub mod diagnostics;
 pub mod event;

@@ -12,7 +12,7 @@
 //!
 //! # Warum die Werte nach einer Erlaubnisliste gehen
 //!
-//! Zurückgehalten wird nach [`VISIBLE_ENV`], nicht nach einer Liste
+//! Zurückgehalten wird nach [`visible_env`], nicht nach einer Liste
 //! verdächtiger Namen. Eine Liste verdächtiger Namen ist prinzipiell
 //! unvollständig, und die Lücken sind genau die gefährlichen:
 //! `AWS_ACCESS_KEY_ID` endet auf `_ID`, `DATABASE_URL` trägt das Passwort in
@@ -100,7 +100,6 @@ use humanitl_core::{Diagnostic, FixAction, FlowEvent, SandboxNoticeSink, Severit
 use humanitl_proxy::rules_store::RulesStore;
 use humanitl_proxy::session::{SessionSettings, SessionState};
 use humanitl_recorder::Recorder;
-use humanitl_sandbox::agent::{agy, claude, codex, opencode, pi};
 use humanitl_sandbox::summary::SessionSummary;
 use humanitl_sandbox::{
     AdapterRegistry, AgentContext, AgentKey, Backend, CheckResult, DisposableLayer, IsolationCheck,
@@ -181,10 +180,12 @@ pub const WITHHELD_PLACEHOLDER: &str = "<withheld>";
 /// dasselbe. Ein Name, der hier fehlt, wird zurückgehalten — auch ein
 /// harmloser. Das ist der Preis dafür, dass ein gefährlicher nie durchrutscht.
 ///
-/// Die Namen des Shims und des Adapters stehen als Konstanten und nicht als
-/// Text: Wer eine davon umbenennt, bricht den Bau, statt sie still von der
-/// Liste zu nehmen.
-pub static VISIBLE_ENV: &[&str] = &[
+/// Die Namen des Shims stehen als Konstanten und nicht als Text: Wer eine
+/// davon umbenennt, bricht den Bau, statt sie still von der Liste zu nehmen.
+/// Die Namen der Adapter kommen aus ihren Beschreibungen
+/// ([`humanitl_sandbox::AgentDescriptor::visible_env`], GitHub #197); die
+/// ganze Liste ist [`visible_env`].
+pub static BASE_VISIBLE_ENV: &[&str] = &[
     // 1. Wohin darf der Agent.
     "HTTP_PROXY",
     "HTTPS_PROXY",
@@ -232,47 +233,40 @@ pub static VISIBLE_ENV: &[&str] = &[
     humanitl_sandbox::ENV_SECCOMP_DENY,
     humanitl_sandbox::ENV_REPORT_FD,
     humanitl_sandbox::agent::ENV_AGENT_PORT,
-    // 4b. Was steuert ihn: der Adapter. Keine dieser Variablen trägt einen
-    // Wert, den der Mensch nicht sehen soll; sie schalten Selbstaktualisierung,
-    // Telemetrie und Rechte ab, und genau das will der Bildschirm belegen.
-    // Kein Präfix, sondern Namen: `OPENCODE_*` als Muster hieße, dass ein
-    // künftiges `OPENCODE_API_KEY` von selbst sichtbar wäre.
-    opencode::ENV_DISABLE_AUTOUPDATE,
-    opencode::ENV_MODELS_PATH,
-    opencode::ENV_DISABLE_MODELS_FETCH,
-    opencode::ENV_CONFIG,
-    opencode::ENV_AUTO_SHARE,
-    opencode::ENV_DISABLE_SHARE,
-    opencode::ENV_ENABLE_EXA,
-    opencode::ENV_ENABLE_PARALLEL,
-    opencode::ENV_DISABLE_LSP_DOWNLOAD,
-    opencode::ENV_PERMISSION,
-    opencode::ENV_BASH_DEFAULT_TIMEOUT_MS,
-    // The pi adapter (HUM-274), by name for the same reason.
-    pi::ENV_AGENT_DIR,
-    pi::ENV_OFFLINE,
-    pi::ENV_SKIP_VERSION_CHECK,
-    pi::ENV_TELEMETRY,
-    // The Claude Code adapter (HUM-514), by name for the same reason. The key
-    // variables `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are not here:
-    // the plan never carries them, a shell inside the sandbox sets them.
-    claude::ENV_CONFIG_DIR,
-    claude::ENV_NONESSENTIAL_TRAFFIC,
-    claude::ENV_DISABLE_UPDATES,
-    claude::ENV_BASE_URL,
-    claude::ENV_MODEL,
-    // The Codex adapter (HUM-515), by name for the same reason; its key
-    // variable `OPENAI_API_KEY` is never in the plan.
-    codex::ENV_CODEX_HOME,
-    codex::ENV_CA_CERTIFICATE,
-    // The Antigravity adapter (HUM-517), by name for the same reason; its
-    // key variable `GEMINI_API_KEY` is never in the plan.
-    agy::ENV_DISABLE_AUTO_UPDATE,
-    agy::ENV_BASE_URL,
 ];
 
 /// Die Variable, die allein die Sitzung kennt.
 const ENV_SESSION: &str = "HUMANITL_SESSION";
+
+/// Die Variablen, deren **Wert** die Oberfläche sehen darf, für die Adapter
+/// eines Registers: [`BASE_VISIBLE_ENV`] und dahinter je Adapter
+/// [`humanitl_sandbox::AgentDescriptor::visible_env`] (GitHub #197). Keine
+/// dieser Variablen trägt einen Wert, den der Mensch nicht sehen soll; sie
+/// schalten Selbstaktualisierung, Telemetrie und Rechte ab, und genau das
+/// will der Bildschirm belegen. Die Schlüsselvariablen eines Adapters stehen
+/// nie in seiner Beschreibung: Der Plan trägt sie nie, eine Shell in der
+/// Sandbox setzt sie.
+#[must_use]
+pub fn visible_env_of(registry: &AdapterRegistry) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = BASE_VISIBLE_ENV.to_vec();
+    for name in registry
+        .descriptors()
+        .flat_map(|descriptor| descriptor.visible_env.iter().copied())
+    {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// [`visible_env_of`] für die eingebauten Adapter, einmal berechnet.
+#[must_use]
+pub fn visible_env() -> &'static [&'static str] {
+    static NAMES: std::sync::LazyLock<Vec<&'static str>> =
+        std::sync::LazyLock::new(|| visible_env_of(&AdapterRegistry::builtin()));
+    &NAMES
+}
 
 /// Was [`Inner::kill_and_fail`] hinterlässt: die Protokollzeile des Stopps,
 /// den Zustand `failed` und die Befunde des Abbaus.
@@ -308,13 +302,13 @@ pub const DEFAULT_TERMINAL_SIZE: (u16, u16) = (80, 24);
 /// „beendet, Grund unbekannt".
 const EXIT_UNKNOWN: i32 = 128;
 
-/// Ob der Name auf der Erlaubnisliste steht ([`VISIBLE_ENV`]).
+/// Ob der Name auf der Erlaubnisliste steht ([`visible_env`]).
 ///
 /// Die Frage lautet bewusst nicht „ist das ein Geheimnis?", sondern „brauche
 /// ich das als Beleg?" — die erste ist nicht beantwortbar, die zweite schon.
 #[must_use]
 pub fn is_visible_env_name(key: &str) -> bool {
-    VISIBLE_ENV
+    visible_env()
         .iter()
         .any(|visible| visible.eq_ignore_ascii_case(key))
 }
@@ -322,7 +316,7 @@ pub fn is_visible_env_name(key: &str) -> bool {
 /// Ob der **Wert** dieser Variablen den Daemon verlassen darf.
 ///
 /// Zwei Bedingungen, und beide müssen gelten: Der Name steht auf
-/// [`VISIBLE_ENV`], **und** den Wert hat nicht ein Mensch geschrieben.
+/// [`visible_env`], **und** den Wert hat nicht ein Mensch geschrieben.
 ///
 /// Der Name allein genügt nicht. `HTTP_PROXY` steht auf der Liste, weil der
 /// Daemon dort `http://127.0.0.1:3128` hinschreibt und das der Beleg dafür
@@ -848,7 +842,7 @@ pub struct SandboxPorts {
     /// den meisten Tests.
     pub sandbox_notices: Option<SandboxNoticeSink>,
     /// Die Agenten, deren Installationsrezept ein Wartungslauf nimmt
-    /// (HUM-563). Ohne Angabe [`humanitl_sandbox::agent::depot::KNOWN`]; die
+    /// (HUM-563). Ohne Angabe [`humanitl_sandbox::agent::depot::known_agents`]; die
     /// Ende-zu-Ende-Tests setzen ein Rezept, das von einem Stellvertreter
     /// lädt statt vom Anbieter.
     pub depot_agents: Option<&'static [humanitl_sandbox::agent::depot::KnownAgent]>,
@@ -993,7 +987,7 @@ impl SandboxService {
                 project: Mutex::new(None),
                 depot_agents: ports
                     .depot_agents
-                    .unwrap_or(humanitl_sandbox::agent::depot::KNOWN),
+                    .unwrap_or(humanitl_sandbox::agent::depot::known_agents()),
                 maintenance: Mutex::new(BTreeMap::new()),
                 writeback_refusals: Arc::default(),
                 origins: RwLock::new(Arc::default()),
@@ -6467,11 +6461,51 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+    use humanitl_sandbox::agent::{agy, claude, codex, opencode, pi};
+
     use super::*;
 
     /// Ein Argument der Testzeile.
     fn as_os(text: &str) -> OsString {
         OsString::from(text)
+    }
+
+    /// GitHub #197: Die Liste der sichtbaren Variablen kommt seitdem aus den
+    /// Beschreibungen der Adapter. Sie ist dieselbe wie vorher, die Liste der
+    /// Basis und dahinter die 24 Namen der Adapter in ihrer alten
+    /// Reihenfolge; ein Name, der aus einer Beschreibung fällt, würde sonst
+    /// still zurückgehalten, und einer, der hinzukommt, still sichtbar.
+    #[test]
+    fn the_visible_names_are_the_base_and_the_former_adapter_names_in_order() {
+        let adapters = [
+            opencode::ENV_DISABLE_AUTOUPDATE,
+            opencode::ENV_MODELS_PATH,
+            opencode::ENV_DISABLE_MODELS_FETCH,
+            opencode::ENV_CONFIG,
+            opencode::ENV_AUTO_SHARE,
+            opencode::ENV_DISABLE_SHARE,
+            opencode::ENV_ENABLE_EXA,
+            opencode::ENV_ENABLE_PARALLEL,
+            opencode::ENV_DISABLE_LSP_DOWNLOAD,
+            opencode::ENV_PERMISSION,
+            opencode::ENV_BASH_DEFAULT_TIMEOUT_MS,
+            pi::ENV_AGENT_DIR,
+            pi::ENV_OFFLINE,
+            pi::ENV_SKIP_VERSION_CHECK,
+            pi::ENV_TELEMETRY,
+            claude::ENV_CONFIG_DIR,
+            claude::ENV_NONESSENTIAL_TRAFFIC,
+            claude::ENV_DISABLE_UPDATES,
+            claude::ENV_BASE_URL,
+            claude::ENV_MODEL,
+            codex::ENV_CODEX_HOME,
+            codex::ENV_CA_CERTIFICATE,
+            agy::ENV_DISABLE_AUTO_UPDATE,
+            agy::ENV_BASE_URL,
+        ];
+        assert_eq!(adapters.len(), 24);
+        let wanted: Vec<&str> = BASE_VISIBLE_ENV.iter().copied().chain(adapters).collect();
+        assert_eq!(visible_env(), wanted.as_slice());
     }
 
     #[test]

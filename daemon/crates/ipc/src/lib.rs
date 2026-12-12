@@ -415,6 +415,8 @@ pub mod sandbox;
 pub mod server;
 pub mod server_stub;
 pub mod session;
+#[cfg(test)]
+mod sixth_agent_tests;
 pub mod status;
 pub mod summary;
 pub mod terminal;

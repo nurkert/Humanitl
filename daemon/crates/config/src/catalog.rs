@@ -169,9 +169,15 @@ impl Def {
     }
 }
 
-/// Die Adapter, die `agent.adapter` anbietet. Der Test der IPC-Crate hält sie
-/// gegen das Register der Sandbox-Crate.
-pub const AGENT_ADAPTERS: &[&str] = &["opencode", "pi", "claude", "codex", "agy"];
+/// Die Adapter, die `agent.adapter` anbietet: die Tabelle der Kennungen aus
+/// `humanitl-core`, die ein Test der Sandbox-Crate gegen das Register hält
+/// (GitHub #197). Ihre Namen stehen nicht in den Sprachdateien: Es sind
+/// Produktnamen aus den Beschreibungen der Adapter, die der Dienst zur
+/// Laufzeit einsetzt.
+pub const AGENT_ADAPTERS: &[&str] = humanitl_core::agents::AGENT_IDS;
+
+/// Die Zeile, deren Auswahl [`AGENT_ADAPTERS`] sind.
+pub const AGENT_ADAPTER_ENTRY: &str = "agent.adapter";
 
 /// Jeder Eintrag, je Kategorie in der Reihenfolge seiner Seite.
 pub const DEFS: &[Def] = &[
@@ -186,7 +192,7 @@ pub const DEFS: &[Def] = &[
     Def::key("llm.models", "models", Control::Text).next(),
     Def::key("llm.api_key_ref", "models", Control::SecretRef).next(),
     Def::key("llm.server", "models", Control::Special),
-    Def::key("agent.adapter", "agent", Control::Choice)
+    Def::key(AGENT_ADAPTER_ENTRY, "agent", Control::Choice)
         .next()
         .with_choices(AGENT_ADAPTERS),
     // Das Agent-Depot je Agent (HUM-521): Quelle, Version, Anmeldung und
@@ -240,14 +246,38 @@ pub struct Hidden {
     pub hidden: BTreeMap<String, String>,
 }
 
-/// Liest `catalog/hidden.toml`.
+/// Die Stelle eines Pfades in `catalog/hidden.toml`, die für jeden Agenten
+/// steht: `agents.*.source` gilt für `agents.<id>.source` jedes Agenten aus
+/// [`humanitl_core::agents::AGENT_IDS`] (GitHub #197), außer für einen, der
+/// unter diesem Pfad eine eigene Zeile in [`DEFS`] hat.
+pub const ANY_AGENT: &str = "agents.*.";
+
+/// Liest `catalog/hidden.toml` und setzt für jeden Pfad mit [`ANY_AGENT`]
+/// die Pfade der einzelnen Agenten ein.
 ///
 /// # Errors
 ///
 /// Die Meldung des TOML-Lesers; der Test `tests/catalog.rs` liest die Datei,
 /// im Betrieb kann das nicht mehr scheitern.
 pub fn parse_hidden() -> Result<Hidden, toml::de::Error> {
-    toml::from_str(HIDDEN_TOML)
+    let mut parsed: Hidden = toml::from_str(HIDDEN_TOML)?;
+    let per_agent: Vec<(String, String)> = parsed
+        .hidden
+        .iter()
+        .filter(|(path, _)| path.starts_with(ANY_AGENT))
+        .map(|(path, reason)| (path.clone(), reason.clone()))
+        .collect();
+    for (path, reason) in per_agent {
+        parsed.hidden.remove(&path);
+        let leaf = &path[ANY_AGENT.len()..];
+        for agent in humanitl_core::agents::AGENT_IDS {
+            let one = format!("agents.{agent}.{leaf}");
+            if DEFS.iter().all(|def| def.id != one) {
+                parsed.hidden.insert(one, reason.clone());
+            }
+        }
+    }
+    Ok(parsed)
 }
 
 fn hidden() -> &'static Hidden {

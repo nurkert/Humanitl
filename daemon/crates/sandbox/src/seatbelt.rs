@@ -278,7 +278,7 @@ impl SessionLayout {
     /// Die Abbildung der Sandbox-Pfade für diese Sitzung.
     #[must_use]
     pub fn path_map(&self, work: &Path, door: &Path, shim: &Path) -> PathMap {
-        PathMap::new([
+        let mut pairs = vec![
             (WORK_DST.to_owned(), work.to_path_buf()),
             (crate::DEFAULT_HOME.to_owned(), self.home()),
             ("/tmp".to_owned(), self.tmp()),
@@ -287,9 +287,20 @@ impl SessionLayout {
                 crate::agent::AGENT_CONFIG_DIR.to_owned(),
                 self.etc().join("humanitl"),
             ),
-            // Unbenutzt: `OpenCode` sucht sie hier nie (HUM-371), der Adapter
-            // setzt dafür `ENV_NO_PROJECT_CONFIG`.
-            ("/etc/opencode".to_owned(), self.etc().join("opencode")),
+        ];
+        // Die systemweiten Konfigurationsordner der Agenten aus ihren
+        // Beschreibungen (GitHub #197). Der eines Agenten mit eigenem
+        // Schalter gegen die Projektkonfiguration bleibt unbenutzt (HUM-371).
+        pairs.extend(
+            crate::agent::AdapterRegistry::builtin()
+                .descriptors()
+                .flat_map(|descriptor| descriptor.system_config_dirs.iter())
+                .map(|dir| {
+                    let below = dir.strip_prefix("/etc/").unwrap_or(dir);
+                    ((*dir).to_owned(), self.etc().join(below))
+                }),
+        );
+        pairs.extend([
             (
                 CA_BUNDLE_DST.to_owned(),
                 self.etc().join("ssl/certs/ca-certificates.crt"),
@@ -297,7 +308,8 @@ impl SessionLayout {
             (PROXY_SOCKET_DST.to_owned(), door.to_path_buf()),
             (SHIM_DST.to_owned(), shim.to_path_buf()),
             ("/run/humanitl".to_owned(), self.run()),
-        ])
+        ]);
+        PathMap::new(pairs)
     }
 }
 

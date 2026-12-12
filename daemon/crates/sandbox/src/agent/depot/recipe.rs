@@ -1,29 +1,29 @@
-//! The registered agents of the depot: one declarative recipe each
-//! (ADR-0023, HUM-518).
+//! The recipes of the depot (ADR-0023, HUM-518) and the types an agent's
+//! descriptor uses for them.
 //!
 //! The depot core, the guard (`AGENT_017`), the masks of host installs, the
-//! `Agents` RPC and the CLI iterate over [`KNOWN`] and never name a single
-//! agent. Everything that differs between agents is data in its
-//! [`KnownAgent`] entry.
+//! `Agents` RPC and the CLI iterate over [`known_agents`] and never name a
+//! single agent. Everything that differs between agents is data in the
+//! [`KnownAgent`] part of its adapter's
+//! [`AgentDescriptor`](crate::agent::AgentDescriptor) (GitHub #197).
 //!
 //! # How to add an agent to the depot
 //!
-//! Two places, nothing else:
+//! The agent's descriptor in its adapter module (`agent/<id>.rs`) is the one
+//! place: identifier, display name, program name, the host install locations
+//! to mask (always, recipe or not), and, once every value is sourced from the
+//! vendor's documentation, its [`DepotRecipe`] (program inside the version
+//! directory, configuration variable, self-update switch, credential file,
+//! the [`InstallRecipe`] of HUM-519 (script, hosts with evidence, program
+//! path, platforms, signature), login flow for HUM-520). A recipe with its
+//! evidence may stand here as a constant, as the existing ones do. Without a
+//! recipe `depot` answers `AGENT_015`.
 //!
-//! 1. one [`KnownAgent`] in [`KNOWN`] here: identifier, display name,
-//!    program name, the host install locations to mask (always, recipe or
-//!    not), and, once every value is sourced from the vendor's documentation,
-//!    its [`DepotRecipe`] (program inside the version directory,
-//!    configuration variable, self-update switch, credential file, the
-//!    [`InstallRecipe`] of HUM-519 (script, hosts with evidence, program
-//!    path, platforms, signature), login flow for HUM-520). Without a recipe `depot`
-//!    answers `AGENT_015`;
-//! 2. one line in the macro `known_agents!` in
-//!    `daemon/crates/config/src/agents.rs`, which gives the identifier, the
-//!    field `agents.<id>` and its branch of `AgentsConfig::settings`.
-//!
-//! The schema snapshot, `docs/CONFIG.md` and the reader register then name
-//! the new keys; their tests say so.
+//! Besides the descriptor, the adapter gets one line in
+//! [`crate::agent::AdapterRegistry::builtin`] and its identifier one line in
+//! the table of `humanitl_core::agents`, which gives the field
+//! `agents.<id>` of the configuration. The schema snapshot, `docs/CONFIG.md`
+//! and the reader register then name the new keys; their tests say so.
 //!
 //! The tests below walk every entry and hold the invariants (absolute install
 //! locations, a program name that is one plain file name, a credential file
@@ -383,147 +383,74 @@ pub struct KnownAgent {
 }
 
 /// Every agent `agents.<id>` knows, in the order of
-/// `humanitl_config::agents::KNOWN_AGENTS`.
-pub const KNOWN: &[KnownAgent] = &[
-    // opencode.ai/docs (2026-11-17): the installer puts the binary under
-    // `~/.opencode/bin` (the host's home, never mounted; re-read 2026-11-27
-    // in the vendor's `install` at tag v1.19.6, `INSTALL_DIR=$HOME/.opencode/
-    // bin`); the npm package `opencode-ai` and Homebrew put it where the
-    // sandbox's `/usr` reaches.
-    KnownAgent {
-        id: "opencode",
-        display_name: "OpenCode",
-        program: "opencode",
-        host_installs: &[
-            "/usr/bin/opencode",
-            "/usr/local/bin/opencode",
-            "/usr/lib/node_modules/opencode-ai",
-            "/usr/local/lib/node_modules/opencode-ai",
-            "/opt/homebrew/bin/opencode",
-        ],
-        recipe: Some(OPENCODE_RECIPE),
-    },
-    // The adapter's install command (`pi.rs`, `INSTALL_COMMAND`): a global npm
-    // install of `@earendil-works/pi-coding-agent`.
-    KnownAgent {
-        id: "pi",
-        display_name: "pi",
-        program: "pi",
-        host_installs: &[
-            "/usr/bin/pi",
-            "/usr/local/bin/pi",
-            "/usr/lib/node_modules/@earendil-works/pi-coding-agent",
-            "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent",
-            "/opt/homebrew/bin/pi",
-        ],
-        recipe: None,
-    },
-    // code.claude.com/docs/en/setup and /settings, 2026-11-16: the native
-    // installer (launcher under `~/.local/bin`, the host's home, never
-    // mounted) or a global npm install of `@anthropic-ai/claude-code`.
-    KnownAgent {
-        id: "claude",
-        display_name: "Claude Code",
-        program: "claude",
-        host_installs: &[
-            "/usr/bin/claude",
-            "/usr/local/bin/claude",
-            "/usr/lib/node_modules/@anthropic-ai/claude-code",
-            "/usr/local/lib/node_modules/@anthropic-ai/claude-code",
-            "/opt/homebrew/bin/claude",
-        ],
-        recipe: Some(DepotRecipe {
-            program: "claude",
-            config_env: Some("CLAUDE_CONFIG_DIR"),
-            update_off: &[("DISABLE_UPDATES", "1")],
-            credential_file: Some(".credentials.json"),
-            install: Some(CLAUDE_INSTALL),
-            install_refused: None,
-            config_refused: None,
-            login: LoginFlow::PastedCode,
-            // The keys of `.credentials.json` and the fields of `.claude.json`
-            // that a session needs to start logged in are not published by
-            // the vendor; they are to be measured in the owner walkthrough
-            // (HUM-553) before a format is declared here. Until then nothing
-            // is taken back and `agents login claude` answers `AGENT_014`.
-            // Re-read 2026-11-20 (HUM-514): code.claude.com/docs/en/
-            // authentication names only place and mode (`~/.claude/
-            // .credentials.json`, `0600`, under `CLAUDE_CONFIG_DIR` when set),
-            // `claude auth login`, the prompt `Paste code here if prompted`
-            // and the sign-in hosts (network-config: `claude.ai`,
-            // `claude.com`, `platform.claude.com`, `sso.claude.com`), no key
-            // of the file.
-            credential_format: None,
-            login_run: None,
-            // code.claude.com/docs/en/settings-reference, settings index
-            // (2026-11-20, HUM-514): every key of a settings file that runs
-            // a command (`apiKeyHelper`, `awsAuthRefresh`,
-            // `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`,
-            // `fileSuggestion`, `statusLine`, `hooks`, `processWrapper`,
-            // `policyHelper`, `sshHostCommands`), `env`, which changes what
-            // runs, and `mcpServers` of `.claude.json`, which starts servers
-            // (code.claude.com/docs/en/settings, "~/.claude.json").
-            command_keys: &[
-                "hooks",
-                "apiKeyHelper",
-                "statusLine",
-                "mcpServers",
-                "env",
-                "awsAuthRefresh",
-                "awsCredentialExport",
-                "gcpAuthRefresh",
-                "otelHeadersHelper",
-                "fileSuggestion",
-                "processWrapper",
-                "policyHelper",
-                "sshHostCommands",
-            ],
-        }),
-    },
-    // github.com/openai/codex README (2026-11-17, re-read 2026-11-20 for
-    // HUM-515): `npm install -g @openai/codex`, `brew install --cask codex`,
-    // or the standalone installer (`https://chatgpt.com/codex/install.sh`),
-    // which puts `codex` under `~/.local/bin` and the package under
-    // `CODEX_HOME/packages/standalone` (learn.chatgpt.com/docs/config-file/
-    // environment-variables, "Installer variables"), both in the host's home,
-    // never mounted. A global npm install lies under `{prefix}/lib/
-    // node_modules` with its command in `{prefix}/bin`, and `prefix` defaults
-    // to where node is installed, `/usr/local` or, for a distribution's node,
-    // `/usr` (docs.npmjs.com/cli/v11/configuring-npm/folders, "prefix
-    // Configuration", "Node Modules"); Homebrew's cask links
-    // `/opt/homebrew/bin/codex`.
-    KnownAgent {
-        id: "codex",
-        display_name: "Codex",
-        program: "codex",
-        host_installs: &[
-            "/usr/bin/codex",
-            "/usr/local/bin/codex",
-            "/usr/lib/node_modules/@openai/codex",
-            "/usr/local/lib/node_modules/@openai/codex",
-            "/opt/homebrew/bin/codex",
-        ],
-        recipe: Some(CODEX_RECIPE),
-    },
-    // antigravity.google/docs/getting-started (2026-11-17, re-read
-    // 2026-11-20 for HUM-517): `curl -fsSL
-    // https://antigravity.google/cli/install.sh | bash` puts `agy` at
-    // `~/.local/bin/agy`, the host's home, never mounted, or with `--dir` in
-    // any directory (antigravity.google/cli/install.sh); the vendor names no
-    // npm package and no system package. The places below cover a copy or
-    // `--dir` into the system's bin directories.
-    KnownAgent {
-        id: "agy",
-        display_name: "Antigravity CLI",
-        program: "agy",
-        host_installs: &[
-            "/usr/bin/agy",
-            "/usr/local/bin/agy",
-            "/opt/homebrew/bin/agy",
-        ],
-        recipe: Some(AGY_RECIPE),
-    },
-];
+/// [`crate::agent::AdapterRegistry::builtin`]: the [`KnownAgent`] part of
+/// each adapter's [`crate::agent::AgentDescriptor`] (GitHub #197). The
+/// registry is the only list; this one is derived once.
+#[must_use]
+pub fn known_agents() -> &'static [KnownAgent] {
+    static KNOWN: std::sync::LazyLock<Vec<KnownAgent>> =
+        std::sync::LazyLock::new(|| known_agents_of(&crate::agent::AdapterRegistry::builtin()));
+    &KNOWN
+}
+
+/// The [`KnownAgent`] part of every adapter of `registry`, in its order.
+#[must_use]
+pub fn known_agents_of(registry: &crate::agent::AdapterRegistry) -> Vec<KnownAgent> {
+    registry
+        .descriptors()
+        .map(|descriptor| descriptor.known)
+        .collect()
+}
+
+/// Claude Code from the depot (HUM-518). Sources:
+/// code.claude.com/docs/en/setup and /settings, 2026-11-16.
+pub const CLAUDE_RECIPE: DepotRecipe = DepotRecipe {
+    program: "claude",
+    config_env: Some("CLAUDE_CONFIG_DIR"),
+    update_off: &[("DISABLE_UPDATES", "1")],
+    credential_file: Some(".credentials.json"),
+    install: Some(CLAUDE_INSTALL),
+    install_refused: None,
+    config_refused: None,
+    login: LoginFlow::PastedCode,
+    // The keys of `.credentials.json` and the fields of `.claude.json`
+    // that a session needs to start logged in are not published by
+    // the vendor; they are to be measured in the owner walkthrough
+    // (HUM-553) before a format is declared here. Until then nothing
+    // is taken back and `agents login claude` answers `AGENT_014`.
+    // Re-read 2026-11-20 (HUM-514): code.claude.com/docs/en/
+    // authentication names only place and mode (`~/.claude/
+    // .credentials.json`, `0600`, under `CLAUDE_CONFIG_DIR` when set),
+    // `claude auth login`, the prompt `Paste code here if prompted`
+    // and the sign-in hosts (network-config: `claude.ai`,
+    // `claude.com`, `platform.claude.com`, `sso.claude.com`), no key
+    // of the file.
+    credential_format: None,
+    login_run: None,
+    // code.claude.com/docs/en/settings-reference, settings index
+    // (2026-11-20, HUM-514): every key of a settings file that runs
+    // a command (`apiKeyHelper`, `awsAuthRefresh`,
+    // `awsCredentialExport`, `gcpAuthRefresh`, `otelHeadersHelper`,
+    // `fileSuggestion`, `statusLine`, `hooks`, `processWrapper`,
+    // `policyHelper`, `sshHostCommands`), `env`, which changes what
+    // runs, and `mcpServers` of `.claude.json`, which starts servers
+    // (code.claude.com/docs/en/settings, "~/.claude.json").
+    command_keys: &[
+        "hooks",
+        "apiKeyHelper",
+        "statusLine",
+        "mcpServers",
+        "env",
+        "awsAuthRefresh",
+        "awsCredentialExport",
+        "gcpAuthRefresh",
+        "otelHeadersHelper",
+        "fileSuggestion",
+        "processWrapper",
+        "policyHelper",
+        "sshHostCommands",
+    ],
+};
 
 /// The vendor's repository at the tag every `OpenCode` source below was read
 /// at (2026-11-27): `v1.19.6`, commit
@@ -1322,13 +1249,13 @@ pub fn credential_name(path: &str) -> &str {
 /// The known agent with this identifier.
 #[must_use]
 pub fn known(id: &str) -> Option<&'static KnownAgent> {
-    KNOWN.iter().find(|agent| agent.id == id)
+    known_agents().iter().find(|agent| agent.id == id)
 }
 
 /// The known agent whose program has this file name.
 #[must_use]
 pub fn by_program(program: &std::ffi::OsStr) -> Option<&'static KnownAgent> {
-    KNOWN.iter().find(|agent| program == agent.program)
+    known_agents().iter().find(|agent| program == agent.program)
 }
 
 #[cfg(test)]
@@ -1346,9 +1273,9 @@ mod tests {
 
     #[test]
     fn the_table_follows_the_known_agents_of_the_config() {
-        let ids: Vec<&str> = KNOWN.iter().map(|agent| agent.id).collect();
+        let ids: Vec<&str> = known_agents().iter().map(|agent| agent.id).collect();
         assert_eq!(ids, humanitl_config::agents::KNOWN_AGENTS);
-        for agent in KNOWN {
+        for agent in known_agents() {
             assert!(
                 humanitl_config::Config::default()
                     .agents
@@ -1364,7 +1291,7 @@ mod tests {
     /// recipe is a warning, for one with a recipe none.
     #[test]
     fn the_load_notice_follows_the_recipes() {
-        for agent in KNOWN {
+        for agent in known_agents() {
             let text = format!("[{}]\nsource = \"depot\"\n", agent.id);
             let config = humanitl_config::Config {
                 agents: toml::from_str(&text).unwrap(),
@@ -1580,7 +1507,7 @@ mod tests {
     #[allow(clippy::too_many_lines)]
     fn every_registered_agent_keeps_the_invariants() {
         let mut programs = std::collections::BTreeSet::new();
-        for agent in KNOWN {
+        for agent in known_agents() {
             assert!(!agent.display_name.is_empty(), "{}", agent.id);
             assert!(
                 !agent.host_installs.is_empty(),

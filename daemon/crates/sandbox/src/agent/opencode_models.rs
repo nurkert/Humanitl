@@ -10,7 +10,8 @@
 //!   den `OpenCode` sonst aus dem Netz holt (`agents/opencode/README.md`).
 //! - [`TUI_TEMPLATE`] wird zu `tui.json`, der Tastenbelegung der Oberfläche
 //!   (HUM-353).
-//! - [`DEFAULT_RULES`] ist der mitgelieferte Regelsatz (HUM-038).
+//! - [`DEFAULT_RULES`] ist der mitgelieferte Regelsatz (HUM-038); er gilt für
+//!   jeden Adapter und steht seit GitHub #197 in [`crate::agent::common`].
 //!
 //! Beide JSON-Vorlagen tragen ihre Platzhalter als Werte, nicht als
 //! Textfragmente, und werden geparst statt ersetzt. `llm.endpoint` und die
@@ -18,27 +19,17 @@
 //! Anführungszeichen darf keine fremde Struktur in die Datei schreiben können
 //! (HUM-037, Fallstrick 5).
 
-use humanitl_core::diagnostics::codes::AGENT_003;
-use humanitl_core::{Diagnostic, Severity};
+use humanitl_core::Diagnostic;
 use serde_json::{Map, Value};
+
+pub(crate) use crate::agent::common::broken;
+pub use crate::agent::common::{DEFAULT_RULES, PLACEHOLDER_MODEL, PROVIDER_ID, effective_models};
 
 /// Die Vorlage für `opencode.json`.
 pub const CONFIG_TEMPLATE: &str = include_str!("../../../../../agents/opencode/opencode.json.tmpl");
 
 /// Die Vorlage für den Modellkatalog `models.json`.
 pub const MODELS_TEMPLATE: &str = include_str!("../../../../../agents/opencode/models.json");
-
-/// Der mitgelieferte Regelsatz im Format von `rules.yaml` (HUM-038).
-pub const DEFAULT_RULES: &str = include_str!("../../../../../rules/default.yaml");
-
-/// Die Kennung des Providers, den Humanitl in beide Dateien schreibt.
-pub const PROVIDER_ID: &str = "humanitl-local";
-
-/// Das Modell, das eingetragen wird, wenn `llm.models` leer ist.
-///
-/// Ob der LLM-Server ein Modell dieses Namens kennt, weiß Humanitl nicht; der
-/// Adapter meldet deshalb `LLM_004` als Warnung.
-pub const PLACEHOLDER_MODEL: &str = "default";
 
 /// Die Vorlage für `tui.json`, die Konfiguration der Oberfläche (HUM-353).
 pub const TUI_TEMPLATE: &str = include_str!("../../../../../agents/opencode/tui.json.tmpl");
@@ -56,20 +47,6 @@ pub const APP_EXIT_KEYS: &str = "ctrl+d,<leader>q";
 /// Der Schlüssel, unter dem in [`MODELS_TEMPLATE`] der Musterdatensatz eines
 /// Modells steht.
 const MODEL_PLACEHOLDER_KEY: &str = "{{MODEL_ID}}";
-
-/// Baut einen Befund über eine unbrauchbare Vorlage.
-///
-/// Das ist ein Fehler im Build, keine Nutzereingabe: die Dateien liegen unter
-/// `agents/` und werden einkompiliert. Ein `unwrap` wäre hier trotzdem falsch,
-/// weil dieselbe Meldung dann als Panik statt als Befund erschiene.
-pub(crate) fn broken(file: &str, why: &str) -> Diagnostic {
-    Diagnostic::builder(AGENT_003, Severity::Blocking)
-        .why(format!(
-            "the bundled template {file} is not usable: {why}; \
-             this is a defect in the build, not in the configuration"
-        ))
-        .build()
-}
 
 /// Liest eine Vorlage als JSON-Objekt.
 fn parse_object(file: &str, text: &str) -> Result<Map<String, Value>, Diagnostic> {
@@ -107,25 +84,6 @@ fn object_mut<'a>(
         .ok_or_else(|| broken(file, &format!("the key {key:?} is missing")))?
         .as_object_mut()
         .ok_or_else(|| broken(file, &format!("the key {key:?} is not an object")))
-}
-
-/// Die Modelle, die in eine der beiden Dateien geschrieben werden.
-///
-/// Leer heißt: das Platzhalter-Modell. Der Adapter meldet den Fall gesondert,
-/// damit der Mensch weiß, dass hier geraten wurde.
-#[must_use]
-pub fn effective_models(models: &[String]) -> Vec<String> {
-    let named: Vec<String> = models
-        .iter()
-        .map(|model| model.trim())
-        .filter(|model| !model.is_empty())
-        .map(ToOwned::to_owned)
-        .collect();
-    if named.is_empty() {
-        vec![PLACEHOLDER_MODEL.to_owned()]
-    } else {
-        named
-    }
 }
 
 /// Rendert `opencode.json` für einen Endpunkt und eine Modell-Liste.

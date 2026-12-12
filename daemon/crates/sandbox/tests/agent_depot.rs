@@ -282,7 +282,7 @@ fn every_host_install_is_masked_and_the_home_is_not_mounted() {
     let host_home = std::env::var("HOME").unwrap_or_else(|_| "/home".to_owned());
     let mut reserved = Vec::new();
     let mut probe = String::new();
-    for agent in humanitl_sandbox::agent::depot::KNOWN {
+    for agent in humanitl_sandbox::agent::depot::known_agents() {
         let stand_in = bin.join(agent.program);
         common::write_program(&stand_in, HOST_AGENT);
         reserved.push(ReservedAgent {
@@ -315,7 +315,7 @@ fn every_host_install_is_masked_and_the_home_is_not_mounted() {
     options.session_ro.push((bin.clone(), bin.clone()));
     let stdout = run(&backend, &fx.context(&command, depot), &options, None);
     assert!(!stdout.contains("host-agent-ran"), "{stdout}");
-    for agent in humanitl_sandbox::agent::depot::KNOWN {
+    for agent in humanitl_sandbox::agent::depot::known_agents() {
         assert!(stdout.contains(&format!("{} size=0", agent.id)), "{stdout}");
     }
     assert!(stdout.contains("home-absent"), "{stdout}");

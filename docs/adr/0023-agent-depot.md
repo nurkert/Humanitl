@@ -341,6 +341,19 @@ same identifiers in both places; a credential file may lie one directory deep, s
 of 2026-11-27), so a new entry is checked without a new test. What cannot be
 data stays in the agent's adapter (`AgentAdapter::depot_recipe` may override the table).
 
+### Amendment 2026-12-12: the descriptor is the one place (GitHub #197)
+
+The two places above are replaced by one. An agent is described by the
+`AgentDescriptor` next to its adapter (`daemon/crates/sandbox/src/agent/<id>.rs`); its
+`KnownAgent` part carries identifier, display name, program, host install locations and the
+`DepotRecipe`, whose sourced constants may stay in `recipe.rs`. `KNOWN` is gone:
+`recipe::known_agents()` derives the list from `AdapterRegistry::builtin`, and the registry is
+the only list. Besides the adapter module the agent gets one line in `AdapterRegistry::builtin`
+and its identifier one line in the table of `humanitl_core::agents` (the macro
+`with_agent_ids!`), from which `humanitl-config` generates the field `agents.<id>`; a test pins
+that table against the registry. `catalog/hidden.toml` names the per-agent leaves once as
+`agents.*.<leaf>`. `tools/check_agent_names.py` keeps every other place free of agent names.
+
 ## Addendum 2026-11-23: The source as part of the project choice (#15)
 
 Point 1 makes the source a setting per agent, and a start never falls back
@@ -464,5 +477,6 @@ and remove), `HUM-519` (install and update in a maintenance run, pinned
 version, signature), `HUM-520` (login, credential write-back guard, security
 statement and threat model), `HUM-521` (app section "Agents"), `HUM-522`
 (end-to-end run and guide), `HUM-523` (credentials encrypted at rest); the
-adapters `HUM-514`, `HUM-515` and `HUM-517` use the depot when it is chosen.
+adapters `HUM-514`, `HUM-515` and `HUM-517` use the depot when it is chosen. GitHub #197 makes the
+adapter's descriptor the one place of an agent (amendment).
 See `backlog/sprint-7.md`.

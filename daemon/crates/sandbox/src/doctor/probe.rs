@@ -48,7 +48,6 @@ use super::{
 };
 use crate::agent::SandboxView;
 use crate::agent::locate;
-use crate::agent::opencode;
 use crate::bwrap::{BwrapBackend, Version};
 
 /// Wie lange ein einzelner Aufruf des Doctors höchstens laufen darf.
@@ -113,17 +112,15 @@ const SESSION_ENV_KEYS: &[&str] = &[
 /// die Hersteller dokumentieren (`docs/guides/agent-profiles.md`): keine
 /// Update-Prüfung, kein Nachladen eines Katalogs, kein Verkehr außer dem
 /// nötigen. Alle zugleich, gleich welcher Agent: Ein Programm liest nur
-/// seine eigenen.
-const AGENT_VERSION_ENV: &[(&str, &str)] = &[
-    (crate::agent::claude::ENV_NONESSENTIAL_TRAFFIC, "1"),
-    (crate::agent::claude::ENV_DISABLE_UPDATES, "1"),
-    (crate::agent::opencode::ENV_DISABLE_AUTOUPDATE, "true"),
-    (crate::agent::opencode::ENV_DISABLE_MODELS_FETCH, "true"),
-    (crate::agent::pi::ENV_OFFLINE, "1"),
-    (crate::agent::pi::ENV_SKIP_VERSION_CHECK, "1"),
-    (crate::agent::pi::ENV_TELEMETRY, "0"),
-    (crate::agent::agy::ENV_DISABLE_AUTO_UPDATE, "true"),
-];
+/// seine eigenen. Die Schalter stehen in den Beschreibungen der Adapter
+/// ([`crate::agent::AgentDescriptor::version_probe_env`], GitHub #197).
+static AGENT_VERSION_ENV: std::sync::LazyLock<Vec<(&'static str, &'static str)>> =
+    std::sync::LazyLock::new(|| {
+        crate::AdapterRegistry::builtin()
+            .descriptors()
+            .flat_map(|descriptor| descriptor.version_probe_env.iter().copied())
+            .collect()
+    });
 
 /// Mit welcher Umgebung ein Aufruf startet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,7 +191,12 @@ impl<'a> Probe<'a> {
             env,
             root: PathBuf::from("/"),
             timeout: DEFAULT_TIMEOUT,
-            adapter: opencode::ADAPTER_ID.to_owned(),
+            // Der erste eingebaute Agent, bis `with_adapter` den
+            // eingestellten nennt (GitHub #197).
+            adapter: crate::AdapterRegistry::builtin()
+                .first()
+                .map(|adapter| adapter.id().to_owned())
+                .unwrap_or_default(),
             agent_command: None,
             sandbox_view: SandboxView::default(),
             sandbox_path: None,

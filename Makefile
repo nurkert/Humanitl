@@ -95,12 +95,14 @@ install-script-test: ## install.sh against stubs: shellcheck, sh -n, unsupported
 uninstall-script-test: ## uninstall.sh against stubs: shellcheck, sh -n, shared part, every way, sessions, --purge (HUM-550)
 	./tools/tests/uninstall_sh_test.sh
 
-deps-lint: ## Enforce the dependency direction (HUM-074) and the coupling ratchet (HUM-145)
+deps-lint: ## Enforce the dependency direction (HUM-074), the coupling ratchet (HUM-145) and agent names (#197)
 	./tools/check-deps.sh
 	python3 tools/tests/check_deps_test.py
 	python3 tools/tests/check_offline_test.py
 	python3 tools/check_coupling.py
 	python3 tools/tests/check_coupling_test.py
+	python3 tools/check_agent_names.py
+	python3 tools/tests/check_agent_names_test.py
 	./packaging/release/release-notes-test.sh
 	./packaging/release/changelog-section-test.sh
 	./packaging/deb/maintscripts-test.sh

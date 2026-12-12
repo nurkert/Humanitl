@@ -32,7 +32,7 @@ use humanitl_core::diagnostics::codes::{
 };
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::agent::depot::seal::{self, CredentialKeys};
-use humanitl_sandbox::agent::depot::{Depot, KNOWN, KnownAgent, MaintenanceTask, account};
+use humanitl_sandbox::agent::depot::{Depot, KnownAgent, MaintenanceTask, account, known_agents};
 
 use crate::{convert, v1};
 
@@ -282,8 +282,23 @@ pub fn status(
     in_use: Option<&str>,
     keys: &CredentialKeys,
 ) -> v1::AgentsStatus {
+    status_of(known_agents(), paths, config, lock, in_use, keys)
+}
+
+/// The state of the given agents (GitHub #197): [`status`] for the agents
+/// of [`known_agents`], or of a test registry's descriptors, without a list
+/// of its own.
+#[must_use]
+pub fn status_of(
+    agents: &[KnownAgent],
+    paths: &Paths,
+    config: &Config,
+    lock: &SourceLock,
+    in_use: Option<&str>,
+    keys: &CredentialKeys,
+) -> v1::AgentsStatus {
     v1::AgentsStatus {
-        agents: KNOWN
+        agents: agents
             .iter()
             .map(|agent| agent_status(paths, config, lock, in_use, agent))
             .collect(),
@@ -433,7 +448,7 @@ pub fn insert_doctor_lines(
     config: &Config,
     lock: &SourceLock,
 ) {
-    let lines: Vec<v1::DoctorCheck> = KNOWN
+    let lines: Vec<v1::DoctorCheck> = known_agents()
         .iter()
         .filter(|agent| effective_source(agent.id, config, lock).is_depot())
         .map(|agent| {
@@ -486,7 +501,7 @@ fn known(agent: &str) -> Result<&'static KnownAgent, Diagnostic> {
     humanitl_sandbox::agent::depot::recipe::known(agent).ok_or_else(|| {
         refused(&format!(
             "{agent:?} is no agent of the isolated installation; known: {}",
-            KNOWN
+            known_agents()
                 .iter()
                 .map(|agent| agent.id)
                 .collect::<Vec<_>>()

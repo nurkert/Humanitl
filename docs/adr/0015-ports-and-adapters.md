@@ -191,10 +191,29 @@ never rise (HUM-145); the adapter added no port. Since
 HUM-449 all four adapters are admitted: bwrap and Seatbelt, Podman with
 `crun` since HUM-448 and `qemu` since HUM-449.
 
+## Addendum 2026-12-12: One descriptor per agent (GitHub #197)
+
+An adapter of `AgentAdapter` describes its agent once, as data: the
+`AgentDescriptor` next to its code (`daemon/crates/sandbox/src/agent/<id>.rs`)
+with identifier, display name, program, install hint, documentation, visible
+environment names, the user's program folder, fullscreen TUI, native program,
+launch scripts, version-probe switches and the depot recipe.
+`AdapterRegistry::builtin` is the only list of agents; the depot's known
+agents, the choices of `agent.adapter`, the visible environment of the sandbox
+screen, the user's program folders and the doctor's probe derive from the
+descriptors. `humanitl-config` must not depend on the sandbox crate, so the
+identifiers stand once more as a small table in `humanitl-core`
+(`humanitl_core::agents`), from which the fields `agents.<id>` are generated
+and which a test pins against the registry. What all adapters share lives in
+`agent/common.rs`; no adapter imports from another. Outside the adapter, the
+recipes and the core table, no code names an agent; `tools/check_agent_names.py`
+(part of `make deps-lint`) enforces it with a small allow-list.
+
 ## Affected issues
 
 `HUM-074` (dependency lint `tools/check-deps.sh`), `HUM-001` (monorepo layout
 with the crate split), `HUM-004` (core-types as the IO-free core),
 `HUM-002` (CI job `deps-lint`), `HUM-062` (config in the core, precedence as a
 pure function), `HUM-441` (the adapters of `SandboxBackend`, addendum), `HUM-447` (`qemu`
-as the fourth adapter, addendum).
+as the fourth adapter, addendum), GitHub #197 (one descriptor per agent,
+addendum).

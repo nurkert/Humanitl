@@ -20,7 +20,7 @@ use humanitl_config::SandboxRef;
 use humanitl_core::FixAction;
 use humanitl_sandbox::SandboxProfile;
 use humanitl_sandbox::agent::depot::host_programs::{self, HostSearch};
-use humanitl_sandbox::agent::depot::{KNOWN, maintenance, verify};
+use humanitl_sandbox::agent::depot::{known_agents, maintenance, verify};
 use humanitl_sandbox::os_release::PackageManager;
 
 use crate::{convert, v1};
@@ -59,7 +59,7 @@ pub fn doctor_line(search: Option<&HostSearch>) -> v1::DoctorCheck {
         ));
     };
     let line = host_programs::doctor_line(
-        KNOWN,
+        known_agents(),
         maintenance::host_platform(),
         search,
         verify::host_gpg().as_deref(),

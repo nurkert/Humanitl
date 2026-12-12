@@ -4,6 +4,9 @@
 # line here, and that every line names a leaf and a known reason. The
 # reasons are data, not code, so naming the fields of a sandbox backend
 # here does not couple Rust source to a backend (`tools/check_coupling.py`).
+# A path with `agents.*.` stands for that leaf of every agent of the core id
+# table, except an agent whose leaf has its own row (GitHub #197); no line
+# here names an agent.
 
 [reasons]
 file_only = "an expert value: only in config.toml (humanitl config set or edit), no row"
@@ -19,21 +22,10 @@ no_own_inference = "the agent has no own-provider mode in Humanitl yet: only mod
 "agent.briefing.enabled" = "file_only"
 "agent.command" = "file_only"
 "agent.pi.web_access" = "file_only"
-"agents.agy.credential_writeback" = "agent_source"
-"agents.agy.inference" = "no_own_inference"
-"agents.agy.source" = "agent_source"
-"agents.claude.credential_writeback" = "agent_source"
-"agents.claude.inference" = "no_own_inference"
-"agents.claude.source" = "agent_source"
-"agents.codex.credential_writeback" = "agent_source"
-"agents.codex.inference" = "no_own_inference"
-"agents.codex.source" = "agent_source"
+"agents.*.credential_writeback" = "agent_source"
+"agents.*.inference" = "no_own_inference"
+"agents.*.source" = "agent_source"
 "agents.encrypt_credentials" = "agent_source"
-"agents.opencode.credential_writeback" = "agent_source"
-"agents.opencode.source" = "agent_source"
-"agents.pi.credential_writeback" = "agent_source"
-"agents.pi.inference" = "no_own_inference"
-"agents.pi.source" = "agent_source"
 "agents.source" = "agent_source"
 "audit.anchor_every" = "file_only"
 "audit.fsync_every" = "file_only"

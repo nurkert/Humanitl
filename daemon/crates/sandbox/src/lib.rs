@@ -148,9 +148,9 @@ pub mod work_dir;
 pub mod worktree;
 
 pub use crate::agent::{
-    AdapterRegistry, AgentAdapter, AgentContext, AgentKey, AntigravityAdapter, ClaudeCodeAdapter,
-    CodexAdapter, Mount, OpenCodeAdapter, PiAdapter, Reach, SandboxFile, SandboxLookup,
-    SandboxView, files_inside_work, find_in_path,
+    AdapterRegistry, AgentAdapter, AgentContext, AgentDescriptor, AgentKey, AntigravityAdapter,
+    ClaudeCodeAdapter, CodexAdapter, Mount, OpenCodeAdapter, PiAdapter, Reach, SandboxFile,
+    SandboxLookup, SandboxView, files_inside_work, find_in_path,
 };
 pub use crate::agent_exit::{FirstOutput, did_not_start};
 /// Kernel und Module der Tests für die Kernel-Stufe (HUM-445).
