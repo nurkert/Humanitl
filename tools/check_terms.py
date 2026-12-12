@@ -83,6 +83,16 @@ surface also outside `<!-- lang: de -->` blocks. Its `blocks` (globs, minus
 `blocks_exclude`) name pages of another language whose German blocks it reads,
 and nothing else of them: the German table in an English page (#143).
 
+A surface may name old words of its own, in its table `words` (#195): a
+word that is a term of its own elsewhere, and so has no row in the
+replacement table, but is the old word on this one surface. The bare "host"
+is the glossary term for the host of a decision target; as the label of the
+source of an agent program in the start proposal it is "on this computer".
+Such a word fails like a word of the table, and the message names the
+surface instead of a row. `table = false` reads such a surface with its own
+words alone, not with the rows of the replacement table, while its other
+texts are not swept yet.
+
 A `pending` surface is counted and printed and never fails.
 
 Usage:
@@ -165,6 +175,9 @@ class Row:
     # The words of `old` that count only as written: the forms of a noun,
     # matched with their case and without inflections (see `NOUN_NOTE`).
     nouns: dict[str, frozenset[str]] = field(default_factory=dict)
+    # Where the row stands, for a row that is not one of the replacement
+    # table: the `words` of a surface (#195).
+    where: str = ""
 
     def pattern(self, language: str) -> re.Pattern[str] | None:
         words = self.old.get(language, ())
@@ -211,6 +224,25 @@ class Surface:
     # else of them: the German lines of an English page (#143).
     blocks: tuple[str, ...] = ()
     blocks_exclude: tuple[str, ...] = ()
+    # Old words of this surface alone, with the word that replaces each and
+    # why the word is old only here: (word, new, reason) (#195).
+    words: tuple[tuple[str, str, str], ...] = ()
+    # Whether the rows of the replacement table count on this surface; a
+    # surface with `table = false` checks its own `words` alone.
+    table: bool = True
+
+    def rows(self, surfaces_file: Path) -> list[Row]:
+        """The surface's own `words` as rows of their own."""
+        return [
+            Row(
+                number=f"{self.name}:{word}",
+                old={self.language: (word,)},
+                new={self.language: new},
+                stays=(),
+                where=f"{surfaces_file.as_posix()}, surface {self.name}, words",
+            )
+            for word, new, _ in self.words
+        ]
 
 
 @dataclass
@@ -449,6 +481,18 @@ def load_surfaces(path: Path) -> list[Surface]:
             if not isinstance(reason, str) or not reason.strip():
                 raise SystemExit(f"check_terms: {path}: surface {name}: keep {key!r} needs a reason")
             kept.append((key, word.strip(), reason.strip()))
+        words = []
+        for word, entry_word in entry.get("words", {}).items():
+            new = entry_word.get("new") if isinstance(entry_word, dict) else None
+            reason = entry_word.get("reason") if isinstance(entry_word, dict) else None
+            if not isinstance(new, str) or not new.strip():
+                raise SystemExit(f"check_terms: {path}: surface {name}: words {word!r} needs the new word")
+            if not isinstance(reason, str) or not reason.strip():
+                raise SystemExit(f"check_terms: {path}: surface {name}: words {word!r} needs a reason")
+            words.append((word.strip(), new.strip(), reason.strip()))
+        table = entry.get("table", True)
+        if not isinstance(table, bool) or (not table and not words):
+            raise SystemExit(f"check_terms: {path}: surface {name}: table = false needs words of its own")
         surfaces.append(Surface(
             name=name,
             status=status,
@@ -462,6 +506,8 @@ def load_surfaces(path: Path) -> list[Surface]:
             select=select,
             blocks=tuple(entry.get("blocks", ())),
             blocks_exclude=tuple(entry.get("blocks_exclude", ())),
+            words=tuple(words),
+            table=table,
         ))
     return surfaces
 
@@ -1133,7 +1179,8 @@ def check(root: Path, glossary: Path, surfaces_file: Path) -> tuple[list[Row], l
     for surface in surfaces:
         files = surface_files(root, surface)
         segments = EXTRACTORS[surface.kind](root, surface, files)
-        patterns = [(row, row.pattern(surface.language)) for row in rows]
+        read = (rows if surface.table else []) + surface.rows(surfaces_file)
+        patterns = [(row, row.pattern(surface.language)) for row in read]
         found: list[Occurrence] = []
         for segment in segments:
             spans = exempt_spans(segment, stays, commands)
@@ -1192,9 +1239,10 @@ def main(argv: list[str] | None = None) -> int:
         for o in found:
             language = surface.language
             hint = f"; {o.note}" if o.note else ""
+            where = o.row.where or f"docs/GLOSSARY.md, replacement table row {o.row.number}"
             print(
                 f"{o.path}:{o.line}: old word \"{o.word}\" ({surface.name}); "
-                f"use \"{o.row.new[language]}\" (docs/GLOSSARY.md, replacement table row {o.row.number}){hint}",
+                f"use \"{o.row.new[language]}\" ({where}){hint}",
                 file=sys.stderr,
             )
         failed += len(found)

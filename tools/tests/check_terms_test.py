@@ -710,6 +710,63 @@ def test_a_trailing_double_star_excludes_the_files_below() -> None:
     expect([p.name for p in files] == ["a.md"], str(files))
 
 
+WORD_SURFACES = """
+[surfaces.proposal]
+status = "enforced"
+language = "en"
+kind = "rust"
+include = ["src/**/*.rs"]
+exclude = []
+table = false
+
+[surfaces.proposal.words]
+host = { new = "on this computer", reason = "the source of an agent program" }
+"from the {}" = { new = "on this computer", reason = "the old defaults line" }
+"""
+
+
+def proposal_found(root: Path) -> list[tuple[int, str, str]]:
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    return [(o.line, o.word.lower(), o.row.new["en"]) for o in result.occurrences["proposal"]]
+
+
+def test_a_surface_word_fails_as_a_label_and_the_compared_identifier_stays() -> None:
+    """A bare "host" as the label of an option fails on the surface that
+    names it (#195); the identifier the code matches, and an old word of the
+    table on a surface with `table = false`, do not."""
+    root = tree({"src/fields.rs": (
+        "fn labels() -> [(Source, &'static str); 2] {\n"
+        "    [(Source::Host, \"host\"), (Source::Depot, \"installed in isolation\")]\n"
+        "}\n"
+        "fn parse(value: &str) -> Source {\n"
+        "    match value { \"host\" => Source::Host, _ => Source::Depot }\n"
+        "}\n"
+        "fn lock() -> &'static str { \"the daemon fixes the source\" }\n"
+    )}, WORD_SURFACES)
+    expect(proposal_found(root) == [(2, "host", "on this computer")],
+           f"only the label counts: {proposal_found(root)}")
+    output = run(root)
+    expect(output.returncode == 1 and "tools/terms-surfaces.toml, surface proposal, words" in output.stderr,
+           f"the message names the surface: {output.stderr}")
+    root = tree({"src/fields.rs": "fn label() -> &'static str { \"on this computer\" }\n"}, WORD_SURFACES)
+    expect(proposal_found(root) == [], f"the glossary term passes: {proposal_found(root)}")
+    root = tree({"src/fields.rs": (
+        "fn line(a: &str, s: &str) -> String { format!(\"{} from the {}\", a, s) }\n"
+        "fn named(a: &str) -> String { format!(\"{a} from the {source}\") }\n"
+    )}, WORD_SURFACES)
+    expect(proposal_found(root) == [(1, "from the {}", "on this computer")],
+           f"the bare placeholder after the phrase counts, a named one does not: {proposal_found(root)}")
+
+
+def test_surface_words_need_new_word_and_reason_and_table_false_needs_words() -> None:
+    output = run(tree({}, WORD_SURFACES.replace(', reason = "the source of an agent program"', "")))
+    expect(output.returncode != 0 and "needs a reason" in output.stderr, output.stderr)
+    output = run(tree({}, WORD_SURFACES.replace('new = "on this computer", ', "")))
+    expect(output.returncode != 0 and "needs the new word" in output.stderr, output.stderr)
+    output = run(tree({}, WORD_SURFACES.split("[surfaces.proposal.words]")[0]))
+    expect(output.returncode != 0 and "table = false needs words" in output.stderr, output.stderr)
+
+
 def main() -> int:
     tests = [value for name, value in sorted(globals().items()) if name.startswith("test_")]
     for test in tests:

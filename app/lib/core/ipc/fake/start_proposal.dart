@@ -478,7 +478,7 @@ mixin FakeStartProposal on FakeProjects {
         _blocking(
           'AGENT_010',
           'the company policy $lockedBy fixes the source of the agent '
-              '$agentId to the depot; the source host is refused',
+              '$agentId to the depot; the source on this computer is refused',
         ),
     ];
     final List<Diagnostic> depotReasons = <Diagnostic>[
@@ -514,7 +514,7 @@ mixin FakeStartProposal on FakeProjects {
               reason: 'the company policy fixes $key to depot',
             ),
       options: <ProposalOption>[
-        option('host', 'host', hostReasons),
+        option('host', 'on this computer', hostReasons),
         option('depot', 'installed in isolation', depotReasons),
       ],
     );
@@ -528,7 +528,9 @@ mixin FakeStartProposal on FakeProjects {
     return switch (field.id) {
       'agent' when option.source == 'depot' =>
         '${option.label} installed in isolation',
-      'agent' => '${option.label} from the ${option.source}',
+      'agent' when option.source == 'host' =>
+        '${option.label} on this computer',
+      'agent' => option.label,
       'llm_server' => 'model server ${option.label}',
       'profile' => 'profile ${option.label}',
       _ => option.label,

@@ -681,8 +681,16 @@ fn with_source_field() -> v1::StartProposal {
             &["agents.claude.source"],
             "depot",
             vec![
-                option("host", "host", &[("agents.claude.source", "host")]),
-                option("depot", "agent depot", &[("agents.claude.source", "depot")]),
+                option(
+                    "host",
+                    "on this computer",
+                    &[("agents.claude.source", "host")],
+                ),
+                option(
+                    "depot",
+                    "installed in isolation",
+                    &[("agents.claude.source", "depot")],
+                ),
             ],
         ),
     );
@@ -705,7 +713,7 @@ fn the_source_field_chooses_the_source_and_replaces_the_notes() {
     assert!(
         lines
             .iter()
-            .any(|line| line == " Source         host  [agent depot]"),
+            .any(|line| line == " Source         on this computer  [installed in isolation]"),
         "{text}"
     );
     assert!(!text.contains("Program installed in"), "{text}");
@@ -740,7 +748,7 @@ fn a_locked_source_is_read_only_with_the_policy() {
     assert!(
         lines
             .iter()
-            .any(|line| line == " Source        agent depot (locked)"),
+            .any(|line| line == " Source        installed in isolation (locked)"),
         "{text}"
     );
     assert!(
