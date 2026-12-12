@@ -210,11 +210,28 @@ class AgentSetupNotifier extends Notifier<AgentSetup?> {
     }
   }
 
-  /// `Agents(set_source)`: the program from [source].
-  Future<void> setSource(String source) => maintain(
-    AgentsOp.setSource(state?.agent ?? '', source),
-    clears: sourceCodes,
-  );
+  /// `Agents(set_source)`: the program from [source]. With [advance] the
+  /// setup shows the step after the source once the daemon took it (#189):
+  /// "Continue" on the source step stores and moves on in one go. True when
+  /// the daemon took the source.
+  Future<bool> setSource(String source, {bool advance = false}) async {
+    final AgentSetup? before = state;
+    if (before == null || before.busy) {
+      return false;
+    }
+    await maintain(
+      AgentsOp.setSource(before.agent, source),
+      clears: sourceCodes,
+    );
+    final AgentSetup? after = state;
+    if (!ref.mounted || after == null || after.refusal != null) {
+      return false;
+    }
+    if (advance) {
+      select(SetupStepId.install);
+    }
+    return true;
+  }
 
   /// Sends [op] to `Agents` through the state the settings share; the
   /// findings of the start in [clears] go once the daemon took it.

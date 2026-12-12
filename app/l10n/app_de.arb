@@ -2323,5 +2323,16 @@
   "agentSetupFrozen": "Letzter bekannter Stand: Kein Schritt läuft, bis der Hintergrunddienst wieder antwortet.",
   "diagAGENT021Title": "Programm zum Installieren eines Agenten fehlt",
   "diagAGENT021Why": "Die Installation eines Agenten in Isolation lädt und entpackt mit Programmen dieses Rechners, und mindestens eines davon fehlt. Nichts wurde gestartet, und der isoliert installierte Agent ist wie vorher. Die Meldung nennt die fehlenden Programme.",
-  "doctorCheckAgentInstall": "Programme zum Installieren von Agenten"
+  "doctorCheckAgentInstall": "Programme zum Installieren von Agenten",
+  "firstStartNoAgent": "Noch kein Agent installiert.",
+  "firstStartSetUpAgent": "Agent einrichten",
+  "firstStartSetUp": "Einrichten",
+  "firstStartNotInstalled": "Noch nicht installiert",
+  "agentSetupFailedInstall": "Installation von {agent} fehlgeschlagen",
+  "agentSetupFailedLogin": "Anmeldung bei {agent} fehlgeschlagen",
+  "agentSetupRetry": "Erneut versuchen",
+  "agentSetupShowDetails": "Details anzeigen",
+  "agentSetupHideDetails": "Details ausblenden",
+  "firstStartIntroNoAgent": "Erster Start in diesem Ordner.",
+  "firstStartAgentNotInstalled": "{agent} ist noch nicht installiert."
 }

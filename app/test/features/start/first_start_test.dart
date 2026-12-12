@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/time/now.dart';
+import 'package:humanitl/core/ui/h_diagnostic_card.dart';
+import 'package:humanitl/core/ui/hover_label.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/core/ui/work_dir_picker.dart';
 import 'package:humanitl/features/shell/shell_screen.dart';
@@ -21,6 +23,7 @@ import 'package:humanitl/features/start/start_screen.dart';
 
 import '../../harness/app_harness.dart';
 import '../../harness/fixed_now.dart';
+import '../../harness/fresh_machine.dart';
 
 final DateTime _now = DateTime.utc(2026, 11, 21, 12);
 
@@ -496,5 +499,161 @@ void main() {
     expect(container.read(firstStartProvider)?.otherStartBusy, isTrue);
     expect(client.savedChoices, isEmpty);
     await _settle(tester);
+  });
+
+  testWidgets('without an installed agent the screen says so in one sentence, '
+      'offers Set up an agent as the primary action and keeps Start off with '
+      'the reason; Customize shows quiet rows (#189)', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = _client()
+      ..agentsStatus = AgentsStatus(agents: <AgentDepot>[freshOpencode()]);
+    await _pump(tester, client);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(StartScreen)),
+    );
+    container
+        .read(firstStartProvider.notifier)
+        .show(freshPath, freshProposal());
+    await _settle(tester);
+
+    expect(find.byKey(const Key('first-start-no-agent')), findsOneWidget);
+    expect(find.text('No agent is installed yet.'), findsOneWidget);
+    expect(find.text('First start in this folder.'), findsOneWidget);
+    expect(find.textContaining('Enter starts'), findsNothing);
+    expect(find.byType(HDiagnosticCard), findsNothing);
+    expect(find.byType(HBadge), findsNothing, reason: 'no code, no severity');
+    expect(_startEnabled(tester), isFalse);
+    final HoverLabel reason = tester.widget<HoverLabel>(
+      find.byKey(const Key('first-start-start-reason')),
+    );
+    expect(reason.enabled, isTrue);
+    expect(reason.label, 'No agent is installed yet.');
+    final HButton setUp = tester.widget<HButton>(
+      find.byKey(const Key('agent-setup-link-opencode')),
+    );
+    expect(setUp.variant, HButtonVariant.primary);
+    expect(
+      tester
+          .widget<HButton>(find.byKey(const Key('first-start-start')))
+          .variant,
+      isNot(HButtonVariant.primary),
+      reason: 'one primary action per screen',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('agent-setup-link-opencode')),
+        matching: find.text('Set up an agent'),
+      ),
+      findsOneWidget,
+    );
+
+    await _customize(tester);
+    final Finder row = find.byKey(
+      const Key('first-start-reason-agent-opencode'),
+    );
+    expect(row, findsOneWidget);
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is HGlyphIcon && w.glyph == HGlyph.triangleAlert,
+        ),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: row, matching: find.text('Set up')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('PATH', findRichText: true), findsNothing);
+    final HoverLabel path = tester.widget<HoverLabel>(
+      find.descendant(of: row, matching: find.byType(HoverLabel)),
+    );
+    expect(path.label, contains('PATH'));
+    expect(
+      find.byWidgetPredicate(
+        (Widget w) => w is HGlyphIcon && w.glyph == HGlyph.triangleAlert,
+      ),
+      findsNothing,
+      reason: 'not installed is never a warning line',
+    );
+
+    await tester.tap(find.byKey(const Key('agent-setup-link-opencode')).first);
+    await _settle(tester);
+    expect(find.byKey(const Key('agent-setup')), findsOneWidget);
+    expect(find.byKey(const Key('agent-setup-panel-source')), findsOneWidget);
+  });
+
+  testWidgets('with another agent available the sentence names the chosen '
+      'one, and Start keeps its name with the reason as tooltip (#189)', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = _client()
+      ..agentsStatus = AgentsStatus(agents: <AgentDepot>[freshOpencode()]);
+    await _pump(tester, client);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(StartScreen)),
+    );
+    container
+        .read(firstStartProvider.notifier)
+        .show(freshPath, freshProposal(claudeFound: true));
+    await _settle(tester);
+
+    const String sentence = 'OpenCode is not installed yet.';
+    expect(find.text(sentence), findsOneWidget);
+    expect(find.text('No agent is installed yet.'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('agent-setup-link-opencode')),
+        matching: find.text('Set up OpenCode'),
+      ),
+      findsOneWidget,
+    );
+    expect(_startEnabled(tester), isFalse);
+    expect(
+      tester
+          .widget<HoverLabel>(find.byKey(const Key('first-start-start-reason')))
+          .label,
+      sentence,
+    );
+    expect(
+      tester
+          .widget<Semantics>(find.byKey(const Key('first-start-start-tooltip')))
+          .properties
+          .tooltip,
+      sentence,
+    );
+    expect(
+      tester
+          .widget<HButton>(find.byKey(const Key('first-start-start')))
+          .semanticsLabel,
+      isNull,
+      reason: 'the button keeps its own name',
+    );
+  });
+
+  testWidgets('with agent.command set, AGENT_001 means a wrong path and stays '
+      'a diagnostic card (#189)', (WidgetTester tester) async {
+    final FakeDaemonClient client = _client()
+      ..agentsStatus = AgentsStatus(agents: <AgentDepot>[freshOpencode()])
+      ..configValues = const ConfigValues(
+        values: <String, Object?>{
+          'agent': <String, Object?>{
+            'command': <Object?>['/opt/tools/opencode'],
+          },
+        },
+      );
+    await _pump(tester, client);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(StartScreen)),
+    );
+    container
+        .read(firstStartProvider.notifier)
+        .show(freshPath, freshProposal());
+    await _settle(tester);
+
+    expect(find.byKey(const Key('start-diagnostic-AGENT_001')), findsOneWidget);
+    expect(find.byKey(const Key('first-start-no-agent')), findsNothing);
   });
 }

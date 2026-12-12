@@ -25,6 +25,10 @@ class SetupLink extends ConsumerWidget {
     required this.agentName,
     required this.findings,
     this.projectId = '',
+    this.label,
+    this.primary = false,
+    this.size = HButtonSize.sm,
+    this.autofocus = false,
     super.key,
   });
 
@@ -43,6 +47,19 @@ class SetupLink extends ConsumerWidget {
   /// The findings that lead into the setup.
   final List<Diagnostic> findings;
 
+  /// The label of the button; `startAgentSetup` with the agent when null.
+  final String? label;
+
+  /// Whether the button is the one primary action of its screen: the
+  /// first-start screen without an installed agent (#189).
+  final bool primary;
+
+  /// How tall the button is.
+  final HButtonSize size;
+
+  /// Takes focus when first built.
+  final bool autofocus;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     SetupStepId? step;
@@ -56,7 +73,9 @@ class SetupLink extends ConsumerWidget {
       off: !live,
       child: HButton(
         key: Key('agent-setup-link-$agent'),
-        size: HButtonSize.sm,
+        size: size,
+        autofocus: autofocus && live,
+        variant: primary ? HButtonVariant.primary : HButtonVariant.secondary,
         onPressed: !live
             ? null
             : () => unawaited(
@@ -72,7 +91,7 @@ class SetupLink extends ConsumerWidget {
                       step: step,
                     ),
               ),
-        child: Text(context.l10n.startAgentSetup(agentName)),
+        child: Text(label ?? context.l10n.startAgentSetup(agentName)),
       ),
     );
   }

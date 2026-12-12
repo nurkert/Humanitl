@@ -9,6 +9,12 @@
 /// of the run. The run lives in the daemon: closing the window does not end
 /// it, and the step shows it again when the setup opens.
 ///
+/// Not installed is the starting point of this step, not a failure: the
+/// version row says so and the install button changes it; the daemon's
+/// `AGENT_008` stays in the data and never stands here as a card (#189). A
+/// failed install or sign-in is one card with the cause and "Try again"
+/// ([InstallFailure]), in place of the button.
+///
 /// For a program on this machine the step has nothing to do: installing
 /// and signing in happen there.
 library;
@@ -25,6 +31,7 @@ import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
 import '../../providers/agent_setup.dart';
 import '../../setup/setup_steps.dart';
+import 'install_failure.dart';
 import 'setup_step_frame.dart';
 import 'setup_text.dart';
 import 'setup_view.dart';
@@ -88,6 +95,7 @@ class _DepotInstall extends ConsumerWidget {
         run != null &&
         (run.task == AgentRunTask.install || run.task == AgentRunTask.login);
     final bool running = ownRun && run.running;
+    final bool failed = ownRun && run.state == AgentRunState.failed;
     final bool installNext = depot.actions.install;
     final bool loginNext =
         !installNext && depot.actions.login && !depot.loggedIn;
@@ -103,7 +111,10 @@ class _DepotInstall extends ConsumerWidget {
         SetupFact(
           label: l10n.settingsAgentsVersion,
           value: Text(
-            depot.installed ? depot.version : l10n.settingsAgentsNotInstalled,
+            depot.installed
+                ? depot.version
+                // Dieselbe Form wie in Schritt 1 und unter „Anpassen…" (#189).
+                : l10n.agentSetupSourceNotInstalled,
             key: const Key('agent-setup-install-version'),
             style: depot.installed
                 ? tokens.typography.mono12.tinted(tokens.colors.fg0)
@@ -122,11 +133,35 @@ class _DepotInstall extends ConsumerWidget {
             ),
           ),
         ),
-        for (final Diagnostic found in depot.diagnostics) ...<Widget>[
-          SizedBox(height: tokens.spacing.x2),
-          AgentFinding(diagnostic: found),
-        ],
-        if (ownRun) ...<Widget>[
+        for (final Diagnostic found in depot.diagnostics)
+          // Nicht installiert sagt schon die Zeile der Version; was die
+          // Fehlkarte nennt, steht nicht ein zweites Mal da (#189).
+          if (!(saysNotInstalled(found) && !depot.installed) &&
+              !(failed &&
+                  run.diagnostics.any(
+                    (Diagnostic d) => d.code == found.code,
+                  ))) ...<Widget>[
+            SizedBox(height: tokens.spacing.x2),
+            AgentFinding(diagnostic: found),
+          ],
+        if (failed) ...<Widget>[
+          SizedBox(height: tokens.spacing.x3),
+          InstallFailure(
+            agent: depot.agent,
+            agentName: view.agentName,
+            run: run,
+            onRetry: busy
+                ? null
+                : () => unawaited(
+                    setup.maintain(
+                      run.task == AgentRunTask.login
+                          ? AgentsOp.login(depot.agent)
+                          : AgentsOp.install(depot.agent),
+                      clears: installCodes,
+                    ),
+                  ),
+          ),
+        ] else if (ownRun) ...<Widget>[
           SizedBox(height: tokens.spacing.x3),
           AgentRunPanel(
             entry: depot,
@@ -139,7 +174,7 @@ class _DepotInstall extends ConsumerWidget {
             onOpenSession: run.sandboxId.isEmpty ? null : view.onOpenSession,
           ),
         ],
-        if (!running && (installNext || loginNext)) ...<Widget>[
+        if (!running && !failed && (installNext || loginNext)) ...<Widget>[
           SizedBox(height: tokens.spacing.x4),
           // Der Knopf vorn, der Satz zu ihm darunter: neben dem Knopf
           // bräche er in einer schmalen Spalte in viele Zeilen.
