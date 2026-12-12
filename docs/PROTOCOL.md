@@ -103,3 +103,13 @@ Every call carries the session token from `$XDG_RUNTIME_DIR/humanitl/token` (mod
 - **Never guessed.** `agent.version` is empty when unknown, `model_server.reach` is `REACH_UNKNOWN` ("not checked yet") for a name before its first connection, `isolation.floor_met` is set by the start, and the levels and marks are computed by the background service from the origin of each value (`humanitl_config::visible_level`).
 
 `SandboxEvent.Status` stays for the sandbox page; both are built from the same session state, and a test holds that isolation level, backend, folder mode, network mode and model server agree.
+
+## 9. The origin of a field of the start proposal
+
+`ProposalField.origin` names where the default of a field of `Projects.proposal` comes from, with the words of `FieldOrigin.origin`: `default`, `global`, `profile_builtin`, `profile_global`, `profile_project`, `project-choice`, `env`, `cli`, `policy`. The field `agent` has three more (#200), for a default that no level sets and that the background service resolves instead of taking the first agent of its list:
+
+- `last_used`: the agent of the last start on this computer. A start with its own command (`humanitl run -- make test`) ran no agent and counts as none.
+- `only_installed`: no start yet, and this is the only agent that is ready: installed on this computer, or installed in isolation and logged in.
+- `first_installed`: no start yet, several agents are ready, and this is the first of them in the order of the background service's list.
+
+With no agent ready and no start, the origin stays `default`, and the agent is the first of the list. An agent set in any level, by `agent.adapter` in `config.toml`, by the setting of this project (`project-choice`) or for one start, always wins, and with `agent.command` set nothing is resolved. A start without a proposal (`humanitl run`, a known folder without a saved choice) resolves the same agent. A client that does not know the three values shows them as it shows `default`; no field number changed, and the minor stays.

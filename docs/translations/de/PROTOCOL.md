@@ -93,3 +93,13 @@ Was `buf` prüft, prüfen die Tabellen in `daemon/crates/ipc/tests/proto_contrac
 ## 7. Authentifizierung
 
 Jeder Aufruf trägt das Session-Token aus `$XDG_RUNTIME_DIR/humanitl/token` (Modus 0600) im Metadaten-Header `x-humanitl-token`; die Konstante dafür ist `humanitl_ipc::TOKEN_METADATA_KEY`. Der Transport ist ein Unix-Domain-Socket unter `$XDG_RUNTIME_DIR/humanitl/daemon.sock` (Modus 0600), kein TCP.
+
+## 9. Die Herkunft eines Felds des Startvorschlags
+
+`ProposalField.origin` sagt, woher die Vorgabe eines Felds von `Projects.proposal` kommt, mit den Wörtern von `FieldOrigin.origin`: `default`, `global`, `profile_builtin`, `profile_global`, `profile_project`, `project-choice`, `env`, `cli`, `policy`. Das Feld `agent` kennt drei weitere (#200), für eine Vorgabe, die keine Ebene setzt und die der Hintergrunddienst auflöst, statt den ersten Agenten seiner Liste zu nehmen:
+
+- `last_used`: der Agent des letzten Starts auf diesem Rechner. Ein Start mit eigenem Befehl (`humanitl run -- make test`) hat keinen Agenten gestartet und zählt nicht.
+- `only_installed`: noch kein Start, und dies ist der einzige Agent, der bereit ist: auf diesem Rechner installiert, oder isoliert installiert und angemeldet.
+- `first_installed`: noch kein Start, mehrere Agenten sind bereit, und dies ist der erste in der Reihenfolge der Liste des Hintergrunddiensts.
+
+Ist kein Agent bereit und gab es keinen Start, bleibt die Herkunft `default`, und der Agent ist der erste der Liste. Ein Agent, den irgendeine Ebene setzt, `agent.adapter` in `config.toml`, die Einstellung dieses Projekts (`project-choice`) oder ein einzelner Start, gewinnt immer, und mit gesetztem `agent.command` wird nichts aufgelöst. Ein Start ohne Vorschlag (`humanitl run`, ein bekannter Ordner ohne gespeicherte Wahl) löst denselben Agenten auf. Ein Client kennt die drei Werte nicht und zeigt sie wie `default`; keine Feldnummer hat sich geändert, und die Minor bleibt.

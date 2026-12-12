@@ -3602,7 +3602,12 @@ message ProposalField {
   // Der Wert der Vorgabe, einer aus `options`; leer, wenn es keine gibt
   // (etwa kein gespeicherter Modellserver).
   string value = 3;
-  // Die Herkunft der Vorgabe wie in `FieldOrigin.origin`.
+  // Die Herkunft der Vorgabe wie in `FieldOrigin.origin`. Das Feld `agent`
+  // kennt drei weitere Werte fuer eine Vorgabe, die keine Ebene setzt und
+  // die der Dienst aufloest (GitHub #200): `last_used` (der Agent des
+  // letzten Starts auf diesem Rechner), `only_installed` (noch kein Start,
+  // genau ein Agent bereit) und `first_installed` (noch kein Start, mehrere
+  // bereit, der erste der Liste). Ohne bereiten Agenten bleibt `default`.
   string origin = 4;
   // Gesetzt, wenn eine Firmenvorgabe einen Schluessel des Felds festlegt.
   SettingLock lock = 5;

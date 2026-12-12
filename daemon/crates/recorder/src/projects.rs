@@ -81,7 +81,10 @@ pub struct ProjectStart {
     pub dev: u64,
     /// Inode des Ordners.
     pub ino: u64,
-    /// Der Agent-Adapter des Starts.
+    /// Der Agent-Adapter des Starts. Leer, wenn kein Agent lief (ein
+    /// eigener Befehl, `humanitl run -- make test`): Dann bleibt der zuletzt
+    /// benutzte Agent des Projekts stehen, und ein neues Projekt hat keinen
+    /// (GitHub #200).
     pub agent: String,
     /// Der Zeitpunkt des Starts.
     pub at: SystemTime,
@@ -245,6 +248,28 @@ pub(crate) fn all_rows(conn: &Connection) -> Result<Vec<ProjectRow>, RecorderErr
         ),
         [],
     )
+}
+
+/// Der Agent des jüngsten Starts auf diesem Rechner (GitHub #200): die
+/// Spalte `last_agent` der Zeile mit dem spätesten `last_started`, aktuell
+/// oder ersetzt, denn auch ein Start in einem ersetzten Ordner war ein
+/// Start. `None` vor dem ersten Start.
+///
+/// # Errors
+///
+/// [`RecorderError::Storage`] bei einem Fehler der Datenbank.
+pub fn last_started_agent(conn: &Connection) -> Result<Option<String>, RecorderError> {
+    Ok(select(
+        conn,
+        &format!(
+            "SELECT {COLUMNS} FROM projects WHERE last_started IS NOT NULL \
+             AND last_agent IS NOT NULL ORDER BY last_started DESC, id DESC LIMIT 1"
+        ),
+        [],
+    )?
+    .into_iter()
+    .next()
+    .and_then(|row| row.last_agent))
 }
 
 /// Die Sitzungen eines Projekts, die jüngste zuerst; ausgewählt über
@@ -425,7 +450,8 @@ fn register_inside(conn: &Connection, start: &ProjectStart) -> Result<Registered
         Some(row) => {
             conn.execute(
                 "UPDATE projects SET dev = COALESCE(dev, ?2), ino = COALESCE(ino, ?3), \
-                 last_started = ?4, last_agent = ?5, runs = runs + 1, version = version + 1 \
+                 last_started = ?4, last_agent = COALESCE(NULLIF(?5, ''), last_agent), \
+                 runs = runs + 1, version = version + 1 \
                  WHERE id = ?1",
                 rusqlite::params![
                     row.id.to_string(),
@@ -443,7 +469,8 @@ fn register_inside(conn: &Connection, start: &ProjectStart) -> Result<Registered
         None => (insert(conn, start)?, true, None),
     };
     conn.execute(
-        "UPDATE sessions SET project_id = ?2, work_dir = ?3, agent = ?4 WHERE id = ?1",
+        "UPDATE sessions SET project_id = ?2, work_dir = ?3, \
+         agent = COALESCE(NULLIF(?4, ''), agent) WHERE id = ?1",
         rusqlite::params![
             start.session.to_string(),
             id.to_string(),
@@ -470,7 +497,7 @@ fn insert(conn: &Connection, start: &ProjectStart) -> Result<ProjectId, Recorder
     let id = ProjectId::new();
     conn.execute(
         "INSERT INTO projects (id, path, dev, ino, display_name, first_seen, last_started, \
-         last_agent, runs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7, 1)",
+         last_agent, runs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, NULLIF(?7, ''), 1)",
         rusqlite::params![
             id.to_string(),
             start.path,
@@ -654,6 +681,16 @@ impl crate::Recorder {
     ) -> Result<Vec<ProjectRow>, RecorderError> {
         self.read_projects(move |conn| list(conn, limit, offset))
             .await
+    }
+
+    /// Der Agent des jüngsten Starts auf diesem Rechner
+    /// (`last_started_agent`, GitHub #200).
+    ///
+    /// # Errors
+    ///
+    /// [`RecorderError::Storage`] bei einem Fehler der Datenbank.
+    pub async fn last_started_agent(&self) -> Result<Option<String>, RecorderError> {
+        self.read_projects(last_started_agent).await
     }
 
     /// Ein Projekt an seiner Kennung, aktuell oder ersetzt (`get`).

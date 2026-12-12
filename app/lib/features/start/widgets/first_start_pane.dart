@@ -457,6 +457,17 @@ String fieldLabel(AppLocalizations l10n, String id) => switch (id) {
   _ => id,
 };
 
+/// Why the daemon proposes this agent when no level sets `agent.adapter`
+/// (GitHub #200), in the person's language; null for every other origin,
+/// which needs no note (`default`, `global`, `project-choice`, ...).
+String? agentOriginLabel(AppLocalizations l10n, String origin) =>
+    switch (origin) {
+      'last_used' => l10n.firstStartAgentLastUsed,
+      'only_installed' => l10n.firstStartAgentOnlyInstalled,
+      'first_installed' => l10n.firstStartAgentFirstInstalled,
+      _ => null,
+    };
+
 /// Where the program of the chosen agent comes from, in the person's
 /// language; the daemon names the source `host` or `depot`.
 String sourceLabel(AppLocalizations l10n, String source) => switch (source) {
@@ -503,6 +514,16 @@ class _FieldRow extends ConsumerWidget {
           color: tokens.colors.fg2,
           text: l10n.firstStartLockedBy(lock.lockedBy),
         ),
+      // Warum dieser Agent vorgeschlagen ist, wenn ihn keine Ebene setzt
+      // (GitHub #200): zuletzt benutzt, der einzige installierte.
+      if (field.id == 'agent' && lock == null)
+        if (agentOriginLabel(l10n, field.origin) case final String why)
+          _Note(
+            key: const Key('first-start-agent-origin'),
+            glyph: HGlyph.info,
+            color: tokens.colors.fg2,
+            text: why,
+          ),
       if (field.id == 'agent' && sourceNotes && chosen != null)
         ..._sourceNotes(tokens, l10n, chosen),
       if (lock == null)

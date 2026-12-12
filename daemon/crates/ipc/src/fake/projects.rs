@@ -120,17 +120,16 @@ fn proposal(
         }
     };
     let choice = crate::projects::proposal::merged(None, &asked.values)?;
-    let resolved = humanitl_config::load(&Sources::empty().with_project_choice(Some(choice)))?;
-    let config = &resolved.config;
+    let mut resolved = humanitl_config::load(&Sources::empty().with_project_choice(Some(choice)))?;
     let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
         "XDG_DATA_HOME",
         "/nonexistent-humanitl-fake",
     )]));
-    let agents = humanitl_sandbox::AdapterRegistry::builtin()
+    let agents: Vec<AgentFacts> = humanitl_sandbox::AdapterRegistry::builtin()
         .ids()
         .into_iter()
         .map(|id| {
-            let mut with_agent = config.clone();
+            let mut with_agent = resolved.config.clone();
             id.clone_into(&mut with_agent.agent.adapter);
             AgentFacts {
                 id: id.to_owned(),
@@ -151,6 +150,12 @@ fn proposal(
             }
         })
         .collect();
+    // Der Agent der Vorgabe wie im Daemon (GitHub #200); der Fake kennt
+    // keinen letzten Start.
+    let pick = crate::projects::proposal::default_agent::pick(&resolved, &agents, None);
+    crate::projects::proposal::default_agent::apply(&mut resolved, pick.as_ref());
+    let resolved = resolved;
+    let config = &resolved.config;
     let backends = humanitl_sandbox::list_backends_with(
         &config.sandbox,
         humanitl_sandbox::AUTO_BACKEND,
@@ -162,6 +167,7 @@ fn proposal(
         plan: crate::projects::proposal::assumed_plan(config),
         backends: &backends,
         agents,
+        agent_rule: pick.map(|pick| pick.rule),
         servers: config
             .llm
             .servers

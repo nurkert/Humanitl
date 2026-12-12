@@ -236,8 +236,11 @@ final class ConfigValues {
     _ => false,
   };
 
-  /// `agent.adapter`, default `opencode` (HUM-274).
-  String get agentAdapter => _text(FormKeys.agentAdapter, 'opencode');
+  /// `agent.adapter` (HUM-274); unset, the first agent of the registry,
+  /// the default of the schema. A new folder starts the agent its start
+  /// proposal resolves (last used, the only one installed, GitHub #200).
+  String get agentAdapter =>
+      _text(FormKeys.agentAdapter, FormKeys.agentAdapters.first);
 
   /// `sandbox.mode` as written, default `auto` (HUM-357).
   String get sandboxModeSetting => _text(FormKeys.sandboxMode, 'auto');

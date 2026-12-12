@@ -29,7 +29,7 @@ ALLOWED_FILES = {
     "daemon/crates/sandbox/src/lib.rs": "pub use crate::agent::{\n    AlphaAdapter, Mount,\n};\n",
     "daemon/crates/config/src/model.rs": (
         "struct AgentRef {\n    pub alpha: AlphaAgentConfig,\n}\n"
-        'fn d() {\n    adapter: "alpha".to_owned(),\n    alpha: AlphaAgentConfig::default(),\n}\n'
+        'fn d() {\n    alpha: AlphaAgentConfig::default(),\n}\n'
     ),
     "daemon/crates/config/src/catalog.rs": (
         'const DEFS: &[Def] = &[\n'
@@ -114,6 +114,12 @@ def main() -> None:
         "daemon/crates/config/src/model.rs": 'fn d() {\n    let x = "alpha";\n}\n',
     }), "an allow-listed file with another line fails")
     expect(False, _stale(), "a stale allow-list entry fails")
+    expect(False, tree({
+        "daemon/crates/config/src/model.rs": (
+            ALLOWED_FILES["daemon/crates/config/src/model.rs"]
+            + 'fn default() {\n    adapter: "alpha".to_owned(),\n}\n'
+        ),
+    }), "a fixed default agent fails (GitHub #200)")
     expect(True, tree({
         "daemon/crates/ipc/src/sandbox.rs": (
             "fn f() {\n    x.with_alpha_web_access(config.agent.alpha.web_access)\n}\n"

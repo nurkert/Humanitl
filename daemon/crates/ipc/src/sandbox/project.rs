@@ -39,6 +39,13 @@ pub(super) struct StartProject {
     pub(super) identity: Option<ProjectIdentity>,
     /// Die Projektwahl aus dem Register, falls der Ordner bekannt ist.
     pub(super) choice: Option<ProjectChoice>,
+    /// Der Agent des letzten Starts auf diesem Rechner (GitHub #200): Ohne
+    /// Ebene, die `agent.adapter` setzt, wählt der Start ihn wie der
+    /// Startvorschlag ([`crate::projects::proposal::default_agent`]).
+    pub(super) last_agent: Option<String>,
+    /// Ob der Start einen eigenen Befehl ausführt (`Start.command`): Dann
+    /// lief kein Agent, und der Start trägt keinen ins Register ein.
+    pub(super) own_command: bool,
 }
 
 impl Inner {
@@ -116,7 +123,19 @@ impl Inner {
             }
             _ => None,
         };
-        Ok(StartProject { identity, choice })
+        let last_agent = match self.recorder.as_ref() {
+            Some(recorder) => recorder
+                .last_started_agent()
+                .await
+                .map_err(RecorderError::into_diagnostic)?,
+            None => None,
+        };
+        Ok(StartProject {
+            identity,
+            choice,
+            last_agent,
+            own_command: false,
+        })
     }
 
     /// Ein Start an der Kennung eines Projekts (`Start.project_id`,
@@ -236,6 +255,19 @@ impl Inner {
         false
     }
 
+    /// Der Agent, den der Start ins Register schreibt: der Adapter der
+    /// Sitzung, oder leer, wenn ein eigener Befehl lief (`Start.command`
+    /// oder `agent.command`). Leer lässt der Recorder den zuletzt benutzten
+    /// Agenten des Projekts stehen; ein Lauf wie `humanitl run -- make test`
+    /// wird so nie zum zuletzt benutzten Agenten (GitHub #200).
+    fn agent_of_start(&self, project: &StartProject) -> String {
+        let config = self.config();
+        if project.own_command || config.agent.command.is_some() {
+            return String::new();
+        }
+        config.agent.adapter.clone()
+    }
+
     /// Prüft den Ordner noch einmal und trägt den Start ein.
     async fn record_project_start(
         &self,
@@ -256,7 +288,7 @@ impl Inner {
             path: identity.path_text(),
             dev: identity.dev,
             ino: identity.ino,
-            agent: self.config().agent.adapter.clone(),
+            agent: self.agent_of_start(project),
             at: SystemTime::now(),
         };
         recorder
@@ -550,6 +582,7 @@ mod tests {
                 &v1::sandbox_request::Start::default(),
                 work_dir,
                 Some(choice),
+                None,
             )
             .unwrap();
         assert_eq!(inner.config().hold.ask_mode, AskMode::None);
@@ -587,6 +620,7 @@ mod tests {
                 &v1::sandbox_request::Start::default(),
                 Some(a.clone()),
                 Some(strict),
+                None,
             )
             .unwrap();
         assert_eq!(
@@ -1201,6 +1235,128 @@ mod tests {
             fixture.recorder.list_projects(10, 0).await.unwrap().len(),
             1,
             "B is not registered"
+        );
+    }
+
+    /// The proposal of a new folder after `start` in `fixture`: the field
+    /// `agent` (GitHub #200).
+    async fn agent_proposed(fixture: &Fixture, name: &str) -> v1::ProposalField {
+        let dir = fixture.folder(name);
+        let ctx = crate::projects::Context {
+            recorder: Some(fixture.recorder.clone()),
+            paths: fixture.paths(),
+            locks: humanitl_config::PolicyLocks::none(),
+            activity: None,
+            sandbox: None,
+            audit: None,
+            proposal: crate::projects::proposal::Ports {
+                backends: crate::projects::proposal::BackendFacts::Given(std::sync::Arc::new(
+                    |_| None,
+                )),
+                source_lock: humanitl_config::agents::SourceLock::none(),
+            },
+        };
+        let request = v1::ProjectsRequest {
+            op: Some(v1::projects_request::Op::Proposal(
+                v1::projects_request::Proposal {
+                    path: dir.display().to_string(),
+                    ..v1::projects_request::Proposal::default()
+                },
+            )),
+        };
+        crate::projects::answer(ctx, request)
+            .await
+            .unwrap()
+            .proposal
+            .unwrap()
+            .fields
+            .into_iter()
+            .find(|field| field.id == crate::projects::proposal::AGENT)
+            .unwrap()
+    }
+
+    /// Only Claude Code is installed and nothing is configured (GitHub #200).
+    /// `humanitl run -- make test` in one folder starts without a proposal:
+    /// its start resolves the agent as the proposal does (Claude Code, not
+    /// the first agent of the registry), and since its own command ran and
+    /// no agent, it records none. The proposal of the next new folder still
+    /// says Claude Code as the only one installed. A start of the agent
+    /// itself, without a proposal (a known folder without a saved choice,
+    /// a start by project id), records Claude Code, and the next proposal
+    /// says it was last used.
+    ///
+    /// Mutation proof: without the pick in `Inner::resolve_start` the start
+    /// resolves `opencode`, and the first assertion is red. With
+    /// `agent_of_start` ignoring `own_command`, the run records Claude Code
+    /// and the proposal says `last_used` instead of `only_installed`, red as
+    /// well.
+    #[tokio::test]
+    async fn a_run_with_its_own_command_resolves_like_the_proposal_and_records_no_agent() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let fixture = Fixture::new();
+        let bin = fixture.home.path().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        // Die Cloud-Inferenz von Claude Code ist bestätigt; der Test prüft
+        // den Agenten, nicht die Frage danach (HUM-516).
+        humanitl_config::inference::acknowledge(&fixture.paths(), "claude", "api.anthropic.com")
+            .unwrap();
+        let service = fixture.live_service();
+        let inner = &service.inner;
+
+        // `humanitl run -- make test` in `a`.
+        let a = fixture.folder("a");
+        let plan = plan_for(&a);
+        let work_dir = inner.remember(&plan).unwrap();
+        let mut project = inner.start_project(&plan).await.unwrap();
+        project.own_command = true;
+        inner
+            .apply_session_with_choice(
+                &v1::sandbox_request::Start {
+                    command: vec!["make".to_owned(), "test".to_owned()],
+                    ..v1::sandbox_request::Start::default()
+                },
+                work_dir,
+                project.choice.clone(),
+                project.last_agent.as_deref(),
+            )
+            .unwrap();
+        assert_eq!(inner.config().agent.adapter, "claude");
+        inner
+            .record_project_start(&fixture.recorder, &project)
+            .await
+            .unwrap();
+        assert_eq!(fixture.recorder.last_started_agent().await.unwrap(), None);
+        let agent = agent_proposed(&fixture, "b").await;
+        assert_eq!(
+            (agent.value.as_str(), agent.origin.as_str()),
+            ("claude", "only_installed")
+        );
+
+        // A start of the agent in `c`, again without a proposal.
+        let c = fixture.folder("c");
+        let plan = plan_for(&c);
+        let work_dir = inner.remember(&plan).unwrap();
+        let project = inner.start_project(&plan).await.unwrap();
+        inner
+            .apply_session_with_choice(
+                &v1::sandbox_request::Start::default(),
+                work_dir,
+                project.choice.clone(),
+                project.last_agent.as_deref(),
+            )
+            .unwrap();
+        inner
+            .record_project_start(&fixture.recorder, &project)
+            .await
+            .unwrap();
+        let agent = agent_proposed(&fixture, "d").await;
+        assert_eq!(
+            (agent.value.as_str(), agent.origin.as_str()),
+            ("claude", "last_used")
         );
     }
 }
