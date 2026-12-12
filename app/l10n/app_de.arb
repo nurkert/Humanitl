@@ -2334,5 +2334,11 @@
   "agentSetupShowDetails": "Details anzeigen",
   "agentSetupHideDetails": "Details ausblenden",
   "firstStartIntroNoAgent": "Erster Start in diesem Ordner.",
-  "firstStartAgentNotInstalled": "{agent} ist noch nicht installiert."
+  "firstStartAgentNotInstalled": "{agent} ist noch nicht installiert.",
+  "startUpdateCheck": "Nach Updates suchen",
+  "startUpdateCheckHint": "Fragt einmal, jetzt, bei GitHub (api.github.com, github.com). Von sich aus prüft Humanitl nicht; die automatische Prüfung schaltest du in den Einstellungen ein.",
+  "startUpdateChecking": "Wird geprüft …",
+  "startUpdateUpToDate": "Humanitl {version} ist aktuell.",
+  "startUpdateAvailable": "Humanitl {version} ist verfügbar.",
+  "startUpdateFailed": "Die Prüfung ist fehlgeschlagen: {why}"
 }

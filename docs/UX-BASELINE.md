@@ -357,7 +357,7 @@ Die Suche nach neuen Releases.
 
 | Schlüssel | Vorgabe | Stufe | Weitere Ebenen | Sichtbar und änderbar |
 |---|---|---|---|---|
-| `update.check` | `true` | basic | – | App: Einstellungen (Hintergrunddienst). Terminal: `settings` |
+| `update.check` | `false` (seit GitHub #204) | basic | – | App: Einstellungen (Hintergrunddienst). Terminal: `settings` |
 
 ## 3. Inventar der Befehle und Bildschirme
 
@@ -868,7 +868,7 @@ sind.
 | `sandbox.backend` | `"auto"` | `"qemu"` | `auto` ist bubblewrap unter Linux und Seatbelt unter macOS, nie die Stufe „Eigener Kernel", auch wo sie verfügbar ist. |
 | `hold.hard_block_checksum_secrets` | `false` | `true` | Aus heißt: Eine Regel oder eine Freigabe kann ein prüfsummen-sicheres Secret unverändert senden. |
 | `tls.trust_system_store` | `true` | `false` | An heißt: Jede auf dem System installierte CA gilt beim Ziel. |
-| `update.check` | `true` | `false` | Einmal am Tag eine Anfrage an GitHub. Sie sendet nichts über den Nutzer, ist aber Verkehr des Hintergrunddienstes ohne Zutun. |
+| `update.check` | `false` (seit GitHub #204) | `false` | Erledigt: Einmal am Tag eine Anfrage an GitHub war Verkehr des Hintergrunddienstes ohne Zutun; seit GitHub #204 ist die Prüfung aus, bis jemand sie einschaltet. |
 | `ui.notifications` | `true` | `false`, oder nur ein Zähler | Die Benachrichtigung zeigt Host, Methode und Pfad und trägt „Allow" und „Block"; bei einer Anfrage mit offenem Fund fehlt „Allow" (`tray/attention_text.dart`). |
 | `agents.source` | `"host"` | `"depot"` | `host` nimmt das Programm des Agenten vom Rechner, nicht seine Konfiguration: Die Sandbox bekommt ein frisches Home. `depot` hält Programm, Konfiguration und Anmeldung beim Hintergrunddienst. |
 | `agents.encrypt_credentials` | `false` | `true` | Anmeldungen isoliert installierter Agenten liegen unverschlüsselt, mit Dateirechten geschützt. |

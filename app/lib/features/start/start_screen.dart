@@ -28,6 +28,7 @@ import 'providers/first_start.dart';
 import 'providers/preselection.dart';
 import 'widgets/cleanup_pane.dart';
 import 'widgets/project_list.dart';
+import 'widgets/update_check_action.dart';
 
 /// The tabs of the start window.
 enum StartTab {
@@ -141,7 +142,8 @@ class _StartScreenState extends ConsumerState<StartScreen> {
   }
 }
 
-/// The rail: the mark and the product name over the three tabs.
+/// The rail: the mark and the product name over the three tabs, and at its
+/// foot the quiet "Check for updates" while nobody answered that question.
 class _StartRail extends StatelessWidget {
   const _StartRail({required this.selected, required this.onSelect});
 
@@ -194,6 +196,11 @@ class _StartRail extends StatelessWidget {
                     onTap: () => onSelect(tab),
                   ),
                 ),
+              // GitHub #204: Ohne Zustimmung fragt Humanitl nicht von sich
+              // aus nach Updates; bis die Einrichtung fragt, steht hier die
+              // leise Aktion, die einmal fragt.
+              const Spacer(),
+              const StartUpdateCheck(),
             ],
           ),
         ),

@@ -17,6 +17,17 @@ section here and list their commits instead.
 
 ## [Unreleased]
 
+### Changed
+
+- Humanitl no longer asks GitHub for a newer release on its own: the daily
+  update check (`update.check`) is now off by default. If your
+  `config.toml` says `update.check = true`, nothing changes for you; if it
+  never mentioned the key, the check stays off until you switch it on in the
+  settings or with `humanitl config set update.check true`. Until the setup
+  asks you once, the start window offers a quiet "Check for updates" that
+  asks once, now. `docs/SECURITY.md` lists every request Humanitl makes
+  without being asked, with its switch (#204).
+
 ## [0.7.2] - 2026-11-27
 
 Two fixes for 0.7.1. No change to the configuration, the protocol or the

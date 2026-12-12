@@ -57,8 +57,9 @@ const List<String> dnfUpgradeCommand = <String>[
 ];
 
 /// How often the app asks the daemon for its update status. The daemon
-/// itself asks GitHub at most once a day, and only with `update.check` on;
-/// this is only how quickly the notice follows. Overridden in tests; null
+/// itself asks GitHub at most once a day, and only with `update.check` on,
+/// which is off by default (GitHub #204); this is only how quickly the notice
+/// follows. The question to the daemon never leaves the machine. Overridden in tests; null
 /// asks once at start and never again.
 final Provider<Duration?> updatePollIntervalProvider = Provider<Duration?>(
   (Ref ref) => const Duration(hours: 1),

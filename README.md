@@ -308,11 +308,16 @@ when it fails: [`docs/guides/verify-download.md`](docs/guides/verify-download.md
 
 ### Updates from inside the app
 
-Once a day at most, the background service asks GitHub whether a newer release exists
-(`api.github.com`, then `github.com` for the release's files). This is the one connection the
-background service makes for itself; it never goes through the agent's proxy and sends nothing but what any
-download sends (the address and a `User-Agent: Humanitl/<version>` header). A newer release shows as
-a quiet notice in the status bar; nothing is installed without a click.
+Humanitl sends no request of its own until you switch it on, and the update check is no
+exception: it is off by default. "Check for updates" in the start window, `humanitl update check`
+and "Check now" in the settings ask GitHub once, when you click. `update.check = true` in
+`config.toml`, or the switch "Check for updates automatically" in the settings, turns on a daily
+check; a `config.toml` that already says so keeps it. The question goes to `api.github.com`, then
+`github.com` for the release's files; it never goes through the agent's proxy and sends nothing but
+what any download sends (the address and a `User-Agent: Humanitl/<version>` header). A newer release
+shows as a quiet notice in the status bar; nothing is installed without a click. Every request
+Humanitl makes without being asked is listed with its switch in
+[`docs/SECURITY.md`](docs/SECURITY.md#requests-humanitl-makes-on-its-own).
 
 Before the background service believes anything about a release, it checks the release's update manifest
 (`update-macos.json`, `update-linux-x86_64.json`, `update-linux-x86_64-appimage.json`) against an
@@ -324,9 +329,9 @@ signature and the entitlements of the new app are checked like the release build
 or an AppImage in a folder of your own is swapped the same way. A package from the APT or dnf
 repository is upgraded by its package manager through `pkexec`, with its own signatures; the AUR
 and a package installed from a file get the command to copy. A stolen release key could sign a
-malicious update; a GitHub account taken over without the key cannot. Turn the daily check off in
-the settings or with `update.check = false`; `humanitl update check` and "Check now" still ask
-when you do ([`docs/SECURITY.md`](docs/SECURITY.md#updates-from-inside-the-app)).
+malicious update; a GitHub account taken over without the key cannot. Turn the daily check off
+again in the settings or with `update.check = false`
+([`docs/SECURITY.md`](docs/SECURITY.md#updates-from-inside-the-app)).
 
 Prerequisites in detail, the agent, updates and removal:
 [`docs/guides/install.md`](docs/guides/install.md).

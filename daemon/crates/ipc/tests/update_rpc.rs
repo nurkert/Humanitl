@@ -152,12 +152,55 @@ async fn a_forced_check_with_a_bad_signature_is_refused() {
     );
 }
 
+/// Ohne `update` in der `config.toml` gilt die Vorgabe, und die ist aus
+/// (GitHub #204): Die Frage ohne `force`, die App und Terminal von sich aus
+/// stellen, bleibt auf dem Rechner.
+#[tokio::test]
+async fn with_the_default_configuration_an_unforced_check_asks_nobody() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, hits) = fake_github().await;
+    let exe = dir.path().join("dev/target/debug/humanitld");
+    let server = server(dir.path(), port, exe, dir.path().join("root"), "");
+    for _ in 0..3 {
+        let status = check(&server, false).await.unwrap();
+        assert!(!status.available);
+        assert!(status.latest_version.is_empty());
+    }
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "the network was used");
+}
+
+/// Eine `config.toml`, die sich nicht lesen lässt, ist keine Zustimmung: Die
+/// Frage ohne `force` bleibt auf dem Rechner (GitHub #204).
+#[tokio::test]
+async fn an_unreadable_configuration_counts_as_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (port, hits) = fake_github().await;
+    let exe = dir.path().join("dev/target/debug/humanitld");
+    let server = server(
+        dir.path(),
+        port,
+        exe,
+        dir.path().join("root"),
+        "[update\ncheck = true\n",
+    );
+    check(&server, false).await.unwrap();
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "the network was used");
+}
+
+/// Wer `check = true` ausdrücklich in seine `config.toml` geschrieben hat,
+/// behält die tägliche Frage; nur die Vorgabe hat sich geändert (GitHub #204).
 #[tokio::test]
 async fn the_daily_check_fails_quietly_and_waits_a_day() {
     let dir = tempfile::tempdir().unwrap();
     let (port, hits) = fake_github().await;
     let exe = dir.path().join("dev/target/debug/humanitld");
-    let server = server(dir.path(), port, exe, dir.path().join("root"), "");
+    let server = server(
+        dir.path(),
+        port,
+        exe,
+        dir.path().join("root"),
+        "[update]\ncheck = true\n",
+    );
     // Die erste Frage geht hinaus und scheitert an der Signatur, ohne Fehler.
     let status = check(&server, false).await.unwrap();
     assert!(!status.available);

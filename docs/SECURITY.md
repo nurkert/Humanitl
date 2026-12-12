@@ -984,8 +984,9 @@ configured inference would go outside.
 connections carry no prompt and no file of the agent, and they are listed here so that a person
 who locks inference knows what else leaves:
 
-- the update check, at most once a day, to GitHub ([Updates from inside the app](#updates-from-inside-the-app));
-  its own switch is `update.check`, which the lock does not change (ADR-0025);
+- the update check, at most once a day, to GitHub ([Updates from inside the app](#updates-from-inside-the-app)),
+  only when a person switched it on; its own switch is `update.check`, off by default since GitHub
+  #204, which the lock does not change (ADR-0025);
 - only on request: the probe of a model server (`humanitl llm test`, the check in the settings),
   the search for model servers in the own network (`humanitl llm discover`), the check of a
   decision proxy (`egress.check`), installing an update, and pulling a sandbox image
@@ -1913,12 +1914,54 @@ it, `terminal.on_close = "stop"` restores the old behaviour, and `humanitl run` 
   the background service as after every other end (section 5.2); the next `humanitl go` in that folder or the
   start window asks about them before anything starts there.
 
+### Requests Humanitl makes on its own
+
+Humanitl sends no request to a host outside this machine unless a person switched it on (GitHub
+#204). The table lists every request the background service, the command line or the app makes
+without a person asking for it in that moment, with its switch. Each switch is off on a fresh
+installation; the test `own_requests` in the configuration crate holds this table and the defaults
+together, and the end-to-end test `no_request_on_its_own` runs a fresh background service against a
+recording stand-in for the network and fails on the first name it looks up. That test sees name
+lookups through Humanitl's resolver within a fixed window of a few seconds; a connection to a
+literal address is not observed.
+
+| Request | Sent by | Host | When | What it sends | Switch | Default before #204 | Default now |
+|---|---|---|---|---|---|---|---|
+| Update check | the background service, when the app (at start, then every hour) or `humanitl settings` asks it for the update status | `api.github.com`, `github.com`, and the GitHub storage a download is redirected to (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | at most once a day | `GET` of the latest release, its manifest and the signature, with `Accept` and `User-Agent: Humanitl/<version>`; GitHub learns the address and the installed version | `update.check` | on | off |
+| Contact of the saved model server | the background service (`ProbeLlm`), when the app shows Setup and the saved server was not yet measured for what the step shows | the model server the person saved (`llm.endpoint`, the active entry of `llm.servers`) | once per change of server, key or configuration while Setup is open | at most two `GET` requests for the model list, with the stored key only to that server's origin | `llm.endpoint` | empty, no contact | empty, no contact |
+
+Not in the table, because a person asks for them in that moment: `humanitl update check` and "Check
+now", installing an update, the probe of a model server (`humanitl llm test`, the check in the
+settings), the search for model servers (`humanitl llm discover`), the check of a decision proxy
+(`egress.check`), installing or updating an agent (`humanitl agents install`, `update`), and
+pulling a sandbox image. Also not in the table: what the proxy forwards for an agent. That is the
+agent's traffic, decided by the rules and by a person, never a request of Humanitl's own.
+
+One more call happens without a click and has no switch, because it is not a request of
+Humanitl's: the check of the setup (`Doctor`, which the app asks on its own) runs the agent's own
+program on the host as `<agent> --version` to read its version. Humanitl cannot see or decide
+whether a third-party program contacts the network then. It starts the program with an environment
+that holds only `PATH`, `HOME`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` plus the switches the vendors document against update checks and side traffic, the same
+ones the adapters set for a session: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`,
+`DISABLE_UPDATES=1`, `OPENCODE_DISABLE_AUTOUPDATE=true`, `OPENCODE_DISABLE_MODELS_FETCH=true`,
+`PI_OFFLINE=1`, `PI_SKIP_VERSION_CHECK=1`, `PI_TELEMETRY=0` and `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
+Codex's switch is a setting in its own configuration file (`check_for_update_on_startup`), which
+the probe does not write; what a program does beyond its documented switches is outside
+Humanitl's control.
+
+A person who had `update.check = true` in `config.toml` keeps the daily check; only the default
+changed. Until the onboarding asks the question once (GitHub #190), the start window shows a quiet
+"Check for updates" action as long as `update.check` is off and nobody has set it; the action asks
+once, now, and switches nothing on.
+
 ### Updates from inside the app
 
-Since HUM-382 the background service asks GitHub at most once a day whether a newer release exists, and
-installs one when a person clicks "Update" (or runs `humanitl update apply`). This is the one
-connection the background service makes for itself unprompted (the others, each on request, are listed
-under "Cloud lock"). It is not part of the sandbox's door: it uses its own
+Since HUM-382 the background service can ask GitHub at most once a day whether a newer release exists,
+and installs one when a person clicks "Update" (or runs `humanitl update apply`). Since GitHub #204
+the daily question is off until a person switches `update.check` on; then it is the one connection
+the background service makes for itself unprompted (see
+[Requests Humanitl makes on its own](#requests-humanitl-makes-on-its-own); the others, each on
+request, are listed under "Cloud lock"). It is not part of the sandbox's door: it uses its own
 connection stack with the egress `Direct` (the same construction as the endpoint probe), never the
 proxy the agent talks to, and no request of the agent can trigger it.
 
@@ -2009,9 +2052,11 @@ a session. The app of an unpacked archive finds its command line at `<root>/bin/
 - A package from the APT or dnf repository is as trustworthy as that repository's signing key;
   the app only starts the package manager.
 
-**How to turn it off.** `update.check = false` in `config.toml`, or the switch "Check for updates
-automatically" in the settings. Then the background service connects only when someone asks explicitly
-(`humanitl update check`, "Check now"). The key is closed to profiles in the repository.
+**How to switch it on and off.** Off is the default since GitHub #204. `update.check = true` in
+`config.toml`, or the switch "Check for updates automatically" in the settings, turns the daily
+check on; `false` turns it off again. While it is off, the background service connects only when
+someone asks explicitly (`humanitl update check`, "Check now"). The key is closed to profiles in
+the repository.
 
 ### Service hardening
 
@@ -2345,6 +2390,7 @@ passthrough or the tamper-evident log gets a line here and in the change history
 | 0.1.x | An overlapping finding never removes a checksum-confirmed finding; a user term (`findings.user_terms`) or a known secret over the same bytes is reported next to it, so the hard block (`hold.hard_block_checksum_secrets`) always sees it (#96, [section 7](#7-the-rules-engine)). |
 | 0.1.x | OpenCode installs in isolation from its GitHub release, checked against GitHub's SHA-256 of an immutable release; a release that is not immutable is refused. The anchor is GitHub's digest, not a vendor's signature or list (ADR-0023 amendment 2026-11-27, #110, [agents installed in isolation](#agents-installed-in-isolation-hum-518-adr-0023)). Its logins (`auth.json`) lie under its data directory, so the isolated installation's copy is its `XDG_DATA_HOME` and the credential file `opencode/auth.json`; the guard reads it through every directory on the way with `O_NOFOLLOW`. Its format is a map of providers, each an entry of kind `oauth`, `api` or `wellknown` with exactly that kind's keys; only the login run `humanitl agents login opencode` stores the first file or adds a provider, and a session's write-back must hold exactly the stored providers (`AGENT_012` otherwise). |
 | 0.1.x | The cloud lock `llm.cloud = "block"`: a start whose inference would leave this machine or network is refused with `LLM_014`, whatever was confirmed; no passthrough to a host that is not local; no model server outside can be added or chosen; the strictest value of all levels applies, so no project, profile or session switches off a `block` another level set (GitHub #113, [section 5.1](#cloud-lock-github-113), K-02). |
+| 0.1.x | No request leaves on its own: the update check (`update.check`) is off by default, an explicit `true` in `config.toml` keeps it, an unreadable configuration counts as off; every request Humanitl makes without a person asking is listed with its switch under "Requests Humanitl makes on its own", and an end-to-end test runs a fresh background service against a recording nameserver (GitHub #204). |
 
 ## 12. macOS: Seatbelt instead of bubblewrap
 

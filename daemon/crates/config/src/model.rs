@@ -1427,19 +1427,16 @@ impl DetachKeys {
 ///
 /// Die Frage nach einem neueren Release ist die eine Verbindung, die der
 /// Hintergrunddienst für sich selbst aufbaut: zu `api.github.com` und `github.com`, nie
-/// über den Proxy der Sandbox.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// über den Proxy der Sandbox. Seit GitHub #204 ist sie aus, bis jemand sie
+/// einschaltet: Von sich aus schickt Humanitl keine Anfrage hinaus
+/// (`docs/SECURITY.md`, „Anfragen, die Humanitl von sich aus stellt"). Die
+/// Vorgabe ist deshalb die von `bool`, also aus.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct UpdateConfig {
-    /// Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus fragt der Hintergrunddienst nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen"). Das Profil im Repository kann den Schlüssel nicht setzen.
+    /// Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus ist die Vorgabe: Dann fragt der Hintergrunddienst nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen"). Wer `check = true` in seine `config.toml` geschrieben hat, behält die tägliche Frage. Das Profil im Repository kann den Schlüssel nicht setzen.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"))]
     pub check: bool,
-}
-
-impl Default for UpdateConfig {
-    fn default() -> Self {
-        Self { check: true }
-    }
 }
 
 /// Schalter für unfertige Wege.

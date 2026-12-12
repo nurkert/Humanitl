@@ -11,7 +11,8 @@
 //!   Paket ohne Repository, ein Ordner ohne Schreibrecht). Gelesen wird nur
 //!   der eigene Pfad und, für Pakete, die Ablage des Paketmanagers.
 //! - **Wann gefragt wird** ([`Updater`]): höchstens einmal am Tag, und ohne
-//!   `force` nur, wenn `update.check` an ist.
+//!   `force` nur, wenn `update.check` an ist; die Vorgabe ist aus (GitHub
+//!   #204).
 //! - **Wie getauscht wird** ([`install`]): entpacken, prüfen (Signatur des
 //!   Bündels unter macOS, Aufbau und Version des Archivs unter Linux), neben
 //!   das Ziel kopieren, das Ziel zu `.previous` umbenennen, das neue an seinen

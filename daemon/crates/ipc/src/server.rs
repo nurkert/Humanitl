@@ -3059,7 +3059,8 @@ impl v1::humanitl_server::Humanitl for IpcServer {
     /// Updates von Humanitl selbst (HUM-382).
     ///
     /// `Check` fragt GitHub, wenn `force` gesetzt ist oder `update.check` an
-    /// ist und der letzte Versuch einen Tag zurückliegt, und antwortet sonst
+    /// ist (Vorgabe aus, GitHub #204) und der letzte Versuch einen Tag
+    /// zurückliegt, und antwortet sonst
     /// mit dem gemerkten Stand. `Apply` prüft das Manifest neu, lädt, prüft
     /// und tauscht; der Strom trägt den Fortschritt.
     async fn update(
@@ -3244,9 +3245,10 @@ impl IpcServer {
         }
         let install = update_install(updates, appimage);
         let paths = self.doctor.paths.clone();
+        // Kam das Lesen nicht zu Ende, gilt die Vorgabe: aus (GitHub #204).
         let enabled = tokio::task::spawn_blocking(move || update_check_enabled(&paths))
             .await
-            .unwrap_or(true);
+            .unwrap_or(false);
         let now = std::time::SystemTime::now();
         if check.force || (enabled && updates.updater.due(now)) {
             updates.updater.attempted(now);
@@ -3551,7 +3553,8 @@ fn update_recover(updates: &UpdateSetup, appimage: &str) -> Result<(), Diagnosti
 }
 
 /// `update.check` aus der Konfiguration, wie sie jetzt auf der Platte steht;
-/// unlesbar heißt an, die Vorgabe.
+/// unlesbar heißt aus, wie die Vorgabe: Ohne eine Zustimmung, die sich lesen
+/// lässt, geht keine Frage hinaus (GitHub #204).
 fn update_check_enabled(paths: &humanitl_config::Paths) -> bool {
     humanitl_config::resolve(
         &humanitl_config::ProfileSelection::default(),
@@ -3559,7 +3562,7 @@ fn update_check_enabled(paths: &humanitl_config::Paths) -> bool {
         paths.env(),
         &[],
     )
-    .map_or(true, |resolved| resolved.config.update.check)
+    .is_ok_and(|resolved| resolved.config.update.check)
 }
 
 #[cfg(test)]

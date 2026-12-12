@@ -29,11 +29,18 @@ String _resultText(WidgetTester tester) =>
     tester.widget<Text>(_result).data ?? '';
 
 void main() {
-  testWidgets('the switch reads update.check, default on, and writes it', (
+  // Seit GitHub #204 ist die Prüfung aus, bis jemand sie einschaltet, und
+  // die Zeile sagt das in ihrer Hilfe aus dem Katalog des Daemons.
+  testWidgets('the switch reads update.check, default off, and writes it', (
     WidgetTester tester,
   ) async {
     final FakeDaemonClient client = FakeDaemonClient.empty();
     await _open(tester, client);
+    expect(tester.widget<OnOffControl>(_toggle).value, isFalse);
+    expect(find.textContaining('Off unless you switch it on.'), findsOneWidget);
+
+    await tapSegment(tester, const Key('settings-update-check'), 'On');
+    expect(client.configWrites.last, ('update.check', 'true'));
     expect(tester.widget<OnOffControl>(_toggle).value, isTrue);
 
     await tapSegment(tester, const Key('settings-update-check'), 'Off');
