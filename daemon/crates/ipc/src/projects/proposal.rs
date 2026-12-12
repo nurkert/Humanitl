@@ -50,6 +50,7 @@ use humanitl_sandbox::{AUTO_BACKEND, AdapterRegistry, BackendEntry, BackendSearc
 use super::{Context, ProjectIdentity, blocking, check_for, refused};
 use crate::v1;
 
+pub mod default_agent;
 mod fields;
 
 pub use fields::{
@@ -145,9 +146,19 @@ pub(crate) async fn answer(
     let overrides = session_values(&asked.cli_overrides)?;
     let (row, path) = target(recorder, &asked).await?;
     let choice = merged(row.as_ref(), &asked.values)?;
+    // Der Agent des letzten Starts auf diesem Rechner (GitHub #200).
+    let last_used = recorder
+        .last_started_agent()
+        .await
+        .map_err(humanitl_recorder::RecorderError::into_diagnostic)?;
     let ctx = ctx.clone();
     let proposal = blocking("Projects", move || {
-        propose(&ctx, row.as_ref(), &path, &choice, &overrides)
+        let asked = Asked {
+            row: row.as_ref(),
+            path: &path,
+            last_used: last_used.as_deref(),
+        };
+        propose(&ctx, &asked, &choice, &overrides)
     })
     .await??;
     Ok(v1::ProjectsResponse {
@@ -278,16 +289,37 @@ pub fn merged(
     ProjectChoice::from_pairs(pairs)
 }
 
+/// Wofür ein Vorschlag gilt: der Ordner, seine Zeile im Register, und der
+/// Agent des letzten Starts auf diesem Rechner (GitHub #200).
+#[derive(Debug, Clone, Copy)]
+struct Asked<'a> {
+    /// Die Zeile des Ordners, wenn das Register ihn kennt.
+    row: Option<&'a ProjectRow>,
+    /// Der Ordner.
+    path: &'a str,
+    /// Der Adapter des letzten Starts auf diesem Rechner.
+    last_used: Option<&'a str>,
+}
+
 /// Der Vorschlag für diesen Ordner mit dieser Wahl und diesen Werten der
 /// Sitzung. Blockierend.
 fn propose(
     ctx: &Context,
-    row: Option<&ProjectRow>,
-    path: &str,
+    asked: &Asked<'_>,
     choice: &ProjectChoice,
     overrides: &[(String, String)],
 ) -> Result<v1::StartProposal, Diagnostic> {
-    let resolved = resolve_with_session(ctx, path, choice, overrides)?;
+    let (row, path) = (asked.row, asked.path);
+    let mut resolved = resolve_with_session(ctx, path, choice, overrides)?;
+    // Die Tatsachen der Agenten hängen nicht am gewählten Adapter (jeder
+    // wird mit seiner eigenen Kennung gemessen); aus ihnen und dem letzten
+    // Start wählt die Vorgabe den Agenten, wenn keine Ebene ihn setzt
+    // (GitHub #200). Alles danach, Plan, Quelle und Cloud-Hinweis, sieht
+    // diesen Agenten.
+    let agent_facts = agents(&ctx.paths, &resolved.config, &ctx.proposal.source_lock);
+    let pick = default_agent::pick(&resolved, &agent_facts, asked.last_used);
+    default_agent::apply(&mut resolved, pick.as_ref());
+    let resolved = resolved;
     let config = &resolved.config;
     let stored = row.is_some_and(|row| row.choice.is_some());
     let all_set = resolved
@@ -332,7 +364,7 @@ fn propose(
         locks: &ctx.locks,
         plan,
         backends: &backends,
-        agents: agents(&ctx.paths, config, &ctx.proposal.source_lock)
+        agents: agent_facts
             .into_iter()
             .map(|mut facts| {
                 // Eine gespeicherte Wahl ohne Quelle (vor #15) startet mit der
@@ -343,7 +375,8 @@ fn propose(
                 facts
             })
             .collect(),
-        servers: servers(ctx, path, choice, overrides, &resolved),
+        agent_rule: pick.as_ref().map(|pick| pick.rule),
+        servers: servers(ctx, path, choice, overrides, &resolved, pick.as_ref()),
         profiles,
         cloud: crate::cloud::status(&ctx.paths, config),
     };
@@ -355,7 +388,7 @@ fn propose(
     // die Projektwahl. Die Felder zeigen den Start mit ihnen.
     if !overrides.is_empty() {
         let shown = source_pair_of(&built, &config.agent.adapter);
-        built.choice = propose(ctx, row, path, choice, &[])?.choice;
+        built.choice = propose(ctx, asked, choice, &[])?.choice;
         // Der Agent eines Aufrufs (`humanitl go claude`) gilt nur für diesen
         // Start, seine Quelle aber für das Projekt (#15): Ohne ihr Paar
         // startete die gespeicherte Wahl ihn aus der wirksamen Quelle, nicht
@@ -580,6 +613,7 @@ fn servers(
     choice: &ProjectChoice,
     overrides: &[(String, String)],
     resolved: &Resolved,
+    pick: Option<&default_agent::AgentPick>,
 ) -> Vec<ServerFacts> {
     let mut names: Vec<String> = resolved.config.llm.servers.keys().cloned().collect();
     if let Some(chosen) = resolved
@@ -606,9 +640,15 @@ fn servers(
                 .map(|(key, value)| (key.to_owned(), value.to_owned()))
                 .filter(|(key, _)| key != humanitl_config::servers::SERVER)
                 .chain([(humanitl_config::servers::SERVER.to_owned(), name.clone())]);
+            // Mit dem Agenten der Vorgabe wie die Felder (GitHub #200): Ob
+            // die Inferenz hinausgeht, hängt auch am Agenten.
             let with = ProjectChoice::from_pairs(pairs)
                 .and_then(|with| resolve_with_session(ctx, path, &with, overrides))
-                .ok();
+                .ok()
+                .map(|mut with| {
+                    default_agent::apply(&mut with, pick);
+                    with
+                });
             let cloud = with
                 .as_ref()
                 .and_then(|with| crate::cloud::status(&ctx.paths, &with.config));

@@ -130,6 +130,9 @@ pub struct Inputs<'a> {
     pub backends: &'a [BackendEntry],
     /// Je Adapter, woher sein Programm käme.
     pub agents: Vec<AgentFacts>,
+    /// Die Regel, die den Agenten der Vorgabe gewählt hat, wenn keine Ebene
+    /// `agent.adapter` setzt (GitHub #200); sie ist die Herkunft des Felds.
+    pub agent_rule: Option<super::default_agent::AgentRule>,
     /// Die gespeicherten Modellserver.
     pub servers: Vec<ServerFacts>,
     /// Die Sandbox-Profile, die es gibt.
@@ -458,6 +461,11 @@ fn agent_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         &inputs.resolved.config.agent.adapter,
         options,
     );
+    // Die Regel der Vorgabe ist die Herkunft (GitHub #200): „last used",
+    // „the only one installed", nicht „default".
+    if let Some(rule) = inputs.agent_rule {
+        rule.origin().clone_into(&mut built.origin);
+    }
     // Wer einen anderen Agenten wählt, nimmt die Quelle des bisherigen aus
     // der Wahl: Das Feld schreibt auch jeden Schlüssel einer Quelle. Die
     // Sperre des Felds bleibt die von `agent.adapter`.

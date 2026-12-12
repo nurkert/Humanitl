@@ -1026,9 +1026,18 @@ pub struct AgentRef {
 }
 
 impl Default for AgentRef {
+    /// Ungesetzt ist der Adapter der erste des Registers (GitHub #200). Das
+    /// ist nur der letzte Rückfall: Steht `agent.adapter` in keiner Ebene,
+    /// wählt der Startvorschlag den zuletzt benutzten oder den ersten
+    /// bereiten Agenten (`humanitl_ipc::default_agent`), und mit dieser Wahl
+    /// startet ein neuer Ordner.
     fn default() -> Self {
         Self {
-            adapter: "opencode".to_owned(),
+            adapter: humanitl_core::agents::AGENT_IDS
+                .first()
+                .copied()
+                .unwrap_or_default()
+                .to_owned(),
             command: None,
             briefing: AgentBriefing::default(),
             pi: PiAgentConfig::default(),

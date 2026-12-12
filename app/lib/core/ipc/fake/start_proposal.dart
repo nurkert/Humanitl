@@ -5,7 +5,10 @@
 /// not available, with `SANDBOX_045` as its reason, as the daemon answers
 /// from the shared result of `doctor` (HUM-536). Asking the upstream proxy
 /// is not available without `egress.proxy`, and OpenCode lies neither on
-/// the host nor in the depot. A partial choice moves the default of every
+/// the host nor in the depot ([FakeStartProposal.proposalMissingAgents]).
+/// The default agent is resolved as the daemon resolves it (GitHub #200):
+/// the project choice, else the agent of the latest start in [projects],
+/// else the first agent installed, else the first agent. A partial choice moves the default of every
 /// field whose option pairs it carries; an empty value drops a key, as the
 /// daemon does. A lock of the company policy takes the locked keys out of
 /// every pair and makes every other option unavailable.
@@ -44,6 +47,10 @@ mixin FakeStartProposal on FakeProjects {
   /// Whether `proposal` sends the field `agent_source` (#15); false plays a
   /// daemon before it, which names the sources only on the agent option.
   bool proposalSourceField = true;
+
+  /// The agents of the proposal that are installed neither on this
+  /// computer nor in isolation (GitHub #200).
+  Set<String> proposalMissingAgents = <String>{'opencode'};
 
   /// When set, `proposal` answers only once it completes.
   Completer<void>? proposalHold;
@@ -89,6 +96,19 @@ mixin FakeStartProposal on FakeProjects {
           in _fields())
         _field(id, fallback, options, chosen),
     ];
+    // The agent is resolved when no saved choice and no partial choice
+    // names `agent.adapter`, as the daemon does. A project the fake starts
+    // with may say it has a choice without the fake knowing its pairs
+    // ([projectChoices]); its agent stays the one of the fields, as if the
+    // unknown choice named it.
+    final bool choiceUnknown =
+        (entry?.hasChoice ?? false) &&
+        !projectChoices.containsKey(entry?.projectId);
+    if (proposalLocks['agent'] == null &&
+        !choiceUnknown &&
+        !chosen.containsKey('agent.adapter')) {
+      fields[0] = _defaultAgent(fields.first);
+    }
     final ProposalOption? agent = fields.first.chosen;
     // The source of the chosen agent as its own field, after the agent
     // (#15), as the daemon sends it.
@@ -200,37 +220,70 @@ mixin FakeStartProposal on FakeProjects {
   static Diagnostic _blocking(String code, String why) =>
       Diagnostic(code: code, severity: Severity.blocking, why: why);
 
+  /// The agent of the defaults when no level sets `agent.adapter`
+  /// (GitHub #200): the agent of the latest start, else the first agent
+  /// installed, with the rule as the origin; else the first agent of the
+  /// daemon's registry ([FormKeys.agentAdapters]) with origin `default`.
+  ProposalField _defaultAgent(ProposalField agent) {
+    ProjectEntry? latest;
+    for (final ProjectEntry entry in projects) {
+      final DateTime? started = entry.lastStarted;
+      if (started == null || entry.lastAgent.isEmpty) {
+        continue;
+      }
+      if (latest == null || started.isAfter(latest.lastStarted!)) {
+        latest = entry;
+      }
+    }
+    final List<String> installed = <String>[
+      for (final ProposalOption option in agent.options)
+        if (option.available) option.value,
+    ];
+    final String? last = latest?.lastAgent;
+    final (String, String) picked =
+        last != null && agent.options.any((ProposalOption o) => o.value == last)
+        ? (last, 'last_used')
+        : installed.isEmpty
+        ? (FormKeys.agentAdapters.first, 'default')
+        : (
+            installed.first,
+            installed.length == 1 ? 'only_installed' : 'first_installed',
+          );
+    return ProposalField(
+      id: agent.id,
+      keys: agent.keys,
+      value: picked.$1,
+      origin: picked.$2,
+      lock: agent.lock,
+      options: agent.options,
+    );
+  }
+
   /// The fields of the fake system: id, default and options.
-  static List<(String, String, List<_Option>)> _fields() =>
+  List<(String, String, List<_Option>)> _fields() =>
       <(String, String, List<_Option>)>[
         (
           'agent',
           'claude',
           <_Option>[
-            (
-              'claude',
-              'Claude Code',
-              _pairs(<String, String>{'agent.adapter': 'claude'}),
-              const <Diagnostic>[],
-            ),
-            (
-              'codex',
-              'Codex',
-              _pairs(<String, String>{'agent.adapter': 'codex'}),
-              const <Diagnostic>[],
-            ),
-            (
-              'opencode',
-              'OpenCode',
-              _pairs(<String, String>{'agent.adapter': 'opencode'}),
-              <Diagnostic>[
-                _blocking(
-                  'AGENT_001',
-                  'opencode is neither on PATH on the host nor in the agent '
-                      'depot',
-                ),
-              ],
-            ),
+            for (final (String id, String label) in const <(String, String)>[
+              ('claude', 'Claude Code'),
+              ('codex', 'Codex'),
+              ('opencode', 'OpenCode'),
+            ])
+              (
+                id,
+                label,
+                _pairs(<String, String>{'agent.adapter': id}),
+                <Diagnostic>[
+                  if (proposalMissingAgents.contains(id))
+                    _blocking(
+                      'AGENT_001',
+                      '$id is neither on PATH on the host nor in the agent '
+                          'depot',
+                    ),
+                ],
+              ),
           ],
         ),
         (

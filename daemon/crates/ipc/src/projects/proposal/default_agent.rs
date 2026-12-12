@@ -1,0 +1,179 @@
+//! Der Agent der Vorgabe: gewählt, zuletzt benutzt oder der einzige
+//! installierte, nie ein fester (GitHub #200).
+//!
+//! Steht `agent.adapter` in keiner Ebene (weder in `config.toml`, wohin die
+//! Einrichtung die Wahl schreibt, noch in der Projektwahl, der Umgebung, der
+//! Kommandozeile oder einer Firmenvorgabe), nehmen der Startvorschlag und
+//! der Start selbst (`Inner::resolve_start` im Sandbox-Dienst) dieselbe
+//! Regel:
+//!
+//! 1. den Agenten des letzten Starts auf diesem Rechner, wenn sein Adapter
+//!    im Register steht;
+//! 2. sonst den ersten bereiten Agenten in der Reihenfolge des Registers:
+//!    auf diesem Rechner installiert, oder isoliert installiert und
+//!    angemeldet;
+//! 3. sonst den ersten Agenten des Registers, die Vorgabe des Schemas
+//!    (`AgentRef::default`).
+//!
+//! Die Herkunft des Felds `agent` nennt die Regel: `last_used`,
+//! `only_installed` (genau ein bereiter Agent) oder `first_installed`
+//! (mehrere); die dritte Regel bleibt `default`. `humanitl go` und der
+//! Erststart der App speichern die Wahl des Vorschlags mit `agent.adapter`,
+//! danach gilt die Projektwahl. Wer ohne Vorschlag startet (`humanitl run`,
+//! ein bekannter Ordner ohne gespeicherte Wahl, ein Start über die
+//! Projekt-Kennung), bekommt beim Start denselben Agenten. Ein Start mit
+//! eigenem Befehl (`humanitl run -- make test`) trägt keinen Agenten ins
+//! Register ein und wird so nie zum zuletzt benutzten.
+//!
+//! Ein gesetztes `agent.command` hält die Vorgabe fest: Es ersetzt die
+//! Kommandozeile jedes Adapters, jeder Agent sähe also gleich installiert
+//! aus, und ein Adapter aus der Projektwahl nähme dem Befehl seine Ebene
+//! (`session::command_follows_the_agent`).
+
+use humanitl_config::{Origin, Resolved};
+
+use super::AgentFacts;
+
+/// Der Schlüssel, den die Vorgabe füllt.
+const ADAPTER_KEY: &str = "agent.adapter";
+
+/// Welche Regel den Agenten der Vorgabe gewählt hat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentRule {
+    /// Der Agent des letzten Starts auf diesem Rechner.
+    LastUsed,
+    /// Der einzige bereite Agent.
+    OnlyInstalled,
+    /// Der erste von mehreren bereiten Agenten.
+    FirstInstalled,
+}
+
+impl AgentRule {
+    /// Die Herkunft des Felds `agent` auf der Leitung
+    /// (`ProposalField.origin`).
+    #[must_use]
+    pub const fn origin(self) -> &'static str {
+        match self {
+            Self::LastUsed => "last_used",
+            Self::OnlyInstalled => "only_installed",
+            Self::FirstInstalled => "first_installed",
+        }
+    }
+}
+
+/// Der gewählte Agent und die Regel, die ihn gewählt hat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentPick {
+    /// Die Kennung des Adapters.
+    pub id: String,
+    /// Die Regel.
+    pub rule: AgentRule,
+}
+
+/// Ob ein Agent ohne weiteren Schritt startet: auf diesem Rechner
+/// installiert (und die Quelle nicht von einer Firmenvorgabe auf das Depot
+/// gelegt), oder isoliert installiert und angemeldet. Ein isoliert
+/// installierter Agent ohne Anmeldung trägt den Hinweis `AGENT_009` und
+/// zählt nicht.
+#[must_use]
+pub fn ready(agent: &AgentFacts) -> bool {
+    (agent.locked_by.is_none() && agent.host.is_ok())
+        || agent.depot.as_ref().is_ok_and(Vec::is_empty)
+}
+
+/// Der Agent der Vorgabe, wenn keine Ebene `agent.adapter` setzt; `None`
+/// lässt die Auflösung, wie sie ist: gesetzt, mit eigenem Befehl, oder
+/// ohne bereiten und ohne zuletzt benutzten Agenten (dann gilt der erste
+/// des Registers).
+#[must_use]
+pub fn pick(
+    resolved: &Resolved,
+    agents: &[AgentFacts],
+    last_used: Option<&str>,
+) -> Option<AgentPick> {
+    let set = resolved
+        .origin(ADAPTER_KEY)
+        .is_some_and(|origin| *origin != Origin::Default);
+    if set || resolved.config.agent.command.is_some() {
+        return None;
+    }
+    if let Some(last) = last_used.filter(|last| agents.iter().any(|agent| agent.id == *last)) {
+        return Some(AgentPick {
+            id: last.to_owned(),
+            rule: AgentRule::LastUsed,
+        });
+    }
+    let mut installed = agents.iter().filter(|agent| ready(agent));
+    let first = installed.next()?;
+    Some(AgentPick {
+        id: first.id.clone(),
+        rule: if installed.next().is_none() {
+            AgentRule::OnlyInstalled
+        } else {
+            AgentRule::FirstInstalled
+        },
+    })
+}
+
+/// Setzt den gewählten Agenten in die Auflösung; die Herkunft bleibt die
+/// Vorgabe, die Regel trägt der Vorschlag.
+pub fn apply(resolved: &mut Resolved, pick: Option<&AgentPick>) {
+    if let Some(pick) = pick {
+        pick.id.clone_into(&mut resolved.config.agent.adapter);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use humanitl_config::agents::AgentSource;
+    use humanitl_core::diagnostics::codes::{AGENT_001, AGENT_009, AGENT_013};
+    use humanitl_core::{Diagnostic, Severity};
+
+    use super::{AgentFacts, ready};
+
+    fn note(code: humanitl_core::DiagnosticCode, severity: Severity) -> Diagnostic {
+        Diagnostic::builder(code, severity)
+            .why("x".to_owned())
+            .build()
+    }
+
+    fn facts(host: bool, depot: Result<Vec<Diagnostic>, Diagnostic>) -> AgentFacts {
+        AgentFacts {
+            id: "x".to_owned(),
+            display_name: "X".to_owned(),
+            source: AgentSource::Host,
+            fixed: false,
+            locked_by: None,
+            host: if host {
+                Ok(())
+            } else {
+                Err(note(AGENT_001, Severity::Blocking))
+            },
+            depot,
+            cloud: None,
+        }
+    }
+
+    /// Ready is installed on this computer, or installed in isolation and
+    /// signed in; installed in isolation without a login is not ready, and
+    /// a company lock on the depot takes the program on this computer away.
+    ///
+    /// Mutation proof: counting every installation in isolation (`is_ok()`
+    /// instead of `is_ok_and(Vec::is_empty)`) makes the third case ready.
+    #[test]
+    fn ready_is_on_this_computer_or_installed_in_isolation_and_signed_in() {
+        let missing = || Err(note(AGENT_013, Severity::Blocking));
+        assert!(ready(&facts(true, missing())));
+        assert!(ready(&facts(false, Ok(Vec::new()))));
+        assert!(!ready(&facts(
+            false,
+            Ok(vec![note(AGENT_009, Severity::Warning)])
+        )));
+        assert!(!ready(&facts(false, missing())));
+        let mut locked = facts(true, missing());
+        locked.locked_by = Some("/etc/humanitl/policy.toml".to_owned());
+        assert!(!ready(&locked));
+    }
+}

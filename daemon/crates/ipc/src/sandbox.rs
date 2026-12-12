@@ -2568,13 +2568,16 @@ impl Inner {
         plan: &v1::sandbox_request::Plan,
         tx: &mpsc::Sender<v1::SandboxEvent>,
     ) -> Option<project::StartProject> {
-        let project = self.project_or_refuse(plan, tx).await?;
+        let mut project = self.project_or_refuse(plan, tx).await?;
+        project.own_command = !start.command.is_empty();
         let this = Arc::clone(self);
         let wish = start.clone();
         let choice = project.choice.clone();
         let chosen = choice.clone();
+        let last_agent = project.last_agent.clone();
+        let last_used = last_agent.clone();
         let applied = tokio::task::spawn_blocking(move || {
-            this.apply_session_with_choice(&wish, work_dir, chosen)
+            this.apply_session_with_choice(&wish, work_dir, chosen, last_used.as_deref())
         })
         .await;
         match applied {
@@ -2596,7 +2599,7 @@ impl Inner {
                     let this = Arc::clone(self);
                     let wish = start.clone();
                     failed.cloud_inference = tokio::task::spawn_blocking(move || {
-                        this.check_cloud_inference_with(&wish, choice)
+                        this.check_cloud_inference_with(&wish, choice, last_agent.as_deref())
                             .ok()
                             .flatten()
                     })
@@ -2647,20 +2650,22 @@ impl Inner {
         start: &v1::sandbox_request::Start,
         work_dir: Option<PathBuf>,
     ) -> Result<Vec<Diagnostic>, Diagnostic> {
-        self.apply_session_with_choice(start, work_dir, None)
+        self.apply_session_with_choice(start, work_dir, None, None)
     }
 
     /// [`Inner::apply_session`] mit der Projektwahl des Ordners als Ebene
-    /// über dem Projekt-Profil (HUM-532).
+    /// über dem Projekt-Profil (HUM-532) und dem Agenten des letzten Starts
+    /// auf diesem Rechner (GitHub #200, [`Inner::resolve_start`]).
     fn apply_session_with_choice(
         &self,
         start: &v1::sandbox_request::Start,
         work_dir: Option<PathBuf>,
         choice: Option<humanitl_config::ProjectChoice>,
+        last_used: Option<&str>,
     ) -> Result<Vec<Diagnostic>, Diagnostic> {
         let mut request = session_request(start, work_dir)?;
         request.project_choice = choice;
-        let resolved = self.resolver.resolve(&request)?;
+        let resolved = self.resolve_start(&request, last_used)?;
         // Geht die Inferenz an einen Anbieter außerhalb dieses Rechners, und
         // hat niemand diese Kombination bestätigt, startet nichts, bis der
         // Client den Hinweis gezeigt oder bestätigt hat (HUM-516). Entschieden
@@ -2681,7 +2686,7 @@ impl Inner {
         &self,
         start: &v1::sandbox_request::Start,
     ) -> Result<Option<v1::CloudInference>, Diagnostic> {
-        self.check_cloud_inference_with(start, None)
+        self.check_cloud_inference_with(start, None, None)
     }
 
     /// [`Inner::check_cloud_inference`] mit der Projektwahl des Starts, der
@@ -2690,16 +2695,44 @@ impl Inner {
         &self,
         start: &v1::sandbox_request::Start,
         choice: Option<humanitl_config::ProjectChoice>,
+        last_used: Option<&str>,
     ) -> Result<Option<v1::CloudInference>, Diagnostic> {
         let work_dir = non_empty(&start.work_dir).map(PathBuf::from);
         let mut request = session_request(start, work_dir)?;
         request.project_choice = choice;
-        let resolved = self.resolver.resolve(&request)?;
+        let resolved = self.resolve_start(&request, last_used)?;
         // Unter der Sperre gibt es nichts zu bestätigen (GitHub #113): Der
         // Client bekommt `LLM_014` statt einer Frage, deren Antwort nichts
         // ändert.
         crate::cloud::lock(&resolved)?;
         Ok(crate::cloud::status(&self.paths, &resolved.config))
+    }
+
+    /// Die Auflösung eines Starts: wie [`SessionResolver::resolve`], und
+    /// setzt keine Ebene `agent.adapter`, der Agent, den der Startvorschlag
+    /// für denselben Ordner zeigte (GitHub #200): zuletzt benutzt, sonst der
+    /// erste bereite. So startet `humanitl run`, ein bekannter Ordner ohne
+    /// gespeicherte Wahl und ein Start über die Projekt-Kennung denselben
+    /// Agenten, den `Projects.proposal` nennt. Ein Resolver mit festem
+    /// Grundstand (Fake, Tests mit Konfiguration von Hand) bleibt, wie er
+    /// ist.
+    ///
+    /// # Errors
+    ///
+    /// Die Befunde von [`SessionResolver::resolve`].
+    fn resolve_start(
+        &self,
+        request: &SessionRequest,
+        last_used: Option<&str>,
+    ) -> Result<humanitl_config::Resolved, Diagnostic> {
+        let mut resolved = self.resolver.resolve(request)?;
+        if self.resolver.is_live() {
+            use crate::projects::proposal::{agents, default_agent};
+            let facts = agents(&self.paths, &resolved.config, &self.source_lock);
+            let pick = default_agent::pick(&resolved, &facts, last_used);
+            default_agent::apply(&mut resolved, pick.as_ref());
+        }
+        Ok(resolved)
     }
 
     /// Der zweite Teil von [`Inner::apply_session`]: Regeln, Haltung und
@@ -9593,7 +9626,12 @@ mod tests {
         locked(
             service
                 .inner
-                .apply_session_with_choice(&confirmed(&[]), Some(project.clone()), Some(choice))
+                .apply_session_with_choice(
+                    &confirmed(&[]),
+                    Some(project.clone()),
+                    Some(choice),
+                    None,
+                )
                 .expect_err("locked by the project choice"),
             "This project",
         );

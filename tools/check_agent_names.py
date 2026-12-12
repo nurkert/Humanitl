@@ -84,11 +84,6 @@ ALLOWED: tuple[Allowed, ...] = (
         "the crate root re-exports the adapter types",
     ),
     Allowed(
-        ("daemon/crates/config/src/model.rs",),
-        re.compile(r'^adapter: "\w+"\.to_owned\(\),$'),
-        "the default of agent.adapter; GitHub #200 replaces the fixed default",
-    ),
-    Allowed(
         ("daemon/crates/config/src/catalog.rs",),
         re.compile(r'^Def::key\("agents\.\w+\.inference", "agents", Control::Choice\)\.next\(\),$'),
         "the one settings row of an agent with its own providers (GitHub #112); "

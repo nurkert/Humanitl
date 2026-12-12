@@ -659,4 +659,145 @@ void main() {
     expect(find.byKey(const Key('start-diagnostic-AGENT_001')), findsOneWidget);
     expect(find.byKey(const Key('first-start-no-agent')), findsNothing);
   });
+
+  testWidgets('only Claude Code installed and nothing started: the new folder '
+      'proposes Claude Code as the only one installed (GitHub #200)', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = FakeDaemonClient()
+      ..projects = <ProjectEntry>[]
+      ..proposalMissingAgents = <String>{'codex', 'opencode'};
+    final StartProposal proposal = await client.projectsProposal(
+      path: '/home/dev/fresh',
+    );
+    final ProposalField agent = proposal.field('agent')!;
+    expect(agent.value, 'claude');
+    expect(agent.origin, 'only_installed');
+    expect(
+      proposal.choice,
+      contains(const ChoiceValue('agent.adapter', 'claude')),
+    );
+
+    await _pump(tester, client);
+    await _openNew(tester);
+    await _customize(tester);
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const Key('first-start-agent-origin')),
+              matching: find.byType(Text),
+            ),
+          )
+          .data,
+      'The only one installed',
+    );
+  });
+
+  testWidgets('after a start with Codex the next new folder proposes Codex as '
+      'last used, even beside an agent installed (GitHub #200)', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = FakeDaemonClient()
+      ..proposalMissingAgents = <String>{'codex', 'opencode'}
+      ..projects = <ProjectEntry>[
+        ProjectEntry(
+          projectId: 'p-old',
+          path: '/home/dev/old',
+          displayName: 'old',
+          lastStarted: _now.subtract(const Duration(days: 2)),
+          lastAgent: 'claude',
+          runs: 1,
+        ),
+        ProjectEntry(
+          projectId: 'p-api',
+          path: '/home/dev/api',
+          displayName: 'api',
+          lastStarted: _now.subtract(const Duration(hours: 2)),
+          lastAgent: 'codex',
+          runs: 3,
+        ),
+      ];
+    final ProposalField agent = (await client.projectsProposal(
+      path: '/home/dev/fresh',
+    )).field('agent')!;
+    expect(agent.value, 'codex');
+    expect(agent.origin, 'last_used');
+
+    await _pump(tester, client);
+    await _openNew(tester);
+    await _customize(tester);
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const Key('first-start-agent-origin')),
+              matching: find.byType(Text),
+            ),
+          )
+          .data,
+      'Last used',
+    );
+  });
+
+  testWidgets('a chosen agent wins over the last start and the only one '
+      'installed, and needs no note (GitHub #200)', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = FakeDaemonClient()
+      ..proposalMissingAgents = <String>{'opencode'}
+      ..projects = <ProjectEntry>[
+        ProjectEntry(
+          projectId: 'p-api',
+          path: '/home/dev/api',
+          displayName: 'api',
+          lastStarted: _now.subtract(const Duration(hours: 2)),
+          lastAgent: 'claude',
+          runs: 3,
+        ),
+      ];
+    final ProposalField agent = (await client.projectsProposal(
+      path: '/home/dev/fresh',
+      values: const <ChoiceValue>[ChoiceValue('agent.adapter', 'codex')],
+    )).field('agent')!;
+    expect(agent.value, 'codex');
+    expect(agent.origin, 'project-choice');
+
+    await _pump(tester, client);
+    await _openNew(tester);
+    await _customize(tester);
+    expect(find.byKey(const Key('first-start-agent-origin')), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('first-start-options-agent')),
+        matching: find.text('Codex'),
+      ),
+    );
+    await _settle(tester);
+    expect(find.byKey(const Key('first-start-agent-origin')), findsNothing);
+  });
+
+  test('nothing installed and nothing started: the first agent of the '
+      'registry with origin default, and a saved choice without an agent '
+      'resolves too (GitHub #200)', () async {
+    final FakeDaemonClient client = FakeDaemonClient()
+      ..projects = <ProjectEntry>[]
+      ..proposalMissingAgents = <String>{'claude', 'codex', 'opencode'};
+    final ProposalField none = (await client.projectsProposal(
+      path: '/home/dev/fresh',
+    )).field('agent')!;
+    expect(none.value, FormKeys.agentAdapters.first);
+    expect(none.origin, 'default');
+
+    client.proposalMissingAgents = <String>{'codex', 'opencode'};
+    final ProjectEntry saved = await client.projectsSaveChoice(
+      path: '/home/dev/saved',
+      values: const <ChoiceValue>[ChoiceValue('hold.ask_mode', 'ui')],
+    );
+    final ProposalField agent = (await client.projectsProposal(
+      projectId: saved.projectId,
+    )).field('agent')!;
+    expect(agent.value, 'claude');
+    expect(agent.origin, 'only_installed');
+  });
 }

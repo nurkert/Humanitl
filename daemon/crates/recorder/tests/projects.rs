@@ -531,3 +531,68 @@ async fn a_choice_for_a_replaced_folder_makes_a_new_project() {
         Some(r#"{"hold.ask_mode":"app"}"#)
     );
 }
+
+/// Der Agent des jüngsten Starts auf diesem Rechner (GitHub #200): keiner
+/// vor dem ersten Start, dann der des spätesten Starts, gleich in welchem
+/// Ordner; ein Ordner, der nur eine gespeicherte Wahl hat, war kein Start,
+/// und ein Start mit eigenem Befehl (leerer Agent) nennt keinen Agenten.
+///
+/// Mutationsbeweis: Sortierte `last_started_agent` nach `first_seen` statt
+/// nach `last_started`, nennte es nach dem zweiten Start in `alpha` den
+/// Agenten von `beta`, und der Test wird rot. Schriebe `register_start`
+/// den leeren Agenten wie jeden anderen, hätte `delta` den Agenten `""`, und
+/// der Test wird ebenso rot.
+#[tokio::test]
+async fn the_last_started_agent_is_the_one_of_the_latest_start() {
+    let data = data();
+    let recorder = open(&data);
+    assert_eq!(recorder.last_started_agent().await.unwrap(), None);
+    let first = session(&recorder, at(0));
+    recorder
+        .register_project_start(start(first, "/home/u/alpha", 11, "claude", at(10)))
+        .await
+        .unwrap();
+    recorder
+        .register_project_start(start(first, "/home/u/beta", 12, "codex", at(20)))
+        .await
+        .unwrap();
+    assert_eq!(
+        recorder.last_started_agent().await.unwrap().as_deref(),
+        Some("codex")
+    );
+    recorder
+        .register_project_start(start(first, "/home/u/alpha", 11, "pi", at(30)))
+        .await
+        .unwrap();
+    recorder
+        .save_folder_choice(
+            ProjectFolder {
+                path: "/home/u/gamma".to_owned(),
+                dev: 7,
+                ino: 13,
+            },
+            Some(r#"{"agent.adapter":"agy"}"#.to_owned()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        recorder.last_started_agent().await.unwrap().as_deref(),
+        Some("pi")
+    );
+    // Ein eigener Befehl (`humanitl run -- make test`) ist kein Agent: Der
+    // neue Ordner bekommt keinen, und der zuletzt benutzte bleibt.
+    let ran = recorder
+        .register_project_start(start(first, "/home/u/delta", 14, "", at(40)))
+        .await
+        .unwrap();
+    assert_eq!(ran.project.last_agent, None);
+    assert_eq!(
+        recorder.last_started_agent().await.unwrap().as_deref(),
+        Some("pi")
+    );
+    let again = recorder
+        .register_project_start(start(first, "/home/u/beta", 12, "", at(50)))
+        .await
+        .unwrap();
+    assert_eq!(again.project.last_agent.as_deref(), Some("codex"));
+}

@@ -5290,5 +5290,11 @@
   "startUpdateAvailable": "Humanitl {version} is available.",
   "@startUpdateAvailable": {"description": "Start window (GitHub #204): result of Check for updates when a newer signed release exists; the status bar offers the update.", "placeholders": {"version": {"type": "String"}}},
   "startUpdateFailed": "The check failed: {why}",
-  "@startUpdateFailed": {"description": "Start window (GitHub #204): result of Check for updates when the question or the signed manifest failed. why is the daemon's sentence, untranslated.", "placeholders": {"why": {"type": "String"}}}
+  "@startUpdateFailed": {"description": "Start window (GitHub #204): result of Check for updates when the question or the signed manifest failed. why is the daemon's sentence, untranslated.", "placeholders": {"why": {"type": "String"}}},
+  "firstStartAgentLastUsed": "Last used",
+  "@firstStartAgentLastUsed": {"description": "First-start screen, note under the agent field (GitHub #200): why this agent is the default. Nothing chose an agent, and it is the agent of the last start on this computer."},
+  "firstStartAgentOnlyInstalled": "The only one installed",
+  "@firstStartAgentOnlyInstalled": {"description": "First-start screen, note under the agent field (GitHub #200): why this agent is the default. Nothing chose an agent, nothing started yet, and it is the only agent installed (on this computer, or in isolation and signed in)."},
+  "firstStartAgentFirstInstalled": "The first one installed",
+  "@firstStartAgentFirstInstalled": {"description": "First-start screen, note under the agent field (GitHub #200): why this agent is the default. Nothing chose an agent, nothing started yet, and several are installed; this is the first in the list of agents."}
 }

@@ -2340,5 +2340,8 @@
   "startUpdateChecking": "Wird geprüft …",
   "startUpdateUpToDate": "Humanitl {version} ist aktuell.",
   "startUpdateAvailable": "Humanitl {version} ist verfügbar.",
-  "startUpdateFailed": "Die Prüfung ist fehlgeschlagen: {why}"
+  "startUpdateFailed": "Die Prüfung ist fehlgeschlagen: {why}",
+  "firstStartAgentLastUsed": "Zuletzt benutzt",
+  "firstStartAgentOnlyInstalled": "Der einzige installierte",
+  "firstStartAgentFirstInstalled": "Der erste installierte"
 }

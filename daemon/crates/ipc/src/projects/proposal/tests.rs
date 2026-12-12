@@ -519,6 +519,7 @@ fn a_server_name_that_is_not_saved_stays_the_default_and_says_why() {
         plan: super::assumed_plan(&resolved.config),
         backends: &[],
         agents: Vec::new(),
+        agent_rule: None,
         servers: vec![ServerFacts {
             name: "home".to_owned(),
             cloud: None,
@@ -969,4 +970,5 @@ async fn an_undeclared_folder_outside_home_is_named_in_the_proposal() {
     );
 }
 
+mod default_agent;
 mod source;
