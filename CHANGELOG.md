@@ -17,6 +17,41 @@ section here and list their commits instead.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
+A first start on a new machine no longer ends in error banners: an agent
+that is not installed yet is a state with one action, and a failed install
+names its cause. The session's terminal gets a status line, the app a row of
+status chips, and every word in the CLI, the app, the diagnostics and the
+documentation follows one glossary. Humanitl sends no request of its own to
+the outside unless you switch it on. The protocol gains the `Sessions` call
+(protocol minor 64), so this is a minor version.
+
+### Added
+
+- A status line in the session's terminal: the last row shows how many
+  requests wait for a decision and the time left, a request whose deadline
+  passed, the isolation level, the folder mode, the network mode, the model
+  server, the agent and the waiting changes, in a fixed order with short
+  forms for narrow terminals. `terminal.status_line` chooses `row`, `plain`
+  or `off`; `humanitl sessions watch` shows the same line in any other
+  terminal (#146, #147).
+- One call answers what a session is doing (`Sessions`, capability
+  `sessions.status`, ADR-0026); the app shows it as one row of chips above
+  the session, each opening the place where its value is changed (#144,
+  #148).
+- The tray shows the sums of every session and has a "Start window" entry;
+  the start window knows when the connection to the background service is
+  frozen and says so (#149).
+- `session.ended` in the audit log counts failed flows, and the session
+  summary shows them (#145).
+- `humanitl doctor` checks the programs needed to install agents in
+  isolation (`agent_install`) (#188).
+- "Check for updates" at the foot of the start window's rail asks once, on
+  a click (#204).
+- Man pages: `humanitl --help` is short, the full reference is
+  `man humanitl` and the pages under `docs/man/` (#137).
+
 ### Changed
 
 - Humanitl no longer asks GitHub for a newer release on its own: the daily
@@ -27,6 +62,45 @@ section here and list their commits instead.
   asks you once, the start window offers a quiet "Check for updates" that
   asks once, now. `docs/SECURITY.md` lists every request Humanitl makes
   without being asked, with its switch (#204).
+- The guided agent setup and the first-start screen treat a fresh machine
+  as a state, not an error: "No agent is installed yet." with "Set up an
+  agent", one card for a failed install with its cause and "Try again", and
+  a first step whose button does what it says (#189).
+- One vocabulary everywhere: the CLI, the terminal views, the app (en, de),
+  the diagnostics and the documentation use the glossary's terms, and a term
+  check in CI keeps them (#138, #139, #140, #141, #142, #143, #168, #169,
+  #175). The source of an agent reads "on this computer" or "installed in
+  isolation" (#195).
+- The origin of a setting is a readable label in the app and the CLI; the
+  `--json` value is unchanged (#175).
+
+### Fixed
+
+- A failed agent install named no cause and offered the same command again.
+  The background service now checks the host programs a recipe needs
+  (`curl`, `tar`, `gzip`, `unzip`, `sha256sum`, `gpg`) before the run and
+  refuses with `AGENT_021` and the install command of your package manager;
+  a run that still fails reports its exit status and the last lines of its
+  output, cleaned and with secrets masked (#188).
+
+### Security
+
+- `serde_json` 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650,
+  RUSTSEC-2026-0659) (#193).
+- The host-side version probe of an agent runs with the agent's documented
+  offline and no-update switches (#204).
+
+### Upgrade notes
+
+- Restart the background service after upgrading:
+  `systemctl --user restart humanitld.service`, `humanitl daemon install`
+  for archive and AppImage installs, or `humanitl daemon restart` after
+  replacing the macOS app.
+- The packages now recommend `curl` and `gpg`. Installing an agent in
+  isolation may need further programs of this computer, depending on the
+  agent (`tar`, `gzip`, `unzip`); `humanitl doctor` and `AGENT_021` name
+  the missing ones with the install command for your system.
+- If you relied on the daily update check, set `update.check = true`.
 
 ## [0.7.2] - 2026-11-27
 
