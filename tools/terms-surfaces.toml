@@ -164,3 +164,27 @@ language = "en"
 kind = "markdown"
 include = ["daemon/bin/humanitl/man/*.toml"]
 exclude = []
+
+# The labels of the start proposal (#195): the options of each field, which
+# the app, the terminal first-start screen and `humanitl projects show` show
+# as they come. The bare "host" is the glossary term for the host of a
+# decision target, so it has no row in the replacement table; as the source of
+# an agent program it is "on this computer" (docs/GLOSSARY.md, "Concepts").
+# `words` makes it an old word on this surface alone. The identifier `host`
+# (`agents.<id>.source = "host"`) is compared and matched in the code and
+# stays. `table = false`: the other texts of the proposal (the reasons of a
+# lock still say "company policy") are not swept yet, so only `words` counts.
+[surfaces.proposal]
+status = "enforced"
+language = "en"
+kind = "rust"
+include = ["daemon/crates/ipc/src/projects/proposal.rs", "daemon/crates/ipc/src/projects/proposal/**/*.rs"]
+exclude = []
+table = false
+
+[surfaces.proposal.words]
+host = { new = "on this computer", reason = "the source of an agent program, not the host of a decision target" }
+# The defaults line built the source into its first sentence from the value
+# (`"{} from the {}"`, "OpenCode from the host"); a bare `{}` is no named
+# placeholder, so the old pattern counts as an old phrase here.
+"from the {}" = { new = "on this computer", reason = "the defaults line named the source by its value `host`" }

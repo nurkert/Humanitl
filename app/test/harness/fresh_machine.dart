@@ -57,7 +57,7 @@ StartProposal freshProposal({
       ? 'Defaults: OpenCode installed in isolation · disposable folder · '
             'shared kernel · ask in the app · no saved model server · '
             'profile default'
-      : 'Defaults: OpenCode from the host · disposable folder · shared '
+      : 'Defaults: OpenCode on this computer · disposable folder · shared '
             'kernel · ask in the app · no saved model server · profile '
             'default',
   diagnostics: <Diagnostic>[
@@ -84,7 +84,11 @@ StartProposal freshProposal({
       _option('codex', 'Codex', reasons: <Diagnostic>[_missing('codex')]),
     ]),
     _field('agent_source', source, <ProposalOption>[
-      _option('host', 'host', reasons: <Diagnostic>[_missing('opencode')]),
+      _option(
+        'host',
+        'on this computer',
+        reasons: <Diagnostic>[_missing('opencode')],
+      ),
       _option(
         'depot',
         'installed in isolation',

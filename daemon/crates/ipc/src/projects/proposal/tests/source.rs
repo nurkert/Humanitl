@@ -216,10 +216,27 @@ async fn an_agent_only_in_the_depot_preselects_the_depot_and_the_saved_choice_pl
 }
 
 /// The source field of claude in the depot only: `depot` preselected, `host`
-/// not available with `AGENT_001` and still carrying its pair.
+/// not available with `AGENT_001` and still carrying its pair. The options
+/// carry the glossary words as labels (#195), the words of the rows below
+/// them in the app and the terminal, never the bare value `host`.
+///
+/// Mutation proof: the label `"host"` back in `source_field` makes the
+/// assertion on the labels red (and `python3 tools/check_terms.py` too).
 fn depot_preselected_in_the_source_field(proposal: &v1::StartProposal) {
     let source = field(proposal, AGENT_SOURCE);
     assert_eq!(source.value, "depot", "{source:?}");
+    let labels: Vec<(&str, &str)> = source
+        .options
+        .iter()
+        .map(|option| (option.value.as_str(), option.label.as_str()))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            ("host", "on this computer"),
+            ("depot", "installed in isolation")
+        ]
+    );
     assert_eq!(source.keys, ["agents.claude.source"]);
     assert!(source.lock.is_none());
     assert!(option(source, "depot").available);
@@ -247,8 +264,12 @@ fn depot_mount(status: &v1::sandbox_event::Status) -> Option<String> {
 /// default is the start that would happen with the stored choice, and that
 /// start stops with `AGENT_001` instead of falling back to the depot.
 ///
+/// The defaults line names the stored source with the glossary words, like
+/// the label of the source field (#195).
+///
 /// Mutation proof: a `preselected` that ignores `AgentFacts::fixed` picks
-/// the depot here, and the test is red.
+/// the depot here, and the test is red. The old `"{} from the {}"` in
+/// `defaults_line` makes the assertion on the line red.
 #[tokio::test]
 async fn a_stored_source_stays_the_default_even_where_the_program_is_missing() {
     let fixture = Fixture::new("");
@@ -272,6 +293,13 @@ async fn a_stored_source_stays_the_default_even_where_the_program_is_missing() {
     assert_eq!(claude.source, "host");
     assert!(!claude.available, "{claude:?}");
     assert_eq!(pair(&claude.choice, "agents.claude.source"), Some("host"));
+    assert!(
+        proposal
+            .defaults_line
+            .starts_with("Defaults: Claude Code on this computer · "),
+        "{}",
+        proposal.defaults_line
+    );
     assert!(
         codes(&proposal.diagnostics).contains(&"AGENT_001"),
         "{:?}",
@@ -315,9 +343,10 @@ async fn a_source_lock_is_read_only_named_and_stays_out_of_the_choice() {
     assert!(!host.available, "{host:?}");
     assert!(codes(&host.reasons).contains(&"AGENT_010"), "{host:?}");
     assert!(
-        host.reasons
-            .iter()
-            .any(|reason| reason.why.contains(POLICY)),
+        host.reasons.iter().any(|reason| reason.why.contains(POLICY)
+            && reason
+                .why
+                .contains("the source on this computer is refused")),
         "{host:?}"
     );
     assert!(option(source, "depot").choice.is_empty());

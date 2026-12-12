@@ -108,7 +108,7 @@ void main() {
     expect(client.proposalCalls.single.$1, '/home/dev/fresh');
     expect(
       tester.widget<Text>(find.byKey(const Key('first-start-defaults'))).data,
-      'Claude Code from the host · Working copy · Namespaces · '
+      'Claude Code on this computer · Working copy · Namespaces · '
       'ask in the app · model server local · profile default',
     );
     // Die Felder stehen erst hinter „Anpassen…".
@@ -248,7 +248,7 @@ void main() {
     expect(_startEnabled(tester), isTrue);
     expect(
       tester.widget<Text>(find.byKey(const Key('first-start-defaults'))).data,
-      startsWith('Codex from the host'),
+      startsWith('Codex on this computer'),
     );
     expect(client.savedChoices, isEmpty);
 
@@ -382,7 +382,10 @@ void main() {
       find.descendant(of: row, matching: find.text('Source')),
       findsOneWidget,
     );
-    expect(_segment(tester, 'agent_source', 'host').enabled, isTrue);
+    expect(
+      _segment(tester, 'agent_source', 'on this computer').enabled,
+      isTrue,
+    );
     expect(
       _segment(tester, 'agent_source', 'installed in isolation').enabled,
       isFalse,

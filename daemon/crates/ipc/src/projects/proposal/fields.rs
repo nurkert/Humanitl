@@ -222,11 +222,12 @@ pub fn build(inputs: &Inputs<'_>) -> Built {
     }
 }
 
-/// `Defaults: OpenCode from the host · Working copy · …`: die Labels
+/// `Defaults: OpenCode on this computer · Working copy · …`: die Labels
 /// der Vorgaben, ein Feld ohne Vorgabe mit seinem Hinweis.
 fn defaults_line(fields: &[v1::ProposalField]) -> String {
-    // Die Quelle steht schon beim Agenten („… from the host", „… installed
-    // in isolation").
+    // Die Quelle steht schon beim Agenten, mit den Wörtern des Glossars wie
+    // die Labels des Felds der Quelle (#195): „… on this computer",
+    // „… installed in isolation", nie der Wert `host`.
     let parts: Vec<String> = fields
         .iter()
         .filter(|field| field.id != AGENT_SOURCE)
@@ -239,7 +240,9 @@ fn defaults_line(fields: &[v1::ProposalField]) -> String {
                 (AGENT, Some(option)) if option.source == AgentSource::Depot.as_str() => {
                     format!("{} installed in isolation", option.label)
                 }
-                (AGENT, Some(option)) => format!("{} from the {}", option.label, option.source),
+                (AGENT, Some(option)) if option.source == AgentSource::Host.as_str() => {
+                    format!("{} on this computer", option.label)
+                }
                 (LLM_SERVER, Some(option)) => format!("model server {}", option.label),
                 (LLM_SERVER, None) => "no saved model server".to_owned(),
                 (PROFILE, Some(option)) => format!("profile {}", option.label),
@@ -393,7 +396,7 @@ fn source_locked(agent: &AgentFacts, by: &str) -> Diagnostic {
     humanitl_config::agents::locked_refusal(
         &agent.id,
         &humanitl_config::agents::Locked { by: by.to_owned() },
-        "the source host",
+        "the source on this computer",
     )
 }
 
@@ -466,6 +469,9 @@ fn agent_field(inputs: &Inputs<'_>) -> v1::ProposalField {
 
 /// Die Quelle des gewählten Agenten als eigenes Feld (GitHub #15): `host`
 /// und `depot`, jede mit ihren Paaren, ihrer Verfügbarkeit und ihrem Grund.
+/// Die Labels sind die Wörter des Glossars, „on this computer" und
+/// „installed in isolation" (#195), wie die Zeilen darunter in App und
+/// Terminal.
 /// Eine Sperre der Quelle macht das Feld nur lesbar, mit der Vorgabe als
 /// Herkunft; `host` ist dann nicht wählbar und sagt warum.
 fn source_field(inputs: &Inputs<'_>) -> v1::ProposalField {
@@ -478,7 +484,7 @@ fn source_field(inputs: &Inputs<'_>) -> v1::ProposalField {
     };
     let chosen = preselected(agent);
     let options = [
-        (AgentSource::Host, "host"),
+        (AgentSource::Host, "on this computer"),
         (AgentSource::Depot, "installed in isolation"),
     ]
     .into_iter()
