@@ -145,7 +145,7 @@ pub const OSC_ALLOWED: [u32; 7] = [4, 10, 11, 104, 110, 111, 133];
 
 /// Wie viel eine Politik hinauslässt.
 ///
-/// Beide Politiken sind derselbe Zustandsautomat; sie unterscheiden sich nur
+/// Alle Politiken sind derselbe Zustandsautomat; sie unterscheiden sich nur
 /// darin, was am Ende einer erkannten Folge geschieht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TerminalPolicy {
@@ -158,6 +158,16 @@ pub enum TerminalPolicy {
     ColourOnly,
     /// Was ein Vollbild-Agent an einem PTY braucht; siehe Modulbeschreibung.
     FullScreen,
+    /// Gar keine Steuerfolge, auch keine Farbe: nur der Text.
+    ///
+    /// Für Ausgabe, die nicht in ein Terminal läuft, sondern in einen Satz:
+    /// das Ende eines Installationslaufs im Befund `AGENT_011` (GitHub #188).
+    /// Derselbe Automat erkennt die Folgen, damit keine zweite Stelle
+    /// entscheidet, wo eine Folge endet; hinaus geht davon keine. Die
+    /// Steuerzeichen unter `0x20` (Zeilenende, Tabulator, Rückschritt)
+    /// bleiben wie bei den anderen Politiken stehen; wer aus dem Ergebnis
+    /// eine Zeile macht, nimmt sie mit [`crate::block::sanitize_note`] heraus.
+    TextOnly,
 }
 
 /// `ESC`.
@@ -738,6 +748,7 @@ impl TerminalFilter {
                     // die Fenstersteuerung bleibt draußen (siehe
                     // Modulbeschreibung).
                     TerminalPolicy::FullScreen => byte != WINDOW_OPS_FINAL,
+                    TerminalPolicy::TextOnly => false,
                 };
             let params = std::mem::take(&mut self.pending);
             self.reset();
@@ -781,6 +792,20 @@ mod tests {
     fn ordinary_output_passes_through_unchanged() {
         let plain = b"line one\nline two\r\tand back\x08";
         assert_eq!(filtered(&[plain]), plain.to_vec());
+    }
+
+    /// GitHub #188: Für einen Satz in einem Befund geht keine Folge hinaus,
+    /// auch die Farbe nicht, in keiner ihrer Formen. Der Text dazwischen
+    /// bleibt, und ein Zeichen wie `€`, das ein C1-Byte enthält, auch.
+    #[test]
+    fn text_only_lets_no_sequence_out() {
+        let mut filter = TerminalFilter::with_policy(super::TerminalPolicy::TextOnly);
+        let mut out = filter.push(
+            "\x1b[31mred\x1b[0m \x1b]0;title\x07a\x1b[2Jb\x1bcc\x1bPq\x1b\\d 5 € \x1b[1".as_bytes(),
+        );
+        out.extend(filter.push(b";32mgreen\x9b31mx\x9d52;c;c2VjcmV0\x07y\n"));
+        out.extend(filter.flush());
+        assert_eq!(String::from_utf8(out).unwrap(), "red abcd 5 € greenxy\n");
     }
 
     #[test]

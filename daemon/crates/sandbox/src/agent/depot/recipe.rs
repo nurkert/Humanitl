@@ -283,6 +283,12 @@ pub struct ReleaseDigest {
 pub struct InstallRecipe {
     /// Shell commands for `/bin/sh`, run in the sandbox.
     pub script: &'static str,
+    /// The programs of the host the script calls beyond the POSIX utilities
+    /// (#188); see [`HostProgram`]. The daemon looks each up before the run
+    /// starts ([`super::host_programs`]). The host's `gpg` is not listed
+    /// here: the script never calls it, the daemon does, and it is needed
+    /// exactly when [`InstallRecipe::signature`] is declared.
+    pub host_programs: &'static [HostProgram],
     /// The hosts the run reaches; each becomes an `allow` rule of this run's
     /// session and of no other.
     pub hosts: &'static [InstallHost],
@@ -309,6 +315,55 @@ pub struct InstallRecipe {
     pub release_digest: Option<ReleaseDigest>,
     /// The source the manifest names: where the program comes from.
     pub source: &'static str,
+}
+
+/// A program of the host an install script calls (#188).
+///
+/// The sandbox of a run has no programs of its own: it sees the host's
+/// `/usr` read-only, and the script downloads and unpacks with what lies
+/// there. A recipe declares every program its script calls that is not a
+/// POSIX utility (`sh` and its builtins, `sed`, `awk`, `tr`, `head`, `cut`,
+/// `mkdir`, `chmod`, `cp`, `cat`): `curl`, `tar`, `unzip`, `sha256sum`. A
+/// desktop install of Debian or Ubuntu has no `curl`. A script that unpacks
+/// a `.tar.gz` with `tar -xzf` also declares `gzip`: GNU tar does not
+/// unpack it itself, it starts the program `gzip`. The list is data, not
+/// read out of the script; a test compares the two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostProgram {
+    /// The name the script calls, found on the run's `PATH`.
+    pub name: &'static str,
+    /// The end of the vendor's platform names ([`InstallRecipe::platforms`])
+    /// the program is needed for; `None` when every platform needs it.
+    /// `OpenCode` unpacks `.tar.gz` with `tar` and `gzip`, and `.zip` with
+    /// `unzip`.
+    pub only_for: Option<&'static str>,
+}
+
+impl HostProgram {
+    /// A program every platform of the recipe needs.
+    #[must_use]
+    pub const fn always(name: &'static str) -> Self {
+        Self {
+            name,
+            only_for: None,
+        }
+    }
+
+    /// A program only the platforms need whose vendor name ends in `suffix`.
+    #[must_use]
+    pub const fn only_for(name: &'static str, suffix: &'static str) -> Self {
+        Self {
+            name,
+            only_for: Some(suffix),
+        }
+    }
+
+    /// Whether a run for the vendor's platform name `platform` calls it.
+    #[must_use]
+    pub fn needed_for(&self, platform: &str) -> bool {
+        self.only_for
+            .is_none_or(|suffix| platform.ends_with(suffix))
+    }
 }
 
 /// One agent `agents.<id>` knows.
@@ -726,6 +781,13 @@ case $asset in
 esac
 printf '%s\n' "$version" > "$out/version"
 "#,
+    host_programs: &[
+        HostProgram::always("curl"),
+        HostProgram::always("sha256sum"),
+        HostProgram::only_for("tar", ".tar.gz"),
+        HostProgram::only_for("gzip", ".tar.gz"),
+        HostProgram::only_for("unzip", ".zip"),
+    ],
     hosts: &[
         InstallHost {
             host: "api.github.com",
@@ -1108,6 +1170,12 @@ fi
 tar -xzf "$out/checked/archive" -C "$out/program" --no-same-owner --no-same-permissions
 printf '%s\n' "$version" > "$out/version"
 "#,
+    host_programs: &[
+        HostProgram::always("curl"),
+        HostProgram::always("sha256sum"),
+        HostProgram::always("tar"),
+        HostProgram::always("gzip"),
+    ],
     hosts: &[InstallHost {
         host: "releases.openai.com",
         evidence: concat!(
@@ -1190,6 +1258,7 @@ chmod 0700 "$out/program/claude"
 printf '%s
 ' "$version" > "$out/version"
 "#,
+    host_programs: &[HostProgram::always("curl")],
     hosts: &[InstallHost {
         host: "downloads.claude.ai",
         evidence: concat!(

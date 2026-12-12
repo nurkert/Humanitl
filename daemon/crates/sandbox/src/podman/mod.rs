@@ -172,6 +172,14 @@ const MAX_DERIVED_MEMORY_MIB: u64 = 4096;
 /// Höchstens so viele CPUs leitet der Start vom Host ab.
 const MAX_DERIVED_CPUS: u32 = 4;
 
+/// Ob eine Sitzung mit dieser Einstellung aus den Systemordnern des Rechners
+/// startet: mit `rootfs = "image"` nicht, dann bringt das Abbild `/usr` und
+/// `/etc` mit (HUM-439), und was auf dem Rechner liegt, sagt nichts über die
+/// Programme der Sitzung (GitHub #188).
+pub(crate) fn root_is_host(sandbox: &humanitl_config::SandboxRef) -> bool {
+    sandbox.podman.rootfs != PodmanRootfs::Image
+}
+
 /// Was der Adapter aus `sandbox.podman` liest (HUM-431), mit den Werten,
 /// die der Host einsetzt, wo der Schlüssel leer ist.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1629,6 +1637,13 @@ impl SandboxBackend for PodmanBackend {
 
     fn isolation(&self) -> IsolationLevel {
         crate::backend::isolation_of(PODMAN_BACKEND, Some(PodmanRuntime::Crun))
+    }
+
+    /// Nicht mit einem Abbild als Wurzel (`rootfs = "image"`, HUM-439): Dann
+    /// bringt das Abbild `/usr` mit, und der Plan lässt die Einhängungen des
+    /// Profils weg ([`Self::root_profile`]).
+    fn sees_host_system(&self) -> bool {
+        self.settings.rootfs != PodmanRootfs::Image
     }
 
     /// Nie: `SANDBOX_030` mit dem Grund (HUM-438, Modulbeschreibung). `auto`

@@ -129,6 +129,7 @@ String doctorCheckTitle(
   DoctorCheckId.egress => l10n.doctorCheckEgress,
   DoctorCheckId.inference => l10n.doctorCheckInference,
   DoctorCheckId.rules => l10n.doctorCheckRules,
+  DoctorCheckId.agentInstall => l10n.doctorCheckAgentInstall,
   DoctorCheckId.tray => l10n.doctorCheckTray,
   DoctorCheckId.renderer => l10n.doctorCheckRenderer,
   DoctorCheckId.diskSpace => l10n.doctorCheckDiskSpace,

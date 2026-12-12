@@ -34,6 +34,7 @@ static PACKAGE: KnownAgent = KnownAgent {
         credential_file: None,
         install: Some(InstallRecipe {
             script: PACKAGE_SCRIPT,
+            host_programs: &[],
             hosts: &[InstallHost {
                 host: "downloads.standin.test",
                 evidence: "https://standin.test/docs",

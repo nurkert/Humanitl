@@ -168,6 +168,16 @@ impl PackageManager {
     /// die Datei läse.
     #[must_use]
     pub fn from_os_release(text: &str) -> Self {
+        Self::identify(text).unwrap_or(Self::Apt)
+    }
+
+    /// Wie [`PackageManager::from_os_release`], aber ohne zu raten: `None`,
+    /// wenn weder `ID` noch `ID_LIKE` eine der vier Familien nennt.
+    ///
+    /// Für einen Befund, der lieber keinen Befehl nennt als einen, den es
+    /// auf dieser Maschine nicht gibt (`AGENT_021`, GitHub #188).
+    #[must_use]
+    pub fn identify(text: &str) -> Option<Self> {
         let mut id = None;
         let mut id_like = None;
         for line in text.lines() {
@@ -190,18 +200,13 @@ impl PackageManager {
         }
 
         if let Some(manager) = id.as_deref().and_then(Self::from_id) {
-            return manager;
+            return Some(manager);
         }
-        if let Some(like) = id_like.as_deref() {
-            // `ID_LIKE` ist nach Ähnlichkeit sortiert, die nächste
-            // Verwandtschaft zuerst; der erste Treffer ist deshalb der beste.
-            for candidate in like.split_whitespace() {
-                if let Some(manager) = Self::from_id(candidate) {
-                    return manager;
-                }
-            }
-        }
-        Self::Apt
+        // `ID_LIKE` ist nach Ähnlichkeit sortiert, die nächste Verwandtschaft
+        // zuerst; der erste Treffer ist deshalb der beste.
+        id_like
+            .as_deref()
+            .and_then(|like| like.split_whitespace().find_map(Self::from_id))
     }
 
     /// Liest die erste Datei der Liste, die sich lesen lässt, und wählt daraus.
@@ -229,6 +234,42 @@ impl PackageManager {
     #[must_use]
     pub fn detect() -> Self {
         Self::from_files(&[OS_RELEASE_PATH, OS_RELEASE_FALLBACK_PATH])
+    }
+
+    /// Wie [`PackageManager::from_files`], aber ohne zu raten
+    /// ([`PackageManager::identify`]): `None` auch, wenn sich keine der
+    /// Dateien lesen lässt.
+    #[must_use]
+    pub fn identified_in<P: AsRef<Path>>(candidates: &[P]) -> Option<Self> {
+        candidates
+            .iter()
+            .find_map(|candidate| read_capped(candidate.as_ref()))
+            .and_then(|text| Self::identify(&text))
+    }
+
+    /// Der Paketverwalter dieser Maschine, wenn `os-release` ihn nennt.
+    #[must_use]
+    pub fn identified() -> Option<Self> {
+        Self::identified_in(&[OS_RELEASE_PATH, OS_RELEASE_FALLBACK_PATH])
+    }
+
+    /// Der Befehl, der diese Pakete mit diesem Paketverwalter installiert.
+    ///
+    /// Die Namen sind `&'static str`: Auch hier kommt nur in den Befehl, was
+    /// im Binärprogramm steht, nie ein Zeichen aus `os-release` oder aus der
+    /// Ausgabe eines Laufs (siehe die Modulbeschreibung).
+    #[must_use]
+    pub fn install_packages(self, packages: &[&'static str]) -> String {
+        let verb = match self {
+            Self::Apt => "sudo apt install",
+            Self::Dnf => "sudo dnf install",
+            Self::Pacman => "sudo pacman -S",
+            Self::Zypper => "sudo zypper install",
+        };
+        std::iter::once(verb)
+            .chain(packages.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 

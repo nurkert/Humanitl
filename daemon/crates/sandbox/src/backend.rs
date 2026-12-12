@@ -45,7 +45,8 @@ use crate::launcher::{
 pub use crate::podman::with_image_root;
 use crate::podman::{
     PodmanBackend, SHARED_KERNEL_STAGE, beyond_host as engine_beyond_host,
-    search_files as engine_search_files, static_lines as engine_static_lines,
+    root_is_host as engine_root_is_host, search_files as engine_search_files,
+    static_lines as engine_static_lines,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use crate::qemu::{self as vm, VmBackend};
@@ -223,6 +224,22 @@ pub fn runtime_fits_backend(
         .build())
 }
 
+/// What [`Backend::sees_host_system`] will answer for the backend this
+/// configuration and sandbox profile choose, without asking the system: for
+/// the doctor, which builds no backend.
+///
+/// Only the container engine can start a session from an image, and it is
+/// the one backend with a runtime ([`BackendChoice::runtime`]); its adapter
+/// reads the setting. A choice that fails ([`choose_backend`]) starts no
+/// session at all; the answer is then `true`, and the caller looks at this
+/// computer as it would for the platform's own backend.
+#[must_use]
+pub fn sees_host_system(sandbox: &SandboxRef, profile_backend: &str) -> bool {
+    choose_backend(sandbox, profile_backend).map_or(true, |choice| {
+        choice.runtime.is_none() || engine_root_is_host(sandbox)
+    })
+}
+
 impl Backend {
     /// Whether the sandbox has a loopback of its own on which the agent may
     /// bind (HUM-520): every Linux backend gives it one; under Seatbelt it
@@ -240,6 +257,19 @@ impl Backend {
             let _ = self;
             true
         }
+    }
+
+    /// Whether a session of this backend starts from the system folders of
+    /// this computer (GitHub #188, [`SandboxBackend::sees_host_system`]): its
+    /// `/usr` is then the host's, as the sandbox profile mounts it, and a
+    /// program an install script calls is one of this computer. `false` for
+    /// a backend that starts a session from an image: what lies in `/usr`
+    /// here then says nothing about what the session finds.
+    /// [`sees_host_system`] answers the same from the configuration, before
+    /// a backend is built.
+    #[must_use]
+    pub fn sees_host_system(&self) -> bool {
+        dispatch!(self, backend => backend.sees_host_system())
     }
 
     /// Sucht das Backend mit diesem Namen und prüft, ob es auf dieser

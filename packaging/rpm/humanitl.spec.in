@@ -56,6 +56,14 @@ Recommends:     /usr/bin/secret-tool
 # shadow-utils und auf openSUSE in shadow-pw-mgmt stehen.
 Recommends:     podman
 Recommends:     /usr/bin/newuidmap
+# Das Gegenstueck zu `Recommends: curl, gpg` des .deb (GitHub #188): Ein Agent
+# wird in Isolation mit dem curl dieses Rechners geladen, und die Signatur
+# des Herstellers prueft der Hintergrunddienst mit dessen gpg. Fehlt eines,
+# lehnt er die Installation mit AGENT_021 ab; fuer alles andere braucht es
+# beide nicht. Als Datei verlangt, weil gpg auf Fedora in gnupg2 und auf
+# openSUSE in gpg2 steht.
+Recommends:     /usr/bin/curl
+Recommends:     /usr/bin/gpg
 # Das Symbol im Infobereich braucht libayatana-appindicator3.
 Suggests:       libayatana-appindicator3.so.1()(64bit)
 # Das Gegenstueck zu `Suggests: qemu-system-x86, virtiofsd, vhost-device-vsock`

@@ -2320,5 +2320,8 @@
   "startFrozenLists": "Letzter bekannter Stand: Diese Listen bleiben, wie sie waren, bis der Hintergrunddienst wieder antwortet.",
   "startFrozenConsequence": "Starten, Wieder öffnen und Aufräumen gehen erst wieder, wenn der Dienst wieder da ist.",
   "settingsReadOnlyFrozen": "Nur lesen: Änderungen warten, bis der Hintergrunddienst wieder antwortet.",
-  "agentSetupFrozen": "Letzter bekannter Stand: Kein Schritt läuft, bis der Hintergrunddienst wieder antwortet."
+  "agentSetupFrozen": "Letzter bekannter Stand: Kein Schritt läuft, bis der Hintergrunddienst wieder antwortet.",
+  "diagAGENT021Title": "Programm zum Installieren eines Agenten fehlt",
+  "diagAGENT021Why": "Die Installation eines Agenten in Isolation lädt und entpackt mit Programmen dieses Rechners, und mindestens eines davon fehlt. Nichts wurde gestartet, und der isoliert installierte Agent ist wie vorher. Die Meldung nennt die fehlenden Programme.",
+  "doctorCheckAgentInstall": "Programme zum Installieren von Agenten"
 }

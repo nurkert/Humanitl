@@ -214,6 +214,7 @@ abstract final class DiagnosticL10n {
   'AGENT_018' => (l10n.diagAGENT018Title, l10n.diagAGENT018Why),
   'AGENT_019' => (l10n.diagAGENT019Title, l10n.diagAGENT019Why),
   'AGENT_020' => (l10n.diagAGENT020Title, l10n.diagAGENT020Why),
+  'AGENT_021' => (l10n.diagAGENT021Title, l10n.diagAGENT021Why),
   'AUDIT_001' => (l10n.diagAUDIT001Title, l10n.diagAUDIT001Why),
   'AUDIT_002' => (l10n.diagAUDIT002Title, l10n.diagAUDIT002Why),
   'AUDIT_003' => (l10n.diagAUDIT003Title, l10n.diagAUDIT003Why),

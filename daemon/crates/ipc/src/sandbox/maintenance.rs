@@ -23,9 +23,29 @@
 //!   der Mensch selbst als Regel hinterlegt hat).
 //! - **Kein Briefing, kein Adapter.** Das Kommando ist `/bin/sh -c` mit dem
 //!   Skript des Rezepts; kein Agent-Adapter trägt etwas bei.
+//! - **Vor dem Start** sucht der Daemon die Programme des Hosts, die das
+//!   Rezept nennt, so wie der Lauf sie finden wird (GitHub #188,
+//!   [`humanitl_sandbox::agent::depot::host_programs`]). Fehlt eines, steht
+//!   `AGENT_021` als Ablehnung im Plan: Sie kommt nach den Ablehnungen des
+//!   Backends (`AGENT_015` unter macOS bleibt die erste), und keine Sandbox
+//!   startet. Startet das Backend die Sitzung nicht aus den Systemordnern
+//!   des Rechners (`Backend::sees_host_system`), sagt der Rechner nichts
+//!   über die Programme des Skripts; gesucht wird dann nur `gpg`, das der
+//!   Daemon selbst startet ([`host_search`]).
 //! - **Nach dem Ende** übernimmt `MaintenanceRun::commit` das Ergebnis, nur
 //!   wenn der Lauf mit 0 endete und die Garantien grün waren. Das Ergebnis
 //!   steht danach in [`Inner::maintenance`] und in `Agents.status`.
+//! - **Die Ursache eines Fehlschlags.** Für Installation und Update liest ein
+//!   Faden zwischen Lauf und Terminal mit und behält das Ende der Ausgabe
+//!   ([`keep_run_output`], ein begrenzter Puffer). Endet der Lauf mit einem
+//!   Fehler, nennt `AGENT_011` den Exit-Status und die letzten Zeilen,
+//!   bereinigt, maskiert und begrenzt
+//!   ([`humanitl_sandbox::agent::depot::run_output`]). Anmeldung und
+//!   Konfiguration bekommen keinen solchen Faden: Ihre Ausgabe steht in
+//!   keinem Befund und in keiner Log-Zeile. Lässt sich der Faden nicht
+//!   anlegen, läuft die Installation trotzdem, ihre Ausgabe geht ungelesen
+//!   ans Terminal, und der Befund sagt, dass sie nicht gelesen werden konnte
+//!   ([`KeptOutput::Unread`]).
 //!
 //! Der Dienst hält eine Sandbox: Ein Lauf braucht den Anspruch auf den Start
 //! wie jede Sitzung und wird abgelehnt, solange eine andere läuft.
@@ -34,20 +54,21 @@
 //! Art, die statt eines Rezepts das Programm des Depots starten; was für sie
 //! anders ist, steht in [`super::account`].
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use humanitl_config::{Config, SandboxMode, WorkMode};
 use humanitl_core::diagnostics::codes;
 use humanitl_core::ids::RuleId;
-use humanitl_core::{Diagnostic, Severity};
+use humanitl_core::{Diagnostic, SecretMasks, Severity};
+use humanitl_sandbox::agent::depot::host_programs::HostSearch;
 use humanitl_sandbox::agent::depot::maintenance::{
     self as depot_maintenance, MAINTENANCE_HOME_DST,
 };
 use humanitl_sandbox::agent::depot::{
     Committed, DepotSession, KnownAgent, Maintenance, MaintenanceRequest, MaintenanceRun,
-    MaintenanceTask, ReservedAgent,
+    MaintenanceTask, ReservedAgent, RunEnd, RunTail,
 };
-use humanitl_sandbox::{LaunchOptions, MountPolicy, SandboxProfile, SessionContext};
+use humanitl_sandbox::{LaunchOptions, MountPolicy, OutputChunk, SandboxProfile, SessionContext};
 use tokio::sync::mpsc;
 
 use super::{
@@ -110,6 +131,127 @@ impl Job {
             Self::Agent(run) => run.agent(),
         }
     }
+
+    /// Was dieser Lauf tut.
+    fn task(&self) -> MaintenanceTask {
+        match self {
+            Self::Install(run) => run.kind().task,
+            Self::Agent(run) => run.task(),
+        }
+    }
+
+    /// Der Puffer für das Ende der Ausgabe dieses Laufs (GitHub #188): einer
+    /// für Installation und Update, keiner für Anmeldung und Konfiguration.
+    /// Deren Ausgabe kann eine Anmelde-URL, einen eingefügten Code oder die
+    /// Konfiguration des Agenten zeigen und wird nirgends behalten. Die
+    /// Entscheidung fällt an genau einer Stelle, nach der Aufgabe
+    /// ([`RunTail::for_task`]).
+    fn output_tail(&self) -> Option<RunTail> {
+        RunTail::for_task(self.task())
+    }
+}
+
+/// Was aus der Ausgabe eines Laufs für seinen Befund wird (GitHub #188).
+pub(super) enum KeptOutput {
+    /// Nichts wird behalten: Anmeldung und Konfiguration.
+    NotKept,
+    /// Das Ende der Ausgabe, geteilt zwischen dem Faden, der mitliest, und
+    /// der Übernahme.
+    Kept(Arc<Mutex<RunTail>>),
+    /// Das Ende sollte behalten werden, aber der Faden, der mitliest, ließ
+    /// sich nicht anlegen. Die Ausgabe ging ungelesen ans Terminal.
+    Unread,
+}
+
+impl KeptOutput {
+    /// Wie der Lauf endete, mit dem, was von seiner Ausgabe bekannt ist:
+    /// maskiert mit `masks`, bereinigt und begrenzt
+    /// ([`humanitl_sandbox::agent::depot::run_output`]).
+    fn run_end(&self, code: Option<i32>, check_failed: bool, masks: &SecretMasks) -> RunEnd {
+        match self {
+            Self::NotKept => RunEnd::new(code, check_failed, None, masks),
+            Self::Kept(tail) => {
+                let tail = lock(tail).clone();
+                RunEnd::new(code, check_failed, Some(&tail), masks)
+            }
+            Self::Unread => RunEnd::unread(code, check_failed),
+        }
+    }
+}
+
+/// Was der Faden tut, der mitliest; an [`keep_run_output_with`] übergeben.
+type Reader = Box<dyn FnOnce() + Send + 'static>;
+
+/// Ein Leser zwischen Lauf und Terminal, der das Ende der Ausgabe behält
+/// (GitHub #188). Zurück kommen der Sender für den Start und der Puffer.
+///
+/// Der Puffer ist begrenzt, während der Lauf geht
+/// ([`humanitl_sandbox::agent::depot::run_output::TAIL_BYTES`]): Ein Lauf, der
+/// endlos schreibt, füllt keinen Speicher. Jedes Stück steht im Puffer, bevor
+/// es weitergeht; liest [`Inner::attend`] die Ausgabe zu Ende, ist der Puffer
+/// deshalb vollständig. Für einen Lauf ohne Puffer ([`Job::output_tail`])
+/// geht die Ausgabe unverändert durch, und niemand liest mit.
+pub(super) fn keep_run_output(
+    tail: Option<RunTail>,
+    forward: std::sync::mpsc::Sender<OutputChunk>,
+) -> (std::sync::mpsc::Sender<OutputChunk>, KeptOutput) {
+    keep_run_output_with(tail, forward, |reader| {
+        std::thread::Builder::new()
+            .name("run-output".to_owned())
+            .spawn(reader)
+            .map(drop)
+    })
+}
+
+/// Wie [`keep_run_output`]; `spawn` legt den Faden an, der mitliest.
+///
+/// Scheitert `spawn`, scheitert der Lauf deshalb nicht: Die Ausgabe geht
+/// dann ohne Leser direkt an `forward`, eine Warnung steht im Log, und der
+/// Befund eines Fehlschlags sagt, dass die Ausgabe nicht gelesen werden
+/// konnte ([`KeptOutput::Unread`]), statt zu behaupten, der Lauf habe nichts
+/// geschrieben.
+fn keep_run_output_with(
+    tail: Option<RunTail>,
+    forward: std::sync::mpsc::Sender<OutputChunk>,
+    spawn: impl FnOnce(Reader) -> std::io::Result<()>,
+) -> (std::sync::mpsc::Sender<OutputChunk>, KeptOutput) {
+    let Some(tail) = tail else {
+        return (forward, KeptOutput::NotKept);
+    };
+    let kept = Arc::new(Mutex::new(tail));
+    let into = Arc::clone(&kept);
+    let (tx, rx) = std::sync::mpsc::channel::<OutputChunk>();
+    // The reader owns its sender; this one stays for the case that no
+    // reader starts.
+    let direct = forward.clone();
+    let reader: Reader = Box::new(move || {
+        for chunk in rx {
+            lock(&into).push(&chunk.bytes);
+            if forward.send(chunk).is_err() {
+                // Nobody reads the terminal any more; the end of the
+                // output is still kept.
+            }
+        }
+    });
+    match spawn(reader) {
+        Ok(()) => (tx, KeptOutput::Kept(kept)),
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                "the reader of a maintenance run's output could not be started; the run goes on, \
+                 and a finding about it will not carry its output"
+            );
+            (direct, KeptOutput::Unread)
+        }
+    }
+}
+
+/// Wo ein Lauf mit dieser Sitzung die Programme seines Skripts sucht
+/// (GitHub #188): im Profil der Sitzung, und nur, wenn ihr Backend sie aus
+/// den Systemordnern des Rechners startet.
+fn host_search(prepared: &Prepared) -> HostSearch {
+    HostSearch::of_profile(&prepared.profile)
+        .seeing_host_system(prepared.backend.sees_host_system())
 }
 
 /// Ein vorbereiteter Lauf samt Sitzung, bereit zum Start.
@@ -167,6 +309,9 @@ impl Inner {
         // A login's output passes the reader of its URLs on the way
         // (HUM-520).
         let (launch_tx, urls, callback_paste) = self.login_output(&staged, output_tx);
+        // An install's or update's output passes the keeper of its end
+        // (GitHub #188); a login's and a configuration's never does.
+        let (launch_tx, kept) = keep_run_output(staged.job.output_tail(), launch_tx);
         let this = Arc::clone(&self);
         let launched = tokio::task::spawn_blocking(move || {
             let result = this.launch_with(
@@ -218,7 +363,7 @@ impl Inner {
             // gets between the end and the takeover.
             let _claim = claim;
             // On the heap: the run carries a plan and its session.
-            Box::pin(this.accompany_run(staged, outcome, warnings, output_rx)).await;
+            Box::pin(this.accompany_run(staged, outcome, warnings, output_rx, kept)).await;
         });
         Ok(answer)
     }
@@ -258,7 +403,12 @@ impl Inner {
             .resolver
             .resolve(&SessionRequest::default())
             .map(|resolved| resolved.config)?;
-        let prepared = self.maintenance_session(&config, &run)?;
+        let mut prepared = self.maintenance_session(&config, &run)?;
+        // GitHub #188: a program of the host the run will not find refuses
+        // the start. As the plan's refusal it comes after the backend's own
+        // (`AGENT_015` on a backend that carries no run) and before anything
+        // starts.
+        prepared.refusal = run.check_host_programs(&host_search(&prepared)).err();
         let rules = self.apply_run_rules(&config, run.session_rules())?;
         Ok(Ok(Staged {
             job: Job::Install(run),
@@ -421,7 +571,8 @@ impl Inner {
         staged: Staged,
         mut outcome: v1::AgentMaintenance,
         warnings: Vec<Diagnostic>,
-        output: std::sync::mpsc::Receiver<humanitl_sandbox::OutputChunk>,
+        output: std::sync::mpsc::Receiver<OutputChunk>,
+        kept: KeptOutput,
     ) {
         let (tx, mut rx) = mpsc::channel::<v1::SandboxEvent>(EVENT_BUFFER);
         let collector = tokio::spawn(async move {
@@ -470,7 +621,15 @@ impl Inner {
                 return;
             }
         };
-        let committed = tokio::task::spawn_blocking(move || run.commit(succeeded))
+        // How the run ended, with the end of its output (GitHub #188): masked
+        // with every secret this daemon knows, cleaned and bounded there.
+        let masks = self
+            .recorder
+            .as_ref()
+            .map(humanitl_recorder::Recorder::masks)
+            .unwrap_or_default();
+        let end = kept.run_end(code, failed, &masks);
+        let committed = tokio::task::spawn_blocking(move || run.commit(&end))
             .await
             .map_err(|error| joined_failed(&error))
             .and_then(|result| result);
@@ -541,5 +700,325 @@ fn done_with(task: &str, committed: &Committed) -> v1::AgentMaintenance {
         version: committed.version.clone(),
         previous: committed.previous.clone().unwrap_or_default(),
         ..v1::AgentMaintenance::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use humanitl_sandbox::agent::depot::run_output::RunOutput;
+
+    use super::*;
+
+    fn chunk(bytes: &[u8]) -> OutputChunk {
+        OutputChunk {
+            stream: humanitl_sandbox::OutputStream::Stdout,
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    /// Der Leser behält das Ende der Ausgabe und reicht jedes Stück weiter.
+    #[test]
+    fn the_keeper_keeps_the_end_and_forwards_every_piece() {
+        let (forward, terminal) = std::sync::mpsc::channel();
+        let (tx, kept) = keep_run_output(Some(RunTail::new()), forward);
+        tx.send(chunk(b"one\n")).unwrap();
+        tx.send(chunk(b"sh: 1: curl: not found\n")).unwrap();
+        drop(tx);
+        let seen: Vec<u8> = terminal.iter().flat_map(|chunk| chunk.bytes).collect();
+        assert_eq!(seen, b"one\nsh: 1: curl: not found\n");
+        assert!(matches!(kept, KeptOutput::Kept(_)));
+        let end = kept.run_end(Some(127), false, &SecretMasks::default());
+        assert_eq!(
+            end.cause(),
+            "the maintenance run ended with exit status 127; its last output: one | sh: 1: curl: \
+             not found"
+        );
+    }
+
+    /// Review von GitHub #188: Lässt sich der Faden, der mitliest, nicht
+    /// anlegen, geht der Lauf weiter. Seine Ausgabe erreicht das Terminal
+    /// ohne Leser, und der Befund sagt, dass sie nicht gelesen werden konnte,
+    /// statt zu behaupten, der Lauf habe nichts geschrieben.
+    ///
+    /// Mutationsbeweis: Gibt der Fehlerzweig den Sender des Lesers zurück
+    /// statt des direkten, scheitert das Senden; gibt er `Kept` zurück, nennt
+    /// der Befund einen stillen Lauf. Beides ist hier rot.
+    #[test]
+    fn a_reader_that_cannot_start_does_not_fail_the_run_and_the_cause_says_so() {
+        let (forward, terminal) = std::sync::mpsc::channel();
+        let (tx, kept) = keep_run_output_with(Some(RunTail::new()), forward, |_reader| {
+            Err(std::io::Error::other("no thread left"))
+        });
+        assert!(matches!(kept, KeptOutput::Unread));
+        tx.send(chunk(b"sh: 1: curl: not found\n"))
+            .expect("the output still reaches the terminal");
+        drop(tx);
+        let seen: Vec<u8> = terminal.iter().flat_map(|chunk| chunk.bytes).collect();
+        assert_eq!(seen, b"sh: 1: curl: not found\n");
+        let end = kept.run_end(Some(127), false, &SecretMasks::default());
+        assert_eq!(end.output, RunOutput::Unread);
+        assert_eq!(
+            end.cause(),
+            "the maintenance run ended with exit status 127; its output could not be read"
+        );
+        assert!(!end.succeeded());
+        // The status still decides: a run that ended with 0 is taken over.
+        assert!(
+            kept.run_end(Some(0), false, &SecretMasks::default())
+                .succeeded()
+        );
+    }
+
+    /// Was eine vorbereitete Sitzung oder ein Depot auf der Platte braucht.
+    /// Nur unter Linux: Unter macOS lehnt das Backend einen Wartungslauf ab
+    /// (`AGENT_015`), und die Sitzung eines Laufs ist dort eine andere.
+    #[cfg(target_os = "linux")]
+    mod on_linux {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        use humanitl_config::{Env, Paths};
+        use humanitl_core::SessionId;
+        use humanitl_sandbox::agent::depot::{Depot, KNOWN, account};
+
+        use super::*;
+        use crate::sandbox::SandboxPorts;
+        use crate::session::SessionResolver;
+
+        /// Pfade unter `home`, ohne ein Programm im Suchpfad: Kein Backend
+        /// findet hier sein Programm, und keines wird gestartet.
+        fn paths_in(home: &std::path::Path) -> Paths {
+            std::fs::create_dir_all(home.join("empty-bin")).unwrap();
+            Paths::new(Env::from_pairs([
+                ("HOME", home.display().to_string()),
+                ("PATH", home.join("empty-bin").display().to_string()),
+                ("XDG_RUNTIME_DIR", home.join("run").display().to_string()),
+                ("XDG_CONFIG_HOME", home.join("config").display().to_string()),
+                ("XDG_DATA_HOME", home.join("data").display().to_string()),
+            ]))
+        }
+
+        /// Ein Depot wie nach einer Installation, von Hand: Version 1.0.0 mit
+        /// einem Programm unter dem Namen des Rezepts.
+        fn installed_by_hand(paths: &Paths, agent: &KnownAgent) {
+            let depot = Depot::of(paths, agent.id);
+            let version = depot.program_dir().join("1.0.0");
+            for dir in [
+                depot.root().parent().unwrap().to_path_buf(),
+                depot.root().to_path_buf(),
+                depot.program_dir(),
+                version.clone(),
+                depot.config_dir(),
+                depot.credentials_dir(),
+            ] {
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let program = version.join(agent.recipe.unwrap().program);
+            std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+            std::fs::write(&program, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+            let manifest = version.join("manifest.json");
+            std::fs::write(
+                &manifest,
+                r#"{"version":"1.0.0","source":"https://example.invalid/","signature":"unsigned"}"#,
+            )
+            .unwrap();
+            std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o600)).unwrap();
+            std::os::unix::fs::symlink("program/1.0.0", depot.root().join("current")).unwrap();
+            depot.installed().expect("the depot by hand is installed");
+        }
+
+        /// Akzeptanzkriterium 4 (GitHub #188), am Puffer selbst: Der Lauf einer
+        /// Anmeldung und der einer Konfiguration bekommen keinen Puffer, also
+        /// liest auch niemand mit, und ihr Befund sagt nichts über die Ausgabe.
+        /// Ein Puffer, den nur niemand ausliest, fiele hier auf.
+        ///
+        /// Mutationsbeweis: Gibt `Job::output_tail` für `Job::Agent` einen Puffer
+        /// zurück, ist dieser Test rot.
+        #[test]
+        fn a_login_and_a_config_run_get_no_buffer() {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().canonicalize().unwrap();
+            let paths = paths_in(&home);
+            // An agent of the register that has a login run and a configuration
+            // run of its own.
+            let agent = KNOWN
+                .iter()
+                .find(|agent| {
+                    agent.recipe.is_some_and(|recipe| {
+                        recipe.login_run.is_some()
+                            && recipe.credential_format.is_some()
+                            && recipe.credential_file.is_some()
+                            && recipe.config_env.is_some()
+                            && recipe.config_refused.is_none()
+                    })
+                })
+                .expect("a known agent logs in and is configured in isolation");
+            installed_by_hand(&paths, agent);
+            for task in [MaintenanceTask::Login, MaintenanceTask::Config] {
+                let run = account::prepare(&paths, agent, task, SessionId::new(), None)
+                    .unwrap_or_else(|found| panic!("{task:?}: {found:?}"));
+                let job = Job::Agent(Box::new(run));
+                assert_eq!(job.task(), task);
+                assert_eq!(job.output_tail(), None, "{task:?}");
+                let (forward, terminal) = std::sync::mpsc::channel();
+                let (tx, kept) = keep_run_output(job.output_tail(), forward);
+                assert!(matches!(kept, KeptOutput::NotKept), "{task:?}");
+                tx.send(chunk(b"pasted-code-4711\n")).unwrap();
+                drop(tx);
+                assert_eq!(terminal.recv().unwrap().bytes, b"pasted-code-4711\n");
+                let end = kept.run_end(Some(3), false, &SecretMasks::default());
+                assert_eq!(end.output, RunOutput::NotKept);
+                assert_eq!(end.cause(), "the maintenance run ended with exit status 3");
+            }
+        }
+
+        /// Review von GitHub #188: Die Suche vor einem Lauf fragt das Backend
+        /// seiner Sitzung. Mit der Container-Engine und der Wurzel des Rechners
+        /// misst sie, mit einem Abbild als Wurzel nicht: Dann sagt `/usr` dieses
+        /// Rechners nichts über den Lauf, und kein Programm des Skripts wird
+        /// gesucht.
+        ///
+        /// Mutationsbeweis: Lässt [`host_search`] die Frage an das Backend weg,
+        /// misst die Suche auch unter dem Abbild, und der Test ist rot.
+        #[test]
+        fn the_search_before_a_run_asks_the_backend_of_its_session() {
+            const IMAGE: &str = "registry.test/base@sha256:\
+                 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().canonicalize().unwrap();
+            let paths = paths_in(&home);
+            let profiles = paths.profiles_dir().join("sandbox");
+            std::fs::create_dir_all(&profiles).unwrap();
+            std::fs::write(
+                profiles.join("default.toml"),
+                include_str!("../../../../../profiles/sandbox/default.toml"),
+            )
+            .unwrap();
+            let run_home = home.join("run-home");
+            std::fs::create_dir_all(&run_home).unwrap();
+
+            let service = SandboxService::new(
+                SessionResolver::for_config(paths, Config::default()),
+                SessionId::new(),
+                SandboxPorts::none(),
+            );
+            // `None` for a backend this system cannot build: it prepares no
+            // session, so there is nothing to ask.
+            let search_of = |config: &Config| {
+                let prepared = service
+                    .inner
+                    .run_session(
+                        config,
+                        &RunShape {
+                            home: &run_home,
+                            agent: &KNOWN[0],
+                            command: vec!["/bin/sh".into()],
+                            env: Vec::new(),
+                            mount: None,
+                        },
+                    )
+                    .ok()?;
+                assert_eq!(
+                    prepared.backend.sees_host_system(),
+                    humanitl_sandbox::sees_host_system(
+                        &config.sandbox,
+                        &prepared.profile.sandbox.backend
+                    ),
+                    "the built backend and the configuration agree"
+                );
+                Some(host_search(&prepared))
+            };
+            // Every backend this build admits, each with an image named as
+            // its root: without the image every search measures, and with it
+            // exactly one backend starts from the image.
+            let mut from_image = Vec::new();
+            for stage in humanitl_sandbox::ADMITTED_BACKENDS {
+                let name = stage.split('/').next().unwrap();
+                let mut config = Config {
+                    sandbox: toml::from_str(&format!("backend = \"{name}\"")).unwrap(),
+                    ..Config::default()
+                };
+                let Some(search) = search_of(&config) else {
+                    continue;
+                };
+                assert!(search.measures(), "{name}");
+                config.sandbox = humanitl_sandbox::with_image_root(&config.sandbox, IMAGE);
+                let search = search_of(&config).expect("the same backend prepares again");
+                if !search.measures() {
+                    from_image.push(name);
+                }
+            }
+            assert_eq!(from_image.len(), 1, "{from_image:?}");
+        }
+
+        /// Review von GitHub #188: `HostSearch::of_profile` liest `[env].PATH`
+        /// des Profils und nichts aus `sandbox.env`. Das gilt, weil die Sitzung
+        /// eines Wartungslaufs `sandbox.env` nie bekommt, anders als eine
+        /// gewöhnliche Sitzung; hier steht es fest. Der Suchpfad der Sitzung ist
+        /// der, in dem die Suche vor dem Lauf sucht. Denselben Satz prüft
+        /// `a_maintenance_run_gets_nothing_of_sandbox_env` an einem echten Lauf.
+        ///
+        /// Mutationsbeweis: Hängt [`Inner::run_session`] `config.sandbox.env` an
+        /// die Umgebung der Sitzung an, ist der Test rot.
+        #[test]
+        fn a_maintenance_session_carries_nothing_of_sandbox_env() {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().canonicalize().unwrap();
+            let paths = paths_in(&home);
+            let profiles = paths.profiles_dir().join("sandbox");
+            std::fs::create_dir_all(&profiles).unwrap();
+            std::fs::write(
+                profiles.join("default.toml"),
+                include_str!("../../../../../profiles/sandbox/default.toml"),
+            )
+            .unwrap();
+            let run_home = home.join("run-home");
+            std::fs::create_dir_all(&run_home).unwrap();
+
+            let mut config = Config::default();
+            for (name, value) in [
+                ("PATH", "/opt/only-config-188/bin"),
+                ("ONLY_CONFIG_188", "set"),
+            ] {
+                config.sandbox.env.insert(name.to_owned(), value.to_owned());
+            }
+            let service = SandboxService::new(
+                SessionResolver::for_config(paths, config.clone()),
+                SessionId::new(),
+                SandboxPorts::none(),
+            );
+            let prepared = service
+                .inner
+                .run_session(
+                    &config,
+                    &RunShape {
+                        home: &run_home,
+                        agent: &KNOWN[0],
+                        command: vec!["/bin/sh".into()],
+                        env: vec![("HOME".to_owned(), MAINTENANCE_HOME_DST.to_owned())],
+                        mount: None,
+                    },
+                )
+                .unwrap_or_else(|found| panic!("the session is prepared: {found:?}"));
+            let env = prepared.profile.effective_env(&prepared.session, None);
+            let value = |name: &str| {
+                env.iter()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, value)| value.as_str())
+            };
+            assert_eq!(value("ONLY_CONFIG_188"), None, "{env:?}");
+            assert!(
+                env.iter()
+                    .all(|(_, value)| !value.contains("only-config-188")),
+                "{env:?}"
+            );
+            assert_eq!(value("PATH"), Some(host_search(&prepared).path()));
+            assert_eq!(value("PATH"), Some("/usr/local/bin:/usr/bin:/bin"));
+            // The variables of the run itself do arrive.
+            assert_eq!(value("HOME"), Some(MAINTENANCE_HOME_DST));
+        }
     }
 }

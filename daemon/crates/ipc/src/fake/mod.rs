@@ -804,6 +804,10 @@ impl DaemonApi for FakeDaemon {
         crate::cloud::insert_doctor_line(&mut report, &humanitl_config::Config::default(), None);
         // Der Fake hat keine Regel-Datei (HUM-561); die Zeile sagt das.
         crate::rules_doctor::insert_doctor_line(&mut report, std::path::Path::new(""));
+        // Der Fake hat kein Sandbox-Profil, in dem er die Programme für eine
+        // Installation in Isolation suchen könnte (GitHub #188); die Zeile
+        // sagt, dass nichts gemessen ist.
+        crate::agent_install::insert_doctor_line(&mut report, None);
         report
     }
 

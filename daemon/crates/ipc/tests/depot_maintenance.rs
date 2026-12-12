@@ -34,6 +34,11 @@
 //! ganze Kette mit dem Rezept des Daemons, signiert mit einem Schlüssel des
 //! Tests (HUM-522, am Test selbst beschrieben).
 //!
+//! Dazu die Ursache eines Fehlschlags (GitHub #188, am Ende der Datei): ein
+//! fehlendes Programm des Hosts lehnt den Lauf ab, bevor eine Sandbox
+//! startet; ein Lauf, der mit einem Fehler endet, nennt Exit-Status und
+//! letzte Ausgabe; Anmeldung und Konfiguration behalten keine Ausgabe.
+//!
 //! Braucht das Sandbox-Backend des Systems, unprivilegierte Nutzer-Namensräume, `curl` im `/usr` des
 //! Hosts und den gebauten Shim, für HUM-522 auch `gpg`; fehlt etwas, sagt er es und endet grün,
 //! unter `CI` rot.
@@ -66,9 +71,10 @@ use humanitl_proxy::{
 use humanitl_sandbox::agent::depot::credential::{
     CredentialField, CredentialFormat, Expiry, NamedFields, TimeUnit, ValueForm,
 };
+use humanitl_sandbox::agent::depot::host_programs::{HostSearch, SHELL_DEFAULT_PATH};
 use humanitl_sandbox::agent::depot::{
-    Depot, DepotRecipe, HostPlatform, InstallHost, InstallRecipe, KnownAgent, LoginFlow,
-    LoginRecipe, MaintenanceTask,
+    Depot, DepotRecipe, HostPlatform, HostProgram, InstallHost, InstallRecipe, KnownAgent,
+    LoginFlow, LoginRecipe, MaintenanceTask,
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_stream::StreamExt as _;
@@ -120,6 +126,7 @@ static STAND_IN: [KnownAgent; 1] = [KnownAgent {
         credential_file: None,
         install: Some(InstallRecipe {
             script: SCRIPT,
+            host_programs: &[HostProgram::always("curl")],
             hosts: &[InstallHost {
                 host: RECIPE_HOST,
                 evidence: "the stand-in server of this test",
@@ -386,9 +393,19 @@ impl Fixture {
 
     /// Derselbe Dienst mit anderen Agenten des Depots.
     fn service_with(&self, agents: &'static [KnownAgent]) -> SandboxService {
+        self.service_configured(agents, |_| {})
+    }
+
+    /// Derselbe Dienst, dessen Konfiguration `tweak` noch ändern darf.
+    fn service_configured(
+        &self,
+        agents: &'static [KnownAgent],
+        tweak: impl FnOnce(&mut Config),
+    ) -> SandboxService {
         let mut config = Config::default();
         config.agents.claude.source = Some(AgentSource::Depot);
         config.hold.timeout_secs = HOLD_SECS;
+        tweak(&mut config);
         SandboxService::new(
             SessionResolver::for_config(self.paths.clone(), config),
             self.session,
@@ -774,6 +791,11 @@ static STAND_IN_LOGIN: [KnownAgent; 1] = [KnownAgent {
 /// Ein Depot wie nach einer Installation, von Hand: Version 1.0.0 mit dem
 /// Programm des Stellvertreters.
 fn install_by_hand(paths: &Paths) -> Depot {
+    install_by_hand_with(paths, LOGIN_PROGRAM)
+}
+
+/// Dasselbe mit diesem Programm.
+fn install_by_hand_with(paths: &Paths, program_text: &str) -> Depot {
     let depot = Depot::of(paths, "claude");
     let version = depot.program_dir().join("1.0.0");
     for dir in [
@@ -788,7 +810,7 @@ fn install_by_hand(paths: &Paths) -> Depot {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     let program = version.join("claude");
-    std::fs::write(&program, LOGIN_PROGRAM).unwrap();
+    std::fs::write(&program, program_text).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     let manifest = version.join("manifest.json");
     std::fs::write(
@@ -1435,4 +1457,409 @@ async fn disposable_session(service: &SandboxService, work: &Path, round: u8) {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("session {round} did not end within 30 seconds");
+}
+
+// ---- Die Ursache eines Fehlschlags (GitHub #188) ----
+
+/// Ein Stellvertreter wie [`STAND_IN`] mit diesem Skript und diesen
+/// Programmen des Hosts.
+const fn stand_in_with(script: &'static str, host_programs: &'static [HostProgram]) -> KnownAgent {
+    KnownAgent {
+        id: "claude",
+        display_name: "Claude Code (stand-in)",
+        program: "claude",
+        host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
+        recipe: Some(DepotRecipe {
+            program: "claude",
+            config_env: Some("CLAUDE_CONFIG_DIR"),
+            update_off: &[("DISABLE_UPDATES", "1")],
+            credential_file: None,
+            install: Some(InstallRecipe {
+                script,
+                host_programs,
+                hosts: &[InstallHost {
+                    host: RECIPE_HOST,
+                    evidence: "the stand-in server of this test",
+                }],
+                program: "claude",
+                expected: &[],
+                platforms: &[
+                    (HostPlatform::LinuxX64, "linux-x64"),
+                    (HostPlatform::LinuxArm64, "linux-arm64"),
+                    (HostPlatform::LinuxX64Musl, "linux-x64-musl"),
+                    (HostPlatform::LinuxArm64Musl, "linux-arm64-musl"),
+                ],
+                signature: None,
+                checksums: None,
+                release_digest: None,
+                source: "https://downloads.standin.test",
+            }),
+            install_refused: None,
+            config_refused: None,
+            login: LoginFlow::PastedCode,
+            credential_format: None,
+            login_run: None,
+            command_keys: &[],
+        }),
+    }
+}
+
+/// Ein Programm, das kein Rechner hat.
+const MISSING_PROGRAM: &str = "no-such-program-188";
+
+/// Das Rezept von [`STAND_IN`], das zusätzlich ein Programm nennt, das es
+/// nicht gibt.
+static NEEDY: [KnownAgent; 1] = [stand_in_with(
+    SCRIPT,
+    &[
+        HostProgram::always("curl"),
+        HostProgram::always(MISSING_PROGRAM),
+    ],
+)];
+
+/// Ein Lauf, der zwei Zeilen schreibt, die zweite farbig auf stderr, und mit
+/// Status 9 endet, wie ein Download, den es für dieses System nicht gibt.
+const FAILING_SCRIPT: &str = r#"echo "stand-in: fetching the release"
+printf '\033[31mstand-in: no release for this system\033[0m\n' >&2
+exit 9
+"#;
+
+static FAILING: [KnownAgent; 1] = [stand_in_with(FAILING_SCRIPT, &[])];
+
+/// Was eine Anmeldung und ein Konfigurationslauf schreiben, bevor sie mit
+/// einem Fehler enden. Keine dieser Zeilen darf irgendwo behalten werden.
+const LOGIN_OUTPUT: &str = "login-output-188 pasted-code-4711";
+const CONFIG_OUTPUT: &str = "config-output-188 api-key-0815";
+
+/// Ein Programm des Depots, das in beiden Läufen schreibt und scheitert.
+const FAILING_PROGRAM: &str = r#"#!/bin/sh
+if [ "${1:-}" = auth ]; then
+    echo "login-output-188 pasted-code-4711"
+    exit 3
+fi
+echo "config-output-188 api-key-0815"
+exit 4
+"#;
+
+/// Jede Log-Zeile dieses Testprogramms, von jedem Faden. Ein Abonnent je
+/// Faden (`with_default`) sähe die Fäden des Dienstes nicht.
+fn log_lines() -> String {
+    static LINES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+
+    struct Collected;
+    impl std::io::Write for Collected {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            LINES.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    INSTALLED.call_once(|| {
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(|| Collected)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber)
+            .expect("no other test of this binary sets a subscriber");
+    });
+    String::from_utf8_lossy(&LINES.lock().unwrap()).into_owned()
+}
+
+/// Akzeptanzkriterium 1 (GitHub #188): Eine Installation, deren Rezept ein
+/// Programm nennt, das es nicht gibt, wird abgelehnt, bevor eine Sandbox
+/// startet, und der Befund nennt das Programm.
+///
+/// Mutationsbeweis: Ohne die Ablehnung im Plan (`prepared.refusal` in
+/// `Inner::stage`) startet der Lauf, und der Test ist rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_install_with_a_missing_host_program_starts_no_sandbox() {
+    let fixture = Fixture::new();
+    if !usable(&fixture.paths) {
+        return;
+    }
+    let service = fixture.service_with(&NEEDY);
+    for _ in 0..2 {
+        // Twice: the refusal gives the claim on the start back.
+        let found = service
+            .maintain("claude", MaintenanceTask::Install, None)
+            .await
+            .expect_err("a missing host program refuses the run");
+        assert_eq!(found.code.as_str(), "AGENT_021", "{found:?}");
+        assert!(
+            found
+                .why
+                .contains(&format!("that are missing: {MISSING_PROGRAM};")),
+            "{}",
+            found.why
+        );
+        assert!(
+            found.why.contains("no sandbox was started"),
+            "{}",
+            found.why
+        );
+    }
+    // Nothing started and nothing is left: no run, no request, no depot, no
+    // rule of the run, and a session could start.
+    assert!(service.maintenance_runs().is_empty());
+    assert_eq!(service.depot_in_use(), None);
+    assert!(service.can_start());
+    assert!(
+        fixture.stand_in.hosts().is_empty(),
+        "{:?}",
+        fixture.stand_in.hosts()
+    );
+    assert!(
+        !fixture
+            .paths
+            .data_dir()
+            .join("agents/claude/current")
+            .exists()
+    );
+    assert!(
+        fixture
+            .rules
+            .list()
+            .iter()
+            .all(|stored| stored.origin != Origin::Session),
+        "{:?}",
+        fixture.rules.list()
+    );
+}
+
+/// Akzeptanzkriterium 2 (GitHub #188): Ein Lauf, der mit einem Fehler endet,
+/// ergibt `AGENT_011`, dessen Ursache den Exit-Status und die letzte Zeile
+/// der Ausgabe nennt, ohne die Farbe, die der Lauf schrieb.
+///
+/// Mutationsbeweis: Ohne den Faden, der mitliest (`keep_run_output` gibt
+/// keinen Puffer zurück), fehlt die Ausgabe im Befund, und der Test ist rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_install_names_its_exit_status_and_its_last_output() {
+    let fixture = Fixture::new();
+    if !usable(&fixture.paths) {
+        return;
+    }
+    let _ = log_lines();
+    let service = fixture.service_with(&FAILING);
+    let started = service
+        .maintain("claude", MaintenanceTask::Install, None)
+        .await
+        .unwrap_or_else(|found| panic!("the run starts: {found:?}"));
+    assert_eq!(started.state, "running");
+    let done = outcome(&service).await;
+    assert_eq!(done.state, "failed", "{done:?}");
+    let found = done.diagnostics.first().expect("the finding of the run");
+    assert_eq!(found.code, "AGENT_011", "{found:?}");
+    assert!(
+        found
+            .why
+            .contains("failed at the step run: the maintenance run ended with exit status 9;"),
+        "{}",
+        found.why
+    );
+    assert!(
+        found.why.contains(
+            "its last output: stand-in: fetching the release | stand-in: no release for this \
+             system; nothing was taken over"
+        ),
+        "{}",
+        found.why
+    );
+    assert!(!found.why.chars().any(char::is_control), "{:?}", found.why);
+    assert!(
+        !fixture
+            .paths
+            .data_dir()
+            .join("agents/claude/current")
+            .exists()
+    );
+    // The same sentence is in the log, so the collector of this file sees
+    // what a finding carries; the test below relies on that.
+    assert!(
+        log_lines().contains("its last output: stand-in: fetching the release"),
+        "the log of this run does not carry its finding"
+    );
+}
+
+/// Akzeptanzkriterium 4 (GitHub #188): Eine Anmeldung und ein
+/// Konfigurationslauf, die mit einem Fehler enden, bringen ihre Ausgabe in
+/// keinen Befund und in keine Log-Zeile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_and_a_config_run_keep_no_output() {
+    let fixture = Fixture::new();
+    if !usable(&fixture.paths) {
+        return;
+    }
+    let _ = log_lines();
+    install_by_hand_with(&fixture.paths, FAILING_PROGRAM);
+    let service = fixture.service_with(&STAND_IN_LOGIN);
+    for (task, name) in [
+        (MaintenanceTask::Login, "login"),
+        (MaintenanceTask::Config, "config"),
+    ] {
+        let started = service
+            .maintain("claude", task, None)
+            .await
+            .unwrap_or_else(|found| panic!("the {name} run starts: {found:?}"));
+        assert_eq!(started.state, "running");
+        let done = outcome(&service).await;
+        assert_eq!(done.state, "failed", "{name}: {done:?}");
+        assert_eq!(done.task, name);
+        assert!(!done.diagnostics.is_empty(), "{name}: {done:?}");
+        let shown = format!("{done:?}");
+        for output in [LOGIN_OUTPUT, CONFIG_OUTPUT] {
+            assert!(!shown.contains(output), "{name}: {shown}");
+        }
+        for _ in 0..300 {
+            if service.can_start() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    let logged = log_lines();
+    // The log saw both runs.
+    for task in ["task=\"login\"", "task=\"config\""] {
+        assert!(logged.contains(task), "{task} not logged: {logged}");
+    }
+    for output in [
+        "login-output-188",
+        "pasted-code-4711",
+        "config-output-188",
+        "api-key-0815",
+    ] {
+        assert!(!logged.contains(output), "{output} in the log: {logged}");
+    }
+}
+
+/// Ein Lauf, der sagt, wo seine Shell sucht und was er von `sandbox.env`
+/// sieht, und dann scheitert: Sein Befund trägt die Zeile (GitHub #188).
+const TELLING_SCRIPT: &str = r#"echo "path=${PATH:-unset} marker=${ONLY_CONFIG_188:-unset}"
+exit 7
+"#;
+
+static TELLING: [KnownAgent; 1] = [stand_in_with(TELLING_SCRIPT, &[])];
+
+/// Das Profil dieses Aufbaus, wie ein Lauf es liest.
+fn fixture_profile(paths: &Paths) -> humanitl_sandbox::SandboxProfile {
+    let text = std::fs::read_to_string(paths.profiles_dir().join("sandbox/default.toml")).unwrap();
+    toml::from_str(&text).expect("the bundled profile")
+}
+
+/// Startet die Installation von [`TELLING`] und gibt die Zeile zurück, die
+/// der Lauf schrieb: `path=… marker=…`.
+async fn told(service: &SandboxService) -> String {
+    let started = service
+        .maintain("claude", MaintenanceTask::Install, None)
+        .await
+        .unwrap_or_else(|found| panic!("the run starts: {found:?}"));
+    assert_eq!(started.state, "running");
+    let done = outcome(service).await;
+    assert_eq!(done.state, "failed", "{done:?}");
+    let found = done.diagnostics.first().expect("the finding of the run");
+    assert_eq!(found.code, "AGENT_011", "{found:?}");
+    let line = found
+        .why
+        .split("its last output: ")
+        .nth(1)
+        .and_then(|rest| rest.split(';').next())
+        .unwrap_or_else(|| panic!("no output in {}", found.why));
+    line.to_owned()
+}
+
+/// Review von GitHub #188: Die Suche vor dem Lauf liest `[env].PATH` des
+/// Profils und nichts aus `sandbox.env`. Das stimmt nur, solange ein
+/// Wartungslauf `sandbox.env` nie bekommt; hier sagt der Lauf selbst, was er
+/// sieht. `sandbox.env` setzt einen anderen Suchpfad und eine Variable, und
+/// keines von beiden kommt im Lauf an: Sein Suchpfad ist der, in dem
+/// `HostSearch::of_profile` sucht.
+///
+/// Mutationsbeweis: Hängt `Inner::run_session` `config.sandbox.env` an die
+/// Umgebung der Sitzung an, wie es der Start einer gewöhnlichen Sitzung tut,
+/// sieht der Lauf beides, und der Test ist rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_maintenance_run_gets_nothing_of_sandbox_env() {
+    // In `config.toml`, which every start reads from disk, and in the
+    // configuration the service was built with.
+    let fixture = Fixture::with_config(&format!(
+        "[agents.claude]\nsource = \"depot\"\n\n[hold]\ntimeout_secs = {HOLD_SECS}\n\n\
+         [sandbox.env]\nPATH = \"/opt/only-config-188/bin\"\nONLY_CONFIG_188 = \"set\"\n"
+    ));
+    if !usable(&fixture.paths) {
+        return;
+    }
+    // The control: the configuration a start resolves does carry both.
+    let resolved = humanitl_config::resolve(
+        &humanitl_config::ProfileSelection::default(),
+        None,
+        fixture.paths.env(),
+        &[],
+    )
+    .expect("the configuration of this fixture resolves");
+    assert_eq!(
+        resolved.config.sandbox.env.get("PATH").map(String::as_str),
+        Some("/opt/only-config-188/bin")
+    );
+    assert_eq!(
+        resolved
+            .config
+            .sandbox
+            .env
+            .get("ONLY_CONFIG_188")
+            .map(String::as_str),
+        Some("set")
+    );
+    let service = fixture.service_configured(&TELLING, |config| {
+        config.sandbox.env.clone_from(&resolved.config.sandbox.env);
+    });
+    let line = told(&service).await;
+    let search = HostSearch::of_profile(&fixture_profile(&fixture.paths));
+    assert_eq!(search.path(), "/usr/local/bin:/usr/bin:/bin");
+    assert_eq!(line, format!("path={} marker=unset", search.path()));
+}
+
+/// Review von GitHub #188: Setzt das Profil kein `[env].PATH`, sucht die
+/// Shell des Laufs in ihrer eigenen Liste, und die hängt von der Shell
+/// hinter `/bin/sh` ab. Die Suche vor dem Lauf nimmt dann jede Stelle, an der
+/// eine Shell von sich aus sucht (`SHELL_DEFAULT_PATH`); hier wird sie an dem
+/// gemessen, was die Shell dieses Rechners im Lauf meldet. Eine Stelle, die
+/// der Lauf durchsucht und die Suche nicht, lehnte einen Lauf ab, der ginge.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_path_in_the_profile_the_search_covers_what_the_runs_shell_searches() {
+    let fixture = Fixture::new();
+    if !usable(&fixture.paths) {
+        return;
+    }
+    let profile_file = fixture.paths.profiles_dir().join("sandbox/default.toml");
+    let text = std::fs::read_to_string(&profile_file).unwrap();
+    let without = text
+        .lines()
+        .filter(|line| !line.starts_with("PATH = "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_ne!(text, without, "the bundled profile sets a PATH");
+    std::fs::write(&profile_file, without).unwrap();
+    let profile = fixture_profile(&fixture.paths);
+    assert!(!profile.env.contains_key("PATH"));
+
+    let service = fixture.service_with(&TELLING);
+    let line = told(&service).await;
+    let path = line
+        .strip_prefix("path=")
+        .and_then(|rest| rest.strip_suffix(" marker=unset"))
+        .unwrap_or_else(|| panic!("unexpected line {line:?}"));
+    assert_ne!(path, "unset", "the shell of the run has a list of its own");
+    let search = HostSearch::of_profile(&profile);
+    assert_eq!(search.path(), SHELL_DEFAULT_PATH);
+    let searched: Vec<&str> = search.path().split(':').collect();
+    for entry in path.split(':').filter(|entry| entry.starts_with('/')) {
+        assert!(
+            searched.contains(&entry),
+            "the run's shell searches {entry} (its list: {path}), the lookup does not"
+        );
+    }
 }

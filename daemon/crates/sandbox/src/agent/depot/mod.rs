@@ -17,6 +17,9 @@
 //!   the local CLI call it alike.
 //! - [`maintenance`]: install and update as a maintenance run in a sandbox,
 //!   the version pinned (HUM-519).
+//! - [`host_programs`]: the programs of the host an install run needs,
+//!   looked up before the run starts (`AGENT_021`, GitHub #188);
+//!   [`run_output`] keeps the end of a failed run's output for `AGENT_011`.
 //! - [`adopt`]: the takeover of a run's result: tree checks, manifest,
 //!   `program/<version>/` and the switch of `current`, with a journal.
 //! - [`verify`]: the vendor's signature, checked by the daemon with the
@@ -40,9 +43,11 @@ pub mod adopt;
 pub(crate) mod checksums;
 pub mod credential;
 pub mod guard;
+pub mod host_programs;
 pub mod login_url;
 pub mod maintenance;
 pub mod recipe;
+pub mod run_output;
 pub mod scratch;
 pub mod seal;
 pub mod store;
@@ -63,9 +68,10 @@ pub use self::maintenance::{
     Committed, DepotMaintenance, Maintenance, MaintenanceRequest, MaintenanceRun, MaintenanceTask,
 };
 pub use self::recipe::{
-    ChecksumList, DepotRecipe, HostPlatform, InstallHost, InstallRecipe, KNOWN, KnownAgent,
-    LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest, SignedManifest,
+    ChecksumList, DepotRecipe, HostPlatform, HostProgram, InstallHost, InstallRecipe, KNOWN,
+    KnownAgent, LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest, SignedManifest,
 };
+pub use self::run_output::{RunEnd, RunOutput, RunTail};
 pub use self::scratch::Scratch;
 pub use self::store::{Depot, Installed, Manifest, Reservation};
 use crate::agent::AGENT_PROGRAM_DIR;

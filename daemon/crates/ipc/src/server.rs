@@ -2505,8 +2505,9 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                 crate::egress::insert_doctor_line(&mut report, &egress);
                 // Je Agent aus dem Depot eine Zeile (HUM-518): Version und
                 // Anmeldung aus dem Depot, nie aus einem Start des Programms.
-                if let Ok(config) = crate::agents::configured(&setup.paths) {
-                    crate::agents::insert_doctor_lines(&mut report, &setup.paths, &config, &lock);
+                let agents = crate::agents::configured(&setup.paths);
+                if let Ok(config) = &agents {
+                    crate::agents::insert_doctor_lines(&mut report, &setup.paths, config, &lock);
                 }
                 // Wohin die Inferenz des Agenten geht (HUM-516), aus der
                 // Konfiguration ohne Projekt, wie sie jetzt auf der Platte
@@ -2527,6 +2528,17 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                 // (HUM-561); frisch von der Platte, wie der nächste Start sie
                 // läse.
                 crate::rules_doctor::insert_doctor_line(&mut report, &setup.paths.rules_path());
+                // Die Programme dieses Rechners, die eine Installation in
+                // Isolation braucht (GitHub #188), gesucht wie vor einem
+                // Lauf: im Sandbox-Profil der Konfiguration, und nur, wenn
+                // das gewählte Backend die Sitzung aus den Systemordnern des
+                // Rechners startet.
+                let search = agents.ok().and_then(|config| {
+                    crate::sandbox::load_profile(&setup.paths, &config.sandbox.profile)
+                        .ok()
+                        .map(|profile| crate::agent_install::host_search(&config.sandbox, &profile))
+                });
+                crate::agent_install::insert_doctor_line(&mut report, search.as_ref());
                 if let Ok(Some(groups)) = groups.join() {
                     report.backends = convert::doctor_backends_to_proto(&groups);
                 }

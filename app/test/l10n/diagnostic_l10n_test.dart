@@ -140,6 +140,51 @@ void main() {
     expect(text.original, isNull);
   });
 
+  test(
+    'a failed agent install shows the sentence of the background service',
+    () {
+      // GitHub #188: Beide Befunde tragen ihre Ursache im Satz des
+      // Hintergrunddienstes (der Exit-Status und die letzte Ausgabe, die
+      // fehlenden Programme). Er steht im Grund-Platz, auf Deutsch aufklappbar
+      // hinter dem übersetzten Grundsatz; nichts davon geht verloren.
+      const String failed =
+          'the install or update of claude failed at the step run: the '
+          'maintenance run ended with exit status 127; its last output: sh: 1: '
+          'curl: not found; nothing was taken over, the isolated installation '
+          'is as it was';
+      const String missing =
+          'the install of Claude Code needs programs of this computer that are '
+          'missing: curl; no sandbox was started';
+      for (final (String code, String sentence, String title, String why)
+          in <(String, String, String, String)>[
+            ('AGENT_011', failed, en.diagAGENT011Title, de.diagAGENT011Why),
+            ('AGENT_021', missing, en.diagAGENT021Title, de.diagAGENT021Why),
+          ]) {
+        final Diagnostic diagnostic = Diagnostic(
+          code: code,
+          severity: Severity.error,
+          why: sentence,
+        );
+        final DiagnosticText english = DiagnosticL10n.resolve(diagnostic, en);
+        expect(english.title, title);
+        expect(english.cause, sentence);
+        expect(english.original, isNull);
+        final DiagnosticText german = DiagnosticL10n.resolve(diagnostic, de);
+        expect(german.cause, why);
+        expect(german.original, sentence);
+        expect(german.causeWithOriginal(de), contains(sentence));
+      }
+      expect(
+        doctorCheckTitle(en, DoctorCheckId.agentInstall),
+        en.doctorCheckAgentInstall,
+      );
+      expect(
+        doctorCheckTitle(de, DoctorCheckId.agentInstall),
+        de.doctorCheckAgentInstall,
+      );
+    },
+  );
+
   test('untranslatedSentence marks only outside the daemon language', () {
     expect(untranslatedSentence(en, 'no route to host'), 'no route to host');
     expect(

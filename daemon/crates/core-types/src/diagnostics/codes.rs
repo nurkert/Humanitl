@@ -2026,9 +2026,11 @@ registry! {
     /// bad signature), the checksum against the verified manifest, a file
     /// the program tree must not hold (socket, FIFO, device, hard link,
     /// set-ID bit, link out of the tree, a name that is not UTF-8) or its
-    /// caps, or the commit. Nothing was taken over (HUM-519).
+    /// caps, or the commit. Nothing was taken over (HUM-519). At the step
+    /// `run` the `why` carries the exit status and the end of the run's
+    /// output, sanitized and bounded (GitHub #188).
     AGENT_011 => "agent", "Agent install or update failed", "#agent_011",
-        "Install and update of an agent installed in isolation run in a sandbox, and the background service takes the result over only when every check passes: the version is the one asked for and only an update changes an installed one; where the vendor signs, the background service itself verified its own copy of the vendor's manifest with the host's `gpg` and the key the adapter fixes, and the program's SHA-256 matches that manifest (the session only downloads, and no verdict of it counts); the program tree holds only regular files, directories and relative links inside it, no socket, FIFO, device, hard link, set-ID bit or name that is not UTF-8, within its caps. A missing `gpg` is a failure, never an unsigned install. The sentence names the step that failed; the isolated installation is as it was before.",
+        "Install and update of an agent installed in isolation run in a sandbox, and the background service takes the result over only when every check passes: the version is the one asked for and only an update changes an installed one; where the vendor signs, the background service itself verified its own copy of the vendor's manifest with the host's `gpg` and the key the adapter fixes, and the program's SHA-256 matches that manifest (the session only downloads, and no verdict of it counts); the program tree holds only regular files, directories and relative links inside it, no socket, FIFO, device, hard link, set-ID bit or name that is not UTF-8, within its caps. A missing `gpg` is a failure, never an unsigned install. The sentence names the step that failed; the isolated installation is as it was before. At the step `run` it also carries the exit status of the install and the end of its output: at most the last three lines and 400 characters, without control characters or escape sequences, with the secrets the background service knows masked.",
         "`CopyCommand` with `humanitl agents install <id>` to run again after a failed download; `humanitl agents update <id>` when a version is installed already; install `gnupg` on the host when `gpg` is missing. A failed signature, checksum or tree check has no fix to go around it.";
 
     // HUM-520: login in the sandbox and the guard of the credential write-back
@@ -2132,6 +2134,17 @@ registry! {
     LLM_014 => "llm", "Cloud inference locked", "#llm_014",
         "`llm.cloud` is `block` on some level (Mine, This project, a profile, the session or a company lock; the strictest level wins, so no other level switches it off), and the inference would leave this machine or network: the model server is not local, or the agent uses its own providers. Nothing was done; a confirmation of the cloud inference notice does not lift the lock. The sentence names the level that set the lock.",
         "Choose a model server on this machine or in your network (`humanitl llm server use NAME`, or a saved server marked `local = true`), or `agents.<id>.inference = \"model-server\"`. Only the level that set the lock can switch it off.";
+    // GitHub #188: the host programs of an install run.
+    /// An install or update of an agent installed in isolation was refused
+    /// before any sandbox started: a program of the host the run downloads
+    /// and unpacks with (`curl`, `tar`, `gzip`, `unzip`, `sha256sum`, as the
+    /// recipe declares them), or the host's `gpg`, with which the background
+    /// service checks a vendor's signature, is missing where the run or the
+    /// background service looks for it. `humanitl doctor` says the same as a
+    /// warning in its line `agent_install`.
+    AGENT_021 => "agent", "Program for installing an agent is missing", "#agent_021",
+        "Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each. Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.",
+        "`CopyCommand` with the install command of the system's package manager (`sudo apt install …`, `sudo dnf install …`, `sudo pacman -S …`, `sudo zypper install …`) where `/etc/os-release` names the family and the package of every missing program is known; otherwise none, and the sentence says why: install the named programs with the system's own package manager, then run the install again.";
 }
 
 /// Sucht einen Code im Register.

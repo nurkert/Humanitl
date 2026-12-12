@@ -949,6 +949,20 @@ etwas anderes (HUM-372):
 der App und nicht im `PATH`:
 `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl doctor`.
 
+### Die Zeile `agent_install`
+
+Daneben sagt die Zeile `agent_install`, ob die Programme dieses Rechners da sind, die eine
+Installation eines Agenten in Isolation braucht (`humanitl agents install`): `curl`, `tar` mit
+`gzip` oder `unzip`, und `sha256sum`, gesucht im Suchpfad der Sandbox über die Ordner dieses
+Rechners, die die Sandbox sieht, und `gpg`, wo ein Hersteller signiert. Fehlt eines, ist die Zeile
+`warn` mit `AGENT_021` und, wo `/etc/os-release` das System nennt, dem Installationsbefehl seines
+Paketverwalters. Startet die Sandbox aus einem Abbild und nicht aus den Ordnern dieses Rechners,
+sind die Programme einer Installation die des Abbilds: Die Zeile ist dann `warn` mit `DOCTOR_012`
+und „not measured", und genannt wird nur ein fehlendes `gpg`, weil der Hintergrunddienst es auf
+diesem Rechner startet. Die Zeile ist nie `fail`: Keine Session braucht diese Programme. Unter
+macOS ist sie `ok` mit „not needed on macOS", weil Agenten dort noch nicht in Isolation installiert
+werden.
+
 ### Was eine Zeile bedeutet
 
 Jede Zeile, die nicht `ok` ist, trägt eine `Diagnostic` mit Code, Grund und
