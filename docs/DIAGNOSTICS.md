@@ -1758,7 +1758,7 @@ Isolated agent installation in use
 
 Agent install or update failed
 
-**Auslöser.** Install and update of an agent installed in isolation run in a sandbox, and the background service takes the result over only when every check passes: the version is the one asked for and only an update changes an installed one; where the vendor signs, the background service itself verified its own copy of the vendor's manifest with the host's `gpg` and the key the adapter fixes, and the program's SHA-256 matches that manifest (the session only downloads, and no verdict of it counts); the program tree holds only regular files, directories and relative links inside it, no socket, FIFO, device, hard link, set-ID bit or name that is not UTF-8, within its caps. A missing `gpg` is a failure, never an unsigned install. The sentence names the step that failed; the isolated installation is as it was before.
+**Auslöser.** Install and update of an agent installed in isolation run in a sandbox, and the background service takes the result over only when every check passes: the version is the one asked for and only an update changes an installed one; where the vendor signs, the background service itself verified its own copy of the vendor's manifest with the host's `gpg` and the key the adapter fixes, and the program's SHA-256 matches that manifest (the session only downloads, and no verdict of it counts); the program tree holds only regular files, directories and relative links inside it, no socket, FIFO, device, hard link, set-ID bit or name that is not UTF-8, within its caps. A missing `gpg` is a failure, never an unsigned install. The sentence names the step that failed; the isolated installation is as it was before. At the step `run` it also carries the exit status of the install and the end of its output: at most the last three lines and 400 characters, without control characters or escape sequences, with the secrets the background service knows masked.
 
 **Fix.** `CopyCommand` with `humanitl agents install <id>` to run again after a failed download; `humanitl agents update <id>` when a version is installed already; install `gnupg` on the host when `gpg` is missing. A failed signature, checksum or tree check has no fix to go around it.
 
@@ -1801,6 +1801,14 @@ Credential encryption not possible
 **Auslöser.** With agents.encrypt_credentials = true the credential files of the isolated installation lie encrypted with ChaCha20-Poly1305, and the key lies only in the system keyring (Secret Service on Linux, the login Keychain on macOS), never in a file next to the data. Either the keyring did not answer, so the setting was refused, or an encrypted file did not open with the key from the keyring: another key, a damaged file or a format this background service does not know. Nothing was changed, and no file was written in plain text instead.
 
 **Fix.** `CopyCommand` with the package of `secret-tool` when it is missing, or `humanitl agents login <id>` when a file does not open with the stored key; otherwise none, unlock the keyring and try again.
+
+#### AGENT_021
+
+Program for installing an agent is missing
+
+**Auslöser.** Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each. Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.
+
+**Fix.** `CopyCommand` with the install command of the system's package manager (`sudo apt install …`, `sudo dnf install …`, `sudo pacman -S …`, `sudo zypper install …`) where `/etc/os-release` names the family and the package of every missing program is known; otherwise none, and the sentence says why: install the named programs with the system's own package manager, then run the install again.
 
 ### Bereich `edit`
 

@@ -22,6 +22,13 @@
 //! manifest of the depot, `program/<version>/`, then `current`. Every
 //! failure is `AGENT_011` with its step, and leaves the depot as it was.
 //!
+//! Before the run starts, the caller asks
+//! [`MaintenanceRun::check_host_programs`]: a program of the host the run
+//! needs and will not find is `AGENT_021`, and no sandbox starts (GitHub
+//! #188, [`super::host_programs`]). A run that ended with an error names its
+//! exit status and the end of its output in `AGENT_011`
+//! ([`super::run_output`]).
+//!
 //! A prepared run holds two locks until it is committed or dropped: the
 //! maintenance lock of the agent (one run or switch at a time) and a shared
 //! reservation of the depot, so `agents remove` cannot pull the depot from
@@ -43,9 +50,12 @@ use humanitl_core::rule::{Action, Expiry, HostPattern, Matcher, Rule};
 use humanitl_core::{Diagnostic, FixAction, HostName, Method, Scheme, Severity};
 
 use super::adopt::{self, Staging, Step, failed};
+use super::host_programs::{self, HostSearch};
 use super::recipe::{HostPlatform, InstallRecipe, KnownAgent};
+use super::run_output::RunEnd;
 use super::store::{Depot, MANIFEST_FILE, Manifest, Reservation, version_name_ok};
 use super::verify;
+use crate::os_release::PackageManager;
 
 /// Where the run's work directory lies in the sandbox: its `HOME`. Under
 /// `/run/humanitl`, which never comes from the host.
@@ -483,6 +493,47 @@ impl MaintenanceRun {
         self
     }
 
+    /// The programs of the host this run needs and will not find: those of
+    /// the recipe's script as `search` finds them, and `gpg` for a signed
+    /// recipe as the daemon found it when it prepared the run.
+    #[must_use]
+    pub fn missing_host_programs(&self, search: &HostSearch) -> Vec<&'static str> {
+        search.missing(&self.install, self.platform, self.gpg.as_deref())
+    }
+
+    /// Refuses the run before any sandbox starts when a program of the host
+    /// is missing (GitHub #188).
+    ///
+    /// # Errors
+    ///
+    /// `AGENT_021`, naming every missing program, with the install command
+    /// of the system's package manager where `os-release` names it.
+    pub fn check_host_programs(&self, search: &HostSearch) -> Result<(), Diagnostic> {
+        self.check_host_programs_with(search, PackageManager::identified())
+    }
+
+    pub(crate) fn check_host_programs_with(
+        &self,
+        search: &HostSearch,
+        manager: Option<PackageManager>,
+    ) -> Result<(), Diagnostic> {
+        let missing = self.missing_host_programs(search);
+        if missing.is_empty() {
+            return Ok(());
+        }
+        Err(host_programs::refused(
+            &format!(
+                "the {} of {}",
+                self.kind.task.as_str(),
+                self.agent.display_name
+            ),
+            &missing,
+            search,
+            manager,
+            Severity::Error,
+        ))
+    }
+
     /// The `allow` rules of this run: one per recipe host, `GET` and `HEAD`
     /// over HTTPS on port 443, valid only for this session
     /// ([`Expiry::Session`]). The caller adds them to the session's rules,
@@ -494,26 +545,27 @@ impl MaintenanceRun {
 
     /// Takes the result of a finished run over into the depot.
     ///
-    /// `succeeded` is whether the run's command ended with status 0; a run
-    /// that did not is refused before anything is read.
+    /// `end` is how the run ended ([`RunEnd`]); a run whose command did not
+    /// end with status 0, or whose sandbox failed an isolation check, is
+    /// refused before anything is read, and the finding carries the exit
+    /// status and the end of the run's output ([`RunEnd::cause`]).
     ///
     /// # Errors
     ///
     /// `AGENT_011` with the step that failed; the depot is then unchanged.
-    pub fn commit(self, succeeded: bool) -> Result<Committed, Diagnostic> {
-        self.commit_at(succeeded, &now())
+    pub fn commit(self, end: &RunEnd) -> Result<Committed, Diagnostic> {
+        self.commit_at(end.clone(), &now())
     }
 
-    pub(crate) fn commit_at(mut self, succeeded: bool, at: &str) -> Result<Committed, Diagnostic> {
+    pub(crate) fn commit_at(
+        mut self,
+        end: impl Into<RunEnd>,
+        at: &str,
+    ) -> Result<Committed, Diagnostic> {
         let agent = self.agent.id;
-        if !succeeded {
-            return Err(failed(
-                agent,
-                Step::Run,
-                "the maintenance run ended with an error (a download that failed, or an installer \
-                 that wants sudo or writes into /usr, which the sandbox does not allow); its \
-                 output in the terminal names the cause",
-            ));
+        let end = end.into();
+        if !end.succeeded() {
+            return Err(failed(agent, Step::Run, &end.cause()));
         }
         let result = self.read_result()?;
         let depot = self.depot.clone();
@@ -1211,3 +1263,6 @@ mod package_tests;
 
 #[cfg(test)]
 mod opencode_tests;
+
+#[cfg(test)]
+mod cause_tests;

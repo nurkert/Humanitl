@@ -214,6 +214,13 @@ Anbieters hochladen kann, steht dafür ein wie der Anbieter, und für die Metada
 zu GitHub (ADR-0023, Nachtrag 2026-11-27);
 Stufe „Eigener Kernel" und Seatbelt lehnen einen Wartungslauf vorerst ab (`AGENT_015`); ein Wartungslauf
 zur Zeit, und nur, solange keine andere Session läuft.
+Scheitert eine Installation oder ein Update, behält der Befund `AGENT_011` das Ende der Ausgabe des
+Wartungslaufs, höchstens die letzten drei Zeilen und 400 Zeichen, ohne Steuerzeichen und Escape-Sequenzen und
+mit maskierten Geheimnissen, die der Hintergrunddienst kennt; derselbe Text, genauso bereinigt und
+maskiert, steht im Log des Hintergrunddienstes, in der Zeile, die den gescheiterten Wartungslauf
+meldet. Ein Geheimnis, das die Ausgabe selbst über zwei Zeilen bricht, wird nicht erkannt und
+erscheint als zwei Stücke. Die Ausgabe einer Anmeldung oder eines Konfigurationslaufs wird nie
+behalten, in keinem Befund und in keiner Log-Zeile (GitHub #188).
 
 **Anmelde- und Konfigurationslauf (HUM-520).** `humanitl agents login` und `humanitl agents config`
 sind Wartungsläufe derselben Art, die statt eines Rezepts das isoliert installierte Programm starten: der

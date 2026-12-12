@@ -196,6 +196,12 @@ GitHub's, computed when the asset was uploaded, not a statement of the vendor's,
 upload a release to the vendor's repository stands behind it as the vendor would, and only TLS to
 GitHub vouches for the metadata (ADR-0023, amendment 2026-11-27); the isolation level "Own kernel" and Seatbelt refuse a maintenance run
 for now (`AGENT_015`); one maintenance run at a time, and only while no other session runs.
+When an install or update fails, the finding `AGENT_011` keeps the end of the maintenance run's output, at
+most the last three lines and 400 characters, with control characters and escape sequences removed and the
+secrets the background service knows masked; the same text, cleaned and masked the same way, is written
+to the log of the background service, in the line that reports the failed maintenance run. A secret that
+the output itself breaks across two lines is not recognised and appears as two pieces. The output of a
+login or a configuration run is never kept, in no finding and in no log line (GitHub #188).
 
 **Login and configuration runs (HUM-520).** `humanitl agents login` and `humanitl agents config`
 are maintenance runs of the same kind that start the program installed in isolation instead of a recipe: the

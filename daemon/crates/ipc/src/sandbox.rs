@@ -3741,9 +3741,10 @@ impl Inner {
             &options,
         ))?;
         drop(options);
-        // No start against a missing model server (GitHub #112): after the
-        // backend's plan, so its own refusals come first, and before the
-        // snapshot and the launch, so nothing runs.
+        // No start against a missing model server (GitHub #112), and no
+        // install run without the host programs it needs (GitHub #188):
+        // after the backend's plan, so its own refusals come first, and
+        // before the snapshot and the launch, so nothing runs.
         prepared.refusal.clone().map_or(Ok(()), Err)?;
         let mut warnings = prepared.warnings.clone();
         warnings.extend(launch.warnings.iter().cloned());
@@ -5200,41 +5201,67 @@ impl Inner {
     /// `CONFIG_003`, wenn der Name kein Name ist ([`check_profile_name`]),
     /// `CONFIG_001`, wenn es die Datei nirgends gibt.
     fn profile_path(&self, name: &str) -> Result<(PathBuf, v1::ValueOrigin), Diagnostic> {
-        check_profile_name(name)?;
-        let file = format!("{name}.toml");
-        let own = self.paths.profiles_dir().join("sandbox").join(&file);
-        if own.is_file() {
-            return Ok((own, v1::ValueOrigin::User));
-        }
-        let mut candidates = vec![own];
-        candidates.extend(tree_dirs().map(|dir| dir.join(&file)));
-        candidates.extend(
-            PROFILE_DIRS
-                .iter()
-                .map(|dir| Path::new(dir).join(PROFILE_SUBDIR).join(&file)),
-        );
-        candidates
-            .iter()
-            .find(|path| path.is_file())
-            .map(|path| (path.clone(), v1::ValueOrigin::Profile))
-            .ok_or_else(|| {
-                let looked = candidates
-                    .iter()
-                    .map(|path| path.display().to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                Diagnostic::builder(codes::CONFIG_001, Severity::Blocking)
-                    .why(format!(
-                        "no sandbox profile {name}; looked at {looked}. A profile from the \
-                         working directory is not searched"
-                    ))
-                    .fix(FixAction::ChangeSetting {
-                        key: "sandbox.profile".to_owned(),
-                        value: "default".to_owned(),
-                    })
-                    .build()
-            })
+        sandbox_profile_path(&self.paths, name)
     }
+}
+
+/// Das Sandbox-Profil `name`, geladen und geprüft wie vor einem Start; für die
+/// Doctor-Zeile `agent_install` (GitHub #188), die es ohne Dienst braucht.
+///
+/// # Errors
+///
+/// `CONFIG_001`, wenn es kein solches Profil gibt, und die Befunde von
+/// [`SandboxProfile::load_validated`].
+pub fn load_profile(
+    paths: &humanitl_config::Paths,
+    name: &str,
+) -> Result<SandboxProfile, Diagnostic> {
+    let (path, _) = sandbox_profile_path(paths, name)?;
+    SandboxProfile::load_validated(&path, &MountPolicy::from_paths(paths))
+}
+
+/// Wo das Sandbox-Profil `name` liegt, und woher es kommt; siehe
+/// `Inner::profile_path`. Eine freie Funktion, weil auch die Doctor-Zeile
+/// `agent_install` das Profil braucht, ohne dass ein Dienst läuft (GitHub
+/// #188).
+fn sandbox_profile_path(
+    paths: &humanitl_config::Paths,
+    name: &str,
+) -> Result<(PathBuf, v1::ValueOrigin), Diagnostic> {
+    check_profile_name(name)?;
+    let file = format!("{name}.toml");
+    let own = paths.profiles_dir().join("sandbox").join(&file);
+    if own.is_file() {
+        return Ok((own, v1::ValueOrigin::User));
+    }
+    let mut candidates = vec![own];
+    candidates.extend(tree_dirs().map(|dir| dir.join(&file)));
+    candidates.extend(
+        PROFILE_DIRS
+            .iter()
+            .map(|dir| Path::new(dir).join(PROFILE_SUBDIR).join(&file)),
+    );
+    candidates
+        .iter()
+        .find(|path| path.is_file())
+        .map(|path| (path.clone(), v1::ValueOrigin::Profile))
+        .ok_or_else(|| {
+            let looked = candidates
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Diagnostic::builder(codes::CONFIG_001, Severity::Blocking)
+                .why(format!(
+                    "no sandbox profile {name}; looked at {looked}. A profile from the \
+                     working directory is not searched"
+                ))
+                .fix(FixAction::ChangeSetting {
+                    key: "sandbox.profile".to_owned(),
+                    value: "default".to_owned(),
+                })
+                .build()
+        })
 }
 
 /// Was von der laufenden Sandbox bekannt ist.

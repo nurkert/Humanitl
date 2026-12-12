@@ -46,6 +46,7 @@ static SIGNED: KnownAgent = KnownAgent {
         credential_file: None,
         install: Some(InstallRecipe {
             script: STAND_IN_SCRIPT,
+            host_programs: &[],
             hosts: &[InstallHost {
                 host: "downloads.standin.test",
                 evidence: "https://standin.test/docs",
@@ -84,6 +85,7 @@ static UNSIGNED: KnownAgent = KnownAgent {
         credential_file: None,
         install: Some(InstallRecipe {
             script: STAND_IN_SCRIPT,
+            host_programs: &[],
             hosts: &[InstallHost {
                 host: "downloads.standin.test",
                 evidence: "https://standin.test/docs",
@@ -608,7 +610,7 @@ fn a_failed_run_takes_nothing_over() {
         let before = snapshot(&fixture.agents());
         let found = run.commit_at(ok, "t").unwrap_err();
         assert_eq!(snapshot(&fixture.agents()), before);
-        assert!(found.why.contains("sudo"), "{}", found.why);
+        assert!(found.why.contains("exit status 1"), "{}", found.why);
         found
     });
 }

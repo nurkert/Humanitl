@@ -46,6 +46,70 @@ fn concurrent_writes_of_one_file_all_succeed() {
     assert_eq!(left.len(), 1, "staged files left behind: {left:?}");
 }
 
+/// GitHub #188: Nur ein Backend, das eine Sitzung aus einem Abbild startet,
+/// sieht die Systemordner des Rechners nicht. Die Antwort aus der
+/// Konfiguration ([`crate::sees_host_system`]) und die des gebauten Backends
+/// ([`crate::Backend::sees_host_system`]) stimmen überein, und ein Abbild,
+/// das nur eingestellt, aber nicht die Wurzel ist, ändert nichts.
+///
+/// Mutationsbeweis: Antwortet `PodmanBackend::sees_host_system` immer `true`,
+/// scheitert die Prüfung des gebauten Backends unter dem Abbild.
+#[test]
+fn only_a_session_from_an_image_does_not_see_the_host_system() {
+    use humanitl_config::{MinIsolation, SandboxBackendName, SandboxRef};
+
+    use crate::{Backend, backend_name, choose_backend, sees_host_system};
+
+    const IMAGE: &str = "registry.test/base@sha256:\
+         0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("empty-bin")).unwrap();
+    // No program on this path: nothing is searched and nothing starts.
+    let paths = Paths::new(humanitl_config::Env::from_pairs([
+        ("HOME", dir.path().to_string_lossy().into_owned()),
+        (
+            "PATH",
+            dir.path().join("empty-bin").to_string_lossy().into_owned(),
+        ),
+    ]));
+    let built = |sandbox: &SandboxRef| {
+        Backend::fallback(backend_name(sandbox.backend), paths.clone(), sandbox)
+            .expect("the fallback asks no system")
+            .sees_host_system()
+    };
+
+    let host_root = SandboxRef {
+        backend: SandboxBackendName::Podman,
+        ..SandboxRef::default()
+    };
+    assert!(sees_host_system(&host_root, "auto"));
+    assert!(built(&host_root));
+
+    let from_image = with_image_root(&host_root, IMAGE);
+    assert!(!sees_host_system(&from_image, "auto"));
+    assert!(!built(&from_image));
+
+    // An image that is only named, for pulling, is not the root.
+    let mut named = host_root.clone();
+    named.podman.image = Some(IMAGE.to_owned());
+    assert!(sees_host_system(&named, "auto"));
+    assert!(built(&named));
+
+    // The platform's own backend never starts from an image, whatever the
+    // group of the engine says.
+    let platform = with_image_root(&SandboxRef::default(), IMAGE);
+    assert!(sees_host_system(&platform, "auto"));
+    assert!(built(&platform));
+
+    // A choice that fails starts nothing; the answer is the host's.
+    let below = SandboxRef {
+        min_isolation: MinIsolation::Kernel,
+        ..from_image
+    };
+    assert!(choose_backend(&below, "auto").is_err());
+    assert!(sees_host_system(&below, "auto"));
+}
+
 /// Gegen den Host prüft der Start nur, was gesetzt ist (HUM-501): Ein
 /// abgeleiteter Wert liegt nie über dem Host, auch nicht die Untergrenze
 /// von 256 MiB auf einem Host, der weniger nennt.

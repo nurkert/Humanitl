@@ -1,0 +1,1061 @@
+//! The host programs an install run needs, looked up before the run starts
+//! (GitHub #188).
+//!
+//! The sandbox of an install or update brings no programs: it sees the
+//! host's `/usr` read-only, and the recipe's script downloads and unpacks
+//! with what lies there (`curl`, `tar` with `gzip` or `unzip`,
+//! `sha256sum`). Where the
+//! vendor signs, the daemon checks the signature with the host's `gpg`
+//! ([`super::verify`]). On a machine that was just set up one of them can be
+//! missing, a desktop install of Debian or Ubuntu has no `curl`, and the run
+//! then ended within a second with a status nobody could read.
+//!
+//! So the daemon looks each program up before any sandbox starts, and
+//! refuses with `AGENT_021`, which names every missing one:
+//!
+//! - A program of the script ([`InstallRecipe::host_programs`]) is looked up
+//!   **the way the run finds it**: in the `PATH` of the run's sandbox, over
+//!   the trees of the host that sandbox sees ([`HostSearch`]). The `PATH` of
+//!   the daemon says nothing about it: a `curl` in `~/.local/bin` is on the
+//!   daemon's path and not in the sandbox.
+//! - `gpg` is looked up the way [`super::verify::host_gpg`] finds it, in the
+//!   daemon's fixed places, because the daemon runs it, not the sandbox.
+//!
+//! A place the daemon cannot look into counts as found: a refusal needs
+//! evidence, and the run itself then names the cause (its last output is in
+//! `AGENT_011`). The same holds for a whole run whose sandbox does not start
+//! from the system folders of this computer
+//! ([`crate::Backend::sees_host_system`], a sandbox that starts from an
+//! image): what lies in `/usr` here says nothing about that run, so the
+//! programs of the script are not looked up ([`HostSearch::measures`]) and
+//! the doctor's line says "not measured". `gpg` is still checked: the daemon
+//! runs it on the host whatever the sandbox starts from.
+//!
+//! The fix is the install command of the system's package manager where
+//! `/etc/os-release` names the family
+//! ([`PackageManager::identified`]); elsewhere there is none, and the
+//! sentence says why. No character of `os-release` and no name out of a
+//! recipe reaches the command: the family selects one of four fixed verbs,
+//! and the package names are the ones of the table [`package`]. A program
+//! the table does not know gives no command at all.
+
+use std::path::Path;
+
+use humanitl_core::diagnostics::codes::{AGENT_021, DOCTOR_012};
+use humanitl_core::{Diagnostic, FixAction, Severity};
+
+use super::recipe::{HostPlatform, InstallRecipe, KnownAgent};
+use super::verify;
+use crate::agent::{SandboxLookup, SandboxView, effective_sandbox_path};
+use crate::os_release::PackageManager;
+use crate::profile::SandboxProfile;
+
+/// The program that checks a vendor's signature. The daemon runs it on the
+/// host; no script calls it.
+pub const GPG: &str = "gpg";
+
+/// The identifier of the line `humanitl doctor` shows for this check.
+pub const DOCTOR_ID: &str = "agent_install";
+
+/// Where the shell of a run looks when the profile sets no `[env].PATH`.
+///
+/// The run's command is `/bin/sh -c`, and a shell that starts without `PATH`
+/// takes a list of its own. Which one depends on the shell behind the host's
+/// `/bin/sh`. Measured on 2026-12-12 with `env -i <shell> -c 'echo $PATH'`
+/// on Debian:
+///
+/// - dash 0.5: `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`
+/// - bash 5 (also as `sh`):
+///   `/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:.`
+/// - busybox ash: `/sbin:/usr/sbin:/bin:/usr/bin`
+///
+/// The list here is their union without the relative entry. A refusal needs
+/// a program that no shell would find, so the lookup takes every place one
+/// of them searches; the C library's own list (`/bin:/usr/bin`,
+/// [`crate::agent::DEFAULT_SANDBOX_PATH`]) is part of it. An end-to-end test
+/// of the daemon holds the list to what the run's shell reports.
+pub const SHELL_DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// Where an install run looks for a program of the host: the trees its
+/// sandbox sees, and its search path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostSearch {
+    view: SandboxView,
+    path: String,
+    /// Whether the run's sandbox starts from the system folders of this
+    /// computer; without that nothing here can be looked up.
+    host_system: bool,
+}
+
+impl HostSearch {
+    /// The search of a run under `profile`: the profile without its
+    /// extensions (`mounts.extra_ro`, `mounts.extra_rw`), as a maintenance
+    /// run gets it, and the profile's `[env].PATH`; without one, the places
+    /// the run's shell then searches ([`SHELL_DEFAULT_PATH`]). `sandbox.env`
+    /// of `config.toml` does not reach a maintenance run and is not read
+    /// here; a test of the daemon holds a run to that.
+    #[must_use]
+    pub fn of_profile(profile: &SandboxProfile) -> Self {
+        let mut run = profile.clone();
+        run.mounts.extra_ro.clear();
+        run.mounts.extra_rw.clear();
+        let path = effective_sandbox_path(run.env.get("PATH").map(String::as_str))
+            .unwrap_or_else(|| SHELL_DEFAULT_PATH.to_owned());
+        Self {
+            view: SandboxView::of_platform(&run, None),
+            path,
+            host_system: true,
+        }
+    }
+
+    /// A search over `view` with the search path `path`.
+    #[must_use]
+    pub fn new(view: SandboxView, path: impl Into<String>) -> Self {
+        Self {
+            view,
+            path: path.into(),
+            host_system: true,
+        }
+    }
+
+    /// The same search for a run on a backend that answers `sees` to
+    /// [`crate::Backend::sees_host_system`]. With `false` the sandbox starts
+    /// from something else than this computer's system folders, and no
+    /// program of the script is looked up.
+    #[must_use]
+    pub fn seeing_host_system(mut self, sees: bool) -> Self {
+        self.host_system = sees;
+        self
+    }
+
+    /// Whether this search can say anything about the programs of a script:
+    /// `false` where the run's sandbox does not start from the system
+    /// folders of this computer.
+    #[must_use]
+    pub const fn measures(&self) -> bool {
+        self.host_system
+    }
+
+    /// The search path of the run, for a finding.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// Whether the run finds `program`. Only the absolute entries of the
+    /// path count: a relative one points into the run's work directory,
+    /// which is new and empty. A place that cannot be read counts as found,
+    /// and so does every program where the search cannot measure
+    /// ([`Self::measures`]).
+    #[must_use]
+    pub fn finds(&self, program: &str) -> bool {
+        if !self.host_system {
+            return true;
+        }
+        let mut unknown = false;
+        for entry in std::env::split_paths(&self.path) {
+            if !entry.is_absolute() {
+                continue;
+            }
+            match self.view.look_up(&entry.join(program)) {
+                SandboxLookup::Startable(_) => return true,
+                SandboxLookup::Unknown => unknown = true,
+                SandboxLookup::NotExecutable(_) | SandboxLookup::Missing => {}
+            }
+        }
+        unknown
+    }
+
+    /// The programs a run of `install` for the vendor's platform name
+    /// `platform` needs and does not find, in the recipe's order; `gpg` last,
+    /// when the recipe declares a signature and `gpg` is `None`
+    /// ([`super::verify::host_gpg`]).
+    #[must_use]
+    pub fn missing(
+        &self,
+        install: &InstallRecipe,
+        platform: &str,
+        gpg: Option<&Path>,
+    ) -> Vec<&'static str> {
+        let mut missing: Vec<&'static str> = install
+            .host_programs
+            .iter()
+            .filter(|program| program.needed_for(platform) && !self.finds(program.name))
+            .map(|program| program.name)
+            .collect();
+        if install.signature.is_some() && gpg.is_none() {
+            missing.push(GPG);
+        }
+        missing
+    }
+}
+
+/// The package that brings `program` with `manager`; `None` for a program
+/// this table does not know.
+///
+/// The table is closed on purpose. The names end up in a command a person
+/// runs with `sudo`, so each one is written here and none is taken from a
+/// recipe: a recipe that declares a new program gets no command until the
+/// program has a line here, and a test holds every recipe to that.
+///
+/// `gpg`: `gnupg` on Debian and its family (a metapackage that depends on
+/// the package `gpg`, which holds `/usr/bin/gpg`) and on Arch, `gnupg2` on
+/// Fedora and its family, `gpg2` on openSUSE. `sha256sum` comes with
+/// `coreutils` everywhere. `curl`, `tar`, `gzip` and `unzip` are packages of
+/// their own name in all four families.
+#[must_use]
+pub fn package(program: &str, manager: PackageManager) -> Option<&'static str> {
+    Some(match (program, manager) {
+        (GPG, PackageManager::Apt | PackageManager::Pacman) => "gnupg",
+        (GPG, PackageManager::Dnf) => "gnupg2",
+        (GPG, PackageManager::Zypper) => "gpg2",
+        ("sha256sum", _) => "coreutils",
+        ("curl", _) => "curl",
+        ("tar", _) => "tar",
+        ("gzip", _) => "gzip",
+        ("unzip", _) => "unzip",
+        _ => return None,
+    })
+}
+
+/// The command that installs the packages of `missing` with `manager`, each
+/// package once, in the order of `missing`.
+///
+/// # Errors
+///
+/// The programs [`package`] knows no package for. There is then no command:
+/// one that installs only a part would read as the whole fix.
+pub fn install_command<'a>(
+    missing: &[&'a str],
+    manager: PackageManager,
+) -> Result<String, Vec<&'a str>> {
+    let mut packages: Vec<&'static str> = Vec::new();
+    let mut unknown: Vec<&'a str> = Vec::new();
+    for program in missing {
+        match package(program, manager) {
+            Some(package) if !packages.contains(&package) => packages.push(package),
+            Some(_) => {}
+            None => unknown.push(program),
+        }
+    }
+    if unknown.is_empty() {
+        Ok(manager.install_packages(&packages))
+    } else {
+        Err(unknown)
+    }
+}
+
+/// `AGENT_021`: `what` ("the install of `OpenCode`") needs the programs
+/// `missing`, and no sandbox was started. `manager` is the package manager
+/// `os-release` names ([`PackageManager::identified`]); without one, or for
+/// a program [`package`] knows no package for, the finding carries no
+/// command and says why.
+#[must_use]
+pub fn refused(
+    what: &str,
+    missing: &[&'static str],
+    search: &HostSearch,
+    manager: Option<PackageManager>,
+    severity: Severity,
+) -> Diagnostic {
+    let script: Vec<&str> = missing
+        .iter()
+        .copied()
+        .filter(|name| *name != GPG)
+        .collect();
+    let mut looked = Vec::new();
+    if !script.is_empty() {
+        looked.push(format!(
+            "the sandbox of such a session looks for {} in {} and sees only the system folders of this computer",
+            script.join(", "),
+            search.path()
+        ));
+    }
+    if missing.contains(&GPG) {
+        looked.push(format!(
+            "the background service checks the vendor's signature with gpg and looks for it at {}",
+            verify::GPG_PLACES.join(", ")
+        ));
+    }
+    let (command, no_command) = match manager.map(|manager| install_command(missing, manager)) {
+        Some(Ok(command)) => (Some(command), String::new()),
+        Some(Err(unknown)) => (
+            None,
+            format!(
+                "; no package is known here for {}, so no install command is offered: install \
+                 them with the package manager of this system",
+                unknown.join(", ")
+            ),
+        ),
+        None => (
+            None,
+            "; /etc/os-release names no system that installs with apt, dnf, pacman or zypper, so \
+             no install command is offered: install them with the package manager of this system"
+                .to_owned(),
+        ),
+    };
+    let found = Diagnostic::builder(AGENT_021, severity).why(format!(
+        "{what} needs programs of this computer that are missing: {}; {}; no sandbox was started, \
+         and the isolated installation is as it was{no_command}",
+        missing.join(", "),
+        looked.join(", and ")
+    ));
+    match command {
+        Some(command) => found.fix(FixAction::CopyCommand(command)),
+        None => found,
+    }
+    .build()
+}
+
+/// What the line `agent_install` of `humanitl doctor` says: the same lookup
+/// as before a run, for every agent that has an install recipe.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DoctorLine {
+    /// What was found, in one line.
+    pub evidence: String,
+    /// `AGENT_021` as a warning when a program is missing, `DOCTOR_012`
+    /// when nothing could be looked at ([`unmeasured`]); `None` when all are
+    /// there or nothing is to check.
+    pub warning: Option<Diagnostic>,
+}
+
+/// Why the line is "not measured" where the run's sandbox does not start
+/// from the system folders of this computer.
+pub const NOT_FROM_HOST: &str = "the sandbox of a maintenance session starts from an image and \
+                                 not from the system folders of this computer, so the programs \
+                                 an install needs are looked for in the image";
+
+/// The line of a check that looked at nothing: "not measured" with the
+/// reason `why`, and `DOCTOR_012` as a warning, never an `OK`
+/// ([`crate::doctor::NOT_MEASURED`]). `fix` is what a person can do about
+/// it, where there is something.
+#[must_use]
+pub fn unmeasured(why: &str, fix: Option<FixAction>) -> DoctorLine {
+    let found = Diagnostic::builder(DOCTOR_012, Severity::Warning).why(format!(
+        "the check {DOCTOR_ID} could not be performed: {why}"
+    ));
+    DoctorLine {
+        evidence: format!("{}: {why}", crate::doctor::NOT_MEASURED),
+        warning: Some(
+            match fix {
+                Some(fix) => found.fix(fix),
+                None => found,
+            }
+            .build(),
+        ),
+    }
+}
+
+/// Looks up the host programs of every agent in `agents` that installs on
+/// `platform`, and `gpg` as `gpg` says ([`super::verify::host_gpg`]).
+///
+/// A warning, never a failure: no start of a session depends on these
+/// programs, only an install or update in isolation. Under macOS there is
+/// nothing to check: install runs are refused there (`AGENT_015`). Where
+/// `search` cannot measure ([`HostSearch::measures`]) the line says so
+/// ([`NOT_FROM_HOST`]) unless `gpg` is missing, which is then the finding.
+#[must_use]
+pub fn doctor_line(
+    agents: &[KnownAgent],
+    platform: Option<HostPlatform>,
+    search: &HostSearch,
+    gpg: Option<&Path>,
+    manager: Option<PackageManager>,
+) -> DoctorLine {
+    if cfg!(target_os = "macos") {
+        return DoctorLine {
+            evidence: "not needed on macOS: agents are not installed in isolation there yet"
+                .to_owned(),
+            warning: None,
+        };
+    }
+    let mut names: Vec<&str> = Vec::new();
+    let mut needed: Vec<&'static str> = Vec::new();
+    let mut missing: Vec<&'static str> = Vec::new();
+    for agent in agents {
+        let Some(install) = agent.recipe.and_then(|recipe| recipe.install) else {
+            continue;
+        };
+        let Some((_, vendor)) = install
+            .platforms
+            .iter()
+            .find(|(known, _)| Some(*known) == platform)
+        else {
+            continue;
+        };
+        names.push(agent.display_name);
+        let programs = install
+            .host_programs
+            .iter()
+            .filter(|program| program.needed_for(vendor))
+            .map(|program| program.name)
+            .chain(install.signature.map(|_| GPG));
+        for program in programs {
+            if !needed.contains(&program) {
+                needed.push(program);
+            }
+        }
+        for program in search.missing(&install, vendor, gpg) {
+            if !missing.contains(&program) {
+                missing.push(program);
+            }
+        }
+    }
+    if names.is_empty() {
+        return DoctorLine {
+            evidence: "no agent has a recipe for installing in isolation on this system".to_owned(),
+            warning: None,
+        };
+    }
+    let agents = names.join(", ");
+    if missing.is_empty() && !search.measures() {
+        return unmeasured(NOT_FROM_HOST, None);
+    }
+    if missing.is_empty() {
+        return DoctorLine {
+            evidence: format!(
+                "{} found for installing {agents} in isolation",
+                needed.join(", ")
+            ),
+            warning: None,
+        };
+    }
+    DoctorLine {
+        evidence: format!(
+            "{} missing for installing {agents} in isolation",
+            missing.join(", ")
+        ),
+        warning: Some(refused(
+            &format!("installing {agents} in isolation"),
+            &missing,
+            search,
+            manager,
+            Severity::Warning,
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::agent::Mount;
+    use crate::agent::depot::recipe::{
+        CLAUDE_INSTALL, CODEX_INSTALL, HostPlatform, HostProgram, KNOWN, OPENCODE_INSTALL,
+    };
+
+    /// One program every stand-in host of these tests has.
+    const PRESENT: &[HostProgram] = &[HostProgram::always("present")];
+
+    /// A program that is there and one that is not, `curl`, which has a
+    /// package; for the doctor's line, which has nothing to look up under
+    /// macOS.
+    #[cfg(not(target_os = "macos"))]
+    const ONE_MISSING: &[HostProgram] =
+        &[HostProgram::always("present"), HostProgram::always("curl")];
+
+    /// Programs that are needed for one platform only.
+    const BY_PLATFORM: &[HostProgram] = &[
+        HostProgram::always("present"),
+        HostProgram::always("no-such-program-188"),
+        HostProgram::only_for("no-such-unzip-188", ".zip"),
+        HostProgram::only_for("no-such-tar-188", ".tar.gz"),
+    ];
+
+    /// A host whose `/usr/bin` holds `present` (executable) and `plain` (a
+    /// file without the bit), and whose `home/bin`, which no sandbox sees,
+    /// holds `onlyhost`. The search is the bundled profile's: `/usr`
+    /// mounted, `/bin` a link to `usr/bin`.
+    fn host() -> (tempfile::TempDir, HostSearch) {
+        let dir = tempfile::tempdir().unwrap();
+        // Resolved: under macOS the temporary directory lies behind a link
+        // (`/var` to `/private/var`).
+        let root = dir.path().canonicalize().unwrap();
+        let put = |rel: &str, mode: u32| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        put("usr/bin/present", 0o755);
+        put("usr/bin/plain", 0o644);
+        put("home/bin/onlyhost", 0o755);
+        let view = SandboxView::new(
+            vec![Mount::new(root.join("usr"), "/usr")],
+            vec![(PathBuf::from("/bin"), PathBuf::from("usr/bin"))],
+        );
+        (dir, HostSearch::new(view, "/usr/local/bin:/usr/bin:/bin"))
+    }
+
+    fn recipe(programs: &'static [HostProgram]) -> InstallRecipe {
+        InstallRecipe {
+            host_programs: programs,
+            signature: None,
+            ..CLAUDE_INSTALL
+        }
+    }
+
+    /// The pitfall of the issue: the lookup is the run's, not the daemon's.
+    /// A program outside the sandbox's trees is missing although it exists
+    /// on the host, and one in `/usr/bin` is found through `/bin` too.
+    #[test]
+    fn a_program_is_looked_up_the_way_the_run_finds_it() {
+        let (dir, search) = host();
+        assert!(search.finds("present"));
+        assert!(!search.finds("no-such-program-188"));
+        assert!(
+            !search.finds("plain"),
+            "a file without the bit does not start"
+        );
+        assert!(dir.path().join("home/bin/onlyhost").is_file());
+        assert!(!search.finds("onlyhost"), "outside the sandbox's trees");
+
+        let through_link = HostSearch::new(search.view.clone(), "/bin");
+        assert!(through_link.finds("present"));
+        // A relative entry points into the run's empty work directory.
+        let relative = HostSearch::new(search.view.clone(), "usr/bin:");
+        assert!(!relative.finds("present"));
+    }
+
+    #[test]
+    fn every_missing_program_is_named_and_only_for_its_platform() {
+        let (_dir, search) = host();
+        let install = recipe(BY_PLATFORM);
+        assert_eq!(
+            search.missing(&install, "linux-x64.tar.gz", None),
+            ["no-such-program-188", "no-such-tar-188"]
+        );
+        assert_eq!(
+            search.missing(&install, "darwin-arm64.zip", None),
+            ["no-such-program-188", "no-such-unzip-188"]
+        );
+    }
+
+    /// `gpg` is the daemon's program: needed exactly when the recipe
+    /// declares a signature, and found where `verify` finds it.
+    #[test]
+    fn gpg_is_needed_exactly_for_a_signed_recipe() {
+        let (_dir, search) = host();
+        let signed = InstallRecipe {
+            host_programs: PRESENT,
+            ..CLAUDE_INSTALL
+        };
+        assert!(signed.signature.is_some());
+        assert_eq!(search.missing(&signed, "linux-x64", None), [GPG]);
+        assert!(
+            search
+                .missing(&signed, "linux-x64", Some(Path::new("/usr/bin/gpg")))
+                .is_empty()
+        );
+        assert!(
+            search
+                .missing(&recipe(PRESENT), "linux-x64", None)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_fix_is_the_command_of_the_package_manager_os_release_names() {
+        let (_dir, search) = host();
+        let missing = ["curl", "sha256sum", "unzip", GPG];
+        for (manager, command) in [
+            (
+                PackageManager::Apt,
+                "sudo apt install curl coreutils unzip gnupg",
+            ),
+            (
+                PackageManager::Dnf,
+                "sudo dnf install curl coreutils unzip gnupg2",
+            ),
+            (
+                PackageManager::Pacman,
+                "sudo pacman -S curl coreutils unzip gnupg",
+            ),
+            (
+                PackageManager::Zypper,
+                "sudo zypper install curl coreutils unzip gpg2",
+            ),
+        ] {
+            let found = refused(
+                "the install of Stand-in",
+                &missing,
+                &search,
+                Some(manager),
+                Severity::Error,
+            );
+            assert_eq!(found.code, AGENT_021);
+            assert_eq!(found.fix, Some(FixAction::CopyCommand(command.to_owned())));
+            assert_eq!(install_command(&missing, manager).as_deref(), Ok(command));
+            for program in missing {
+                assert!(found.why.contains(program), "{program} in {}", found.why);
+            }
+            assert!(found.why.contains("/usr/local/bin:/usr/bin:/bin"));
+            assert!(found.why.contains("/usr/bin/gpg"), "{}", found.why);
+            assert!(!found.why.contains("no install command"), "{}", found.why);
+        }
+    }
+
+    /// Two programs of one package give the package once.
+    #[test]
+    fn a_package_is_named_once() {
+        assert_eq!(
+            install_command(&["sha256sum", "sha256sum", "curl"], PackageManager::Apt).as_deref(),
+            Ok("sudo apt install coreutils curl")
+        );
+    }
+
+    /// Review of GitHub #188: no name out of a recipe becomes a package
+    /// name in a command a person runs with `sudo`. A program the table
+    /// does not know gives no command, not even for the programs it knows,
+    /// and the finding says why.
+    ///
+    /// Mutation proof: with a last arm in `package` that gives a package
+    /// for any name, a command is offered and this fails.
+    #[test]
+    fn a_program_without_a_package_gives_no_command_and_the_sentence_says_so() {
+        let (_dir, search) = host();
+        for manager in PackageManager::ALL {
+            assert_eq!(package("no-such-program-188", manager), None);
+            assert_eq!(package("curl; rm -rf ~", manager), None);
+            assert_eq!(
+                install_command(&["curl", "no-such-program-188"], manager),
+                Err(vec!["no-such-program-188"])
+            );
+            let found = refused(
+                "the install of Stand-in",
+                &["curl", "no-such-program-188"],
+                &search,
+                Some(manager),
+                Severity::Error,
+            );
+            assert_eq!(found.fix, None, "{found:?}");
+            assert!(
+                found.why.contains(
+                    "no package is known here for no-such-program-188, so no install command is \
+                     offered"
+                ),
+                "{}",
+                found.why
+            );
+            assert!(!found.why.contains("/etc/os-release"), "{}", found.why);
+        }
+    }
+
+    /// Every program a known recipe declares, and `gpg`, has its package
+    /// for every package manager: a recipe that grows a program without a
+    /// line in [`package`] would silently lose its fix command.
+    #[test]
+    fn every_declared_program_has_a_package_for_every_manager() {
+        let declared = KNOWN
+            .iter()
+            .filter_map(|agent| agent.recipe.and_then(|recipe| recipe.install))
+            .flat_map(|install| install.host_programs.iter().map(|program| program.name))
+            .chain([GPG]);
+        let mut seen = 0;
+        for program in declared {
+            seen += 1;
+            for manager in PackageManager::ALL {
+                let package = package(program, manager);
+                assert!(package.is_some(), "{program} with {manager:?}");
+                let package = package.unwrap();
+                assert!(
+                    !package.is_empty()
+                        && package
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+                    "{package:?} for {program}"
+                );
+            }
+        }
+        assert!(seen > 3, "the known recipes declare programs");
+    }
+
+    #[test]
+    fn without_a_known_family_there_is_no_command_and_the_sentence_says_so() {
+        let (_dir, search) = host();
+        let found = refused(
+            "the install of Stand-in",
+            &["curl"],
+            &search,
+            None,
+            Severity::Error,
+        );
+        assert_eq!(found.fix, None);
+        assert!(found.why.contains("curl"), "{}", found.why);
+        assert!(
+            found.why.contains("no install command is offered"),
+            "{}",
+            found.why
+        );
+        // Only what is missing is explained: no word about gpg here.
+        assert!(!found.why.contains("gpg"), "{}", found.why);
+    }
+
+    /// The words of a script that are commands: split at blanks and at the
+    /// shell's punctuation.
+    fn words(script: &str) -> Vec<&str> {
+        script
+            .split(|c: char| c.is_whitespace() || "()|;&$`\"'<>=".contains(c))
+            .filter(|word| !word.is_empty())
+            .collect()
+    }
+
+    /// The declared programs are data, and this holds them to the scripts:
+    /// every program beyond the POSIX utilities that a script of the daemon
+    /// calls is declared, and nothing is declared that the script does not
+    /// call. A recipe that grows a `jq` or a `wget` without declaring it
+    /// fails here.
+    #[test]
+    fn the_recipes_declare_what_their_scripts_call() {
+        const BEYOND_POSIX: &[&str] = &[
+            "curl",
+            "wget",
+            "tar",
+            "unzip",
+            "gzip",
+            "gunzip",
+            "xz",
+            "bzip2",
+            "zstd",
+            "sha256sum",
+            "shasum",
+            "openssl",
+            "gpg",
+            "gpgv",
+            "jq",
+            "python3",
+            "perl",
+            "node",
+            "npm",
+            "git",
+        ];
+        let recipes = [OPENCODE_INSTALL, CODEX_INSTALL, CLAUDE_INSTALL];
+        let known: Vec<InstallRecipe> = KNOWN
+            .iter()
+            .filter_map(|agent| agent.recipe.and_then(|recipe| recipe.install))
+            .collect();
+        assert_eq!(known.len(), recipes.len(), "a new recipe belongs here");
+        for install in known {
+            let called = words(install.script);
+            let declared: Vec<&str> = install.host_programs.iter().map(|p| p.name).collect();
+            for program in BEYOND_POSIX {
+                // GNU tar unpacks a `.tar.gz` through an external `gzip`
+                // (measured on 2026-12-12 with tar 1.35: without one on the
+                // path, `tar (child): gzip: Cannot exec`). A script that
+                // calls `tar -xzf` needs `gzip` without naming it.
+                let needed =
+                    called.contains(program) || (*program == "gzip" && called.contains(&"-xzf"));
+                assert_eq!(
+                    needed,
+                    declared.contains(program),
+                    "{program} in the script of {} and in its host_programs",
+                    install.source
+                );
+            }
+            for program in &declared {
+                assert!(
+                    BEYOND_POSIX.contains(program),
+                    "{program} is declared and not in the list of this test"
+                );
+            }
+            // No script calls gpg; the daemon does.
+            assert!(!declared.contains(&GPG));
+        }
+    }
+
+    /// `OpenCode` unpacks a `.tar.gz` with `tar` and its `gzip` on Linux
+    /// and a `.zip` with `unzip` on macOS: a Linux host without `unzip`
+    /// installs it.
+    #[test]
+    fn opencode_needs_tar_on_linux_and_unzip_only_for_a_zip() {
+        let platform = |wanted: HostPlatform| {
+            OPENCODE_INSTALL
+                .platforms
+                .iter()
+                .find(|(platform, _)| *platform == wanted)
+                .map(|(_, name)| *name)
+                .unwrap()
+        };
+        let needed = |name: &str| -> Vec<&str> {
+            OPENCODE_INSTALL
+                .host_programs
+                .iter()
+                .filter(|program| program.needed_for(name))
+                .map(|program| program.name)
+                .collect()
+        };
+        assert_eq!(
+            needed(platform(HostPlatform::LinuxX64)),
+            ["curl", "sha256sum", "tar", "gzip"]
+        );
+        let codex: Vec<&str> = CODEX_INSTALL
+            .host_programs
+            .iter()
+            .filter(|program| program.needed_for("x86_64-unknown-linux-musl"))
+            .map(|program| program.name)
+            .collect();
+        assert_eq!(codex, ["curl", "sha256sum", "tar", "gzip"]);
+        assert_eq!(
+            needed(platform(HostPlatform::MacArm64)),
+            ["curl", "sha256sum", "unzip"]
+        );
+    }
+
+    /// The doctor's line: one lookup for every agent with a recipe, a
+    /// warning that names what is missing, and nothing to say where no agent
+    /// installs.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_doctor_line_warns_about_every_missing_program() {
+        use crate::agent::depot::recipe::DepotRecipe;
+        let (_dir, search) = host();
+        let stand_in = |install: InstallRecipe| KnownAgent {
+            id: "standin",
+            display_name: "Stand-in",
+            recipe: Some(DepotRecipe {
+                install: Some(install),
+                ..KNOWN
+                    .iter()
+                    .find_map(|agent| agent.recipe)
+                    .expect("a known agent has a recipe")
+            }),
+            ..KNOWN[0]
+        };
+        let signed = stand_in(InstallRecipe {
+            host_programs: ONE_MISSING,
+            ..CLAUDE_INSTALL
+        });
+        let line = doctor_line(
+            &[signed],
+            Some(HostPlatform::LinuxX64),
+            &search,
+            None,
+            Some(PackageManager::Dnf),
+        );
+        assert_eq!(
+            line.evidence,
+            "curl, gpg missing for installing Stand-in in isolation"
+        );
+        let warning = line.warning.unwrap();
+        assert_eq!(warning.code, AGENT_021);
+        assert_eq!(warning.severity, Severity::Warning);
+        assert_eq!(
+            warning.fix,
+            Some(FixAction::CopyCommand(
+                "sudo dnf install curl gnupg2".to_owned()
+            ))
+        );
+
+        let fine = stand_in(InstallRecipe {
+            host_programs: PRESENT,
+            ..CLAUDE_INSTALL
+        });
+        let line = doctor_line(
+            &[fine],
+            Some(HostPlatform::LinuxX64),
+            &search,
+            Some(Path::new("/usr/bin/gpg")),
+            None,
+        );
+        assert_eq!(
+            line.evidence,
+            "present, gpg found for installing Stand-in in isolation"
+        );
+        assert_eq!(line.warning, None);
+
+        // No recipe for this platform, or no agent at all: nothing to check.
+        for line in [
+            doctor_line(&[fine], None, &search, None, None),
+            doctor_line(&[], Some(HostPlatform::LinuxX64), &search, None, None),
+        ] {
+            assert_eq!(line.warning, None);
+            assert!(
+                line.evidence.starts_with("no agent has a recipe"),
+                "{}",
+                line.evidence
+            );
+        }
+    }
+
+    /// Review of GitHub #188: a sandbox that starts from an image does not
+    /// see `/usr` of this computer. A host without a program of the script
+    /// then refuses nothing, because the run finds the program in the image
+    /// or names its own cause; `gpg` is still checked, the daemon runs it
+    /// here.
+    ///
+    /// Mutation proof: without the early return in `finds` the first
+    /// assertion fails with the two missing programs.
+    #[test]
+    fn a_run_that_does_not_start_from_this_computer_skips_the_scripts_programs() {
+        let (_dir, search) = host();
+        let install = recipe(BY_PLATFORM);
+        assert_eq!(
+            search.missing(&install, "linux-x64.tar.gz", None),
+            ["no-such-program-188", "no-such-tar-188"],
+            "the control: this host lacks them"
+        );
+        let elsewhere = search.seeing_host_system(false);
+        assert!(!elsewhere.measures());
+        assert!(
+            elsewhere
+                .missing(&install, "linux-x64.tar.gz", None)
+                .is_empty()
+        );
+        let signed = InstallRecipe {
+            host_programs: BY_PLATFORM,
+            ..CLAUDE_INSTALL
+        };
+        assert_eq!(elsewhere.missing(&signed, "linux-x64.tar.gz", None), [GPG]);
+        assert!(
+            elsewhere
+                .missing(&signed, "linux-x64.tar.gz", Some(Path::new("/usr/bin/gpg")))
+                .is_empty()
+        );
+        assert!(elsewhere.seeing_host_system(true).measures());
+    }
+
+    /// The doctor's line for such a run: "not measured" with the reason, a
+    /// warning with `DOCTOR_012` and never an `OK`; a missing `gpg` is still
+    /// the finding.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_doctor_line_is_not_measured_where_the_run_does_not_start_from_this_computer() {
+        use crate::agent::depot::recipe::DepotRecipe;
+        let (_dir, search) = host();
+        let elsewhere = search.seeing_host_system(false);
+        let needy = KnownAgent {
+            id: "standin",
+            display_name: "Stand-in",
+            recipe: Some(DepotRecipe {
+                install: Some(InstallRecipe {
+                    host_programs: ONE_MISSING,
+                    ..CLAUDE_INSTALL
+                }),
+                ..KNOWN
+                    .iter()
+                    .find_map(|agent| agent.recipe)
+                    .expect("a known agent has a recipe")
+            }),
+            ..KNOWN[0]
+        };
+        let line = doctor_line(
+            &[needy],
+            Some(HostPlatform::LinuxX64),
+            &elsewhere,
+            Some(Path::new("/usr/bin/gpg")),
+            Some(PackageManager::Apt),
+        );
+        assert_eq!(
+            line.evidence,
+            format!("{}: {NOT_FROM_HOST}", crate::doctor::NOT_MEASURED)
+        );
+        assert!(line.evidence.starts_with("not measured: "));
+        let warning = line.warning.expect("not measured is never an OK");
+        assert_eq!(warning.code, DOCTOR_012);
+        assert_eq!(warning.severity, Severity::Warning);
+        assert!(warning.why.contains(NOT_FROM_HOST), "{}", warning.why);
+        assert_eq!(warning.fix, None);
+
+        // Without gpg the line names it: that check does not depend on
+        // what the sandbox starts from.
+        let line = doctor_line(
+            &[needy],
+            Some(HostPlatform::LinuxX64),
+            &elsewhere,
+            None,
+            Some(PackageManager::Apt),
+        );
+        assert_eq!(
+            line.evidence,
+            "gpg missing for installing Stand-in in isolation"
+        );
+        let warning = line.warning.unwrap();
+        assert_eq!(warning.code, AGENT_021);
+        assert_eq!(
+            warning.fix,
+            Some(FixAction::CopyCommand("sudo apt install gnupg".to_owned()))
+        );
+        assert!(!warning.why.contains("curl"), "{}", warning.why);
+    }
+
+    /// Review of GitHub #188: a profile without `[env].PATH` leaves the
+    /// search to the run's shell, and the lookup then takes every place a
+    /// shell searches on its own, not only the C library's two.
+    ///
+    /// Mutation proof: with `DEFAULT_SANDBOX_PATH` as the fallback a program
+    /// in `/usr/local/bin` or `/usr/sbin` counts as missing and this fails.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn without_a_path_in_the_profile_the_search_is_the_shells_own() {
+        let bundled =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../profiles/sandbox/default.toml");
+        let mut profile: SandboxProfile =
+            toml::from_str(&std::fs::read_to_string(bundled).unwrap()).unwrap();
+        assert!(profile.env.remove("PATH").is_some());
+        let search = HostSearch::of_profile(&profile);
+        assert_eq!(search.path(), SHELL_DEFAULT_PATH);
+        let entries: Vec<&str> = SHELL_DEFAULT_PATH.split(':').collect();
+        // What dash, bash and busybox search without a `PATH`.
+        for shell_default in [
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin:.",
+            "/sbin:/usr/sbin:/bin:/usr/bin",
+            crate::agent::DEFAULT_SANDBOX_PATH,
+        ] {
+            for entry in shell_default.split(':').filter(|entry| *entry != ".") {
+                assert!(entries.contains(&entry), "{entry} of {shell_default}");
+            }
+        }
+        // A program only in a place the C library's list lacks is found.
+        let (dir, host) = host();
+        let sbin = HostSearch::new(host.view.clone(), SHELL_DEFAULT_PATH);
+        assert!(sbin.finds("present"));
+        let only_local = SandboxView::new(
+            vec![Mount::new(
+                dir.path().canonicalize().unwrap().join("usr/bin"),
+                "/usr/local/sbin",
+            )],
+            Vec::new(),
+        );
+        assert!(HostSearch::new(only_local.clone(), SHELL_DEFAULT_PATH).finds("present"));
+        assert!(
+            !HostSearch::new(only_local, crate::agent::DEFAULT_SANDBOX_PATH).finds("present"),
+            "the control: the C library's list does not reach it"
+        );
+    }
+
+    /// The bundled profile gives the search the issue describes: the host's
+    /// `/usr` and the profile's own `PATH`, without the profile's
+    /// extensions. Linux only: under macOS the search path and the view are
+    /// those of Seatbelt, which has no mounts.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_search_of_a_profile_leaves_its_extensions_out() {
+        let bundled =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../profiles/sandbox/default.toml");
+        let mut profile: SandboxProfile =
+            toml::from_str(&std::fs::read_to_string(bundled).unwrap()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("extra-tool-188");
+        std::fs::write(&tool, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        profile.mounts.extra_ro.push(dir.path().to_path_buf());
+        profile.env.insert(
+            "PATH".to_owned(),
+            format!("{}:/usr/bin", dir.path().display()),
+        );
+        let search = HostSearch::of_profile(&profile);
+        assert_eq!(search.path(), format!("{}:/usr/bin", dir.path().display()));
+        assert!(
+            !search.finds("extra-tool-188"),
+            "a maintenance run gets no extra mounts"
+        );
+        if Path::new("/usr/bin/env").is_file() {
+            assert!(search.finds("env"));
+        }
+    }
+}

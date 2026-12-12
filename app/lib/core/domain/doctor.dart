@@ -283,6 +283,11 @@ abstract final class DoctorCheckId {
   /// Read from the file; nothing is contacted.
   static const String rules = 'rules';
 
+  /// Are the programs of this computer there that installing an agent in
+  /// isolation needs (#188)? Looked up in the sandbox profile; nothing is
+  /// started.
+  static const String agentInstall = 'agent_install';
+
   /// Has the desktop a place for the tray icon?
   static const String tray = 'tray';
 

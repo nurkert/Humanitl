@@ -378,6 +378,13 @@ async fn local(
     humanitl_ipc::cloud::insert_doctor_line(&mut report, config, cloud_from);
     // Und die Zeile der Regel-Datei (HUM-561).
     humanitl_ipc::rules_doctor::insert_doctor_line(&mut report, &ctx.paths.rules_path());
+    // Die Programme dieses Rechners für eine Installation in Isolation
+    // (GitHub #188), gesucht im selben Sandbox-Profil wie vor einem Lauf,
+    // und nur, wenn das gewählte Backend die Sitzung aus den Systemordnern
+    // des Rechners startet.
+    let search = sandbox_profile(ctx, config)
+        .map(|profile| humanitl_ipc::agent_install::host_search(&config.sandbox, &profile));
+    humanitl_ipc::agent_install::insert_doctor_line(&mut report, search.as_ref());
     report.backends = local_backends(ctx, config, probe).await;
     report
 }
@@ -420,6 +427,17 @@ async fn local_backends(
     .unwrap_or_default()
 }
 
+/// Das Sandbox-Profil der Konfiguration, geladen und geprüft wie vor einem
+/// Start; `None`, wenn es sich nicht lesen lässt.
+fn sandbox_profile(
+    ctx: &Context,
+    config: &humanitl_config::Config,
+) -> Option<humanitl_sandbox::SandboxProfile> {
+    let policy = humanitl_sandbox::MountPolicy::from_paths(&ctx.paths);
+    let path = crate::cmd::sandbox::profile_path(ctx, &config.sandbox.profile).ok()?;
+    humanitl_sandbox::SandboxProfile::load_validated(&path, &policy).ok()
+}
+
 /// Die Sicht der Sandbox auf den Dateibaum und ihr Suchpfad, aus dem Profil.
 ///
 /// Ein leeres Ergebnis heißt „unbekannt": Lässt sich das Profil nicht lesen,
@@ -429,11 +447,7 @@ fn sandbox_view(
     ctx: &Context,
     config: &humanitl_config::Config,
 ) -> (humanitl_sandbox::SandboxView, Option<String>) {
-    let policy = humanitl_sandbox::MountPolicy::from_paths(&ctx.paths);
-    let Ok(path) = crate::cmd::sandbox::profile_path(ctx, &config.sandbox.profile) else {
-        return (humanitl_sandbox::SandboxView::default(), None);
-    };
-    let Ok(profile) = humanitl_sandbox::SandboxProfile::load_validated(&path, &policy) else {
+    let Some(profile) = sandbox_profile(ctx, config) else {
         return (humanitl_sandbox::SandboxView::default(), None);
     };
     // `sandbox.env` gewinnt über das `[env]` des Profils, genau wie beim

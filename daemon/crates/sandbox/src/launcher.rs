@@ -47,6 +47,16 @@ pub trait SandboxBackend: Send + Sync {
     /// Wie stark dieses Backend die Sandbox vom Host trennt.
     fn isolation(&self) -> IsolationLevel;
 
+    /// Ob eine Sitzung dieses Backends aus den Systemordnern des Rechners
+    /// startet (GitHub #188): Ihr `/usr` ist dann das des Rechners, so wie
+    /// das Sandbox-Profil es einhängt, und ein Programm, das ein Skript in
+    /// der Sitzung aufruft, ist eines dieses Rechners. `false` für ein
+    /// Backend, das die Sitzung aus einem Abbild startet: Was hier in `/usr`
+    /// liegt, sagt dann nichts darüber, was die Sitzung findet.
+    fn sees_host_system(&self) -> bool {
+        true
+    }
+
     /// Ob diese Sitzung eine Wegwerf-Sandbox bekommen kann (HUM-357):
     /// dieselben Bedingungen, die der Start einer Wegwerf-Sandbox prüft, ohne
     /// etwas anzulegen. Die Auflösung von `sandbox.mode = "auto"` fragt sie

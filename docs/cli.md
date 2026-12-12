@@ -1074,6 +1074,19 @@ The identifiers stay the same, so `--json` reads alike on both systems. What is 
 app and not on `PATH`:
 `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl doctor`.
 
+### The line `agent_install`
+
+Beside these, the line `agent_install` says whether the programs of this computer are there that
+installing an agent in isolation needs (`humanitl agents install`): `curl`, `tar` with `gzip` or
+`unzip`, and `sha256sum`, looked up in the search path of the sandbox over the folders of this
+computer the sandbox sees, and `gpg` where a vendor signs. A missing one is `warn` with `AGENT_021`
+and, where `/etc/os-release` names the system, the install command of its package manager. Where
+the sandbox starts from an image and not from the folders of this computer, the programs an install
+needs are the image's: the line is then `warn` with `DOCTOR_012` and "not measured", and only a
+missing `gpg` is named, because the background service starts it on this computer. The line is
+never `fail`: no session needs these programs. On macOS it is `ok` with "not needed on macOS",
+because agents are not installed in isolation there yet.
+
 ### What a line means
 
 Every line that is not `ok` carries a `Diagnostic` with code, reason and

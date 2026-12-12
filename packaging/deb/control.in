@@ -4,7 +4,7 @@ Architecture: amd64
 Maintainer: Niko Burkert <humanitl@nurkert.de>
 Installed-Size: @INSTALLED_SIZE@
 Depends: @DEPENDS@
-Recommends: libsecret-tools, podman, uidmap
+Recommends: libsecret-tools, podman, uidmap, curl, gpg
 Suggests: opencode, qemu-system-x86, virtiofsd, vhost-device-vsock
 Section: net
 Priority: optional

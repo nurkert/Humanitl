@@ -89,6 +89,19 @@ impl BlockResponse {
 /// weiter.
 #[must_use]
 pub fn sanitize_note(note: &str) -> String {
+    let cleaned = sanitize_text(note);
+    let capped: String = cleaned.chars().take(NOTE_MAX_CHARS).collect();
+    capped.trim_end().to_owned()
+}
+
+/// Säubert einen Text wie [`sanitize_note`], aber ohne ihn zu kürzen.
+///
+/// Für Aufrufer, die selbst kürzen und dabei das Ende behalten wollen, etwa
+/// das Ende der Ausgabe eines Laufs (GitHub #188): Wer erst kürzt und dann
+/// säubert, schneidet womöglich mitten durch etwas, das erst die Säuberung
+/// wieder zusammenfügt. Die Länge begrenzt der Aufrufer.
+#[must_use]
+pub fn sanitize_text(note: &str) -> String {
     let mut out = String::new();
     let mut last_was_space = false;
     let mut marks = 0_usize;
@@ -118,8 +131,7 @@ pub fn sanitize_note(note: &str) -> String {
         }
         out.push(ch);
     }
-    let capped: String = out.trim().chars().take(NOTE_MAX_CHARS).collect();
-    capped.trim_end().to_owned()
+    out.trim().to_owned()
 }
 
 /// Beschränkt eine gesäuberte Notiz auf das, was ein Header-Wert tragen darf.
@@ -259,7 +271,7 @@ mod tests {
 
     use super::{
         MAX_COMBINING_MARKS, NOTE_MAX_CHARS, block_response, failed_response, note_header_value,
-        sanitize_note,
+        sanitize_note, sanitize_text,
     };
     use crate::flow::{BlockReason, UpstreamError};
     use crate::host::HostName;
@@ -379,6 +391,24 @@ mod tests {
         );
         assert!(sanitized.ends_with('a'), "{sanitized}");
         assert!(sanitize_note(&"x".repeat(600)).chars().count() <= NOTE_MAX_CHARS);
+    }
+
+    /// GitHub #188: dieselbe Säuberung ohne die Kürzung, für Aufrufer, die
+    /// das Ende behalten.
+    #[test]
+    fn sanitize_text_cleans_like_a_note_and_cuts_nothing() {
+        let long = format!(
+            " a\u{200b}b\r\n{}\u{0007}END ",
+            "x".repeat(2 * NOTE_MAX_CHARS)
+        );
+        let cleaned = sanitize_text(&long);
+        assert_eq!(cleaned.chars().count(), 3 + 2 * NOTE_MAX_CHARS + 3);
+        assert!(cleaned.starts_with("ab x"), "{cleaned}");
+        assert!(cleaned.ends_with("xEND"), "{cleaned}");
+        assert_eq!(
+            sanitize_note(&long),
+            cleaned.chars().take(NOTE_MAX_CHARS).collect::<String>()
+        );
     }
 
     #[test]

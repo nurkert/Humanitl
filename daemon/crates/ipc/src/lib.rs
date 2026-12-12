@@ -383,6 +383,7 @@ pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/humanitl.v1.rs"));
 }
 
+pub mod agent_install;
 pub mod agents;
 pub mod app_requests;
 pub mod audit;

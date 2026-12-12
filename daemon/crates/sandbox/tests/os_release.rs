@@ -439,3 +439,77 @@ fn the_paths_are_the_documented_ones() {
 fn the_command_of_this_machine_is_one_of_the_four() {
     assert_is_a_fixed_command(install_command());
 }
+
+// ---- Ohne zu raten, und mit eigenen Paketen (GitHub #188) ----
+
+/// `identify` nennt die Familie, wo `ID` oder `ID_LIKE` sie nennt, und sonst
+/// keine: Ein Befund, der einen Befehl anbietet, rät ihn nicht.
+#[test]
+fn an_unknown_system_is_identified_as_none() {
+    for (text, expected) in [
+        ("ID=debian\n", Some(PackageManager::Apt)),
+        ("ID=fedora\n", Some(PackageManager::Dnf)),
+        ("ID=arch\n", Some(PackageManager::Pacman)),
+        ("ID=\"opensuse-tumbleweed\"\n", Some(PackageManager::Zypper)),
+        (
+            "ID=pop\nID_LIKE=\"ubuntu debian\"\n",
+            Some(PackageManager::Apt),
+        ),
+        ("ID=nixos\n", None),
+        ("ID=alpine\nID_LIKE=musl\n", None),
+        ("", None),
+        ("NAME=Something\n", None),
+    ] {
+        assert_eq!(PackageManager::identify(text), expected, "{text:?}");
+        // Die ratende Auswahl bleibt, wie sie war: `apt`, wo nichts passt.
+        assert_eq!(
+            PackageManager::from_os_release(text),
+            expected.unwrap_or(PackageManager::Apt),
+            "{text:?}"
+        );
+    }
+}
+
+/// Aus Dateien: Die erste lesbare entscheidet, eine fehlende ist `None`.
+#[test]
+fn files_are_identified_without_a_guess() {
+    let dir = tempfile::tempdir().unwrap();
+    let unknown = fixture(dir.path(), "unknown", "ID=nixos\n");
+    let fedora = fixture(dir.path(), "fedora", "ID=fedora\n");
+    let missing = dir.path().join("missing");
+    assert_eq!(
+        PackageManager::identified_in(&[&missing, &fedora]),
+        Some(PackageManager::Dnf)
+    );
+    // Eine lesbare Datei beendet die Suche, auch wenn sie keine Familie nennt.
+    assert_eq!(PackageManager::identified_in(&[&unknown, &fedora]), None);
+    assert_eq!(PackageManager::identified_in(&[&missing]), None);
+    assert_eq!(PackageManager::identified_in::<&Path>(&[]), None);
+}
+
+/// Der Befehl für eigene Pakete: dasselbe feste Verb wie für `bubblewrap`,
+/// die Pakete dahinter in ihrer Reihenfolge.
+#[test]
+fn the_install_command_for_packages_has_the_fixed_verb() {
+    for (manager, literal) in EXPECTED_COMMANDS {
+        let verb = literal.strip_suffix(" bubblewrap").unwrap();
+        assert_eq!(manager.install_packages(&["bubblewrap"]), literal);
+        assert_eq!(
+            manager.install_packages(&["curl", "gnupg"]),
+            format!("{verb} curl gnupg")
+        );
+    }
+}
+
+/// Eine feindliche `os-release` wählt höchstens eine der vier Familien; in
+/// den Befehl für eigene Pakete kommt kein Zeichen aus ihr.
+#[test]
+fn a_hostile_id_never_reaches_the_command_for_packages() {
+    let hostile = "ID=x\"; touch /tmp/pwned; \"\nID_LIKE=\"debian; rm -rf ~\"\n";
+    let command =
+        PackageManager::identify(hostile).map(|manager| manager.install_packages(&["curl"]));
+    assert!(
+        matches!(command.as_deref(), None | Some("sudo apt install curl")),
+        "{command:?}"
+    );
+}

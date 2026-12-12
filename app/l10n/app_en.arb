@@ -5250,5 +5250,11 @@
   "settingsReadOnlyFrozen": "Read only: changes wait until the background service answers again.",
   "@settingsReadOnlyFrozen": {"description": "Line over the settings page while the connection to the background service is frozen (#149): the page can be read, nothing in it can be changed."},
   "agentSetupFrozen": "Last known state: no step runs until the background service answers again.",
-  "@agentSetupFrozen": {"description": "Line over the guided agent setup in the start window while the connection to the background service is frozen (#149): the steps are shown, none of them can run."}
+  "@agentSetupFrozen": {"description": "Line over the guided agent setup in the start window while the connection to the background service is frozen (#149): the steps are shown, none of them can run."},
+  "diagAGENT021Title": "Program for installing an agent is missing",
+  "@diagAGENT021Title": {"description": "Title of the diagnostic AGENT_021 (docs/DIAGNOSTICS.md, #188): installing or updating an agent in isolation needs programs of this computer (curl, tar, gpg), and at least one is missing; no sandbox was started."},
+  "diagAGENT021Why": "Installing an agent in isolation downloads and unpacks with programs of this computer, and at least one of them is missing. Nothing was started, and the agent installed in isolation is as it was. The message names the missing programs.",
+  "@diagAGENT021Why": {"description": "Generic cause of AGENT_021. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "doctorCheckAgentInstall": "Programs for installing agents",
+  "@doctorCheckAgentInstall": {"description": "Heading of the doctor line `agent_install` (#188): whether the programs of this computer are there that installing an agent in isolation needs (curl, tar, gpg)."}
 }
