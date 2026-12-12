@@ -427,7 +427,7 @@ Appearance of the interface. Key \fBui.theme\fR, type dark | light | system, def
 .SS update
 .TP
 \fB\-\-update\-check\fR[=\fItrue|false\fR]
-Asks GitHub (\fBapi.github.com\fR, \fBgithub.com\fR) at most once a day whether there is a newer release, and checks its signed manifest. Only what every download sends is sent; nothing is installed without a click. When off, the background service asks only when someone checks explicitly (\fBhumanitl update check\fR, "Check now"). The profile in the repository cannot set the key. Key \fBupdate.check\fR, type boolean, default \fBtrue\fR, environment \fBHUMANITL_UPDATE__CHECK\fR.
+Asks GitHub (\fBapi.github.com\fR, \fBgithub.com\fR) at most once a day whether there is a newer release, and checks its signed manifest. Only what every download sends is sent; nothing is installed without a click. Off is the default: then the background service asks only when someone checks explicitly (\fBhumanitl update check\fR, "Check now"). Whoever wrote \fBcheck = true\fR into their \fBconfig.toml\fR keeps the daily question. The profile in the repository cannot set the key. Key \fBupdate.check\fR, type boolean, default \fBfalse\fR, environment \fBHUMANITL_UPDATE__CHECK\fR.
 .SH ENVIRONMENT
 .TP
 \fBHUMANITL_SECTION__KEY\fR

@@ -103,6 +103,28 @@ const SESSION_ENV_KEYS: &[&str] = &[
     "DBUS_SESSION_BUS_ADDRESS",
 ];
 
+/// Die Schalter, mit denen `<agent> --version` auf dem Host startet
+/// (GitHub #204).
+///
+/// Die Probe der Version läuft, ohne dass jemand in diesem Augenblick darum
+/// bittet: Die Einrichtung der App fragt `Doctor` von sich aus. Ob ein
+/// fremdes Programm dabei ins Netz geht, entscheidet Humanitl nicht; es setzt
+/// nur die Schalter, die die Adapter ohnehin für eine Session setzen und die
+/// die Hersteller dokumentieren (`docs/guides/agent-profiles.md`): keine
+/// Update-Prüfung, kein Nachladen eines Katalogs, kein Verkehr außer dem
+/// nötigen. Alle zugleich, gleich welcher Agent: Ein Programm liest nur
+/// seine eigenen.
+const AGENT_VERSION_ENV: &[(&str, &str)] = &[
+    (crate::agent::claude::ENV_NONESSENTIAL_TRAFFIC, "1"),
+    (crate::agent::claude::ENV_DISABLE_UPDATES, "1"),
+    (crate::agent::opencode::ENV_DISABLE_AUTOUPDATE, "true"),
+    (crate::agent::opencode::ENV_DISABLE_MODELS_FETCH, "true"),
+    (crate::agent::pi::ENV_OFFLINE, "1"),
+    (crate::agent::pi::ENV_SKIP_VERSION_CHECK, "1"),
+    (crate::agent::pi::ENV_TELEMETRY, "0"),
+    (crate::agent::agy::ENV_DISABLE_AUTO_UPDATE, "true"),
+];
+
 /// Mit welcher Umgebung ein Aufruf startet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RunEnv {
@@ -115,6 +137,9 @@ enum RunEnv {
     Empty,
     /// Die wenigen Variablen aus [`SESSION_ENV_KEYS`].
     Session,
+    /// Wie [`RunEnv::Session`], dazu [`AGENT_VERSION_ENV`]: für
+    /// `<agent> --version` (GitHub #204).
+    AgentVersion,
 }
 
 /// Die Argumente der Namensraum-Probe.
@@ -279,7 +304,7 @@ impl<'a> Probe<'a> {
                 let agent = scope.spawn(|| {
                     agent_program
                         .as_ref()
-                        .map(|program| self.run(program, &["--version"], RunEnv::Session))
+                        .map(|program| self.run(program, &["--version"], RunEnv::AgentVersion))
                 });
                 (
                     version.join().ok().flatten(),
@@ -648,12 +673,15 @@ impl<'a> Probe<'a> {
 
         let mut command = Command::new(program);
         command.args(args).env_clear();
-        if env == RunEnv::Session {
+        if env != RunEnv::Empty {
             for key in SESSION_ENV_KEYS {
                 if let Some(value) = self.env.non_empty(key) {
                     command.env(key, value);
                 }
             }
+        }
+        if env == RunEnv::AgentVersion {
+            command.envs(AGENT_VERSION_ENV.iter().copied());
         }
         let mut child = match command
             .stdin(Stdio::null())
@@ -1475,6 +1503,56 @@ mod tests {
         };
         assert_eq!(program, dir.path().join("opencode"));
         assert_eq!(version, Reading::Found("1.2.3".to_owned()));
+    }
+
+    /// `<agent> --version` startet mit den Schaltern gegen Update-Prüfung
+    /// und Nebenverkehr aus [`super::AGENT_VERSION_ENV`] (GitHub #204): Die
+    /// Einrichtung fragt den Doctor von sich aus, und der Agent soll dabei
+    /// nicht von sich aus ins Netz.
+    #[test]
+    fn the_agent_version_probe_carries_the_offline_switches() {
+        let dir = tempfile::tempdir().unwrap();
+        let line: Vec<String> = super::AGENT_VERSION_ENV
+            .iter()
+            .map(|(key, _)| format!("{key}=${{{key}:-unset}}"))
+            .collect();
+        script(
+            dir.path(),
+            "opencode",
+            &format!("echo \"{}\"", line.join(",")),
+        );
+        let env = env_with(&[("PATH", "/does/not/exist")]);
+        let (daemon, llm) = nothing();
+
+        let facts = probe(&env)
+            .with_sandbox(
+                crate::agent::SandboxView::same_path(vec![dir.path().to_path_buf()], Vec::new()),
+                Some(dir.path().display().to_string()),
+            )
+            .collect(daemon, llm);
+
+        let super::AgentFacts::Found { version, .. } = facts.agent else {
+            panic!("the fake agent must be found: {:?}", facts.agent);
+        };
+        let expected: Vec<String> = super::AGENT_VERSION_ENV
+            .iter()
+            .map(|(key, value)| format!("{key}={value}"))
+            .collect();
+        assert_eq!(version, Reading::Found(expected.join(",")));
+        for key in [
+            "PI_OFFLINE",
+            "DISABLE_UPDATES",
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
+            "OPENCODE_DISABLE_AUTOUPDATE",
+            "AGY_CLI_DISABLE_AUTO_UPDATE",
+        ] {
+            assert!(
+                super::AGENT_VERSION_ENV
+                    .iter()
+                    .any(|(name, _)| *name == key),
+                "{key} is missing from the version probe"
+            );
+        }
     }
 
     /// An agent in `~/.local/bin` is found although the daemon's PATH, the

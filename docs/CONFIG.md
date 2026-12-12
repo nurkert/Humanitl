@@ -312,7 +312,7 @@ Updates von Humanitl selbst (HUM-382).
 
 | Schlüssel | Typ | Vorgabe | Stufe | Projekt | Wirkung | Beschreibung |
 |---|---|---|---|---|---|---|
-| `update.check` | boolean | `true` | basic | denied | ja | Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus fragt der Hintergrunddienst nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen"). Das Profil im Repository kann den Schlüssel nicht setzen. |
+| `update.check` | boolean | `false` | basic | denied | ja | Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus ist die Vorgabe: Dann fragt der Hintergrunddienst nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen"). Wer `check = true` in seine `config.toml` geschrieben hat, behält die tägliche Frage. Das Profil im Repository kann den Schlüssel nicht setzen. |
 
 ## Alte Namen
 

@@ -1047,8 +1047,10 @@ eigenen Verbindungen von Humanitl tragen keinen Prompt und keine Datei des Agent
 damit jeder, der die Inferenz sperrt, weiß, was sonst hinausgeht:
 
 - die Update-Prüfung, höchstens einmal am Tag, bei GitHub
-  (Abschnitt „Updates from inside the app“ der englischen Fassung); ihr eigener
-  Schalter ist `update.check`, den die Sperre nicht ändert (ADR-0025);
+  (Abschnitt „Updates from inside the app“ der englischen Fassung), nur wenn ein Mensch sie
+  eingeschaltet hat; ihr eigener Schalter ist `update.check`, seit GitHub #204 aus als Vorgabe,
+  den die Sperre nicht ändert (ADR-0025, [Anfragen, die Humanitl von sich aus
+  stellt](#anfragen-die-humanitl-von-sich-aus-stellt));
 - nur auf Wunsch: die Probe eines Modellservers (`humanitl llm test`, die Prüfung in den
   Einstellungen), die Suche nach Modellservern im eigenen Netz (`humanitl llm discover`), die
   Prüfung eines Entscheidungs-Proxys (`egress.check`), das Installieren eines Updates und das
@@ -1800,6 +1802,52 @@ Blockierung macht, ist eine `ask`-Regel mit `stream: true`, nie `allow`. Mit ein
 harter Sperre greift `stream: true` nie, und `LIMIT_001` schlägt stattdessen vor, die Grenze
 anzuheben.
 
+### Anfragen, die Humanitl von sich aus stellt
+
+Humanitl schickt keine Anfrage an einen Host außerhalb dieses Rechners, solange niemand sie
+eingeschaltet hat (GitHub #204). Die Tabelle nennt jede Anfrage, die der Hintergrunddienst, die
+Kommandozeile oder die App stellt, ohne dass ein Mensch in diesem Augenblick darum bittet, mit
+ihrem Schalter. Jeder Schalter ist in einer frischen Installation aus; der Test `own_requests` im
+Konfigurations-Crate hält Tabelle und Vorgaben zusammen, und der End-to-End-Test
+`no_request_on_its_own` lässt einen frischen Hintergrunddienst gegen einen aufzeichnenden
+Stellvertreter des Netzes laufen und scheitert am ersten Namen, den er auflöst. Dieser Test sieht
+Namensauflösungen über den Resolver von Humanitl in einem festen Fenster von wenigen Sekunden;
+eine Verbindung zu einer IP-Adresse ohne Namen sieht er nicht.
+
+| Anfrage | Wer sie stellt | Host | Wann | Was sie sendet | Schalter | Vorgabe vor #204 | Vorgabe jetzt |
+|---|---|---|---|---|---|---|---|
+| Update-Prüfung | der Hintergrunddienst, wenn die App (beim Start, danach stündlich) oder `humanitl settings` ihn nach dem Stand der Updates fragt | `api.github.com`, `github.com` und der Speicher von GitHub, auf den ein Download umgeleitet wird (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | höchstens einmal am Tag | `GET` des letzten Releases, seines Manifests und der Signatur, mit `Accept` und `User-Agent: Humanitl/<Version>`; GitHub erfährt die Adresse und die installierte Version | `update.check` | an | aus |
+| Kontakt zum gespeicherten Modellserver | der Hintergrunddienst (`ProbeLlm`), wenn die App die Einrichtung zeigt und der gespeicherte Server für das, was der Schritt zeigt, noch nicht gemessen ist | der Modellserver, den der Mensch gespeichert hat (`llm.endpoint`, der aktive Eintrag von `llm.servers`) | einmal je Wechsel von Server, Schlüssel oder Konfiguration, solange die Einrichtung offen ist | höchstens zwei `GET`-Anfragen nach der Liste der Modelle, den hinterlegten Schlüssel nur an den Origin dieses Servers | `llm.endpoint` | leer, kein Kontakt | leer, kein Kontakt |
+
+Nicht in der Tabelle, weil ein Mensch in diesem Augenblick darum bittet: `humanitl update check`
+und „Jetzt prüfen", das Installieren eines Updates, die Probe eines Modellservers
+(`humanitl llm test`, die Prüfung in den Einstellungen), die Suche nach Modellservern
+(`humanitl llm discover`), die Prüfung eines Entscheidungs-Proxys (`egress.check`), das
+Installieren oder Aktualisieren eines Agenten (`humanitl agents install`, `update`) und das Ziehen
+eines Sandbox-Abbilds. Ebenfalls nicht in der Tabelle: was der Proxy für einen Agenten weiterreicht.
+Das ist Verkehr des Agenten, entschieden von den Regeln und von einem Menschen, nie eine eigene
+Anfrage von Humanitl.
+
+Ein weiterer Aufruf geschieht ohne Klick und hat keinen Schalter, weil er keine Anfrage von
+Humanitl ist: Die Prüfung der Einrichtung (`Doctor`, den die App von sich aus fragt) startet das
+Programm des Agenten auf dem Host als `<agent> --version`, um seine Version zu lesen. Ob ein fremdes
+Programm dabei ins Netz geht, kann Humanitl weder sehen noch entscheiden. Es startet das Programm
+mit einer Umgebung, die nur `PATH`, `HOME`, `XDG_RUNTIME_DIR` und `DBUS_SESSION_BUS_ADDRESS`
+enthält, dazu den Schaltern, die die Hersteller gegen Update-Prüfung und
+Nebenverkehr dokumentieren, denselben, die die Adapter für eine Session setzen:
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_UPDATES=1`,
+`OPENCODE_DISABLE_AUTOUPDATE=true`, `OPENCODE_DISABLE_MODELS_FETCH=true`, `PI_OFFLINE=1`,
+`PI_SKIP_VERSION_CHECK=1`, `PI_TELEMETRY=0` und `AGY_CLI_DISABLE_AUTO_UPDATE=true`. Der Schalter
+von Codex ist eine Einstellung in seiner eigenen Konfigurationsdatei
+(`check_for_update_on_startup`), die die Probe nicht schreibt; was ein Programm über seine dokumentierten Schalter hinaus tut,
+liegt außerhalb dessen, was Humanitl steuert.
+
+Wer `update.check = true` in seiner `config.toml` stehen hatte, behält die tägliche Prüfung; nur
+die Vorgabe hat sich geändert. Bis die Einrichtung beim ersten Start die Frage einmal stellt
+(GitHub #190), zeigt das Startfenster eine leise Aktion „Nach Updates suchen", solange
+`update.check` aus ist und niemand den Schlüssel gesetzt hat; die Aktion fragt einmal, jetzt, und
+schaltet nichts ein.
+
 ### Härtung des Dienstes
 
 Die systemd-Unit (`packaging/systemd/humanitld.service`) läuft als Nutzerdienst, nie als
@@ -2217,6 +2265,7 @@ der Durchleitung oder am manipulationserkennbaren Protokoll bekommt hier eine Ze
 | 0.1.x | Ein überlappender Fund entfernt nie einen durch Prüfsumme bestätigten Fund; ein eigener Begriff (`findings.user_terms`) oder ein bekanntes Secret über denselben Bytes steht neben ihm, so dass die harte Sperre (`hold.hard_block_checksum_secrets`) ihn immer sieht (#96, [Abschnitt 7](#7-die-regel-engine)). |
 | 0.1.x | OpenCode installiert sich aus seinem GitHub-Release isoliert, geprüft gegen den SHA-256, den GitHub für ein unveränderliches Release nennt; ein Release, das nicht unveränderlich ist, wird abgelehnt. Der Anker ist der Digest von GitHub, keine Signatur und keine Liste des Anbieters (ADR-0023, Nachtrag 2026-11-27, #110, [Isoliert installierte Agenten](#isoliert-installierte-agenten-hum-518-adr-0023)). Seine Anmeldungen (`auth.json`) liegen in seinem Datenverzeichnis, also ist die Kopie der isolierten Installation sein `XDG_DATA_HOME` und die Zugangsdatei `opencode/auth.json`; der Wächter liest sie über jedes Verzeichnis auf dem Weg mit `O_NOFOLLOW`. Ihr Format ist eine Zuordnung von Providern, jeder ein Eintrag der Art `oauth`, `api` oder `wellknown` mit genau den Schlüsseln dieser Art; nur der Anmeldelauf `humanitl agents login opencode` speichert die erste Datei oder fügt einen Provider hinzu, und die Rückschrift einer Session muss genau die gespeicherten Provider enthalten (sonst `AGENT_012`). |
 | 0.1.x | Die Sperre der Cloud-Inferenz `llm.cloud = "block"`: Ein Start, dessen Inferenz diesen Rechner oder das eigene Netz verließe, wird mit `LLM_014` abgelehnt, gleich was bestätigt ist; keine Durchreiche zu einem Host, der nicht lokal ist; kein Modellserver außerhalb lässt sich anlegen oder wählen; es gilt der strengste Wert aller Ebenen, so dass kein Projekt, Profil und keine Session ein `block` einer anderen Ebene ausschaltet (GitHub #113, [Abschnitt 5.1](#sperre-der-cloud-inferenz-github-113), K-02). |
+| 0.1.x | Keine Anfrage geht von sich aus hinaus: Die Update-Prüfung (`update.check`) ist als Vorgabe aus, ein ausdrückliches `true` in der `config.toml` bleibt, eine unlesbare Konfiguration zählt als aus; jede Anfrage, die Humanitl stellt, ohne dass ein Mensch darum bittet, steht mit ihrem Schalter unter „Anfragen, die Humanitl von sich aus stellt", und ein End-to-End-Test lässt einen frischen Hintergrunddienst gegen einen aufzeichnenden Namensdienst laufen (GitHub #204). |
 
 ## 12. macOS: Seatbelt statt bubblewrap
 

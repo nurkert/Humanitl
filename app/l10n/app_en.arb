@@ -5278,5 +5278,17 @@
   "firstStartIntroNoAgent": "First start in this folder.",
   "@firstStartIntroNoAgent": {"description": "First-start screen (#189): the intro line while no agent is installed yet; unlike firstStartIntro it promises nothing about Enter, which starts nothing then."},
   "firstStartAgentNotInstalled": "{agent} is not installed yet.",
-  "@firstStartAgentNotInstalled": {"description": "First-start screen (#189): the one sentence while the chosen agent is not installed yet but another agent is available; also the reason of the disabled Start button.", "placeholders": {"agent": {"type": "String", "example": "OpenCode"}}}
+  "@firstStartAgentNotInstalled": {"description": "First-start screen (#189): the one sentence while the chosen agent is not installed yet but another agent is available; also the reason of the disabled Start button.", "placeholders": {"agent": {"type": "String", "example": "OpenCode"}}},
+  "startUpdateCheck": "Check for updates",
+  "@startUpdateCheck": {"description": "Start window, foot of the rail (GitHub #204): quiet action that asks once, now, whether a newer release of Humanitl exists. Shown only while update.check is off and nobody set it; it switches nothing on."},
+  "startUpdateCheckHint": "Asks GitHub (api.github.com, github.com) once, now. Humanitl does not check by itself; switch the automatic check on in Settings.",
+  "@startUpdateCheckHint": {"description": "Start window (GitHub #204): hover label of the action Check for updates. Names the hosts the one question goes to."},
+  "startUpdateChecking": "Checking…",
+  "@startUpdateChecking": {"description": "Start window (GitHub #204): line under Check for updates while the daemon asks GitHub."},
+  "startUpdateUpToDate": "Humanitl {version} is up to date.",
+  "@startUpdateUpToDate": {"description": "Start window (GitHub #204): result of Check for updates when no newer release exists.", "placeholders": {"version": {"type": "String"}}},
+  "startUpdateAvailable": "Humanitl {version} is available.",
+  "@startUpdateAvailable": {"description": "Start window (GitHub #204): result of Check for updates when a newer signed release exists; the status bar offers the update.", "placeholders": {"version": {"type": "String"}}},
+  "startUpdateFailed": "The check failed: {why}",
+  "@startUpdateFailed": {"description": "Start window (GitHub #204): result of Check for updates when the question or the signed manifest failed. why is the daemon's sentence, untranslated.", "placeholders": {"why": {"type": "String"}}}
 }

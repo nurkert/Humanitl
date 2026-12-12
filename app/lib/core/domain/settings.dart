@@ -229,10 +229,11 @@ final class ConfigValues {
     _ => true,
   };
 
-  /// `update.check`, default true (HUM-382).
+  /// `update.check`, default false (HUM-382; off since GitHub #204: no
+  /// request leaves on its own).
   bool get updateCheck => switch (at(FormKeys.updateCheck)) {
     final bool on => on,
-    _ => true,
+    _ => false,
   };
 
   /// `agent.adapter`, default `opencode` (HUM-274).

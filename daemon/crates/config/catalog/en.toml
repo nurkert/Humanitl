@@ -162,8 +162,8 @@ keywords = ["restart", "reload", "service", "systemctl", "daemon", "start again"
 
 [entries."update.check"]
 title = "Update check"
-help = "At most once a day, from GitHub. Nothing is installed without your click."
-details = "At most once a day the daemon asks GitHub for a newer release: api.github.com for the latest release, github.com for its files, and the GitHub storage a download is redirected to (objects.githubusercontent.com, release-assets.githubusercontent.com). It checks the signature of the release, sends nothing a plain download would not send, and installs nothing without your click."
+help = "Off unless you switch it on. Then at most once a day, from GitHub. Nothing is installed without your click."
+details = "Off by default: Humanitl sends no request of its own until you switch it on, and while it is off the daemon asks only when you check yourself. Switched on, at most once a day the daemon asks GitHub for a newer release: api.github.com for the latest release, github.com for its files, and the GitHub storage a download is redirected to (objects.githubusercontent.com, release-assets.githubusercontent.com). It checks the signature of the release, sends nothing a plain download would not send, and installs nothing without your click."
 keywords = ["update", "upgrade", "release", "version", "GitHub", "new"]
 
 [entries."daemon.config_file"]

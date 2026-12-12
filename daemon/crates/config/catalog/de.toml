@@ -159,8 +159,8 @@ keywords = ["Neustart", "neu starten", "Dienst", "systemctl", "Daemon", "neu lad
 
 [entries."update.check"]
 title = "Update-Prüfung"
-help = "Höchstens einmal am Tag, bei GitHub. Installiert wird nichts ohne deinen Klick."
-details = "Höchstens einmal am Tag fragt der Daemon bei GitHub nach einem neueren Release: api.github.com nach dem letzten Release, github.com nach dessen Dateien und den Speicher von GitHub, auf den ein Download umgeleitet wird (objects.githubusercontent.com, release-assets.githubusercontent.com). Er prüft die Signatur des Releases, sendet nichts, was ein gewöhnlicher Download nicht auch sendet, und installiert nichts ohne deinen Klick."
+help = "Aus, bis du sie einschaltest. Dann höchstens einmal am Tag, bei GitHub. Installiert wird nichts ohne deinen Klick."
+details = "Aus ist die Vorgabe: Von sich aus schickt Humanitl keine Anfrage hinaus, bis du die Prüfung einschaltest, und solange sie aus ist, fragt der Daemon nur, wenn du selbst prüfst. Eingeschaltet fragt der Daemon höchstens einmal am Tag bei GitHub nach einem neueren Release: api.github.com nach dem letzten Release, github.com nach dessen Dateien und den Speicher von GitHub, auf den ein Download umgeleitet wird (objects.githubusercontent.com, release-assets.githubusercontent.com). Er prüft die Signatur des Releases, sendet nichts, was ein gewöhnlicher Download nicht auch sendet, und installiert nichts ohne deinen Klick."
 keywords = ["Update", "Aktualisierung", "Release", "Version", "GitHub", "neu"]
 
 [entries."daemon.config_file"]

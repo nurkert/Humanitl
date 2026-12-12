@@ -1,0 +1,4 @@
+# Eine config.toml, die die tägliche Update-Prüfung ausdrücklich einschaltet
+# (GitHub #204, Test own_requests).
+[update]
+check = true

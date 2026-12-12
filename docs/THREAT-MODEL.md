@@ -275,7 +275,7 @@ off; an `allow` in the project settings under a `block` below it is `CONFIG_024`
 the lock reads the endpoint by its name, like the notice: a public name that points into the own
 network counts as outside (the start is refused, nothing leaks), and a server marked
 `local = true` counts as local for its own origin, on the word of whoever marked it. Humanitl's own
-connections (the update check, `update.check`; on request the endpoint probe, the network search,
+connections (the update check, `update.check`, off by default since GitHub #204; on request the endpoint probe, the network search,
 the decision proxy check, an update and an image pull) are not inference and are not covered; they
 carry nothing the agent read.
 
@@ -674,7 +674,8 @@ redirect off GitHub and any byte that does not match. The agent cannot reach thi
 over its own connection stack, never through the proxy. Packages from APT and dnf are upgraded by
 their package manager through `pkexec`, with the repository's signatures. *Residual risk:* a stolen
 release key ships malware to every installation that clicks; the check tells GitHub that this
-address runs Humanitl and which version. Turned off with `update.check = false`.
+address runs Humanitl and which version, and only once a person switched the check on: since GitHub
+#204 `update.check` is off by default, and an explicit `update.check = true` keeps it.
 
 ### K-26 Pausing decisions
 
@@ -1419,6 +1420,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-11-25 | K-02: the cloud lock `llm.cloud = "block"`: a start with inference outside is `LLM_014` even when confirmed, no passthrough to a host that is not local, no model server outside can be added or chosen; the strictest value of all levels applies, so a profile in the repository or a session switches it on and never off | GitHub #113 |
 | 2026-11-27 | K-36: an install may be checked against GitHub's digest of an immutable release where the vendor publishes neither a signature nor a list (OpenCode): the background service refuses a release that is not immutable and an archive without exactly one matching digest; residual: the digest is GitHub's, not the vendor's, so a release published through the vendor's repository by anyone who can publish there passes. A credential file may lie one directory deep in the copy (`opencode/auth.json` under `XDG_DATA_HOME`); the guard opens every directory on the way with `O_NOFOLLOW`, and a path with `..` or an absolute one is refused. A credential format may be a map of entries of declared kinds (OpenCode's providers); a session's write-back must hold exactly the stored entries, so a session cannot add a provider whose account it controls; only a login run the person starts does | #110 |
 | 2026-11-29 | K-38: `session.ended` counts failed flows in `failed`, the `flow.failed` records the audit sink wrote for the session; a `Failed` event lost in a gap is missing there too, so the count is a lower bound; a `session.ended` written before has no field and stays valid | #145 |
+| 2026-12-12 | K-25: the update check is opt-in, `update.check` off by default, an explicit `true` kept; every request Humanitl makes on its own listed with its switch in `SECURITY.md` | GitHub #204 |
 
 Every security-relevant change to the shim, the mount allowlist, the filter or the passthrough gets
 a line here. Vulnerabilities are reported as described in

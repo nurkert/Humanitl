@@ -289,7 +289,7 @@ in den Projekteinstellungen über einem `block` darunter ist `CONFIG_024`. *Rest
 Endpunkt wie der Hinweis nach seinem Namen: Ein öffentlicher Name, der ins eigene Netz zeigt, gilt
 als außerhalb (der Start wird abgelehnt, nichts fließt ab), und ein Server mit `local = true` gilt
 für seine eigene Herkunft als lokal, auf das Wort dessen, der ihn markiert hat. Die eigenen
-Verbindungen von Humanitl (die Update-Prüfung, `update.check`; auf Wunsch die Probe des Endpunkts,
+Verbindungen von Humanitl (die Update-Prüfung, `update.check`, seit GitHub #204 als Vorgabe aus; auf Wunsch die Probe des Endpunkts,
 die Suche im Netz, die Prüfung des Entscheidungs-Proxys, ein Update und das Ziehen eines Abbilds)
 sind keine Inferenz und nicht erfasst; sie tragen nichts, was der Agent gelesen hat.
 

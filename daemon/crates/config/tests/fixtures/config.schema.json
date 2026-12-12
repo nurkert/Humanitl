@@ -1726,13 +1726,13 @@
     "update": {
       "additionalProperties": false,
       "default": {
-        "check": true
+        "check": false
       },
       "description": "Updates von Humanitl selbst (HUM-382).",
       "properties": {
         "check": {
-          "default": true,
-          "description": "Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus fragt der Hintergrunddienst nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen\"). Das Profil im Repository kann den Schlüssel nicht setzen.",
+          "default": false,
+          "description": "Fragt höchstens einmal am Tag bei GitHub (`api.github.com`, `github.com`), ob es ein neueres Release gibt, und prüft dessen signiertes Manifest. Gesendet wird nur, was jeder Download sendet; installiert wird nie ohne Klick. Aus ist die Vorgabe: Dann fragt der Hintergrunddienst nur, wenn jemand ausdrücklich prüft (`humanitl update check`, „Jetzt prüfen\"). Wer `check = true` in seine `config.toml` geschrieben hat, behält die tägliche Frage. Das Profil im Repository kann den Schlüssel nicht setzen.",
           "type": "boolean",
           "x-project-scope": "denied",
           "x-tier": "basic"
