@@ -139,4 +139,17 @@ const List<String> goldenNames = <String>[
   'status_chips_tones_1280',
   // start_window_frozen_golden_test.dart (GitHub #149)
   'start_window_frozen',
+  // start_fresh_machine_golden_test.dart (#189)
+  'start_fresh_first_start_1000',
+  'start_fresh_first_start_1400',
+  'start_fresh_customize_1000',
+  'start_fresh_customize_1400',
+  'start_fresh_source_host_1000',
+  'start_fresh_source_host_1400',
+  'start_fresh_source_depot_1000',
+  'start_fresh_source_depot_1400',
+  'start_fresh_install_1000',
+  'start_fresh_install_1400',
+  'start_fresh_install_failed_1000',
+  'start_fresh_install_failed_1400',
 ];

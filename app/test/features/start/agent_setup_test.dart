@@ -12,6 +12,8 @@ import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/time/now.dart';
 import 'package:humanitl/core/ui/agents/login_url_opener.dart';
+import 'package:humanitl/core/ui/fix_control.dart';
+import 'package:humanitl/core/ui/h_diagnostic_card.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/features/shell/shell_screen.dart';
 import 'package:humanitl/features/start/providers/agent_setup.dart';
@@ -41,6 +43,7 @@ AgentDepot _opencode({
   String source = AgentSource.depot,
   List<String> versions = const <String>[],
   AgentMaintenance? run,
+  List<Diagnostic> diagnostics = const <Diagnostic>[],
 }) => FakeAgents.fakeAgent(
   'opencode',
   'OpenCode',
@@ -51,6 +54,15 @@ AgentDepot _opencode({
   loggedIn: loggedIn,
   loginDeclared: true,
   maintenance: run,
+  diagnostics: diagnostics,
+);
+
+/// What the daemon says of a depot agent before its install.
+const Diagnostic _agent008 = Diagnostic(
+  code: 'AGENT_008',
+  severity: Severity.blocking,
+  why: 'the source of opencode is the depot, and the depot does not exist',
+  fix: FixAction.copyCommand(command: 'humanitl agents install opencode'),
 );
 
 FakeDaemonClient _client(AgentDepot opencode) {
@@ -150,11 +162,20 @@ void main() {
     expect(_state(tester, SetupStepName.install), 'Done');
   });
 
-  testWidgets('a failed install stays at the step with the finding; the '
-      'step keeps needing action', (WidgetTester tester) async {
-    final FakeDaemonClient client = _client(_opencode());
+  testWidgets('a failed install shows exactly one failure card with Try '
+      'again; not installed is no card, and no fix repeats the failed '
+      'install (#189)', (WidgetTester tester) async {
+    const String failedAction = 'humanitl agents install opencode';
+    final FakeDaemonClient client = _client(
+      _opencode(diagnostics: const <Diagnostic>[_agent008]),
+    );
     await _pump(tester, client);
     await _tap(tester, 'start-start-$_id');
+
+    // Vor der Installation: der Zustand, keine Karte mit Code.
+    expect(find.byType(HDiagnosticCard), findsNothing);
+    expect(find.byKey(const Key('agent-setup-install')), findsOneWidget);
+
     await _tap(tester, 'agent-setup-install');
     client.finishAgentRun(
       'opencode',
@@ -162,14 +183,50 @@ void main() {
         code: 'AGENT_011',
         severity: Severity.error,
         why: 'the checksum did not match',
+        fix: FixAction.copyCommand(command: failedAction),
       ),
     );
     await tester.pump(const Duration(milliseconds: 1600));
     await _settle(tester);
 
-    expect(find.byKey(const Key('agent-run-opencode')), findsOneWidget);
-    expect(find.text('the checksum did not match'), findsWidgets);
+    expect(find.byKey(const Key('agent-setup-failure')), findsOneWidget);
+    expect(
+      find.byType(HDiagnosticCard),
+      findsNothing,
+      reason: 'neither AGENT_008 nor AGENT_011 stands as a second card',
+    );
+    expect(find.byKey(const Key('agent-setup-failure-cause')), findsOneWidget);
+    expect(find.text('the checksum did not match'), findsOneWidget);
+    expect(find.text('Nothing was taken over.'), findsOneWidget);
+    expect(find.byKey(const Key('agent-setup-retry')), findsOneWidget);
+    expect(
+      tester
+          .widget<HButton>(find.byKey(const Key('agent-setup-retry')))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+      reason: 'Enter retries',
+    );
+    expect(
+      find.byKey(const Key('agent-setup-install')),
+      findsNothing,
+      reason: 'Try again is the one action, not a second install button',
+    );
     expect(_state(tester, SetupStepName.install), 'Needs setup');
+
+    bool repeatsFailedAction(Widget w) =>
+        w is FixControl &&
+        w.fix is FixActionCopyCommand &&
+        (w.fix! as FixActionCopyCommand).command == failedAction;
+    expect(find.byWidgetPredicate(repeatsFailedAction), findsNothing);
+    await _tap(tester, 'agent-setup-failure-details');
+    expect(find.byKey(const Key('agent-setup-failure-detail')), findsOne);
+    expect(find.byWidgetPredicate(repeatsFailedAction), findsNothing);
+    expect(find.text('Copy command'), findsNothing);
+
+    await _tap(tester, 'agent-setup-retry');
+    expect(client.agentsCalls.last, const AgentsOp.install('opencode'));
+    expect(find.byKey(const Key('agent-setup-failure')), findsNothing);
   });
 
   testWidgets('a refusal of the daemon stands at the step', (
@@ -353,9 +410,8 @@ void main() {
     expect(find.byKey(const Key('agent-setup-cloud-notice')), findsNothing);
   });
 
-  testWidgets('the source step turns the depot on with Agents set_source', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('confirming "Installed in isolation" with Continue stores the '
+      'source once and shows step 2 (#189)', (WidgetTester tester) async {
     final FakeDaemonClient client = _client(
       _opencode(source: AgentSource.host),
     );
@@ -364,14 +420,49 @@ void main() {
     await _tap(tester, 'agent-setup-step-source');
     await _tap(tester, 'agent-setup-source-depot');
     expect(find.byKey(const Key('agent-setup-source-change')), findsOneWidget);
-    await _tap(tester, 'agent-setup-source-apply');
-
     expect(
-      client.agentsCalls.last,
-      const AgentsOp.setSource('opencode', AgentSource.depot),
+      find.byKey(const Key('agent-setup-source-apply')),
+      findsNothing,
+      reason: 'one button: Continue takes the source over',
     );
-    expect(find.byKey(const Key('agent-setup-depot-empty')), findsOneWidget);
+    final HButton next = tester.widget<HButton>(
+      find.byKey(const Key('agent-setup-next')),
+    );
+    expect(next.variant, HButtonVariant.primary);
+    expect(find.text('Continue'), findsOneWidget);
+
+    await _tap(tester, 'agent-setup-next');
+
+    final List<AgentsOp> sources = <AgentsOp>[
+      for (final AgentsOp op in client.agentsCalls)
+        if (op.kind == AgentsOpKind.setSource) op,
+    ];
+    expect(sources, const <AgentsOp>[
+      AgentsOp.setSource('opencode', AgentSource.depot),
+    ]);
+    expect(find.byKey(const Key('agent-setup-panel-install')), findsOneWidget);
+    expect(find.byKey(const Key('agent-setup-install')), findsOneWidget);
     expect(_state(tester, SetupStepName.install), 'Needs setup');
+  });
+
+  testWidgets('a refused source stays on step 1 with the pick kept', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = _client(_opencode(source: AgentSource.host))
+      ..agentsRefusals[AgentsOpKind.setSource] = const Diagnostic(
+        code: 'AGENT_010',
+        severity: Severity.error,
+        why: 'a company policy fixes the source',
+      );
+    await _pump(tester, client);
+    await _tap(tester, 'start-agent-setup-$_id');
+    await _tap(tester, 'agent-setup-step-source');
+    await _tap(tester, 'agent-setup-source-depot');
+    await _tap(tester, 'agent-setup-next');
+
+    expect(find.byKey(const Key('agent-setup-panel-source')), findsOneWidget);
+    expect(find.byKey(const Key('agent-setup-refusal')), findsOneWidget);
+    expect(find.byKey(const Key('agent-setup-source-change')), findsOneWidget);
   });
 
   testWidgets('a company lock keeps the source and says so', (

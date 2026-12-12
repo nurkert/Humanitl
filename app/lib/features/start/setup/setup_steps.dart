@@ -78,6 +78,46 @@ const Set<String> inferenceCodes = <String>{
   'LLM_014',
 };
 
+/// Findings that only say the agent's program is not there yet: not on
+/// this computer (`AGENT_001`) or not in the isolated installation
+/// (`AGENT_008`). On a new machine that is the normal state, not an error
+/// (#189): the app shows it as a quiet state with the one action that
+/// changes it, never as a card with code and severity. The codes stay in
+/// the data.
+const Set<String> notInstalledCodes = <String>{'AGENT_001', 'AGENT_008'};
+
+/// Whether [finding] only says that the agent is not installed yet.
+///
+/// With [commandSet] (`agent.command` names the program) `AGENT_001` says
+/// that this path is wrong, not that nothing is installed: it stays a
+/// finding with its card.
+bool saysNotInstalled(Diagnostic finding, {bool commandSet = false}) =>
+    switch (finding.code) {
+      'AGENT_001' => !commandSet,
+      'AGENT_008' => true,
+      _ => false,
+    };
+
+/// Whether every one of [reasons] only says that the agent is not
+/// installed yet, and there is at least one.
+bool onlyNotInstalled(
+  Iterable<Diagnostic> reasons, {
+  bool commandSet = false,
+}) =>
+    reasons.isNotEmpty &&
+    reasons.every(
+      (Diagnostic d) => saysNotInstalled(d, commandSet: commandSet),
+    );
+
+/// Whether [config] sets `agent.command`, the program every adapter starts
+/// instead of its own.
+bool agentCommandSet(ConfigValues? config) =>
+    switch (config?.at('agent.command')) {
+      final String text => text.trim().isNotEmpty,
+      final List<Object?> parts => parts.isNotEmpty,
+      _ => false,
+    };
+
 /// The step a finding of the start leads into, or null for a finding the
 /// setup does not cover.
 SetupStepId? setupStepFor(String code) => switch (code) {

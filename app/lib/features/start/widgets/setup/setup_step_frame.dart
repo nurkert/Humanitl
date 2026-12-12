@@ -25,6 +25,7 @@ class SetupStepFrame extends StatelessWidget {
     required this.body,
     this.variant = false,
     this.bodyPrimary = false,
+    this.nextPrimary,
     this.refusal,
     this.onBack,
     this.onNext,
@@ -52,6 +53,11 @@ class SetupStepFrame extends StatelessWidget {
   /// Whether the body shows an enabled primary action now. "Continue" is
   /// then quiet: a surface never has two enabled primary buttons.
   final bool bodyPrimary;
+
+  /// Whether "Continue" is the primary action, when the step decides that
+  /// itself: the source step, whose "Continue" also takes a changed source
+  /// over (#189). Null leaves it to the step's state and [bodyPrimary].
+  final bool? nextPrimary;
 
   /// What the daemon said against the last action.
   final Diagnostic? refusal;
@@ -148,7 +154,7 @@ class SetupStepFrame extends StatelessWidget {
                   SizedBox(width: tokens.spacing.x2),
                   HButton(
                     key: const Key('agent-setup-next'),
-                    variant: step.done && !bodyPrimary
+                    variant: nextPrimary ?? (step.done && !bodyPrimary)
                         ? HButtonVariant.primary
                         : HButtonVariant.secondary,
                     onPressed: onNext,

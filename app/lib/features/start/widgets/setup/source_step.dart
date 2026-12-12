@@ -4,9 +4,10 @@
 /// Two choices, each with what lies there: the program on this machine,
 /// found or not, as the proposal of the daemon says, and the agent depot
 /// with its installed version. Choosing the other one shows one sentence on
-/// what changes and one button; the button is `Agents(set_source)`, the
-/// same call as the settings and `humanitl agents source`. A company lock
-/// stands read-only with the policy named.
+/// what changes, and "Continue" becomes the one primary action: it stores
+/// the source with `Agents(set_source)`, the same call as the settings and
+/// `humanitl agents source`, and moves on to the next step (#189). A
+/// company lock stands read-only with the policy named.
 library;
 
 import 'dart:async';
@@ -59,16 +60,23 @@ class _SourceStepState extends ConsumerState<SourceStep> {
     );
     final bool busy = view.setup.busy;
     final String name = view.agentName;
+    final bool change = picked != current;
     return SetupStepFrame(
       step: view.step,
-      bodyPrimary: picked != current && !busy,
+      // Eine geänderte Quelle übernimmt "Weiter" selbst; es gibt dafür
+      // keinen zweiten Knopf (#189).
+      nextPrimary: change ? !busy : null,
       title: l10n.agentSetupSourceTitle(name),
       lead: l10n.agentSetupSourceLead,
       variant: current == AgentSource.depot,
       commands: setupCommands(SetupStepId.source, view.agent),
       refusal: view.setup.refusal,
       onBack: view.onBack,
-      onNext: view.onNext,
+      onNext: !change
+          ? view.onNext
+          : busy
+          ? null
+          : () => unawaited(_apply(picked)),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -103,13 +111,14 @@ class _SourceStepState extends ConsumerState<SourceStep> {
               text: l10n.settingsAgentsLocked(depot.lockedBy),
             ),
           ],
-          if (picked != current) ...<Widget>[
+          if (change) ...<Widget>[
             SizedBox(height: tokens.spacing.x4),
-            _Change(
-              to: picked,
-              agentName: name,
-              busy: busy,
-              onConfirm: () => unawaited(_apply(picked)),
+            Text(
+              picked == AgentSource.depot
+                  ? l10n.agentSetupSourceToDepot(name)
+                  : l10n.agentSetupSourceToHost(name),
+              key: const Key('agent-setup-source-change'),
+              style: tokens.typography.ui12.tinted(tokens.colors.fg1),
             ),
           ],
         ],
@@ -117,9 +126,14 @@ class _SourceStepState extends ConsumerState<SourceStep> {
     );
   }
 
+  /// Stores [source] and, once the daemon took it, shows the next step.
   Future<void> _apply(String source) async {
-    await ref.read(agentSetupProvider.notifier).setSource(source);
-    if (mounted) {
+    final bool taken = await ref
+        .read(agentSetupProvider.notifier)
+        .setSource(source, advance: true);
+    // Abgelehnt bleibt die Wahl stehen, damit "Weiter" es noch einmal
+    // versuchen kann; die Ablehnung steht am Schritt.
+    if (mounted && taken) {
       setState(() => _picked = null);
     }
   }
@@ -133,52 +147,6 @@ class _SourceStepState extends ConsumerState<SourceStep> {
     return DiagnosticCause(
       diagnostic: host.reasons.first,
       style: tokens.typography.ui12.tinted(tokens.colors.fg2),
-    );
-  }
-}
-
-/// What changes with the other source, and the button that changes it.
-class _Change extends StatelessWidget {
-  const _Change({
-    required this.to,
-    required this.agentName,
-    required this.busy,
-    required this.onConfirm,
-  });
-
-  final String to;
-  final String agentName;
-  final bool busy;
-  final VoidCallback onConfirm;
-
-  @override
-  Widget build(BuildContext context) {
-    final HTokens tokens = HTheme.of(context);
-    final AppLocalizations l10n = context.l10n;
-    final bool depot = to == AgentSource.depot;
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            depot
-                ? l10n.agentSetupSourceToDepot(agentName)
-                : l10n.agentSetupSourceToHost(agentName),
-            key: const Key('agent-setup-source-change'),
-            style: tokens.typography.ui12.tinted(tokens.colors.fg1),
-          ),
-        ),
-        SizedBox(width: tokens.spacing.x4),
-        HButton(
-          key: const Key('agent-setup-source-apply'),
-          variant: HButtonVariant.primary,
-          onPressed: busy ? null : onConfirm,
-          child: Text(
-            depot
-                ? l10n.agentSetupSourceUseDepot
-                : l10n.agentSetupSourceUseHost,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -203,6 +171,15 @@ class _HostFact extends StatelessWidget {
             glyph: HGlyph.check,
             color: tokens.stateText.allowed,
             text: l10n.agentSetupSourceFound,
+          )
+        // Nicht da ist auf einem neuen Rechner der Normalfall und keine
+        // Warnung (#189); gewarnt wird nur bei einem anderen Grund.
+        : onlyNotInstalled(option.reasons)
+        ? SetupNote(
+            key: const Key('agent-setup-host-missing'),
+            glyph: HGlyph.minus,
+            color: tokens.colors.fg2,
+            text: l10n.agentSetupSourceNotFound,
           )
         : SetupNote(
             key: const Key('agent-setup-host-missing'),

@@ -9,6 +9,14 @@
 /// read-only with the policy named. Every word that is a value (option
 /// names, the defaults line) is the daemon's; the labels are the app's.
 ///
+/// No agent installed yet is the normal state of a new machine, not an
+/// error (#189): instead of the daemon's `AGENT_001` or `AGENT_008` as a
+/// card, the screen says so in one sentence and offers "Set up an agent"
+/// as its one primary action; "Start" stays off and names the reason when
+/// the pointer rests on it. Under "Customize…" an agent that is not
+/// installed is one quiet row with "Set up"; the daemon's sentence on where
+/// it looked is the row's hover label.
+///
 /// `Enter` on "Start" starts. `Enter` on an option chooses it; the choice
 /// is taken once the daemon answered the new proposal, and until then
 /// "Start" waits (`FirstStart.asking`), so `Enter` in an unfolded field
@@ -22,7 +30,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ipc/config_providers.dart';
 import '../../../core/ui/cloud_inference_tag.dart';
+import '../../../core/ui/hover_label.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../providers/first_start.dart';
@@ -57,6 +67,15 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
     final StartProposal? proposal = state.proposal;
     final FirstStartNotifier notifier = ref.read(firstStartProvider.notifier);
     final String name = proposal?.displayName ?? '';
+    // Mit gesetztem `agent.command` heißt `AGENT_001` „falscher Pfad", nicht
+    // „nichts installiert"; der Befund bleibt dann eine Karte (#189).
+    final bool commandSet = agentCommandSet(ref.watch(configProvider).value);
+    final List<Diagnostic> missing = proposal == null
+        ? const <Diagnostic>[]
+        : notInstalledFindings(proposal, commandSet: commandSet);
+    final String? noAgent = proposal == null || missing.isEmpty
+        ? null
+        : notInstalledSentence(l10n, proposal);
     return StartPage(
       key: const Key('first-start'),
       title: name.isEmpty ? l10n.startNavProjects : name,
@@ -65,9 +84,12 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
         key: const Key('first-start-path'),
         style: tokens.typography.mono11.tinted(tokens.colors.fg2),
       ),
-      intro: state.projectId.isEmpty
-          ? l10n.firstStartIntro
-          : l10n.firstStartChangeIntro,
+      // Ohne Agent verspricht die Einleitung keinen Start mit Enter (#189).
+      intro: state.projectId.isNotEmpty
+          ? l10n.firstStartChangeIntro
+          : missing.isNotEmpty
+          ? l10n.firstStartIntroNoAgent
+          : l10n.firstStartIntro,
       action: HButton(
         key: const Key('first-start-cancel'),
         variant: HButtonVariant.ghost,
@@ -75,8 +97,19 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
         child: Text(l10n.firstStartCancel),
       ),
       children: <Widget>[
+        if (proposal != null && missing.isNotEmpty)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x4),
+            child: _NoAgent(
+              proposal: proposal,
+              findings: missing,
+              sentence: noAgent!,
+            ),
+          ),
         for (final Diagnostic diagnostic in <Diagnostic>[
-          ...?proposal?.diagnostics,
+          ...?proposal?.diagnostics.where(
+            (Diagnostic d) => !saysNotInstalled(d, commandSet: commandSet),
+          ),
           ...state.diagnostics,
         ])
           Padding(
@@ -120,6 +153,7 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
             onToggle: () => setState(() => _expanded = !_expanded),
             onStart: () => unawaited(notifier.start()),
             live: startLive(ref),
+            noAgent: noAgent,
           ),
           if (_expanded) ...<Widget>[
             SizedBox(height: tokens.spacing.x5),
@@ -130,6 +164,7 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
               off: !startLive(ref),
               child: _Fields(
                 proposal: proposal,
+                commandSet: commandSet,
                 enabled: !state.saving && startLive(ref),
               ),
             ),
@@ -149,6 +184,7 @@ class _Summary extends StatelessWidget {
     required this.onToggle,
     required this.onStart,
     required this.live,
+    required this.noAgent,
   });
 
   final StartProposal proposal;
@@ -159,6 +195,11 @@ class _Summary extends StatelessWidget {
 
   /// False while the connection is frozen (#149): "Start" is off.
   final bool live;
+
+  /// The sentence why no agent can start yet, or null (#189): "Start" is
+  /// then off and quiet, the way into the setup above is the primary
+  /// action, and the sentence is the hover label and tooltip of "Start".
+  final String? noAgent;
 
   @override
   Widget build(BuildContext context) {
@@ -193,17 +234,33 @@ class _Summary extends StatelessWidget {
             SizedBox(height: tokens.spacing.x5),
             Row(
               children: <Widget>[
-                dimWhenOff(
-                  off: !live,
-                  child: HButton(
-                    key: const Key('first-start-start'),
-                    variant: HButtonVariant.primary,
-                    size: HButtonSize.md,
-                    autofocus: true,
-                    // Eingefroren (#149): kein Start ohne Hintergrunddienst.
-                    onPressed: state.canStart && live ? onStart : null,
-                    child: Text(
-                      state.saving ? l10n.startStarting : l10n.startStart,
+                HoverLabel(
+                  key: const Key('first-start-start-reason'),
+                  label: noAgent ?? '',
+                  enabled: noAgent != null,
+                  side: HoverLabelSide.below,
+                  // Der Grund als Tooltip, nicht als Name: Der Knopf heißt
+                  // für den Screenreader weiter „Start".
+                  child: Semantics(
+                    key: const Key('first-start-start-tooltip'),
+                    tooltip: noAgent,
+                    child: dimWhenOff(
+                      off: !live,
+                      child: HButton(
+                        key: const Key('first-start-start'),
+                        variant: noAgent != null
+                            ? HButtonVariant.secondary
+                            : HButtonVariant.primary,
+                        size: HButtonSize.md,
+                        autofocus: noAgent == null,
+                        // Eingefroren (#149): kein Start ohne Hintergrunddienst.
+                        onPressed: state.canStart && live && noAgent == null
+                            ? onStart
+                            : null,
+                        child: Text(
+                          state.saving ? l10n.startStarting : l10n.startStart,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -223,13 +280,113 @@ class _Summary extends StatelessWidget {
                   child: Text(l10n.firstStartCustomize),
                 ),
                 const Spacer(),
-                ExcludeSemantics(child: HKeyHint(l10n.firstStartEnterKey)),
-                SizedBox(width: tokens.spacing.x1),
-                Text(
-                  l10n.firstStartEnterHint,
-                  style: tokens.typography.ui12.tinted(tokens.colors.fg2),
-                ),
+                // Ohne Agent startet Enter nichts; der Hinweis wäre
+                // sonst ein falsches Versprechen (#189).
+                if (noAgent == null) ...<Widget>[
+                  ExcludeSemantics(child: HKeyHint(l10n.firstStartEnterKey)),
+                  SizedBox(width: tokens.spacing.x1),
+                  Text(
+                    l10n.firstStartEnterHint,
+                    style: tokens.typography.ui12.tinted(tokens.colors.fg2),
+                  ),
+                ],
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The findings of [proposal] that only say the chosen agent is not
+/// installed yet (#189): the daemon's own ones, else the reasons of the
+/// chosen agent option when they say nothing else.
+List<Diagnostic> notInstalledFindings(
+  StartProposal proposal, {
+  bool commandSet = false,
+}) {
+  final List<Diagnostic> own = <Diagnostic>[
+    for (final Diagnostic d in proposal.diagnostics)
+      if (saysNotInstalled(d, commandSet: commandSet)) d,
+  ];
+  if (own.isNotEmpty) {
+    return own;
+  }
+  final ProposalOption? chosen = proposal.field('agent')?.chosen;
+  if (chosen != null &&
+      !chosen.available &&
+      onlyNotInstalled(chosen.reasons, commandSet: commandSet)) {
+    return chosen.reasons;
+  }
+  return const <Diagnostic>[];
+}
+
+/// Why the chosen agent cannot start yet, in one sentence: no agent at
+/// all is installed, or another one is and only the chosen one is not.
+String notInstalledSentence(AppLocalizations l10n, StartProposal proposal) {
+  final String name = proposal.field('agent')?.chosen?.label ?? '';
+  return anotherAgentAvailable(proposal) && name.isNotEmpty
+      ? l10n.firstStartAgentNotInstalled(name)
+      : l10n.firstStartNoAgent;
+}
+
+/// Whether the proposal offers an agent that can start now.
+bool anotherAgentAvailable(StartProposal proposal) =>
+    proposal
+        .field('agent')
+        ?.options
+        .any((ProposalOption option) => option.available) ??
+    false;
+
+/// The chosen agent is not installed yet: one sentence and the way into
+/// the setup.
+class _NoAgent extends StatelessWidget {
+  const _NoAgent({
+    required this.proposal,
+    required this.findings,
+    required this.sentence,
+  });
+
+  final StartProposal proposal;
+  final List<Diagnostic> findings;
+  final String sentence;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final ProposalField? agent = proposal.field('agent');
+    return StartCard(
+      key: const Key('first-start-no-agent'),
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: tokens.spacing.x5,
+          vertical: tokens.spacing.x4,
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                sentence,
+                key: const Key('first-start-no-agent-text'),
+                style: tokens.typography.ui14.tinted(tokens.colors.fg0),
+              ),
+            ),
+            SizedBox(width: tokens.spacing.x4),
+            SetupLink(
+              path: proposal.path,
+              projectId: proposal.projectId,
+              agent: agent?.value ?? '',
+              agentName: agent?.chosen?.label ?? '',
+              findings: findings,
+              // Ist ein anderer Agent da, geht es um genau diesen einen.
+              label: sentence != l10n.firstStartNoAgent
+                  ? l10n.startAgentSetup(agent?.chosen?.label ?? '')
+                  : l10n.firstStartSetUpAgent,
+              primary: true,
+              size: HButtonSize.md,
+              autofocus: true,
             ),
           ],
         ),
@@ -248,10 +405,17 @@ String defaultsText(StartProposal proposal) {
 
 /// The unfolded fields, one row each, divided by hairlines.
 class _Fields extends StatelessWidget {
-  const _Fields({required this.proposal, required this.enabled});
+  const _Fields({
+    required this.proposal,
+    required this.enabled,
+    required this.commandSet,
+  });
 
   final StartProposal proposal;
   final bool enabled;
+
+  /// Whether `agent.command` is set (see [saysNotInstalled]).
+  final bool commandSet;
 
   @override
   Widget build(BuildContext context) {
@@ -271,6 +435,7 @@ class _Fields extends StatelessWidget {
               field: field,
               enabled: enabled,
               sourceNotes: !sourceField,
+              commandSet: commandSet,
             ),
           ],
         ],
@@ -311,6 +476,7 @@ class _FieldRow extends ConsumerWidget {
     required this.field,
     required this.enabled,
     required this.sourceNotes,
+    required this.commandSet,
   });
 
   final ProposalField field;
@@ -319,6 +485,9 @@ class _FieldRow extends ConsumerWidget {
   /// Whether the sources of the chosen agent stand as notes under the
   /// agent: only for a daemon without the source field.
   final bool sourceNotes;
+
+  /// Whether `agent.command` is set (see [saysNotInstalled]).
+  final bool commandSet;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -338,7 +507,24 @@ class _FieldRow extends ConsumerWidget {
         ..._sourceNotes(tokens, l10n, chosen),
       if (lock == null)
         for (final ProposalOption option in field.options)
-          if (!option.available)
+          if (!option.available &&
+              onlyNotInstalled(option.reasons, commandSet: commandSet))
+            _NotInstalled(
+              key: Key('first-start-reason-${field.id}-${option.value}'),
+              label: _optionName(l10n, field, option),
+              reason: _reason(l10n, option.reasons),
+              action: field.id == 'agent'
+                  ? SetupLink(
+                      path: ref.read(firstStartProvider)?.path ?? '',
+                      projectId: ref.read(firstStartProvider)?.projectId ?? '',
+                      agent: option.value,
+                      agentName: option.label,
+                      findings: option.reasons,
+                      label: l10n.firstStartSetUp,
+                    )
+                  : null,
+            )
+          else if (!option.available)
             _Note(
               key: Key('first-start-reason-${field.id}-${option.value}'),
               glyph: HGlyph.triangleAlert,
@@ -480,6 +666,17 @@ class _FieldRow extends ConsumerWidget {
     ];
   }
 
+  /// The name of [option] in a line under its field: a source in the
+  /// person's language, any other option as the daemon labels it.
+  static String _optionName(
+    AppLocalizations l10n,
+    ProposalField field,
+    ProposalOption option,
+  ) => switch (field.id) {
+    'agent_source' => sourceName(l10n, option.value),
+    _ => option.label,
+  };
+
   /// The cause of the first reason in the person's language.
   static String _reason(AppLocalizations l10n, List<Diagnostic> reasons) {
     if (reasons.isEmpty) {
@@ -515,6 +712,63 @@ class _LockedValue extends StatelessWidget {
         ),
         SizedBox(width: tokens.spacing.x2),
         HBadge(text: l10n.firstStartLocked, color: tokens.colors.fg2),
+      ],
+    );
+  }
+}
+
+/// An option whose program is not installed yet (#189): its name, "Not
+/// installed" and the way into the setup, without a warning glyph; the
+/// daemon's sentence on where it looked is the hover label.
+class _NotInstalled extends StatelessWidget {
+  const _NotInstalled({
+    required this.label,
+    required this.reason,
+    this.action,
+    super.key,
+  });
+
+  final String label;
+  final String reason;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: HoverLabel(
+              label: reason,
+              enabled: reason.isNotEmpty,
+              side: HoverLabelSide.below,
+              child: Semantics(
+                tooltip: reason.isEmpty ? null : reason,
+                child: Text.rich(
+                  TextSpan(
+                    children: <InlineSpan>[
+                      TextSpan(
+                        text: label,
+                        style: tokens.typography.ui12.tinted(tokens.colors.fg0),
+                      ),
+                      TextSpan(
+                        text: ' · ${l10n.firstStartNotInstalled}',
+                        style: tokens.typography.ui12.tinted(tokens.colors.fg2),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (action case final Widget action) ...<Widget>[
+          SizedBox(width: tokens.spacing.x3),
+          action,
+        ],
       ],
     );
   }
