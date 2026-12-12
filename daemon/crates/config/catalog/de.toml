@@ -168,13 +168,6 @@ title = "config.toml"
 help = "Alle anderen Einstellungen bleiben in dieser Datei."
 keywords = ["config.toml", "Datei", "bearbeiten", "Pfad", "TOML", "erweitert"]
 
-[choices."agent.adapter"]
-opencode = "OpenCode"
-pi = "pi"
-claude = "Claude Code"
-codex = "Codex"
-agy = "Antigravity CLI"
-
 [choices."sandbox.mode"]
 auto = "Automatisch"
 direct = "Direkt"

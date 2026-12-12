@@ -119,10 +119,10 @@ use humanitl_core::rule::Rule;
 use humanitl_core::{Diagnostic, HostName, Method, Scheme};
 use url::Url;
 
-use crate::agent::opencode::command_preflight;
-use crate::agent::opencode_models::{DEFAULT_RULES, broken};
+use crate::agent::common::{DEFAULT_RULES, broken, command_preflight};
+use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::passthrough::{self, Route, Target};
-use crate::agent::{AgentAdapter, AgentContext, SandboxFile, briefing, skill};
+use crate::agent::{AgentAdapter, AgentContext, AgentDescriptor, SandboxFile, briefing, skill};
 
 /// The id of the adapter as it stands in `agent.adapter`.
 pub const ADAPTER_ID: &str = "codex";
@@ -453,9 +453,48 @@ impl CodexAdapter {
     }
 }
 
+/// The description of the agent (GitHub #197): the one place where
+/// Humanitl names it.
+pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
+    known: KnownAgent {
+        id: ADAPTER_ID,
+        display_name: "Codex",
+        program: DEFAULT_COMMAND,
+        // github.com/openai/codex README (2026-11-17, re-read 2026-11-20 for
+        // HUM-515): `npm install -g @openai/codex`, `brew install --cask codex`,
+        // or the standalone installer (`https://chatgpt.com/codex/install.sh`),
+        // which puts `codex` under `~/.local/bin` and the package under
+        // `CODEX_HOME/packages/standalone` (learn.chatgpt.com/docs/config-file/
+        // environment-variables, "Installer variables"), both in the host's home,
+        // never mounted. A global npm install lies under `{prefix}/lib/
+        // node_modules` with its command in `{prefix}/bin`, and `prefix` defaults
+        // to where node is installed, `/usr/local` or, for a distribution's node,
+        // `/usr` (docs.npmjs.com/cli/v11/configuring-npm/folders, "prefix
+        // Configuration", "Node Modules"); Homebrew's cask links
+        // `/opt/homebrew/bin/codex`.
+        host_installs: &[
+            "/usr/bin/codex",
+            "/usr/local/bin/codex",
+            "/usr/lib/node_modules/@openai/codex",
+            "/usr/local/lib/node_modules/@openai/codex",
+            "/opt/homebrew/bin/codex",
+        ],
+        recipe: Some(recipe::CODEX_RECIPE),
+    },
+    install_command: INSTALL_COMMAND,
+    docs_url: DOCS_URL,
+    visible_env: VISIBLE_ENV,
+    user_bin_dirs: &[],
+    fullscreen_tui: true,
+    native_program: false,
+    launch_scripts: &[KEY_START],
+    version_probe_env: &[],
+    system_config_dirs: &[],
+};
+
 impl AgentAdapter for CodexAdapter {
-    fn id(&self) -> &'static str {
-        ADAPTER_ID
+    fn descriptor(&self) -> &'static AgentDescriptor {
+        &DESCRIPTOR
     }
 
     fn command(&self, ctx: &AgentContext) -> Vec<OsString> {
@@ -571,25 +610,5 @@ impl AgentAdapter for CodexAdapter {
 
     fn preflight(&self, ctx: &AgentContext) -> Vec<Diagnostic> {
         command_preflight(ctx, self)
-    }
-
-    fn program(&self) -> &'static str {
-        DEFAULT_COMMAND
-    }
-
-    fn install_command(&self) -> &'static str {
-        INSTALL_COMMAND
-    }
-
-    fn docs_url(&self) -> &'static str {
-        DOCS_URL
-    }
-
-    fn is_native_program(&self) -> bool {
-        false
-    }
-
-    fn is_fullscreen_tui(&self) -> bool {
-        true
     }
 }

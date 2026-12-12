@@ -314,7 +314,7 @@ fn a_login_the_adapter_cannot_store_is_refused_before_the_run() {
         assert_eq!(found.code, AGENT_014, "{}", found.why);
     }
     // The real recipes declare no format yet: nothing is guessed.
-    for agent in crate::agent::depot::KNOWN {
+    for agent in crate::agent::depot::known_agents() {
         if agent
             .recipe
             .is_some_and(|recipe| recipe.credential_format.is_none())

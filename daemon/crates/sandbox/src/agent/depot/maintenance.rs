@@ -208,7 +208,7 @@ pub fn prepare(request: &MaintenanceRequest<'_>) -> Result<Maintenance, Diagnost
 
 /// [`prepare`] for the agent `entry` names, its install recipe included;
 /// `request.agent` is ignored. The daemon takes its agents from
-/// [`super::KNOWN`]; its end-to-end tests give a stand-in recipe this way
+/// [`super::known_agents`]; its end-to-end tests give a stand-in recipe this way
 /// (HUM-563).
 ///
 /// # Errors

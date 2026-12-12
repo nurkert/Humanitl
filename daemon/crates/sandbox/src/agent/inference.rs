@@ -36,7 +36,7 @@ use humanitl_core::rule::{HostPattern, Rule};
 use humanitl_core::{Diagnostic, HostName, Scheme, Severity};
 use url::Url;
 
-use crate::agent::opencode::EXAMPLE_ENDPOINT;
+use crate::agent::common::EXAMPLE_ENDPOINT;
 use crate::agent::passthrough::{self, Route, Target};
 use crate::agent::{AgentAdapter, AgentContext};
 
@@ -234,7 +234,30 @@ mod tests {
         own: bool,
     }
 
+    /// Die Beschreibung des Probe-Adapters: nur Platzhalter.
+    const PROBE: crate::agent::AgentDescriptor = crate::agent::AgentDescriptor {
+        known: crate::agent::depot::KnownAgent {
+            id: "probe",
+            display_name: "Probe",
+            program: "probe",
+            host_installs: &[],
+            recipe: None,
+        },
+        install_command: "true",
+        docs_url: "https://example.test/",
+        visible_env: &[],
+        user_bin_dirs: &[],
+        fullscreen_tui: false,
+        native_program: true,
+        launch_scripts: &[],
+        version_probe_env: &[],
+        system_config_dirs: &[],
+    };
+
     impl AgentAdapter for Probe {
+        fn descriptor(&self) -> &'static crate::agent::AgentDescriptor {
+            &PROBE
+        }
         fn id(&self) -> &'static str {
             "opencode"
         }

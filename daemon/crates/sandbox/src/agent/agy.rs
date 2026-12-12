@@ -108,10 +108,10 @@ use humanitl_core::rule::{PathPattern, Rule};
 use humanitl_core::{Diagnostic, HostName, Method, Scheme};
 use url::Url;
 
-use crate::agent::opencode::command_preflight;
-use crate::agent::opencode_models::{DEFAULT_RULES, broken};
+use crate::agent::common::{DEFAULT_RULES, broken, command_preflight};
+use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::passthrough::{self, Route, Target};
-use crate::agent::{AgentAdapter, AgentContext, SandboxFile, briefing, skill};
+use crate::agent::{AgentAdapter, AgentContext, AgentDescriptor, SandboxFile, briefing, skill};
 
 /// The id of the adapter as it stands in `agent.adapter`.
 pub const ADAPTER_ID: &str = "agy";
@@ -445,9 +445,41 @@ impl AntigravityAdapter {
     }
 }
 
+/// The description of the agent (GitHub #197): the one place where
+/// Humanitl names it.
+pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
+    known: KnownAgent {
+        id: ADAPTER_ID,
+        display_name: "Antigravity CLI",
+        program: DEFAULT_COMMAND,
+        // antigravity.google/docs/getting-started (2026-11-17, re-read
+        // 2026-11-20 for HUM-517): `curl -fsSL
+        // https://antigravity.google/cli/install.sh | bash` puts `agy` at
+        // `~/.local/bin/agy`, the host's home, never mounted, or with `--dir` in
+        // any directory (antigravity.google/cli/install.sh); the vendor names no
+        // npm package and no system package. The places below cover a copy or
+        // `--dir` into the system's bin directories.
+        host_installs: &[
+            "/usr/bin/agy",
+            "/usr/local/bin/agy",
+            "/opt/homebrew/bin/agy",
+        ],
+        recipe: Some(recipe::AGY_RECIPE),
+    },
+    install_command: INSTALL_COMMAND,
+    docs_url: DOCS_URL,
+    visible_env: VISIBLE_ENV,
+    user_bin_dirs: &[],
+    fullscreen_tui: true,
+    native_program: true,
+    launch_scripts: &[KEY_START],
+    version_probe_env: &[(ENV_DISABLE_AUTO_UPDATE, "true")],
+    system_config_dirs: &[],
+};
+
 impl AgentAdapter for AntigravityAdapter {
-    fn id(&self) -> &'static str {
-        ADAPTER_ID
+    fn descriptor(&self) -> &'static AgentDescriptor {
+        &DESCRIPTOR
     }
 
     fn command(&self, ctx: &AgentContext) -> Vec<OsString> {
@@ -553,21 +585,5 @@ impl AgentAdapter for AntigravityAdapter {
 
     fn preflight(&self, ctx: &AgentContext) -> Vec<Diagnostic> {
         command_preflight(ctx, self)
-    }
-
-    fn program(&self) -> &'static str {
-        DEFAULT_COMMAND
-    }
-
-    fn install_command(&self) -> &'static str {
-        INSTALL_COMMAND
-    }
-
-    fn docs_url(&self) -> &'static str {
-        DOCS_URL
-    }
-
-    fn is_fullscreen_tui(&self) -> bool {
-        true
     }
 }

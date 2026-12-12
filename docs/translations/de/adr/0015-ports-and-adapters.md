@@ -1,6 +1,6 @@
 ---
 source: adr/0015-ports-and-adapters.md
-source-sha256: 7bd7c6f62448ecee465bf847da0537e01ced4008fe1fbc2a362f9e592c4c40a6
+source-sha256: de3b7265196a207bbc8bd02ecba383123139ef076223d146c29e69093e4a8515
 lang: de
 ---
 # ADR-0015 · Ports und Adapter mit maschinell erzwungener Abhängigkeitsrichtung
@@ -201,10 +201,31 @@ Zahl darf sinken, nie steigen (HUM-145); einen Port hat der Adapter nicht
 hinzugefügt. Seit HUM-449 sind alle vier Adapter zugelassen: bwrap und
 Seatbelt, Podman mit `crun` seit HUM-448 und `qemu` seit HUM-449.
 
+## Nachtrag 2026-12-12: Eine Beschreibung je Agent (GitHub #197)
+
+Ein Adapter von `AgentAdapter` beschreibt seinen Agenten einmal, als Daten:
+den `AgentDescriptor` neben seinem Code
+(`daemon/crates/sandbox/src/agent/<id>.rs`) mit Kennung, Anzeigename,
+Programm, Installationshinweis, Dokumentation, sichtbaren
+Umgebungsvariablen, dem Programmordner des Nutzers, Vollbild-TUI, nativem
+Programm, Startskripten, Schaltern der Versionsprobe und dem Rezept des
+Depots. `AdapterRegistry::builtin` ist die einzige Liste der Agenten; die
+bekannten Agenten des Depots, die Auswahl von `agent.adapter`, die sichtbare
+Umgebung des Sandbox-Bildschirms, die Programmordner des Nutzers und die
+Probe des Doctors leiten sich aus den Beschreibungen ab. `humanitl-config`
+darf nicht vom Sandbox-Crate abhängen; darum stehen die Kennungen noch
+einmal als kleine Tabelle in `humanitl-core` (`humanitl_core::agents`), aus
+der die Felder `agents.<id>` entstehen und die ein Test gegen das Register
+hält. Was alle Adapter teilen, steht in `agent/common.rs`; kein Adapter
+importiert aus einem anderen. Außerhalb des Adapters, der Rezepte und der
+Kern-Tabelle nennt kein Code einen Agenten; `tools/check_agent_names.py`
+(Teil von `make deps-lint`) erzwingt das mit einer kleinen Ausnahmeliste.
+
 ## Betroffene Issues
 
 `HUM-074` (Abhängigkeits-Lint `tools/check-deps.sh`), `HUM-001`
 (Monorepo-Aufbau mit der Aufteilung in Crates), `HUM-004` (core-types als Kern
 ohne IO), `HUM-002` (CI-Job `deps-lint`), `HUM-062` (Konfiguration im Kern,
 Vorrang als reine Funktion), `HUM-441` (die Adapter von `SandboxBackend`,
-Nachtrag), `HUM-447` (`qemu` als vierter Adapter, Nachtrag).
+Nachtrag), `HUM-447` (`qemu` als vierter Adapter, Nachtrag), GitHub #197 (eine
+Beschreibung je Agent, Nachtrag).

@@ -5,6 +5,8 @@
 # back to this one. No control characters, no markup: clients show the text
 # as it stands. `tests/catalog.rs` checks every entry has a title here and in
 # `de.toml`, and that no text names an entry or choice the catalog lacks.
+# The choices of `agent.adapter` are product names: the daemon takes them
+# from the descriptors of the adapters, not from here (GitHub #197).
 
 [categories]
 models = "Models"
@@ -170,13 +172,6 @@ keywords = ["update", "upgrade", "release", "version", "GitHub", "new"]
 title = "config.toml"
 help = "Every other setting stays in this file."
 keywords = ["config.toml", "file", "edit", "path", "TOML", "advanced"]
-
-[choices."agent.adapter"]
-opencode = "OpenCode"
-pi = "pi"
-claude = "Claude Code"
-codex = "Codex"
-agy = "Antigravity CLI"
 
 [choices."sandbox.mode"]
 auto = "Automatic"

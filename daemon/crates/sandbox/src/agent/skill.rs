@@ -92,8 +92,7 @@ use crate::agent::briefing::{
     PLACEHOLDER_ASK_MODE, PLACEHOLDER_LLM_HOST, PLACEHOLDER_TIMEOUT, split_variants_with,
     strip_comments, tidy, variant_for,
 };
-use crate::agent::opencode::BASH_TIMEOUT_MARGIN_SECS;
-use crate::agent::opencode_models::broken;
+use crate::agent::common::{BASH_TIMEOUT_MARGIN_SECS, broken};
 
 /// Der Name des Skills, im Kopf und als Name seines Verzeichnisses.
 pub const SKILL_NAME: &str = "humanitl";

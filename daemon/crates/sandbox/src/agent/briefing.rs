@@ -103,7 +103,7 @@
 use humanitl_config::{AskMode, Language};
 use humanitl_core::Diagnostic;
 
-use crate::agent::opencode_models::broken;
+use crate::agent::common::broken;
 
 /// Die englische Vorlage.
 pub const TEMPLATE_EN: &str = include_str!("../../../../../agents/opencode/briefing.en.md");

@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::super::credential::{self, CredentialLock};
-use super::super::recipe::KNOWN;
+use super::super::recipe::known_agents;
 use super::super::store::Depot;
 use super::{
     CredentialKeys, LOCK_ID, SealKey, VERSION, agents_dir, counted, credential_files, is_sealed,
@@ -111,7 +111,7 @@ fn hold(paths: &Paths) -> Result<Held, Diagnostic> {
 }
 
 fn existing(paths: &Paths) -> Vec<Depot> {
-    KNOWN
+    known_agents()
         .iter()
         .map(|agent| Depot::of(paths, agent.id))
         .filter(Depot::exists)
@@ -178,7 +178,7 @@ pub fn reconcile(paths: &Paths, keys: &CredentialKeys) -> Result<Option<Switched
     recover_held(paths, keys)?;
     let wanted = keys.configured()?.unwrap_or(false);
     let settled = state_present(&agents_dir(paths)) == wanted
-        && KNOWN.iter().all(|agent| {
+        && known_agents().iter().all(|agent| {
             let (sealed, plain) = counted(&Depot::of(paths, agent.id));
             if wanted { plain == 0 } else { sealed == 0 }
         });
@@ -475,7 +475,7 @@ fn validate(agents: &Path, journal: &Journal) -> Result<(), Diagnostic> {
         )));
     }
     for (agent, file) in &journal.files {
-        let Some(known) = KNOWN.iter().find(|known| known.id == agent) else {
+        let Some(known) = known_agents().iter().find(|known| known.id == agent) else {
             return Err(refuse(format!("{agent:?} is no registered agent")));
         };
         let plain_name = super::super::adopt::relative_inside(file)

@@ -445,7 +445,7 @@ mod tests {
     use super::*;
     use crate::agent::Mount;
     use crate::agent::depot::recipe::{
-        CLAUDE_INSTALL, CODEX_INSTALL, HostPlatform, HostProgram, KNOWN, OPENCODE_INSTALL,
+        CLAUDE_INSTALL, CODEX_INSTALL, HostPlatform, HostProgram, OPENCODE_INSTALL, known_agents,
     };
 
     /// One program every stand-in host of these tests has.
@@ -650,7 +650,7 @@ mod tests {
     /// line in [`package`] would silently lose its fix command.
     #[test]
     fn every_declared_program_has_a_package_for_every_manager() {
-        let declared = KNOWN
+        let declared = known_agents()
             .iter()
             .filter_map(|agent| agent.recipe.and_then(|recipe| recipe.install))
             .flat_map(|install| install.host_programs.iter().map(|program| program.name))
@@ -734,7 +734,7 @@ mod tests {
             "git",
         ];
         let recipes = [OPENCODE_INSTALL, CODEX_INSTALL, CLAUDE_INSTALL];
-        let known: Vec<InstallRecipe> = KNOWN
+        let known: Vec<InstallRecipe> = known_agents()
             .iter()
             .filter_map(|agent| agent.recipe.and_then(|recipe| recipe.install))
             .collect();
@@ -818,12 +818,12 @@ mod tests {
             display_name: "Stand-in",
             recipe: Some(DepotRecipe {
                 install: Some(install),
-                ..KNOWN
+                ..known_agents()
                     .iter()
                     .find_map(|agent| agent.recipe)
                     .expect("a known agent has a recipe")
             }),
-            ..KNOWN[0]
+            ..known_agents()[0]
         };
         let signed = stand_in(InstallRecipe {
             host_programs: ONE_MISSING,
@@ -935,12 +935,12 @@ mod tests {
                     host_programs: ONE_MISSING,
                     ..CLAUDE_INSTALL
                 }),
-                ..KNOWN
+                ..known_agents()
                     .iter()
                     .find_map(|agent| agent.recipe)
                     .expect("a known agent has a recipe")
             }),
-            ..KNOWN[0]
+            ..known_agents()[0]
         };
         let line = doctor_line(
             &[needy],

@@ -19,7 +19,7 @@
 use humanitl_core::Diagnostic;
 use serde_json::{Map, Value};
 
-use crate::agent::opencode_models::{PROVIDER_ID, broken, effective_models};
+use crate::agent::common::{PROVIDER_ID, broken, effective_models};
 
 /// The template of `models.json`.
 pub const MODELS_TEMPLATE: &str = include_str!("../../../../../agents/pi/models.json.tmpl");

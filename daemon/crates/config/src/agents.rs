@@ -79,18 +79,19 @@ impl AgentSource {
     }
 }
 
-/// Erzeugt aus einer Zeile je Agent die Liste [`KNOWN_AGENTS`], das Feld
-/// `agents.<id>` in [`AgentsConfig`] und dessen Zweig in
-/// [`AgentsConfig::settings`]. Ein Agent kommt mit genau einer Zeile hier
-/// und einem Eintrag `KnownAgent` im Rezeptverzeichnis des Sandbox-Crates
-/// dazu (ADR-0023, Abschnitt „Adding an agent"); ein Feld je Agent statt
+/// Die Agenten, die `agents.<id>` kennt, in der Reihenfolge der Anzeige:
+/// die Tabelle der Kennungen aus `humanitl-core` ([`humanitl_core::agents`]),
+/// die ein Test des Sandbox-Crates gegen das Register der Adapter hält. Das
+/// Schema kennt jeden, auch ohne Rezept.
+pub const KNOWN_AGENTS: &[&str] = humanitl_core::agents::AGENT_IDS;
+
+/// Erzeugt aus der Tabelle der Agenten in `humanitl-core`
+/// ([`humanitl_core::with_agent_ids`]) das Feld `agents.<id>` in
+/// [`AgentsConfig`] und dessen Zweig in [`AgentsConfig::settings`]. Dieses
+/// Crate nennt keinen Agenten selbst (GitHub #197); ein Feld je Agent statt
 /// einer Tabelle, damit das Schema jedes Blatt nennt.
 macro_rules! known_agents {
     ($($id:ident => $doc:literal),+ $(,)?) => {
-        /// Die Agenten, die `agents.<id>` kennt, in der Reihenfolge der
-        /// Anzeige; das Schema kennt jeden, auch ohne Adapter oder Rezept.
-        pub const KNOWN_AGENTS: &[&str] = &[$(stringify!($id)),+];
-
         /// `agents.<id>.source` je bekanntem Agenten, in derselben
         /// Reihenfolge: die Schlüssel, die die Projekteinstellungen über die Quelle
         /// trägt (GitHub #15, ADR-0023 Nachtrag).
@@ -127,13 +128,7 @@ macro_rules! known_agents {
     };
 }
 
-known_agents! {
-    opencode => "`OpenCode`.",
-    pi => "pi.",
-    claude => "Claude Code.",
-    codex => "Codex.",
-    agy => "Die Antigravity CLI (`agy`).",
-}
+humanitl_core::with_agent_ids!(known_agents);
 
 /// Was `agents.<id>` für einen Agenten sagt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

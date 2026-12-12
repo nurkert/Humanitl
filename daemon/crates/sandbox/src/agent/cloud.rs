@@ -115,6 +115,9 @@ mod tests {
     fn an_adapter_with_its_own_provider_gets_the_notice() {
         struct OwnProvider(crate::agent::OpenCodeAdapter);
         impl AgentAdapter for OwnProvider {
+            fn descriptor(&self) -> &'static crate::agent::AgentDescriptor {
+                self.0.descriptor()
+            }
             fn id(&self) -> &'static str {
                 "claude"
             }

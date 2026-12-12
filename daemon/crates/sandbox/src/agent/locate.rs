@@ -55,13 +55,33 @@ use crate::pinned::{PinnedSource, SourceKind};
 /// adapter file may target ([`super::RESERVED_FILE_TREES`]).
 pub const AGENT_PROGRAM_DIR: &str = "/run/humanitl/agent";
 
+/// The per-user directories every agent may use, relative to `$HOME`,
+/// searched after the directories the agents' descriptors name
+/// ([`user_bin_dir_names`]).
+pub const COMMON_USER_BIN_DIRS: &[&str] = &[".local/bin", "bin"];
+
 /// The per-user directories searched after the daemon's `PATH`, relative to
-/// `$HOME`, in this order.
-///
-/// `.opencode/bin` comes first because the `OpenCode` installer itself puts its
-/// single native binary there, while `~/.local/bin` often holds a wrapper
-/// script for it.
-pub const USER_BIN_DIRS: &[&str] = &[".opencode/bin", ".local/bin", "bin"];
+/// `$HOME`, in this order: first each built-in agent's own
+/// ([`super::AgentDescriptor::user_bin_dirs`]), because a vendor installer
+/// puts its single native binary there while `~/.local/bin` often holds a
+/// wrapper script for it, then [`COMMON_USER_BIN_DIRS`] (GitHub #197).
+#[must_use]
+pub fn user_bin_dir_names() -> &'static [&'static str] {
+    static DIRS: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+        let mut dirs: Vec<&'static str> = Vec::new();
+        let own = super::AdapterRegistry::builtin()
+            .descriptors()
+            .flat_map(|descriptor| descriptor.user_bin_dirs.iter().copied())
+            .collect::<Vec<_>>();
+        for dir in own.into_iter().chain(COMMON_USER_BIN_DIRS.iter().copied()) {
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        dirs
+    });
+    &DIRS
+}
 
 /// The ELF magic: the first four bytes of a native executable.
 const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
@@ -69,7 +89,10 @@ const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
 /// The per-user directories under this home, in search order.
 #[must_use]
 pub fn user_bin_dirs(home: &Path) -> Vec<PathBuf> {
-    USER_BIN_DIRS.iter().map(|dir| home.join(dir)).collect()
+    user_bin_dir_names()
+        .iter()
+        .map(|dir| home.join(dir))
+        .collect()
 }
 
 /// Who may own and write a file that the daemon binds into the sandbox.

@@ -72,18 +72,18 @@ use humanitl_core::diagnostics::codes::{AGENT_006, AGENT_007};
 use humanitl_core::rule::Rule;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 
-use crate::agent::opencode::{
-    command_preflight, install_fix_for, passthrough_authority, passthrough_rules,
+use crate::agent::common::{
+    DEFAULT_RULES, command_preflight, install_fix_for, passthrough_authority, passthrough_rules,
     placeholder_model_finding,
 };
-use crate::agent::opencode_models::DEFAULT_RULES;
+use crate::agent::depot::recipe::KnownAgent;
 use crate::agent::pi_config::{
     ENV_KEY_FILE, NO_KEY_PLACEHOLDER, api_key_command, render_models, render_settings,
     render_settings_without_provider, render_web_search,
 };
 use crate::agent::{
-    AgentAdapter, AgentContext, Reach, SandboxFile, SandboxLookup, briefing, find_in_path,
-    is_executable_file, skill,
+    AgentAdapter, AgentContext, AgentDescriptor, Reach, SandboxFile, SandboxLookup, briefing,
+    find_in_path, is_executable_file, skill,
 };
 
 /// The id of the adapter as it stands in `agent.adapter`.
@@ -590,25 +590,42 @@ fn web_access_preflight(ctx: &AgentContext) -> Option<Diagnostic> {
     )
 }
 
+/// The description of the agent (GitHub #197): the one place where
+/// Humanitl names it.
+pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
+    known: KnownAgent {
+        id: ADAPTER_ID,
+        display_name: "pi",
+        program: DEFAULT_COMMAND,
+        // The adapter's install command (`pi.rs`, `INSTALL_COMMAND`): a global npm
+        // install of `@earendil-works/pi-coding-agent`.
+        host_installs: &[
+            "/usr/bin/pi",
+            "/usr/local/bin/pi",
+            "/usr/lib/node_modules/@earendil-works/pi-coding-agent",
+            "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent",
+            "/opt/homebrew/bin/pi",
+        ],
+        recipe: None,
+    },
+    install_command: INSTALL_COMMAND,
+    docs_url: DOCS_URL,
+    visible_env: VISIBLE_ENV,
+    user_bin_dirs: &[],
+    fullscreen_tui: true,
+    native_program: false,
+    launch_scripts: &[],
+    version_probe_env: &[
+        (ENV_OFFLINE, "1"),
+        (ENV_SKIP_VERSION_CHECK, "1"),
+        (ENV_TELEMETRY, "0"),
+    ],
+    system_config_dirs: &[],
+};
+
 impl AgentAdapter for PiAdapter {
-    fn id(&self) -> &'static str {
-        ADAPTER_ID
-    }
-
-    fn program(&self) -> &'static str {
-        DEFAULT_COMMAND
-    }
-
-    fn install_command(&self) -> &'static str {
-        INSTALL_COMMAND
-    }
-
-    fn docs_url(&self) -> &'static str {
-        DOCS_URL
-    }
-
-    fn is_native_program(&self) -> bool {
-        false
+    fn descriptor(&self) -> &'static AgentDescriptor {
+        &DESCRIPTOR
     }
 
     fn command(&self, ctx: &AgentContext) -> Vec<OsString> {
@@ -745,10 +762,6 @@ impl AgentAdapter for PiAdapter {
             diagnostics.extend(placeholder_model_finding(&ctx.llm));
         }
         diagnostics
-    }
-
-    fn is_fullscreen_tui(&self) -> bool {
-        true
     }
 }
 

@@ -445,14 +445,22 @@ pub fn assumed_plan(config: &Config) -> Result<PlanFacts, Diagnostic> {
 /// der Auflösung nach. Blockierend: sieht in Verzeichnisse.
 #[must_use]
 pub fn agents(paths: &Paths, config: &Config, lock: &SourceLock) -> Vec<AgentFacts> {
-    let registry = AdapterRegistry::builtin();
+    agents_in(&AdapterRegistry::builtin(), paths, config, lock)
+}
+
+/// Wie [`agents`], für die Adapter eines Registers (GitHub #197): Ein Agent
+/// steht im Vorschlag, weil sein Adapter im Register steht, mit dem Namen
+/// aus seiner Beschreibung, ohne eine zweite Liste.
+#[must_use]
+pub fn agents_in(
+    registry: &AdapterRegistry,
+    paths: &Paths,
+    config: &Config,
+    lock: &SourceLock,
+) -> Vec<AgentFacts> {
     registry
-        .ids()
-        .into_iter()
-        .map(|id| {
-            let program = registry.get(id).map_or(id, |adapter| adapter.program());
-            agent_facts(paths, config, lock, id, program)
-        })
+        .descriptors()
+        .map(|descriptor| agent_facts_of(paths, config, lock, &descriptor.known))
         .collect()
 }
 
@@ -463,21 +471,22 @@ fn source_pair_of(built: &Built, adapter: &str) -> Option<v1::ChoiceValue> {
     built.choice.iter().find(|pair| pair.key == key).cloned()
 }
 
-/// Die Tatsachen eines Agenten mit dieser Kennung und diesem Programm.
-pub(crate) fn agent_facts(
+/// Die Tatsachen eines Agenten aus dem [`KnownAgent`]-Teil seiner
+/// Beschreibung.
+fn agent_facts_of(
     paths: &Paths,
     config: &Config,
     lock: &SourceLock,
-    id: &str,
-    program: &str,
+    known: &KnownAgent,
 ) -> AgentFacts {
-    let known = humanitl_sandbox::agent::depot::recipe::known(id);
+    let id = known.id;
+    let program = known.program;
     let mut with_agent = config.clone();
     id.clone_into(&mut with_agent.agent.adapter);
     let effective = effective_source(id, config, lock);
     AgentFacts {
         id: id.to_owned(),
-        display_name: known.map_or(id, |agent| agent.display_name).to_owned(),
+        display_name: known.display_name.to_owned(),
         source: effective.source,
         // Jede gesetzte Quelle steht fest, aus welcher Ebene auch immer
         // (`config.toml`, Umgebung, Wahl, Sperre); vorgewählt wird nur eine
@@ -485,7 +494,7 @@ pub(crate) fn agent_facts(
         fixed: effective.origin != SourceOrigin::Default,
         locked_by: effective.locked.map(|locked| locked.by),
         host: host_program(paths.env(), config, program),
-        depot: depot_state(paths, id, known),
+        depot: depot_state(paths, id, Some(known)),
         cloud: crate::cloud::status(paths, &with_agent),
     }
 }

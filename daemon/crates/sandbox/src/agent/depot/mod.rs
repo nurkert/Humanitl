@@ -68,8 +68,9 @@ pub use self::maintenance::{
     Committed, DepotMaintenance, Maintenance, MaintenanceRequest, MaintenanceRun, MaintenanceTask,
 };
 pub use self::recipe::{
-    ChecksumList, DepotRecipe, HostPlatform, HostProgram, InstallHost, InstallRecipe, KNOWN,
-    KnownAgent, LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest, SignedManifest,
+    ChecksumList, DepotRecipe, HostPlatform, HostProgram, InstallHost, InstallRecipe, KnownAgent,
+    LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest, SignedManifest, known_agents,
+    known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};
 pub use self::scratch::Scratch;
@@ -273,7 +274,7 @@ pub struct DepotPlan {
 /// fails a check, `AGENT_017` when the agent's own command names a host
 /// program of a depot agent.
 pub fn plan_session(input: &DepotInput<'_>) -> Result<DepotPlan, Diagnostic> {
-    let reserved: Vec<ReservedAgent> = KNOWN
+    let reserved: Vec<ReservedAgent> = known_agents()
         .iter()
         .filter_map(|agent| {
             let source = effective_source(agent.id, input.config, input.lock);
@@ -465,7 +466,7 @@ pub(crate) fn host_bind(agent: &str, src: &Path, dst: &Path) -> Diagnostic {
 /// The agents as the status lists them: every registered one.
 #[must_use]
 pub fn registered() -> &'static [KnownAgent] {
-    KNOWN
+    known_agents()
 }
 
 #[cfg(test)]

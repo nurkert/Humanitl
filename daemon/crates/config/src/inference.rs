@@ -174,16 +174,20 @@ pub fn check_agent(agent: &str) -> Result<(), Diagnostic> {
     if ok {
         return Ok(());
     }
-    Err(Diagnostic::builder(CONFIG_003, Severity::Error)
-        .why(format!(
-            "{:?} is not the id of an agent: 1 to {AGENT_MAX_CHARS} characters a-z, 0-9, - and _",
-            agent.chars().take(AGENT_MAX_CHARS + 8).collect::<String>()
-        ))
-        .fix(FixAction::ChangeSetting {
+    let finding = Diagnostic::builder(CONFIG_003, Severity::Error).why(format!(
+        "{:?} is not the id of an agent: 1 to {AGENT_MAX_CHARS} characters a-z, 0-9, - and _",
+        agent.chars().take(AGENT_MAX_CHARS + 8).collect::<String>()
+    ));
+    // Der Vorschlag ist der erste eingebaute Agent, keine fest genannte
+    // Kennung (GitHub #197); ohne Agenten gibt es keinen.
+    let finding = match humanitl_core::agents::AGENT_IDS.first() {
+        Some(first) => finding.fix(FixAction::ChangeSetting {
             key: "agent.adapter".to_owned(),
-            value: "opencode".to_owned(),
-        })
-        .build())
+            value: (*first).to_owned(),
+        }),
+        None => finding,
+    };
+    Err(finding.build())
 }
 
 /// Prüft und normalisiert den Host eines Anbieters.

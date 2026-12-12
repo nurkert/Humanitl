@@ -32,7 +32,9 @@ pub mod briefing;
 pub mod claude;
 pub mod cloud;
 pub mod codex;
+pub mod common;
 pub mod depot;
+pub mod descriptor;
 pub mod inference;
 pub mod locate;
 pub mod opencode;
@@ -55,6 +57,7 @@ use humanitl_core::{Diagnostic, SessionId};
 pub use crate::agent::agy::AntigravityAdapter;
 pub use crate::agent::claude::ClaudeCodeAdapter;
 pub use crate::agent::codex::CodexAdapter;
+pub use crate::agent::descriptor::AgentDescriptor;
 pub use crate::agent::locate::{
     AGENT_PROGRAM_DIR, AgentProgram, bind_agent_program, plan_agent_program, plan_configured_agent,
 };
@@ -748,8 +751,17 @@ pub const ENV_AGENT_PORT: &str = "HUMANITL_AGENT_PORT";
 /// gibt einen Wert zurück. Was er tut, ist damit für einen Test vollständig
 /// beobachtbar, ohne dass eine Sandbox startet.
 pub trait AgentAdapter: Send + Sync {
+    /// Die Beschreibung des Agenten als Daten (GitHub #197): Kennung, Name,
+    /// Programm, Installation, Dokumentation, sichtbare Variablen und das
+    /// Rezept des Depots. Die eine Stelle, an der ein Agent beschrieben ist;
+    /// die Methoden unten, die nur Daten liefern, lesen sie und werden nicht
+    /// überschrieben.
+    fn descriptor(&self) -> &'static AgentDescriptor;
+
     /// Die Kennung, unter der der Adapter in `agent.adapter` steht.
-    fn id(&self) -> &'static str;
+    fn id(&self) -> &'static str {
+        self.descriptor().id()
+    }
 
     /// Das Kommando, das der Shim nach seccomp startet.
     ///
@@ -875,16 +887,22 @@ pub trait AgentAdapter: Send + Sync {
     ///
     /// Daran wird entschieden, ob ein genanntes Kommando der Agent dieses
     /// Adapters ist ([`AgentAdapter::is_agent_command`]).
-    fn program(&self) -> &'static str;
+    fn program(&self) -> &'static str {
+        self.descriptor().program()
+    }
 
     /// The command that installs the program where the sandbox finds it.
     ///
     /// It stands in the fix of `AGENT_001` and of `DOCTOR_007`; a suggestion
     /// that installs the program under `$HOME` would end in `AGENT_004`.
-    fn install_command(&self) -> &'static str;
+    fn install_command(&self) -> &'static str {
+        self.descriptor().install_command
+    }
 
     /// The documentation of the agent; stands in `docs` of its findings.
-    fn docs_url(&self) -> &'static str;
+    fn docs_url(&self) -> &'static str {
+        self.descriptor().docs_url
+    }
 
     /// Whether the program is one native executable, which the daemon can
     /// bind into the sandbox from a per-user directory (HUM-278).
@@ -893,7 +911,7 @@ pub trait AgentAdapter: Send + Sync {
     /// `node_modules` (HUM-274): pointing `agent.command` at it does not help,
     /// so `AGENT_001` and `DOCTOR_007` offer the installer instead.
     fn is_native_program(&self) -> bool {
-        true
+        self.descriptor().native_program
     }
 
     /// Wahr, wenn dieses Kommando der Agent dieses Adapters ist.
@@ -924,17 +942,20 @@ pub trait AgentAdapter: Send + Sync {
     /// und schlägt `--ask ui` oder `--ask none` vor: in einem Vollbild-TUI wäre
     /// die Frage nach einer Entscheidung nicht zu sehen
     /// (`backlog/CONVENTIONS.md` 4.10, HUM-067).
-    fn is_fullscreen_tui(&self) -> bool;
+    fn is_fullscreen_tui(&self) -> bool {
+        self.descriptor().fullscreen_tui
+    }
 
     /// What this agent declares for running from the depot (ADR-0023,
     /// HUM-518): the program's name in a version directory, the variable of
     /// its configuration directory, the switch against self-update. `None`
     /// knows only the source `host`; `depot` is then `AGENT_015`.
     ///
-    /// The declarations live as data in [`depot::recipe::KNOWN`]; an adapter
-    /// overrides this only for what cannot be data.
+    /// The declarations live as data in the adapter's
+    /// [`AgentAdapter::descriptor`]; an adapter overrides this only for what
+    /// cannot be data.
     fn depot_recipe(&self) -> Option<depot::DepotRecipe> {
-        depot::recipe::known(self.id()).and_then(|agent| agent.recipe)
+        self.descriptor().recipe()
     }
 }
 
@@ -983,17 +1004,19 @@ pub fn command_is_the_agent(config: &humanitl_config::Config, command: &[OsStrin
     std::path::Path::new(named).file_name() == std::path::Path::new(own).file_name()
 }
 
-/// The scripts of an adapter's shell in front of the agent: `OpenCode`'s
-/// start on a shared loopback (HUM-365) and the key launchers of Claude Code
-/// (HUM-514), Codex (HUM-515) and the Antigravity CLI (HUM-517).
+/// The scripts of an adapter's shell in front of the agent, from the
+/// descriptors of the built-in adapters ([`AgentDescriptor::launch_scripts`]):
+/// a start on a shared loopback (HUM-365) or a key launcher (HUM-514).
 /// [`shown_program`] sees through exactly these.
-const LAUNCH_SCRIPTS: &[&str] = &[
-    opencode::SHARED_LOOPBACK_START,
-    claude::KEY_START_API_KEY,
-    claude::KEY_START_AUTH_TOKEN,
-    codex::KEY_START,
-    agy::KEY_START,
-];
+fn launch_scripts() -> &'static [&'static str] {
+    static SCRIPTS: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+        AdapterRegistry::builtin()
+            .descriptors()
+            .flat_map(|descriptor| descriptor.launch_scripts.iter().copied())
+            .collect()
+    });
+    &SCRIPTS
+}
 
 /// The program of a command, also when an adapter's shell stands in front
 /// of it (`[/bin/sh, -c, script, name, program, ...]`, see
@@ -1001,7 +1024,7 @@ const LAUNCH_SCRIPTS: &[&str] = &[
 #[must_use]
 pub fn shown_program(command: &[OsString]) -> Option<&OsString> {
     match command {
-        [_, _, script, _, program, ..] if LAUNCH_SCRIPTS.iter().any(|known| script == *known) => {
+        [_, _, script, _, program, ..] if launch_scripts().iter().any(|known| script == *known) => {
             Some(program)
         }
         _ => command.first(),
@@ -1012,6 +1035,12 @@ pub fn shown_program(command: &[OsString]) -> Option<&OsString> {
 ///
 /// Eine Liste statt einer Map: es sind wenige, die Reihenfolge ist die der
 /// Anzeige, und `agent.adapter` wird einmal pro Sitzung aufgelöst.
+///
+/// [`AdapterRegistry::builtin`] ist die einzige Liste der Agenten (GitHub
+/// #197). Jede andere Aufzählung wird aus den Beschreibungen der Adapter
+/// abgeleitet ([`AdapterRegistry::descriptors`]); ein neuer Agent bringt sein
+/// Modul, eine Zeile in [`AdapterRegistry::builtin`] und eine Zeile in der
+/// Tabelle der Kennungen von `humanitl-core` mit, sonst nichts.
 pub struct AdapterRegistry {
     adapters: Vec<Box<dyn AgentAdapter>>,
 }
@@ -1050,6 +1079,18 @@ impl AdapterRegistry {
     #[must_use]
     pub fn ids(&self) -> Vec<&'static str> {
         self.adapters.iter().map(|adapter| adapter.id()).collect()
+    }
+
+    /// Die Beschreibungen aller Adapter, in der Reihenfolge der Liste.
+    pub fn descriptors(&self) -> impl Iterator<Item = &'static AgentDescriptor> + '_ {
+        self.adapters.iter().map(|adapter| adapter.descriptor())
+    }
+
+    /// Der erste Adapter der Liste: der, den ein Vorschlag nennt, wenn
+    /// sonst keiner gewählt ist.
+    #[must_use]
+    pub fn first(&self) -> Option<&dyn AgentAdapter> {
+        self.adapters.first().map(AsRef::as_ref)
     }
 
     /// Wahr, wenn die Registry keinen Adapter kennt.
@@ -2416,6 +2457,87 @@ mod tests {
         assert_eq!(
             find_in_path(dir.path().join("missing").as_os_str(), None),
             None
+        );
+    }
+
+    /// Die Tabelle der Kennungen in `humanitl-core`, aus der
+    /// `humanitl-config` die Felder `agents.<id>` macht, ist das Register:
+    /// dieselben Kennungen in derselben Reihenfolge (GitHub #197). Ein Adapter
+    /// ohne Zeile dort, oder eine Zeile ohne Adapter, färbt den Test rot.
+    #[test]
+    fn the_core_id_table_is_the_registry() {
+        assert_eq!(
+            super::AdapterRegistry::builtin().ids(),
+            humanitl_core::agents::AGENT_IDS,
+            "humanitl_core::with_agent_ids! and AdapterRegistry::builtin drifted"
+        );
+    }
+
+    /// Jeder Adapter liefert, was seine Beschreibung sagt; die Methoden, die
+    /// nur Daten sind, überschreibt keiner (GitHub #197).
+    #[test]
+    fn every_adapter_answers_from_its_descriptor() {
+        let registry = super::AdapterRegistry::builtin();
+        for adapter in registry.ids().into_iter().filter_map(|id| registry.get(id)) {
+            let descriptor = adapter.descriptor();
+            let id = descriptor.id();
+            assert_eq!(adapter.id(), id);
+            assert_eq!(adapter.program(), descriptor.program(), "{id}");
+            assert_eq!(
+                adapter.install_command(),
+                descriptor.install_command,
+                "{id}"
+            );
+            assert_eq!(adapter.docs_url(), descriptor.docs_url, "{id}");
+            assert_eq!(
+                adapter.is_native_program(),
+                descriptor.native_program,
+                "{id}"
+            );
+            assert_eq!(
+                adapter.is_fullscreen_tui(),
+                descriptor.fullscreen_tui,
+                "{id}"
+            );
+            assert_eq!(adapter.depot_recipe(), descriptor.recipe(), "{id}");
+            assert!(!descriptor.display_name().is_empty(), "{id}");
+            for name in descriptor.visible_env {
+                assert!(
+                    !name.contains("KEY") && !name.contains("TOKEN"),
+                    "{id}: {name} looks like a secret and must not be visible"
+                );
+            }
+        }
+    }
+
+    /// Die abgeleiteten Listen sind die, die bis GitHub #197 von Hand
+    /// standen: Reine Umstellung, kein neues Verhalten.
+    #[test]
+    fn the_derived_lists_are_the_former_hand_written_ones() {
+        assert_eq!(
+            super::locate::user_bin_dir_names(),
+            [".opencode/bin", ".local/bin", "bin"]
+        );
+        let scripts = [
+            super::opencode::SHARED_LOOPBACK_START,
+            super::claude::KEY_START_API_KEY,
+            super::claude::KEY_START_AUTH_TOKEN,
+            super::codex::KEY_START,
+            super::agy::KEY_START,
+        ];
+        assert_eq!(super::launch_scripts(), scripts);
+        assert_eq!(
+            super::depot::known_agents()
+                .iter()
+                .map(|agent| (agent.id, agent.display_name, agent.program))
+                .collect::<Vec<_>>(),
+            [
+                ("opencode", "OpenCode", "opencode"),
+                ("pi", "pi", "pi"),
+                ("claude", "Claude Code", "claude"),
+                ("codex", "Codex", "codex"),
+                ("agy", "Antigravity CLI", "agy"),
+            ]
         );
     }
 }

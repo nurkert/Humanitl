@@ -93,10 +93,10 @@ use humanitl_core::rule::Rule;
 use humanitl_core::{Diagnostic, HostName, Method, Scheme};
 use url::Url;
 
-use crate::agent::opencode::command_preflight;
-use crate::agent::opencode_models::DEFAULT_RULES;
+use crate::agent::common::{DEFAULT_RULES, command_preflight};
+use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::passthrough::{self, Route, Target};
-use crate::agent::{AgentAdapter, AgentContext, SandboxFile, briefing, skill};
+use crate::agent::{AgentAdapter, AgentContext, AgentDescriptor, SandboxFile, briefing, skill};
 
 /// The id of the adapter as it stands in `agent.adapter`.
 pub const ADAPTER_ID: &str = "claude";
@@ -391,9 +391,39 @@ impl ClaudeCodeAdapter {
     }
 }
 
+/// The description of the agent (GitHub #197): the one place where
+/// Humanitl names it.
+pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
+    known: KnownAgent {
+        id: ADAPTER_ID,
+        display_name: "Claude Code",
+        program: DEFAULT_COMMAND,
+        // code.claude.com/docs/en/setup and /settings, 2026-11-16: the native
+        // installer (launcher under `~/.local/bin`, the host's home, never
+        // mounted) or a global npm install of `@anthropic-ai/claude-code`.
+        host_installs: &[
+            "/usr/bin/claude",
+            "/usr/local/bin/claude",
+            "/usr/lib/node_modules/@anthropic-ai/claude-code",
+            "/usr/local/lib/node_modules/@anthropic-ai/claude-code",
+            "/opt/homebrew/bin/claude",
+        ],
+        recipe: Some(recipe::CLAUDE_RECIPE),
+    },
+    install_command: INSTALL_COMMAND,
+    docs_url: DOCS_URL,
+    visible_env: VISIBLE_ENV,
+    user_bin_dirs: &[],
+    fullscreen_tui: true,
+    native_program: true,
+    launch_scripts: &[KEY_START_API_KEY, KEY_START_AUTH_TOKEN],
+    version_probe_env: &[(ENV_NONESSENTIAL_TRAFFIC, "1"), (ENV_DISABLE_UPDATES, "1")],
+    system_config_dirs: &[],
+};
+
 impl AgentAdapter for ClaudeCodeAdapter {
-    fn id(&self) -> &'static str {
-        ADAPTER_ID
+    fn descriptor(&self) -> &'static AgentDescriptor {
+        &DESCRIPTOR
     }
 
     fn command(&self, ctx: &AgentContext) -> Vec<OsString> {
@@ -506,21 +536,5 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     fn preflight(&self, ctx: &AgentContext) -> Vec<Diagnostic> {
         command_preflight(ctx, self)
-    }
-
-    fn program(&self) -> &'static str {
-        DEFAULT_COMMAND
-    }
-
-    fn install_command(&self) -> &'static str {
-        INSTALL_COMMAND
-    }
-
-    fn docs_url(&self) -> &'static str {
-        DOCS_URL
-    }
-
-    fn is_fullscreen_tui(&self) -> bool {
-        true
     }
 }

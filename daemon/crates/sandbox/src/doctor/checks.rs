@@ -34,7 +34,7 @@ use super::{
     Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine, SystemdFacts,
     TrayFacts, UsernsFacts, not_contacted,
 };
-use crate::agent::opencode;
+use crate::agent::common::EXAMPLE_ENDPOINT;
 use crate::bwrap::{MIN_BWRAP_VERSION, USERNS_DOCS_URL, USERNS_SYSCTL_COMMAND};
 use crate::os_release::install_command;
 
@@ -92,13 +92,14 @@ fn finding_with_docs(
     severity: Severity,
     why: impl Into<String>,
     fix: FixAction,
-    docs: &str,
+    docs: impl Into<Option<&'static str>>,
 ) -> Diagnostic {
-    Diagnostic::builder(code, severity)
-        .why(why.into())
-        .fix(fix)
-        .docs(docs.to_owned())
-        .build()
+    let builder = Diagnostic::builder(code, severity).why(why.into()).fix(fix);
+    match docs.into() {
+        Some(docs) => builder.docs(docs),
+        None => builder,
+    }
+    .build()
 }
 
 /// Der Befund eines anderen Bereichs, in die Zeile des Doctors gefasst.
@@ -765,45 +766,45 @@ pub(super) fn agent(facts: &AgentFacts) -> CheckOutcome {
             };
             let registry = crate::AdapterRegistry::builtin();
             let known = registry.get(adapter);
-            CheckOutcome::warn(
-                CheckId::Agent,
-                format!("no {command} in {place}"),
-                finding_with_docs(
-                    DOCTOR_007,
-                    Severity::Warning,
-                    if known.is_some_and(|known| !known.is_native_program()) {
-                        // A script is never bound (HUM-278); it has to lie
-                        // where the sandbox mounts it (HUM-274).
-                        format!(
-                            "the adapter {adapter} starts {command}, and no usable executable \
+            // The documentation of the adapter that was asked for (HUM-274);
+            // the first registered adapter's for a name the registry does
+            // not know (GitHub #197), none without any adapter.
+            let docs = known
+                .or_else(|| registry.first())
+                .map(crate::agent::AgentAdapter::docs_url);
+            let finding = finding_with_docs(
+                DOCTOR_007,
+                Severity::Warning,
+                if known.is_some_and(|known| !known.is_native_program()) {
+                    // A script is never bound (HUM-278); it has to lie
+                    // where the sandbox mounts it (HUM-274).
+                    format!(
+                        "the adapter {adapter} starts {command}, and no usable executable \
                              of that name lies in {place}{passed_over}. {command} is a script \
                              that the sandbox {}: {install}",
-                            crate::agent::SCRIPT_PLACE
-                        )
-                    } else {
-                        format!(
-                            "the adapter {adapter} starts {command}, and no usable executable \
+                        crate::agent::SCRIPT_PLACE
+                    )
+                } else {
+                    format!(
+                        "the adapter {adapter} starts {command}, and no usable executable \
                              of that name lies in {place}{passed_over}. If {command} is \
                              installed elsewhere, set agent.command to the absolute path of its \
                              binary; the sandbox binds it read-only. If it is not installed: \
                              {install}"
-                        )
-                    },
-                    // Reinstalling does not help someone whose agent lies in
-                    // a directory the daemon does not search; naming the path
-                    // does, for every location of a native program. A script
-                    // such as pi is never bound, so its installer is the fix
-                    // (HUM-274).
-                    FixAction::CopyCommand(match known {
-                        Some(known) if !known.is_native_program() => install.clone(),
-                        _ => crate::agent::locate::agent_command_fix(command),
-                    }),
-                    // The documentation of the adapter that was asked for
-                    // (HUM-274); OpenCode's for a name the registry does not
-                    // know.
-                    known.map_or(opencode::DOCS_URL, |known| known.docs_url()),
-                ),
-            )
+                    )
+                },
+                // Reinstalling does not help someone whose agent lies in
+                // a directory the daemon does not search; naming the path
+                // does, for every location of a native program. A script
+                // such as pi is never bound, so its installer is the fix
+                // (HUM-274).
+                FixAction::CopyCommand(match known {
+                    Some(known) if !known.is_native_program() => install.clone(),
+                    _ => crate::agent::locate::agent_command_fix(command),
+                }),
+                docs,
+            );
+            CheckOutcome::warn(CheckId::Agent, format!("no {command} in {place}"), finding)
         }
         AgentFacts::Found {
             adapter,
@@ -846,7 +847,7 @@ pub(super) fn llm(facts: &LlmFacts) -> CheckOutcome {
                  passthrough rule to declare",
                 FixAction::ChangeSetting {
                     key: "llm.endpoint".to_owned(),
-                    value: opencode::EXAMPLE_ENDPOINT.to_owned(),
+                    value: EXAMPLE_ENDPOINT.to_owned(),
                 },
             ),
         ),
@@ -866,7 +867,7 @@ pub(super) fn llm(facts: &LlmFacts) -> CheckOutcome {
                 diagnostic,
                 FixAction::ChangeSetting {
                     key: "llm.endpoint".to_owned(),
-                    value: opencode::EXAMPLE_ENDPOINT.to_owned(),
+                    value: EXAMPLE_ENDPOINT.to_owned(),
                 },
             ),
         ),
@@ -909,7 +910,7 @@ pub(super) fn llm(facts: &LlmFacts) -> CheckOutcome {
                         first,
                         FixAction::ChangeSetting {
                             key: "llm.endpoint".to_owned(),
-                            value: opencode::EXAMPLE_ENDPOINT.to_owned(),
+                            value: EXAMPLE_ENDPOINT.to_owned(),
                         },
                     ),
                 ),

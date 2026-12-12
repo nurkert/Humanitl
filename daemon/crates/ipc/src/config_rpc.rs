@@ -602,7 +602,7 @@ pub fn catalog_for(
         })
         .unwrap_or(Language::En);
     let language = catalog::language_of(asked_language, configured);
-    let built = catalog::catalog(language);
+    let built = named_agents(catalog::catalog(language), &AdapterRegistry::builtin());
     let origin_of = |id: &str| {
         snapshot
             .origins
@@ -671,6 +671,27 @@ pub fn catalog_for(
             })
             .collect(),
     }
+}
+
+/// Der Katalog mit den Agenten des Registers als Auswahl von
+/// `agent.adapter` (GitHub #197): je Adapter seine Kennung und als Name der
+/// Produktname aus seiner Beschreibung, in der Reihenfolge des Registers.
+/// Die Sprachdateien nennen keinen Agenten; ein Produktname wird nicht
+/// übersetzt.
+#[must_use]
+pub fn named_agents(mut built: catalog::Catalog, registry: &AdapterRegistry) -> catalog::Catalog {
+    for entry in &mut built.entries {
+        if entry.id == catalog::AGENT_ADAPTER_ENTRY {
+            entry.choices = registry
+                .descriptors()
+                .map(|descriptor| catalog::Choice {
+                    value: descriptor.id().to_owned(),
+                    title: descriptor.display_name().to_owned(),
+                })
+                .collect();
+        }
+    }
+    built
 }
 
 /// Die Sperre eines Eintrags: eine der Firmenvorgabe, sonst die der Quelle
@@ -1180,5 +1201,48 @@ mod tests {
         let refused = set(&paths, "agents.opencode.inference", "cloud").unwrap_err();
         assert_eq!(refused.code, CONFIG_003);
         assert!(!is_form_key("agents.unknown.inference"));
+    }
+
+    /// GitHub #197: Der Katalog, den `GetConfig` ausliefert, nennt in der
+    /// Auswahl von `agent.adapter` je Adapter des Registers dessen
+    /// Produktnamen, nicht die Kennung. Ohne [`named_agents`] stünde dort die
+    /// Kennung, denn die Sprachdateien nennen keinen Agenten.
+    #[test]
+    fn the_served_catalog_names_each_agent_by_its_product_name() {
+        let wanted: Vec<(String, String)> = AdapterRegistry::builtin()
+            .descriptors()
+            .map(|descriptor| {
+                (
+                    descriptor.id().to_owned(),
+                    descriptor.display_name().to_owned(),
+                )
+            })
+            .collect();
+        assert!(!wanted.is_empty());
+        // Ohne einen Produktnamen, der von seiner Kennung abweicht, fiele
+        // ein fehlendes `named_agents` nicht auf (`pi` heißt wie seine
+        // Kennung).
+        assert!(
+            wanted.iter().any(|(id, name)| id != name),
+            "every product name equals its id: {wanted:?}"
+        );
+        for language in ["en", "de"] {
+            let served = catalog_for(
+                &v1::ConfigSnapshot::default(),
+                language,
+                &CatalogScope::default(),
+            );
+            let entry = served
+                .entries
+                .iter()
+                .find(|entry| entry.id == catalog::AGENT_ADAPTER_ENTRY)
+                .expect("agent.adapter is in the catalog");
+            let choices: Vec<(String, String)> = entry
+                .choices
+                .iter()
+                .map(|choice| (choice.value.clone(), choice.title.clone()))
+                .collect();
+            assert_eq!(choices, wanted, "{language}");
+        }
     }
 }

@@ -47,13 +47,14 @@ pub const GENERATED: &[Generated] = &[
         update_env: "UPDATE_DIAG_DOCS",
     },
     // Kein Dokument, aber erzeugt wie eines: der Einstellungskatalog als
-    // Vorlage des Fakes der App (HUM-534).
+    // Vorlage des Fakes der App (HUM-534). Seit GitHub #197 in der IPC-Crate:
+    // Die Namen der Agenten kommen aus den Beschreibungen der Adapter.
     Generated {
         file: "app/lib/core/ipc/fake/generated/settings_catalog.dart",
-        package: "humanitl-config",
+        package: "humanitl-ipc",
         selector: &[
             "--test",
-            "catalog",
+            "settings_catalog",
             "the_fake_catalog_of_the_app_is_the_catalog",
         ],
         update_env: "UPDATE_SETTINGS_CATALOG",

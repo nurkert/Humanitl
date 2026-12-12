@@ -2161,7 +2161,9 @@ Menschen geschrieben — das `[env]` eines eigenen Profils und `sandbox.env` aus
 `config.toml`, und genau dort landet später die Zugangsdaten-Injektion. Über
 einem offenen Namensraum kann keine Namensregel vollständig sein.
 
-`humanitl_ipc::sandbox::VISIBLE_ENV` dreht die Richtung um: Gezeigt wird nur,
+`humanitl_ipc::sandbox::visible_env` (bis GitHub #197 die Konstante
+`VISIBLE_ENV`; die Namen der Adapter kommen seitdem aus ihren
+Beschreibungen) dreht die Richtung um: Gezeigt wird nur,
 was der Bildschirm als Beleg braucht — wohin der Agent darf (Proxy), wem er
 glaubt (Zertifikate), wo er steht (Pfade, Sprache, XDG) und was ihn steuert (die
 fünf Variablen des Shims, `HUMANITL_SESSION`, die zehn des Adapters). Jeder

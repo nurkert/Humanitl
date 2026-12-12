@@ -780,7 +780,7 @@ mod tests {
 
         use humanitl_config::{Env, Paths};
         use humanitl_core::SessionId;
-        use humanitl_sandbox::agent::depot::{Depot, KNOWN, account};
+        use humanitl_sandbox::agent::depot::{Depot, account, known_agents};
 
         use super::*;
         use crate::sandbox::SandboxPorts;
@@ -844,7 +844,7 @@ mod tests {
             let paths = paths_in(&home);
             // An agent of the register that has a login run and a configuration
             // run of its own.
-            let agent = KNOWN
+            let agent = known_agents()
                 .iter()
                 .find(|agent| {
                     agent.recipe.is_some_and(|recipe| {
@@ -914,7 +914,7 @@ mod tests {
                         config,
                         &RunShape {
                             home: &run_home,
-                            agent: &KNOWN[0],
+                            agent: &known_agents()[0],
                             command: vec!["/bin/sh".into()],
                             env: Vec::new(),
                             mount: None,
@@ -996,7 +996,7 @@ mod tests {
                     &config,
                     &RunShape {
                         home: &run_home,
-                        agent: &KNOWN[0],
+                        agent: &known_agents()[0],
                         command: vec!["/bin/sh".into()],
                         env: vec![("HOME".to_owned(), MAINTENANCE_HOME_DST.to_owned())],
                         mount: None,
