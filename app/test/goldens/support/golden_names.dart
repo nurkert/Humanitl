@@ -133,6 +133,11 @@ const List<String> goldenNames = <String>[
   'start_agent_setup_inference_1400',
   'start_agent_setup_install_1000',
   'start_agent_setup_update_1400',
+  // agent_setup_golden_test.dart (GitHub #198)
+  'start_agent_setup_signin_1000',
+  // agent_row_golden_test.dart (GitHub #198)
+  'settings_agent_row',
+  'settings_agent_row_menu',
   // status_chips_golden_test.dart (GitHub #148)
   'status_chips_1280',
   'status_chips_800',

@@ -172,7 +172,10 @@ abstract final class ProtoVersion {
   /// Raised to 63 with the mark of a saved model server in the own network:
   /// the server card reads `LlmServer.local` and writes it with
   /// `LlmServersRequest.Edit.local` (#115).
-  static const int minor = 63;
+  /// Raised to 65 with the capabilities of an agent: the guided setup reads
+  /// the sign-in form and the own providers from `AgentDepot.capabilities`
+  /// (GitHub #198). 64 has no reader here.
+  static const int minor = 65;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

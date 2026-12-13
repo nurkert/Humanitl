@@ -3245,6 +3245,52 @@ message AgentDepot {
   // wenn eine da ist und jede verschluesselt ist. So steht es auf der
   // Platte, nicht in `config.toml`.
   bool credentials_encrypted = 19;
+  // Was der Agent kann, aus der Beschreibung seines Adapters (GitHub #198).
+  // Ein Client nimmt Namen, Anmeldeform und Faehigkeiten nur von hier und
+  // fuehrt keine eigene Liste. Fehlt bei einem Daemon vor Minor 65: dann
+  // nimmt ein Client nichts an und zeigt keine Anmeldeform.
+  AgentCapabilities capabilities = 20;
+}
+
+// Wie sich ein Agent in einem Anmeldelauf anmeldet (GitHub #198), aus dem
+// Rezept seines Adapters.
+enum AgentLoginFlow {
+  // Unbekannt: der Adapter bringt kein Rezept fuer das Depot mit, oder ein
+  // Client kennt den Wert nicht. Ein Client zeigt dann keine Anmeldeform.
+  AGENT_LOGIN_FLOW_UNSPECIFIED = 0;
+  // Keine gespeicherte Anmeldung; der Agent nimmt einen API-Schluessel aus
+  // dem Schluesselbund von Humanitl.
+  AGENT_LOGIN_FLOW_API_KEY = 1;
+  // Der Agent gibt eine URL aus; der Browser zeigt einen Code, den der
+  // Mensch ins Terminal einfuegt.
+  AGENT_LOGIN_FLOW_PASTED_CODE = 2;
+  // Ein Geraete-Code, ohne Rueckruf in die Sandbox.
+  AGENT_LOGIN_FLOW_DEVICE_CODE = 3;
+  // Der Agent fragt im Terminal des Laufs nach Anbieter und Schluessel.
+  AGENT_LOGIN_FLOW_TERMINAL_PROMPT = 4;
+}
+
+// Was ein Agent kann (GitHub #198): Daten aus `AgentDescriptor` und den
+// Erklaerungen seines Adapters, unabhaengig vom Stand des Depots.
+message AgentCapabilities {
+  // Wie die Anmeldung geht; `UNSPECIFIED` ohne Rezept.
+  AgentLoginFlow login_flow = 1;
+  // Wahr, wenn das Rezept eine Installation in Isolation mitbringt.
+  bool isolated_install = 2;
+  // Warum nicht, wenn `isolated_install` falsch ist; sonst leer.
+  string isolated_install_refused = 3;
+  // Wahr, wenn der Adapter eigene Anbieter fuer
+  // `agents.<id>.inference = "own"` erklaert.
+  bool own_inference = 4;
+  // Wahr, wenn der Agent ein Modell nur ueber den Modellserver erreicht,
+  // den Humanitl setzt (`llm.endpoint`).
+  bool needs_model_server = 5;
+  // Wahr, wenn der Agent ein Vollbild-TUI ist.
+  bool fullscreen_tui = 6;
+  // Die Dokumentation des Agenten.
+  string docs_url = 7;
+  // Der Befehl, der das Programm auf diesem Rechner installiert.
+  string install_hint = 8;
 }
 
 // Die Operationen, die `Agents` fuer einen Agenten jetzt annimmt (HUM-521).

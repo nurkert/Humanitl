@@ -12,6 +12,7 @@ import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/core/ui/file_opener.dart';
+import 'package:humanitl/features/settings/widgets/servers/server_picker.dart';
 import 'package:humanitl/features/settings/widgets/setting_controls.dart';
 import 'package:humanitl/features/shell/providers/theme.dart';
 import 'package:humanitl/features/tray/providers/attention.dart';
@@ -452,7 +453,8 @@ void main() {
   // HUM-274: the agent of the next session is chosen in the form. The control
   // shows the configured adapter, and a click writes the other one through
   // SetConfig.
-  testWidgets('the agent switch shows agent.adapter and writes it', (
+  testWidgets('the agent choice shows agent.adapter by the name the daemon '
+      'gives and writes the id chosen (GitHub #198)', (
     WidgetTester tester,
   ) async {
     final FakeDaemonClient client = configured();
@@ -466,87 +468,75 @@ void main() {
     await openSettings(tester, client);
     await showSettingsCategory(tester, SettingsCategory.agent);
     final Finder control = find.byKey(const Key('settings-agent'));
-    expect(tester.widget<HSegmented<String>>(control).selected, 'pi');
+    expect(tester.widget<ServerPicker>(control).value, 'pi');
+    expect(find.descendant(of: control, matching: find.text('pi')), findsOne);
 
-    final Finder openCode = find.descendant(
-      of: control,
-      matching: find.text('OpenCode'),
-    );
-    await tester.ensureVisible(openCode);
+    await tester.ensureVisible(control);
     await tester.pumpAndSettle();
-    await tester.tap(openCode);
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenCode').last);
     await tester.pumpAndSettle();
     expect(client.configWrites.last, ('agent.adapter', 'opencode'));
-    expect(tester.widget<HSegmented<String>>(control).selected, 'opencode');
+    expect(tester.widget<ServerPicker>(control).value, 'opencode');
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
-  testWidgets('the agent switch offers Claude Code and writes claude', (
+  testWidgets('the agent choice lists exactly the agents the daemon names, '
+      'a sixth one included, and writes its id (GitHub #198)', (
     WidgetTester tester,
   ) async {
     final FakeDaemonClient client = configured();
+    final SettingsCatalog catalog = await client.getSettingsCatalog(
+      language: 'en',
+    );
+    final List<SettingsChoice> named = <SettingsChoice>[
+      ...catalog.entry(FormKeys.agentAdapter)!.choices,
+      const SettingsChoice(value: 'sixth', title: 'Sixth Agent'),
+    ];
+    expect(named, hasLength(6));
+    client.agentChoices = named;
     await openSettings(tester, client);
     await showSettingsCategory(tester, SettingsCategory.agent);
     final Finder control = find.byKey(const Key('settings-agent'));
-    final Finder claude = find.descendant(
-      of: control,
-      matching: find.text('Claude Code'),
-    );
-    await tester.ensureVisible(claude);
-    await tester.pumpAndSettle();
-    await tester.tap(claude);
-    await tester.pumpAndSettle();
-    expect(client.configWrites.last, ('agent.adapter', 'claude'));
-    expect(tester.widget<HSegmented<String>>(control).selected, 'claude');
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
-
-  testWidgets('the agent switch offers Codex and writes codex', (
-    WidgetTester tester,
-  ) async {
-    final FakeDaemonClient client = configured();
-    await openSettings(tester, client);
-    await showSettingsCategory(tester, SettingsCategory.agent);
-    final Finder control = find.byKey(const Key('settings-agent'));
-    final Finder codex = find.descendant(
-      of: control,
-      matching: find.text('Codex'),
-    );
-    await tester.ensureVisible(codex);
-    await tester.pumpAndSettle();
-    await tester.tap(codex);
-    await tester.pumpAndSettle();
-    expect(client.configWrites.last, ('agent.adapter', 'codex'));
-    expect(tester.widget<HSegmented<String>>(control).selected, 'codex');
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
-
-  testWidgets('the agent switch offers Antigravity and writes agy', (
-    WidgetTester tester,
-  ) async {
-    final FakeDaemonClient client = configured();
-    await openSettings(tester, client);
-    await showSettingsCategory(tester, SettingsCategory.agent);
-    final Finder control = find.byKey(const Key('settings-agent'));
-    final Finder agy = find.descendant(
-      of: control,
-      matching: find.text('Antigravity'),
-    );
-    await tester.ensureVisible(agy);
-    await tester.pumpAndSettle();
-    await tester.tap(agy);
-    await tester.pumpAndSettle();
-    expect(client.configWrites.last, ('agent.adapter', 'agy'));
-    expect(tester.widget<HSegmented<String>>(control).selected, 'agy');
-  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
-
-  testWidgets('the agent switch shows OpenCode when agent.adapter is unset', (
-    WidgetTester tester,
-  ) async {
-    await openSettings(tester, configured());
-    await showSettingsCategory(tester, SettingsCategory.agent);
+    final ServerPicker picker = tester.widget<ServerPicker>(control);
     expect(
-      tester
-          .widget<HSegmented<String>>(find.byKey(const Key('settings-agent')))
-          .selected,
-      'opencode',
+      <(String, String)>[
+        for (final ServerPickerOption option in picker.options)
+          (option.value, option.label),
+      ],
+      <(String, String)>[
+        for (final SettingsChoice choice in named) (choice.value, choice.title),
+      ],
+    );
+
+    await tester.ensureVisible(control);
+    await tester.pumpAndSettle();
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    // Jeder Agent steht im Menü, unter dem Namen des Daemons.
+    for (final SettingsChoice choice in named) {
+      expect(find.text(choice.title), findsAtLeast(1), reason: choice.value);
+    }
+    await tester.tap(find.text('Sixth Agent').last);
+    await tester.pumpAndSettle();
+    expect(client.configWrites.last, ('agent.adapter', 'sixth'));
+    expect(tester.widget<ServerPicker>(control).value, 'sixth');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('the agent choice shows the first agent of the catalog when '
+      'agent.adapter is unset (GitHub #198)', (WidgetTester tester) async {
+    final FakeDaemonClient client = configured()
+      ..agentChoices = const <SettingsChoice>[
+        SettingsChoice(value: 'sixth', title: 'Sixth Agent'),
+        SettingsChoice(value: 'seventh', title: 'Seventh Agent'),
+      ];
+    await openSettings(tester, client);
+    await showSettingsCategory(tester, SettingsCategory.agent);
+    final Finder control = find.byKey(const Key('settings-agent'));
+    expect(tester.widget<ServerPicker>(control).value, 'sixth');
+    expect(
+      find.descendant(of: control, matching: find.text('Sixth Agent')),
+      findsOne,
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 }

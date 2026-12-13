@@ -15,6 +15,14 @@
 /// failed install or sign-in is one card with the cause and "Try again"
 /// ([InstallFailure]), in place of the button.
 ///
+/// How the sign-in goes stands under it, before any run: the form the
+/// adapter declares in its capabilities (GitHub #198), a code from the
+/// browser, a device code, an API key or a question in the terminal. A
+/// daemon that declares none (no recipe, or older than contract 1.65)
+/// gets no such row; the rest of the step stays as it is. With a sign-in
+/// stored the row goes; for an API key it stands in place of the row
+/// "Sign-in", which would only say "not signed in".
+///
 /// For a program on this machine the step has nothing to do: installing
 /// and signing in happen there.
 library;
@@ -121,18 +129,48 @@ class _DepotInstall extends ConsumerWidget {
                 : tokens.typography.ui13.tinted(tokens.colors.fg1),
           ),
         ),
-        SetupFact(
-          label: l10n.settingsAgentsLogin,
-          value: Text(
-            depot.loggedIn
-                ? l10n.settingsAgentsLoggedIn
-                : l10n.settingsAgentsLoggedOut,
-            key: const Key('agent-setup-install-login'),
-            style: tokens.typography.ui13.tinted(
-              depot.loggedIn ? tokens.colors.fg0 : tokens.colors.fg1,
+        // Mit API-Schlüssel gibt es keine Anmeldung zu speichern; „Nicht
+        // angemeldet" daneben widerspräche der Zeile der Anmeldeform, die
+        // dann an ihrer Stelle steht (GitHub #198).
+        if (depot.loginFlow != AgentLoginFlow.apiKey || depot.loggedIn)
+          SetupFact(
+            label: l10n.settingsAgentsLogin,
+            value: Text(
+              depot.loggedIn
+                  ? l10n.settingsAgentsLoggedIn
+                  : l10n.settingsAgentsLoggedOut,
+              key: const Key('agent-setup-install-login'),
+              style: tokens.typography.ui13.tinted(
+                depot.loggedIn ? tokens.colors.fg0 : tokens.colors.fg1,
+              ),
             ),
           ),
-        ),
+        // Wie die Anmeldung geht, nur solange keine gespeichert ist.
+        if (!depot.loggedIn)
+          if (signInForm(l10n, depot.loginFlow) case (
+            final String form,
+            final String hint,
+          ))
+            SetupFact(
+              label: l10n.agentSetupSignInForm,
+              value: Column(
+                key: ValueKey<String>(
+                  'agent-setup-signin-form-${depot.loginFlow.name}',
+                ),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    form,
+                    style: tokens.typography.ui13.tinted(tokens.colors.fg0),
+                  ),
+                  SizedBox(height: tokens.spacing.x1),
+                  Text(
+                    hint,
+                    style: tokens.typography.ui12.tinted(tokens.colors.fg2),
+                  ),
+                ],
+              ),
+            ),
         for (final Diagnostic found in depot.diagnostics)
           // Nicht installiert sagt schon die Zeile der Version; was die
           // Fehlkarte nennt, steht nicht ein zweites Mal da (#189).
@@ -226,3 +264,26 @@ class _DepotInstall extends ConsumerWidget {
     );
   }
 }
+
+/// The name and the sentence of the sign-in form [flow], or null for
+/// [AgentLoginFlow.unknown]: then the step shows no such row.
+(String, String)? signInForm(AppLocalizations l10n, AgentLoginFlow flow) =>
+    switch (flow) {
+      AgentLoginFlow.pastedCode => (
+        l10n.agentSetupSignInFormPastedCode,
+        l10n.agentSetupSignInFormPastedCodeHint,
+      ),
+      AgentLoginFlow.deviceCode => (
+        l10n.agentSetupSignInFormDeviceCode,
+        l10n.agentSetupSignInFormDeviceCodeHint,
+      ),
+      AgentLoginFlow.apiKey => (
+        l10n.agentSetupSignInFormApiKey,
+        l10n.agentSetupSignInFormApiKeyHint,
+      ),
+      AgentLoginFlow.terminalPrompt => (
+        l10n.agentSetupSignInFormTerminal,
+        l10n.agentSetupSignInFormTerminalHint,
+      ),
+      AgentLoginFlow.unknown => null,
+    };

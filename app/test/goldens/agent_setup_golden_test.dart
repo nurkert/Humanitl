@@ -3,7 +3,9 @@
 // Breite. Die Inferenz nach `LLM_012` (Schritt braucht dich, zwei
 // gespeicherte Server, einer lokal und Standard), Installieren und Anmelden
 // eines isolierten Agenten ohne Installation, und Aktuell halten mit zwei
-// älteren Versionen. Je in den vier Varianten aus
+// älteren Versionen. Dazu Installieren und Anmelden eines installierten
+// Agenten ohne Anmeldung, mit der Anmeldeform aus seinen Fähigkeiten
+// (GitHub #198). Je in den vier Varianten aus
 // `support/golden_variants.dart`.
 //
 // Erneuern mit `make goldens-update`.
@@ -74,20 +76,24 @@ const List<SavedServer> _servers = <SavedServer>[
   ),
 ];
 
-AgentDepot _opencode({bool installed = true, bool loggedIn = true}) =>
-    FakeAgents.fakeAgent(
-      'opencode',
-      'OpenCode',
-      depotSupported: true,
-      source: AgentSource.depot,
-      version: installed ? '1.2.0' : '',
-      versions: installed
-          ? const <String>['1.2.0', '1.1.4', '1.0.9']
-          : const <String>[],
-      loggedIn: loggedIn,
-      loginDeclared: true,
-      sizeBytes: installed ? 96000000 : 0,
-    );
+AgentDepot _opencode({
+  bool installed = true,
+  bool loggedIn = true,
+  AgentCapabilities? capabilities,
+}) => FakeAgents.fakeAgent(
+  'opencode',
+  'OpenCode',
+  depotSupported: true,
+  source: AgentSource.depot,
+  version: installed ? '1.2.0' : '',
+  versions: installed
+      ? const <String>['1.2.0', '1.1.4', '1.0.9']
+      : const <String>[],
+  loggedIn: loggedIn,
+  loginDeclared: true,
+  sizeBytes: installed ? 96000000 : 0,
+  capabilities: capabilities,
+);
 
 Widget _window(
   GoldenVariant variant, {
@@ -175,6 +181,27 @@ void main() {
     builder: (GoldenVariant variant) => _window(
       variant,
       depot: _opencode(installed: false, loggedIn: false),
+      step: SetupStepId.install,
+    ),
+  );
+
+  goldenVariants(
+    'start_agent_setup_signin_1000',
+    // 900 statt 800: Deutsch braucht für Form und Satz der Anmeldung zwei
+    // Zeilen mehr, und die Fußleiste soll ganz im Bild stehen.
+    constraints: const BoxConstraints.tightFor(width: 1000, height: 900),
+    builder: (GoldenVariant variant) => _window(
+      variant,
+      depot: _opencode(
+        loggedIn: false,
+        capabilities: const AgentCapabilities(
+          loginFlow: AgentLoginFlow.terminalPrompt,
+          isolatedInstall: true,
+          ownInference: true,
+          needsModelServer: true,
+          fullscreenTui: true,
+        ),
+      ),
       step: SetupStepId.install,
     ),
   );

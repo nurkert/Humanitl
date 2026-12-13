@@ -127,7 +127,7 @@ class ReadyStep extends ConsumerWidget {
   /// Where the inference goes, in words: the agent's own providers, or the
   /// server the proposal chose for the project.
   static String _inference(AppLocalizations l10n, SetupView view) {
-    if (ownInferenceOffered(view.catalog, view.agent) &&
+    if (ownInferenceOffered(view.depot, view.catalog, view.agent) &&
         inferenceOf(view.config, view.agent) == inferenceOwn) {
       return l10n.agentSetupFactOwn;
     }

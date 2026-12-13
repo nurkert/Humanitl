@@ -98,6 +98,10 @@ class HContextMenu extends StatefulWidget {
   /// Was ein Screenreader über das Menü sagt.
   final String? semanticsLabel;
 
+  /// Wie breit das Menü ist, in den Koordinaten des Overlays. Wer es unter
+  /// einem Knopf aufmacht, richtet es damit an dessen rechter Kante aus.
+  static const double menuWidth = _Menu._maxWidth;
+
   @override
   State<HContextMenu> createState() => _HContextMenuState();
 }

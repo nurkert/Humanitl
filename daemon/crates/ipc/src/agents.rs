@@ -32,7 +32,10 @@ use humanitl_core::diagnostics::codes::{
 };
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::agent::depot::seal::{self, CredentialKeys};
-use humanitl_sandbox::agent::depot::{Depot, KnownAgent, MaintenanceTask, account, known_agents};
+use humanitl_sandbox::agent::depot::{
+    Depot, KnownAgent, LoginFlow, MaintenanceTask, account, known_agents,
+};
+use humanitl_sandbox::{AdapterRegistry, AgentAdapter, AgentCapabilities};
 
 use crate::{convert, v1};
 
@@ -282,15 +285,22 @@ pub fn status(
     in_use: Option<&str>,
     keys: &CredentialKeys,
 ) -> v1::AgentsStatus {
-    status_of(known_agents(), paths, config, lock, in_use, keys)
+    status_of(
+        &AdapterRegistry::builtin(),
+        paths,
+        config,
+        lock,
+        in_use,
+        keys,
+    )
 }
 
-/// The state of the given agents (GitHub #197): [`status`] for the agents
-/// of [`known_agents`], or of a test registry's descriptors, without a list
-/// of its own.
+/// The state of the agents of `registry` (GitHub #197, #198): [`status`]
+/// for [`AdapterRegistry::builtin`], or for a test registry, without a list
+/// of its own. Each entry carries its adapter's capabilities.
 #[must_use]
 pub fn status_of(
-    agents: &[KnownAgent],
+    registry: &AdapterRegistry,
     paths: &Paths,
     config: &Config,
     lock: &SourceLock,
@@ -298,11 +308,52 @@ pub fn status_of(
     keys: &CredentialKeys,
 ) -> v1::AgentsStatus {
     v1::AgentsStatus {
-        agents: agents
-            .iter()
-            .map(|agent| agent_status(paths, config, lock, in_use, agent))
+        agents: registry
+            .ids()
+            .into_iter()
+            .filter_map(|id| registry.get(id))
+            .map(|adapter| adapter_status(paths, config, lock, in_use, adapter))
             .collect(),
         encryption: Some(encryption(paths, config, keys)),
+    }
+}
+
+/// The entry of one adapter: its depot state and its capabilities.
+fn adapter_status(
+    paths: &Paths,
+    config: &Config,
+    lock: &SourceLock,
+    in_use: Option<&str>,
+    adapter: &dyn AgentAdapter,
+) -> v1::AgentDepot {
+    let mut entry = agent_status(paths, config, lock, in_use, &adapter.descriptor().known);
+    entry.capabilities = Some(capabilities_to_proto(&AgentCapabilities::of(adapter)));
+    entry
+}
+
+/// The capabilities on the wire (GitHub #198).
+#[must_use]
+pub fn capabilities_to_proto(capabilities: &AgentCapabilities) -> v1::AgentCapabilities {
+    let login_flow = match capabilities.login_flow {
+        None => v1::AgentLoginFlow::Unspecified,
+        Some(LoginFlow::ApiKeyOnly) => v1::AgentLoginFlow::ApiKey,
+        Some(LoginFlow::PastedCode) => v1::AgentLoginFlow::PastedCode,
+        Some(LoginFlow::DeviceCode) => v1::AgentLoginFlow::DeviceCode,
+        Some(LoginFlow::TerminalPrompt) => v1::AgentLoginFlow::TerminalPrompt,
+    };
+    v1::AgentCapabilities {
+        login_flow: login_flow.into(),
+        isolated_install: capabilities.isolated_install.is_ok(),
+        isolated_install_refused: capabilities
+            .isolated_install
+            .err()
+            .unwrap_or_default()
+            .to_owned(),
+        own_inference: capabilities.own_inference,
+        needs_model_server: capabilities.needs_model_server,
+        fullscreen_tui: capabilities.fullscreen_tui,
+        docs_url: capabilities.docs_url.to_owned(),
+        install_hint: capabilities.install_hint.to_owned(),
     }
 }
 

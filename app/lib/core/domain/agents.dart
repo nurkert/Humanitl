@@ -212,6 +212,73 @@ final class AgentActions {
   final bool sourceDepot;
 }
 
+/// How an agent signs in inside a login run, mirror of `AgentLoginFlow`
+/// (GitHub #198).
+enum AgentLoginFlow {
+  /// Not known: no recipe for the isolated installation, a daemon before
+  /// contract 1.65, or a value this build does not know. No sign-in form
+  /// is shown.
+  unknown,
+
+  /// No stored sign-in; the agent takes an API key from Humanitl's keyring.
+  apiKey,
+
+  /// The agent prints a URL; the browser shows a code the person pastes
+  /// into the terminal of the run.
+  pastedCode,
+
+  /// A device code, confirmed in the browser, with no callback into the
+  /// sandbox.
+  deviceCode,
+
+  /// The agent asks in the terminal of the run for the provider and its
+  /// key.
+  terminalPrompt,
+}
+
+/// What an agent can do, mirror of `AgentCapabilities` (GitHub #198): the
+/// daemon takes it from the adapter's description. The app keeps no list
+/// of its own.
+final class AgentCapabilities {
+  /// Creates the capabilities.
+  const AgentCapabilities({
+    this.loginFlow = AgentLoginFlow.unknown,
+    this.isolatedInstall = false,
+    this.isolatedInstallRefused = '',
+    this.ownInference = false,
+    this.needsModelServer = false,
+    this.fullscreenTui = false,
+    this.docsUrl = '',
+    this.installHint = '',
+  });
+
+  /// How the sign-in goes.
+  final AgentLoginFlow loginFlow;
+
+  /// Whether the recipe brings an install in isolation.
+  final bool isolatedInstall;
+
+  /// Why not, when [isolatedInstall] is false; empty otherwise.
+  final String isolatedInstallRefused;
+
+  /// Whether the adapter declares providers of its own
+  /// (`agents.<id>.inference = "own"`).
+  final bool ownInference;
+
+  /// Whether the agent reaches a model only through the model server
+  /// Humanitl sets.
+  final bool needsModelServer;
+
+  /// Whether the agent is a fullscreen terminal program.
+  final bool fullscreenTui;
+
+  /// The agent's documentation.
+  final String docsUrl;
+
+  /// The command that installs the program on this computer.
+  final String installHint;
+}
+
 /// A URL a login run printed, mirror of `AgentLoginUrl`.
 final class AgentLoginUrl {
   /// Creates a URL.
@@ -323,6 +390,7 @@ final class AgentDepot {
     this.actions = AgentActions.none,
     this.credentialWriteback = true,
     this.credentialsEncrypted = false,
+    this.capabilities,
   });
 
   /// The id, as in `agents.<id>`.
@@ -384,6 +452,15 @@ final class AgentDepot {
   /// Whether the credential file lies encrypted in the depot (HUM-523), as
   /// the depot says on disk.
   final bool credentialsEncrypted;
+
+  /// What the agent can do, from its adapter (GitHub #198); null from a
+  /// daemon before contract 1.65.
+  final AgentCapabilities? capabilities;
+
+  /// The sign-in form the capabilities declare; [AgentLoginFlow.unknown]
+  /// without them.
+  AgentLoginFlow get loginFlow =>
+      capabilities?.loginFlow ?? AgentLoginFlow.unknown;
 
   /// The time of [lastWriteback], or null when it names none the app can
   /// read; the daemon writes `<RFC 3339> session <id>`.

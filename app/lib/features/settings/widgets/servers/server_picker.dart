@@ -5,11 +5,27 @@
 /// switch (HUM-289), opened by a click on a button that names the current
 /// choice. The entry of the current choice stays in the menu, disabled, so
 /// the menu keeps its order (`docs/UX.md` 5.2).
+///
+/// The menu opens under the button with its right edge on the button's
+/// right edge: the button stands at the right of a settings row, and a menu
+/// that started at its left edge ran past it to the edge of the window
+/// (GitHub #198).
 library;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../../core/ui/ui.dart';
+
+/// The font of a [ServerPicker]'s label.
+enum ServerPickerFont {
+  /// `mono12`: names that are identifiers, such as a saved model server.
+  mono,
+
+  /// The font of a segmented choice (`ui12` medium), at the height of one:
+  /// product names such as the agents (GitHub #198), in a row beside rows
+  /// with segmented choices.
+  ui,
+}
 
 /// One choice of a [ServerPicker].
 @immutable
@@ -33,6 +49,7 @@ class ServerPicker extends StatefulWidget {
     required this.onSelected,
     required this.semanticsLabel,
     this.enabled = true,
+    this.font = ServerPickerFont.mono,
     super.key,
   });
 
@@ -51,6 +68,9 @@ class ServerPicker extends StatefulWidget {
   /// Whether the menu opens.
   final bool enabled;
 
+  /// The font of the label, and with it the height of the button.
+  final ServerPickerFont font;
+
   @override
   State<ServerPicker> createState() => _ServerPickerState();
 }
@@ -64,7 +84,14 @@ class _ServerPickerState extends State<ServerPicker> {
     if (box is! RenderBox || !box.hasSize) {
       return;
     }
-    _menu.open(box.localToGlobal(Offset(0, box.size.height + 2)));
+    // In den Koordinaten des Knopfs, damit eine Skalierung der ganzen
+    // Anwendung (HUM-356) Knopf und Menü gleich trifft. Links bleibt das
+    // Menü im Fenster; dort fängt `HContextMenu` es ab.
+    _menu.open(
+      box.localToGlobal(
+        Offset(box.size.width - HContextMenu.menuWidth, box.size.height + 2),
+      ),
+    );
   }
 
   @override
@@ -92,28 +119,40 @@ class _ServerPickerState extends State<ServerPicker> {
         child: HButton(
           semanticsLabel: '${widget.semanticsLabel}: $label',
           onPressed: widget.enabled ? _open : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 200),
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.typography.mono12,
+          child: ConstrainedBox(
+            // Ein Segment ist `hitMin` hoch und hat seinen Rahmen darum; der
+            // Knopf hat den Rahmen innen und `x1` Abstand oben und unten.
+            constraints: BoxConstraints(
+              minHeight: widget.font == ServerPickerFont.ui
+                  ? HSize.hitMin + 2 * HSize.hairline - 2 * HSpace.x1
+                  : 0,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 200),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    // `ui` erbt die Schrift des Knopfs, die der Segmente.
+                    style: widget.font == ServerPickerFont.mono
+                        ? tokens.typography.mono12
+                        : null,
+                  ),
                 ),
-              ),
-              SizedBox(width: tokens.spacing.x2),
-              RotatedBox(
-                quarterTurns: 1,
-                child: HGlyphIcon(
-                  HGlyph.chevronRight,
-                  size: 12,
-                  color: tokens.colors.fg1,
+                SizedBox(width: tokens.spacing.x2),
+                RotatedBox(
+                  quarterTurns: 1,
+                  child: HGlyphIcon(
+                    HGlyph.chevronRight,
+                    size: 12,
+                    color: tokens.colors.fg1,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

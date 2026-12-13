@@ -57,7 +57,7 @@ use humanitl_core::{Diagnostic, SessionId};
 pub use crate::agent::agy::AntigravityAdapter;
 pub use crate::agent::claude::ClaudeCodeAdapter;
 pub use crate::agent::codex::CodexAdapter;
-pub use crate::agent::descriptor::AgentDescriptor;
+pub use crate::agent::descriptor::{AgentCapabilities, AgentDescriptor};
 pub use crate::agent::locate::{
     AGENT_PROGRAM_DIR, AgentProgram, bind_agent_program, plan_agent_program, plan_configured_agent,
 };

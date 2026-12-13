@@ -2676,6 +2676,35 @@ class FakeDaemonClient
   /// The languages the catalog was asked in, in call order.
   final List<String> catalogLanguages = <String>[];
 
+  /// The choices of `agent.adapter` in place of those of the recorded
+  /// catalog (GitHub #198): a test names a sixth agent here, as a daemon
+  /// with one more adapter in its registry would. Null keeps the catalog's.
+  List<SettingsChoice>? agentChoices;
+
+  /// The ids `agent.adapter` takes: the choices of the catalog, as the
+  /// daemon checks them against its registry (HUM-274, GitHub #198).
+  List<String> get _agentIds {
+    if (agentChoices case final List<SettingsChoice> choices) {
+      return <String>[
+        for (final SettingsChoice choice in choices) choice.value,
+      ];
+    }
+    final Map<String, Object?> all =
+        jsonDecode(fakeSettingsCatalogJson) as Map<String, Object?>;
+    final Map<String, Object?> en = all['en']! as Map<String, Object?>;
+    for (final Object? item in en['entries']! as List<Object?>) {
+      if (item case final Map<String, Object?> entry
+          when entry['id'] == FormKeys.agentAdapter) {
+        return <String>[
+          for (final Object? choice in entry['choices']! as List<Object?>)
+            if (choice case final Map<String, Object?> pair)
+              pair['value']! as String,
+        ];
+      }
+    }
+    return const <String>[];
+  }
+
   @override
   Future<SettingsCatalog> getSettingsCatalog({String language = ''}) async {
     _check();
@@ -2741,12 +2770,15 @@ class FakeDaemonClient
       ],
       control: SettingControl.parse(entry['control']! as String),
       choices: <SettingsChoice>[
-        for (final Object? item in entry['choices']! as List<Object?>)
-          if (item case final Map<String, Object?> choice)
-            SettingsChoice(
-              value: choice['value']! as String,
-              title: choice['title']! as String,
-            ),
+        if (id == FormKeys.agentAdapter && agentChoices != null)
+          ...agentChoices!
+        else
+          for (final Object? item in entry['choices']! as List<Object?>)
+            if (item case final Map<String, Object?> choice)
+              SettingsChoice(
+                value: choice['value']! as String,
+                title: choice['title']! as String,
+              ),
       ],
       nextSession: entry['nextSession']! as bool,
       tier: entry['tier']! as String,
@@ -2838,15 +2870,17 @@ class FakeDaemonClient
       FormKeys.holdAskMode: <String>['ui', 'terminal', 'none', 'upstream'],
       FormKeys.uiLanguage: <String>['en', 'de'],
       FormKeys.uiTheme: <String>['dark', 'light', 'system'],
-      // The ids of the registry, as the daemon checks them (HUM-274).
-      FormKeys.agentAdapter: FormKeys.agentAdapters,
       // The cloud lock (GitHub #113).
       FormKeys.llmCloud: FormKeys.llmCloudValues,
     };
     final Object? value;
+    // The ids of the registry, as the daemon checks them (HUM-274).
+    final List<String>? allowedOf = key == FormKeys.agentAdapter
+        ? _agentIds
+        : choices[key];
     if (text == '-') {
       value = null;
-    } else if (choices[key] case final List<String> allowed) {
+    } else if (allowedOf case final List<String> allowed) {
       if (!allowed.contains(text)) {
         refuse(
           '$text is not a value of $key; it takes one of '
@@ -6275,11 +6309,27 @@ mixin FakeCloudInference {
 mixin FakeAgents {
   /// What `Agents(status)` answers; every operation changes it as the daemon
   /// would. Claude Code with a recipe and nothing installed, Codex without
-  /// one.
+  /// one; each with the sign-in form its adapter declares (GitHub #198).
   AgentsStatus agentsStatus = AgentsStatus(
     agents: <AgentDepot>[
-      fakeAgent('claude', 'Claude Code', depotSupported: true),
-      fakeAgent('codex', 'Codex'),
+      fakeAgent(
+        'claude',
+        'Claude Code',
+        depotSupported: true,
+        capabilities: const AgentCapabilities(
+          loginFlow: AgentLoginFlow.pastedCode,
+          isolatedInstall: true,
+          fullscreenTui: true,
+        ),
+      ),
+      fakeAgent(
+        'codex',
+        'Codex',
+        capabilities: const AgentCapabilities(
+          loginFlow: AgentLoginFlow.deviceCode,
+          fullscreenTui: true,
+        ),
+      ),
     ],
   );
 
@@ -6417,6 +6467,7 @@ mixin FakeAgents {
     bool loginDeclared = false,
     List<Diagnostic> diagnostics = const <Diagnostic>[],
     AgentMaintenance? maintenance,
+    AgentCapabilities? capabilities,
   }) => withActions(
     AgentDepot(
       agent: agent,
@@ -6437,6 +6488,7 @@ mixin FakeAgents {
       sizeBytes: sizeBytes,
       diagnostics: diagnostics,
       maintenance: maintenance,
+      capabilities: capabilities,
     ),
     loginDeclared: loginDeclared,
   );
@@ -6574,6 +6626,7 @@ mixin FakeAgents {
             origin: entry.origin,
             lockedBy: entry.lockedBy,
             depotSupported: entry.depotSupported,
+            capabilities: entry.capabilities,
           ),
         );
       case AgentsOpKind.install:
@@ -6748,6 +6801,7 @@ mixin FakeAgents {
     actions: actions ?? entry.actions,
     credentialWriteback: credentialWriteback ?? entry.credentialWriteback,
     credentialsEncrypted: credentialsEncrypted ?? entry.credentialsEncrypted,
+    capabilities: entry.capabilities,
   );
 
   /// `set_encryption` as the daemon does it (HUM-523): refused without a

@@ -53,7 +53,14 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
-/// `64` seit dem Stand jeder Sitzung (GitHub #144, ADR-0026 Punkt 1): die
+/// `65` seit den Fähigkeiten eines Agenten (GitHub #198):
+/// `AgentDepot.capabilities` mit `AgentCapabilities` (Anmeldeform als
+/// `AgentLoginFlow`, Installation in Isolation oder ihr Hinderungsgrund,
+/// eigene Anbieter, Modellserver nötig, Vollbild-TUI, Dokumentation und
+/// Installationsbefehl für diesen Rechner), aus der Beschreibung des Adapters.
+/// Ein Daemon davor schickt das Feld nicht; ein Client zeigt dann keine
+/// Anmeldeform.
+/// `64` war der Stand jeder Sitzung (GitHub #144, ADR-0026 Punkt 1): die
 /// RPC `Sessions` mit `SessionsRequest` und dem Strom aus `SessionsEvent`
 /// (`SessionStatus`, `DaemonStatus`, `ended_session_id`), die Nachrichten
 /// der Felder (`Holds`, `AgentStatus`, `ModelServerStatus`,
@@ -360,7 +367,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 64;
+pub const PROTO_MINOR: u32 = 65;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).

@@ -7579,3 +7579,44 @@ fn sessions_watch_plain_prints_one_line_per_change_and_no_escape() {
     );
     assert!(still_running, "watch follows until it is ended");
 }
+
+/// GitHub #198, RPC parity: `humanitl agents status --json` carries for each
+/// agent exactly the capabilities the `Agents` RPC carries, which come from
+/// the adapter.
+#[test]
+fn agents_status_json_carries_the_capabilities_of_the_rpc() {
+    let harness = Harness::new();
+    let _server = FakeServer::start(&harness);
+    let output = harness.run(["--json", "agents", "status"]);
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let value: serde_json::Value =
+        serde_json::from_str(stdout(&output).trim()).expect("one JSON value");
+    let agents = value["agents"].as_array().expect("agents is an array");
+    let registry = humanitl_sandbox::AdapterRegistry::builtin();
+    assert_eq!(agents.len(), registry.len(), "{value}");
+    for shown in agents {
+        let id = shown["agent"].as_str().expect("an id");
+        let adapter = registry.get(id).expect("a registered agent");
+        let wire = humanitl_ipc::agents::capabilities_to_proto(
+            &humanitl_sandbox::AgentCapabilities::of(adapter),
+        );
+        let caps = &shown["capabilities"];
+        let flow = wire
+            .login_flow()
+            .as_str_name()
+            .trim_start_matches("AGENT_LOGIN_FLOW_")
+            .to_ascii_lowercase();
+        assert_eq!(caps["login_flow"], flow.as_str(), "{id}: {caps}");
+        assert_eq!(caps["isolated_install"], wire.isolated_install, "{id}");
+        assert_eq!(
+            caps["isolated_install_refused"],
+            wire.isolated_install_refused.as_str(),
+            "{id}"
+        );
+        assert_eq!(caps["own_inference"], wire.own_inference, "{id}");
+        assert_eq!(caps["needs_model_server"], wire.needs_model_server, "{id}");
+        assert_eq!(caps["fullscreen_tui"], wire.fullscreen_tui, "{id}");
+        assert_eq!(caps["docs_url"], wire.docs_url.as_str(), "{id}");
+        assert_eq!(caps["install_hint"], wire.install_hint.as_str(), "{id}");
+    }
+}

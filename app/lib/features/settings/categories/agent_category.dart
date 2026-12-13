@@ -9,12 +9,19 @@ import '../../../core/domain/domain.dart';
 import '../../../core/ipc/cloud_inference_provider.dart';
 import '../../../core/ui/cloud_inference_tag.dart';
 import '../../../core/ui/ui.dart';
-import '../../../l10n/l10n.dart';
+import '../registry/settings_registry.dart';
+import '../widgets/servers/server_picker.dart';
 import '../widgets/setting_controls.dart';
 import '../widgets/setting_row.dart';
 
-/// `agent.adapter`. Welche Ids es gibt, prüft der Daemon; die Zeile bietet
-/// die seines Registers.
+/// `agent.adapter`. Welche Agenten es gibt und wie sie heißen, sagt nur der
+/// Daemon: die Wahl seines Katalogs, die er aus den Beschreibungen seiner
+/// Adapter ableitet (GitHub #198). Die Zeile kennt keinen Agenten beim
+/// Namen; ein neuer Agent im Daemon steht ohne Änderung hier.
+///
+/// Die Wahl ist ein Knopf mit Menü wie die der Modellserver
+/// ([ServerPicker]): Bei fünf und mehr Agenten passte eine Segmentreihe
+/// nicht mehr in die Zeile eines kleinen Fensters.
 ///
 /// Geht die Inferenz des gewählten Agenten an einen Anbieter außerhalb
 /// dieses Rechners, steht darunter einmal der Hinweis darauf (HUM-516); ob
@@ -31,7 +38,7 @@ class AgentRow extends ConsumerWidget {
     final CloudInference? cloud = ref
         .watch(plannedCloudInferenceProvider)
         .value;
-    final Widget row = _row(context);
+    final Widget row = _row(context, ref);
     if (cloud == null) {
       return row;
     }
@@ -53,36 +60,37 @@ class AgentRow extends ConsumerWidget {
     );
   }
 
-  Widget _row(BuildContext context) {
-    final AppLocalizations l10n = context.l10n;
+  Widget _row(BuildContext context, WidgetRef ref) {
+    final SettingsCatalogEntry? entry = SettingsView.of(
+      context,
+      ref,
+    ).catalog.entry(FormKeys.agentAdapter);
+    final List<SettingsChoice> choices =
+        entry?.choices ?? const <SettingsChoice>[];
+    // Ungesetzt gilt die Vorgabe des Schemas: der erste Agent im Register
+    // des Daemons, die erste Wahl seines Katalogs.
+    final String written = config.agentAdapter;
+    final String selected = written.isEmpty && choices.isNotEmpty
+        ? choices.first.value
+        : written;
     return SettingRow(
       settingId: FormKeys.agentAdapter,
       refusalKey: const Key('settings-agent-refusal'),
-      child: HSegmented<String>(
-        key: const Key('settings-agent'),
-        options: <HSegmentOption<String>>[
-          HSegmentOption<String>(
-            value: 'opencode',
-            label: l10n.settingsAgentOpenCode,
-          ),
-          HSegmentOption<String>(value: 'pi', label: l10n.settingsAgentPi),
-          HSegmentOption<String>(
-            value: 'claude',
-            label: l10n.settingsAgentClaude,
-          ),
-          HSegmentOption<String>(
-            value: 'codex',
-            label: l10n.settingsAgentCodex,
-          ),
-          HSegmentOption<String>(
-            value: 'agy',
-            label: l10n.settingsAgentAntigravity,
-          ),
-        ],
-        selected: config.agentAdapter,
-        onSelect: (String adapter) =>
-            writeSetting(context, FormKeys.agentAdapter, adapter),
-      ),
+      // Bis der Katalog da ist, Name und Hilfe ohne Wahl.
+      child: choices.isEmpty
+          ? const SizedBox.shrink()
+          : ServerPicker(
+              key: const Key('settings-agent'),
+              value: selected,
+              options: <ServerPickerOption>[
+                for (final SettingsChoice choice in choices)
+                  ServerPickerOption(value: choice.value, label: choice.title),
+              ],
+              semanticsLabel: entry?.title ?? '',
+              font: ServerPickerFont.ui,
+              onSelected: (String adapter) =>
+                  writeSetting(context, FormKeys.agentAdapter, adapter),
+            ),
     );
   }
 }

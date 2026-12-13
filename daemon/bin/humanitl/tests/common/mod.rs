@@ -1253,6 +1253,9 @@ impl DaemonApi for SilentExport {
     async fn llm_key(&self, request: v1::LlmKeyRequest) -> Result<v1::LlmKeyStatus, Diagnostic> {
         self.inner.llm_key(request).await
     }
+    async fn agents(&self, request: v1::AgentsRequest) -> Result<v1::AgentsStatus, Diagnostic> {
+        self.inner.agents(request).await
+    }
     async fn llm_servers(
         &self,
         request: v1::LlmServersRequest,

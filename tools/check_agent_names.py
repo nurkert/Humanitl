@@ -39,6 +39,21 @@ The few other places that still name an agent stand in `ALLOWED` below, each
 with its reason. An entry that matches nothing is an error too, so the list
 only shrinks.
 
+The app learns every agent from the background service (GitHub #198): the
+ids, the names and the capabilities. So in the Dart code under `app/lib`,
+outside the fakes (`app/lib/core/ipc/fake_daemon_client.dart`,
+`app/lib/core/ipc/fake/`) and generated code, no string literal may hold
+
+* `dart-id`   -- an agent id as the whole literal (`'opencode'`), or as a
+  key segment (`'agents.claude.source'`);
+* `dart-name` -- a product name as a word: the display name of an adapter's
+  descriptor (`display_name: "..."` in `agent/<id>.rs`) or its first word
+  when that is a name of its own (`Claude` of `Claude Code`).
+
+Comments pass, line and block comments alike; literals are read across
+lines (triple quotes) and raw (`r'...'`) too. An interpolated key such as
+`'agents.$agent.inference'` names no agent.
+
 Usage:
   python3 tools/check_agent_names.py [--root DIR]
 """
@@ -53,6 +68,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ID_TABLE = "daemon/crates/core-types/src/agents.rs"
+APP_LIB = "app/lib"
+APP_FAKES = ("app/lib/core/ipc/fake_daemon_client.dart", "app/lib/core/ipc/fake/")
 AGENT_DIR = "daemon/crates/sandbox/src/agent/"
 HOMES = (ID_TABLE, AGENT_DIR + "depot/recipe.rs")
 PRUNED = {".git", "target", "build", ".dart_tool", "generated", "node_modules", "fuzz"}
@@ -264,6 +281,116 @@ def findings(root: Path) -> list[tuple[str, int, str, str]]:
     return found
 
 
+def product_names(root: Path, ids: list[str]) -> list[str]:
+    """The display names of the adapters' descriptors, and the first word of
+    each name of several words, longest first."""
+    names: set[str] = set()
+    agent_dir = root / AGENT_DIR
+    if agent_dir.is_dir():
+        for path in sorted(agent_dir.iterdir()):
+            rel = str(path.relative_to(root))
+            if path.suffix != ".rs" or not is_home(rel, ids):
+                continue
+            text = path.read_text(encoding="utf-8")
+            for name in re.findall(r'display_name:\s*"([^"]+)"', text):
+                names.add(name)
+                first = name.split()[0]
+                if first != name and len(first) >= 4:
+                    names.add(first)
+    return sorted(names, key=lambda name: (-len(name), name))
+
+
+def dart_files(root: Path) -> list[str]:
+    out = []
+    base = root / APP_LIB
+    if not base.is_dir():
+        return out
+    for directory, subdirs, files in os.walk(base):
+        subdirs[:] = sorted(d for d in subdirs if d not in PRUNED)
+        for name in sorted(files):
+            if name.endswith(".dart") and not name.endswith((".g.dart", ".freezed.dart")):
+                rel = str(Path(directory, name).relative_to(root))
+                if not rel.startswith(APP_FAKES):
+                    out.append(rel)
+    return out
+
+
+def dart_literals(text: str) -> list[tuple[int, str]]:
+    """The string literals of a Dart file with the line each starts on:
+    single, double and triple quotes, raw (`r'...'`) or not, across lines.
+    Line comments and block comments (nested, as in Dart) are skipped. An
+    interpolation `${...}` stays part of its literal."""
+    out: list[tuple[int, str]] = []
+    index = 0
+    line = 1
+    size = len(text)
+    while index < size:
+        if text.startswith("//", index):
+            end = text.find("\n", index)
+            index = size if end < 0 else end
+            continue
+        if text.startswith("/*", index):
+            depth = 0
+            while index < size:
+                if text.startswith("/*", index):
+                    depth += 1
+                    index += 2
+                elif text.startswith("*/", index):
+                    depth -= 1
+                    index += 2
+                    if depth == 0:
+                        break
+                else:
+                    line += text[index] == "\n"
+                    index += 1
+            continue
+        char = text[index]
+        if char in "'\"":
+            raw = index > 0 and text[index - 1] in "rR" and (
+                index < 2 or not (text[index - 2].isalnum() or text[index - 2] == "_")
+            )
+            quote = text[index] * 3 if text.startswith(char * 3, index) else char
+            index += len(quote)
+            start, first = index, line
+            while index < size and not text.startswith(quote, index):
+                if len(quote) == 1 and text[index] == "\n":
+                    break
+                if text[index] == "\\" and not raw:
+                    index += 1
+                line += index < size and text[index] == "\n"
+                index += 1
+            out.append((first, text[start:index]))
+            index += len(quote)
+            continue
+        line += char == "\n"
+        index += 1
+    return out
+
+
+def dart_findings(root: Path, ids: list[str]) -> list[tuple[str, int, str, str]]:
+    alt = "|".join(re.escape(agent) for agent in ids)
+    id_rule = re.compile(rf"^(?:{alt})$|\bagents?\.(?:{alt})\b")
+    names = product_names(root, ids)
+    name_rule = (
+        re.compile("|".join(rf"(?<![\w-]){re.escape(name)}(?![\w-])" for name in names))
+        if names
+        else None
+    )
+    found = []
+    for rel in dart_files(root):
+        text = (root / rel).read_text(encoding="utf-8")
+        lines = text.split("\n")
+        for number, literal in dart_literals(text):
+            shown = lines[number - 1].strip()
+            if id_rule.search(literal.strip()) or any(
+                id_rule.search(part.strip()) for part in literal.split("\n")
+            ):
+                found.append((rel, number, "dart-id", shown))
+            elif name_rule is not None and name_rule.search(literal):
+                found.append((rel, number, "dart-name", shown))
+    return found
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -272,7 +399,7 @@ def main() -> int:
 
     used = [False] * len(ALLOWED)
     errors = []
-    for rel, number, rule, line in findings(root):
+    for rel, number, rule, line in findings(root) + dart_findings(root, agent_ids(root)):
         hit = next(
             (
                 index
@@ -296,7 +423,9 @@ def main() -> int:
         print(
             "\nAn agent is described by the AgentDescriptor next to its adapter "
             "(daemon/crates/sandbox/src/agent/<id>.rs); derive the list from "
-            "AdapterRegistry::builtin instead of naming the agent (GitHub #197).",
+            "AdapterRegistry::builtin instead of naming the agent (GitHub #197). "
+            "The app takes ids, names and capabilities from the background "
+            "service (GitHub #198).",
             file=sys.stderr,
         )
         return 1

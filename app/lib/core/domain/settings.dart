@@ -43,18 +43,10 @@ abstract final class FormKeys {
   /// way to a target, such as a company CA (HUM-257).
   static const String tlsTrustSystemStore = 'tls.trust_system_store';
 
-  /// The agent the next session starts: `opencode`, `pi` (HUM-274),
-  /// `claude` (HUM-514), `codex` (HUM-515) or `agy` (HUM-517).
+  /// The agent the next session starts. Which ids exist, and their names,
+  /// only the daemon knows: the choices of this entry in its catalog
+  /// (GitHub #198).
   static const String agentAdapter = 'agent.adapter';
-
-  /// The agents the daemon knows, in the order of its registry (HUM-274).
-  static const List<String> agentAdapters = <String>[
-    'opencode',
-    'pi',
-    'claude',
-    'codex',
-    'agy',
-  ];
 
   /// All of them.
   static const List<String> all = <String>[
@@ -236,11 +228,11 @@ final class ConfigValues {
     _ => false,
   };
 
-  /// `agent.adapter` (HUM-274); unset, the first agent of the registry,
-  /// the default of the schema. A new folder starts the agent its start
-  /// proposal resolves (last used, the only one installed, GitHub #200).
-  String get agentAdapter =>
-      _text(FormKeys.agentAdapter, FormKeys.agentAdapters.first);
+  /// `agent.adapter` as written (HUM-274); empty when unset. Then the
+  /// default of the schema holds, the first choice of the daemon's catalog
+  /// (GitHub #198), and a new folder starts the agent its start proposal
+  /// resolves (last used, the only one installed, GitHub #200).
+  String get agentAdapter => _text(FormKeys.agentAdapter, '');
 
   /// `sandbox.mode` as written, default `auto` (HUM-357).
   String get sandboxModeSetting => _text(FormKeys.sandboxMode, 'auto');
