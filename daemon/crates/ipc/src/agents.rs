@@ -12,6 +12,9 @@
 //!   `SetConfig`, with the same refusal under a company lock (`AGENT_010`).
 //! - `remove`: removes the depot of one agent, refused while the running
 //!   session has it bound (`AGENT_018`); the source stays as it is.
+//! - `logout` (GitHub #191): removes the stored sign-in of one agent, the
+//!   token of a sign-in with a subscription from the keyring and the
+//!   credential file of the depot ([`account::logout`]).
 //! - `set_encryption` (HUM-523): seals or opens every credential file of the
 //!   depot ([`humanitl_sandbox::agent::depot::seal::switch`]), all or
 //!   nothing, and only then writes `agents.encrypt_credentials`; without a
@@ -33,6 +36,7 @@ use humanitl_core::diagnostics::codes::{
 };
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::agent::depot::seal::{self, CredentialKeys};
+use humanitl_sandbox::agent::depot::sign_in;
 use humanitl_sandbox::agent::depot::{
     Depot, InstallAnchor, KnownAgent, LoginFlow, MaintenanceTask, account, known_agents,
 };
@@ -113,6 +117,19 @@ fn answer_op(
         }
         Some(v1::agents_request::Op::SetEncryption(set)) => {
             set_encryption(paths, keys, set.enabled)?;
+        }
+        // GitHub #191: the stored sign-in goes, the token from the keyring
+        // and the credential file from the depot; the next session starts
+        // without it.
+        Some(v1::agents_request::Op::Logout(wish)) => {
+            let agent = known(&wish.agent)?;
+            let removed = account::logout(paths, agent, keys.store())?;
+            tracing::info!(
+                agent = agent.id,
+                token = removed.token,
+                file = removed.file,
+                "a stored sign-in of an agent was removed"
+            );
         }
         // The sandbox service runs them (HUM-563, HUM-520); the server
         // hands them there before it asks this function for the state
@@ -342,8 +359,57 @@ fn adapter_status(
         humanitl_config::KeyOrigin::None => None,
     }
     .unwrap_or_default();
+    if let Some(sign_in) = sign_in_of(paths, config, adapter, origin) {
+        entry.logged_in = true;
+        if let Some(actions) = entry.actions.as_mut() {
+            actions.logout = true;
+        }
+        entry.sign_in = Some(sign_in);
+    }
     entry
 }
+
+/// The stored sign-in of `adapter` with a token (GitHub #191): its days and
+/// whether a session would get it now, by the one rule of the adapter
+/// ([`AgentAdapter::takes_sign_in`]) over the configuration with the agent's
+/// own key applied. Never the token; nothing is read from the keyring.
+fn sign_in_of(
+    paths: &Paths,
+    config: &Config,
+    adapter: &dyn AgentAdapter,
+    origin: humanitl_config::KeyOrigin,
+) -> Option<v1::AgentSignIn> {
+    let form = adapter.sign_in_form()?;
+    let (_, state) = sign_in::stored(paths, adapter.id(), &form, std::time::SystemTime::now())?;
+    // The configuration of a session of this agent, as a start resolves it:
+    // its own key applied, then the same rule of which key it would get.
+    let mut own = config.clone();
+    adapter.id().clone_into(&mut own.agent.adapter);
+    crate::sandbox::with_own_key(&mut own);
+    let key = crate::sandbox::announced_key(&own);
+    let used = adapter.takes_sign_in(&own.llm, &key);
+    let used_instead = if used {
+        String::new()
+    } else if origin == humanitl_config::KeyOrigin::Agent {
+        format!("agents.{}.api_key_ref", adapter.id())
+    } else if key.is_some() {
+        "llm.api_key_ref".to_owned()
+    } else {
+        "llm.endpoint".to_owned()
+    };
+    Some(v1::AgentSignIn {
+        kind: SIGN_IN_SUBSCRIPTION.to_owned(),
+        stored_on: state.stored_on,
+        valid_until: state.valid_until,
+        expiring: state.expiring,
+        expired: state.expired,
+        used,
+        used_instead,
+    })
+}
+
+/// The kind of a sign-in with a token: a subscription (GitHub #191).
+pub const SIGN_IN_SUBSCRIPTION: &str = "subscription";
 
 /// The capabilities on the wire (GitHub #198).
 #[must_use]
@@ -369,6 +435,7 @@ pub fn capabilities_to_proto(capabilities: &AgentCapabilities) -> v1::AgentCapab
         docs_url: capabilities.docs_url.to_owned(),
         install_hint: capabilities.install_hint.to_owned(),
         own_key: capabilities.own_key(),
+        token_sign_in: capabilities.token_sign_in.is_some(),
     }
 }
 
@@ -411,7 +478,11 @@ fn agent_status(
                     .last_writeback()
                     .map(|last| format!("{} session {}", last.at, last.session))
                     .unwrap_or_default();
-                if !out.logged_in && agent.recipe.is_some() {
+                // A sign-in with a token is a login as well (GitHub #191).
+                if !out.logged_in
+                    && agent.recipe.is_some()
+                    && sign_in::record(paths, agent.id).is_none()
+                {
                     findings.push(not_logged_in(agent));
                 }
             }
@@ -533,6 +604,8 @@ fn actions_of(
         source_host: entry.locked_by.is_empty(),
         // `set_source` nimmt `depot` immer an; ohne Rezept mit AGENT_015.
         source_depot: true,
+        // A token of a sign-in adds to it in `adapter_status` (GitHub #191).
+        logout: entry.logged_in,
     }
 }
 

@@ -6537,6 +6537,7 @@ mixin FakeAgents {
     AgentInstallAnchor installAnchor = AgentInstallAnchor.unknown,
     AgentVersionCheck? versionCheck,
     AgentAutoUpdate? autoUpdate,
+    AgentSignIn? signIn,
   }) => withActions(
     AgentDepot(
       agent: agent,
@@ -6566,6 +6567,7 @@ mixin FakeAgents {
           : 'verified',
       versionCheck: versionCheck,
       autoUpdate: autoUpdate,
+      signIn: signIn,
     ),
     loginDeclared: loginDeclared,
   );
@@ -6904,6 +6906,7 @@ mixin FakeAgents {
       final AgentVersionCheck? check => check,
     },
     autoUpdate: entry.autoUpdate,
+    signIn: entry.signIn,
   );
 
   /// `set_encryption` as the daemon does it (HUM-523): refused without a

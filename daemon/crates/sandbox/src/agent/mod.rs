@@ -231,6 +231,13 @@ pub struct AgentContext {
     /// Kommandozeile dieselben sind wie beim Start, ohne dass für eine Anzeige
     /// ein Geheimnis gelesen wird.
     pub llm_key: AgentKey,
+    /// The token of the agent's sign-in (GitHub #191), only when
+    /// [`AgentAdapter::takes_sign_in`] says the session gets it; the same
+    /// three states as [`AgentContext::llm_key`]. The adapter lays it into
+    /// the sandbox as a secret file and its launcher moves it into the
+    /// agent's variable; never into `argv`, the plan's environment or a
+    /// configuration file.
+    pub sign_in: AgentKey,
     /// The user's home on the host (`$HOME` of the daemon), whose per-user
     /// bin directories [`locate::plan_agent_program`] searches after
     /// [`AgentContext::host_path`] (HUM-278). Without it they are not searched.
@@ -313,6 +320,7 @@ impl AgentContext {
             sandbox_view: SandboxView::default(),
             sandbox_path: None,
             llm_key: AgentKey::None,
+            sign_in: AgentKey::None,
             host_home: None,
             trust: None,
             options: BTreeMap::new(),
@@ -339,6 +347,13 @@ impl AgentContext {
     #[must_use]
     pub fn with_llm_key(mut self, key: AgentKey) -> Self {
         self.llm_key = key;
+        self
+    }
+
+    /// Sets what the agent gets of its sign-in token (GitHub #191).
+    #[must_use]
+    pub fn with_sign_in(mut self, token: AgentKey) -> Self {
+        self.sign_in = token;
         self
     }
 
@@ -889,6 +904,28 @@ pub trait AgentAdapter: Send + Sync {
     /// `x-api-key`.
     fn key_header(&self, _llm: &LlmConfig) -> &'static str {
         "authorization"
+    }
+
+    /// The token of the agent's sign-in, if its recipe ends the login in one
+    /// the background service keeps (GitHub #191, [`depot::TokenSignIn`]).
+    /// Data of the descriptor, not overridden.
+    fn sign_in_form(&self) -> Option<depot::TokenSignIn> {
+        self.descriptor()
+            .known
+            .recipe
+            .and_then(|recipe| recipe.login_run)
+            .and_then(|login| login.token)
+    }
+
+    /// Whether a session gets the stored sign-in token (GitHub #191), the one
+    /// rule of which credential a session gets: `llm` is the configuration
+    /// of the session after its own key was applied
+    /// (`humanitl_config::apply_own_key`), `key` what it gets of an access
+    /// key. A gateway (`llm.endpoint`) or a stored key wins when the person
+    /// chose it; only without either the token. False, the default, for an
+    /// adapter without [`AgentAdapter::sign_in_form`].
+    fn takes_sign_in(&self, _llm: &LlmConfig, _key: &AgentKey) -> bool {
+        false
     }
 
     /// Vorprüfung auf dem Host, vor dem Start. Leer heißt: nichts gefunden.
@@ -2536,6 +2573,8 @@ mod tests {
             super::opencode::SHARED_LOOPBACK_START,
             super::claude::KEY_START_API_KEY,
             super::claude::KEY_START_AUTH_TOKEN,
+            // GitHub #191: the token of the subscription sign-in.
+            super::claude::KEY_START_OAUTH_TOKEN,
             super::codex::KEY_START,
             super::agy::KEY_START,
         ];

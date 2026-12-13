@@ -13,8 +13,9 @@ Sandbox. **Isoliert installieren** ist der andere Weg: Humanitl installiert den 
 seinem eigenen Datenordner, in einer Sandbox, und jede Session nimmt ihn von dort. Der Agent muss
 dann auf diesem Rechner gar nicht vorhanden sein.
 
-Beim Stand von HUM-522 läuft isoliert installiertes Claude Code nur mit API-Schlüssel oder Gateway; eine
-Abo-Anmeldung in seiner isolierten Installation geht noch nicht (siehe [Heutige Grenzen](#current-limits)).
+Isoliert installiertes Claude Code läuft mit einem Claude-Abo, einem API-Schlüssel oder einem Gateway.
+Die Anmeldung mit Abo (GitHub #191) ist ein Token, das der Hintergrunddienst im Schlüsselbund hält, keine
+Datei in der isolierten Installation (siehe [Mit einem Claude-Abo](#with-a-claude-subscription)).
 
 Diese Anleitung sagt, wann sich die isolierte Installation lohnt, wie man darauf umschaltet, was es schützt und was
 nicht, und was heute geht. Die Entscheidung dahinter ist [ADR-0023](../adr/0023-agent-depot.md); die
@@ -48,7 +49,7 @@ installierter Agent noch nicht läuft: Mit der Stufe „Eigener Kernel" wird ein
 
 | Agent | Isoliert installieren | Anmeldung in der isolierten Installation | Session isoliert installiert |
 |---|---|---|---|
-| Claude Code (`claude`) | ja, von `downloads.claude.ai`, das signierte `manifest.json` des Herstellers geprüft mit dem `gpg` des Hosts | noch nicht: `humanitl agents login claude` antwortet mit `AGENT_014` | ja, mit dem Zugangsschlüssel, den Humanitl verwahrt (unten) |
+| Claude Code (`claude`) | ja, von `downloads.claude.ai`, das signierte `manifest.json` des Herstellers geprüft mit dem `gpg` des Hosts | mit Abo: `humanitl agents login claude` startet `claude setup-token`, und der Hintergrunddienst hält das Token im Schlüsselbund (GitHub #191); mit dem echten `claude` noch nicht ausprobiert | ja, mit dem Token des Abos, einem API-Schlüssel oder einem Gateway (unten) |
 | Codex (`codex`) | ja, das ganze Paket des Herstellers von `releases.openai.com`, geprüft gegen seine Liste der Prüfsummen (keine Signatur) | erklärt (Geräte-Anmeldung), mit dem echten `codex` nicht erprobt | isoliert installiert, aber siehe [Heutige Grenzen](#current-limits) |
 | OpenCode (`opencode`) | ja, das Release-Archiv von GitHub, geprüft gegen den SHA-256, den GitHub für ein unveränderliches Release nennt (keine Signatur, keine Liste des Herstellers) | ja: `humanitl agents login opencode` startet `opencode auth login` in seinem Terminal; Provider wählen und seinen Schlüssel einfügen | ja, mit den in der isolierten Installation gespeicherten Anmeldungen |
 | pi | ja, sein npm-Paket über den Installer des Herstellers, nur im Wartungslauf; ohne eigene Prüfung von Humanitl (GitHub #202) | keine, es erreicht ein Modell über den Modellserver | ja, isoliert installiert |
@@ -109,10 +110,9 @@ zeigt Quelle, Version und `verified`.
 
 ### 3. Claude Code seinen Zugang geben
 
-Du brauchst einen API-Schlüssel von Anthropic, angelegt in der Anthropic Console, oder Adresse und
-Schlüssel eines Gateways. Isoliert installiertes Claude Code kann noch keine Abo-Anmeldung behalten (siehe
-[Heutige Grenzen](#current-limits)). Seinen Zugang bekommt es stattdessen von Humanitl, auf
-demselben Weg wie vom Host:
+Claude Code bekommt seinen Zugang von Humanitl, nie aus einer Datei, die die Session schreibt: ein
+Claude-Abo (nächster Abschnitt), einen API-Schlüssel von Anthropic aus der Anthropic Console oder
+Adresse und Schlüssel eines Gateways. Einen API-Schlüssel auf demselben Weg wie vom Host:
 
 ```sh
 humanitl config set agent.adapter claude
@@ -127,6 +127,52 @@ Server (`humanitl llm server add NAME URL --model MODELL --use`, danach `humanit
 --server NAME`): Claude Code bekommt dann `ANTHROPIC_BASE_URL`, den Schlüssel als
 `ANTHROPIC_AUTH_TOKEN` und das erste Modell als `ANTHROPIC_MODEL`. So oder so geht nur der
 Inferenz-Endpunkt ohne Halt hinaus ([SECURITY 5.1](../SECURITY.md#51-the-llm-passthrough)).
+
+<a id="with-a-claude-subscription"></a>
+#### Mit einem Claude-Abo
+
+```sh
+humanitl agents login claude
+```
+
+Die Anmeldung ist ein Wartungslauf des isoliert installierten Programms, ohne Projekt. Er startet
+`claude setup-token`, das laut Hersteller dieselbe Anmeldung im Browser öffnet wie `/login` und ein
+OAuth-Token ausgibt, das ein Jahr gilt. Nur die Anmeldehosts (`claude.ai`, `claude.com`,
+`platform.claude.com`, `sso.claude.com`) gehen ohne Halt hinaus, als Regeln dieses Anmeldelaufs. Aus der
+Sandbox öffnet sich kein Browser: Die Adresse steht als Text zum Kopieren im Terminal des Anmeldelaufs
+(`--open` öffnet sie auf diesem Rechner), und einen Code, den der Browser zeigt, fügst du dort ein.
+
+Der Hintergrunddienst liest die Ausgabe des Anmeldelaufs mit, erkennt genau ein Token und legt es im
+Schlüsselbund des Systems ab (oder, wo es keinen gibt, in einer Datei `0600`), unter einem eigenen
+Eintrag (`humanitl/agent-claude-signin`). Das Terminal zeigt das Token ab dem ersten Zeichen nach
+seinem Präfix `sk-ant-oat01-` maskiert; es steht in keiner Log-Zeile, keinem Befund, keinem Eintrag
+des Audit-Logs und keiner Konfigurationsdatei. Ein Anmeldelauf, der kein Token, zwei verschiedene oder eines
+außerhalb seiner Form ausgibt, speichert nichts und antwortet mit `AGENT_014` samt Ursache. Das
+Terminal des Anmeldelaufs ist breit genug für jedes Token und behält seine Breite; kommt ein Token
+trotzdem über Zeilen oder durch eine Steuerfolge des Terminals geteilt, bleibt auch der Rest
+maskiert und nichts wird gespeichert, weil das Token abgeschnitten sein kann: Melde dich erneut an
+oder hinterlege einen API-Schlüssel mit `humanitl agents key set claude`.
+
+```sh
+humanitl agents status claude   # sign-in: signed in with a subscription, until 2027-12-13
+humanitl agents logout claude   # entfernt das Token; die nächste Session startet ohne es
+```
+
+Jede Session von Claude Code bekommt das Token dann wie einen API-Schlüssel: als Datei in der
+Sandbox, die der Starter vor `claude` in `CLAUDE_CODE_OAUTH_TOKEN` legt; es steht in keiner
+Kommandozeile und nicht im Konfigurationsordner der Session. Ein Gateway (`llm.endpoint`) oder ein
+API-Schlüssel, den du hinterlegt hast, `agents.claude.api_key_ref` oder `llm.api_key_ref`, geht vor:
+Dann bekommt die Session diesen und nicht das Token, und `agents status` sagt es. Der Status zählt
+das Jahr ab dem Tag der Speicherung und nennt das Datum 30 Tage vor dem Ablauf; dann meldest du
+dich erneut an. Laut Hersteller kann ein solches Token keine Remote-Control-Sessions starten und
+keine claude.ai-Konnektoren holen.
+
+Das Token gilt ein Jahr, und eine Session, die es hält, kann es kopieren und so lange außerhalb von
+Humanitl benutzen; `logout` entfernt es aus Humanitl, nicht beim Hersteller
+([SECURITY 5.7](../SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation)). Unter
+macOS wird der Anmeldelauf wie jeder Wartungslauf abgelehnt (`AGENT_015`); dort nimmt Claude Code
+einen API-Schlüssel (`humanitl agents key set claude`). Unter `llm.cloud = "block"` wird die
+Anmeldung abgelehnt (`LLM_014`).
 
 ### 4. Starten, zweimal
 
@@ -205,7 +251,8 @@ aktualisiert sich nie selbst. Die Antigravity-CLI nennt keine eigene Version und
   schreibbare Arbeitskopie der Konfiguration der isolierten Installation, die mit ihrem Ende
   gelöscht wird. Zurück in die isolierte Installation darf nur die
   eine Zugangsdatei, die der Adapter erklärt, und nur über den Wächter der Rückschrift (nächster
-  Punkt). Claude Code erklärt noch keine, also geht gar nichts in die isolierte Installation zurück.
+  Punkt). Claude Code erklärt keine: Seine Anmeldung mit Abo ist ein Token, das der
+  Hintergrunddienst hält (GitHub #191), also geht gar nichts in seine isolierte Installation zurück.
 - **Der Wächter der Rückschrift.** Wo ein Adapter das Format seiner Zugangsdatei erklärt, liest
   der Hintergrunddienst genau diese Datei mit `O_NOFOLLOW`, höchstens 64 KiB, prüft jeden Schlüssel gegen das
   Format, lehnt ein Token ab, das älter ist als das gespeicherte, lehnt **ein anderes Konto** ab
@@ -266,9 +313,12 @@ wählst.
 
 - **Anmeldung von Claude Code.** Der Hersteller dokumentiert weder die Schlüssel von
   `.credentials.json` noch, welche Felder von `.claude.json` eine Session braucht, um angemeldet zu
-  starten. Humanitl rät nie ein Format; bis sie im gemeinsamen Probedurchgang gemessen sind
-  (HUM-553, Punkt 3), antwortet `humanitl agents login claude` mit `AGENT_014`, und isoliert installiertes
-  Claude Code läuft nur mit API-Schlüssel oder Gateway.
+  starten, und Humanitl rät nie ein Format; aus keiner Session geht eine Anmeldedatei zurück. Die
+  Anmeldung ist stattdessen das Token von `claude setup-token` (GitHub #191). Alles daran ist aus
+  der Doku des Herstellers übernommen und nur mit einem Stellvertreter-Programm ausprobiert: Ob
+  `setup-token` ohne Browser die Adresse als Text zeigt, die genaue Form des Tokens und was ein
+  echtes Claude Code beim ersten Start mit dem Token und leerem Konfigurationsordner fragt, misst
+  der gemeinsame Probedurchgang (HUM-553, Punkt 7).
 - **Codex.** `humanitl agents install codex [--version V]` übernimmt das Paket des Herstellers
   (`codex-package-<target>.tar.gz`) ganz: `bin/codex` neben seinen Helfern, gestartet über den
   Verweis `codex -> bin/codex`, wie es der Installer des Herstellers tut (HUM-566). Der Wartungslauf prüft
@@ -341,9 +391,15 @@ echten Proxy, ohne dass etwas den Rechner verlässt: die Quelle über den RPC um
 `install claude --version 2.1.90` mit dem eigenen Rezept von Humanitl für Claude Code gegen einen
 Stellvertreter von `downloads.claude.ai` (ein Stellvertreter-Programm und ein Manifest, signiert
 mit einem Schlüssel des Tests, geprüft vom `gpg` des Hosts; nur der Fingerabdruck unterscheidet
-sich vom echten Rezept), `login claude` mit `AGENT_014` abgelehnt, zwei Sessions nacheinander, die
+sich vom echten Rezept), zwei Sessions nacheinander, die
 über `ANTHROPIC_BASE_URL` mit dem gespeicherten Schlüssel einen Stellvertreter-Endpunkt erreichen
 und nie bei der Anmeldeabfrage des Stellvertreters landen, jede auf einer frischen Kopie der
 Konfiguration, danach `remove claude`, nach dem keine Datei namens `claude` mehr unter dem Home des
-Tests liegt und die Ordner seines `PATH` halten, was sie vorher hielten. Ein echtes Release, seine echte Signatur und eine echte
-Abo-Anmeldung gehören nicht zur CI.
+Tests liegt und die Ordner seines `PATH` halten, was sie vorher hielten. Die Anmeldung mit Abo läuft
+dort mit einem Stellvertreter für `claude setup-token`, der eine Adresse zeigt, auf eine eingefügte
+Zeile wartet und ein Token ausgibt: Zwei verschiedene Tokens speichern nichts, eines wird
+gespeichert und von `agents status` genannt, und die nächste Session findet `CLAUDE_CODE_OAUTH_TOKEN`
+gesetzt, während das Token in keiner Kommandozeile des Rechners, keiner anderen Variable, keiner
+Datei ihres Konfigurationsordners, keiner Log-Zeile und keinem Eintrag des Audit-Logs steht; nach
+`agents logout claude` startet die nächste Session ohne es. Ein echtes Release, seine echte Signatur
+und eine echte Abo-Anmeldung gehören nicht zur CI.

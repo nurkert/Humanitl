@@ -184,6 +184,9 @@ struct HubInner {
     /// Ob der Daemon Hinweiszeilen in den Strom schreibt
     /// (`ui.terminal_notices`).
     notices: bool,
+    /// Ob die Größe für die ganze Sitzung fest ist (GitHub #191): Dann
+    /// ändert kein Client sie.
+    fixed: bool,
 }
 
 /// Das Terminal einer laufenden Sitzung.
@@ -203,6 +206,25 @@ impl TerminalHub {
     #[must_use]
     pub fn new(handle: Arc<SandboxHandle>, cols: u16, rows: u16, notices: bool) -> Self {
         Self::over(handle.id, Target::Agent(handle), None, cols, rows, notices)
+    }
+
+    /// Wie [`TerminalHub::new`], aber mit einer Größe, die für die ganze
+    /// Sitzung gilt (GitHub #191): Der Anmeldelauf mit Token bekommt ein
+    /// Terminal, das breit genug für jedes Token ist, und kein Client macht
+    /// es schmaler, damit kein Umbruch ein Token teilt.
+    #[must_use]
+    pub fn fixed(handle: Arc<SandboxHandle>, cols: u16, rows: u16, notices: bool) -> Self {
+        let mut hub = Self::over(handle.id, Target::Agent(handle), None, cols, rows, notices);
+        if let Some(inner) = Arc::get_mut(&mut hub.inner) {
+            inner.fixed = true;
+        }
+        hub
+    }
+
+    /// Ob die Größe dieses Terminals fest ist.
+    #[must_use]
+    pub fn size_fixed(&self) -> bool {
+        self.inner.fixed
     }
 
     /// Ein Terminal über einer weiteren Shell dieser Sandbox (HUM-299).
@@ -256,6 +278,7 @@ impl TerminalHub {
                     finished: None,
                 }),
                 notices,
+                fixed: false,
             }),
         }
     }
@@ -378,6 +401,9 @@ impl TerminalHub {
     /// Clients und nicht in ein Log: Wer gerade das Fenster zieht, soll
     /// erfahren, dass niemand mehr zusieht.
     pub fn resize(&self, cols: u16, rows: u16) {
+        if self.inner.fixed {
+            return;
+        }
         if let Err(diagnostic) = self.inner.target.resize(cols, rows) {
             self.diagnostic(&diagnostic);
             return;
@@ -547,6 +573,21 @@ pub struct Attachment {
     writer: Option<WriterSlot>,
     /// Die Zählung dieses Clients (#13).
     _client: ClientSlot,
+}
+
+impl Attachment {
+    /// Der Rückstand, den dieser Client beim Anhängen bekam: die letzten
+    /// gefilterten Bytes des Terminals, so wie jeder Client sie sieht.
+    #[must_use]
+    pub fn backlog(&self) -> &[u8] {
+        &self.backlog
+    }
+
+    /// Spalten und Zeilen des Terminals beim Anhängen.
+    #[must_use]
+    pub const fn size(&self) -> (u16, u16) {
+        (self.cols, self.rows)
+    }
 }
 
 /// Macht aus einem Pfad von der Leitung das, was in der Hinweiszeile stehen

@@ -6694,6 +6694,25 @@ Durchgang mit der KI über die ganze Liste.
    `Ctrl+B d` die Shell den ganzen Schirm zurückhat. Ein Bildschirmfoto je
    Breite mit einer Shell und mit einem Vollbild-Agenten gehört in den Pull
    Request von #147.
+7. GitHub #191, Claude Code mit Abo im Depot: einmal mit einem echten
+   Abo-Konto `humanitl agents login claude` (der Lauf startet
+   `claude setup-token`) bis zum gespeicherten Token messen, ohne den Token
+   zu übernehmen oder zu zeigen:
+   - ob `setup-token` ohne Browser in der Sandbox die Adresse als Text
+     zeigt und nach einem eingefügten Code fragt, oder auf einem eigenen
+     Loopback wartet (dann Port und Pfad für `humanitl agents callback`);
+   - welche Hosts der Lauf wirklich erreicht (das Rezept lässt `claude.ai`,
+     `claude.com`, `platform.claude.com`, `sso.claude.com` durch);
+   - ob der Token die Form `sk-ant-oat01-` und danach nur Buchstaben,
+     Ziffern, `-` und `_` hat, wie lang er ist, und ob das Terminal ihn in
+     einer Zeile ausgibt (die Maske beginnt nach dem Präfix und endet am
+     ersten anderen Zeichen); ob `agents status claude` danach „signed in
+     with a subscription, until …" zeigt;
+   - was ein echtes Claude Code beim ersten Start mit
+     `CLAUDE_CODE_OAUTH_TOKEN` und einem leeren Konfigurationsordner
+     fragt (Theme, Vertrauen in `/work`, Anmeldung), und ob es ohne
+     Anmeldebildschirm bis zum Prompt kommt; danach `humanitl agents
+     logout claude` und ob die nächste Sitzung ohne Token startet.
 
 Weitere Punkte hängen spätere Issues hier an.
 

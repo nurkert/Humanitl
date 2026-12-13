@@ -8,8 +8,9 @@ background service's `PATH` or in your bin directories and binds that one file r
 directory, inside a sandbox, and every session takes it from there. The agent then never has to
 exist on this machine at all.
 
-At the time of HUM-522, Claude Code installed in isolation runs with an API key or a gateway only; a
-subscription login inside its isolated installation is not possible yet (see [Current limits](#current-limits)).
+Claude Code installed in isolation runs with a Claude subscription, an API key or a gateway. The
+subscription sign-in (GitHub #191) is a token the background service keeps in the keyring, not a file in
+the isolated installation (see [With a Claude subscription](#with-a-claude-subscription)).
 
 This guide says when installing in isolation is worth it, how to switch, what it protects and what it does not,
 and what works today. The decision behind it is [ADR-0023](../adr/0023-agent-depot.md); the
@@ -40,7 +41,7 @@ refused, so nothing can be installed in isolation there (`AGENT_015`, see [Curre
 
 | Agent | Install in isolation | Login inside the isolated installation | Session installed in isolation |
 |---|---|---|---|
-| Claude Code (`claude`) | yes, from `downloads.claude.ai`, the vendor's signed `manifest.json` verified with the host's `gpg` | not yet: `humanitl agents login claude` answers `AGENT_014` | yes, with the access key Humanitl keeps (below) |
+| Claude Code (`claude`) | yes, from `downloads.claude.ai`, the vendor's signed `manifest.json` verified with the host's `gpg` | with a subscription: `humanitl agents login claude` runs `claude setup-token`, and the background service keeps the token in the keyring (GitHub #191); not yet tried with the real `claude` | yes, with the subscription token, an API key or a gateway (below) |
 | Codex (`codex`) | yes, the vendor's whole package from `releases.openai.com`, checked against its list of checksums (no signature) | declared (device login), not tried with the real `codex` | installed in isolation, but see [Current limits](#current-limits) |
 | OpenCode (`opencode`) | yes, the release archive from GitHub, checked against GitHub's SHA-256 of an immutable release (no signature, no vendor list) | yes: `humanitl agents login opencode` runs `opencode auth login` in its terminal; pick a provider and paste its key | yes, with the logins stored in the isolated installation |
 | pi | yes, its npm package through the vendor's installer, run only in the maintenance run; no check of Humanitl's own (GitHub #202) | none, it reaches a model through the model server | yes, installed in isolation |
@@ -100,10 +101,9 @@ shows the source, the version and `verified`.
 
 ### 3. Give Claude Code its access
 
-You need an Anthropic API key, created in the Anthropic Console, or the address and key of a
-gateway. Claude Code installed in isolation cannot keep a subscription login yet (see
-[Current limits](#current-limits)). It gets its access from Humanitl instead, the same way as from
-the host:
+Claude Code gets its access from Humanitl, never from a file the session writes: a Claude
+subscription (next section), or an Anthropic API key from the Anthropic Console, or the address and
+key of a gateway. For an API key, the same way as from the host:
 
 ```sh
 humanitl config set agent.adapter claude
@@ -118,6 +118,49 @@ server (`humanitl llm server add NAME URL --model MODEL --use`, then `humanitl l
 --server NAME`): Claude Code then gets `ANTHROPIC_BASE_URL`, the key as `ANTHROPIC_AUTH_TOKEN` and
 the first model as `ANTHROPIC_MODEL`. Either way only the inference endpoint passes without a
 hold ([SECURITY 5.1](../SECURITY.md#51-the-llm-passthrough)).
+
+#### With a Claude subscription
+
+```sh
+humanitl agents login claude
+```
+
+The sign-in is a maintenance run of the program installed in isolation, without a project. It runs
+`claude setup-token`, which, as the vendor documents it, opens the same browser sign-in as `/login`
+and prints an OAuth token valid for one year. Only the sign-in hosts (`claude.ai`, `claude.com`,
+`platform.claude.com`, `sso.claude.com`) pass without a hold, as rules of this login run. No browser opens
+from the sandbox: the address stands in the login run's terminal as text to copy (`--open` opens it on this
+computer), and a code the browser shows goes back into that terminal.
+
+The background service reads the login run's output as it passes, recognises exactly one token, and stores
+it in the system keyring (or a `0600` file where there is none) under an entry of its own
+(`humanitl/agent-claude-signin`). The terminal shows the token masked from the first character after
+its prefix `sk-ant-oat01-`; it stands in no log line, no finding, no audit record and no configuration
+file. A run that prints no token, two different ones or one out of its form stores nothing and
+answers `AGENT_014` with the cause. The login run's terminal is wide enough for any token and keeps its
+width; should a token still come broken across lines or by a terminal control sequence, the rest
+stays masked as well and nothing is stored, because the token may be cut: sign in again, or store
+an API key with `humanitl agents key set claude`.
+
+```sh
+humanitl agents status claude   # sign-in: signed in with a subscription, until 2027-12-13
+humanitl agents logout claude   # removes the token; the next session starts without it
+```
+
+Every session of Claude Code then gets the token the way it gets an API key: as a file inside the
+sandbox, which the launcher in front of `claude` moves into `CLAUDE_CODE_OAUTH_TOKEN`; it is in no
+command line and not in the session's configuration directory. A gateway (`llm.endpoint`) or an API
+key you stored, `agents.claude.api_key_ref` or `llm.api_key_ref`, goes first: then the session gets
+that and not the token, and `agents status` says so. The status counts the year from the day the
+token was stored and names the date 30 days before it runs out; then sign in again. The vendor says
+such a token cannot start Remote Control sessions or fetch claude.ai connectors.
+
+The token is valid for a year, and a session that holds it can copy it and use it outside Humanitl
+for that long; `logout` removes it from Humanitl, not at the vendor
+([SECURITY 5.7](../SECURITY.md#57-the-credential-file-of-an-agent-installed-in-isolation)). On macOS
+the sign-in run is refused like every maintenance run (`AGENT_015`); there Claude Code takes an API
+key (`humanitl agents key set claude`). Under `llm.cloud = "block"` the sign-in is refused
+(`LLM_014`).
 
 ### 4. Start, twice
 
@@ -193,8 +236,8 @@ version of its own and is not checked.
 - **Nothing from a session persists in the isolated installation.** A session gets a writable scratch copy of the
   isolated installation's configuration, which is deleted when it ends. The only thing that may go back into the
   isolated installation is the one credential file the adapter declares, and only through the guard of the
-  write-back (next point). Claude Code declares none yet, so nothing at all goes back into the
-  isolated installation.
+  write-back (next point). Claude Code declares none: its subscription sign-in is a token the
+  background service keeps (GitHub #191), so nothing at all goes back into its isolated installation.
 - **The write-back guard.** Where an adapter declares the format of its credential file, the
   background service reads exactly that file with `O_NOFOLLOW`, at most 64 KiB, checks every key against the
   format, refuses a token older than the stored one, refuses **another account** (only a login run
@@ -245,9 +288,12 @@ and installing in isolation is only what you choose.
 ## Current limits
 
 - **Claude Code login.** The vendor does not document the keys of `.credentials.json` or which
-  fields of `.claude.json` a session needs to start logged in. Humanitl never guesses a format, so
-  until they are measured in the owner walkthrough (HUM-553, item 3) `humanitl agents login claude`
-  answers `AGENT_014`, and Claude Code installed in isolation runs with an API key or a gateway only.
+  fields of `.claude.json` a session needs to start logged in, and Humanitl never guesses a format,
+  so no login file goes back from any session. The sign-in is the token of `claude setup-token`
+  instead (GitHub #191). Everything about it is taken from the vendor's documentation and tried
+  only with a stand-in program: whether `setup-token` shows the address as text without a browser,
+  the exact form of the token and what a real Claude Code asks at its first start with the token
+  and an empty configuration directory are measured in the owner walkthrough (HUM-553, item 7).
 - **Codex.** `humanitl agents install codex [--version V]` takes the vendor's package
   (`codex-package-<target>.tar.gz`) whole: `bin/codex` beside its helpers, started through the
   link `codex -> bin/codex`, as the vendor's installer does (HUM-566). The maintenance run checks the archive
@@ -314,9 +360,13 @@ and installing in isolation is only what you choose.
 proxy, with nothing leaving the machine: the source switched through the RPC,
 `install claude --version 2.1.90` with Humanitl's own Claude Code recipe against a stand-in of
 `downloads.claude.ai` (a stand-in program and a manifest signed with a test key, verified by the
-host's `gpg`; only the fingerprint differs from the real recipe), `login claude` refused with
-`AGENT_014`, two sessions in a row that reach a stand-in endpoint through `ANTHROPIC_BASE_URL`
+host's `gpg`; only the fingerprint differs from the real recipe), two sessions in a row that reach a stand-in endpoint through `ANTHROPIC_BASE_URL`
 with the stored key and never reach the stand-in's login prompt, each on a fresh copy of the
 configuration, then `remove claude`, after which no file named `claude` is left under the test's
-home, and the directories of its `PATH` hold the same as before. A real release, its real
-signature and a real subscription login are not part of CI.
+home, and the directories of its `PATH` hold the same as before. The subscription sign-in runs there
+with a stand-in for `claude setup-token` that shows an address, waits for a pasted line and prints a
+token: two different tokens store nothing, one is stored and named by `agents status`, and the next
+session finds `CLAUDE_CODE_OAUTH_TOKEN` set while the token stands in no command line of the machine,
+no other variable, no file of its configuration directory, no log line and no audit record; after
+`agents logout claude` the next session starts without it. A real release, its real signature and a
+real subscription sign-in are not part of CI.

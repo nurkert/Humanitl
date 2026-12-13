@@ -2294,6 +2294,20 @@ is `AGENT_012`, an older token or another account `AGENT_016`, both in `humanitl
 login the adapter cannot store yet, because it declares no format of its credential file, answers
 `AGENT_014` before anything starts.
 
+For Claude Code the login is a sign-in with a subscription (GitHub #191): the login run starts `claude
+setup-token`, and the background service takes the one token it prints from the login run's output, masks it in
+the terminal from the first character after its prefix and keeps it in the system keyring (or a
+`0600` file), never in a file of the isolated installation. No token, two different ones or one out of
+its form store nothing (`AGENT_014`). `humanitl agents status claude` then says `sign-in: signed in
+with a subscription, until DATE`, names the date again 30 days before it, and says when a gateway or
+a stored key goes first. Every session gets the token as `CLAUDE_CODE_OAUTH_TOKEN` through the
+launcher, in no command line. Under `llm.cloud = "block"` the sign-in is refused (`LLM_014`).
+
+`humanitl agents logout AGENT` removes the stored sign-in of an agent: the token of a subscription
+sign-in from the keyring and the credential file of its isolated installation. The next session
+starts without it; a running one keeps what it has. It needs a background service of contract 1.69
+or later (`CLI_004` otherwise).
+
 `humanitl config set agents.encrypt_credentials true` encrypts the credential files of the agents installed in isolation
 (HUM-523): the background service seals every stored login with a key that lies only in the system keyring and
 decrypts it only into the copy of each session. Without a keyring that answers the setting is
@@ -2317,10 +2331,9 @@ AGENT --show` lists the configuration as it is, with its keys that run commands.
 
 What each agent can do installed in isolation today, and Claude Code installed in isolation step by step, is in the
 [guide to agents installed in isolation](guides/agent-depot.md). In short: Claude Code installs from
-`downloads.claude.ai` with its signed manifest verified, but cannot log in inside its isolated installation yet. The
-format of its credential file is not declared until it is measured (HUM-553), so `humanitl agents
-login claude` answers `AGENT_014`, and a session gets its access from Humanitl's key instead
-(`humanitl llm key set`; as `ANTHROPIC_API_KEY`, or with a gateway in `llm.endpoint` as
+`downloads.claude.ai` with its signed manifest verified and signs in with a subscription token the
+background service keeps (above); a gateway or a key from Humanitl goes first (`humanitl llm key set` or
+`humanitl agents key set claude`; as `ANTHROPIC_API_KEY`, or with a gateway in `llm.endpoint` as
 `ANTHROPIC_AUTH_TOKEN` with `ANTHROPIC_BASE_URL`). The Antigravity CLI runs installed in isolation with a
 Gemini API key only: `humanitl agents login agy` answers `AGENT_014`, and a configuration run
 answers `AGENT_015`, because no variable moves its `~/.gemini`. Codex installs its whole package

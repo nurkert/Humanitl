@@ -59,6 +59,19 @@
 //! once whether the key replaces the subscription; the answer lives in the
 //! session's configuration directory.
 //!
+//! **Subscription** (GitHub #191). Without a gateway and without a key the
+//! session gets the token of the stored subscription sign-in instead
+//! ([`takes_sign_in`]): the token of `claude setup-token`, valid for a year,
+//! which Claude Code reads from `CLAUDE_CODE_OAUTH_TOKEN`, rank 5 of the
+//! precedence, below both key variables (authentication page, "Generate a
+//! long-lived token", read 2026-12-13). It travels the same way as the key:
+//! a sandbox file from a memfd ([`OAUTH_TOKEN_DST`]) that the
+//! [`KEY_START_OAUTH_TOKEN`] launcher moves into the variable. The sign-in
+//! itself is a login run of the depot
+//! (`super::depot::recipe::CLAUDE_SIGN_IN`); the background service keeps
+//! the token (`super::depot::sign_in`). A session never gets a key and the
+//! token together.
+//!
 //! **No login of the host.** The sandbox mounts nothing of the host's home:
 //! `~/.claude`, `~/.claude.json` and `~/.claude/.credentials.json` (the place
 //! of the login on Linux, `0600`, authentication page, "Credential
@@ -96,7 +109,9 @@ use url::Url;
 use crate::agent::common::{DEFAULT_RULES, command_preflight};
 use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::passthrough::{self, Route, Target};
-use crate::agent::{AgentAdapter, AgentContext, AgentDescriptor, SandboxFile, briefing, skill};
+use crate::agent::{
+    AgentAdapter, AgentContext, AgentDescriptor, AgentKey, SandboxFile, briefing, skill,
+};
 
 /// The id of the adapter as it stands in `agent.adapter`.
 pub const ADAPTER_ID: &str = "claude";
@@ -191,6 +206,24 @@ exec "$@"
 /// otherwise as [`KEY_START_API_KEY`].
 pub const KEY_START_AUTH_TOKEN: &str = r#"IFS= read -r ANTHROPIC_AUTH_TOKEN < /etc/humanitl/claude/llm-api-key || [ -n "$ANTHROPIC_AUTH_TOKEN" ] || { echo "humanitl: the access key file /etc/humanitl/claude/llm-api-key is empty" >&2; exit 78; }
 export ANTHROPIC_AUTH_TOKEN
+exec "$@"
+"#;
+
+/// The token of the subscription sign-in in the sandbox (GitHub #191), a
+/// file from a memfd that only the [`KEY_START_OAUTH_TOKEN`] launcher reads.
+pub const OAUTH_TOKEN_DST: &str = "/etc/humanitl/claude/oauth-token";
+
+/// The variable Claude Code reads the token of `claude setup-token` from,
+/// rank 5 of its authentication precedence
+/// (code.claude.com/docs/en/authentication). Never in the plan's
+/// environment: the [`KEY_START_OAUTH_TOKEN`] launcher sets it.
+pub const ENV_OAUTH_TOKEN: &str = "CLAUDE_CODE_OAUTH_TOKEN";
+
+/// The launcher with `CLAUDE_CODE_OAUTH_TOKEN` (GitHub #191), for a session
+/// without a gateway and without a stored key; otherwise as
+/// [`KEY_START_API_KEY`].
+pub const KEY_START_OAUTH_TOKEN: &str = r#"IFS= read -r CLAUDE_CODE_OAUTH_TOKEN < /etc/humanitl/claude/oauth-token || [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || { echo "humanitl: the sign-in file /etc/humanitl/claude/oauth-token is empty" >&2; exit 78; }
+export CLAUDE_CODE_OAUTH_TOKEN
 exec "$@"
 "#;
 
@@ -300,6 +333,16 @@ pub fn key_header(llm: &LlmConfig) -> &'static str {
     } else {
         "x-api-key"
     }
+}
+
+/// Which credential a session of Claude Code gets (GitHub #191): the
+/// subscription token only without a gateway in `llm.endpoint` and without
+/// a key for the session (the agent's own, `agents.claude.api_key_ref`, or
+/// the shared one). A gateway or a key the person chose wins; the token
+/// never goes to a gateway, only to the Anthropic API.
+#[must_use]
+pub fn takes_sign_in(llm: &LlmConfig, key: &AgentKey) -> bool {
+    !key.is_some() && !uses_gateway(llm)
 }
 
 /// The value of [`ENV_BASE_URL`] for a gateway: scheme, host, port and the
@@ -416,7 +459,11 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
     user_bin_dirs: &[],
     fullscreen_tui: true,
     native_program: true,
-    launch_scripts: &[KEY_START_API_KEY, KEY_START_AUTH_TOKEN],
+    launch_scripts: &[
+        KEY_START_API_KEY,
+        KEY_START_AUTH_TOKEN,
+        KEY_START_OAUTH_TOKEN,
+    ],
     version_probe_env: &[(ENV_NONESSENTIAL_TRAFFIC, "1"), (ENV_DISABLE_UPDATES, "1")],
     system_config_dirs: &[],
     options: &[],
@@ -435,13 +482,16 @@ impl AgentAdapter for ClaudeCodeAdapter {
     }
 
     fn launcher(&self, ctx: &AgentContext) -> Vec<OsString> {
-        if !ctx.llm_key.is_some() {
-            return Vec::new();
-        }
-        let script = if uses_gateway(&ctx.llm) {
-            KEY_START_AUTH_TOKEN
+        let script = if ctx.llm_key.is_some() {
+            if uses_gateway(&ctx.llm) {
+                KEY_START_AUTH_TOKEN
+            } else {
+                KEY_START_API_KEY
+            }
+        } else if ctx.sign_in.is_some() {
+            KEY_START_OAUTH_TOKEN
         } else {
-            KEY_START_API_KEY
+            return Vec::new();
         };
         vec![
             OsString::from("/bin/sh"),
@@ -484,8 +534,15 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     fn files(&self, ctx: &AgentContext) -> Result<Vec<SandboxFile>, Diagnostic> {
         let mut files = Vec::new();
+        // One credential per session (GitHub #191): the key the person
+        // chose, else the token of the subscription sign-in.
         if ctx.llm_key.is_some() {
             files.push(SandboxFile::secret(API_KEY_DST, ctx.llm_key.file_content()));
+        } else if ctx.sign_in.is_some() {
+            files.push(SandboxFile::secret(
+                OAUTH_TOKEN_DST,
+                ctx.sign_in.file_content(),
+            ));
         }
         // `agent.briefing.enabled = false` leaves out briefing and skill, no
         // text of Humanitl in the agent at all (HUM-364).
@@ -533,6 +590,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     fn key_header(&self, llm: &LlmConfig) -> &'static str {
         key_header(llm)
+    }
+
+    fn takes_sign_in(&self, llm: &LlmConfig, key: &AgentKey) -> bool {
+        takes_sign_in(llm, key)
     }
 
     fn preflight(&self, ctx: &AgentContext) -> Vec<Diagnostic> {

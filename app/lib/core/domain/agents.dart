@@ -265,6 +265,7 @@ final class AgentCapabilities {
     this.docsUrl = '',
     this.installHint = '',
     this.ownKey = false,
+    this.tokenSignIn = false,
   });
 
   /// How the sign-in goes.
@@ -297,6 +298,11 @@ final class AgentCapabilities {
   /// (`agents.<id>.api_key_ref`, GitHub #199): it speaks to its own
   /// provider. False from a daemon before contract 1.66.
   final bool ownKey;
+
+  /// Whether the sign-in ends in a token the background service keeps
+  /// (GitHub #191), Claude Code with a subscription. False from a daemon
+  /// before contract 1.69.
+  final bool tokenSignIn;
 }
 
 /// Where the key of a session of an agent comes from (GitHub #199), mirror
@@ -400,6 +406,47 @@ final class AgentAutoUpdate {
 
   /// The cause of a failure.
   final List<Diagnostic> diagnostics;
+}
+
+/// A stored sign-in that ended in a token the background service keeps
+/// (GitHub #191), mirror of `AgentSignIn`: its days and whether a session
+/// gets it, never the token.
+final class AgentSignIn {
+  /// Creates the record.
+  const AgentSignIn({
+    this.kind = '',
+    this.storedOn = '',
+    this.validUntil = '',
+    this.expiring = false,
+    this.expired = false,
+    this.used = true,
+    this.usedInstead = '',
+  });
+
+  /// `subscription` for a sign-in with a subscription.
+  final String kind;
+
+  /// The day it was stored, `YYYY-MM-DD`.
+  final String storedOn;
+
+  /// The last day it is valid, `YYYY-MM-DD`.
+  final String validUntil;
+
+  /// Whether that day is at most 30 days away.
+  final bool expiring;
+
+  /// Whether it has passed.
+  final bool expired;
+
+  /// Whether a session of the agent gets it now.
+  final bool used;
+
+  /// What goes first when [used] is false: `agents.<id>.api_key_ref`,
+  /// `llm.api_key_ref` or `llm.endpoint`.
+  final String usedInstead;
+
+  /// Whether it is a sign-in with a subscription.
+  bool get subscription => kind == 'subscription';
 }
 
 /// A URL a login run printed, mirror of `AgentLoginUrl`.
@@ -520,6 +567,7 @@ final class AgentDepot {
     this.installPath = '',
     this.versionCheck,
     this.autoUpdate,
+    this.signIn,
   });
 
   /// The id, as in `agents.<id>`.
@@ -609,6 +657,10 @@ final class AgentDepot {
   /// The last automatic update while it is recent (GitHub #203); null
   /// without one.
   final AgentAutoUpdate? autoUpdate;
+
+  /// A stored sign-in with a token (GitHub #191); null without one and from
+  /// a daemon before contract 1.69.
+  final AgentSignIn? signIn;
 
   /// The newer version the vendor named, or empty.
   String get newerVersion {

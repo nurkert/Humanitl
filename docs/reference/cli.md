@@ -106,6 +106,7 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl agents update`](#humanitl-agents-update) Update an agent installed in isolation, in a maintenance sandbox
 - [`humanitl agents login`](#humanitl-agents-login) Log an agent installed in isolation in
 - [`humanitl agents callback`](#humanitl-agents-callback) Pass the login callback URL from the browser to the agent
+- [`humanitl agents logout`](#humanitl-agents-logout) Remove an agent's stored sign-in
 - [`humanitl agents config`](#humanitl-agents-config) Change an agent's configuration
 - [`humanitl projects`](#humanitl-projects) List, show and clean up known projects
 - [`humanitl projects ls`](#humanitl-projects-ls) List the known projects, the latest start first
@@ -3188,6 +3189,7 @@ Commands:
   update    Update an agent installed in isolation, in a maintenance sandbox
   login     Log an agent installed in isolation in
   callback  Pass the login callback URL from the browser to the agent
+  logout    Remove an agent's stored sign-in
   config    Change an agent's configuration
   help      Print this message or the help of the given subcommand(s)
 
@@ -3520,7 +3522,7 @@ Options:
 ## humanitl agents login
 
 ```text
-Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in
+Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in. Claude Code signs in with a subscription: the login run starts `claude setup-token`, and the background service keeps the token it prints in the keyring, masked in the terminal
 
 Usage: humanitl agents login [OPTIONS] <AGENT>
 
@@ -3571,6 +3573,37 @@ Arguments:
 
   <URL>
           The URL from the browser's address bar
+
+Options:
+      --json
+          Machine-readable output, one JSON value
+
+      --config <PATH>
+          Read this config file instead of the usual one
+
+  -v, --verbose...
+          Explain what is happening; repeat for more
+
+  -q, --quiet
+          Only the result, no notes
+
+      --profile <NAME>
+          Use this profile (or that sandbox profile)
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## humanitl agents logout
+
+```text
+Remove an agent's stored sign-in: the token of a subscription sign-in from the keyring and the credential file of its isolated installation. The next session starts without it; a running one keeps what it has
+
+Usage: humanitl agents logout [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>
+          The agent, such as `claude`
 
 Options:
       --json

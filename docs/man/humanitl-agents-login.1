@@ -7,7 +7,7 @@ humanitl\-agents\-login \- Log an agent installed in isolation in
 \fBhumanitl agents login\fR [\fB\-\-json\fR] [\fB\-\-open\fR] [\fB\-\-config\fR] [\fB\-\-yes\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIAGENT\fR> 
 .SH DESCRIPTION
 .PP
-Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in
+Log an agent installed in isolation in, in a maintenance sandbox with that program and no project: only its login hosts pass without a hold, and only the credential file, checked by the guard, goes back into the isolated installation. Shows the terminal of the login; every session after it starts logged in. Claude Code signs in with a subscription: the login run starts \fBclaude setup\-token\fR, and the background service keeps the token it prints in the keyring, masked in the terminal
 .SH OPTIONS
 .TP
 \fB\-\-json\fR

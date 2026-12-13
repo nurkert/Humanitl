@@ -3144,6 +3144,12 @@ message AgentsRequest {
     // Die Verschluesselung der Zugangsdateien ein- oder ausschalten
     // (HUM-523). Ein Daemon vor Minor 56 antwortet mit `CONFIG_003`.
     SetEncryption set_encryption = 12;
+    // Die gespeicherte Anmeldung eines Agenten entfernen (GitHub #191,
+    // PROTO_MINOR 69): das Token einer Anmeldung mit Abo aus dem
+    // Schluesselbund und die Zugangsdatei des Depots. Die naechste Sitzung
+    // startet ohne sie; eine laufende behaelt, was sie hat. Ein Daemon vor
+    // Minor 69 antwortet mit `CONFIG_003`.
+    Agent logout = 13;
   }
 }
 
@@ -3294,6 +3300,35 @@ message AgentDepot {
   // es nicht aelter als sieben Tage ist; fehlt sonst und bei einem Daemon
   // vor Minor 68.
   AgentAutoUpdate auto_update = 26;
+  // Eine gespeicherte Anmeldung mit Token (GitHub #191, PROTO_MINOR 69),
+  // etwa Claude Code mit Abo: nur Tage und Zustand, nie das Token. Fehlt
+  // ohne gespeicherte Anmeldung und bei einem Daemon vor Minor 69.
+  AgentSignIn sign_in = 27;
+}
+
+// Eine Anmeldung, deren Ergebnis ein Token ist, das der Hintergrunddienst im
+// Schluesselbund haelt (GitHub #191). Die Gueltigkeit zaehlt der Dienst vom
+// Tag der Speicherung mit der Frist, die der Anbieter nennt; das Token
+// selbst liest er nicht.
+message AgentSignIn {
+  // Was es ist: `subscription` fuer die Anmeldung mit einem Abo.
+  string kind = 1;
+  // Der Tag der Speicherung, `JJJJ-MM-TT` in UTC.
+  string stored_on = 2;
+  // Der letzte Tag der Gueltigkeit, `JJJJ-MM-TT` in UTC.
+  string valid_until = 3;
+  // Wahr, wenn dieser Tag hoechstens 30 Tage entfernt ist: Ein Client
+  // nennt ihn dann und bietet die neue Anmeldung an.
+  bool expiring = 4;
+  // Wahr, wenn er vorbei ist.
+  bool expired = 5;
+  // Wahr, wenn eine Sitzung des Agenten das Token jetzt bekaeme. Falsch,
+  // wenn ein Gateway (`llm.endpoint`) oder ein gespeicherter Schluessel
+  // vorgeht; dann nennt `used_instead` ihn.
+  bool used = 6;
+  // Was statt des Tokens gilt, wenn `used` falsch ist: `agents.<id>.api_key_ref`,
+  // `llm.api_key_ref` oder `llm.endpoint`; sonst leer.
+  string used_instead = 7;
 }
 
 // Was der Hintergrunddienst ueber die aktuelle Version des Anbieters weiss
@@ -3398,6 +3433,11 @@ message AgentCapabilities {
   // mit seinem eigenen Anbieter spricht. Falsch fuer einen, der ein Modell
   // nur ueber den Modellserver erreicht, und bei einem Daemon vor Minor 66.
   bool own_key = 9;
+  // Wahr, wenn die Anmeldung des Agenten in einem Token endet, das der
+  // Hintergrunddienst haelt und einer Sitzung gibt (GitHub #191,
+  // PROTO_MINOR 69), etwa Claude Code mit Abo; falsch bei einem Daemon vor
+  // Minor 69.
+  bool token_sign_in = 10;
 }
 
 // Die Operationen, die `Agents` fuer einen Agenten jetzt annimmt (HUM-521).
@@ -3427,6 +3467,9 @@ message AgentActions {
   // `set_source` auf `depot`: immer, auch ohne Rezept (dann mit dem Hinweis
   // `AGENT_015`, und ein Start bricht damit ab).
   bool source_depot = 8;
+  // `logout`: eine Anmeldung ist gespeichert, als Token oder als
+  // Zugangsdatei (GitHub #191).
+  bool logout = 9;
 }
 
 // Der Stand aller bekannten Agenten, in der Reihenfolge von

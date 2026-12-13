@@ -793,6 +793,7 @@ static STAND_IN_LOGIN: [KnownAgent; 1] = [KnownAgent {
                 evidence: "the stand-in of this test",
             }),
             device_flow_setting: None,
+            token: None,
         }),
         latest: None,
         command_keys: &["hooks", "mcpServers"],
@@ -1214,9 +1215,7 @@ fn claude_status(paths: &Paths) -> v1::AgentDepot {
 ///    fingerprint (here the test's key) and the program's SHA-256. Nothing
 ///    named `claude` lands outside the depot, in particular not in
 ///    `~/.local/bin`, where the vendor's installer puts its launcher.
-/// 3. Login: the format of Claude Code's credential file is not declared
-///    yet (HUM-553), so `agents login claude` answers `AGENT_014`, and a
-///    session gets its access from Humanitl instead: `llm.endpoint` points
+/// 3. Access from Humanitl, not from a login: `llm.endpoint` points
 ///    at a stand-in endpoint, the key comes from the key store as
 ///    `ANTHROPIC_AUTH_TOKEN` with `ANTHROPIC_BASE_URL`. Two disposable
 ///    sessions in a row start the depot program, each with a fresh copy of
@@ -1285,12 +1284,8 @@ async fn claude_code_from_the_depot_runs_two_sessions_without_a_login_and_leaves
     // 2. Install the fixed version.
     let depot = install_pinned(&fixture, &service, &signer).await;
 
-    // 3. No login run for Claude Code yet; the access comes from Humanitl.
-    let refused = service
-        .maintain("claude", MaintenanceTask::Login, None)
-        .await
-        .expect_err("no declared credential format, no login run");
-    assert_eq!(refused.code.as_str(), "AGENT_014", "{refused:?}");
+    // 3. The access comes from Humanitl: the gateway and its key. (The
+    //    subscription sign-in of GitHub #191 has its own test below.)
     held.lock().unwrap().clear();
     for round in 1..=2 {
         disposable_session(&service, &fixture.work, round).await;
@@ -2096,5 +2091,400 @@ async fn the_vendors_script_cannot_write_outside_its_home() {
         !usr_local_claude.exists()
             || std::fs::read(usr_local_claude).is_ok_and(|bytes| bytes != b"planted\n"),
         "the host's /usr/local/bin/claude was written"
+    );
+}
+
+// ---- Claude Code mit Abo: das Token hält der Hintergrunddienst (GitHub #191) ----
+
+/// Ein Token der dokumentierten Form von `claude setup-token`; kein echtes.
+const SIGN_IN_TOKEN: &str = "sk-ant-oat01-StandIn_0123456789-abcdefghijKLMNOP";
+/// Ein Stück daraus, nach dem jede Prüfung sucht: Es steht nur im Teil nach
+/// dem Präfix, den die Maske verdeckt.
+const SIGN_IN_PIECE: &str = "StandIn_0123456789";
+
+/// Das Programm des Stellvertreters für Claude Code mit Abo. Als
+/// `setup-token` nennt es eine Adresse als Text, wartet auf eine eingefügte
+/// Zeile und gibt dann ein Token aus, wie die Doku es beschreibt
+/// (code.claude.com/docs/en/authentication, gelesen 2026-12-13); in einer
+/// Sitzung sagt es, ob `CLAUDE_CODE_OAUTH_TOKEN` das Token trägt und ob es
+/// sonst irgendwo steht: in einer anderen Variable, einem `argv` der
+/// Sandbox oder einer Datei seines Konfigurationsordners. Ohne Token fragt
+/// es wie das echte nach einer Anmeldung.
+const SIGN_IN_PROGRAM: &str = r#"#!/bin/sh
+token=sk-ant-oat01-StandIn_0123456789-abcdefghijKLMNOP
+if [ "${1:-}" = setup-token ]; then
+    echo "Open https://login.standin.test/oauth?code=abc in your browser"
+    printf 'Paste code here if prompted > '
+    IFS= read -r code
+    echo "code taken (${#code} characters)"
+    echo "Your OAuth token, valid for one year:"
+    echo "$token"
+    echo "${TOKENS_EXTRA:-}"
+    exit 0
+fi
+if [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+    echo "login prompt: select a login method"
+    exit 3
+fi
+if [ "$CLAUDE_CODE_OAUTH_TOKEN" = "$token" ]; then echo "token: in CLAUDE_CODE_OAUTH_TOKEN"; fi
+if env | grep -v '^CLAUDE_CODE_OAUTH_TOKEN=' | grep -q 'StandIn_0123456789'; then echo "token: in another variable"; fi
+for cmdline in /proc/[0-9]*/cmdline; do
+    if tr '\0' ' ' < "$cmdline" 2>/dev/null | grep -q 'StandIn_0123456789'; then echo "token: in an argv"; fi
+done
+# Only this process got the variable, from the launcher that became it; a
+# value of the plan would stand in the environment of every process.
+for dir in /proc/[0-9]*; do
+    [ "${dir#/proc/}" = "$$" ] && continue
+    if tr '\0' '\n' < "$dir/environ" 2>/dev/null | grep -q 'StandIn_0123456789'; then echo "token: in the environment of another process"; fi
+done
+if grep -rq 'StandIn_0123456789' "$CLAUDE_CONFIG_DIR" 2>/dev/null; then echo "token: in the configuration"; else echo "configuration: clean"; fi
+echo "claude-standin> ready"
+sleep 2
+"#;
+
+/// Every process of this machine whose command line or environment holds
+/// `piece`, as far as this user may read them: the `argv` of the sandbox backend
+/// and the launcher included, which the sandbox does not see from inside.
+fn host_processes_holding(piece: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return found;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.bytes().all(|byte| byte.is_ascii_digit()) {
+            continue;
+        }
+        for part in ["cmdline", "environ"] {
+            if let Ok(bytes) = std::fs::read(entry.path().join(part))
+                && String::from_utf8_lossy(&bytes).contains(piece)
+            {
+                found.push(format!("{name}/{part}"));
+            }
+        }
+    }
+    found
+}
+
+/// A session of the stand-in that, once it says it is ready, looks at every
+/// process of this machine for `piece` while the sandbox still runs.
+async fn session_watched_from_the_host(
+    service: &SandboxService,
+    work: &Path,
+    acknowledge: Option<v1::CloudNoticeFor>,
+    piece: &str,
+) -> (String, Vec<String>) {
+    let request = v1::SandboxRequest {
+        op: Some(v1::sandbox_request::Op::Start(v1::sandbox_request::Start {
+            profile: "default".to_owned(),
+            work_dir: work.display().to_string(),
+            work_mode: "rw".to_owned(),
+            command: vec!["claude".to_owned()],
+            sandbox_mode: "direct".to_owned(),
+            acknowledge_cloud_inference: acknowledge,
+            ..v1::sandbox_request::Start::default()
+        })),
+    };
+    let mut stream = service.stream(request);
+    let mut output = Vec::new();
+    let mut holding = Vec::new();
+    let mut looked = false;
+    let read = tokio::time::timeout(Duration::from_secs(120), async {
+        while let Some(event) = stream.next().await {
+            match event.event {
+                Some(v1::sandbox_event::Event::Output(chunk)) => {
+                    output.extend(chunk.data);
+                    if !looked && String::from_utf8_lossy(&output).contains("claude-standin> ready")
+                    {
+                        looked = true;
+                        holding = host_processes_holding(piece);
+                    }
+                }
+                Some(v1::sandbox_event::Event::Exit(_)) => break,
+                _ => {}
+            }
+        }
+    })
+    .await;
+    assert!(read.is_ok(), "the session did not end");
+    assert!(
+        looked,
+        "the session never got ready: {}",
+        String::from_utf8_lossy(&output)
+    );
+    (String::from_utf8_lossy(&output).into_owned(), holding)
+}
+
+/// Der Stellvertreter mit der Anmeldung von Claude Code: `setup-token`, ein
+/// Anmeldehost des Tests, das Token in der Form des echten Rezepts, keine
+/// Zugangsdatei.
+static STAND_IN_SIGN_IN: [KnownAgent; 1] = [KnownAgent {
+    id: "claude",
+    display_name: "Claude Code (stand-in)",
+    program: "claude",
+    host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
+    recipe: Some(DepotRecipe {
+        program: "claude",
+        config_env: Some("CLAUDE_CONFIG_DIR"),
+        update_off: &[("DISABLE_UPDATES", "1")],
+        credential_file: Some(".credentials.json"),
+        install: None,
+        install_refused: None,
+        vendor: None,
+        config_refused: None,
+        login: LoginFlow::PastedCode,
+        credential_format: None,
+        login_run: Some(LoginRecipe {
+            args: &["setup-token"],
+            hosts: &[InstallHost {
+                host: "login.standin.test",
+                evidence: "the stand-in of this test",
+            }],
+            callback: None,
+            named: None,
+            device_flow_setting: None,
+            token: Some(humanitl_sandbox::agent::depot::recipe::CLAUDE_SETUP_TOKEN),
+        }),
+        latest: None,
+        command_keys: &["hooks", "mcpServers"],
+    }),
+}];
+
+/// Ein Sign-in-Lauf: startet, gibt die eingefügte Zeile ins Terminal des
+/// Laufs und wartet auf sein Ende. Zurück kommen das Ergebnis und, was das
+/// Terminal des Laufs festhielt, wie jeder Client es beim Anhängen bekäme.
+async fn sign_in_run(service: &SandboxService) -> (v1::AgentMaintenance, String) {
+    let started = service
+        .maintain("claude", MaintenanceTask::Login, None)
+        .await
+        .unwrap_or_else(|found| panic!("the sign-in starts: {found:?}"));
+    assert_eq!(started.state, "running");
+    let mut hub = None;
+    for _ in 0..100 {
+        if let Ok(terminal) = service.terminal(&started.sandbox_id)
+            && terminal.write(b"code-4711\n").is_ok()
+        {
+            hub = Some(terminal);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let hub = hub.expect("the terminal of the run took no input");
+    // The width is fixed for the run: a client's resize does not narrow it.
+    assert!(hub.size_fixed());
+    hub.resize(80, 24);
+    let done = outcome(service).await;
+    let attached = hub.attach(true).expect("the terminal of the run");
+    assert!(attached.size().0 >= 525, "{:?}", attached.size());
+    let recorded = String::from_utf8_lossy(attached.backlog()).into_owned();
+    drop(attached);
+    for _ in 0..300 {
+        if service.can_start() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    (done, recorded)
+}
+
+/// Akzeptanzkriterien 1, 2 und 4 von GitHub #191, von Ende zu Ende mit dem
+/// Stellvertreter im echten Sandbox-Backend:
+///
+/// 1. Ein Lauf, der zwei verschiedene Tokens ausgibt, speichert nichts und
+///    endet mit `AGENT_014` samt Ursache.
+/// 2. `agents login claude` mit dem Stellvertreter, der eine Adresse nennt,
+///    auf eine eingefügte Zeile wartet und ein Token ausgibt, speichert das
+///    Token; `agents status` nennt die Anmeldung mit ihrem Tag. Das Token
+///    steht in keiner Log-Zeile, keinem Befund, keiner Meldung des
+///    Audit-Kanals, keiner gesammelten URL und nicht in der Datei neben den
+///    Depots.
+/// 3. Die Folgesitzung findet `CLAUDE_CODE_OAUTH_TOKEN` gesetzt und das
+///    Token in keiner anderen Variable, keinem `argv` der Sandbox und keiner
+///    Datei ihres Konfigurationsordners.
+/// 4. `agents logout claude` entfernt die Anmeldung; die nächste Sitzung
+///    startet ohne sie.
+///
+/// Mutationsbeweise: Bekommt der Plan das Token als Umgebungswert
+/// (`ENV_OAUTH_TOKEN` in `env` des Adapters), steht es als `--setenv` im
+/// `argv` des Sandbox-Backends, vom Host aus sichtbar, und Schritt 3 ist rot. Ohne den Fänger
+/// (`catch_sign_in` gibt den Sender unverändert zurück) speichert der Lauf
+/// nichts, und Schritt 1 ist rot.
+#[tokio::test(flavor = "multi_thread")]
+#[allow(clippy::too_many_lines)]
+async fn claude_code_signs_in_with_a_subscription_and_the_token_reaches_only_its_variable() {
+    let fixture = Fixture::with_config(&format!(
+        "[agent]\nadapter = \"claude\"\n\n[agents.claude]\nsource = \"depot\"\n\n[hold]\n\
+         timeout_secs = {HOLD_SECS}\n"
+    ));
+    if !usable(&fixture.paths) {
+        return;
+    }
+    let _ = log_lines();
+    let depot = install_by_hand_with(&fixture.paths, SIGN_IN_PROGRAM);
+    let keys = humanitl_config::secret::KeyStore::for_paths(&fixture.paths).with_secret_tool(None);
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let sink = {
+        let notices = Arc::clone(&notices);
+        humanitl_core::SandboxNoticeSink::announcing(move |event| {
+            notices.lock().unwrap().push(format!("{event:?}"));
+        })
+    };
+    let resolved = humanitl_config::resolve(
+        &humanitl_config::ProfileSelection::default(),
+        None,
+        fixture.paths.env(),
+        &[],
+    )
+    .expect("config.toml resolves");
+    let service = SandboxService::new(
+        SessionResolver::new(fixture.paths.clone(), resolved),
+        fixture.session,
+        SandboxPorts::none()
+            .with_rules(Arc::clone(&fixture.rules))
+            .with_settings(Arc::clone(&fixture.settings))
+            .with_keys(keys.clone())
+            .with_sandbox_notices(sink)
+            .with_depot_agents(&STAND_IN_SIGN_IN),
+    );
+
+    // 1. Two different tokens: nothing stored, AGENT_014 with the cause.
+    std::fs::write(
+        depot.program_dir().join("1.0.0/claude"),
+        SIGN_IN_PROGRAM.replace(
+            "echo \"${TOKENS_EXTRA:-}\"",
+            "echo; echo sk-ant-oat01-Second_9876543210-zyxwvutsrqPONMLK",
+        ),
+    )
+    .unwrap();
+    let (two, two_recorded) = sign_in_run(&service).await;
+    assert_eq!(two.state, "failed", "{two:?}");
+    let first = two.diagnostics.first().expect("a cause");
+    assert_eq!(first.code, "AGENT_014");
+    assert!(first.why.contains("two different tokens"), "{}", first.why);
+    assert!(humanitl_sandbox::agent::depot::sign_in::record(&fixture.paths, "claude").is_none());
+
+    // 1b. A token wrapped at 80 columns, as an agent that ignores the wide
+    //     terminal would print it: masked on both lines, nothing stored.
+    std::fs::write(
+        depot.program_dir().join("1.0.0/claude"),
+        SIGN_IN_PROGRAM.replace(
+            "    echo \"$token\"\n",
+            "    printf '%s\\n%s\\n' \"$(printf '%s' \"$token\" | cut -c1-30)\" \"$(printf '%s' \"$token\" | cut -c31-)\"\n",
+        ),
+    )
+    .unwrap();
+    let (wrapped, wrapped_recorded) = sign_in_run(&service).await;
+    assert_eq!(wrapped.state, "failed", "{wrapped:?}");
+    let cause = &wrapped.diagnostics.first().expect("a cause").why;
+    assert!(cause.contains("interrupted"), "{cause}");
+    assert!(
+        !wrapped_recorded.contains("abcdefghij"),
+        "the rest after the wrap is shown: {wrapped_recorded}"
+    );
+    assert!(humanitl_sandbox::agent::depot::sign_in::record(&fixture.paths, "claude").is_none());
+    std::fs::write(depot.program_dir().join("1.0.0/claude"), SIGN_IN_PROGRAM).unwrap();
+
+    // 2. One token: stored, shown in the status with its day.
+    let (done, recorded) = sign_in_run(&service).await;
+    // The recorded terminal of the run: the address and the masked token,
+    // never a piece of it.
+    assert!(recorded.contains("login.standin.test"), "{recorded}");
+    assert!(recorded.contains("sk-ant-oat01-\u{2022}"), "{recorded}");
+    assert_eq!(done.state, "done", "{:?}", done.diagnostics);
+    assert_eq!(done.task, "login");
+    assert!(
+        done.login_urls
+            .iter()
+            .any(|url| url.url == "https://login.standin.test/oauth?code=abc" && url.openable),
+        "{:?}",
+        done.login_urls
+    );
+    let status = claude_status(&fixture.paths);
+    let signed = status
+        .sign_in
+        .clone()
+        .expect("the status names the sign-in");
+    assert_eq!(signed.kind, "subscription");
+    assert!(!signed.valid_until.is_empty() && signed.used, "{signed:?}");
+    assert!(status.logged_in);
+    let stored = humanitl_sandbox::agent::depot::sign_in::lookup(&fixture.paths, &keys, "claude")
+        .unwrap()
+        .expect("the token is stored");
+    assert_eq!(stored.expose(), SIGN_IN_TOKEN);
+    let record = std::fs::read_to_string(humanitl_sandbox::agent::depot::sign_in::record_path(
+        &fixture.paths,
+        "claude",
+    ))
+    .unwrap();
+    for (what, text) in [
+        ("the outcome", format!("{done:?} {two:?} {wrapped:?}")),
+        (
+            "the recorded terminal",
+            format!("{recorded} {two_recorded}"),
+        ),
+        ("the status", format!("{status:?}")),
+        ("the record", record),
+        ("the log", log_lines()),
+        ("the audit channel", notices.lock().unwrap().join("\n")),
+    ] {
+        assert!(!text.contains(SIGN_IN_PIECE), "the token in {what}: {text}");
+    }
+
+    // 3. The next session finds the variable set and the token nowhere else.
+    let acknowledge = Some(v1::CloudNoticeFor {
+        agent: "claude".to_owned(),
+        provider: "api.anthropic.com".to_owned(),
+    });
+    let (output, holding) =
+        session_watched_from_the_host(&service, &fixture.work, acknowledge.clone(), SIGN_IN_PIECE)
+            .await;
+    assert!(
+        output.contains("token: in CLAUDE_CODE_OAUTH_TOKEN"),
+        "output={output:?}"
+    );
+    // Seen from the host: the token stands in no `argv` of this machine, of
+    // the sandbox backend neither; only in the environment of the agent and its
+    // children, set by the launcher that became the agent.
+    assert!(
+        !holding.is_empty() && holding.iter().all(|place| place.ends_with("/environ")),
+        "the token in an argv, or nowhere: {holding:?}"
+    );
+    assert!(output.contains("configuration: clean"), "{output}");
+    assert!(output.contains("claude-standin> ready"), "{output}");
+    assert!(!output.contains("token: in another variable"), "{output}");
+    assert!(!output.contains("token: in an argv"), "{output}");
+    assert!(
+        !output.contains("token: in the environment of another process"),
+        "{output}"
+    );
+    assert!(!output.contains(SIGN_IN_PIECE), "{output}");
+    assert!(!log_lines().contains(SIGN_IN_PIECE), "the token in the log");
+    for _ in 0..300 {
+        if service.can_start() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // 4. Logout: the next session starts without the token.
+    humanitl_ipc::agents::answer(
+        &fixture.paths,
+        &humanitl_config::agents::SourceLock::none(),
+        None,
+        &service.credential_keys(),
+        Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
+            agent: "claude".to_owned(),
+        })),
+    )
+    .expect("the sign-in is removed");
+    assert!(claude_status(&fixture.paths).sign_in.is_none());
+    let (output, found) = follow_up_with(&service, &fixture.work, "direct", acknowledge).await;
+    assert!(
+        output.contains("login prompt"),
+        "output={output:?} found={found:?}"
+    );
+    assert!(
+        !output.contains("token: in CLAUDE_CODE_OAUTH_TOKEN"),
+        "{output}"
     );
 }

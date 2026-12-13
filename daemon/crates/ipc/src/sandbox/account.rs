@@ -31,8 +31,11 @@ use humanitl_core::{Diagnostic, FixAction, SandboxNotice, Severity};
 use humanitl_sandbox::agent::depot::account::{self, AgentRun, ConfigChange};
 use humanitl_sandbox::agent::depot::credential::{Refused, Taken};
 use humanitl_sandbox::agent::depot::login_url;
+use humanitl_sandbox::agent::depot::sign_in::{Caught, KeptNote, TokenCatcher};
 use humanitl_sandbox::agent::depot::writeback::{Outcome, Writeback};
-use humanitl_sandbox::agent::depot::{Depot, KnownAgent, LoginRecipe, MaintenanceTask};
+use humanitl_sandbox::agent::depot::{
+    Depot, KnownAgent, LoginRecipe, MaintenanceTask, TokenSignIn,
+};
 use humanitl_sandbox::{OutputChunk, SandboxHandle};
 
 use super::maintenance::{
@@ -45,6 +48,11 @@ use crate::{convert, v1};
 /// Wie viel Ausgabe einer Anmeldung der Leser der URLs zurückhält.
 const LOGIN_TEXT_CAP: usize = 64 * 1024;
 
+/// Wie lange die Ausgabe einer Anmeldung mit Token still sein muss, bevor
+/// der Fänger einen zurückgehaltenen Anfang des Präfixes weitergibt
+/// (GitHub #191).
+const HELD_QUIET: std::time::Duration = std::time::Duration::from_millis(200);
+
 /// Wie lange das Zustellen eines Callbacks höchstens dauert.
 const DELIVERY_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
@@ -53,6 +61,10 @@ pub(super) type Refusals = Arc<Mutex<BTreeMap<String, Diagnostic>>>;
 
 /// Die URLs, die ein Anmeldelauf bisher ausgab.
 pub(super) type LoginUrls = Arc<Mutex<Vec<v1::AgentLoginUrl>>>;
+
+/// Was eine Anmeldung mit Token ausgab (GitHub #191): gesetzt vom Leser,
+/// sobald die Ausgabe zu Ende ist, bevor er seinen Sender fallen lässt.
+pub(super) type CaughtSlot = Arc<Mutex<Option<Caught>>>;
 
 impl SandboxService {
     /// Stellt eine eingefügte Callback-URL in den laufenden Anmeldelauf von
@@ -142,7 +154,10 @@ impl Inner {
             .resolver
             .resolve(&SessionRequest::default())
             .map(|resolved| resolved.config)?;
-        let prepared = self.run_session(
+        if run.token_form().is_some() {
+            self.sign_in_allowed(&config, entry)?;
+        }
+        let mut prepared = self.run_session(
             &config,
             &RunShape {
                 home: run.home(),
@@ -152,12 +167,49 @@ impl Inner {
                 mount: Some(run.mount()),
             },
         )?;
+        // A sign-in that prints a token gets a terminal wide enough for any
+        // token of its form, fixed for the run, so no wrap cuts it
+        // (GitHub #191).
+        prepared.fixed_terminal = run
+            .token_form()
+            .map(|form| (form.terminal_columns(), super::DEFAULT_TERMINAL_SIZE.1));
         let rules = self.apply_run_rules(&config, run.session_rules())?;
         Ok(Staged {
             job: Job::Agent(Box::new(run)),
             prepared,
             rules,
         })
+    }
+
+    /// Ob eine Anmeldung mit Token hier laufen darf (GitHub #191): Eine
+    /// Firmenvorgabe gilt für sie wie für jede Sitzung. Unter `llm.cloud =
+    /// "block"` entstünde ein Zugang für Inferenz außerhalb dieses Rechners
+    /// (`LLM_014`); eine Vorgabe, die die Quelle des Agenten auf `host`
+    /// festlegt, verbietet das Programm der isolierten Installation
+    /// (`AGENT_010`).
+    fn sign_in_allowed(&self, config: &Config, entry: &KnownAgent) -> Result<(), Diagnostic> {
+        if config.llm.cloud == humanitl_config::LlmCloud::Block {
+            return Err(Diagnostic::builder(codes::LLM_014, Severity::Error)
+                .why(format!(
+                    "llm.cloud = \"block\" keeps inference on this machine and the own network, \
+                     and the sign-in of {} with a subscription is a credential for inference at \
+                     its vendor, so it does not start",
+                    entry.display_name
+                ))
+                .build());
+        }
+        let source = humanitl_config::agents::effective_source(entry.id, config, &self.source_lock);
+        let depot = source.is_depot();
+        if let Some(locked) = source.locked.filter(|_| !depot) {
+            return Err(Diagnostic::builder(codes::AGENT_010, Severity::Error)
+                .why(format!(
+                    "{} fixes the source of {} to the program on this computer, so its isolated \
+                     installation runs no sign-in",
+                    locked.by, entry.display_name
+                ))
+                .build());
+        }
+        Ok(())
     }
 
     /// Ein Leser zwischen Lauf und Terminal, der die URLs einer Anmeldung
@@ -226,6 +278,46 @@ impl Inner {
         (tx, urls)
     }
 
+    /// Der Fänger des Tokens einer Anmeldung, die in einem endet
+    /// (GitHub #191), als erster Leser der Ausgabe: Jedes Stück geht mit
+    /// maskiertem Token weiter, an alle späteren Leser, das Terminal und
+    /// seinen Ring. Das Token bleibt im Speicher des Fängers, bis der Lauf
+    /// zu Ende ist. Für jeden anderen Lauf geht die Ausgabe unverändert
+    /// durch, und `None` kommt zurück.
+    ///
+    /// # Errors
+    ///
+    /// `AGENT_014`, wenn sich der Faden nicht anlegen lässt: Ohne ihn liefe
+    /// das Token unmaskiert ins Terminal, also startet der Lauf nicht; die
+    /// Regeln des Laufs gehen dann wieder hinaus.
+    pub(super) fn catch_sign_in(
+        &self,
+        staged: &Staged,
+        forward: std::sync::mpsc::Sender<OutputChunk>,
+    ) -> Result<(std::sync::mpsc::Sender<OutputChunk>, Option<CaughtSlot>), Diagnostic> {
+        let Job::Agent(run) = &staged.job else {
+            return Ok((forward, None));
+        };
+        let Some(form) = run.token_form() else {
+            return Ok((forward, None));
+        };
+        let agent = run.agent().id;
+        catch_tokens(form, forward)
+            .map(|(tx, slot)| (tx, Some(slot)))
+            .map_err(|error| {
+                self.unwind_rules(staged);
+                account::login_failed(
+                    run.agent(),
+                    &run.recipe(),
+                    &format!(
+                        "the reader that masks the token of {agent} in the login run's output could \
+                         not start ({error}), so the sign-in did not start"
+                    ),
+                    true,
+                )
+            })
+    }
+
     /// Was eine Anmeldung auf dem Weg zum Terminal braucht: den Sender für
     /// den Start (an einem Leser der URLs vorbei), die gesammelten URLs und ob
     /// ein Client das Feld zum Einfügen der Callback-URL zeigt. Für jeden
@@ -252,6 +344,7 @@ impl Inner {
     }
 
     /// Übernimmt das Ergebnis einer Anmeldung oder eines Konfigurationslaufs.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn finish_agent_run(
         self: &Arc<Self>,
         run: AgentRun,
@@ -260,18 +353,16 @@ impl Inner {
         mut outcome: v1::AgentMaintenance,
         warnings: &[Diagnostic],
         mut found: Vec<v1::Diagnostic>,
+        caught: Option<CaughtSlot>,
     ) -> v1::AgentMaintenance {
         let agent = run.agent().id;
         if let Some(current) = lock(&self.maintenance).get(agent) {
             outcome.login_urls.clone_from(&current.login_urls);
             outcome.callback_paste = false;
         }
-        let task = run.task();
-        let result = tokio::task::spawn_blocking(move || match task {
-            MaintenanceTask::Login => {
-                Finished::Login(Box::new(run.commit_login(succeeded, own_loopback)))
-            }
-            _ => Finished::Config(Box::new(run.finish_config(succeeded))),
+        let store = self.keys.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            take_over(run, succeeded, own_loopback, caught.as_ref(), &store)
         })
         .await;
         let finished = match result {
@@ -285,6 +376,9 @@ impl Inner {
         };
         let warned = || warnings.iter().map(convert::diagnostic_to_proto);
         match finished {
+            Finished::Token(kept) => {
+                self.token_outcome(agent, *kept, &mut outcome, warnings, found);
+            }
             Finished::Login(login) => match *login {
                 Ok(done) => {
                     self.report_writeback(agent, &Ok(done.taken));
@@ -340,6 +434,47 @@ impl Inner {
             },
         }
         outcome
+    }
+
+    /// Das Ergebnis einer Anmeldung, die in einem Token endet (GitHub #191):
+    /// `done` mit dem Hinweis, wo es liegt, oder `failed` mit der Ursache.
+    /// Weder der Status noch das Log tragen das Token.
+    fn token_outcome(
+        &self,
+        agent: &str,
+        kept: Result<KeptNote, Diagnostic>,
+        outcome: &mut v1::AgentMaintenance,
+        warnings: &[Diagnostic],
+        mut found: Vec<v1::Diagnostic>,
+    ) {
+        let warned = warnings.iter().map(convert::diagnostic_to_proto);
+        match kept {
+            Ok(note) => {
+                STATE_DONE.clone_into(&mut outcome.state);
+                outcome.diagnostics = note
+                    .iter()
+                    .map(convert::diagnostic_to_proto)
+                    .chain(warned)
+                    .collect();
+                tracing::info!(
+                    session = %self.session,
+                    agent,
+                    "the token of a sign-in was stored in the keyring"
+                );
+            }
+            Err(refused) => {
+                tracing::warn!(
+                    session = %self.session,
+                    agent,
+                    code = %refused.code.as_str(),
+                    "the token of a sign-in was not stored"
+                );
+                found.insert(0, convert::diagnostic_to_proto(&refused));
+                found.extend(warned);
+                STATE_FAILED.clone_into(&mut outcome.state);
+                outcome.diagnostics = found;
+            }
+        }
     }
 
     /// Meldet ein Ergebnis des Wächters ins Audit-Log und in den Status.
@@ -462,8 +597,93 @@ impl Inner {
     }
 }
 
+/// Der Faden, der die Tokens der Form `form` aus der Ausgabe fängt
+/// (GitHub #191): Jedes Stück geht maskiert an `forward`; am Ende der
+/// Ausgabe steht, was er fing, in der zurückgegebenen Ablage, bevor er
+/// `forward` fallen lässt. Wer die Ausgabe zu Ende gelesen hat, findet es
+/// also dort.
+///
+/// # Errors
+///
+/// Der Fehler beim Anlegen des Fadens.
+pub(super) fn catch_tokens(
+    form: TokenSignIn,
+    forward: std::sync::mpsc::Sender<OutputChunk>,
+) -> std::io::Result<(std::sync::mpsc::Sender<OutputChunk>, CaughtSlot)> {
+    let (tx, rx) = std::sync::mpsc::channel::<OutputChunk>();
+    let slot: CaughtSlot = Arc::new(Mutex::new(None));
+    let into = Arc::clone(&slot);
+    std::thread::Builder::new()
+        .name("sign-in-token".to_owned())
+        .spawn(move || {
+            let mut catcher = TokenCatcher::new(form);
+            let mut stream = humanitl_sandbox::OutputStream::Stdout;
+            loop {
+                let shown = match rx.recv_timeout(HELD_QUIET) {
+                    Ok(chunk) => {
+                        stream = chunk.stream;
+                        catcher.push(&chunk.bytes)
+                    }
+                    // Quiet for a moment: a held start of the prefix (a
+                    // prompt ending in `s` or `sk-`) goes out.
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => catcher.flush_held(),
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                };
+                if !shown.is_empty() {
+                    // Nobody reads the terminal any more: the token is still
+                    // caught.
+                    let _ = forward.send(OutputChunk {
+                        stream,
+                        bytes: shown,
+                    });
+                }
+            }
+            let (rest, caught) = catcher.finish();
+            if !rest.is_empty() {
+                let _ = forward.send(OutputChunk {
+                    stream,
+                    bytes: rest,
+                });
+            }
+            // Before the sender goes: whoever read the output to its end
+            // finds what was caught.
+            *lock(&into) = Some(caught);
+            drop(forward);
+        })?;
+    Ok((tx, slot))
+}
+
+/// Übernimmt eine Anmeldung oder einen Konfigurationslauf; blockiert.
+/// Eine Anmeldung, die in einem Token endet, behält das Token aus `caught`
+/// (GitHub #191), keine Zugangsdatei geht zurück.
+fn take_over(
+    run: AgentRun,
+    succeeded: bool,
+    own_loopback: bool,
+    caught: Option<&CaughtSlot>,
+    store: &humanitl_config::secret::KeyStore,
+) -> Finished {
+    match (run.task(), caught) {
+        (MaintenanceTask::Login, Some(caught)) if run.token_form().is_some() => {
+            let caught = lock(caught).take().unwrap_or_default();
+            Finished::Token(Box::new(run.commit_token(
+                succeeded,
+                own_loopback,
+                &caught,
+                store,
+                std::time::SystemTime::now(),
+            )))
+        }
+        (MaintenanceTask::Login, _) => {
+            Finished::Login(Box::new(run.commit_login(succeeded, own_loopback)))
+        }
+        _ => Finished::Config(Box::new(run.finish_config(succeeded))),
+    }
+}
+
 /// Was nach einem Lauf des Agenten feststeht.
 enum Finished {
+    Token(Box<Result<KeptNote, Diagnostic>>),
     Login(Box<Result<account::LoginDone, account::LoginFailed>>),
     Config(Box<Result<account::ConfigProposal, Diagnostic>>),
 }
@@ -570,6 +790,47 @@ mod tests {
         let mut runs = BTreeMap::from([("claude".to_owned(), run("login", STATE_RUNNING))]);
         decide_slot(&mut runs, "claude", true, true);
         assert_eq!(runs["claude"].state, STATE_RUNNING);
+    }
+
+    /// GitHub #191: Der Fänger liest vor jedem anderen Leser. Was er
+    /// weitergibt, an das Terminal, seinen Ring und jede Aufzeichnung der
+    /// Ausgabe, trägt das Token nur maskiert, auch zerteilt; was er fing,
+    /// liegt in der Ablage, sobald die Ausgabe zu Ende gelesen ist.
+    ///
+    /// Mutationsbeweis: Ein Faden, der die Stücke unverändert weitergibt
+    /// (`chunk.bytes` statt `shown`), ist hier rot.
+    #[test]
+    fn the_catcher_forwards_the_output_with_the_token_masked() {
+        const TOKEN: &str = "sk-ant-oat01-StandIn_0123456789-abcdefghijKLMNOP";
+        let (forward, terminal) = std::sync::mpsc::channel();
+        let (tx, slot) = catch_tokens(
+            humanitl_sandbox::agent::depot::recipe::CLAUDE_SETUP_TOKEN,
+            forward,
+        )
+        .unwrap();
+        let text = format!("Your token:\r\n{TOKEN}\r\n\r\nDone.\r\n");
+        let (first, second) = text.as_bytes().split_at(30);
+        for piece in [first, second] {
+            tx.send(OutputChunk {
+                stream: humanitl_sandbox::OutputStream::Stdout,
+                bytes: piece.to_vec(),
+            })
+            .unwrap();
+        }
+        drop(tx);
+        let seen: Vec<u8> = terminal.iter().flat_map(|chunk| chunk.bytes).collect();
+        let seen = String::from_utf8(seen).unwrap();
+        assert!(!seen.contains("StandIn"), "{seen}");
+        assert!(seen.contains("sk-ant-oat01-•"), "{seen}");
+        assert!(seen.ends_with("Done.\r\n"), "{seen}");
+        let caught = lock(&slot).take().expect("caught before the end");
+        assert_eq!(
+            caught
+                .token(&humanitl_sandbox::agent::depot::recipe::CLAUDE_SETUP_TOKEN)
+                .unwrap()
+                .expose(),
+            TOKEN
+        );
     }
 
     /// Jede Übernahme und jede Ablehnung geht als Meldung ins Audit-Log,

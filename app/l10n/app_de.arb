@@ -2373,5 +2373,11 @@
   "agentAutoUpdateFailed": "Das automatische Update von {agent} auf {version} ist gescheitert; {previous} läuft weiter.",
   "agentAutoUpdateRetry": "Erneut versuchen",
   "diagAGENT022Title": "Versionsprüfung eines Agenten gescheitert",
-  "diagAGENT022Why": "Humanitl hat den Anbieter dieses Agenten nach seiner aktuellen Version gefragt und keine bekommen. Nichts wurde installiert oder geändert, und die installierte Version läuft weiter."
+  "diagAGENT022Why": "Humanitl hat den Anbieter dieses Agenten nach seiner aktuellen Version gefragt und keine bekommen. Nichts wurde installiert oder geändert, und die installierte Version läuft weiter.",
+  "agentSetupSignedInSubscription": "Mit Abo angemeldet, bis {date}",
+  "agentSetupSubscriptionExpiring": "Gültig bis {date}. Melde dich vorher erneut an.",
+  "agentSetupSubscriptionExpired": "Abgelaufen am {date}. Melde dich erneut an.",
+  "agentSetupSubscriptionNotUsed": "Nicht benutzt, solange {setting} gesetzt ist; das geht vor.",
+  "agentSetupSignInFormSubscription": "Abo",
+  "agentSetupSignInFormSubscriptionHint": "Die Anmeldung öffnet eine Seite im Browser und gibt ein Token aus, das ein Jahr gilt. Humanitl hält es für dich (im Schlüsselbund oder in einer Datei, die nur du lesen kannst) und gibt es jeder Session; das Terminal zeigt es maskiert."
 }

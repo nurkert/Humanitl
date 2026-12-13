@@ -1696,6 +1696,42 @@ data directory, a backup or a disk image without the keyring. The named fields o
 (`NamedFields`, such as the account fields in Claude Code's `.claude.json`) lie under `config/` and
 are not encrypted; they carry no token. The key is not rotated.
 
+*A sign-in that is a token, not a file* (GitHub #191, ADR-0023 amendment of 2026-12-13). Claude
+Code's sign-in with a subscription is the token of `claude setup-token`, which the vendor documents
+as valid for one year and saved nowhere by the agent. Humanitl keeps it like an access key, and no
+credential file goes back from any session of Claude Code: its adapter declares no write-back.
+
+1. The sign-in is a login run of the program installed in isolation, without a project; only the
+   vendor's sign-in hosts pass without a hold, as rules of this login run, and a company lock on cloud
+   inference (`llm.cloud = "block"`, `LLM_014`) or on the agent's source refuses it as it refuses a
+   session. The login run's output passes the background service before any other reader: it takes exactly
+   one token of the declared form and passes the output on with the token masked from the first
+   character after its prefix, so the terminal, its ring, the collected login URLs and every later
+   reader see it masked. A run that prints no token, two different ones or one out of its form
+   stores nothing (`AGENT_014`, with the cause and never the text). The login run's terminal is wide
+   enough for any token and keeps its width; a token that still comes broken by a line break or a
+   control sequence other than a colour stays masked to its end and is refused as possibly cut.
+2. The token lies in the system keyring under an entry of its own (`humanitl/agent-<id>-signin`), or
+   in a `0600` file where there is none, through the same store as `llm.api_key_ref`. Beside the
+   isolated installations lies only a record `0600` with the reference and the time it was stored.
+   No configuration file, log line, finding or audit record carries the token.
+3. A session gets it as a sandbox file from a memfd; the adapter's launcher moves it into
+   `CLAUDE_CODE_OAUTH_TOKEN` and `exec`s the agent, so it stands in no `argv`, not in the plan's
+   environment and not in the session's configuration directory. The recording masks it in
+   `Authorization` at the Anthropic API. Which credential a session gets is one rule of the adapter:
+   a gateway (`llm.endpoint`) or a stored key for the session wins; only without either the token,
+   and never towards a gateway.
+4. `humanitl agents logout <id>` removes the token and its record, and the credential file of the
+   isolated installation; the next session starts without them.
+
+*What remains.* The token is valid for a year, and it is in the agent's hands for every session: a
+compromised session can copy it and use the subscription outside Humanitl until it expires, at any
+host the session reaches. `logout` removes it from Humanitl, not at the vendor; revoking it is the
+vendor's matter. The status counts the year from the day of storing and names the end 30 days
+before; the token itself carries no date Humanitl reads. Everything about the real
+`claude setup-token` is taken from the vendor's documentation until the owner walkthrough has
+measured it.
+
 ### Out of scope
 
 Humanitl does not claim to protect against: an attacker with root on the host or a kernel

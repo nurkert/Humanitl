@@ -53,7 +53,12 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
-/// `68` seit der Frage nach der aktuellen Version eines isoliert
+/// `69` seit der Anmeldung mit Abo, deren Token der Hintergrunddienst hält
+/// (GitHub #191): `AgentDepot.sign_in` nennt Tag, Gültigkeit und ob eine
+/// Sitzung das Token bekäme, `AgentCapabilities.token_sign_in` und
+/// `AgentActions.logout` sagen, was ein Client anbietet, und
+/// `AgentsRequest.logout` entfernt eine gespeicherte Anmeldung.
+/// `68` war die Frage nach der aktuellen Version eines isoliert
 /// installierten Agenten (GitHub #203): `AgentsRequest.Status.check_versions` fragt auf
 /// Wunsch jeden Anbieter nach seiner Version, `AgentDepot.version_check` nennt
 /// Modus, letzte Antwort und ob sie neuer ist, `AgentDepot.auto_update` das
@@ -384,7 +389,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 68;
+pub const PROTO_MINOR: u32 = 69;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).
