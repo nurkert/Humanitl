@@ -300,6 +300,13 @@ impl CredentialKeys {
         }
     }
 
+    /// The store behind these keys, for the token of a sign-in (GitHub
+    /// #191), which lies beside the key of the credential files.
+    #[must_use]
+    pub fn store(&self) -> &KeyStore {
+        &self.store
+    }
+
     /// The same keys with the setting `agents.encrypt_credentials`: a switch
     /// writes it in its transaction, and a write of a credential file refuses
     /// plain text while it says `true`.

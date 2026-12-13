@@ -24,9 +24,9 @@ use humanitl_config::{AgentBriefing, Language, LlmConfig};
 use humanitl_core::{FixAction, Method, SessionId};
 use humanitl_sandbox::agent::claude::{
     API_KEY_DST, DOCS_URL, ENV_API_KEY, ENV_AUTH_TOKEN, ENV_BASE_URL, ENV_CONFIG_DIR,
-    ENV_DISABLE_UPDATES, ENV_MODEL, ENV_NONESSENTIAL_TRAFFIC, INSTALL_COMMAND, KEY_START_API_KEY,
-    KEY_START_AUTH_TOKEN, OUTER_BOUNDARY_DE, OUTER_BOUNDARY_EN, briefing_dst, file_targets,
-    skill_dst,
+    ENV_DISABLE_UPDATES, ENV_MODEL, ENV_NONESSENTIAL_TRAFFIC, ENV_OAUTH_TOKEN, INSTALL_COMMAND,
+    KEY_START_API_KEY, KEY_START_AUTH_TOKEN, KEY_START_OAUTH_TOKEN, OAUTH_TOKEN_DST,
+    OUTER_BOUNDARY_DE, OUTER_BOUNDARY_EN, briefing_dst, file_targets, skill_dst,
 };
 use humanitl_sandbox::agent::{cloud, depot, files_on_reserved_targets, shown_program};
 use humanitl_sandbox::{
@@ -228,6 +228,64 @@ fn only_the_anthropic_api_itself_is_direct() {
         passthrough_authority(&odd).as_deref(),
         Some("api.anthropic.com:8443")
     );
+}
+
+/// A token of the documented form of `claude setup-token`; no real one.
+const SIGN_IN_TOKEN: &str = "sk-ant-oat01-StandIn_0123456789-abcdefghijKLMNOP";
+
+/// GitHub #191: the subscription token goes as its own sandbox file, and its
+/// launcher moves it into `CLAUDE_CODE_OAUTH_TOKEN`; with a key beside it
+/// the key wins in files and launcher alike, so a session never holds both.
+/// The rule says the token only without a gateway and without a key.
+///
+/// Mutation proof: `files` that lay the token beside a key (no `else`)
+/// turns the "one secret" assert red.
+#[test]
+fn the_subscription_token_has_its_own_file_and_launcher_and_a_key_wins() {
+    let adapter = ClaudeCodeAdapter::new();
+    let token = || AgentKey::Key(ApiKey::new(SIGN_IN_TOKEN).unwrap());
+    let signed = context(None).with_sign_in(token());
+    assert_eq!(
+        words(&adapter.launcher(&signed)),
+        ["/bin/sh", "-c", KEY_START_OAUTH_TOKEN, "claude"]
+    );
+    assert!(KEY_START_OAUTH_TOKEN.contains(OAUTH_TOKEN_DST));
+    assert!(KEY_START_OAUTH_TOKEN.contains(&format!("export {ENV_OAUTH_TOKEN}")));
+    let files = adapter.files(&signed).unwrap();
+    let secrets: Vec<_> = files.iter().filter(|file| file.secret).collect();
+    assert_eq!(secrets.len(), 1);
+    assert_eq!(secrets[0].dst, Path::new(OAUTH_TOKEN_DST));
+    assert_eq!(secrets[0].content, SIGN_IN_TOKEN.as_bytes());
+    assert!(!env_map(&signed).contains_key(ENV_OAUTH_TOKEN));
+    assert!(
+        !env_map(&signed)
+            .values()
+            .any(|value| value.contains(SIGN_IN_TOKEN))
+    );
+
+    let both = keyed(None).with_sign_in(token());
+    assert_eq!(
+        words(&adapter.launcher(&both)),
+        ["/bin/sh", "-c", KEY_START_API_KEY, "claude"]
+    );
+    let files = adapter.files(&both).unwrap();
+    let secrets: Vec<_> = files.iter().filter(|file| file.secret).collect();
+    assert_eq!(secrets.len(), 1, "one secret per session");
+    assert_eq!(secrets[0].dst, Path::new(API_KEY_DST));
+
+    let none = AgentKey::None;
+    let key = AgentKey::Withheld;
+    assert!(adapter.takes_sign_in(&context(None).llm, &none));
+    assert!(!adapter.takes_sign_in(&context(None).llm, &key));
+    assert!(!adapter.takes_sign_in(&context(Some("https://gw.example.com")).llm, &none));
+    assert!(adapter.takes_sign_in(&context(Some("https://api.anthropic.com")).llm, &none));
+    assert!(adapter.sign_in_form().is_some());
+    for other in ["opencode", "codex", "pi", "agy"] {
+        let registry = AdapterRegistry::builtin();
+        let other = registry.get(other).unwrap();
+        assert!(other.sign_in_form().is_none());
+        assert!(!other.takes_sign_in(&context(None).llm, &none));
+    }
 }
 
 /// Without a key no launcher; with one a shell in front of the agent that
@@ -474,8 +532,9 @@ fn the_preflight_names_the_installer_when_claude_is_missing() {
 }
 
 /// The depot recipe: the keys that run a command, as the settings reference
-/// lists them, and no credential format nor login run until the owner
-/// walkthrough has measured them (HUM-553).
+/// lists them, and no credential format until the owner walkthrough has
+/// measured it (HUM-553); the login is the subscription sign-in of
+/// GitHub #191.
 #[test]
 fn the_depot_recipe_lists_the_command_keys_and_declares_no_format() {
     let recipe = ClaudeCodeAdapter::new()
@@ -503,7 +562,25 @@ fn the_depot_recipe_lists_the_command_keys_and_declares_no_format() {
         recipe.credential_format, None,
         "the format is not published"
     );
-    assert_eq!(recipe.login_run, None);
+    // GitHub #191: the login is `claude setup-token`, whose token the
+    // background service keeps; no credential file is taken back.
+    let login = recipe.login_run.expect("the subscription sign-in");
+    assert_eq!(login.args, ["setup-token"]);
+    assert_eq!(login.callback, None);
+    let token = login.token.expect("a token sign-in");
+    assert_eq!(token.prefix, "sk-ant-oat01-");
+    assert_eq!(token.env, ENV_OAUTH_TOKEN);
+    assert_eq!(token.valid_days, 365);
+    let hosts: Vec<&str> = login.hosts.iter().map(|host| host.host).collect();
+    assert_eq!(
+        hosts,
+        [
+            "claude.ai",
+            "claude.com",
+            "platform.claude.com",
+            "sso.claude.com"
+        ]
+    );
     assert_eq!(recipe.login, depot::LoginFlow::PastedCode);
 }
 

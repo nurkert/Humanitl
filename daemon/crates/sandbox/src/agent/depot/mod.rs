@@ -32,6 +32,8 @@
 //! - [`account`]: login and configuration as maintenance runs of the depot
 //!   program (HUM-520); [`login_url`] reads the URLs a login prints and
 //!   checks a pasted callback.
+//! - [`sign_in`]: a sign-in that ends in one token the background service
+//!   keeps in the keyring instead of a credential file (GitHub #191).
 //! - [`seal`]: the credential files encrypted at rest with a key from the
 //!   system keyring (`agents.encrypt_credentials`, HUM-523).
 //! - [`version_check`]: whether a vendor names a newer version, and what
@@ -54,6 +56,7 @@ pub mod recipe;
 pub mod run_output;
 pub mod scratch;
 pub mod seal;
+pub mod sign_in;
 pub mod store;
 pub(crate) mod tree;
 pub mod verify;
@@ -75,7 +78,8 @@ pub use self::maintenance::{
 pub use self::recipe::{
     ChecksumList, DepotRecipe, HostPlatform, HostProgram, InstallAnchor, InstallHost, InstallPath,
     InstallRecipe, KnownAgent, LatestVersion, LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest,
-    SignedManifest, VendorInstaller, VendorSource, VendorVersion, known_agents, known_agents_of,
+    SignedManifest, TokenSignIn, VendorInstaller, VendorSource, VendorVersion, known_agents,
+    known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};
 pub use self::scratch::Scratch;

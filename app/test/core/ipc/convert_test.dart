@@ -1081,4 +1081,42 @@ void main() {
     expect(old.autoUpdate, isNull);
     expect(old.newerVersion, isEmpty);
   });
+
+  test('AgentDepot carries a stored subscription sign-in and the capability '
+      'says the sign-in is a token (GitHub #191)', () {
+    final AgentDepot entry =
+        (pb.AgentsStatus()
+              ..agents.add(
+                pb.AgentDepot(
+                  agent: 'claude',
+                  capabilities: pb.AgentCapabilities(tokenSignIn: true),
+                  signIn: pb.AgentSignIn(
+                    kind: 'subscription',
+                    storedOn: '2026-12-13',
+                    validUntil: '2027-12-13',
+                    expiring: true,
+                    used: false,
+                    usedInstead: 'llm.endpoint',
+                  ),
+                ),
+              ))
+            .toDomain()
+            .agents
+            .single;
+    final AgentSignIn signIn = entry.signIn!;
+    expect(signIn.subscription, isTrue);
+    expect(signIn.storedOn, '2026-12-13');
+    expect(signIn.validUntil, '2027-12-13');
+    expect(signIn.expiring, isTrue);
+    expect(signIn.expired, isFalse);
+    expect(signIn.used, isFalse);
+    expect(signIn.usedInstead, 'llm.endpoint');
+    expect(entry.capabilities!.tokenSignIn, isTrue);
+    final AgentDepot old =
+        (pb.AgentsStatus()..agents.add(pb.AgentDepot(agent: 'sixth')))
+            .toDomain()
+            .agents
+            .single;
+    expect(old.signIn, isNull, reason: 'a daemon before 1.69');
+  });
 }

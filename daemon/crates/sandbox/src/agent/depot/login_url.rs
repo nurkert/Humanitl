@@ -239,6 +239,7 @@ mod tests {
         }),
         named: None,
         device_flow_setting: Some("Device code login"),
+        token: None,
     };
 
     #[test]

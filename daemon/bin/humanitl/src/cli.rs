@@ -471,7 +471,9 @@ pub enum AgentsCmd {
     /// that program and no project: only its login hosts pass without a hold,
     /// and only the credential file, checked by the guard, goes back into the
     /// isolated installation. Shows the terminal of the login; every session after it starts
-    /// logged in.
+    /// logged in. Claude Code signs in with a subscription: the login run starts
+    /// `claude setup-token`, and the background service keeps the token it
+    /// prints in the keyring, masked in the terminal.
     Login {
         /// The agent, such as `claude`.
         agent: String,
@@ -498,6 +500,14 @@ pub enum AgentsCmd {
         agent: String,
         /// The URL from the browser's address bar.
         url: String,
+    },
+    /// Remove an agent's stored sign-in: the token of a subscription
+    /// sign-in from the keyring and the credential file of its isolated
+    /// installation. The next session starts without it; a running one keeps
+    /// what it has.
+    Logout {
+        /// The agent, such as `claude`.
+        agent: String,
     },
     /// Change an agent's configuration: the agent runs on a writable copy of
     /// its configuration without a project; afterwards the changed files are

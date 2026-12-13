@@ -15,6 +15,10 @@
 /// failed install or sign-in is one card with the cause and "Try again"
 /// ([InstallFailure]), in place of the button.
 ///
+/// A sign-in with a subscription (GitHub #191, Claude Code) stands in the
+/// row "Sign-in" with the day it runs out; 30 days before, a quiet line
+/// says so and the sign-in button comes back.
+///
 /// How the sign-in goes stands under it, before any run: the form the
 /// adapter declares in its capabilities (GitHub #198), a code from the
 /// browser, a device code, an API key or a question in the terminal. A
@@ -137,8 +141,12 @@ class _DepotInstall extends ConsumerWidget {
     final bool running = ownRun && run.running;
     final bool failed = ownRun && run.state == AgentRunState.failed;
     final bool installNext = depot.actions.install;
+    final AgentSignIn? signIn = depot.signIn;
+    // Eine Anmeldung mit Abo, die bald abläuft, lässt sich erneuern
+    // (GitHub #191).
+    final bool renew = signIn != null && (signIn.expiring || signIn.expired);
     final bool loginNext =
-        !installNext && depot.actions.login && !depot.loggedIn;
+        !installNext && depot.actions.login && (!depot.loggedIn || renew);
     if (!depot.depotSupported) {
       return Text(
         l10n.agentSetupInstallNoRecipe(view.agentName),
@@ -174,22 +182,26 @@ class _DepotInstall extends ConsumerWidget {
         if (depot.loginFlow != AgentLoginFlow.apiKey || depot.loggedIn)
           SetupFact(
             label: l10n.settingsAgentsLogin,
-            value: Text(
-              depot.loggedIn
-                  ? l10n.settingsAgentsLoggedIn
-                  : l10n.settingsAgentsLoggedOut,
-              key: const Key('agent-setup-install-login'),
-              style: tokens.typography.ui13.tinted(
-                depot.loggedIn ? tokens.colors.fg0 : tokens.colors.fg1,
-              ),
-            ),
+            value: signIn == null
+                ? Text(
+                    depot.loggedIn
+                        ? l10n.settingsAgentsLoggedIn
+                        : l10n.settingsAgentsLoggedOut,
+                    key: const Key('agent-setup-install-login'),
+                    style: tokens.typography.ui13.tinted(
+                      depot.loggedIn ? tokens.colors.fg0 : tokens.colors.fg1,
+                    ),
+                  )
+                : _SignInState(signIn: signIn),
           ),
         // Wie die Anmeldung geht, nur solange keine gespeichert ist.
         if (!depot.loggedIn)
-          if (signInForm(l10n, depot.loginFlow) case (
-            final String form,
-            final String hint,
-          ))
+          if (signInForm(
+                l10n,
+                depot.loginFlow,
+                subscription: depot.capabilities?.tokenSignIn ?? false,
+              )
+              case (final String form, final String hint))
             SetupFact(
               label: l10n.agentSetupSignInForm,
               value: Column(
@@ -304,25 +316,84 @@ class _DepotInstall extends ConsumerWidget {
   }
 }
 
+/// The state of a stored sign-in with a subscription (GitHub #191): until
+/// when it holds, and as quiet lines whether it runs out soon or something
+/// else goes first. Never the token, which the app never gets.
+class _SignInState extends StatelessWidget {
+  const _SignInState({required this.signIn});
+
+  final AgentSignIn signIn;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final String? note = signIn.expired
+        ? l10n.agentSetupSubscriptionExpired(signIn.validUntil)
+        : signIn.expiring
+        ? l10n.agentSetupSubscriptionExpiring(signIn.validUntil)
+        : null;
+    return Column(
+      key: const Key('agent-setup-install-login'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          signIn.subscription
+              ? l10n.agentSetupSignedInSubscription(signIn.validUntil)
+              : l10n.settingsAgentsLoggedIn,
+          key: const Key('agent-setup-install-signin-state'),
+          style: tokens.typography.ui13.tinted(tokens.colors.fg0),
+        ),
+        if (note != null) ...<Widget>[
+          SizedBox(height: tokens.spacing.x1),
+          Text(
+            note,
+            key: const Key('agent-setup-install-signin-expiring'),
+            style: tokens.typography.ui12.tinted(tokens.colors.fg2),
+          ),
+        ],
+        if (!signIn.used && signIn.usedInstead.isNotEmpty) ...<Widget>[
+          SizedBox(height: tokens.spacing.x1),
+          Text(
+            l10n.agentSetupSubscriptionNotUsed(signIn.usedInstead),
+            key: const Key('agent-setup-install-signin-not-used'),
+            style: tokens.typography.ui12.tinted(tokens.colors.fg2),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// The name and the sentence of the sign-in form [flow], or null for
-/// [AgentLoginFlow.unknown]: then the step shows no such row.
-(String, String)? signInForm(AppLocalizations l10n, AgentLoginFlow flow) =>
-    switch (flow) {
-      AgentLoginFlow.pastedCode => (
-        l10n.agentSetupSignInFormPastedCode,
-        l10n.agentSetupSignInFormPastedCodeHint,
-      ),
-      AgentLoginFlow.deviceCode => (
-        l10n.agentSetupSignInFormDeviceCode,
-        l10n.agentSetupSignInFormDeviceCodeHint,
-      ),
-      AgentLoginFlow.apiKey => (
-        l10n.agentSetupSignInFormApiKey,
-        l10n.agentSetupSignInFormApiKeyHint,
-      ),
-      AgentLoginFlow.terminalPrompt => (
-        l10n.agentSetupSignInFormTerminal,
-        l10n.agentSetupSignInFormTerminalHint,
-      ),
-      AgentLoginFlow.unknown => null,
-    };
+/// [AgentLoginFlow.unknown]: then the step shows no such row. With
+/// [subscription] the sign-in ends in a token the background service keeps
+/// (GitHub #191), and the row says so.
+(String, String)? signInForm(
+  AppLocalizations l10n,
+  AgentLoginFlow flow, {
+  bool subscription = false,
+}) => subscription && flow != AgentLoginFlow.unknown
+    ? (
+        l10n.agentSetupSignInFormSubscription,
+        l10n.agentSetupSignInFormSubscriptionHint,
+      )
+    : switch (flow) {
+        AgentLoginFlow.pastedCode => (
+          l10n.agentSetupSignInFormPastedCode,
+          l10n.agentSetupSignInFormPastedCodeHint,
+        ),
+        AgentLoginFlow.deviceCode => (
+          l10n.agentSetupSignInFormDeviceCode,
+          l10n.agentSetupSignInFormDeviceCodeHint,
+        ),
+        AgentLoginFlow.apiKey => (
+          l10n.agentSetupSignInFormApiKey,
+          l10n.agentSetupSignInFormApiKeyHint,
+        ),
+        AgentLoginFlow.terminalPrompt => (
+          l10n.agentSetupSignInFormTerminal,
+          l10n.agentSetupSignInFormTerminalHint,
+        ),
+        AgentLoginFlow.unknown => null,
+      };

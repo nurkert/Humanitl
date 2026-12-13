@@ -1,4 +1,4 @@
-//! `humanitl agents status|source|remove|install|update|login|callback|config`
+//! `humanitl agents status|source|remove|install|update|login|logout|callback|config`
 //! (HUM-518, HUM-563, HUM-520, ADR-0023).
 //!
 //! Ein gRPC-Aufruf je Befehl und sonst nichts (ADR-018): welche Quelle gilt,
@@ -86,6 +86,7 @@ pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
             return maintain(ctx, Task::Login { open: *open }, agent, None, *yes).await;
         }
         AgentsCmd::Callback { agent, url } => return callback(ctx, agent, url).await,
+        AgentsCmd::Logout { agent } => return logout(ctx, agent).await,
         AgentsCmd::Key { cmd } => return key(ctx, cmd).await,
         AgentsCmd::Config {
             agent,
@@ -138,6 +139,60 @@ pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
         ));
     }
     print(ctx, &shown, status.encryption.as_ref());
+    Ok(EXIT_OK)
+}
+
+/// Die erste Minor des Vertrags, die `AgentsRequest.logout` kennt
+/// (GitHub #191).
+pub const LOGOUT_MINOR: u32 = 69;
+
+/// `humanitl agents logout <agent>` (GitHub #191): entfernt die
+/// gespeicherte Anmeldung, das Token einer Anmeldung mit Abo und die
+/// Zugangsdatei des Depots. Nur gegen einen Dienst ab 1.69; ein älterer
+/// kennt die Operation nicht.
+async fn logout(ctx: &Context, agent: &str) -> Result<u8, Failure> {
+    let mut client = ctx.connect().await?;
+    let info = client
+        .get_info(())
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "GetInfo")))?
+        .into_inner();
+    crate::cmd::daemon::check_proto(&info)?;
+    if info.proto_minor < LOGOUT_MINOR {
+        return Err(Failure::new(
+            Diagnostic::builder(codes::CLI_004, Severity::Error)
+                .why(format!(
+                    "the background service speaks contract 1.{}, and removing a sign-in needs \
+                     1.{LOGOUT_MINOR}; nothing was removed. Restart the background service after \
+                     the update",
+                    info.proto_minor
+                ))
+                .fix(FixAction::CopyCommand(
+                    humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
+                ))
+                .build(),
+        ));
+    }
+    let status = client
+        .agents(v1::AgentsRequest {
+            op: Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
+                agent: agent.trim().to_owned(),
+            })),
+        })
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?
+        .into_inner();
+    let shown: Vec<&v1::AgentDepot> = status
+        .agents
+        .iter()
+        .filter(|entry| entry.agent == agent.trim())
+        .collect();
+    if !ctx.render.is_json() {
+        ctx.render.line(&format!(
+            "{agent}: no sign-in stored; the next session starts without one"
+        ));
+    }
+    print(ctx, &shown, None);
     Ok(EXIT_OK)
 }
 
@@ -294,7 +349,8 @@ impl Task {
             Self::Login { .. } => format!(
                 "Log {agent} in? Its program installed in isolation runs in a sandbox without your \
                  project; only its login hosts pass without a hold, and only its checked \
-                 credential file goes back into the isolated installation. [y/N] "
+                 credential file goes back into the isolated installation, or the token of a \
+                 subscription sign-in into the keyring, masked in the terminal. [y/N] "
             ),
             Self::Config => format!(
                 "Run {agent} on a copy of its configuration? It runs in a sandbox without your \
@@ -768,8 +824,8 @@ fn report(ctx: &Context, agent: &str, outcome: &v1::AgentMaintenance) -> Result<
 fn outcome_line(agent: &str, outcome: &v1::AgentMaintenance) -> String {
     if outcome.task == "login" {
         return format!(
-            "{agent}: logged in; the isolated installation keeps the checked credential file, and every session \
-             starts with it"
+            "{agent}: logged in; Humanitl keeps the checked credential file or the token of the \
+             sign-in, and every session starts with it (humanitl agents status {agent})"
         );
     }
     if outcome.task == "config" {
@@ -904,6 +960,15 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
                 "install_path": entry.install_path,
                 "version_check": entry.version_check.as_ref().map(version_check_json),
                 "auto_update": entry.auto_update.as_ref().map(auto_update_json),
+                "sign_in": entry.sign_in.as_ref().map(|sign_in| json!({
+                    "kind": sign_in.kind,
+                    "stored_on": sign_in.stored_on,
+                    "valid_until": sign_in.valid_until,
+                    "expiring": sign_in.expiring,
+                    "expired": sign_in.expired,
+                    "used": sign_in.used,
+                    "used_instead": sign_in.used_instead,
+                })),
             })).collect::<Vec<_>>(),
         }));
         return;
@@ -922,6 +987,9 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
         }
         if let Some(key) = key_line(entry) {
             ctx.render.line(&key);
+        }
+        if let Some(sign_in) = &entry.sign_in {
+            ctx.render.line(&sign_in_line(entry, sign_in));
         }
         if let Some(check) = &entry.version_check {
             if let Some(version) = version_line(entry, check) {
@@ -963,7 +1031,38 @@ fn capabilities_json(capabilities: &v1::AgentCapabilities) -> serde_json::Value 
         "docs_url": capabilities.docs_url,
         "install_hint": capabilities.install_hint,
         "own_key": capabilities.own_key,
+        "token_sign_in": capabilities.token_sign_in,
     })
+}
+
+/// Die Zeile zu einer gespeicherten Anmeldung mit Token (GitHub #191): bis
+/// wann sie gilt, 30 Tage vorher mit dem Befehl, der sie erneuert, und ob
+/// eine Sitzung sie bekäme. Nie das Token.
+fn sign_in_line(entry: &v1::AgentDepot, sign_in: &v1::AgentSignIn) -> String {
+    let what = if sign_in.kind == "subscription" {
+        "signed in with a subscription"
+    } else {
+        "signed in"
+    };
+    let mut line = if sign_in.expired {
+        format!(
+            "  sign-in: {what}, ran out on {}; sign in again: humanitl agents login {}",
+            sign_in.valid_until, entry.agent
+        )
+    } else if sign_in.expiring {
+        format!(
+            "  sign-in: {what}, until {}; sign in again before then: humanitl agents login {}",
+            sign_in.valid_until, entry.agent
+        )
+    } else {
+        format!("  sign-in: {what}, until {}", sign_in.valid_until)
+    };
+    if !sign_in.used {
+        line.push_str("; not used while ");
+        line.push_str(&sign_in.used_instead);
+        line.push_str(" is set, which goes first");
+    }
+    line
 }
 
 /// Die Zeile zum Schlüssel einer Sitzung des Agenten (GitHub #199): woher
@@ -1417,6 +1516,44 @@ mod tests {
         assert_eq!(shown["diagnostics"][0]["code"], "AGENT_011");
     }
 
+    /// GitHub #191: the status names a subscription sign-in with its last
+    /// day, says 30 days before with the command that renews it, and names
+    /// what goes first when a session would not get it.
+    #[test]
+    fn the_sign_in_line_names_its_day_and_what_goes_first() {
+        let entry = v1::AgentDepot {
+            agent: "claude".to_owned(),
+            ..v1::AgentDepot::default()
+        };
+        let mut sign_in = v1::AgentSignIn {
+            kind: "subscription".to_owned(),
+            stored_on: "2026-12-13".to_owned(),
+            valid_until: "2027-12-13".to_owned(),
+            used: true,
+            ..v1::AgentSignIn::default()
+        };
+        assert_eq!(
+            sign_in_line(&entry, &sign_in),
+            "  sign-in: signed in with a subscription, until 2027-12-13"
+        );
+        sign_in.expiring = true;
+        assert_eq!(
+            sign_in_line(&entry, &sign_in),
+            "  sign-in: signed in with a subscription, until 2027-12-13; sign in again before \
+             then: humanitl agents login claude"
+        );
+        sign_in.expiring = false;
+        sign_in.used = false;
+        "llm.endpoint".clone_into(&mut sign_in.used_instead);
+        assert_eq!(
+            sign_in_line(&entry, &sign_in),
+            "  sign-in: signed in with a subscription, until 2027-12-13; not used while \
+             llm.endpoint is set, which goes first"
+        );
+        sign_in.expired = true;
+        assert!(sign_in_line(&entry, &sign_in).contains("ran out on 2027-12-13"));
+    }
+
     /// GitHub #198: `--json` carries every field of the capabilities the
     /// RPC carries, with the login form as a word.
     #[test]
@@ -1431,8 +1568,10 @@ mod tests {
             docs_url: "https://example.test/docs".to_owned(),
             install_hint: "true".to_owned(),
             own_key: true,
+            token_sign_in: true,
         };
         let shown = capabilities_json(&capabilities);
+        assert_eq!(shown["token_sign_in"], true);
         assert_eq!(shown["login_flow"], "device_code");
         assert_eq!(shown["isolated_install"], false);
         assert_eq!(shown["isolated_install_refused"], "no pin");
@@ -1444,7 +1583,7 @@ mod tests {
         assert_eq!(shown["own_key"], true);
         assert_eq!(
             shown.as_object().unwrap().len(),
-            9,
+            10,
             "one key per field of AgentCapabilities"
         );
         for (flow, word) in [

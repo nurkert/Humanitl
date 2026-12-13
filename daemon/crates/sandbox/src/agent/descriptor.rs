@@ -257,6 +257,10 @@ pub struct AgentCapabilities {
     pub docs_url: &'static str,
     /// Der Befehl, der das Programm auf diesem Rechner installiert.
     pub install_hint: &'static str,
+    /// Die Form des Tokens, wenn die Anmeldung in einem endet, das der
+    /// Hintergrunddienst hält ([`super::AgentAdapter::sign_in_form`],
+    /// GitHub #191); `None` sonst.
+    pub token_sign_in: Option<super::depot::TokenSignIn>,
 }
 
 impl AgentCapabilities {
@@ -292,6 +296,7 @@ impl AgentCapabilities {
             fullscreen_tui: adapter.is_fullscreen_tui(),
             docs_url: adapter.docs_url(),
             install_hint: adapter.install_command(),
+            token_sign_in: adapter.sign_in_form(),
         }
     }
 }

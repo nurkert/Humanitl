@@ -477,6 +477,9 @@ impl Inner {
         // An install's or update's output passes the keeper of its end
         // (GitHub #188); a login's and a configuration's never does.
         let (launch_tx, kept) = keep_run_output(staged.job.output_tail(), launch_tx);
+        // A sign-in that ends in a token (GitHub #191): its catcher reads
+        // first, so every later reader sees the token masked.
+        let (launch_tx, caught) = self.catch_sign_in(&staged, launch_tx)?;
         let this = Arc::clone(&self);
         let launched = tokio::task::spawn_blocking(move || {
             let result = this.launch_with(
@@ -530,7 +533,7 @@ impl Inner {
             let _claim = claim;
             let _automatic = guard;
             // On the heap: the run carries a plan and its session.
-            Box::pin(this.accompany_run(staged, outcome, warnings, output_rx, kept)).await;
+            Box::pin(this.accompany_run(staged, outcome, warnings, output_rx, kept, caught)).await;
         });
         Ok(answer)
     }
@@ -676,6 +679,7 @@ impl Inner {
             wanted_mode: SandboxMode::Direct,
             // A maintenance run needs no model server (GitHub #112).
             refusal: None,
+            fixed_terminal: None,
             plan_mode: humanitl_sandbox::ModeChoice {
                 mode: SandboxMode::Direct,
                 notice: None,
@@ -743,6 +747,7 @@ impl Inner {
         warnings: Vec<Diagnostic>,
         output: std::sync::mpsc::Receiver<OutputChunk>,
         kept: KeptOutput,
+        caught: Option<super::account::CaughtSlot>,
     ) {
         let (tx, mut rx) = mpsc::channel::<v1::SandboxEvent>(EVENT_BUFFER);
         let collector = tokio::spawn(async move {
@@ -790,7 +795,15 @@ impl Inner {
             Job::Install(run) => run,
             Job::Agent(run) => {
                 let outcome = self
-                    .finish_agent_run(*run, succeeded, own_loopback, outcome, &warnings, found)
+                    .finish_agent_run(
+                        *run,
+                        succeeded,
+                        own_loopback,
+                        outcome,
+                        &warnings,
+                        found,
+                        caught,
+                    )
                     .await;
                 lock(&self.maintenance).insert(agent.to_owned(), outcome);
                 return;

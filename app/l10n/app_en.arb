@@ -5360,5 +5360,17 @@
   "diagAGENT022Title": "Version check of an agent failed",
   "@diagAGENT022Title": {"description": "Title of the diagnostic AGENT_022 (docs/DIAGNOSTICS.md, GitHub #203): the vendor of an agent installed in isolation named no current version Humanitl can read."},
   "diagAGENT022Why": "Humanitl asked the vendor of this agent for its current version and got none. Nothing was installed or changed, and the installed version keeps working.",
-  "@diagAGENT022Why": {"description": "Generic cause of AGENT_022. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."}
+  "@diagAGENT022Why": {"description": "Generic cause of AGENT_022. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "agentSetupSignedInSubscription": "Signed in with a subscription, until {date}",
+  "@agentSetupSignedInSubscription": {"description": "Guided agent setup and section Agents (GitHub #191): the agent holds a token of a sign-in with a subscription, valid until this day. {date} is a day as YYYY-MM-DD.", "placeholders": {"date": {"type": "String"}}},
+  "agentSetupSubscriptionExpiring": "Valid until {date}. Sign in again before then.",
+  "@agentSetupSubscriptionExpiring": {"description": "Guided agent setup (GitHub #191): the stored subscription sign-in runs out within 30 days; quiet line under the sign-in row. {date} is a day as YYYY-MM-DD.", "placeholders": {"date": {"type": "String"}}},
+  "agentSetupSubscriptionExpired": "Ran out on {date}. Sign in again.",
+  "@agentSetupSubscriptionExpired": {"description": "Guided agent setup (GitHub #191): the stored subscription sign-in has run out; quiet line under the sign-in row. {date} is a day as YYYY-MM-DD.", "placeholders": {"date": {"type": "String"}}},
+  "agentSetupSubscriptionNotUsed": "Not used while {setting} is set, which goes first.",
+  "@agentSetupSubscriptionNotUsed": {"description": "Guided agent setup (GitHub #191): a gateway or an access key wins over the subscription sign-in; {setting} is the configuration key, such as agents.claude.api_key_ref.", "placeholders": {"setting": {"type": "String"}}},
+  "agentSetupSignInFormSubscription": "Subscription",
+  "@agentSetupSignInFormSubscription": {"description": "Guided agent setup (GitHub #191): sign-in form of Claude Code, a sign-in with a Claude subscription whose token the background service keeps."},
+  "agentSetupSignInFormSubscriptionHint": "The sign-in opens a page in your browser and prints a token valid for one year. Humanitl keeps it for you (in the keyring, or in a file only you can read) and hands it to each session; the terminal shows it masked.",
+  "@agentSetupSignInFormSubscriptionHint": {"description": "Guided agent setup (GitHub #191): what the subscription sign-in does with its token."}
 }

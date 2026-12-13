@@ -3749,10 +3749,8 @@ impl Inner {
         output: Option<humanitl_sandbox::OutputSink>,
     ) -> Result<(Launched, Arc<SandboxHandle>), Diagnostic> {
         let mut options = prepared.options.clone();
-        options.stdio = StdioMode::Pty {
-            cols: DEFAULT_TERMINAL_SIZE.0,
-            rows: DEFAULT_TERMINAL_SIZE.1,
-        };
+        let (cols, rows) = prepared.fixed_terminal.unwrap_or(DEFAULT_TERMINAL_SIZE);
+        options.stdio = StdioMode::Pty { cols, rows };
         options.terminal = self.terminal;
         if let Some(pin) = &pinned {
             options.approved_work_dir = Some(pin.path.to_path_buf());
@@ -3838,12 +3836,16 @@ impl Inner {
         let sandbox = handle.id;
         let handle = Arc::new(handle);
         let started = Arc::clone(&handle);
-        let terminal = TerminalHub::new(
-            Arc::clone(&handle),
-            DEFAULT_TERMINAL_SIZE.0,
-            DEFAULT_TERMINAL_SIZE.1,
-            self.config().ui.terminal_notices,
-        );
+        let notices = self.config().ui.terminal_notices;
+        let terminal = match prepared.fixed_terminal {
+            Some((cols, rows)) => TerminalHub::fixed(Arc::clone(&handle), cols, rows, notices),
+            None => TerminalHub::new(
+                Arc::clone(&handle),
+                DEFAULT_TERMINAL_SIZE.0,
+                DEFAULT_TERMINAL_SIZE.1,
+                notices,
+            ),
+        };
         let mut running = lock(&self.running);
         self.bump_generation();
         *running = Some(Running {
@@ -4758,6 +4760,7 @@ impl Inner {
             overlay_preview: None,
             wanted_mode: config.sandbox.mode,
             refusal,
+            fixed_terminal: None,
             plan_mode: humanitl_sandbox::ModeChoice {
                 mode: SandboxMode::Direct,
                 notice: None,
@@ -4873,9 +4876,8 @@ impl Inner {
         // (HUM-517, review).
         let keyless = config.llm.api_key_ref.is_some() && matches!(key, AgentKey::None);
         let mut llm = config.llm.clone();
-        if keyless {
-            llm.api_key_ref = None;
-        }
+        llm.api_key_ref = llm.api_key_ref.filter(|_| !keyless);
+        let sign_in = self.agent_sign_in(adapter, &llm, &key, need, &mut warnings);
 
         let ctx = AgentContext::new(self.session, work_src.to_path_buf(), llm)
             // Das Kommando, das wirklich läuft: das genannte, sonst das der
@@ -4925,7 +4927,8 @@ impl Inner {
                 .map(OsString::from),
             )
             .with_work_dir_sandbox(profile.mounts.work.dst.clone())
-            .with_llm_key(key);
+            .with_llm_key(key)
+            .with_sign_in(sign_in);
         let ctx = if command.is_empty() {
             ctx.with_command_override(
                 config
@@ -5048,6 +5051,8 @@ impl Inner {
         let Some(text) = config.llm.api_key_ref.as_deref() else {
             return Ok(AgentKey::None);
         };
+        // Status and session decide alike which key a session would get
+        // ([`announced_key`], GitHub #191); only the lookup follows here.
         let key_ref = KeyRef::parse(text).ok_or_else(|| {
             Diagnostic::builder(codes::CONFIG_003, Severity::Error)
                 .why(format!(
@@ -5076,6 +5081,77 @@ impl Inner {
             recorder.mask_secret_in(key.expose(), authority.as_deref(), header);
         }
         Ok(AgentKey::Key(key))
+    }
+
+    /// The token of the stored sign-in of `adapter` for this session
+    /// (GitHub #191), by its one rule (`AgentAdapter::takes_sign_in`) over
+    /// the session's model configuration and key: `None` when the adapter
+    /// has no such sign-in, a gateway or a key wins, or none is stored;
+    /// [`AgentKey::Withheld`] for a plan, which reads no secret; the token
+    /// for a start, masked in the recording at its target from here on.
+    ///
+    /// A token the store does not give out costs the start nothing: the
+    /// session starts without it, the agent asks for a sign-in, and a
+    /// warning says why.
+    fn agent_sign_in(
+        &self,
+        adapter: &dyn humanitl_sandbox::AgentAdapter,
+        llm: &humanitl_config::LlmConfig,
+        key: &AgentKey,
+        need: KeyNeed,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> AgentKey {
+        let Some(form) = adapter.sign_in_form() else {
+            return AgentKey::None;
+        };
+        if !adapter.takes_sign_in(llm, key)
+            || humanitl_sandbox::agent::depot::sign_in::stored(
+                &self.paths,
+                adapter.id(),
+                &form,
+                SystemTime::now(),
+            )
+            .is_none()
+        {
+            return AgentKey::None;
+        }
+        if need == KeyNeed::Plan {
+            return AgentKey::Withheld;
+        }
+        match humanitl_sandbox::agent::depot::sign_in::lookup(&self.paths, &self.keys, adapter.id())
+        {
+            Ok(Some(token)) => {
+                if let Some(recorder) = &self.recorder {
+                    let authority = adapter.inference_endpoint(llm).and_then(|endpoint| {
+                        Some(format!(
+                            "{}:{}",
+                            endpoint.host_str()?,
+                            endpoint.port_or_known_default()?
+                        ))
+                    });
+                    recorder.mask_secret_in(token.expose(), authority.as_deref(), "authorization");
+                }
+                AgentKey::Key(token)
+            }
+            Ok(None) => AgentKey::None,
+            Err(found) => {
+                warnings.push(
+                    Diagnostic::builder(codes::AGENT_014, Severity::Warning)
+                        .why(format!(
+                            "the stored sign-in of {} could not be read ({}); the session starts \
+                             without it, and the agent asks for a sign-in",
+                            adapter.id(),
+                            found.why
+                        ))
+                        .fix(FixAction::CopyCommand(format!(
+                            "humanitl agents login {}",
+                            adapter.id()
+                        )))
+                        .build(),
+                );
+                AgentKey::None
+            }
+        }
     }
 
     /// Der Befehl in der Sandbox: der des Aufrufers, sonst der des Adapters,
@@ -5514,6 +5590,10 @@ struct Prepared {
     /// (`LLM_012`, `LLM_013`, GitHub #112). [`Inner::launch_with`] refuses
     /// the start with it after the backend's plan; a plan carries none.
     refusal: Option<Diagnostic>,
+    /// A terminal size the run keeps for its whole life, `None` for the
+    /// default size that clients change (GitHub #191: the sign-in with a
+    /// token gets a terminal wide enough for any token).
+    fixed_terminal: Option<(u16, u16)>,
 }
 
 /// Was ein Schnappschuss über den Plan sagt, aus einem Guss.
@@ -6497,6 +6577,25 @@ fn key_target(config: &Config) -> (Option<String>, &'static str) {
     (authority, adapter.key_header(&config.llm))
 }
 
+/// Whether a session with `config` (after [`with_own_key`]) gets an access
+/// key, without reading it: [`AgentKey::Withheld`] when `llm.api_key_ref`
+/// names one in the form of a reference and it goes with the configured
+/// endpoint (HUM-289), otherwise [`AgentKey::None`]. The same rule as the
+/// start's (`Inner::agent_key`), for the status of a sign-in (GitHub #191).
+#[must_use]
+pub fn announced_key(config: &Config) -> AgentKey {
+    let referenced = config
+        .llm
+        .api_key_ref
+        .as_deref()
+        .is_some_and(|text| KeyRef::parse(text).is_some());
+    if referenced && config.llm.key_goes_with_endpoint() {
+        AgentKey::Withheld
+    } else {
+        AgentKey::None
+    }
+}
+
 /// Richtet die Konfiguration einer Sitzung auf den eigenen Schlüssel ihres
 /// Agenten aus (GitHub #199, [`humanitl_config::apply_own_key`]): Den nimmt
 /// nur ein Agent, der mit seinem eigenen Anbieter spricht, nie einer, der ein
@@ -7345,6 +7444,276 @@ mod tests {
             with_launcher(&config, &launcher, agent.clone()).len(),
             launcher.len() + agent.len()
         );
+    }
+
+    /// A token of the documented form of `claude setup-token`; no real one
+    /// (GitHub #191).
+    const SIGN_IN_TOKEN: &str = "sk-ant-oat01-StandIn_0123456789-abcdefghijKLMNOP";
+
+    /// Stores [`SIGN_IN_TOKEN`] as the subscription sign-in of Claude Code
+    /// under the data directory of [`service_configured`].
+    fn store_sign_in(home: &tempfile::TempDir, keys: &KeyStore) {
+        let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+            "XDG_DATA_HOME",
+            home.path().join("data").display().to_string(),
+        )]));
+        humanitl_sandbox::agent::depot::sign_in::keep(
+            &paths,
+            keys,
+            "claude",
+            &humanitl_config::secret::ApiKey::new(SIGN_IN_TOKEN).unwrap(),
+            std::time::SystemTime::now(),
+        )
+        .expect("the token is kept");
+    }
+
+    /// GitHub #191: with a stored subscription sign-in and neither a gateway
+    /// nor a key, a session of Claude Code gets the token as a sandbox file,
+    /// and the launcher in front of the agent moves it into
+    /// `CLAUDE_CODE_OAUTH_TOKEN`: it is in no `argv`, no variable of the
+    /// plan, no other file of the session, no `Debug` form and no log line,
+    /// and the recording masks it in `Authorization` at the Anthropic API.
+    /// A plan reads no secret: the file is there, empty.
+    ///
+    /// Mutation proofs: the token as a plan variable (`ENV_OAUTH_TOKEN` in
+    /// the adapter's `env`) turns the environment assert red; the token
+    /// file without the launcher (`KEY_START_OAUTH_TOKEN` left out of
+    /// `launcher`) turns the command assert red.
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn the_subscription_token_reaches_claude_code_through_a_file_and_its_launcher_only() {
+        let home = tempfile::TempDir::new().unwrap();
+        let keys = KeyStore::for_paths(&humanitl_config::Paths::new(
+            humanitl_config::Env::from_pairs([(
+                "XDG_DATA_HOME",
+                home.path().join("data").display().to_string(),
+            )]),
+        ))
+        .with_secret_tool(Some(fake_secret_tool(home.path())));
+        store_sign_in(&home, &keys);
+        let recorder = Recorder::open(
+            &home.path().join("data/humanitl.db"),
+            &home.path().join("data/blobs"),
+            humanitl_recorder::RecorderSettings::default(),
+        )
+        .unwrap();
+        let service = service_configured(
+            &home,
+            "claude",
+            None,
+            SandboxPorts::none()
+                .with_keys(keys)
+                .with_recorder(recorder.clone()),
+            |_| {},
+        );
+        let log = LogBuffer::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || writer.clone())
+            .finish();
+        let prepared = tracing::subscriber::with_default(subscriber, || {
+            tracing::info!("preparing the sandbox");
+            service
+                .inner
+                .prepare_keyed(&v1::sandbox_request::Plan::default(), &[], KeyNeed::Start)
+        })
+        .expect("the session is prepared");
+
+        let secrets: Vec<(&Path, &[u8])> = prepared
+            .session
+            .files
+            .iter()
+            .filter(|file| file.secret)
+            .map(|file| (file.dst.as_path(), file.content.as_slice()))
+            .collect();
+        assert_eq!(
+            secrets,
+            vec![(Path::new(claude::OAUTH_TOKEN_DST), SIGN_IN_TOKEN.as_bytes())]
+        );
+        let command: Vec<String> = prepared
+            .session
+            .command
+            .iter()
+            .map(|word| word.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            command.get(..4),
+            Some(
+                &[
+                    "/bin/sh".to_owned(),
+                    "-c".to_owned(),
+                    claude::KEY_START_OAUTH_TOKEN.to_owned(),
+                    "claude".to_owned(),
+                ][..]
+            ),
+            "the launcher stands in front of the agent: {command:?}"
+        );
+        let argv = shell_line(&prepared.argv());
+        let debug = format!("{:?}", prepared.session);
+        let logged = String::from_utf8_lossy(&lock(&log.0)).into_owned();
+        assert!(
+            logged.contains("preparing the sandbox"),
+            "the log was captured"
+        );
+        assert!(
+            !argv.contains(SIGN_IN_TOKEN),
+            "the token reached argv: {argv}"
+        );
+        assert!(
+            !debug.contains(SIGN_IN_TOKEN),
+            "the token shows in a Debug form"
+        );
+        assert!(!logged.contains(SIGN_IN_TOKEN), "the token reached the log");
+        for (name, value) in &prepared.session.session_env {
+            assert!(
+                !value.contains(SIGN_IN_TOKEN),
+                "the token reached the environment as {name}"
+            );
+            assert_ne!(name, claude::ENV_OAUTH_TOKEN, "the plan sets the variable");
+        }
+        for file in prepared.session.files.iter().filter(|file| !file.secret) {
+            assert!(
+                !String::from_utf8_lossy(&file.content).contains(SIGN_IN_TOKEN),
+                "the token in {}",
+                file.dst.display()
+            );
+        }
+        let hash = humanitl_core::http::sha256(SIGN_IN_TOKEN.as_bytes());
+        assert!(
+            recorder
+                .masks()
+                .expected_in(&hash, "api.anthropic.com:443", "authorization")
+        );
+
+        // A plan reads no secret: the file stands there, empty.
+        let plan = service
+            .inner
+            .prepare_keyed(&v1::sandbox_request::Plan::default(), &[], KeyNeed::Plan)
+            .expect("the plan is prepared");
+        let planned: Vec<(&Path, usize)> = plan
+            .session
+            .files
+            .iter()
+            .filter(|file| file.secret)
+            .map(|file| (file.dst.as_path(), file.content.len()))
+            .collect();
+        assert_eq!(planned, vec![(Path::new(claude::OAUTH_TOKEN_DST), 0)]);
+    }
+
+    /// GitHub #191, the one rule of which credential a session of Claude
+    /// Code gets: an own key (`agents.claude.api_key_ref`) or a gateway in
+    /// `llm.endpoint` the person chose wins, and the session gets that and
+    /// not the token; without them, the token. One case each.
+    ///
+    /// Mutation proof: `takes_sign_in` that ignores the key, or the gateway,
+    /// gives the token to that session as well and turns its case red.
+    #[test]
+    #[allow(clippy::too_many_lines, clippy::type_complexity)]
+    fn a_key_or_a_gateway_goes_before_the_subscription_token() {
+        type Tweak = Box<dyn FnOnce(&mut humanitl_config::Config)>;
+        const OWN: &str = "sk-ant-own-0123456789abcdef";
+        const GATEWAY_KEY: &str = "sk-gateway-0123456789abcdef";
+        let home = tempfile::TempDir::new().unwrap();
+        let keys = KeyStore::for_paths(&humanitl_config::Paths::new(
+            humanitl_config::Env::from_pairs([(
+                "XDG_DATA_HOME",
+                home.path().join("data").display().to_string(),
+            )]),
+        ))
+        .with_secret_tool(Some(fake_secret_tool(home.path())));
+        store_sign_in(&home, &keys);
+        let own_ref = keys
+            .store_named(
+                "agent-claude",
+                &humanitl_config::secret::ApiKey::new(OWN).unwrap(),
+            )
+            .unwrap()
+            .key_ref
+            .to_string();
+        let gateway_ref = keys
+            .store_named(
+                "llm",
+                &humanitl_config::secret::ApiKey::new(GATEWAY_KEY).unwrap(),
+            )
+            .unwrap()
+            .key_ref
+            .to_string();
+
+        let cases: Vec<(&str, Option<String>, Tweak, &str, &[u8])> = vec![
+            (
+                "own key",
+                None,
+                Box::new(move |config: &mut humanitl_config::Config| {
+                    config.agents.claude.api_key_ref = Some(own_ref);
+                }),
+                claude::API_KEY_DST,
+                OWN.as_bytes(),
+            ),
+            (
+                "gateway",
+                Some(gateway_ref),
+                Box::new(|_: &mut humanitl_config::Config| {}),
+                claude::API_KEY_DST,
+                GATEWAY_KEY.as_bytes(),
+            ),
+            (
+                "neither",
+                None,
+                Box::new(|_: &mut humanitl_config::Config| {}),
+                claude::OAUTH_TOKEN_DST,
+                SIGN_IN_TOKEN.as_bytes(),
+            ),
+        ];
+        let token_hash = humanitl_core::http::sha256(SIGN_IN_TOKEN.as_bytes());
+        for (round, (case, shared, tweak, dst, content)) in cases.into_iter().enumerate() {
+            let recorder = Recorder::open(
+                &home.path().join(format!("data/humanitl-{round}.db")),
+                &home.path().join(format!("data/blobs-{round}")),
+                humanitl_recorder::RecorderSettings::default(),
+            )
+            .unwrap();
+            let service = service_configured(
+                &home,
+                "claude",
+                shared.as_deref(),
+                SandboxPorts::none()
+                    .with_keys(keys.clone())
+                    .with_recorder(recorder.clone()),
+                tweak,
+            );
+            let prepared = service
+                .inner
+                .prepare_keyed(&v1::sandbox_request::Plan::default(), &[], KeyNeed::Start)
+                .expect("the session is prepared");
+            let secrets: Vec<(&Path, &[u8])> = prepared
+                .session
+                .files
+                .iter()
+                .filter(|file| file.secret)
+                .map(|file| (file.dst.as_path(), file.content.as_slice()))
+                .collect();
+            assert_eq!(secrets, vec![(Path::new(dst), content)], "{case}");
+            let script = prepared
+                .session
+                .command
+                .get(2)
+                .map(|word| word.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            assert_eq!(
+                script.contains(claude::ENV_OAUTH_TOKEN),
+                dst == claude::OAUTH_TOKEN_DST,
+                "{case}: {script}"
+            );
+            // Where a key wins, the token is not even read from the store.
+            assert_eq!(
+                recorder
+                    .masks()
+                    .expected_in(&token_hash, "api.anthropic.com:443", "authorization"),
+                dst == claude::OAUTH_TOKEN_DST,
+                "{case}: the token was read"
+            );
+        }
     }
 
     /// GitHub #199: two agents with two keys of their own, and a shared key
@@ -8442,6 +8811,7 @@ mod tests {
             overlay_preview: None,
             wanted_mode: SandboxMode::Direct,
             refusal: None,
+            fixed_terminal: None,
             plan_mode: humanitl_sandbox::ModeChoice {
                 mode: SandboxMode::Direct,
                 notice: None,

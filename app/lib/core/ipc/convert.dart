@@ -1351,6 +1351,7 @@ extension AgentCapabilitiesToDomain on pb.AgentCapabilities {
     docsUrl: docsUrl,
     installHint: installHint,
     ownKey: ownKey,
+    tokenSignIn: tokenSignIn,
   );
 }
 
@@ -1440,6 +1441,17 @@ extension AgentsStatusToDomain on pb.AgentsStatus {
                   diagnostics: entry.autoUpdate.diagnostics
                       .map((pb.Diagnostic d) => d.toDomain())
                       .toList(growable: false),
+                )
+              : null,
+          signIn: entry.hasSignIn()
+              ? AgentSignIn(
+                  kind: entry.signIn.kind,
+                  storedOn: entry.signIn.storedOn,
+                  validUntil: entry.signIn.validUntil,
+                  expiring: entry.signIn.expiring,
+                  expired: entry.signIn.expired,
+                  used: entry.signIn.used,
+                  usedInstead: entry.signIn.usedInstead,
                 )
               : null,
         ),

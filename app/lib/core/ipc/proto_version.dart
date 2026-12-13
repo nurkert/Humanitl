@@ -185,7 +185,9 @@ abstract final class ProtoVersion {
   /// isolation: the section Agents and the guided setup read
   /// `AgentDepot.version_check` and `AgentDepot.auto_update`, and "Check for
   /// updates" sends `AgentsRequest.Status.check_versions` (GitHub #203).
-  static const int minor = 68;
+  /// Raised to 69 with the subscription sign-in of Claude Code: the guided
+  /// setup reads `AgentDepot.sign_in` (GitHub #191).
+  static const int minor = 69;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

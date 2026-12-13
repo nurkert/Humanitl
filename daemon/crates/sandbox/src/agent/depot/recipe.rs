@@ -173,6 +173,68 @@ pub struct LoginRecipe {
     /// `fix` of `AGENT_014` when only the device flow is possible and it
     /// failed.
     pub device_flow_setting: Option<&'static str>,
+    /// A sign-in that ends in one secret the agent prints instead of a
+    /// credential file (GitHub #191, [`TokenSignIn`]): the background
+    /// service takes it from the run's output and keeps it in the keyring;
+    /// no file goes back. `None` for a login that leaves a credential file.
+    pub token: Option<TokenSignIn>,
+}
+
+/// A sign-in whose result is one secret string the agent prints in the
+/// run's terminal (GitHub #191), like Claude Code's `claude setup-token`.
+///
+/// The background service reads it from the run's output while it passes,
+/// masks it on its way to the terminal from the first character after
+/// [`TokenSignIn::prefix`], and keeps it under a reference of its own in
+/// the system keyring (or the `0600` file where there is none). A session
+/// gets it as a file from a memfd, which the adapter's launcher moves into
+/// [`TokenSignIn::env`]; it stands in no configuration file, no `argv` and
+/// not in the plan's environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TokenSignIn {
+    /// What every token starts with, part of the token: `sk-ant-oat01-`.
+    pub prefix: &'static str,
+    /// The fewest characters after the prefix a token has; fewer is a
+    /// malformed token.
+    pub min_body: usize,
+    /// The most characters after the prefix; more is a malformed token.
+    pub max_body: usize,
+    /// The variable the agent reads the token from:
+    /// `CLAUDE_CODE_OAUTH_TOKEN`.
+    pub env: &'static str,
+    /// How long the vendor says a token is valid, in days, counted from the
+    /// day it was stored.
+    pub valid_days: u32,
+    /// Where the vendor documents form, variable and validity, with the date
+    /// it was read.
+    pub evidence: &'static str,
+}
+
+impl TokenSignIn {
+    /// Whether `byte` may stand in the part after the prefix: letters,
+    /// digits, `-` and `_` (the URL-safe base64 alphabet).
+    #[must_use]
+    pub const fn body_byte(byte: u8) -> bool {
+        byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'
+    }
+
+    /// The width of the sign-in run's terminal (GitHub #191): the longest
+    /// token of the form with room to spare for an indent or a label on the
+    /// same line, so an agent that wraps at its terminal's width does not cut
+    /// a token. The run keeps this width; a client's resize does not change
+    /// it.
+    #[must_use]
+    pub const fn terminal_columns(&self) -> u16 {
+        let columns = self.prefix.len() + self.max_body + 128;
+        if columns > u16::MAX as usize {
+            u16::MAX
+        } else {
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                columns as u16
+            }
+        }
+    }
 }
 
 /// The callback of a browser login on the agent's loopback.
@@ -811,6 +873,74 @@ pub fn known_agents_of(registry: &crate::agent::AdapterRegistry) -> Vec<KnownAge
         .collect()
 }
 
+/// The token of `claude setup-token` (GitHub #191). Everything here is
+/// taken from the vendor's documentation, read 2026-12-12 and 2026-12-13;
+/// none of it is measured on a real `claude`, which Humanitl's tests never
+/// run. The owner walkthrough measures it (HUM-553 item 7 in
+/// `backlog/sprint-7.md`).
+///
+/// - code.claude.com/docs/en/authentication, "Generate a long-lived token":
+///   `claude setup-token` "opens the same browser authorization flow as
+///   `/login`", prints "a one-year OAuth token" to the terminal and "does not
+///   save the token anywhere"; it is set as `CLAUDE_CODE_OAUTH_TOKEN`.
+/// - The same page, "Authentication precedence": `CLAUDE_CODE_OAUTH_TOKEN`
+///   is rank 5, below `ANTHROPIC_AUTH_TOKEN` (2) and `ANTHROPIC_API_KEY` (3)
+///   and above the stored `/login` (7).
+/// - The form: code.claude.com/docs/en/routines shows such a bearer token as
+///   `sk-ant-oat01-xxxxx` (read 2026-12-13). The length after the prefix is
+///   not documented; the bounds below only keep a cut-off or runaway string
+///   out.
+pub const CLAUDE_SETUP_TOKEN: TokenSignIn = TokenSignIn {
+    prefix: "sk-ant-oat01-",
+    min_body: 20,
+    max_body: 512,
+    env: "CLAUDE_CODE_OAUTH_TOKEN",
+    valid_days: 365,
+    evidence: "https://code.claude.com/docs/en/authentication (Generate a long-lived token, \
+               Authentication precedence) and https://code.claude.com/docs/en/routines \
+               (sk-ant-oat01-), read 2026-12-13",
+};
+
+/// The sign-in run of Claude Code (GitHub #191): `claude setup-token`, its
+/// sign-in hosts as rules of this run, no callback and no file.
+///
+/// Whether `setup-token` shows the address as text when no browser opens,
+/// and whether it waits on a loopback of its own, the documentation does
+/// not say. `/login` shows the address to copy and takes a pasted code
+/// ("Paste code here if prompted", authentication page); the run is built
+/// for that form, and the walkthrough measures the real one. No callback
+/// is declared: a port is not documented.
+pub const CLAUDE_SIGN_IN: LoginRecipe = LoginRecipe {
+    args: &["setup-token"],
+    // code.claude.com/docs/en/network-config, "Network access requirements"
+    // (read 2026-12-13): `claude.ai` "account authentication", `claude.com`
+    // the sign-in page, `platform.claude.com` "OAuth token exchange, refresh,
+    // and revocation also go to this host for claude.ai accounts",
+    // `sso.claude.com` the single sign-on flow.
+    hosts: &[
+        InstallHost {
+            host: "claude.ai",
+            evidence: "https://code.claude.com/docs/en/network-config, read 2026-12-13",
+        },
+        InstallHost {
+            host: "claude.com",
+            evidence: "https://code.claude.com/docs/en/network-config, read 2026-12-13",
+        },
+        InstallHost {
+            host: "platform.claude.com",
+            evidence: "https://code.claude.com/docs/en/network-config, read 2026-12-13",
+        },
+        InstallHost {
+            host: "sso.claude.com",
+            evidence: "https://code.claude.com/docs/en/network-config, read 2026-12-13",
+        },
+    ],
+    callback: None,
+    named: None,
+    device_flow_setting: None,
+    token: Some(CLAUDE_SETUP_TOKEN),
+};
+
 /// Claude Code from the depot (HUM-518). Sources:
 /// code.claude.com/docs/en/setup and /settings, 2026-11-16.
 pub const CLAUDE_RECIPE: DepotRecipe = DepotRecipe {
@@ -835,8 +965,13 @@ pub const CLAUDE_RECIPE: DepotRecipe = DepotRecipe {
     // and the sign-in hosts (network-config: `claude.ai`,
     // `claude.com`, `platform.claude.com`, `sso.claude.com`), no key
     // of the file.
+    //
+    // GitHub #191: the login is therefore no file but the token of
+    // `claude setup-token` ([`CLAUDE_SETUP_TOKEN`]), which the background
+    // service keeps; no credential file goes back from any session, and
+    // the adapter declares no write-back.
     credential_format: None,
-    login_run: None,
+    login_run: Some(CLAUDE_SIGN_IN),
     // code.claude.com/docs/en/settings-reference, settings index
     // (2026-11-20, HUM-514): every key of a settings file that runs
     // a command (`apiKeyHelper`, `awsAuthRefresh`,
@@ -941,6 +1076,7 @@ pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
         callback: None,
         named: None,
         device_flow_setting: None,
+        token: None,
     }),
     // No configuration run, so nothing to highlight.
     command_keys: &[],
@@ -1536,6 +1672,7 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
              or in the ChatGPT workspace permissions (workspace admin); \
              https://learn.chatgpt.com/docs/auth",
         ),
+        token: None,
     }),
     // learn.chatgpt.com/docs/config-file/config-reference (2026-11-20): keys
     // of `config.toml` that run a command (`notify`, `mcp_servers.<id>.

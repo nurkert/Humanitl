@@ -1740,6 +1740,46 @@ Abbild der Platte ohne den Schlüsselbund. Die benannten Felder einer Anmeldung 
 die Kontofelder in Claude Codes `.claude.json`) liegen unter `config/` und sind nicht
 verschlüsselt; sie tragen kein Token. Der Schlüssel wird nicht rotiert.
 
+*Eine Anmeldung, die ein Token ist, keine Datei* (GitHub #191, Ergänzung von ADR-0023 vom
+2026-12-13). Die Anmeldung von Claude Code mit Abo ist das Token von `claude setup-token`, das der
+Hersteller als ein Jahr gültig beschreibt und das der Agent nirgends speichert. Humanitl hält es
+wie einen Zugangsschlüssel, und aus keiner Session von Claude Code geht eine Zugangsdatei zurück:
+Sein Adapter erklärt keine Rückschrift.
+
+1. Die Anmeldung ist ein Anmeldelauf des isoliert installierten Programms ohne Projekt; nur die
+   Anmeldehosts des Herstellers gehen ohne Halt hinaus, als Regeln dieses Anmeldelaufs, und eine Sperre
+   der Firma für Cloud-Inferenz (`llm.cloud = "block"`, `LLM_014`) oder für die Quelle des Agenten
+   lehnt ihn ab wie eine Session. Die Ausgabe des Anmeldelaufs geht vor jedem anderen Leser am
+   Hintergrunddienst vorbei: Er nimmt genau ein Token der erklärten Form und gibt die Ausgabe mit dem
+   Token ab dem ersten Zeichen nach seinem Präfix maskiert weiter, sodass Terminal, sein Ring, die
+   gesammelten Anmelde-URLs und jeder spätere Leser es maskiert sehen. Ein Anmeldelauf, der kein Token,
+   zwei verschiedene oder eines außerhalb seiner Form ausgibt, speichert nichts (`AGENT_014`, mit
+   der Ursache und nie dem Text). Das Terminal des Anmeldelaufs ist breit genug für jedes Token und
+   behält seine Breite; ein Token, das trotzdem durch einen Zeilenumbruch oder eine Steuerfolge
+   außer einer Farbe geteilt kommt, bleibt bis zu seinem Ende maskiert und wird als möglicherweise
+   abgeschnitten abgelehnt.
+2. Das Token liegt im Schlüsselbund des Systems unter einem eigenen Eintrag
+   (`humanitl/agent-<id>-signin`), oder in einer Datei `0600`, wo es keinen gibt, über denselben
+   Speicher wie `llm.api_key_ref`. Neben den isolierten Installationen liegt nur ein Vermerk `0600`
+   mit dem Verweis und der Zeit der Speicherung. Keine Konfigurationsdatei, keine Log-Zeile, kein
+   Befund und kein Eintrag des Audit-Logs trägt das Token.
+3. Eine Session bekommt es als Sandbox-Datei aus einem memfd; der Starter des Adapters legt es in
+   `CLAUDE_CODE_OAUTH_TOKEN` und startet den Agenten mit `exec`, sodass es in keinem `argv`, nicht
+   in der Umgebung des Plans und nicht im Konfigurationsordner der Session steht. Die Aufzeichnung
+   maskiert es in `Authorization` an der Anthropic-API. Welchen Zugang eine Session bekommt, ist
+   eine Regel des Adapters: Ein Gateway (`llm.endpoint`) oder ein gespeicherter Schlüssel der
+   Session geht vor; nur ohne beide das Token, und nie an ein Gateway.
+4. `humanitl agents logout <id>` entfernt das Token und seinen Vermerk sowie die Zugangsdatei der
+   isolierten Installation; die nächste Session startet ohne sie.
+
+*Was bleibt.* Das Token gilt ein Jahr, und es ist in jeder Session in der Hand des Agenten: Eine
+kompromittierte Session kann es kopieren und das Abo bis zu seinem Ablauf außerhalb von Humanitl
+benutzen, an jedem Host, den die Session erreicht. `logout` entfernt es aus Humanitl, nicht beim
+Hersteller; es zu widerrufen ist Sache des Herstellers. Der Status zählt das Jahr ab dem Tag der
+Speicherung und nennt das Ende 30 Tage vorher; das Token selbst trägt kein Datum, das Humanitl
+liest. Alles über das echte `claude setup-token` ist aus der Doku des Herstellers übernommen, bis
+der gemeinsame Probedurchgang es gemessen hat.
+
 ### Außerhalb des Umfangs
 
 Humanitl behauptet nicht, zu schützen gegen: einen Angreifer mit root auf dem Rechner oder einen

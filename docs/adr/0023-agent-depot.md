@@ -560,6 +560,49 @@ and a profile is the classic place to persist).
 The contract test of every agent (GitHub #201) does not exist yet; it is to run this path with a
 stand-in installer for every agent that declares one, as the end-to-end test of #202 does for one.
 
+## Amendment 2026-12-13: a sign-in may be a token the background service keeps (GitHub #191)
+
+Point 4 made a login a file inside the isolated installation, written back from sessions through a
+guard. For Claude Code that never worked: the vendor does not document the keys of its credential
+file, Humanitl never guesses a format, and a login typed inside a session was lost with the
+session's copy. Whoever uses Claude Code with a subscription could not use it under Humanitl
+without signing in again in every session. The vendor documents a credential made for this case:
+`claude setup-token` prints a token valid for one year, saved nowhere, which Claude Code reads from
+`CLAUDE_CODE_OAUTH_TOKEN`. Decided:
+
+1. **A sign-in may be a secret the background service keeps and hands out**, not only a file in the
+   isolated installation. The login recipe declares it as data (`LoginRecipe::token`, a
+   `TokenSignIn`: the prefix of the token, the bounds of its length, the variable it goes into, its
+   validity in days and the evidence). Such an adapter declares no write-back: no credential file
+   goes back from any of its sessions.
+2. **Taken from the run's output.** The login run is a maintenance run like every other (point 4,
+   point 5). Its output passes the background service before every other reader; it takes exactly
+   one token of the declared form and passes the output on masked from the first character after
+   the prefix. None, two different ones or one out of the form store nothing (`AGENT_014`).
+3. **Kept like an access key**: in the system keyring under an entry of its own, or the `0600`
+   file where there is none, through the same store as `llm.api_key_ref`; beside the isolated
+   installations only a record with the reference and the day it was stored. Never in a
+   configuration file, a log line, a finding or the audit log.
+4. **Handed out like an access key**: a sandbox file from a memfd, moved into the declared
+   variable by the adapter's launcher, never into `argv`, the plan's environment or the session's
+   configuration directory. Which credential a session gets is one rule of the adapter
+   (`AgentAdapter::takes_sign_in`): a gateway or a stored key the person chose wins; only without
+   either the token.
+5. **Counted and removed.** The status counts the validity from the day of storing and names the
+   end 30 days before; `humanitl agents logout <id>` (`Agents.logout`, contract 1.69) removes the
+   stored sign-in of any agent, token or credential file.
+
+What this does not bound: the token is valid for a year and in the agent's hands in every session;
+a compromised session can copy it and use it outside Humanitl until it expires, and `logout` does
+not revoke it at the vendor. `docs/SECURITY.md` section 5.7 and threat K-36 say the same. Everything
+about the real `claude setup-token` is taken from the vendor's documentation until the owner
+walkthrough (HUM-553, item 7) has measured it.
+
+Rejected: measuring and declaring the format of `.credentials.json` first (the format belongs to
+the vendor and changes without notice; a token the vendor documents for this purpose does not);
+copying the host's login (the host's home never reaches a sandbox); a session's `/login` going back
+(it would need the write-back this adapter cannot declare).
+
 ## Affected issues
 
 `HUM-518` (depot core, configuration, policy lock, RPC, CLI status, source
@@ -570,5 +613,5 @@ statement and threat model), `HUM-521` (app section "Agents"), `HUM-522`
 adapters `HUM-514`, `HUM-515` and `HUM-517` use the depot when it is chosen. GitHub #197 makes the
 adapter's descriptor the one place of an agent (amendment); GitHub #199 adds a key and options per
 agent (amendment); GitHub #202 adds the vendor's install script as a second install path
-(amendment).
+(amendment); GitHub #191 adds a sign-in that is a token the background service keeps (amendment).
 See `backlog/sprint-7.md`.

@@ -898,4 +898,102 @@ void main() {
     );
     expect(find.byKey(const Key('agent-setup-install-login')), findsNothing);
   });
+
+  // GitHub #191: Claude Code signs in with a subscription. Before the
+  // sign-in the install step names that form; after it the row "Sign-in"
+  // says until when, quietly says so 30 days before and offers the sign-in
+  // again, and names what goes first when the token is not used.
+  testWidgets('the install step offers the subscription sign-in and shows '
+      'its state', (WidgetTester tester) async {
+    const AgentCapabilities subscription = AgentCapabilities(
+      loginFlow: AgentLoginFlow.pastedCode,
+      tokenSignIn: true,
+      ownKey: true,
+    );
+    final FakeDaemonClient before = _client(
+      _opencode(installed: true, capabilities: subscription),
+    );
+    await _pump(tester, before);
+    await _tap(tester, 'start-agent-setup-$_id');
+    await _tap(tester, 'agent-setup-step-install');
+    final Finder form = find.byKey(
+      const ValueKey<String>('agent-setup-signin-form-pastedCode'),
+    );
+    expect(form, findsOneWidget);
+    expect(
+      find.descendant(of: form, matching: find.text('Subscription')),
+      findsOne,
+    );
+    expect(find.byKey(const Key('agent-setup-login')), findsOne);
+  });
+
+  for (final (AgentSignIn signIn, String? note, bool offered)
+      in <(AgentSignIn, String?, bool)>[
+        (
+          const AgentSignIn(
+            kind: 'subscription',
+            storedOn: '2026-11-27',
+            validUntil: '2027-11-27',
+          ),
+          null,
+          false,
+        ),
+        (
+          const AgentSignIn(
+            kind: 'subscription',
+            storedOn: '2025-12-20',
+            validUntil: '2026-12-20',
+            expiring: true,
+          ),
+          'Valid until 2026-12-20. Sign in again before then.',
+          true,
+        ),
+        (
+          const AgentSignIn(
+            kind: 'subscription',
+            storedOn: '2025-11-27',
+            validUntil: '2026-11-27',
+            used: false,
+            usedInstead: 'agents.opencode.api_key_ref',
+          ),
+          'Not used while agents.opencode.api_key_ref is set, which goes '
+              'first.',
+          false,
+        ),
+      ]) {
+    testWidgets('a stored subscription sign-in until ${signIn.validUntil} '
+        'shows its state quietly', (WidgetTester tester) async {
+      final FakeDaemonClient client = _client(
+        FakeAgents.fakeAgent(
+          'opencode',
+          'OpenCode',
+          depotSupported: true,
+          source: AgentSource.depot,
+          version: '1.2.0',
+          loggedIn: true,
+          loginDeclared: true,
+          capabilities: const AgentCapabilities(
+            loginFlow: AgentLoginFlow.pastedCode,
+            tokenSignIn: true,
+          ),
+          signIn: signIn,
+        ),
+      );
+      await _pump(tester, client);
+      await _tap(tester, 'start-agent-setup-$_id');
+      await _tap(tester, 'agent-setup-step-install');
+      expect(
+        find.text('Signed in with a subscription, until ${signIn.validUntil}'),
+        findsOne,
+      );
+      if (note != null) {
+        expect(find.text(note), findsOne);
+      }
+      expect(
+        find.byKey(const Key('agent-setup-login')),
+        offered ? findsOne : findsNothing,
+      );
+      expect(find.byType(HDiagnosticCard), findsNothing);
+    });
+  }
 }

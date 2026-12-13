@@ -889,3 +889,84 @@ fn a_legacy_install_keeps_its_verified_anchor() {
         v1::AgentInstallAnchor::Unspecified
     );
 }
+
+/// GitHub #191: a stored subscription sign-in of Claude Code stands in the
+/// status with the day it runs out, counts as logged in, offers `login`
+/// and `logout`, and says whether a session would get it; `logout` removes
+/// token and record, and the status no longer names it. The token is in no
+/// answer.
+///
+/// Mutation proof: a `logout` op that only answers with the status leaves
+/// `sign_in` in the answer and turns the last asserts red.
+#[test]
+fn a_subscription_sign_in_stands_in_the_status_until_logout() {
+    const TOKEN: &str = "sk-ant-oat01-StandIn_0123456789-abcdefghijKLMNOP";
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill(&paths, "claude");
+    let keys = CredentialKeys::new(
+        humanitl_config::secret::KeyStore::for_paths(&paths).with_secret_tool(None),
+    );
+    sign_in::keep(
+        &paths,
+        keys.store(),
+        "claude",
+        &humanitl_config::secret::ApiKey::new(TOKEN).unwrap(),
+        std::time::SystemTime::now(),
+    )
+    .unwrap();
+
+    let state = status(&paths, &Config::default(), &SourceLock::none(), None, &keys);
+    let entry = of(&state, "claude");
+    let signed = entry.sign_in.clone().expect("the sign-in is shown");
+    assert_eq!(signed.kind, "subscription");
+    assert_eq!(signed.valid_until.len(), "2027-12-13".len());
+    assert!(!signed.expiring && !signed.expired);
+    assert!(signed.used, "{signed:?}");
+    assert!(entry.logged_in);
+    assert!(
+        !entry
+            .diagnostics
+            .iter()
+            .any(|found| found.code == "AGENT_009"),
+        "{:?}",
+        entry.diagnostics
+    );
+    let actions = entry.actions.unwrap();
+    assert!(actions.login && actions.logout);
+    assert!(
+        entry
+            .capabilities
+            .as_ref()
+            .is_some_and(|capabilities| capabilities.token_sign_in)
+    );
+    assert!(!format!("{state:?}").contains("StandIn"));
+
+    // An own key goes first; the status says so.
+    let mut own = Config::default();
+    own.agents.claude.api_key_ref = Some("file:agent-claude".to_owned());
+    let state = status(&paths, &own, &SourceLock::none(), None, &keys);
+    let signed = of(&state, "claude").sign_in.clone().unwrap();
+    assert!(!signed.used);
+    assert_eq!(signed.used_instead, "agents.claude.api_key_ref");
+
+    let after = answer(
+        &paths,
+        &SourceLock::none(),
+        None,
+        &keys,
+        Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
+            agent: "claude".to_owned(),
+        })),
+    )
+    .unwrap();
+    let entry = of(&after, "claude");
+    assert!(entry.sign_in.is_none());
+    assert!(!entry.logged_in);
+    assert!(!entry.actions.unwrap().logout);
+    assert!(
+        sign_in::lookup(&paths, keys.store(), "claude")
+            .unwrap()
+            .is_none()
+    );
+}

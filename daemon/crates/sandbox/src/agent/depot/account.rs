@@ -29,6 +29,7 @@ use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
 
 use humanitl_config::Paths;
+use humanitl_config::secret::KeyStore;
 use humanitl_core::diagnostics::codes::{AGENT_008, AGENT_011, AGENT_014, AGENT_015, AGENT_019};
 use humanitl_core::ids::{RuleId, SessionId};
 use humanitl_core::rule::{Action, Expiry, HostPattern, Matcher, Rule};
@@ -37,9 +38,10 @@ use serde_json::Value;
 
 use super::credential::{self, Origin, Refused, TakeBack, Taken};
 use super::maintenance::{self, MaintenanceTask};
-use super::recipe::{DepotRecipe, KnownAgent, LoginFlow, LoginRecipe};
+use super::recipe::{DepotRecipe, KnownAgent, LoginFlow, LoginRecipe, TokenSignIn};
 use super::scratch::{self, SCRATCH_CAP_BYTES, Scratch};
 use super::seal::CredentialKeys;
+use super::sign_in::{self, Caught, KeptNote};
 use super::store::{Depot, Installed, Reservation};
 use super::{DEPOT_CONFIG_DST, DepotMount};
 
@@ -287,6 +289,66 @@ pub(crate) fn prepare_in(
     })
 }
 
+/// What [`logout`] removed (GitHub #191).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LoggedOut {
+    /// The token of a sign-in from the keyring, with its record.
+    pub token: bool,
+    /// Credential files of the depot.
+    pub file: bool,
+}
+
+/// Removes the stored sign-in of `agent` (GitHub #191): the token of a
+/// sign-in that ends in one ([`sign_in::forget`]) and every credential file
+/// of its depot, under the depot's credential lock. The next session starts
+/// without it; a running one keeps what it has. Nothing stored is no error.
+///
+/// # Errors
+///
+/// `AGENT_014` when the keyring entry, its record or a credential file
+/// stays; the findings of the credential lock.
+pub fn logout(
+    paths: &Paths,
+    agent: &KnownAgent,
+    store: &KeyStore,
+) -> Result<LoggedOut, Diagnostic> {
+    let token = sign_in::forget(paths, store, agent.id)?;
+    let depot = Depot::of(paths, agent.id);
+    let mut file = false;
+    if depot.logged_in() {
+        let _held = credential::lock(&depot)?;
+        let entries = std::fs::read_dir(depot.credentials_dir()).map_err(|err| {
+            logout_failed(
+                agent,
+                &format!("its credential files cannot be read ({err})"),
+            )
+        })?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+                std::fs::remove_file(&path).map_err(|err| {
+                    logout_failed(agent, &format!("{} stays ({err})", path.display()))
+                })?;
+                file = true;
+            }
+        }
+    }
+    Ok(LoggedOut { token, file })
+}
+
+fn logout_failed(agent: &KnownAgent, why: &str) -> Diagnostic {
+    Diagnostic::builder(AGENT_014, Severity::Error)
+        .why(format!(
+            "the login of {} was not removed: {why}",
+            agent.display_name
+        ))
+        .fix(FixAction::CopyCommand(format!(
+            "humanitl agents logout {}",
+            agent.id
+        )))
+        .build()
+}
+
 /// Whether the adapter of `agent` declares everything a login run needs; the
 /// status offers `login` only then (HUM-521).
 #[must_use]
@@ -299,13 +361,16 @@ pub fn login_declared(agent: &KnownAgent) -> bool {
 
 /// Whether the adapter can log in at all, `AGENT_014` otherwise.
 fn login_possible(agent: &KnownAgent, recipe: &DepotRecipe) -> Result<(), Diagnostic> {
+    // A sign-in that ends in a token needs no credential file and no
+    // format of one (GitHub #191).
+    let token = recipe.login_run.is_some_and(|login| login.token.is_some());
     let why = if recipe.login == LoginFlow::ApiKeyOnly {
         Some(format!(
             "{} takes an API key from Humanitl's keyring in the isolated installation; there is no login to \
              store, and the host's keyring and session bus never reach a sandbox",
             agent.display_name
         ))
-    } else if recipe.credential_file.is_none() || recipe.credential_format.is_none() {
+    } else if !token && (recipe.credential_file.is_none() || recipe.credential_format.is_none()) {
         Some(format!(
             "the adapter of {} declares no format of its credential file yet, so the guard \
              would take nothing back; nothing is guessed",
@@ -340,6 +405,12 @@ impl AgentRun {
     #[must_use]
     pub fn agent(&self) -> &'static KnownAgent {
         self.agent
+    }
+
+    /// The recipe of the agent.
+    #[must_use]
+    pub fn recipe(&self) -> DepotRecipe {
+        self.recipe
     }
 
     /// Login or configuration.
@@ -437,6 +508,54 @@ impl AgentRun {
                 )
             })
             .collect()
+    }
+
+    /// The form of the token this login ends in (GitHub #191); `None` for
+    /// a login that leaves a credential file, and for a configuration run.
+    #[must_use]
+    pub fn token_form(&self) -> Option<TokenSignIn> {
+        self.login().and_then(|login| login.token)
+    }
+
+    /// Takes a sign-in that ends in a token over (GitHub #191): exactly one
+    /// token of the declared form from the run's output (`caught`), stored
+    /// in `store` under the agent's own name with `now`. Nothing of the
+    /// run's configuration copy goes anywhere; it goes with the copy.
+    ///
+    /// # Errors
+    ///
+    /// `AGENT_014` for a run that failed, no token, two different tokens or
+    /// one out of its form, and when the keyring or the record does not
+    /// take it. The text names counts and the form, never the token.
+    pub fn commit_token(
+        self,
+        succeeded: bool,
+        own_loopback: bool,
+        caught: &Caught,
+        store: &KeyStore,
+        now: std::time::SystemTime,
+    ) -> Result<KeptNote, Diagnostic> {
+        let agent = self.agent;
+        let Some(form) = self.token_form() else {
+            return Err(login_failed(
+                agent,
+                &self.recipe,
+                "the adapter declares no token for this sign-in",
+                own_loopback,
+            ));
+        };
+        if !succeeded {
+            return Err(login_failed(
+                agent,
+                &self.recipe,
+                "the sign-in ended with an error; its output in the terminal names the cause",
+                own_loopback,
+            ));
+        }
+        let token = caught
+            .token(&form)
+            .map_err(|found| login_failed(agent, &self.recipe, &found.why, own_loopback))?;
+        sign_in::keep(&self.paths, store, agent.id, &token, now)
     }
 
     /// Takes the login over: the credential file through the guard, then the

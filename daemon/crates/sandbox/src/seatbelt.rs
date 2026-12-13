@@ -798,16 +798,31 @@ impl SeatbeltBackend {
         // the daemon's data directory cannot stand in the place of a project
         // here (HUM-563).
         if session.agent_depot.maintenance_home.is_some() {
-            return Err(Diagnostic::builder(
+            let refusal = Diagnostic::builder(
                 humanitl_core::diagnostics::codes::AGENT_015,
                 Severity::Blocking,
-            )
-            .why(
-                "the session is a maintenance run of the isolated installation, and Seatbelt cannot give \
-                 it its own working folder in the place of a project yet"
-                    .to_owned(),
-            )
-            .build());
+            );
+            // A sign-in or configuration run starts the agent (GitHub #191):
+            // what works here instead is the agent's own access key.
+            let Some(agent) = session.agent_depot.maintenance_program.as_deref() else {
+                return Err(refusal
+                    .why(
+                        "the session is a maintenance run of the isolated installation, and Seatbelt cannot \
+                         give it its own working folder in the place of a project yet"
+                            .to_owned(),
+                    )
+                    .build());
+            };
+            return Err(refusal
+                .why(format!(
+                    "the session is a sign-in or configuration run of the isolated installation, and \
+                     Seatbelt cannot give it its own working folder in the place of a project yet; \
+                     on macOS {agent} takes an access key of its own from the keyring instead"
+                ))
+                .fix(humanitl_core::FixAction::CopyCommand(format!(
+                    "humanitl agents key set {agent}"
+                )))
+                .build());
         }
         let policy = MountPolicy::from_paths(&self.paths);
         profile.validate_with(&policy)?;

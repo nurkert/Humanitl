@@ -61,6 +61,7 @@ const LOGIN: LoginRecipe = LoginRecipe {
         evidence: "stand-in of the tests",
     }),
     device_flow_setting: Some("Enable device code login"),
+    token: None,
 };
 
 const RECIPE: DepotRecipe = DepotRecipe {
