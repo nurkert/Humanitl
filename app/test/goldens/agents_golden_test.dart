@@ -4,7 +4,8 @@
 // URL eines Anmeldehosts, einer fremden und dem Callback-Feld,
 // Konfigurationslauf mit hervorgehobenen Befehls-Schlüsseln), dazu die
 // Verschlüsselung der Zugangsdateien an und ohne Schlüsselbund (HUM-523) und
-// die eigenen Schlüssel zweier Agenten (GitHub #199). Je
+// die eigenen Schlüssel zweier Agenten (GitHub #199) und die Prüfung der
+// Installation neben der Version (GitHub #202). Je
 // in den vier Varianten aus `support/golden_variants.dart`.
 //
 // Erneuern mit `make goldens-update`.
@@ -249,6 +250,34 @@ void main() {
     'settings_agents_own_keys',
     constraints: const BoxConstraints.tightFor(width: 900, height: 900),
     builder: (GoldenVariant variant) => cards(variant, ownKeys()),
+  );
+
+  // GitHub #202: the badge beside the version names the anchor of each
+  // install, a checked digest calm, the vendor's install script in the
+  // warning tone.
+  goldenVariants(
+    'settings_agents_install_anchors',
+    constraints: const BoxConstraints.tightFor(width: 900, height: 900),
+    builder: (GoldenVariant variant) => cards(variant, <AgentDepot>[
+      FakeAgents.fakeAgent(
+        'opencode',
+        'OpenCode',
+        depotSupported: true,
+        source: AgentSource.depot,
+        version: '1.19.6',
+        sizeBytes: 96000000,
+        installAnchor: AgentInstallAnchor.releaseDigest,
+      ),
+      FakeAgents.fakeAgent(
+        'pi',
+        'pi',
+        depotSupported: true,
+        source: AgentSource.depot,
+        version: '1.3.0',
+        sizeBytes: 41000000,
+        installAnchor: AgentInstallAnchor.vendorScript,
+      ),
+    ]),
   );
 
   goldenVariants(

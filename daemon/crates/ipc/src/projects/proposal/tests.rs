@@ -294,8 +294,8 @@ fn the_host_search_finds_a_program_or_names_agent_001() {
         "{pi:?}"
     );
     assert_eq!(pi.source, AgentSource::Host);
-    // Without a depot recipe, the depot is no source for pi.
-    assert_eq!(pi.depot.as_ref().unwrap_err().code.as_str(), "AGENT_015");
+    // pi has a depot recipe since GitHub #202, but nothing is installed.
+    assert_eq!(pi.depot.as_ref().unwrap_err().code.as_str(), "AGENT_008");
 
     let bin = fixture.folder(".local/bin");
     crate::test_support::write_executable(&bin.join("pi"), "#!/bin/sh\n");

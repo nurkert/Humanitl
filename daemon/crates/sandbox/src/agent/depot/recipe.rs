@@ -90,6 +90,12 @@ pub struct DepotRecipe {
     /// `why` of `AGENT_015` (HUM-566): an agent whose vendor ships no install
     /// the depot can pin and check says so instead of a general sentence.
     pub install_refused: Option<&'static str>,
+    /// The vendor's own install script or npm package as the second install
+    /// path (GitHub #202): the recipe of an agent whose vendor offers no
+    /// check, and the path a person chooses with `agents.<id>.install =
+    /// "vendor-script"` for the others. It runs only inside the maintenance
+    /// run; [`VendorInstaller`] says what it is.
+    pub vendor: Option<VendorInstaller>,
     /// How a login works (HUM-520).
     pub login: LoginFlow,
     /// The format of the credential file, which the guard of the write-back
@@ -366,6 +372,370 @@ impl HostProgram {
     }
 }
 
+/// The vendor's own installer as an install path (GitHub #202): data, no
+/// code of the agent's own.
+///
+/// The daemon runs it inside the maintenance run, never on the host, with
+/// its generic run script ([`VENDOR_RUN_SCRIPT`]): an empty home of its own
+/// as `HOME` (`home/` in the run's work directory), the host's `/usr`
+/// read-only, only [`VendorInstaller::hosts`] without a hold. Whatever it
+/// writes into that home is the tree the daemon takes over, with the same
+/// checks as every recipe's tree, except the shell profile files
+/// ([`SHELL_PROFILE_FILES`]), which are dropped. The program must lie at
+/// [`VendorInstaller::program`] and be executable; the version comes from
+/// [`VendorInstaller::version`].
+///
+/// What binds the result is TLS to the vendor's hosts, as for the vendor's
+/// own instructions: the daemon checks no signature, list or digest of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VendorInstaller {
+    /// What runs: the script at an address, or an npm package.
+    pub source: VendorSource,
+    /// Where the program lands, relative to the run's home: `.local/bin/agy`.
+    /// A relative link inside the tree is followed; the file it names must be
+    /// a regular, executable file.
+    pub program: &'static str,
+    /// Further files the tree must hold, relative to the run's home.
+    pub expected: &'static [&'static str],
+    /// Where the version comes from.
+    pub version: VendorVersion,
+    /// The hosts the installer reaches, with their evidence; each becomes an
+    /// `allow` rule of this run's session and of no other.
+    pub hosts: &'static [InstallHost],
+    /// The programs of the host the installer calls beyond the POSIX
+    /// utilities (#188): `curl` and the shell for a script, `npm` and `node`
+    /// for a package, and whatever the vendor's script calls itself.
+    pub host_programs: &'static [HostProgram],
+}
+
+/// What a [`VendorInstaller`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VendorSource {
+    /// The vendor's install script, fetched over HTTPS inside the run and run
+    /// there with `shell`.
+    Script {
+        /// The address the vendor's instructions name: `https://…/install.sh`.
+        url: &'static str,
+        /// The shell the vendor's instructions pipe it to: `bash` or `sh`.
+        shell: &'static str,
+        /// Words passed to the script always, plain tokens without blanks
+        /// (`--no-modify-path`).
+        args: &'static [&'static str],
+        /// The words that ask for a version, with `{version}` for it
+        /// (`["--version", "{version}"]`); `None` when the script installs
+        /// only the vendor's current version, and `--version` is refused.
+        version_args: Option<&'static [&'static str]>,
+    },
+    /// An npm package, installed with `npm install --global
+    /// --ignore-scripts` under a prefix inside the run's home.
+    Npm {
+        /// The package's name: `@earendil-works/pi-coding-agent`.
+        package: &'static str,
+        /// The registry, the source the manifest names.
+        registry: &'static str,
+    },
+}
+
+/// Where the version of a [`VendorInstaller`]'s install comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VendorVersion {
+    /// A file the installer writes, relative to the run's home; with a JSON
+    /// pointer when it is JSON (`package.json`, `/version`), otherwise its
+    /// first line. Read by the daemon, without following a link.
+    File {
+        /// The file.
+        path: &'static str,
+        /// The JSON pointer of the version, if the file is JSON.
+        pointer: Option<&'static str>,
+    },
+    /// The program's own answer to these words, asked inside the
+    /// maintenance run's sandbox after the install, never on the host; the
+    /// first word of it that is a version name.
+    Program {
+        /// The words: `["--version"]`.
+        args: &'static [&'static str],
+    },
+}
+
+impl VendorInstaller {
+    /// The source the depot's manifest names: the script's address or the
+    /// registry.
+    #[must_use]
+    pub const fn source_url(&self) -> &'static str {
+        match self.source {
+            VendorSource::Script { url, .. } => url,
+            VendorSource::Npm { registry, .. } => registry,
+        }
+    }
+
+    /// Whether the installer can fetch a chosen version.
+    #[must_use]
+    pub const fn takes_version(&self) -> bool {
+        match self.source {
+            VendorSource::Script { version_args, .. } => version_args.is_some(),
+            VendorSource::Npm { .. } => true,
+        }
+    }
+
+    /// The words the run passes to the script or to `npm install`, for the
+    /// version `version` (`None`: the vendor's current one).
+    #[must_use]
+    pub fn args(&self, version: Option<&str>) -> Vec<String> {
+        match self.source {
+            VendorSource::Script {
+                args, version_args, ..
+            } => {
+                let mut out: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+                if let (Some(version), Some(words)) = (version, version_args) {
+                    out.extend(words.iter().map(|word| word.replace("{version}", version)));
+                }
+                out
+            }
+            VendorSource::Npm { package, .. } => vec![match version {
+                Some(version) => format!("{package}@{version}"),
+                None => package.to_owned(),
+            }],
+        }
+    }
+
+    /// The install recipe the maintenance run carries for this installer:
+    /// the generic [`VENDOR_RUN_SCRIPT`], the installer's hosts and host
+    /// programs, its program, and no check of the daemon's own.
+    #[must_use]
+    pub const fn run_recipe(&self) -> InstallRecipe {
+        InstallRecipe {
+            script: VENDOR_RUN_SCRIPT,
+            host_programs: self.host_programs,
+            hosts: self.hosts,
+            program: self.program,
+            expected: self.expected,
+            platforms: VENDOR_PLATFORMS,
+            signature: None,
+            checksums: None,
+            release_digest: None,
+            source: self.source_url(),
+        }
+    }
+}
+
+/// The platforms a vendor's installer is run for: the vendor's script finds
+/// its own platform, so the names are the daemon's.
+pub const VENDOR_PLATFORMS: &[(HostPlatform, &str)] = &[
+    (HostPlatform::LinuxX64, "linux-x64"),
+    (HostPlatform::LinuxArm64, "linux-arm64"),
+    (HostPlatform::LinuxX64Musl, "linux-x64-musl"),
+    (HostPlatform::LinuxArm64Musl, "linux-arm64-musl"),
+    (HostPlatform::MacX64, "darwin-x64"),
+    (HostPlatform::MacArm64, "darwin-arm64"),
+];
+
+/// The shell profile files a vendor's installer may change, relative to the
+/// run's home (GitHub #202): never taken over. A directory here is dropped
+/// with everything in it.
+pub const SHELL_PROFILE_FILES: &[&str] = &[
+    ".profile",
+    ".bashrc",
+    ".bash_profile",
+    ".bash_login",
+    ".bash_logout",
+    ".zshrc",
+    ".zshenv",
+    ".zprofile",
+    ".zlogin",
+    ".zlogout",
+    ".ashrc",
+    ".kshrc",
+    ".mkshrc",
+    ".cshrc",
+    ".tcshrc",
+    ".login",
+    ".config/fish",
+    ".config/bash",
+    ".config/zsh",
+];
+
+/// The run script of every [`VendorInstaller`] (GitHub #202). The daemon
+/// sets the variables `HUMANITL_VENDOR_*` from the installer's data; the
+/// script itself names no agent.
+///
+/// - `$HOME` of the run is its work directory; the installer gets `home/`
+///   in it as its own `HOME`, empty, and nothing else of the run is its
+///   result: `out/` is made anew after it ended.
+/// - A `sudo` on the installer's `PATH` says that a maintenance run has no
+///   privileges, leaves a mark for the daemon's cause, and fails.
+/// - The version probe runs the program inside this same sandbox with a
+///   home of its own, never on the host; its answer goes to
+///   `out/version-output`.
+pub const VENDOR_RUN_SCRIPT: &str = r#"base=$HOME
+home=$base/home
+out=$HUMANITL_DEPOT_OUT
+mkdir -p "$home" "$base/bin" "$base/probe"
+printf '#!/bin/sh\necho "humanitl: the install script asked for sudo, which a maintenance run never has" >&2\n: > "%s/sudo-asked"\nexit 1\n' "$base" > "$base/bin/sudo"
+chmod 0700 "$base/bin/sudo"
+set -f
+set -- $HUMANITL_VENDOR_ARGS
+set +f
+case $HUMANITL_VENDOR_KIND in
+    script)
+        curl -fsSL --proto '=https' -o "$base/vendor-install" "$HUMANITL_VENDOR_SOURCE"
+        (cd "$home" && HOME="$home" PATH="$base/bin:$PATH" "$HUMANITL_VENDOR_SHELL" "$base/vendor-install" "$@" < /dev/null)
+        ;;
+    npm)
+        (cd "$home" && HOME="$home" PATH="$base/bin:$PATH" \
+            npm_config_prefix="$home/.npm-global" npm_config_cache="$base/npm-cache" \
+            npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false \
+            npm install --global --ignore-scripts "$@" < /dev/null)
+        ;;
+    *)
+        echo "humanitl: no installer kind: $HUMANITL_VENDOR_KIND" >&2
+        exit 1
+        ;;
+esac
+rm -rf "$out"
+mkdir -p "$out"
+if [ -n "${HUMANITL_VENDOR_PROBE:-}" ] && [ -x "$home/$HUMANITL_VENDOR_PROGRAM" ]; then
+    set -f
+    (cd "$base/probe" && env HOME="$base/probe" $HUMANITL_VENDOR_PROBE_ENV \
+        "$home/$HUMANITL_VENDOR_PROGRAM" $HUMANITL_VENDOR_PROBE < /dev/null > "$out/version-output" 2>&1) || true
+    set +f
+fi
+"#;
+
+/// How an install is anchored (GitHub #202): what binds the program the
+/// depot takes over to its vendor. Status, CLI and setup name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallAnchor {
+    /// The vendor's signed manifest, verified by the daemon.
+    Signature,
+    /// The vendor's list of checksums, checked by the daemon.
+    Checksums,
+    /// GitHub's digest of an immutable release, checked by the daemon.
+    ReleaseDigest,
+    /// The vendor's install script, trusted over TLS like the vendor's own
+    /// instructions.
+    VendorScript,
+}
+
+impl InstallAnchor {
+    /// The word of the manifest, the protocol and `--json`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Signature => "signature",
+            Self::Checksums => "checksums",
+            Self::ReleaseDigest => "release-digest",
+            Self::VendorScript => "vendor-script",
+        }
+    }
+
+    /// The words the CLI shows.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::Signature => "signature checked",
+            Self::Checksums => "checksums checked",
+            Self::ReleaseDigest => "release digest checked",
+            Self::VendorScript => {
+                "vendor's install script, trusted over TLS like the vendor's own instructions"
+            }
+        }
+    }
+
+    /// Reads [`InstallAnchor::as_str`].
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        [
+            Self::Signature,
+            Self::Checksums,
+            Self::ReleaseDigest,
+            Self::VendorScript,
+        ]
+        .into_iter()
+        .find(|anchor| anchor.as_str() == text)
+    }
+
+    /// The anchor of a verified recipe; `None` for one without a check (a
+    /// stand-in of the tests).
+    #[must_use]
+    pub const fn of(install: &InstallRecipe) -> Option<Self> {
+        if install.signature.is_some() {
+            Some(Self::Signature)
+        } else if install.checksums.is_some() {
+            Some(Self::Checksums)
+        } else if install.release_digest.is_some() {
+            Some(Self::ReleaseDigest)
+        } else {
+            None
+        }
+    }
+}
+
+/// The install path a run takes (GitHub #202).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallPath {
+    /// A verified recipe of the daemon's.
+    Verified(InstallRecipe),
+    /// The vendor's own installer.
+    Vendor(VendorInstaller),
+}
+
+impl InstallPath {
+    /// The anchor of this path; `None` for a verified recipe without a check.
+    #[must_use]
+    pub const fn anchor(&self) -> Option<InstallAnchor> {
+        match self {
+            Self::Verified(install) => InstallAnchor::of(install),
+            Self::Vendor(_) => Some(InstallAnchor::VendorScript),
+        }
+    }
+}
+
+/// Why a recipe has no vendor's installer for `vendor-script`.
+pub const NO_VENDOR_INSTALLER: &str =
+    "the adapter declares no vendor's install script for the isolated installation";
+
+/// Why an agent has no install path for the wanted `agents.<id>.install`
+/// (GitHub #202): the recipe's reason against an install, or that the
+/// adapter declares no vendor's installer. The reason is a fixed sentence the
+/// caller puts into its diagnostic.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoInstallPath(pub &'static str);
+
+impl std::fmt::Display for NoInstallPath {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for NoInstallPath {}
+
+impl DepotRecipe {
+    /// The path an install takes for `wanted` (`agents.<id>.install`,
+    /// GitHub #202). `verified` takes the verified recipe where there is one
+    /// and otherwise the vendor's installer, which is then the agent's only
+    /// path; `vendor-script` takes the vendor's installer.
+    ///
+    /// # Errors
+    ///
+    /// Why there is no path: the recipe's reason against an install, or that
+    /// the adapter declares no vendor's installer.
+    pub fn install_path(
+        &self,
+        wanted: humanitl_config::AgentInstall,
+    ) -> Result<InstallPath, NoInstallPath> {
+        use humanitl_config::AgentInstall;
+        match (wanted, self.install, self.vendor) {
+            (AgentInstall::Verified, Some(install), _) => Ok(InstallPath::Verified(install)),
+            (_, _, Some(vendor)) => Ok(InstallPath::Vendor(vendor)),
+            (AgentInstall::VendorScript, _, None) => Err(NoInstallPath(NO_VENDOR_INSTALLER)),
+            (AgentInstall::Verified, None, None) => Err(NoInstallPath(
+                self.install_refused
+                    .unwrap_or(crate::agent::descriptor::NO_INSTALL),
+            )),
+        }
+    }
+}
+
 /// One agent `agents.<id>` knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KnownAgent {
@@ -411,6 +781,7 @@ pub const CLAUDE_RECIPE: DepotRecipe = DepotRecipe {
     credential_file: Some(".credentials.json"),
     install: Some(CLAUDE_INSTALL),
     install_refused: None,
+    vendor: Some(CLAUDE_VENDOR),
     config_refused: None,
     login: LoginFlow::PastedCode,
     // The keys of `.credentials.json` and the fields of `.claude.json`
@@ -498,6 +869,7 @@ pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
     credential_file: Some("opencode/auth.json"),
     install: Some(OPENCODE_INSTALL),
     install_refused: None,
+    vendor: Some(OPENCODE_VENDOR),
     config_refused: Some(
         "its copy in the depot is OpenCode's data directory (XDG_DATA_HOME), which holds \
          sessions, logs and the model catalog's cache, not configuration; Humanitl writes \
@@ -785,8 +1157,9 @@ printf '%s\n' "$version" > "$out/version"
 ///   every start; a configuration run is refused.
 /// - `AGY_CLI_DISABLE_AUTO_UPDATE=true` turns the background self-updater
 ///   off (cli/troubleshooting).
-/// - **No install recipe, decided in HUM-566** ([`AGY_INSTALL_REFUSED`]):
-///   `agents install agy` answers `AGENT_015` with the reason.
+/// - **No verified install, decided in HUM-566** ([`AGY_INSTALL_REFUSED`]);
+///   since GitHub #202 the vendor's install script ([`AGY_VENDOR`]) is its
+///   install path, run only inside the maintenance run.
 pub const AGY_RECIPE: DepotRecipe = DepotRecipe {
     program: "agy",
     config_env: None,
@@ -794,6 +1167,7 @@ pub const AGY_RECIPE: DepotRecipe = DepotRecipe {
     credential_file: None,
     install: None,
     install_refused: Some(AGY_INSTALL_REFUSED),
+    vendor: Some(AGY_VENDOR),
     config_refused: None,
     login: LoginFlow::ApiKeyOnly,
     credential_format: None,
@@ -829,6 +1203,225 @@ pub const AGY_INSTALL_REFUSED: &str = "the vendor's installer (antigravity.googl
      unsigned manifest names, and checks it only against a SHA-512 from that same manifest; \
      until the vendor publishes pinned, checkable releases nothing is installed";
 
+/// The Antigravity CLI through the vendor's install script (GitHub #202).
+///
+/// Sources, read 2026-12-13: the script `https://antigravity.google/cli/install.sh`
+/// sets `TARGET_DIR="$HOME/.local/bin"` and `BINARY_PATH="$TARGET_DIR/agy"`,
+/// reads `"$DOWNLOAD_BASE_URL/manifests/$platform.json"` from
+/// `antigravity-cli-auto-updater-974169037036.us-central1.run.app`, downloads
+/// the `url` the manifest names (on `storage.googleapis.com`, read
+/// 2026-11-20, [`AGY_INSTALL_REFUSED`]), compares its SHA-512 with the same
+/// manifest, unpacks it with `tar` and then runs `"$BINARY_PATH" install`. It
+/// takes only `--dir` and `--help`, no version, and never calls `sudo`. It
+/// writes no version file; the version is the program's own answer to
+/// `--version` inside the run.
+pub const AGY_VENDOR: VendorInstaller = VendorInstaller {
+    source: VendorSource::Script {
+        url: "https://antigravity.google/cli/install.sh",
+        shell: "bash",
+        args: &[],
+        version_args: None,
+    },
+    program: ".local/bin/agy",
+    expected: &[],
+    version: VendorVersion::Program {
+        args: &["--version"],
+    },
+    hosts: &[
+        InstallHost {
+            host: "antigravity.google",
+            evidence: "https://antigravity.google/docs/install?tab=cli (the install command), read 2026-12-13",
+        },
+        InstallHost {
+            host: "antigravity-cli-auto-updater-974169037036.us-central1.run.app",
+            evidence: "https://antigravity.google/cli/install.sh (DOWNLOAD_BASE_URL, manifests/<platform>.json), read 2026-12-13",
+        },
+        InstallHost {
+            host: "storage.googleapis.com",
+            evidence: "https://antigravity.google/cli/install.sh (the url of the manifest, measured on linux_amd64 2026-11-20)",
+        },
+    ],
+    host_programs: &[
+        HostProgram::always("curl"),
+        HostProgram::always("bash"),
+        HostProgram::always("tar"),
+        HostProgram::always("gzip"),
+        HostProgram::always("sha512sum"),
+    ],
+};
+
+/// Claude Code through the vendor's install script, the path a person
+/// chooses with `agents.claude.install = "vendor-script"` (GitHub #202).
+///
+/// Sources, read 2026-12-13: `https://claude.ai/install.sh` redirects to
+/// `https://downloads.claude.ai/claude-code-releases/bootstrap.sh`
+/// ([`CLAUDE_INSTALL`]), which takes `[stable|latest|VERSION]` as its first
+/// argument, downloads from `downloads.claude.ai` with `curl`, checks the
+/// SHA-256 with `sha256sum` and runs the downloaded `claude install`, which
+/// puts the launcher at `~/.local/bin/claude` (code.claude.com/docs/en/setup).
+/// The launcher may be an absolute link into the run's home; the takeover
+/// makes it relative.
+pub const CLAUDE_VENDOR: VendorInstaller = VendorInstaller {
+    source: VendorSource::Script {
+        url: "https://claude.ai/install.sh",
+        shell: "bash",
+        args: &[],
+        version_args: Some(&["{version}"]),
+    },
+    program: ".local/bin/claude",
+    expected: &[],
+    version: VendorVersion::Program {
+        args: &["--version"],
+    },
+    hosts: &[
+        InstallHost {
+            host: "claude.ai",
+            evidence: "https://code.claude.com/docs/en/setup (curl -fsSL https://claude.ai/install.sh | bash), read 2026-12-13",
+        },
+        InstallHost {
+            host: "downloads.claude.ai",
+            evidence: "https://downloads.claude.ai/claude-code-releases/bootstrap.sh (DOWNLOAD_BASE_URL), read 2026-12-13",
+        },
+    ],
+    host_programs: &[
+        HostProgram::always("curl"),
+        HostProgram::always("bash"),
+        HostProgram::always("sha256sum"),
+    ],
+};
+
+/// `OpenCode` through the vendor's install script, the path a person
+/// chooses with `agents.opencode.install = "vendor-script"` (GitHub #202).
+///
+/// Sources, read 2026-12-13: `https://opencode.ai/install` redirects to
+/// `https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install`,
+/// which installs to `$HOME/.opencode/bin/opencode`, asks
+/// `registry.npmjs.org` and `api.github.com` for the newest version, downloads
+/// from `github.com` (redirected to `release-assets.githubusercontent.com`,
+/// [`OPENCODE_INSTALL`]), takes `--version <version>` and `--no-modify-path`,
+/// unpacks with `tar` and never calls `sudo`.
+pub const OPENCODE_VENDOR: VendorInstaller = VendorInstaller {
+    source: VendorSource::Script {
+        url: "https://opencode.ai/install",
+        shell: "bash",
+        args: &["--no-modify-path"],
+        version_args: Some(&["--version", "{version}"]),
+    },
+    program: ".opencode/bin/opencode",
+    expected: &[],
+    version: VendorVersion::Program {
+        args: &["--version"],
+    },
+    hosts: &[
+        InstallHost {
+            host: "opencode.ai",
+            evidence: "https://opencode.ai/docs/ (curl -fsSL https://opencode.ai/install | bash), read 2026-12-13",
+        },
+        InstallHost {
+            host: "raw.githubusercontent.com",
+            evidence: "https://opencode.ai/install answers 307 with this host, read 2026-12-13",
+        },
+        InstallHost {
+            host: "registry.npmjs.org",
+            evidence: "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install (registry.npmjs.org/opencode-ai/latest), read 2026-12-13",
+        },
+        InstallHost {
+            host: "api.github.com",
+            evidence: "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install (the release list), read 2026-12-13",
+        },
+        InstallHost {
+            host: "github.com",
+            evidence: "https://raw.githubusercontent.com/anomalyco/opencode/refs/heads/v1/install (releases/download/v<version>/<filename>), read 2026-12-13",
+        },
+        InstallHost {
+            host: "release-assets.githubusercontent.com",
+            evidence: "https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64.tar.gz answers 302 with this host, HEAD request 2026-11-27",
+        },
+    ],
+    host_programs: &[
+        HostProgram::always("curl"),
+        HostProgram::always("bash"),
+        HostProgram::always("tar"),
+        HostProgram::always("gzip"),
+    ],
+};
+
+/// The npm registry, the source of an npm-distributed agent.
+pub const NPM_REGISTRY: &str = "https://registry.npmjs.org";
+
+/// The npm registry as an install host.
+const NPM_REGISTRY_HOST: InstallHost = InstallHost {
+    host: "registry.npmjs.org",
+    evidence: "https://docs.npmjs.com/cli/v10/using-npm/registry (the public registry https://registry.npmjs.org), read 2026-12-13",
+};
+
+/// Codex through its npm package, the path a person chooses with
+/// `agents.codex.install = "vendor-script"` (GitHub #202). Source: the
+/// vendor's global install `npm install -g @openai/codex`
+/// (`github.com/openai/codex`, `README.md`; the adapter's install command).
+/// The package and its platform packages come from the npm registry; the
+/// version is the package's own `package.json`.
+pub const CODEX_VENDOR: VendorInstaller = VendorInstaller {
+    source: VendorSource::Npm {
+        package: "@openai/codex",
+        registry: NPM_REGISTRY,
+    },
+    program: ".npm-global/bin/codex",
+    expected: &[],
+    version: VendorVersion::File {
+        path: ".npm-global/lib/node_modules/@openai/codex/package.json",
+        pointer: Some("/version"),
+    },
+    hosts: &[NPM_REGISTRY_HOST],
+    host_programs: &[HostProgram::always("npm"), HostProgram::always("node")],
+};
+
+/// pi through its npm package, its only install path (GitHub #202). Source:
+/// the adapter's install command, `npm install -g --ignore-scripts
+/// @earendil-works/pi-coding-agent` (`super::super::pi`); the vendor
+/// publishes no signature, list of checksums or release digest of it.
+pub const PI_VENDOR: VendorInstaller = VendorInstaller {
+    source: VendorSource::Npm {
+        package: "@earendil-works/pi-coding-agent",
+        registry: NPM_REGISTRY,
+    },
+    program: ".npm-global/bin/pi",
+    expected: &[],
+    version: VendorVersion::File {
+        path: ".npm-global/lib/node_modules/@earendil-works/pi-coding-agent/package.json",
+        pointer: Some("/version"),
+    },
+    hosts: &[NPM_REGISTRY_HOST],
+    host_programs: &[HostProgram::always("npm"), HostProgram::always("node")],
+};
+
+/// Why pi has no verified install (GitHub #202).
+pub const PI_INSTALL_REFUSED: &str = "the vendor publishes pi only as an npm package, without a \
+     signature, a list of checksums or a release digest the background service could check";
+
+/// pi from the depot (GitHub #202): only its program. Like the Antigravity
+/// CLI it has no configuration variable the depot points at a copy: the
+/// adapter writes pi's agent directory into the session's own home before
+/// every start (`super::super::pi`), and a configuration run is refused. It
+/// logs in nowhere; it reaches a model through the model server with
+/// Humanitl's key ([`LoginFlow::ApiKeyOnly`]). The switches that keep it from
+/// asking for updates are the adapter's (`PI_OFFLINE`,
+/// `PI_SKIP_VERSION_CHECK`).
+pub const PI_RECIPE: DepotRecipe = DepotRecipe {
+    program: "pi",
+    config_env: None,
+    update_off: &[("PI_OFFLINE", "1"), ("PI_SKIP_VERSION_CHECK", "1")],
+    credential_file: None,
+    install: None,
+    install_refused: Some(PI_INSTALL_REFUSED),
+    vendor: Some(PI_VENDOR),
+    config_refused: None,
+    login: LoginFlow::ApiKeyOnly,
+    credential_format: None,
+    login_run: None,
+    command_keys: &[],
+};
+
 /// Codex from the depot (HUM-515). Sources, read 2026-11-20: the vendor's
 /// documentation at learn.chatgpt.com and the repository
 /// `github.com/openai/codex` at commit
@@ -853,6 +1446,7 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
     credential_file: Some("auth.json"),
     install: Some(CODEX_INSTALL),
     install_refused: None,
+    vendor: Some(CODEX_VENDOR),
     config_refused: None,
     login: LoginFlow::DeviceCode,
     credential_format: Some(CODEX_AUTH_JSON),
@@ -1502,6 +2096,127 @@ mod tests {
         }
     }
 
+    /// The invariants of a vendor's installer (GitHub #202): plain data the
+    /// run script passes on as words, hosts with evidence, a program inside
+    /// the run's home whose file name is the recipe's program, and the host
+    /// programs the run script itself calls.
+    fn vendor_invariants(id: &str, program: &str, vendor: &VendorInstaller) {
+        let plain = |word: &str| {
+            !word.is_empty()
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_./@{}=:".contains(c))
+        };
+        assert!(!vendor.hosts.is_empty(), "{id}: vendor hosts");
+        for host in vendor.hosts {
+            assert!(
+                humanitl_core::HostName::parse(host.host).is_ok() && host.host.contains('.'),
+                "{id}: vendor host {}",
+                host.host
+            );
+            assert!(host.evidence.starts_with("https://"), "{id}: {}", host.host);
+        }
+        assert!(
+            super::super::adopt::relative_inside(vendor.program),
+            "{id}: vendor program {}",
+            vendor.program
+        );
+        assert_eq!(
+            Path::new(vendor.program)
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str),
+            Some(program),
+            "{id}: the vendor's program carries the recipe's name"
+        );
+        for path in vendor.expected {
+            assert!(super::super::adopt::relative_inside(path), "{id}: {path}");
+        }
+        let calls: Vec<&str> = vendor.host_programs.iter().map(|p| p.name).collect();
+        match vendor.source {
+            VendorSource::Script {
+                url,
+                shell,
+                args,
+                version_args,
+            } => {
+                assert!(url.starts_with("https://") && plain(url), "{id}: {url}");
+                assert!(["bash", "sh"].contains(&shell), "{id}: shell {shell}");
+                assert!(calls.contains(&"curl") && calls.contains(&shell), "{id}");
+                for word in args.iter().chain(version_args.unwrap_or_default()) {
+                    assert!(plain(word), "{id}: word {word:?}");
+                }
+                if let Some(words) = version_args {
+                    assert!(words.contains(&"{version}"), "{id}: version words");
+                }
+            }
+            VendorSource::Npm { package, registry } => {
+                assert!(plain(package), "{id}: package {package}");
+                assert!(registry.starts_with("https://"), "{id}");
+                assert!(calls.contains(&"npm") && calls.contains(&"node"), "{id}");
+            }
+        }
+        match vendor.version {
+            VendorVersion::File { path, pointer } => {
+                assert!(super::super::adopt::relative_inside(path), "{id}: {path}");
+                assert!(pointer.is_none_or(|p| p.starts_with('/')), "{id}");
+            }
+            VendorVersion::Program { args } => {
+                assert!(
+                    !args.is_empty() && args.iter().all(|word| plain(word)),
+                    "{id}"
+                );
+            }
+        }
+        let run = vendor.run_recipe();
+        assert!(run.signature.is_none() && run.checksums.is_none() && run.release_digest.is_none());
+        assert_eq!(run.source, vendor.source_url());
+    }
+
+    /// GitHub #202: pi and the Antigravity CLI install through their
+    /// vendor's installer, so neither is refused with `AGENT_015` any more;
+    /// the agents with a verified recipe keep it as the default and have the
+    /// vendor's installer as the path a person may choose. Each path names
+    /// its anchor.
+    ///
+    /// The contract test of every agent (GitHub #201) does not exist yet;
+    /// when it comes, it runs this path with a stand-in installer for every
+    /// agent whose recipe declares one (`DepotRecipe::vendor`), as
+    /// `daemon/crates/ipc/tests/depot_maintenance.rs` does for one.
+    #[test]
+    fn pi_and_agy_install_through_the_vendors_installer() {
+        use humanitl_config::AgentInstall;
+        for id in ["pi", "agy"] {
+            let recipe = known(id).and_then(|agent| agent.recipe).expect(id);
+            assert!(recipe.install.is_none(), "{id}");
+            let path = recipe.install_path(AgentInstall::Verified).expect(id);
+            assert!(matches!(path, InstallPath::Vendor(_)), "{id}");
+            assert_eq!(path.anchor(), Some(InstallAnchor::VendorScript));
+        }
+        for (id, anchor) in [
+            ("claude", InstallAnchor::Signature),
+            ("codex", InstallAnchor::Checksums),
+            ("opencode", InstallAnchor::ReleaseDigest),
+        ] {
+            let recipe = known(id).and_then(|agent| agent.recipe).expect(id);
+            let verified = recipe.install_path(AgentInstall::Verified).unwrap();
+            assert_eq!(verified.anchor(), Some(anchor), "{id}");
+            let vendor = recipe.install_path(AgentInstall::VendorScript).unwrap();
+            assert_eq!(vendor.anchor(), Some(InstallAnchor::VendorScript), "{id}");
+        }
+        assert_eq!(
+            InstallAnchor::VendorScript.words(),
+            "vendor's install script, trusted over TLS like the vendor's own instructions"
+        );
+        for anchor in [
+            InstallAnchor::Signature,
+            InstallAnchor::Checksums,
+            InstallAnchor::ReleaseDigest,
+            InstallAnchor::VendorScript,
+        ] {
+            assert_eq!(InstallAnchor::parse(anchor.as_str()), Some(anchor));
+        }
+    }
+
     /// Every registered recipe, present and future, keeps these.
     #[test]
     #[allow(clippy::too_many_lines)]
@@ -1676,6 +2391,9 @@ mod tests {
                         agent.id
                     );
                 }
+            }
+            if let Some(vendor) = recipe.vendor {
+                vendor_invariants(agent.id, recipe.program, &vendor);
             }
             for (key, _) in recipe.update_off {
                 assert!(

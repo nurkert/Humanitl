@@ -51,8 +51,8 @@ installierter Agent noch nicht läuft: Mit der Stufe „Eigener Kernel" wird ein
 | Claude Code (`claude`) | ja, von `downloads.claude.ai`, das signierte `manifest.json` des Herstellers geprüft mit dem `gpg` des Hosts | noch nicht: `humanitl agents login claude` antwortet mit `AGENT_014` | ja, mit dem Zugangsschlüssel, den Humanitl verwahrt (unten) |
 | Codex (`codex`) | ja, das ganze Paket des Herstellers von `releases.openai.com`, geprüft gegen seine Liste der Prüfsummen (keine Signatur) | erklärt (Geräte-Anmeldung), mit dem echten `codex` nicht erprobt | isoliert installiert, aber siehe [Heutige Grenzen](#current-limits) |
 | OpenCode (`opencode`) | ja, das Release-Archiv von GitHub, geprüft gegen den SHA-256, den GitHub für ein unveränderliches Release nennt (keine Signatur, keine Liste des Herstellers) | ja: `humanitl agents login opencode` startet `opencode auth login` in seinem Terminal; Provider wählen und seinen Schlüssel einfügen | ja, mit den in der isolierten Installation gespeicherten Anmeldungen |
-| pi | kein Rezept: `AGENT_015` | nein | nein |
-| Antigravity CLI (`agy`) | nein: `AGENT_015` nennt den Grund (keine gewählte Version abrufbar, keine signierte Prüfung) | keine, nur API-Schlüssel: `humanitl agents login agy` antwortet mit `AGENT_014` | nein, es gibt keine Installation |
+| pi | ja, sein npm-Paket über den Installer des Herstellers, nur im Wartungslauf; ohne eigene Prüfung von Humanitl (GitHub #202) | keine, es erreicht ein Modell über den Modellserver | ja, isoliert installiert |
+| Antigravity CLI (`agy`) | ja, über das Installationsskript des Herstellers, nur im Wartungslauf; ohne eigene Prüfung von Humanitl, nur die aktuelle Version des Herstellers (GitHub #202) | keine, nur API-Schlüssel: `humanitl agents login agy` antwortet mit `AGENT_014` | ja, mit einem Gemini-API-Schlüssel |
 
 Warum, und was daraus folgt, steht unter [Heutige Grenzen](#current-limits).
 
@@ -264,12 +264,13 @@ wählst.
 - **Antigravity CLI.** Der Adapter ist da (HUM-517). `agy` legt seine Anmeldung im Schlüsselbund
   des Systems ab, und der Schlüsselbund des Hosts kommt nie in eine Sandbox; isoliert installiert läuft es
   deshalb nur mit einem Gemini-API-Schlüssel (`humanitl llm key set`), und `humanitl agents login
-  agy` antwortet mit `AGENT_014`. `humanitl agents install agy` antwortet mit `AGENT_015` und dem
-  Grund (entschieden in HUM-566): Das Manifest des Herstellers nennt die aktuelle Version, und
-  nichts holt eine gewählte, also gehen weder `--version` noch ein Update auf eine gewählte
-  Version; es zeigt auf das Programm unter
-  `storage.googleapis.com`, einem Host aller Cloud-Storage-Buckets; und die einzige Prüfung ist
-  ein SHA-512 in demselben unsignierten Manifest. Ein Konfigurationslauf antwortet ebenfalls mit
+  agy` antwortet mit `AGENT_014`. Ein geprüftes Rezept gibt es nicht (entschieden in HUM-566): Das
+  Manifest des Herstellers nennt die aktuelle Version, und nichts holt eine gewählte; es zeigt auf
+  das Programm unter `storage.googleapis.com`, einem Host aller Cloud-Storage-Buckets; und die
+  einzige Prüfung ist ein SHA-512 in demselben unsignierten Manifest. Seit GitHub #202 führt
+  `humanitl agents install agy` stattdessen das Installationsskript des Herstellers im Wartungslauf
+  aus, über TLS vertraut wie die Anleitung des Herstellers; `--version` wird abgelehnt, weil das
+  Skript nur die aktuelle Version des Herstellers installiert. Ein Konfigurationslauf antwortet ebenfalls mit
   `AGENT_015`: Keine Variable verlegt `~/.gemini` von `agy`, also trägt die isolierte Installation nur das Programm,
   und jede Session schreibt ihre Einstellungen neu.
 - **OpenCode.** `humanitl agents install opencode [--version V]` übernimmt das Release-Archiv
@@ -302,7 +303,15 @@ wählst.
   Herstellers beim Tag `v1.19.6`
   (`github.com/anomalyco/opencode`, Commit `f4e363c`) und die REST-Dokumentation von GitHub zu
   Releases (`immutable`, `assets[].digest`).
-- **pi** hat kein Rezept für eine isolierte Installation; mit `depot` antwortet es mit `AGENT_015`.
+- **pi** installiert über sein npm-Paket im Wartungslauf (GitHub #202), ohne eigene Prüfung von
+  Humanitl; die Version ist die aus der `package.json` des Pakets.
+- **Das Installationsskript des Herstellers für die anderen.** `agents.<id>.install = "vendor-script"`
+  (`humanitl config set`, im Profil im Repository gesperrt) lässt Claude Code, Codex oder OpenCode
+  über den eigenen Installer des Herstellers statt über das geprüfte Rezept installieren. Er läuft nur
+  im Wartungslauf, mit eigenem leerem Home; die Profildateien der Shell, die er ändert, werden nie
+  übernommen, und `humanitl agents status` nennt, woran jede Installation hängt („Signatur geprüft",
+  „Prüfsummen geprüft", „Release-Digest geprüft" oder „Installationsskript des Herstellers, über TLS
+  vertraut wie die Anleitung des Herstellers").
 - **Backends.** Die Stufe „Eigener Kernel" lehnt die Session eines isoliert installierten Agenten ab; Seatbelt (macOS) und die
   Stufe „Eigener Kernel" lehnen Installations-, Update-, Anmelde- und Konfigurationsläufe ab (`AGENT_015`).
 - **Ein Wartungslauf zur Zeit**, und nur, solange keine Session im Hintergrunddienst läuft (`CLI_005`).

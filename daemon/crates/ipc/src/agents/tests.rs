@@ -400,9 +400,9 @@ fn the_actions_follow_recipe_depot_and_lock() {
     assert!(claude.source_host && claude.source_depot);
     // Claude Code declares no login run yet (HUM-520), so no login.
     assert!(!claude.login);
-    // Ohne Rezept: kein Lauf, aber `set_source depot` nimmt der Daemon an.
+    // pi installs through the vendor's npm package (GitHub #202).
     let pi = of(&fresh, "pi").actions.unwrap();
-    assert!(!pi.install && pi.source_depot && pi.source_host);
+    assert!(pi.install && pi.source_depot && pi.source_host);
     assert!(!pi.remove, "no depot, nothing to remove");
     assert!(of(&fresh, "pi").credential_writeback);
     // OpenCode installs from the depot (#110); it takes a key, so no login.
@@ -453,8 +453,10 @@ fn a_running_run_takes_back_every_maintenance_action() {
     assert!(actions.config_show && actions.source_host);
 }
 
-/// HUM-521 (review): an agent without a recipe whose depot exists can still
-/// lose it, as `agents remove` does.
+/// HUM-521 (review): a depot can always be removed, as `agents remove`
+/// does; since GitHub #202 every built-in agent has a recipe, and pi's (its
+/// vendor's npm package) offers an update but no login and no configuration
+/// run.
 #[test]
 fn a_depot_without_recipe_can_be_removed() {
     let dir = tempfile::tempdir().unwrap();
@@ -468,8 +470,8 @@ fn a_depot_without_recipe_can_be_removed() {
         &no_keyring(),
     );
     let actions = of(&state, "pi").actions.unwrap();
-    assert!(actions.remove && actions.config_show);
-    assert!(!actions.install && !actions.update && !actions.login && !actions.config);
+    assert!(actions.remove && actions.config_show && actions.update);
+    assert!(!actions.install && !actions.login && !actions.config);
 }
 
 /// HUM-521 (review): a depot that fails its checks takes no install; the
@@ -752,11 +754,15 @@ fn every_entry_carries_the_capabilities_of_its_adapter() {
         caps("opencode").login_flow(),
         v1::AgentLoginFlow::TerminalPrompt
     );
-    assert_eq!(caps("pi").login_flow(), v1::AgentLoginFlow::Unspecified);
+    assert_eq!(caps("pi").login_flow(), v1::AgentLoginFlow::ApiKey);
     assert!(caps("claude").isolated_install);
     assert!(caps("claude").isolated_install_refused.is_empty());
-    assert!(!caps("agy").isolated_install);
-    assert!(!caps("agy").isolated_install_refused.is_empty());
+    // GitHub #202: the Antigravity CLI and pi install through their
+    // vendor's installer.
+    for agent in ["agy", "pi"] {
+        assert!(caps(agent).isolated_install, "{agent}");
+        assert!(caps(agent).isolated_install_refused.is_empty(), "{agent}");
+    }
     assert!(caps("opencode").own_inference);
     assert!(caps("opencode").needs_model_server);
     assert!(!caps("codex").own_inference);
@@ -768,4 +774,118 @@ fn every_entry_carries_the_capabilities_of_its_adapter() {
         assert_eq!(shown.docs_url, adapter.docs_url());
         assert_eq!(shown.fullscreen_tui, adapter.is_fullscreen_tui());
     }
+}
+
+/// GitHub #202: every entry names the anchor of its install: of the
+/// installed version as its manifest says, otherwise of the path an install
+/// would take now, with the effective `agents.<id>.install`.
+///
+/// Mutation proof: reading the anchor only from the path in effect (not the
+/// manifest) turns the assert on the installed `vendor-script` red; without
+/// `agents.<id>.install` in the choice the assert on Claude Code's
+/// `vendor-script` turns red.
+#[test]
+fn every_entry_names_the_anchor_of_its_install() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let anchor = |state: &v1::AgentsStatus, agent: &str| of(state, agent).install_anchor();
+    let fresh = status(
+        &paths,
+        &Config::default(),
+        &SourceLock::none(),
+        None,
+        &no_keyring(),
+    );
+    assert_eq!(anchor(&fresh, "claude"), v1::AgentInstallAnchor::Signature);
+    assert_eq!(anchor(&fresh, "codex"), v1::AgentInstallAnchor::Checksums);
+    assert_eq!(
+        anchor(&fresh, "opencode"),
+        v1::AgentInstallAnchor::ReleaseDigest
+    );
+    for agent in ["pi", "agy"] {
+        assert_eq!(
+            anchor(&fresh, agent),
+            v1::AgentInstallAnchor::VendorScript,
+            "{agent}"
+        );
+    }
+    assert_eq!(of(&fresh, "claude").install_path, "verified");
+
+    let mut chosen = Config::default();
+    chosen.agents.claude.install = humanitl_config::AgentInstall::VendorScript;
+    let vendor = status(&paths, &chosen, &SourceLock::none(), None, &no_keyring());
+    assert_eq!(
+        anchor(&vendor, "claude"),
+        v1::AgentInstallAnchor::VendorScript
+    );
+    assert_eq!(of(&vendor, "claude").install_path, "vendor-script");
+
+    // An installed version keeps the anchor it was installed with.
+    fill(&paths, "codex");
+    let manifest = paths.agents_dir().join("codex/program/2.1.0/manifest.json");
+    std::fs::write(
+        &manifest,
+        r#"{"version":"2.1.0","signature":"unsigned","anchor":"vendor-script"}"#,
+    )
+    .unwrap();
+    let installed = status(
+        &paths,
+        &Config::default(),
+        &SourceLock::none(),
+        None,
+        &no_keyring(),
+    );
+    assert_eq!(
+        anchor(&installed, "codex"),
+        v1::AgentInstallAnchor::VendorScript
+    );
+    // A version from before #202 with a verified signature says so.
+    fill(&paths, "claude");
+    let installed = status(&paths, &chosen, &SourceLock::none(), None, &no_keyring());
+    assert_eq!(
+        anchor(&installed, "claude"),
+        v1::AgentInstallAnchor::Signature
+    );
+}
+
+/// Review of GitHub #202: a version installed before #202 carries no anchor
+/// in its manifest; its anchor is the verified recipe's, the only path there
+/// was, never the path `agents.<id>.install` would take now.
+///
+/// Mutation proof: the anchor of an installed version falling back to the
+/// wanted path turns the `vendor-script` assert red.
+#[test]
+fn a_legacy_install_keeps_its_verified_anchor() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill(&paths, "codex");
+    std::fs::write(
+        paths.agents_dir().join("codex/program/2.1.0/manifest.json"),
+        r#"{"version":"2.1.0","signature":"unsigned"}"#,
+    )
+    .unwrap();
+    let mut chosen = Config::default();
+    chosen.agents.codex.install = humanitl_config::AgentInstall::VendorScript;
+    let state = status(&paths, &chosen, &SourceLock::none(), None, &no_keyring());
+    let entry = of(&state, "codex");
+    assert_eq!(entry.install_anchor(), v1::AgentInstallAnchor::Checksums);
+    assert_eq!(entry.install_path, "vendor-script");
+    // A legacy version of an agent without a verified recipe names none.
+    fill(&paths, "pi");
+    std::fs::write(
+        paths.agents_dir().join("pi/program/2.1.0/manifest.json"),
+        r#"{"version":"2.1.0","signature":"unsigned"}"#,
+    )
+    .unwrap();
+    let state = status(
+        &paths,
+        &Config::default(),
+        &SourceLock::none(),
+        None,
+        &no_keyring(),
+    );
+    assert_eq!(
+        of(&state, "pi").install_anchor(),
+        v1::AgentInstallAnchor::Unspecified
+    );
 }

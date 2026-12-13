@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/domain/domain.dart';
 import '../../../../core/ui/agents/agent_run_panel.dart';
+import '../../../../core/ui/agents/install_anchor.dart';
 import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
 import '../../providers/agent_setup.dart';
@@ -95,12 +96,17 @@ class _DepotUpdate extends ConsumerWidget {
                 style: tokens.typography.mono12.tinted(tokens.colors.fg0),
               ),
               SizedBox(width: tokens.spacing.x2),
-              HBadge(
-                text: verified
-                    ? l10n.settingsAgentsSignatureVerified
-                    : l10n.settingsAgentsSignatureNone,
-                color: verified ? tokens.state.allowed : tokens.colors.warning,
-              ),
+              if (depot.installAnchor != AgentInstallAnchor.unknown)
+                InstallAnchorBadge(anchor: depot.installAnchor)
+              else
+                HBadge(
+                  text: verified
+                      ? l10n.settingsAgentsSignatureVerified
+                      : l10n.settingsAgentsSignatureNone,
+                  color: verified
+                      ? tokens.state.allowed
+                      : tokens.colors.warning,
+                ),
             ],
           ),
         ),

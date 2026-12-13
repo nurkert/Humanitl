@@ -51,7 +51,10 @@ use humanitl_core::{Diagnostic, FixAction, HostName, Method, Scheme, Severity};
 
 use super::adopt::{self, Staging, Step, failed};
 use super::host_programs::{self, HostSearch};
-use super::recipe::{HostPlatform, InstallRecipe, KnownAgent};
+use super::recipe::{
+    HostPlatform, InstallAnchor, InstallPath, InstallRecipe, KnownAgent, VendorInstaller,
+    VendorSource, VendorVersion,
+};
 use super::run_output::RunEnd;
 use super::store::{Depot, MANIFEST_FILE, Manifest, Reservation, version_name_ok};
 use super::verify;
@@ -63,6 +66,18 @@ pub const MAINTENANCE_HOME_DST: &str = "/run/humanitl/agent-home";
 
 /// The result directory, relative to `HOME`.
 pub const OUT_DIR: &str = "out";
+
+/// The home of a vendor's installer inside the run's work directory
+/// (GitHub #202): empty at the start, its content the tree the daemon takes
+/// over.
+pub const VENDOR_HOME_DIR: &str = "home";
+
+/// The answer of the vendor's program to its version words, relative to the
+/// result directory (GitHub #202).
+pub const VERSION_OUTPUT: &str = "version-output";
+
+/// The mark the run's `sudo` leaves in the work directory (GitHub #202).
+pub const SUDO_MARK: &str = "sudo-asked";
 
 /// The variables of the recipe's contract.
 pub const ENV_VERSION: &str = "HUMANITL_DEPOT_VERSION";
@@ -144,6 +159,9 @@ pub enum Maintenance {
 pub struct MaintenanceRun {
     agent: &'static KnownAgent,
     install: InstallRecipe,
+    /// The vendor's installer, when the run takes that path (GitHub #202);
+    /// `install` is then its [`VendorInstaller::run_recipe`].
+    vendor: Option<VendorInstaller>,
     kind: DepotMaintenance,
     requested: Option<String>,
     session: SessionId,
@@ -186,6 +204,9 @@ pub struct MaintenanceRequest<'a> {
     pub version: Option<&'a str>,
     /// The session the run will be.
     pub session: SessionId,
+    /// The install path the person chose, `agents.<id>.install`
+    /// (GitHub #202).
+    pub install: humanitl_config::AgentInstall,
 }
 
 /// Prepares an install or update of `request.agent`.
@@ -258,10 +279,17 @@ pub(crate) fn prepare_for(
             ))
             .build());
     }
-    let install = agent
+    let path = agent
         .recipe
-        .and_then(|recipe| recipe.install)
-        .ok_or_else(|| no_install_recipe(agent))?;
+        .ok_or(super::recipe::NoInstallPath(
+            crate::agent::descriptor::NO_RECIPE,
+        ))
+        .and_then(|recipe| recipe.install_path(request.install))
+        .map_err(|why| no_install_recipe(agent, request.install, why.0))?;
+    let (install, vendor) = match path {
+        InstallPath::Verified(install) => (install, None),
+        InstallPath::Vendor(vendor) => (vendor.run_recipe(), Some(vendor)),
+    };
     if let Some(version) = request.version
         && !version_name_ok(version)
     {
@@ -270,6 +298,9 @@ pub(crate) fn prepare_for(
             Step::Pin,
             &format!("{version:?} is no version name"),
         ));
+    }
+    if let (Some(version), Some(vendor)) = (request.version, vendor) {
+        takes_version(request, agent, &vendor, version)?;
     }
     let platform_name = platform
         .and_then(|platform| {
@@ -313,6 +344,7 @@ pub(crate) fn prepare_for(
     Ok(Maintenance::Run(Box::new(MaintenanceRun {
         agent,
         install,
+        vendor,
         kind: DepotMaintenance {
             agent: agent.id.to_owned(),
             task: request.task,
@@ -326,6 +358,35 @@ pub(crate) fn prepare_for(
         _lock: lock,
         hold: Some(hold),
     })))
+}
+
+/// A version asked for goes only to a vendor's installer that can fetch one
+/// (GitHub #202); a script that installs only the vendor's current version
+/// is refused before anything runs.
+fn takes_version(
+    request: &MaintenanceRequest<'_>,
+    agent: &KnownAgent,
+    vendor: &VendorInstaller,
+    version: &str,
+) -> Result<(), Diagnostic> {
+    if vendor.takes_version() {
+        return Ok(());
+    }
+    let mut found = failed(
+        agent.id,
+        Step::Pin,
+        &format!(
+            "version {version} was asked for, and the vendor's install script of {} installs \
+             only the vendor's current version",
+            agent.display_name
+        ),
+    );
+    found.fix = Some(FixAction::CopyCommand(format!(
+        "humanitl agents {} {}",
+        request.task.as_str(),
+        agent.id
+    )));
+    Err(found)
 }
 
 /// The pin of the version (ADR-0023 point 5): an install over an installed
@@ -464,7 +525,7 @@ impl MaintenanceRun {
 
     /// The variables of the run for a `HOME` at `home`.
     pub(crate) fn env_for(&self, home: &Path) -> Vec<(String, String)> {
-        vec![
+        let mut env = vec![
             ("HOME".to_owned(), home.display().to_string()),
             (
                 ENV_VERSION.to_owned(),
@@ -472,7 +533,69 @@ impl MaintenanceRun {
             ),
             (ENV_PLATFORM.to_owned(), self.platform.to_owned()),
             (ENV_OUT.to_owned(), home.join(OUT_DIR).display().to_string()),
+        ];
+        if let Some(vendor) = &self.vendor {
+            env.extend(self.vendor_env(vendor));
+        }
+        env
+    }
+
+    /// The variables of [`super::recipe::VENDOR_RUN_SCRIPT`] (GitHub #202):
+    /// what runs, with which words, where the program lands, and how its
+    /// version is asked inside the run. Every value is data of the
+    /// descriptor or a checked version name; the words are plain tokens.
+    fn vendor_env(&self, vendor: &VendorInstaller) -> Vec<(String, String)> {
+        let (kind, source, shell) = match vendor.source {
+            VendorSource::Script { url, shell, .. } => ("script", url, shell),
+            VendorSource::Npm { package, .. } => ("npm", package, ""),
+        };
+        let probe = match vendor.version {
+            VendorVersion::Program { args } => args.join(" "),
+            VendorVersion::File { .. } => String::new(),
+        };
+        let probe_env = self
+            .agent
+            .recipe
+            .map(|recipe| {
+                recipe
+                    .update_off
+                    .iter()
+                    .map(|(key, value)| format!("{key}={value}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        vec![
+            ("HUMANITL_VENDOR_KIND".to_owned(), kind.to_owned()),
+            ("HUMANITL_VENDOR_SOURCE".to_owned(), source.to_owned()),
+            ("HUMANITL_VENDOR_SHELL".to_owned(), shell.to_owned()),
+            (
+                "HUMANITL_VENDOR_ARGS".to_owned(),
+                vendor.args(self.requested.as_deref()).join(" "),
+            ),
+            (
+                "HUMANITL_VENDOR_PROGRAM".to_owned(),
+                vendor.program.to_owned(),
+            ),
+            ("HUMANITL_VENDOR_PROBE".to_owned(), probe),
+            ("HUMANITL_VENDOR_PROBE_ENV".to_owned(), probe_env),
+            // npm and node read no system bundle; the proxy's CA comes this
+            // way, as for a session of a Node agent.
+            (
+                "NODE_EXTRA_CA_CERTS".to_owned(),
+                crate::profile::CA_CERT_DST.to_owned(),
+            ),
         ]
+    }
+
+    /// The anchor of this run's install (GitHub #202).
+    #[must_use]
+    pub fn anchor(&self) -> Option<InstallAnchor> {
+        if self.vendor.is_some() {
+            Some(InstallAnchor::VendorScript)
+        } else {
+            InstallAnchor::of(&self.install)
+        }
     }
 
     /// The script: the recipe in a subshell under `set -eu`. It only
@@ -565,7 +688,22 @@ impl MaintenanceRun {
         let agent = self.agent.id;
         let end = end.into();
         if !end.succeeded() {
-            return Err(failed(agent, Step::Run, &end.cause()));
+            let mut cause = end.cause();
+            let mut found_fix = true;
+            if self.vendor.is_some() && std::fs::symlink_metadata(self.work.join(SUDO_MARK)).is_ok()
+            {
+                cause.push_str(
+                    "; the vendor's install script asked for sudo, which a maintenance run never \
+                     has: it runs without any privilege, and an install that needs one cannot be \
+                     taken over",
+                );
+                found_fix = false;
+            }
+            let mut found = failed(agent, Step::Run, &cause);
+            if !found_fix {
+                found.fix = None;
+            }
+            return Err(found);
         }
         let result = self.read_result()?;
         let depot = self.depot.clone();
@@ -652,9 +790,14 @@ impl MaintenanceRun {
             adopt::read_small(out.as_fd(), Path::new(rel), adopt::SMALL_FILE_CAP)
                 .map_err(|what| failed(agent, Step::Result, &what))
         };
-        let version = read("version")?
-            .ok_or_else(|| failed(agent, Step::Result, "the maintenance run named no version"))?;
-        let version = String::from_utf8_lossy(&version).trim().to_owned();
+        let version = if let Some(vendor) = &self.vendor {
+            self.vendor_version(vendor, home.as_fd(), out.as_fd())?
+        } else {
+            let version = read("version")?.ok_or_else(|| {
+                failed(agent, Step::Result, "the maintenance run named no version")
+            })?;
+            String::from_utf8_lossy(&version).trim().to_owned()
+        };
         if !version_name_ok(&version) {
             return Err(failed(
                 agent,
@@ -689,14 +832,20 @@ impl MaintenanceRun {
         } else {
             None
         };
-        let program =
-            adopt::open_dir_at(out.as_fd(), std::ffi::OsStr::new("program")).map_err(|err| {
-                failed(
-                    agent,
-                    Step::Result,
-                    &format!("program/ cannot be opened ({err})"),
-                )
-            })?;
+        // The vendor's installer wrote into its own home; a verified
+        // recipe's run leaves its tree under `out/program/`.
+        let (parent, tree) = if self.vendor.is_some() {
+            (home.as_fd(), VENDOR_HOME_DIR)
+        } else {
+            (out.as_fd(), "program")
+        };
+        let program = adopt::open_dir_at(parent, std::ffi::OsStr::new(tree)).map_err(|err| {
+            failed(
+                agent,
+                Step::Result,
+                &format!("{tree}/ cannot be opened ({err})"),
+            )
+        })?;
         let checked = if self.install.checksums.is_some() || self.install.release_digest.is_some() {
             Some(self.read_checked(out.as_fd())?)
         } else {
@@ -708,6 +857,62 @@ impl MaintenanceRun {
             checked,
             program,
         })
+    }
+
+    /// The version of a vendor's install (GitHub #202): from the vendor's
+    /// version file in the run's home, read without following a link, or
+    /// from the program's answer the run asked inside its sandbox. Like an
+    /// unsigned recipe's version it is the run's word, checked for its form
+    /// and against the version asked for.
+    fn vendor_version(
+        &self,
+        vendor: &VendorInstaller,
+        home: std::os::fd::BorrowedFd<'_>,
+        out: std::os::fd::BorrowedFd<'_>,
+    ) -> Result<String, Diagnostic> {
+        let agent = self.agent.id;
+        match vendor.version {
+            VendorVersion::File { path, pointer } => {
+                let rel = Path::new(VENDOR_HOME_DIR).join(path);
+                let bytes = adopt::read_small(home, &rel, adopt::SMALL_FILE_CAP)
+                    .map_err(|what| failed(agent, Step::Result, &what))?
+                    .ok_or_else(|| {
+                        failed(
+                            agent,
+                            Step::Result,
+                            &format!("the vendor's install left no version file {path}"),
+                        )
+                    })?;
+                match pointer {
+                    Some(pointer) => adopt::vendor_version(&bytes, pointer)
+                        .map_err(|why| failed(agent, Step::Result, &why)),
+                    None => Ok(String::from_utf8_lossy(&bytes)
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .trim_start_matches('v')
+                        .to_owned()),
+                }
+            }
+            VendorVersion::Program { args } => {
+                let bytes =
+                    adopt::read_small(out, Path::new(VERSION_OUTPUT), adopt::SMALL_FILE_CAP)
+                        .map_err(|what| failed(agent, Step::Result, &what))?
+                        .unwrap_or_default();
+                version_in_output(&String::from_utf8_lossy(&bytes)).ok_or_else(|| {
+                    failed(
+                        agent,
+                        Step::Result,
+                        &format!(
+                            "{} {} named no version inside the maintenance run",
+                            vendor.program,
+                            args.join(" ")
+                        ),
+                    )
+                })
+            }
+        }
     }
 
     /// Reads the files of a checksum list from the run's result: metadata
@@ -802,8 +1007,29 @@ impl MaintenanceRun {
         let agent = self.agent.id;
         let staging = Staging::new(depot).map_err(|err| private(agent, &err))?;
         let mut files = BTreeMap::new();
-        adopt::take_tree(agent, result.program.as_fd(), staging.path(), &mut files)?;
-        let Some(sum) = files.get(self.install.program).cloned() else {
+        let rules = if self.vendor.is_some() {
+            adopt::TreeRules::vendor_home(
+                &Path::new(MAINTENANCE_HOME_DST).join(VENDOR_HOME_DIR),
+                super::recipe::SHELL_PROFILE_FILES,
+            )
+        } else {
+            adopt::TreeRules::default()
+        };
+        adopt::take_tree_with(
+            agent,
+            result.program.as_fd(),
+            staging.path(),
+            &mut files,
+            &rules,
+        )?;
+        // A vendor's installer may reach its program through a link inside
+        // the tree (npm's `bin/`): the file it names counts.
+        let program_file = if self.vendor.is_some() {
+            adopt::resolve_inside(staging.path(), self.install.program)
+        } else {
+            Some(self.install.program.to_owned())
+        };
+        let Some(sum) = program_file.and_then(|file| files.get(&file).cloned()) else {
             return Err(failed(
                 agent,
                 Step::Result,
@@ -813,8 +1039,25 @@ impl MaintenanceRun {
                 ),
             ));
         };
+        if self.vendor.is_some() && !adopt::executable_inside(staging.path(), self.install.program)
+        {
+            return Err(failed(
+                agent,
+                Step::Result,
+                &format!(
+                    "{} in the program tree is not executable",
+                    self.install.program
+                ),
+            ));
+        }
         for path in self.install.expected {
-            if !files.contains_key(*path) {
+            let present = if self.vendor.is_some() {
+                adopt::resolve_inside(staging.path(), path)
+                    .is_some_and(|file| files.contains_key(&file))
+            } else {
+                files.contains_key(*path)
+            };
+            if !present {
                 return Err(failed(
                     agent,
                     Step::Tree,
@@ -850,6 +1093,11 @@ impl MaintenanceRun {
             },
             signed_by: signed_by.unwrap_or_default(),
             installed_at: at.to_owned(),
+            anchor: self
+                .anchor()
+                .map(InstallAnchor::as_str)
+                .unwrap_or_default()
+                .to_owned(),
         };
         write_manifest(&staging.path().join(MANIFEST_FILE), &manifest)
             .and_then(|()| {
@@ -1216,20 +1464,56 @@ pub(crate) fn prune_unused(depot: &Depot, keep: &[&str], previous: Option<&str>)
     adopt::prune(depot, &kept)
 }
 
-fn no_install_recipe(agent: &KnownAgent) -> Diagnostic {
-    let why = match agent.recipe.and_then(|recipe| recipe.install_refused) {
-        Some(reason) => format!(
-            "{} cannot be installed in isolation: {reason}",
-            agent.display_name
-        ),
-        None => format!(
+fn no_install_recipe(
+    agent: &KnownAgent,
+    wanted: humanitl_config::AgentInstall,
+    reason: &str,
+) -> Diagnostic {
+    let why = if agent.recipe.is_none() {
+        format!(
             "the adapter of {} brings no recipe for installing in isolation yet; nothing is installed",
             agent.display_name
-        ),
+        )
+    } else {
+        format!(
+            "{} cannot be installed in isolation with agents.{}.install = \"{}\": {reason}",
+            agent.display_name,
+            agent.id,
+            wanted.as_str()
+        )
     };
+    // The other path, where the recipe has one.
+    let other = match wanted {
+        humanitl_config::AgentInstall::Verified => humanitl_config::AgentInstall::VendorScript,
+        humanitl_config::AgentInstall::VendorScript => humanitl_config::AgentInstall::Verified,
+    };
+    let fix = agent
+        .recipe
+        .and_then(|recipe| recipe.install_path(other).ok())
+        .and_then(|_| {
+            humanitl_config::value::change_setting(
+                &format!("agents.{}.install", agent.id),
+                other.as_str(),
+            )
+        });
     Diagnostic::builder(AGENT_015, Severity::Error)
         .why(why)
+        .maybe_fix(fix)
         .build()
+}
+
+/// The first word of a program's answer that is a version name, a leading
+/// `v` dropped (GitHub #202): `2.1.90 (Claude Code)` names `2.1.90`.
+#[must_use]
+pub fn version_in_output(text: &str) -> Option<String> {
+    text.split(|c: char| c.is_whitespace() || "(),;:\"'[]".contains(c))
+        .map(|word| word.strip_prefix('v').unwrap_or(word))
+        .find(|word| {
+            word.starts_with(|c: char| c.is_ascii_digit())
+                && word.contains('.')
+                && version_name_ok(word)
+        })
+        .map(ToOwned::to_owned)
 }
 
 /// The platform the daemon runs on, in the daemon's names; `None` for one
@@ -1266,3 +1550,6 @@ mod opencode_tests;
 
 #[cfg(test)]
 mod cause_tests;
+
+#[cfg(test)]
+mod vendor_tests;

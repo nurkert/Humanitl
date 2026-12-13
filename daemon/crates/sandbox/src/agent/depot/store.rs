@@ -67,6 +67,12 @@ pub struct Manifest {
     /// When the install was committed, RFC 3339.
     #[serde(default)]
     pub installed_at: String,
+    /// What binds the install to its vendor (GitHub #202), as
+    /// [`super::recipe::InstallAnchor::as_str`] names it: `signature`,
+    /// `checksums`, `release-digest` or `vendor-script`; empty for a version
+    /// installed before, or by a recipe without a check.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub anchor: String,
 }
 
 /// A held reservation of a depot ([`Depot::reserve_for_session`]); the lock
@@ -735,6 +741,7 @@ pub(crate) mod tests {
             signature: "unsigned".to_owned(),
             signed_by: String::new(),
             installed_at: "2026-11-17T00:00:00Z".to_owned(),
+            anchor: String::new(),
         };
         std::fs::write(
             version.join(MANIFEST_FILE),

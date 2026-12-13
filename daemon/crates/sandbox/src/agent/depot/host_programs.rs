@@ -200,16 +200,23 @@ impl HostSearch {
 ///
 /// `gpg`: `gnupg` on Debian and its family (a metapackage that depends on
 /// the package `gpg`, which holds `/usr/bin/gpg`) and on Arch, `gnupg2` on
-/// Fedora and its family, `gpg2` on openSUSE. `sha256sum` comes with
-/// `coreutils` everywhere. `curl`, `tar`, `gzip` and `unzip` are packages of
-/// their own name in all four families.
+/// Fedora and its family, `gpg2` on openSUSE. `sha256sum` and `sha512sum`
+/// come with `coreutils` everywhere. `curl`, `tar`, `gzip`, `unzip` and
+/// `bash` are packages of their own name in all four families. `node` is
+/// `nodejs` and `npm` is `npm` on Debian, Fedora and Arch; openSUSE names
+/// them by version, so there they get no command (GitHub #202).
 #[must_use]
 pub fn package(program: &str, manager: PackageManager) -> Option<&'static str> {
     Some(match (program, manager) {
         (GPG, PackageManager::Apt | PackageManager::Pacman) => "gnupg",
         (GPG, PackageManager::Dnf) => "gnupg2",
         (GPG, PackageManager::Zypper) => "gpg2",
-        ("sha256sum", _) => "coreutils",
+        ("sha256sum" | "sha512sum", _) => "coreutils",
+        ("bash", _) => "bash",
+        // The vendor's npm package (GitHub #202). openSUSE names its
+        // packages by version (`nodejs22`), so there is no one name there.
+        ("node", PackageManager::Apt | PackageManager::Dnf | PackageManager::Pacman) => "nodejs",
+        ("npm", PackageManager::Apt | PackageManager::Dnf | PackageManager::Pacman) => "npm",
         ("curl", _) => "curl",
         ("tar", _) => "tar",
         ("gzip", _) => "gzip",
@@ -373,7 +380,20 @@ pub fn doctor_line(
     let mut needed: Vec<&'static str> = Vec::new();
     let mut missing: Vec<&'static str> = Vec::new();
     for agent in agents {
-        let Some(install) = agent.recipe.and_then(|recipe| recipe.install) else {
+        // The path an install takes by default (GitHub #202): the verified
+        // recipe, or the vendor's installer where there is none.
+        let Some(install) = agent
+            .recipe
+            .and_then(|recipe| {
+                recipe
+                    .install_path(humanitl_config::AgentInstall::Verified)
+                    .ok()
+            })
+            .map(|path| match path {
+                super::recipe::InstallPath::Verified(install) => install,
+                super::recipe::InstallPath::Vendor(vendor) => vendor.run_recipe(),
+            })
+        else {
             continue;
         };
         let Some((_, vendor)) = install

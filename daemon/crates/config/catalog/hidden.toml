@@ -25,6 +25,7 @@ agent_key = "the agent's own key goes through LlmKey with the agent (humanitl ag
 "agents.*.api_key_ref" = "agent_key"
 "agents.*.credential_writeback" = "agent_source"
 "agents.*.inference" = "agent_rows"
+"agents.*.install" = "file_only"
 "agents.*.options.*" = "agent_rows"
 "agents.*.source" = "agent_source"
 "agents.encrypt_credentials" = "agent_source"

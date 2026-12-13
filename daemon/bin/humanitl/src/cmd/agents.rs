@@ -896,6 +896,8 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
                 "capabilities": entry.capabilities.as_ref().map(capabilities_json),
                 "key_origin": entry.key_origin,
                 "key_ref": entry.key_ref,
+                "install_anchor": anchor_word(entry.install_anchor()),
+                "install_path": entry.install_path,
             })).collect::<Vec<_>>(),
         }));
         return;
@@ -909,6 +911,9 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
     }
     for entry in shown {
         ctx.render.line(&line(entry));
+        if let Some(anchor) = anchor_line(entry) {
+            ctx.render.line(&anchor);
+        }
         if let Some(key) = key_line(entry) {
             ctx.render.line(&key);
         }
@@ -965,6 +970,42 @@ fn key_line(entry: &v1::AgentDepot) -> Option<String> {
             entry.agent, entry.key_ref
         )),
     }
+}
+
+/// Die Zeile zum Anker der Installation (GitHub #202): woran die
+/// installierte Version hängt, ohne eine der Weg, den `agents.<id>.install`
+/// jetzt nähme, mit den Worten des Glossars. `None` ohne Anker und bei einem
+/// Daemon vor 1.67, der das Feld nicht schickt.
+fn anchor_line(entry: &v1::AgentDepot) -> Option<String> {
+    let words = match entry.install_anchor() {
+        v1::AgentInstallAnchor::Unspecified => return None,
+        v1::AgentInstallAnchor::Signature => "signature checked",
+        v1::AgentInstallAnchor::Checksums => "checksums checked",
+        v1::AgentInstallAnchor::ReleaseDigest => "release digest checked",
+        v1::AgentInstallAnchor::VendorScript => {
+            "vendor's install script, trusted over TLS like the vendor's own instructions"
+        }
+    };
+    let path = if entry.install_path.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " (agents.{}.install = \"{}\")",
+            entry.agent, entry.install_path
+        )
+    };
+    Some(format!("  install: {words}{path}"))
+}
+
+/// Der Anker als Wort für `--json`: der Name des Enum-Werts ohne
+/// `AGENT_INSTALL_ANCHOR_`, klein und mit Bindestrich wie im Manifest
+/// (`vendor-script`); `unspecified` ohne Anker.
+fn anchor_word(anchor: v1::AgentInstallAnchor) -> String {
+    anchor
+        .as_str_name()
+        .trim_start_matches("AGENT_INSTALL_ANCHOR_")
+        .to_ascii_lowercase()
+        .replace('_', "-")
 }
 
 /// Die Anmeldeform als Wort: der Name des Enum-Werts ohne
@@ -1165,6 +1206,60 @@ mod tests {
             !key_line(&entry("shared", "file:llm", false))
                 .unwrap()
                 .contains("agents key set")
+        );
+    }
+
+    /// GitHub #202: the status names the anchor of each install with the
+    /// glossary's words, and `--json` with the manifest's word.
+    #[test]
+    fn the_status_names_the_anchor_of_the_install() {
+        let entry = |anchor: v1::AgentInstallAnchor, path: &str| v1::AgentDepot {
+            agent: "pi".to_owned(),
+            install_anchor: anchor.into(),
+            install_path: path.to_owned(),
+            ..v1::AgentDepot::default()
+        };
+        assert_eq!(
+            anchor_line(&entry(v1::AgentInstallAnchor::VendorScript, "verified")).unwrap(),
+            "  install: vendor's install script, trusted over TLS like the vendor's own \
+             instructions (agents.pi.install = \"verified\")"
+        );
+        for (anchor, words, word) in [
+            (
+                v1::AgentInstallAnchor::Signature,
+                "signature checked",
+                "signature",
+            ),
+            (
+                v1::AgentInstallAnchor::Checksums,
+                "checksums checked",
+                "checksums",
+            ),
+            (
+                v1::AgentInstallAnchor::ReleaseDigest,
+                "release digest checked",
+                "release-digest",
+            ),
+            (
+                v1::AgentInstallAnchor::VendorScript,
+                "vendor's install script",
+                "vendor-script",
+            ),
+        ] {
+            assert!(
+                anchor_line(&entry(anchor, "")).unwrap().contains(words),
+                "{anchor:?}"
+            );
+            assert_eq!(anchor_word(anchor), word);
+        }
+        // An old service sends none.
+        assert_eq!(
+            anchor_line(&entry(v1::AgentInstallAnchor::Unspecified, "")),
+            None
+        );
+        assert_eq!(
+            anchor_word(v1::AgentInstallAnchor::Unspecified),
+            "unspecified"
         );
     }
 

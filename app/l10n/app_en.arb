@@ -5324,5 +5324,17 @@
   "diagLLM015Title": "Model server not used: the agent has its own key",
   "@diagLLM015Title": {"description": "Title of the diagnostic LLM_015 (docs/DIAGNOSTICS.md, GitHub #199): the agent has its own key, so the model server named for this session is not used."},
   "diagLLM015Why": "This agent has an access key of its own, so its session speaks to the agent's own provider and not to the model server named for it. Remove the agent's own key to use the model server again.",
-  "@diagLLM015Why": {"description": "Generic cause of LLM_015. Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own (HUM-052)."}
+  "@diagLLM015Why": {"description": "Generic cause of LLM_015. Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own (HUM-052)."},
+  "installAnchorSignature": "Signature checked",
+  "@installAnchorSignature": {"description": "GitHub #202: badge and fact of the install's anchor: the vendor's signed manifest was checked by the background service."},
+  "installAnchorChecksums": "Checksums checked",
+  "@installAnchorChecksums": {"description": "GitHub #202: anchor of an install checked against the vendor's list of checksums."},
+  "installAnchorReleaseDigest": "Release digest checked",
+  "@installAnchorReleaseDigest": {"description": "GitHub #202: anchor of an install checked against GitHub's digest of an immutable release."},
+  "installAnchorVendorScript": "Vendor''s install script",
+  "@installAnchorVendorScript": {"description": "GitHub #202: anchor of an install by the vendor's own install script or npm package, without a check of the background service's own."},
+  "installAnchorVendorScriptHint": "Trusted over TLS like the vendor''s own instructions. It runs only in a maintenance run without a project, never on this computer.",
+  "@installAnchorVendorScriptHint": {"description": "GitHub #202: one sentence under the anchor of an install by the vendor's install script."},
+  "installAnchorLabel": "Install check",
+  "@installAnchorLabel": {"description": "GitHub #202: label of the row that names what binds an install to its vendor, in the guided setup and the section Agents."}
 }

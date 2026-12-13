@@ -2355,5 +2355,11 @@
   "agentKeySave": "Speichern",
   "agentKeyPrecedence": "Der Schlüssel von {agent} geht dem gemeinsamen Schlüssel vor und nur an den Anbieter von {agent}: Sessions von {agent} nutzen dann den Modellserver nicht. Er bleibt im Schlüsselbund; die Konfiguration trägt nur seinen Verweis.",
   "diagLLM015Title": "Modellserver nicht genutzt: Der Agent hat einen eigenen Schlüssel",
-  "diagLLM015Why": "Dieser Agent hat einen eigenen Zugangsschlüssel; seine Session spricht deshalb mit dem eigenen Anbieter des Agenten und nicht mit dem Modellserver, der für sie genannt war. Entferne den eigenen Schlüssel des Agenten, um den Modellserver wieder zu nutzen."
+  "diagLLM015Why": "Dieser Agent hat einen eigenen Zugangsschlüssel; seine Session spricht deshalb mit dem eigenen Anbieter des Agenten und nicht mit dem Modellserver, der für sie genannt war. Entferne den eigenen Schlüssel des Agenten, um den Modellserver wieder zu nutzen.",
+  "installAnchorSignature": "Signatur geprüft",
+  "installAnchorChecksums": "Prüfsummen geprüft",
+  "installAnchorReleaseDigest": "Release-Digest geprüft",
+  "installAnchorVendorScript": "Installationsskript des Anbieters",
+  "installAnchorVendorScriptHint": "Über TLS vertraut wie die Anleitung des Anbieters. Es läuft nur in einem Wartungslauf ohne Projekt, nie auf diesem Rechner.",
+  "installAnchorLabel": "Prüfung der Installation"
 }

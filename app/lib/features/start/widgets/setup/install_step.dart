@@ -38,6 +38,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/domain/domain.dart';
 import '../../../../core/ui/agents/agent_inset.dart';
 import '../../../../core/ui/agents/agent_run_panel.dart';
+import '../../../../core/ui/agents/install_anchor.dart';
 import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../core/ui/agents/agent_key_field.dart';
@@ -160,6 +161,13 @@ class _DepotInstall extends ConsumerWidget {
                 : tokens.typography.ui13.tinted(tokens.colors.fg1),
           ),
         ),
+        // Woran die Installation hängt, schon vor ihr (GitHub #202): eine
+        // Prüfung des Hintergrunddienstes oder das Skript des Anbieters.
+        if (depot.installAnchor != AgentInstallAnchor.unknown)
+          SetupFact(
+            label: l10n.installAnchorLabel,
+            value: InstallAnchorText(anchor: depot.installAnchor),
+          ),
         // Mit API-Schlüssel gibt es keine Anmeldung zu speichern; „Nicht
         // angemeldet" daneben widerspräche der Zeile der Anmeldeform, die
         // dann an ihrer Stelle steht (GitHub #198).

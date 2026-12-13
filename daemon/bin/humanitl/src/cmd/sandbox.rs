@@ -1891,13 +1891,13 @@ mod tests {
         let words = |command: &[&str]| -> Vec<std::ffi::OsString> {
             command.iter().map(std::ffi::OsString::from).collect()
         };
-        for command in [&["/usr/local/bin/claude"][..], &["pi"][..]] {
-            let setup =
-                super::prepare(&ctx, &resolved, super::Wiring::Preview, &words(command)).unwrap();
-            let refused =
-                humanitl_sandbox::agent::depot::guard::check(&setup.request()).unwrap_err();
-            assert_eq!(refused.code.as_str(), "AGENT_017", "{command:?}");
-        }
+        // pi has a depot recipe since GitHub #202; uninstalled it ends at
+        // `AGENT_008` before the guard, so only a host path is tried here.
+        let command = &["/usr/local/bin/claude"][..];
+        let setup =
+            super::prepare(&ctx, &resolved, super::Wiring::Preview, &words(command)).unwrap();
+        let refused = humanitl_sandbox::agent::depot::guard::check(&setup.request()).unwrap_err();
+        assert_eq!(refused.code.as_str(), "AGENT_017", "{command:?}");
         let setup = super::prepare(
             &ctx,
             &resolved,

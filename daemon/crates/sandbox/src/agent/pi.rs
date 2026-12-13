@@ -77,7 +77,7 @@ use crate::agent::common::{
     DEFAULT_RULES, command_preflight, install_fix_for, passthrough_authority, passthrough_rules,
     placeholder_model_finding,
 };
-use crate::agent::depot::recipe::KnownAgent;
+use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::descriptor::{AgentOption, Localized, OptionKind};
 use crate::agent::pi_config::{
     ENV_KEY_FILE, NO_KEY_PLACEHOLDER, api_key_command, render_models, render_settings,
@@ -669,7 +669,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
             "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent",
             "/opt/homebrew/bin/pi",
         ],
-        recipe: None,
+        recipe: Some(recipe::PI_RECIPE),
     },
     install_command: INSTALL_COMMAND,
     docs_url: DOCS_URL,

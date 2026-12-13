@@ -3267,6 +3267,33 @@ message AgentDepot {
   // Der Verweis aus `key_origin`, etwa `secret-service:humanitl/agent-claude`;
   // leer ohne Schluessel.
   string key_ref = 22;
+  // Woran die Installation haengt (GitHub #202, PROTO_MINOR 67): die der
+  // installierten Version aus `manifest.json`, ohne eine die des Weges,
+  // den `agents.<id>.install` jetzt naehme. `UNSPECIFIED` ohne Rezept und
+  // bei einem Daemon vor Minor 67.
+  AgentInstallAnchor install_anchor = 23;
+  // Der wirksame Wert von `agents.<id>.install`: `verified` oder
+  // `vendor-script` (GitHub #202); leer bei einem Daemon vor Minor 67.
+  string install_path = 24;
+}
+
+// Woran eine Installation in Isolation haengt (GitHub #202): was das
+// Programm an seinen Anbieter bindet. Ein Client nennt es in Status und
+// Einrichtung mit eigenen Worten.
+enum AgentInstallAnchor {
+  // Unbekannt: kein Rezept, eine Version von vor Minor 67, oder ein Client
+  // kennt den Wert nicht.
+  AGENT_INSTALL_ANCHOR_UNSPECIFIED = 0;
+  // Die Signatur des Anbieters, vom Hintergrunddienst geprueft.
+  AGENT_INSTALL_ANCHOR_SIGNATURE = 1;
+  // Die Liste der Pruefsummen des Anbieters, vom Hintergrunddienst geprueft.
+  AGENT_INSTALL_ANCHOR_CHECKSUMS = 2;
+  // Der Digest eines unveraenderlichen GitHub-Releases, vom
+  // Hintergrunddienst geprueft.
+  AGENT_INSTALL_ANCHOR_RELEASE_DIGEST = 3;
+  // Das Installationsskript des Anbieters, ueber TLS vertraut wie die
+  // Anleitung des Anbieters; nur im Wartungslauf ausgefuehrt.
+  AGENT_INSTALL_ANCHOR_VENDOR_SCRIPT = 4;
 }
 
 // Wie sich ein Agent in einem Anmeldelauf anmeldet (GitHub #198), aus dem

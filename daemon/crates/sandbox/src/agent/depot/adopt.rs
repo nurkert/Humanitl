@@ -324,21 +324,109 @@ struct Budget {
     entries: usize,
 }
 
+/// What a takeover does beyond the rules of every tree (GitHub #202).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct TreeRules {
+    /// Paths relative to the tree's top that are left behind, with
+    /// everything under them: the shell profile files a vendor's installer
+    /// changed.
+    pub(crate) dropped: Vec<PathBuf>,
+    /// Where the tree's top lay inside the run's sandbox. An absolute link
+    /// to a place under it (a vendor's launcher in `~/.local/bin`) points
+    /// inside the tree and is taken over as the relative link to the same
+    /// place; any other absolute link is refused as always.
+    pub(crate) top_in_sandbox: Option<PathBuf>,
+}
+
+impl TreeRules {
+    /// The rules of a vendor installer's home (GitHub #202): `dropped` left
+    /// behind, absolute links into `top` made relative.
+    pub(crate) fn vendor_home(top: &Path, dropped: &[&str]) -> Self {
+        Self {
+            dropped: dropped.iter().map(PathBuf::from).collect(),
+            top_in_sandbox: Some(top.to_path_buf()),
+        }
+    }
+
+    /// The target a link at `child` with the target `link` is taken over
+    /// with: an absolute target inside the top becomes relative
+    /// ([`TreeRules::relative_link`]), any other stays as it is and is
+    /// judged as always.
+    fn taken_link(&self, child: &Path, link: PathBuf) -> PathBuf {
+        if link.is_absolute()
+            && let Some(relative) = self.relative_link(child, &link)
+        {
+            return relative;
+        }
+        link
+    }
+
+    /// The relative target an absolute link at `child` (relative to the
+    /// top) to `target` gets: the same place inside the tree, or `None`
+    /// when the target lies outside it or climbs with `..`.
+    fn relative_link(&self, child: &Path, target: &Path) -> Option<PathBuf> {
+        let rest = target.strip_prefix(self.top_in_sandbox.as_ref()?).ok()?;
+        if !rest
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        {
+            return None;
+        }
+        let depth = child
+            .parent()
+            .map_or(0, |parent| parent.components().count());
+        let mut out = PathBuf::new();
+        for _ in 0..depth {
+            out.push("..");
+        }
+        if rest.as_os_str().is_empty() {
+            out.push(".");
+        } else {
+            out.push(rest);
+        }
+        Some(out)
+    }
+}
+
 /// Copies the program tree under `src` into `dst` (a fresh, empty directory
 /// of the depot), checking every entry, and records the SHA-256 of every
-/// copied file by its relative path.
+/// copied file by its relative path; `rules` adds what a vendor installer's
+/// home needs ([`TreeRules::vendor_home`], GitHub #202).
 ///
 /// # Errors
 ///
 /// `AGENT_011` at the step `tree` with the first entry that fails.
-pub(crate) fn take_tree(
+pub(crate) fn take_tree_with(
     agent: &str,
     src: BorrowedFd<'_>,
     dst: &Path,
     files: &mut BTreeMap<String, String>,
+    rules: &TreeRules,
 ) -> Result<(), Diagnostic> {
     let mut budget = Budget::default();
-    copy_dir(agent, src, dst, Path::new(""), files, &mut budget)
+    copy_dir(agent, src, dst, Path::new(""), files, &mut budget, rules)
+}
+
+/// The path of the regular file `rel` names inside the staged tree `top`,
+/// relative to `top`, its links followed; `None` when it names nothing,
+/// something else than a regular file, or a place outside the tree. The
+/// tree's links were checked at the copy, and the tree is the daemon's own.
+pub(crate) fn resolve_inside(top: &Path, rel: &str) -> Option<String> {
+    let top = std::fs::canonicalize(top).ok()?;
+    let file = std::fs::canonicalize(top.join(rel)).ok()?;
+    let inside = file.strip_prefix(&top).ok()?.to_str()?.to_owned();
+    std::fs::symlink_metadata(&file)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|_| inside)
+}
+
+/// Whether the file `rel` names inside the staged tree `top` is executable
+/// by its owner.
+pub(crate) fn executable_inside(top: &Path, rel: &str) -> bool {
+    resolve_inside(top, rel).is_some_and(|file| {
+        std::fs::metadata(top.join(file)).is_ok_and(|meta| meta.permissions().mode() & 0o100 != 0)
+    })
 }
 
 fn copy_dir(
@@ -348,6 +436,7 @@ fn copy_dir(
     rel: &Path,
     files: &mut BTreeMap<String, String>,
     budget: &mut Budget,
+    rules: &TreeRules,
 ) -> Result<(), Diagnostic> {
     let refuse = |path: &Path, what: &str| {
         failed(
@@ -379,6 +468,10 @@ fn copy_dir(
             ));
         }
         let child = rel.join(&name);
+        // Left behind before anything of it is read (GitHub #202).
+        if rules.dropped.contains(&child) {
+            continue;
+        }
         if rel.as_os_str().is_empty() && name == OsStr::new(MANIFEST_FILE) {
             return Err(refuse(
                 &child,
@@ -400,12 +493,13 @@ fn copy_dir(
                     .map_err(|err| refuse(&child, &format!("cannot be opened ({err})")))?;
                 make_dir(&target)
                     .map_err(|err| refuse(&child, &format!("cannot be copied ({err})")))?;
-                copy_dir(agent, dir.as_fd(), &target, &child, files, budget)?;
+                copy_dir(agent, dir.as_fd(), &target, &child, files, budget, rules)?;
             }
             FileType::Symlink => {
                 let link = rustix::fs::readlinkat(src, name.as_os_str(), Vec::new())
                     .map_err(|err| refuse(&child, &format!("cannot be read ({err})")))?;
-                let link = PathBuf::from(OsString::from_vec(link.into_bytes()));
+                let link =
+                    rules.taken_link(&child, PathBuf::from(OsString::from_vec(link.into_bytes())));
                 let root = Path::new("/program");
                 if !link_stays_inside(root, &root.join(&child), &link) {
                     return Err(refuse(

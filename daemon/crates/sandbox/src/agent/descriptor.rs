@@ -241,7 +241,9 @@ pub const NO_INSTALL: &str = "the recipe of the isolated installation brings no 
 pub struct AgentCapabilities {
     /// Wie sich der Agent in einem Anmeldelauf anmeldet; `None` ohne Rezept.
     pub login_flow: Option<LoginFlow>,
-    /// `Ok` mit einer Installation im Rezept, sonst der Grund dagegen.
+    /// `Ok` mit einer Installation im Rezept, geprüft oder über das
+    /// Installationsskript des Anbieters (GitHub #202), sonst der Grund
+    /// dagegen.
     pub isolated_install: Result<(), &'static str>,
     /// Ob der Adapter eigene Anbieter erklärt
     /// ([`super::AgentAdapter::own_inference`]).
@@ -276,10 +278,14 @@ impl AgentCapabilities {
         let recipe = adapter.depot_recipe();
         Self {
             login_flow: recipe.map(|recipe| recipe.login),
+            // Either path counts (GitHub #202): a verified recipe or the
+            // vendor's own installer, run only in the maintenance run.
             isolated_install: match recipe {
                 None => Err(NO_RECIPE),
-                Some(recipe) if recipe.install.is_some() => Ok(()),
-                Some(recipe) => Err(recipe.install_refused.unwrap_or(NO_INSTALL)),
+                Some(recipe) => recipe
+                    .install_path(humanitl_config::AgentInstall::Verified)
+                    .map(|_| ())
+                    .map_err(|why| why.0),
             },
             own_inference: adapter.own_inference().is_some(),
             needs_model_server: adapter.uses_model_server(),
@@ -309,15 +315,12 @@ mod tests {
         assert_eq!(of("codex").login_flow, Some(LoginFlow::DeviceCode));
         assert_eq!(of("agy").login_flow, Some(LoginFlow::ApiKeyOnly));
         assert_eq!(of("opencode").login_flow, Some(LoginFlow::TerminalPrompt));
-        assert_eq!(of("pi").login_flow, None);
-        assert_eq!(of("pi").isolated_install, Err(NO_RECIPE));
-        assert_eq!(of("claude").isolated_install, Ok(()));
-        assert_eq!(
-            of("agy").isolated_install,
-            Err(crate::agent::depot::recipe::AGY_RECIPE
-                .install_refused
-                .unwrap())
-        );
+        // GitHub #202: pi and the Antigravity CLI install through the
+        // vendor's own installer.
+        assert_eq!(of("pi").login_flow, Some(LoginFlow::ApiKeyOnly));
+        for id in ["pi", "agy", "claude", "codex", "opencode"] {
+            assert_eq!(of(id).isolated_install, Ok(()), "{id}");
+        }
         assert!(of("opencode").own_inference && of("opencode").needs_model_server);
         assert!(!of("claude").own_inference && !of("claude").needs_model_server);
         assert!(of("pi").needs_model_server && !of("pi").own_inference);

@@ -3,7 +3,8 @@
 //! The operations, every one answered with the state afterwards:
 //!
 //! - `status`: per registered agent the effective source with origin and
-//!   lock, the installed version and signature from `manifest.json`, whether
+//!   lock, the installed version and signature from `manifest.json` and the
+//!   anchor of the install (GitHub #202), whether
 //!   a login lies there, the last write-back (HUM-520), the size, and whether
 //!   the running session uses it. Nothing here starts a program from the
 //!   depot (ADR-0023 point 2).
@@ -33,7 +34,7 @@ use humanitl_core::diagnostics::codes::{
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::agent::depot::seal::{self, CredentialKeys};
 use humanitl_sandbox::agent::depot::{
-    Depot, KnownAgent, LoginFlow, MaintenanceTask, account, known_agents,
+    Depot, InstallAnchor, KnownAgent, LoginFlow, MaintenanceTask, account, known_agents,
 };
 use humanitl_sandbox::{AdapterRegistry, AgentAdapter, AgentCapabilities};
 
@@ -397,10 +398,12 @@ fn agent_status(
         findings.push(no_recipe(agent));
     }
     let mut unusable = false;
+    let mut installed_anchor = None;
     if depot.exists() || source.source == AgentSource::Depot {
         match depot.installed() {
             Ok(installed) => {
                 out.version = installed.version;
+                installed_anchor = Some(installed_anchor_of(agent, &installed.manifest));
                 out.signature = installed.manifest.signature;
                 out.logged_in = depot.logged_in();
                 out.credentials_encrypted = seal::files_sealed(&depot);
@@ -422,6 +425,18 @@ fn agent_status(
         out.size_bytes = depot.size();
         out.versions = depot.versions();
     }
+    // Woran die Installation hängt (GitHub #202): die installierte Version,
+    // wie ihr Manifest es sagt (auch unbekannt); nur ohne Installation der
+    // Weg, den eine Installation jetzt nähme.
+    let wanted = config.agents.install(agent.id);
+    wanted.as_str().clone_into(&mut out.install_path);
+    let anchor = installed_anchor.unwrap_or_else(|| {
+        agent
+            .recipe
+            .and_then(|recipe| recipe.install_path(wanted).ok())
+            .and_then(|path| path.anchor())
+    });
+    out.install_anchor = anchor_to_proto(anchor).into();
     out.credential_writeback = config
         .agents
         .settings(agent.id)
@@ -443,6 +458,40 @@ fn agent_status(
     out
 }
 
+/// The anchor of an installed version (GitHub #202): the one its manifest
+/// records; for a version installed before #202, which has none, what the
+/// legacy fields say (a verified signature) or else the anchor of the
+/// agent's verified recipe, since before #202 only verified recipes
+/// installed. Never the path `agents.<id>.install` would take now; `None`
+/// when nothing says.
+fn installed_anchor_of(
+    agent: &KnownAgent,
+    manifest: &humanitl_sandbox::agent::depot::Manifest,
+) -> Option<InstallAnchor> {
+    if !manifest.anchor.is_empty() {
+        return InstallAnchor::parse(&manifest.anchor);
+    }
+    if manifest.signature == "verified" {
+        return Some(InstallAnchor::Signature);
+    }
+    agent
+        .recipe
+        .and_then(|recipe| recipe.install)
+        .and_then(|install| InstallAnchor::of(&install))
+}
+
+/// The anchor of an install on the wire (GitHub #202).
+#[must_use]
+pub fn anchor_to_proto(anchor: Option<InstallAnchor>) -> v1::AgentInstallAnchor {
+    match anchor {
+        None => v1::AgentInstallAnchor::Unspecified,
+        Some(InstallAnchor::Signature) => v1::AgentInstallAnchor::Signature,
+        Some(InstallAnchor::Checksums) => v1::AgentInstallAnchor::Checksums,
+        Some(InstallAnchor::ReleaseDigest) => v1::AgentInstallAnchor::ReleaseDigest,
+        Some(InstallAnchor::VendorScript) => v1::AgentInstallAnchor::VendorScript,
+    }
+}
+
 /// The state of a configuration run that waits for its confirmation.
 const CONFIRM: &str = "confirm";
 
@@ -461,10 +510,12 @@ fn actions_of(
     exists: bool,
     unusable: bool,
 ) -> v1::AgentActions {
+    // Either path installs (GitHub #202); which one the person chose
+    // decides `prepare`, with `AGENT_015` when the chosen one is missing.
     let installs = agent
         .recipe
         .as_ref()
-        .is_some_and(|recipe| recipe.install.is_some());
+        .is_some_and(|recipe| recipe.install.is_some() || recipe.vendor.is_some());
     let installed = !entry.version.is_empty();
     v1::AgentActions {
         install: installs && !installed && !unusable,

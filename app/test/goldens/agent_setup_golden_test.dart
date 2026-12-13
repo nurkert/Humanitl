@@ -5,7 +5,9 @@
 // eines isolierten Agenten ohne Installation, und Aktuell halten mit zwei
 // älteren Versionen. Dazu Installieren und Anmelden eines installierten
 // Agenten ohne Anmeldung, mit der Anmeldeform aus seinen Fähigkeiten
-// (GitHub #198). Je in den vier Varianten aus
+// (GitHub #198), und Installieren mit dem Installationsskript des
+// Anbieters, dessen Prüfung der Schritt vorher nennt (GitHub #202). Je in
+// den vier Varianten aus
 // `support/golden_variants.dart`.
 //
 // Erneuern mit `make goldens-update`.
@@ -80,6 +82,7 @@ AgentDepot _opencode({
   bool installed = true,
   bool loggedIn = true,
   AgentCapabilities? capabilities,
+  AgentInstallAnchor installAnchor = AgentInstallAnchor.unknown,
 }) => FakeAgents.fakeAgent(
   'opencode',
   'OpenCode',
@@ -93,6 +96,7 @@ AgentDepot _opencode({
   loginDeclared: true,
   sizeBytes: installed ? 96000000 : 0,
   capabilities: capabilities,
+  installAnchor: installAnchor,
 );
 
 Widget _window(
@@ -181,6 +185,20 @@ void main() {
     builder: (GoldenVariant variant) => _window(
       variant,
       depot: _opencode(installed: false, loggedIn: false),
+      step: SetupStepId.install,
+    ),
+  );
+
+  goldenVariants(
+    'start_agent_setup_install_vendor_script_1000',
+    constraints: const BoxConstraints.tightFor(width: 1000, height: 860),
+    builder: (GoldenVariant variant) => _window(
+      variant,
+      depot: _opencode(
+        installed: false,
+        loggedIn: false,
+        installAnchor: AgentInstallAnchor.vendorScript,
+      ),
       step: SetupStepId.install,
     ),
   );

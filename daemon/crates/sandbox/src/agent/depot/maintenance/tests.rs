@@ -16,12 +16,12 @@ use std::path::{Path, PathBuf};
 use humanitl_config::{Env, Paths};
 use humanitl_core::diagnostics::codes::{AGENT_008, AGENT_011, AGENT_018};
 use humanitl_core::ids::SessionId;
-use humanitl_core::{Diagnostic, HostName, Method, Scheme};
+use humanitl_core::{Diagnostic, FixAction, HostName, Method, Scheme};
 use sha2::{Digest as _, Sha256};
 
 use super::*;
 use crate::agent::depot::InstallHost;
-use crate::agent::depot::recipe::{DepotRecipe, LoginFlow, SignedManifest};
+use crate::agent::depot::recipe::{DepotRecipe, InstallAnchor, LoginFlow, SignedManifest};
 use crate::agent::depot::store::CURRENT_LINK;
 use crate::agent::depot::store::tests::uid;
 
@@ -65,6 +65,7 @@ static SIGNED: KnownAgent = KnownAgent {
             source: "https://downloads.standin.test/releases",
         }),
         install_refused: None,
+        vendor: None,
         config_refused: None,
         login: LoginFlow::ApiKeyOnly,
         credential_format: None,
@@ -99,6 +100,7 @@ static UNSIGNED: KnownAgent = KnownAgent {
             source: "https://downloads.standin.test/releases",
         }),
         install_refused: None,
+        vendor: None,
         config_refused: None,
         login: LoginFlow::ApiKeyOnly,
         credential_format: None,
@@ -166,6 +168,7 @@ impl Fixture {
                 task,
                 version,
                 session: self.session,
+                install: humanitl_config::AgentInstall::default(),
             },
             agent,
             self.depot(agent),
@@ -1214,6 +1217,7 @@ fn the_rules_allow_only_the_recipes_hosts_and_only_in_this_session() {
             task: MaintenanceTask::Install,
             version: None,
             session: fixture.session,
+            install: humanitl_config::AgentInstall::default(),
         },
         claude,
         fixture.depot(claude),
@@ -1285,6 +1289,7 @@ fn the_platform_must_be_one_the_vendor_builds_for() {
             task: MaintenanceTask::Install,
             version: None,
             session: fixture.session,
+            install: humanitl_config::AgentInstall::default(),
         },
         &SIGNED,
         fixture.depot(&SIGNED),
@@ -1294,31 +1299,71 @@ fn the_platform_must_be_one_the_vendor_builds_for() {
     assert_eq!(found.code, humanitl_core::diagnostics::codes::AGENT_015);
 }
 
-/// `agy` has no install recipe (HUM-566, point 3): the finding names the
-/// reason with its evidence, not a general sentence.
+/// `agy` has no verified install recipe (HUM-566, point 3), and its only
+/// path is the vendor's install script (GitHub #202): with
+/// `agents.agy.install = "verified"` the install takes that path, and an
+/// agent whose recipe has no vendor's installer chosen with `vendor-script`
+/// is `AGENT_015` with the reason and the way back. The verified path's
+/// reason against `agy` keeps its evidence.
 #[test]
 fn an_agent_without_an_install_recipe_is_agent_015_with_its_reason() {
     let fixture = Fixture::new();
-    let found = prepare_at(
+    let run = prepare_at(
         &MaintenanceRequest {
             paths: &fixture.paths,
             agent: "agy",
             task: MaintenanceTask::Install,
             version: None,
             session: fixture.session,
+            install: humanitl_config::AgentInstall::Verified,
         },
         fixture.depot(crate::agent::depot::recipe::known("agy").unwrap()),
         Some(HostPlatform::LinuxX64),
     )
+    .unwrap();
+    let Maintenance::Run(run) = run else {
+        panic!("a run");
+    };
+    assert_eq!(run.anchor(), Some(InstallAnchor::VendorScript));
+    drop(run);
+    // A verified recipe without a vendor's installer, under a known id so
+    // the fix is a setting the configuration takes.
+    let verified_only: &'static KnownAgent = Box::leak(Box::new(KnownAgent {
+        id: "claude",
+        ..SIGNED
+    }));
+    let found = prepare_for(
+        &MaintenanceRequest {
+            paths: &fixture.paths,
+            agent: verified_only.id,
+            task: MaintenanceTask::Install,
+            version: None,
+            session: fixture.session,
+            install: humanitl_config::AgentInstall::VendorScript,
+        },
+        verified_only,
+        fixture.depot(verified_only),
+        Some(HostPlatform::LinuxX64),
+    )
     .unwrap_err();
     assert_eq!(found.code, humanitl_core::diagnostics::codes::AGENT_015);
+    assert!(found.why.contains("vendor-script"), "{}", found.why);
+    assert!(
+        matches!(&found.fix, Some(FixAction::ChangeSetting { key, value })
+            if key == "agents.claude.install" && value == "verified"),
+        "{:?}",
+        found.fix
+    );
     for part in [
         "antigravity.google/cli/install.sh",
         "no way to fetch a chosen one",
         "storage.googleapis.com",
         "SHA-512",
     ] {
-        assert!(found.why.contains(part), "{part}: {}", found.why);
+        assert!(
+            crate::agent::depot::recipe::AGY_INSTALL_REFUSED.contains(part),
+            "{part}"
+        );
     }
     assert!(!fixture.agents().join("agy").exists());
 }

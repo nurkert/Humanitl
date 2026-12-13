@@ -6534,6 +6534,7 @@ mixin FakeAgents {
     AgentCapabilities? capabilities,
     AgentKeyOrigin keyOrigin = AgentKeyOrigin.none,
     String keyRef = '',
+    AgentInstallAnchor installAnchor = AgentInstallAnchor.unknown,
   }) => withActions(
     AgentDepot(
       agent: agent,
@@ -6557,6 +6558,10 @@ mixin FakeAgents {
       capabilities: capabilities,
       keyOrigin: keyOrigin,
       keyRef: keyRef,
+      installAnchor: installAnchor,
+      installPath: installAnchor == AgentInstallAnchor.unknown
+          ? ''
+          : 'verified',
     ),
     loginDeclared: loginDeclared,
   );
@@ -6697,6 +6702,8 @@ mixin FakeAgents {
             capabilities: entry.capabilities,
             keyOrigin: entry.keyOrigin,
             keyRef: entry.keyRef,
+            installAnchor: entry.installAnchor,
+            installPath: entry.installPath,
           ),
         );
       case AgentsOpKind.install:
@@ -6876,6 +6883,8 @@ mixin FakeAgents {
     capabilities: entry.capabilities,
     keyOrigin: keyOrigin ?? entry.keyOrigin,
     keyRef: keyRef ?? entry.keyRef,
+    installAnchor: entry.installAnchor,
+    installPath: entry.installPath,
   );
 
   /// `set_encryption` as the daemon does it (HUM-523): refused without a

@@ -54,6 +54,7 @@ static PACKAGE: KnownAgent = KnownAgent {
             source: "https://downloads.standin.test/releases",
         }),
         install_refused: None,
+        vendor: None,
         config_refused: None,
         login: LoginFlow::ApiKeyOnly,
         credential_format: None,

@@ -27,6 +27,7 @@ import '../../../../core/ui/agents/agent_inset.dart';
 import '../../../../core/ui/agents/agent_run_panel.dart';
 import '../../../../core/ui/agents/agent_version_picker.dart';
 import '../../../../core/ui/agents/agent_key_field.dart';
+import '../../../../core/ui/agents/install_anchor.dart';
 import 'agent_remove_confirm.dart';
 
 /// The question or choice open under the buttons of a card.
@@ -448,15 +449,21 @@ class _Facts extends StatelessWidget {
                       style: tokens.typography.mono12.tinted(tokens.colors.fg0),
                     ),
                     SizedBox(width: tokens.spacing.x2),
-                    HBadge(
-                      key: ValueKey<String>('agent-signature-$agent'),
-                      text: verified
-                          ? l10n.settingsAgentsSignatureVerified
-                          : l10n.settingsAgentsSignatureNone,
-                      color: verified
-                          ? tokens.state.allowed
-                          : tokens.colors.warning,
-                    ),
+                    if (entry.installAnchor != AgentInstallAnchor.unknown)
+                      InstallAnchorBadge(
+                        key: ValueKey<String>('agent-signature-$agent'),
+                        anchor: entry.installAnchor,
+                      )
+                    else
+                      HBadge(
+                        key: ValueKey<String>('agent-signature-$agent'),
+                        text: verified
+                            ? l10n.settingsAgentsSignatureVerified
+                            : l10n.settingsAgentsSignatureNone,
+                        color: verified
+                            ? tokens.state.allowed
+                            : tokens.colors.warning,
+                      ),
                   ],
                 )
               : Text(

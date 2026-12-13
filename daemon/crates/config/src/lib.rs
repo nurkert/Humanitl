@@ -93,7 +93,7 @@ pub use crate::validate::{
 };
 
 pub use crate::agents::{
-    AgentInference, AgentOptionValue, AgentSource, AgentSourceSettings, AgentsConfig,
+    AgentInference, AgentInstall, AgentOptionValue, AgentSource, AgentSourceSettings, AgentsConfig,
     EffectiveSource, KeyOrigin, LockScope, Locked, SourceLock, SourceOrigin, apply_own_key,
     effective_source, key_origin, own_key_ref,
 };
