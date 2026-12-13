@@ -199,11 +199,10 @@ pub const DEFS: &[Def] = &[
     // Wartungsläufe über `Agents`; die Schlüssel `agents.*` zeichnet die
     // Zeile selbst, darum stehen sie in `catalog/hidden.toml`.
     Def::key("agents.depot", "agents", Control::Special),
-    // Wohin `OpenCode` seine Inferenz schickt (GitHub #112), mit den Werten
-    // der Aufzählung des Schemas. Eine Zeile nur für einen Agenten, dessen
-    // Adapter eigene Provider kennt (`AgentAdapter::own_inference`); die
-    // übrigen `agents.<id>.inference` stehen in `catalog/hidden.toml`.
-    Def::key("agents.opencode.inference", "agents", Control::Choice).next(),
+    // Wohin ein Agent seine Inferenz schickt (GitHub #112) und seine eigenen
+    // Optionen (GitHub #199) haben keine Zeile hier: Der Dienst zeichnet sie
+    // je Agent aus dessen Beschreibung ([`agent_row`]), für jeden Agenten,
+    // dessen Adapter eigene Provider oder Optionen erklärt.
     Def::key("sandbox.work_dir", "sandbox", Control::Path).next(),
     Def::key("sandbox.mode", "sandbox", Control::Choice).next(),
     // Welche Backends es gibt und welche wählbar sind, sagt
@@ -330,7 +329,7 @@ pub struct Choice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// Schlüssel oder Kennung der Zeile.
-    pub id: &'static str,
+    pub id: String,
     /// Die Kategorie.
     pub category: &'static str,
     /// Die Stelle in der Kategorie, ab 0.
@@ -509,7 +508,7 @@ pub fn catalog_for(language: Language, macos: bool) -> Catalog {
                 .unwrap_or_default();
             let title = pick(|texts| &texts.title);
             Entry {
-                id: def.id,
+                id: def.id.to_owned(),
                 category: def.category,
                 order: this,
                 title: if title.is_empty() {
@@ -542,6 +541,74 @@ pub fn catalog_for(language: Language, macos: bool) -> Catalog {
         language,
         categories,
         entries,
+    }
+}
+
+/// Die Vorlage der Zeile `agents.<id>.inference` (GitHub #199): Ihre Texte
+/// stehen in den Sprachdateien unter diesem Namen, mit `{agent}` für den
+/// Produktnamen. Der Dienst zeichnet daraus eine Zeile je Agent, dessen
+/// Adapter eigene Provider erklärt ([`agent_inference_entry`]).
+pub const AGENT_INFERENCE_TEMPLATE: &str = "agents.*.inference";
+
+/// Die Vorlagen der Zeilen je Agent, die die Sprachdateien nennen dürfen,
+/// ohne dass [`DEFS`] sie führt.
+pub const AGENT_ROW_TEMPLATES: &[&str] = &[AGENT_INFERENCE_TEMPLATE];
+
+/// Der Platzhalter des Produktnamens in den Texten einer Vorlage.
+pub const AGENT_PLACEHOLDER: &str = "{agent}";
+
+/// Die Zeile `agents.<agent>.inference` in `language` (GitHub #112, #199),
+/// aus der Vorlage [`AGENT_INFERENCE_TEMPLATE`], mit `display` als
+/// Produktnamen. Die Werte sind die der Aufzählung des Schemas; Ordnung und
+/// Kategorie setzt der Aufrufer, wenn er sie an den Katalog hängt.
+#[must_use]
+pub fn agent_inference_entry(language: Language, agent: &str, display: &str) -> Entry {
+    let id = format!("agents.{agent}.inference");
+    let own = texts(language);
+    let source = texts(Language::En);
+    let mine = own.entries.get(AGENT_INFERENCE_TEMPLATE);
+    let english = source.entries.get(AGENT_INFERENCE_TEMPLATE);
+    let named = |text: &str| text.replace(AGENT_PLACEHOLDER, display);
+    let pick = |of: fn(&EntryTexts) -> &String| {
+        named(
+            &mine
+                .map(of)
+                .filter(|text| !text.is_empty())
+                .or_else(|| english.map(of))
+                .cloned()
+                .unwrap_or_default(),
+        )
+    };
+    let keywords = mine
+        .map(|texts| texts.keywords.clone())
+        .filter(|words| !words.is_empty())
+        .or_else(|| english.map(|texts| texts.keywords.clone()))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|word| named(&word))
+        .collect();
+    let field = schema::field(&id);
+    Entry {
+        category: "agents",
+        order: 0,
+        title: pick(|texts| &texts.title),
+        help: pick(|texts| &texts.help),
+        details: pick(|texts| &texts.details),
+        keywords,
+        control: Control::Choice,
+        choices: field
+            .and_then(|field| field.allowed.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|value| Choice {
+                title: named(&choice_title(own, source, AGENT_INFERENCE_TEMPLATE, &value)),
+                value,
+            })
+            .collect(),
+        next_session: true,
+        tier: field.map_or(Tier::Advanced, |field| field.tier),
+        client: Client::All,
+        id,
     }
 }
 

@@ -1603,13 +1603,14 @@ registry! {
         "No fix when a mounted `node` is only missing from the path: the sentence names the `PATH` line for `[sandbox.env]` in `config.toml`, since `humanitl config set` writes no entry of that table (HUM-507); `CopyCommand` that installs the host's `node` under `/usr/local/bin` when it is not mounted, the installer of pi when the `#!` line names an absolute `node` outside the mounts, otherwise `OpenUrl` to the Node.js download page (pi needs 22.19 or newer).";
 
     // HUM-309: pi's web extension.
-    /// `agent.pi.web_access = "on"`, and the sandbox finds no package
+    /// `agents.pi.options.web_access = "on"` (before GitHub #199
+    /// `agent.pi.web_access`), and the sandbox finds no package
     /// `pi-web-access` where a global npm install puts it (next to pi, under
     /// `/usr/local/lib/node_modules` or `/usr/lib/node_modules`). A warning:
     /// pi starts without the web tools. With `auto` a missing package says
     /// nothing; undecidable lookups produce no finding (HUM-309).
     AGENT_007 => "agent", "pi web extension not installed", "#agent_007",
-        "`agent.pi.web_access` is `on`, and no directory the sandbox reaches holds the package `pi-web-access`. pi starts without `web_search` and `fetch_content`.",
+        "`agents.pi.options.web_access` is `on`, and no directory the sandbox reaches holds the package `pi-web-access`. pi starts without `web_search` and `fetch_content`.",
         "`CopyCommand` with `sudo npm install -g --ignore-scripts pi-web-access`, which puts the package under `/usr/local`, where the sandbox sees it read-only.";
 
     // HUM-350: the disposable sandbox.
@@ -2145,6 +2146,14 @@ registry! {
     AGENT_021 => "agent", "Program for installing an agent is missing", "#agent_021",
         "Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each. Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.",
         "`CopyCommand` with the install command of the system's package manager (`sudo apt install …`, `sudo dnf install …`, `sudo pacman -S …`, `sudo zypper install …`) where `/etc/os-release` names the family and the package of every missing program is known; otherwise none, and the sentence says why: install the named programs with the system's own package manager, then run the install again.";
+    // GitHub #199: the own key of an agent.
+    /// A session's agent has its own key (`agents.<id>.api_key_ref`) and
+    /// speaks to its own provider, while a model server was named for this
+    /// session (`--llm`, `Start.llm_server`, `Plan.llm_server`, a profile or
+    /// the project): the server is not used. A notice, never a stop.
+    LLM_015 => "llm", "Model server not used: the agent has its own key", "#llm_015",
+        "The agent of this session has an access key of its own (`agents.<id>.api_key_ref`), so its session speaks to the agent's own provider with that key and not to a model server. The model server named for this session is not used, and its key goes nowhere. The sentence names the server and the agent.",
+        "`CopyCommand` with `humanitl agents key remove AGENT`, after which the agent takes the model server and its key again.";
 }
 
 /// Sucht einen Code im Register.

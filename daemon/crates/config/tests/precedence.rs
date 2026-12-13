@@ -1578,36 +1578,124 @@ fn a_harmless_variable_in_sandbox_env_still_passes() {
     );
 }
 
-/// HUM-309: `agent.pi.web_access` defaults to `auto`, takes `on` and `off`
-/// from the environment, and a file with any other value does not load.
+/// GitHub #199: `agent.pi.web_access` (HUM-309) moved to the agent's own
+/// options, `agents.pi.options.web_access`. The old name still works from a
+/// file and from the environment, lands under the new name and says so
+/// (`CONFIG_005`, with the command that writes the new name). Which values
+/// pi takes is the adapter's business; the start refuses an unknown one.
 #[test]
-fn pi_web_access_defaults_to_auto_and_refuses_other_values() {
-    use humanitl_config::PiWebAccess;
+fn the_old_pi_web_access_is_read_as_the_agent_option_and_says_so() {
+    use humanitl_config::AgentOptionValue;
+
+    fn option(resolved: &humanitl_config::Resolved) -> Option<AgentOptionValue> {
+        resolved
+            .config
+            .agents
+            .settings("pi")
+            .and_then(|settings| settings.options.get("web_access").cloned())
+    }
 
     let resolved = expect_ok(&Sources::empty());
-    assert_eq!(resolved.config.agent.pi.web_access, PiWebAccess::Auto);
+    assert_eq!(
+        option(&resolved),
+        None,
+        "unset, the adapter's default holds"
+    );
 
-    for (text, expected) in [("on", PiWebAccess::On), ("off", PiWebAccess::Off)] {
-        let sources =
-            Sources::empty().with_env(Env::from_pairs([("HUMANITL_AGENT__PI__WEB_ACCESS", text)]));
-        assert_eq!(
-            expect_ok(&sources).config.agent.pi.web_access,
-            expected,
-            "{text}"
-        );
-    }
+    let sources =
+        Sources::empty().with_env(Env::from_pairs([("HUMANITL_AGENT__PI__WEB_ACCESS", "on")]));
+    let resolved = expect_ok(&sources);
+    assert_eq!(
+        option(&resolved),
+        Some(AgentOptionValue::Text("on".to_owned()))
+    );
 
     let dir = tempfile::tempdir().expect("a temporary directory");
     let file = dir.path().join("config.toml");
-    std::fs::write(&file, "[agent.pi]\nweb_access = \"yes\"\n").expect("write the file");
+    std::fs::write(&file, "[agent.pi]\nweb_access = \"off\"\n").expect("write the file");
     let sources = Sources {
-        global_toml: Some(file),
+        global_toml: Some(file.clone()),
         ..Sources::empty()
     };
+    let resolved = expect_ok(&sources);
+    assert_eq!(
+        option(&resolved),
+        Some(AgentOptionValue::Text("off".to_owned()))
+    );
+    assert_eq!(
+        resolved.origin("agents.pi.options.web_access"),
+        Some(&humanitl_config::Origin::Global)
+    );
+    let notice = resolved
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.why.contains("agent.pi.web_access"))
+        .expect("the load says that the old name was read");
+    assert_eq!(notice.code.as_str(), "CONFIG_005");
+    assert!(
+        notice.why.contains("agents.pi.options.web_access"),
+        "{}",
+        notice.why
+    );
+    assert!(
+        format!("{:?}", notice.fix).contains("agents.pi.options.web_access"),
+        "{:?}",
+        notice.fix
+    );
+
+    // The new name wins over the old one in the same file.
+    std::fs::write(
+        &file,
+        "[agent.pi]\nweb_access = \"off\"\n[agents.pi.options]\nweb_access = \"on\"\n",
+    )
+    .expect("write the file");
+    let resolved = expect_ok(&sources);
+    assert_eq!(
+        option(&resolved),
+        Some(AgentOptionValue::Text("on".to_owned()))
+    );
+
+    // An option is a scalar: a table under its name does not load.
+    std::fs::write(&file, "[agents.pi.options.web_access]\nx = 1\n").expect("write the file");
     let diagnostic = expect_err(&sources);
     assert!(
-        diagnostic.why.contains("agent.pi.web_access"),
+        diagnostic.why.contains("agents.pi.options.web_access"),
         "{}",
         diagnostic.why
     );
+}
+
+/// GitHub #199: a higher level replaces only the options it names, never
+/// the agent's whole table of options.
+#[test]
+fn an_agent_option_is_merged_per_name_across_levels() {
+    use humanitl_config::AgentOptionValue;
+
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let file = dir.path().join("config.toml");
+    std::fs::write(
+        &file,
+        "[agents.pi.options]\nweb_access = \"off\"\nother = true\n",
+    )
+    .expect("write the file");
+    let sources = Sources {
+        global_toml: Some(file),
+        ..Sources::empty()
+    }
+    .with_env(Env::from_pairs([(
+        "HUMANITL_AGENTS__PI__OPTIONS__OTHER",
+        "false",
+    )]));
+    let resolved = expect_ok(&sources);
+    let options = &resolved
+        .config
+        .agents
+        .settings("pi")
+        .expect("pi is a known agent")
+        .options;
+    assert_eq!(
+        options.get("web_access"),
+        Some(&AgentOptionValue::Text("off".to_owned()))
+    );
+    assert_eq!(options.get("other"), Some(&AgentOptionValue::Bool(false)));
 }

@@ -11,7 +11,7 @@ import 'package:flutter/widgets.dart';
 import '../../../../core/domain/domain.dart';
 import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
-import '../secret_field.dart';
+import '../../../../core/ui/secret_field.dart';
 import 'server_form.dart';
 
 /// The key part of [form].

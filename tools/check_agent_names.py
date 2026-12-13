@@ -101,25 +101,6 @@ ALLOWED: tuple[Allowed, ...] = (
         "the crate root re-exports the adapter types",
     ),
     Allowed(
-        ("daemon/crates/config/src/catalog.rs",),
-        re.compile(r'^Def::key\("agents\.\w+\.inference", "agents", Control::Choice\)\.next\(\),$'),
-        "the one settings row of an agent with its own providers (GitHub #112); "
-        "the rows are a const table the config crate cannot derive",
-    ),
-    Allowed(
-        (
-            "daemon/crates/config/src/model.rs",
-            "daemon/crates/ipc/src/sandbox.rs",
-            "daemon/bin/humanitl/src/cmd/sandbox.rs",
-        ),
-        re.compile(
-            r"^(?:pub )?\w+: \w+AgentConfig(?:::default\(\))?,$"
-            r"|\(config\.agent\.\w+\.web_access\)$"
-        ),
-        "the settings only the pi adapter reads (`agent.pi.*`, HUM-309): the field "
-        "in AgentRef and its two readers; the setting names must not change",
-    ),
-    Allowed(
         ("daemon/crates/sandbox/src/agent/briefing.rs",),
         re.compile(r'"(?:\.\./)*agents/\w+/briefing\.(?:en|de)\.md"'),
         "the shared briefing template still lives under agents/opencode/ in the "

@@ -229,12 +229,60 @@ pub fn is_form_key(key: &str) -> bool {
     if FORM_KEYS.contains(&key) || key == "agents.source" {
         return true;
     }
+    // Auch ein Name, den der Adapter nicht erklärt: `SetConfig` nimmt den
+    // Schlüssel an und lehnt ihn in [`check_declared_option`] mit Grund ab.
+    if option_key(key).is_some() {
+        return true;
+    }
     key.strip_prefix("agents.")
         .and_then(|rest| rest.split_once('.'))
         .is_some_and(|(agent, leaf)| {
             humanitl_config::agents::KNOWN_AGENTS.contains(&agent)
                 && matches!(leaf, "source" | "credential_writeback" | "inference")
         })
+}
+
+/// Der Adapter und der Name hinter `key` (`agents.<id>.options.<name>`,
+/// GitHub #199); `None` für jeden anderen Schlüssel und für einen Agenten,
+/// den das Register nicht kennt.
+fn option_key(key: &str) -> Option<(&'static humanitl_sandbox::AgentDescriptor, &str)> {
+    let (agent, rest) = key.strip_prefix("agents.")?.split_once('.')?;
+    let name = rest.strip_prefix("options.")?;
+    let descriptor = AdapterRegistry::builtin()
+        .descriptors()
+        .find(|descriptor| descriptor.id() == agent)?;
+    Some((descriptor, name))
+}
+
+/// Prüft den Wert einer eigenen Option gegen ihre Erklärung (GitHub #199),
+/// bevor er in `config.toml` geht: dieselbe Prüfung wie beim Start
+/// ([`humanitl_sandbox::agent::descriptor::check_options`]). Ein Name, den
+/// der Adapter nicht erklärt, wird abgelehnt und nicht geschrieben: Sonst
+/// scheiterte danach jeder Start des Agenten an einem Tippfehler.
+///
+/// # Errors
+///
+/// `CONFIG_003` von [`humanitl_sandbox::agent::descriptor::check_options`].
+pub fn check_declared_option(key: &str, value: &serde_json::Value) -> Result<(), Diagnostic> {
+    let Some((descriptor, name)) = option_key(key) else {
+        return Ok(());
+    };
+    let value = match value {
+        serde_json::Value::Bool(flag) => humanitl_config::AgentOptionValue::Bool(*flag),
+        serde_json::Value::Number(number) => number.as_i64().map_or_else(
+            || humanitl_config::AgentOptionValue::Text(number.to_string()),
+            humanitl_config::AgentOptionValue::Integer,
+        ),
+        other => humanitl_config::AgentOptionValue::Text(
+            other
+                .as_str()
+                .map_or_else(|| other.to_string(), ToOwned::to_owned),
+        ),
+    };
+    humanitl_sandbox::agent::descriptor::check_options(
+        descriptor,
+        &std::collections::BTreeMap::from([(name.to_owned(), value)]),
+    )
 }
 
 /// Refuses an `agent.adapter` that names no built-in adapter (HUM-274).
@@ -273,6 +321,7 @@ fn set_form_value(
     expected_server: &str,
 ) -> Result<(), Diagnostic> {
     let (field, value) = form_value(key, text)?;
+    check_declared_option(key, &value)?;
     let mut toml_value = to_toml(field, &value)?;
     let file = paths.config_path();
     // Ein gewählter Ordner wird geprüft und in seiner aufgelösten Form
@@ -631,8 +680,8 @@ pub fn catalog_for(
             .into_iter()
             .filter(|entry| entry.id != "sandbox.mode" || scope.offers_disposable)
             .map(|entry| {
-                let origin = origin_of(entry.id);
-                let lock = lock_of(entry.id, scope);
+                let origin = origin_of(&entry.id);
+                let lock = lock_of(&entry.id, scope);
                 // Eine gesperrte Zeile zeigt die Ebene der Firma, mit dem,
                 // der sperrt (#175); sonst die Herkunft des Werts.
                 let (origin_label, origin_short_label) = match &lock {
@@ -643,14 +692,14 @@ pub fn catalog_for(
                     None => (origin.label, origin.short_label),
                 };
                 v1::SettingsEntry {
-                    id: entry.id.to_owned(),
+                    id: entry.id.clone(),
                     category: entry.category.to_owned(),
                     order: entry.order,
                     origin: origin.origin,
                     origin_label,
                     origin_short_label,
                     lock,
-                    in_project_choice: humanitl_config::is_choice_key(entry.id),
+                    in_project_choice: humanitl_config::is_choice_key(&entry.id),
                     title: entry.title,
                     help: entry.help,
                     details: entry.details,
@@ -678,6 +727,11 @@ pub fn catalog_for(
 /// Produktname aus seiner Beschreibung, in der Reihenfolge des Registers.
 /// Die Sprachdateien nennen keinen Agenten; ein Produktname wird nicht
 /// übersetzt.
+///
+/// Dazu die Zeilen je Agent aus seiner Beschreibung (GitHub #199): wohin er
+/// seine Inferenz schickt, für jeden Agenten, dessen Adapter eigene
+/// Provider erklärt, und jede eigene Option, die sein Adapter erklärt. Sie
+/// stehen am Ende der Kategorie `agents`, in der Reihenfolge des Registers.
 #[must_use]
 pub fn named_agents(mut built: catalog::Catalog, registry: &AdapterRegistry) -> catalog::Catalog {
     for entry in &mut built.entries {
@@ -691,7 +745,88 @@ pub fn named_agents(mut built: catalog::Catalog, registry: &AdapterRegistry) -> 
                 .collect();
         }
     }
+    let rows = agent_rows(built.language, registry);
+    let mut order = built
+        .entries
+        .iter()
+        .filter(|entry| entry.category == AGENTS_CATEGORY)
+        .map(|entry| entry.order.saturating_add(1))
+        .max()
+        .unwrap_or(0);
+    let at = built
+        .entries
+        .iter()
+        .rposition(|entry| entry.category == AGENTS_CATEGORY)
+        .map_or(built.entries.len(), |last| last.saturating_add(1));
+    let rows: Vec<catalog::Entry> = rows
+        .into_iter()
+        .map(|mut row| {
+            row.order = order;
+            order = order.saturating_add(1);
+            row
+        })
+        .collect();
+    built.entries.splice(at..at, rows);
     built
+}
+
+/// Die Kategorie der Zeilen je Agent.
+const AGENTS_CATEGORY: &str = "agents";
+
+/// Die Zeilen je Agent aus den Beschreibungen des Registers (GitHub #199).
+fn agent_rows(language: Language, registry: &AdapterRegistry) -> Vec<catalog::Entry> {
+    use humanitl_sandbox::agent::descriptor::OptionKind;
+    let mut rows = Vec::new();
+    for id in registry.ids() {
+        let Some(adapter) = registry.get(id) else {
+            continue;
+        };
+        let descriptor = adapter.descriptor();
+        if adapter.own_inference().is_some() {
+            rows.push(catalog::agent_inference_entry(
+                language,
+                descriptor.id(),
+                descriptor.display_name(),
+            ));
+        }
+        for option in descriptor.options {
+            let text = |localized: humanitl_sandbox::agent::descriptor::Localized| match language {
+                Language::En => localized.en.to_owned(),
+                Language::De => localized.de.to_owned(),
+            };
+            let (control, choices) = match option.kind {
+                OptionKind::Switch => (catalog::Control::Switch, Vec::new()),
+                OptionKind::Choice(values) => (
+                    catalog::Control::Choice,
+                    values
+                        .iter()
+                        .map(|value| catalog::Choice {
+                            value: (*value).to_owned(),
+                            title: (*value).to_owned(),
+                        })
+                        .collect(),
+                ),
+            };
+            rows.push(catalog::Entry {
+                id: format!("agents.{}.options.{}", descriptor.id(), option.name),
+                category: AGENTS_CATEGORY,
+                order: 0,
+                title: text(option.title),
+                help: text(option.help),
+                details: String::new(),
+                keywords: vec![
+                    descriptor.display_name().to_owned(),
+                    option.name.replace('_', " "),
+                ],
+                control,
+                choices,
+                next_session: true,
+                tier: humanitl_config::tier::Tier::Advanced,
+                client: catalog::Client::All,
+            });
+        }
+    }
+    rows
 }
 
 /// Die Sperre eines Eintrags: eine der Firmenvorgabe, sonst die der Quelle
@@ -1152,7 +1287,11 @@ mod tests {
     fn every_visible_row_that_writes_through_set_config_is_admitted() {
         use humanitl_config::catalog::{Client, Control};
         for macos in [false, true] {
-            for entry in catalog::catalog_for(Language::En, macos).entries {
+            let built = named_agents(
+                catalog::catalog_for(Language::En, macos),
+                &AdapterRegistry::builtin(),
+            );
+            for entry in built.entries {
                 let writes = matches!(
                     entry.control,
                     Control::Switch
@@ -1168,12 +1307,33 @@ mod tests {
                     continue;
                 }
                 assert!(
-                    is_form_key(entry.id) || entry.id.starts_with(SANDBOX_ENV_PREFIX),
+                    is_form_key(&entry.id) || entry.id.starts_with(SANDBOX_ENV_PREFIX),
                     "{} is a visible row, but SetConfig refuses it",
                     entry.id
                 );
             }
         }
+    }
+
+    /// GitHub #199, review: an option the adapter does not declare and a
+    /// value outside the declared ones are refused and never written; the
+    /// declared option is written. Mutation proof: `check_declared_option`
+    /// that passes undeclared names writes the typo and turns this red.
+    #[test]
+    fn an_undeclared_option_is_refused_before_it_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        for (key, value) in [
+            ("agents.pi.options.web_acess", "off"),
+            ("agents.pi.options.web_access", "of"),
+        ] {
+            let refused = set(&paths, key, value).unwrap_err();
+            assert_eq!(refused.code, CONFIG_003, "{key}");
+            assert!(!paths.config_path().exists(), "{key} was written");
+        }
+        set(&paths, "agents.pi.options.web_access", "off").unwrap();
+        let written = std::fs::read_to_string(paths.config_path()).unwrap();
+        assert!(written.contains("web_access = \"off\""), "{written}");
     }
 
     /// GitHub #131: Die eigenen Provider eines Agenten an- und abschalten.

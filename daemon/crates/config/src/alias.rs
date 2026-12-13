@@ -166,6 +166,43 @@ pub static RETIRED: &[Retired] = &[
     },
 ];
 
+/// Die Optionen eines Agenten, die bis GitHub #199 unter `agent.<id>.<name>`
+/// standen und seitdem `agents.<id>.options.<name>` heißen. Der alte Name
+/// wirkt weiter, für jeden Agenten der Tabelle in `humanitl-core`, und das
+/// Laden sagt dazu, wie er heute heißt (`CONFIG_005`). Hier steht nur der
+/// Name der Option, kein Agent: Welche Optionen ein Agent hat, erklärt sein
+/// Adapter.
+pub const MOVED_AGENT_OPTIONS: &[&str] = &["web_access"];
+
+/// Das Issue, das die Optionen der Agenten verschoben hat.
+const MOVED_AGENT_OPTIONS_SINCE: &str = "GitHub #199";
+
+/// Alle Aliasse: [`ALIASES`] und die verschobenen Optionen der Agenten
+/// ([`MOVED_AGENT_OPTIONS`]), sortiert nach dem alten Pfad.
+#[must_use]
+pub fn all() -> &'static [Alias] {
+    static ALL: std::sync::OnceLock<Vec<Alias>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut all = ALIASES.to_vec();
+        for agent in humanitl_core::agents::AGENT_IDS {
+            for name in MOVED_AGENT_OPTIONS {
+                // Einmal je Prozess und eine Handvoll Zeilen: Die Namen
+                // leben so lange wie die Tabelle der Aliasse.
+                let old: &'static str = Box::leak(format!("agent.{agent}.{name}").into_boxed_str());
+                let canonical: &'static str =
+                    Box::leak(format!("agents.{agent}.options.{name}").into_boxed_str());
+                all.push(Alias {
+                    old,
+                    canonical,
+                    since: MOVED_AGENT_OPTIONS_SINCE,
+                });
+            }
+        }
+        all.sort_by_key(|alias| alias.old);
+        all
+    })
+}
+
 /// Der Eintrag zu einem entfallenen Pfad.
 #[must_use]
 pub fn retired(path: &str) -> Option<&'static Retired> {
@@ -175,7 +212,7 @@ pub fn retired(path: &str) -> Option<&'static Retired> {
 /// Der heutige Pfad zu einem alten, falls es einen gibt.
 #[must_use]
 pub fn canonical(path: &str) -> Option<&'static str> {
-    ALIASES
+    all()
         .iter()
         .find(|alias| alias.old == path)
         .map(|alias| alias.canonical)
@@ -184,13 +221,13 @@ pub fn canonical(path: &str) -> Option<&'static str> {
 /// Der Eintrag zu einem alten Pfad.
 #[must_use]
 pub fn lookup(path: &str) -> Option<&'static Alias> {
-    ALIASES.iter().find(|alias| alias.old == path)
+    all().iter().find(|alias| alias.old == path)
 }
 
 /// Alle alten Namen eines heutigen Pfades.
 #[must_use]
 pub fn old_names(canonical_path: &str) -> Vec<&'static str> {
-    ALIASES
+    all()
         .iter()
         .filter(|alias| alias.canonical == canonical_path)
         .map(|alias| alias.old)
@@ -203,7 +240,7 @@ pub fn old_names(canonical_path: &str) -> Vec<&'static str> {
 /// Gruppen des Schemas und stehen darum nicht in dieser Liste.
 #[must_use]
 pub fn legacy_groups() -> Vec<&'static str> {
-    let mut groups: Vec<&'static str> = ALIASES
+    let mut groups: Vec<&'static str> = all()
         .iter()
         .filter_map(|alias| alias.old.split_once('.').map(|(group, _)| group))
         .filter(|group| !crate::schema::field(group).is_some_and(|field| field.group))

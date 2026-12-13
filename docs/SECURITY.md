@@ -91,7 +91,8 @@ network decision, and both are left at OpenCode's default.
 
 ### Third-party agent extensions (HUM-309)
 
-With `agent.pi.web_access` at `auto` (the default) or `on`, pi loads the npm package
+With `agents.pi.options.web_access` (before GitHub #199 `agent.pi.web_access`, a name that still
+works) at `auto` (the default) or `on`, pi loads the npm package
 `pi-web-access` when you have installed it with `npm install -g`. That is third-party code running inside the
 agent process, so it sits on the untrusted side of B1 like the agent itself and gets no right the
 agent does not have: the same namespaces, seccomp filter and mounts; its directory lies in a
@@ -101,8 +102,8 @@ SSRF guard is told to let the proxy resolve names (`ssrf.trustEnvProxy`), becaus
 no resolver; that changes no guarantee, since the proxy is the only door anyway. No API key of a
 search provider reaches the sandbox. What the claim does not cover is what you install: Humanitl
 does not review the package, so a malicious version can do inside the sandbox what a steered
-agent could do there. `agent.pi.web_access = off` keeps it out, and the profile in the repository cannot
-switch it.
+agent could do there. `agents.pi.options.web_access = "off"` keeps it out, and the profile in the
+repository cannot switch it, under neither name.
 
 ### Agents installed in isolation (HUM-518, ADR-0023)
 
@@ -1082,6 +1083,23 @@ after the key was stored; otherwise the stored item is deleted again. A switch a
 session; a running session keeps the server, the key and the passthrough it started with, and the
 active server cannot be removed while a session runs or starts; no switch and no removal that deletes a key happens while a start is resolving its configuration, and endpoint or key reference of a server never change while its key is being stored (one lock for the background service and the command line). Removing a server deletes its
 keyring item on request, and only when no other server refers to it.
+
+*A key per agent (GitHub #199).* An agent that speaks to its own provider (Claude Code, Codex,
+Antigravity; `AgentCapabilities.own_key`) may have a key of its own, referenced by
+`agents.<id>.api_key_ref` (`secret-service:humanitl/agent-<id>`, `keychain:humanitl/agent-<id>`
+or `file:agent-<id>`). It is stored like the model's key, through `LlmKey` with `agent`, from
+`humanitl agents key set <agent>` (read from `stdin`, never from the command line) or from the
+sign-in step of the guided setup; `config.toml` holds only the reference, no answer carries the
+key back, and a reference that is not one is refused at load without repeating what was found.
+Precedence: a session of that agent gets its own key before `llm.api_key_ref`, and with it the
+model server drops out of that session (endpoint, models and saved servers), so the own key goes
+only to the agent's own provider and never to a server it was not entered for; the passthrough,
+the notice about cloud inference and the recording's mask follow the same resolved configuration.
+`llm.api_key_ref` stays the fallback for every agent without its own key and the key of the
+model server; an agent that reaches a model only through the model server never takes an own
+key. A session gets exactly one key: that of its own agent, never another agent's. An own key is
+never stored over a keyring item that a server, the shared reference or another agent refers to,
+and removing it deletes the item only when nothing else refers to it.
 
 *Editing a server (HUM-405).* The address and models of every saved server can be changed without
 making it the default (`LlmServers(Edit)`). A stored key belongs to the origin (scheme, host, port)
@@ -2391,6 +2409,7 @@ passthrough or the tamper-evident log gets a line here and in the change history
 | 0.1.x | OpenCode installs in isolation from its GitHub release, checked against GitHub's SHA-256 of an immutable release; a release that is not immutable is refused. The anchor is GitHub's digest, not a vendor's signature or list (ADR-0023 amendment 2026-11-27, #110, [agents installed in isolation](#agents-installed-in-isolation-hum-518-adr-0023)). Its logins (`auth.json`) lie under its data directory, so the isolated installation's copy is its `XDG_DATA_HOME` and the credential file `opencode/auth.json`; the guard reads it through every directory on the way with `O_NOFOLLOW`. Its format is a map of providers, each an entry of kind `oauth`, `api` or `wellknown` with exactly that kind's keys; only the login run `humanitl agents login opencode` stores the first file or adds a provider, and a session's write-back must hold exactly the stored providers (`AGENT_012` otherwise). |
 | 0.1.x | The cloud lock `llm.cloud = "block"`: a start whose inference would leave this machine or network is refused with `LLM_014`, whatever was confirmed; no passthrough to a host that is not local; no model server outside can be added or chosen; the strictest value of all levels applies, so no project, profile or session switches off a `block` another level set (GitHub #113, [section 5.1](#cloud-lock-github-113), K-02). |
 | 0.1.x | No request leaves on its own: the update check (`update.check`) is off by default, an explicit `true` in `config.toml` keeps it, an unreadable configuration counts as off; every request Humanitl makes without a person asking is listed with its switch under "Requests Humanitl makes on its own", and an end-to-end test runs a fresh background service against a recording nameserver (GitHub #204). |
+| 0.1.x | A key per agent (`agents.<id>.api_key_ref`, GitHub #199): a session of an agent that speaks to its own provider gets its own key before `llm.api_key_ref`, and the model server drops out of that session, so the key goes only to that provider; set only through `LlmKey` (stdin, never `argv`), referenced in `config.toml`, never in an answer, a log or another agent's session. `agent.pi.web_access` is now `agents.pi.options.web_access`, the old name still read, both closed to profiles in the repository. |
 
 ## 12. macOS: Seatbelt instead of bubblewrap
 

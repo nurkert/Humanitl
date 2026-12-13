@@ -584,6 +584,20 @@ class GrpcDaemonClient implements DaemonClient {
   );
 
   @override
+  Future<LlmKeyStatus> setAgentKey(String agent, String key) => _llmKey(
+    pb.LlmKeyRequest()
+      ..set = (pb.LlmKeyRequest_Set()..key = key)
+      ..agent = agent,
+  );
+
+  @override
+  Future<LlmKeyStatus> clearAgentKey(String agent) => _llmKey(
+    pb.LlmKeyRequest()
+      ..remove = pb.LlmKeyRequest_Remove()
+      ..agent = agent,
+  );
+
+  @override
   Future<SavedServers> listLlmServers() =>
       _llmServers(pb.LlmServersRequest()..list = pb.LlmServersRequest_List());
 

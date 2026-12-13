@@ -497,6 +497,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
         (ENV_DISABLE_MODELS_FETCH, "true"),
     ],
     system_config_dirs: &[MANAGED_CONFIG_DIR],
+    options: &[],
 };
 
 impl AgentAdapter for OpenCodeAdapter {

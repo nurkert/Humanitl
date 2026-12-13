@@ -2242,6 +2242,17 @@ AGENT` removes an isolated installation with its program, configuration and logi
 refused with `AGENT_018` while a session or a maintenance run uses it). With `--json`, `status` prints one
 object with the list `agents`.
 
+`humanitl agents key set AGENT` stores the agent's own access key (GitHub #199), read from stdin,
+never from the command line (`printf '%s' "$KEY" | humanitl agents key set claude`; at a terminal
+the input is hidden). It lies under `secret-service:humanitl/agent-AGENT` (`keychain:` on macOS,
+the `0600` file without a keyring) and `config.toml` gets only the reference
+`agents.AGENT.api_key_ref`. A session of that agent takes it before `llm.api_key_ref` and speaks to
+the agent's own provider instead of the model server. `humanitl agents key status AGENT` says
+whether one is stored and where, `humanitl agents key remove AGENT` removes it, and the agent falls
+back to `llm.api_key_ref`. Only an agent that does not reach a model through the model server alone
+takes an own key; for any other the background service answers `CONFIG_021`. `humanitl agents
+status` names per agent where the key of a session comes from (`key: its own`, `the shared one`).
+
 `humanitl agents install AGENT [--version V]` and `humanitl agents update AGENT [--version V]` run
 the install or update as a **maintenance run** (HUM-563): a sandbox like a session's, with the three
 guarantees and the proxy, but without a project. Its only writable place is its own writable directory (`agents/.maintenance/`),

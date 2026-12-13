@@ -415,6 +415,7 @@ pub fn commit(screen: &mut SettingsScreen, target: Target, mut text: zeroize::Ze
                         key: moved(&mut text),
                     })),
                     server,
+                    ..v1::LlmKeyRequest::default()
                 }),
             );
         }
@@ -425,6 +426,7 @@ pub fn commit(screen: &mut SettingsScreen, target: Target, mut text: zeroize::Ze
                 Request::LlmKey(v1::LlmKeyRequest {
                     op: Some(llm_key_request::Op::Remove(llm_key_request::Remove {})),
                     server,
+                    ..v1::LlmKeyRequest::default()
                 }),
             );
         }

@@ -78,31 +78,43 @@ const REGISTER: &[(&str, &str)] = &[
     ("agent.adapter", "effective"),
     ("agent.briefing.enabled", "effective"),
     ("agent.command", "effective"),
-    // Gelesen vom Adapter `pi` beim Rendern seiner Dateien und in seiner
-    // Vorprüfung (HUM-309).
-    ("agent.pi.web_access", "effective"),
     // Gelesen von `effective_source` im Start, in der Vorprüfung, im Status
     // und im Doctor (ADR-0023, HUM-518); `credential_writeback` vom Start
     // einer Sitzung mit einem Agenten aus dem Depot, der den Wächter der
     // Rückschrift einschaltet (HUM-520); `inference` von Start, Vorprüfung,
-    // Durchreiche und Hinweis auf Cloud-Inferenz (GitHub #112).
+    // Durchreiche und Hinweis auf Cloud-Inferenz (GitHub #112);
+    // `api_key_ref` von der Auflösung eines Starts, die den eigenen Schlüssel
+    // eines Agenten vor `llm.api_key_ref` setzt, und vom Status (GitHub #199);
+    // `options.*` vom Adapter, der seine Optionen erklärt, beim Rendern
+    // seiner Dateien und in der Vorprüfung (GitHub #199, vorher
+    // `agent.pi.web_access`, HUM-309).
+    ("agents.agy.api_key_ref", "effective"),
     ("agents.agy.credential_writeback", "effective"),
     ("agents.agy.inference", "effective"),
+    ("agents.agy.options.*", "effective"),
     ("agents.agy.source", "effective"),
+    ("agents.claude.api_key_ref", "effective"),
     ("agents.claude.credential_writeback", "effective"),
     ("agents.claude.inference", "effective"),
+    ("agents.claude.options.*", "effective"),
     ("agents.claude.source", "effective"),
+    ("agents.codex.api_key_ref", "effective"),
     ("agents.codex.credential_writeback", "effective"),
     ("agents.codex.inference", "effective"),
+    ("agents.codex.options.*", "effective"),
     ("agents.codex.source", "effective"),
     // Gelesen vom Start einer Sitzung aus dem Depot, die einen abweichenden
     // Stand der Verschlüsselung nachzieht, und vom Status (HUM-523).
     ("agents.encrypt_credentials", "effective"),
+    ("agents.opencode.api_key_ref", "effective"),
     ("agents.opencode.credential_writeback", "effective"),
     ("agents.opencode.inference", "effective"),
+    ("agents.opencode.options.*", "effective"),
     ("agents.opencode.source", "effective"),
+    ("agents.pi.api_key_ref", "effective"),
     ("agents.pi.credential_writeback", "effective"),
     ("agents.pi.inference", "effective"),
+    ("agents.pi.options.*", "effective"),
     ("agents.pi.source", "effective"),
     ("agents.source", "effective"),
     // Gelesen in `humanitld` beim Öffnen des Audit-Schreibers (HUM-050).

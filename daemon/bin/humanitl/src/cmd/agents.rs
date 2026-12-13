@@ -25,7 +25,7 @@ use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_ipc::v1;
 use serde_json::json;
 
-use crate::cli::AgentsCmd;
+use crate::cli::{AgentKeyCmd, AgentsCmd};
 use crate::cmd::attach::{Ending, attach_sandbox, resolve_keys};
 use crate::cmd::{Context, EXIT_OK, Failure, from_proto, status_diagnostic};
 
@@ -82,6 +82,7 @@ pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
             return maintain(ctx, Task::Login { open: *open }, agent, None, *yes).await;
         }
         AgentsCmd::Callback { agent, url } => return callback(ctx, agent, url).await,
+        AgentsCmd::Key { cmd } => return key(ctx, cmd).await,
         AgentsCmd::Config {
             agent,
             show,
@@ -133,6 +134,121 @@ pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
         ));
     }
     print(ctx, &shown, status.encryption.as_ref());
+    Ok(EXIT_OK)
+}
+
+/// Die erste Minor des Vertrags, die `LlmKeyRequest.agent` kennt
+/// (GitHub #199).
+pub const AGENT_KEY_MINOR: u32 = 66;
+
+/// `CLI_004` für einen Dienst, der den eigenen Schlüssel eines Agenten
+/// nicht kennt: Er nähme den Auftrag als einen für den gemeinsamen
+/// Schlüssel.
+fn refuse_before_agent_keys(minor: u32) -> Result<(), Diagnostic> {
+    if minor >= AGENT_KEY_MINOR {
+        return Ok(());
+    }
+    Err(Diagnostic::builder(codes::CLI_004, Severity::Error)
+        .why(format!(
+            "the background service speaks contract 1.{minor}, and an agent's own key needs \
+             1.{AGENT_KEY_MINOR}; an older service would take the request for the shared key \
+             llm.api_key_ref, so nothing was sent. Restart the background service after the \
+             update"
+        ))
+        .fix(FixAction::CopyCommand(
+            humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
+        ))
+        .build())
+}
+
+/// Die Eingabe von `agents key set`.
+const AGENT_KEY: crate::cmd::llm::SecretPrompt = crate::cmd::llm::SecretPrompt {
+    what: "access key",
+    fix: "printf '%s' \"$KEY\" | humanitl agents key set AGENT",
+};
+
+/// `agents key status|set|remove` (GitHub #199): der eigene Schlüssel eines
+/// Agenten über `LlmKey` mit `agent`.
+///
+/// Der Schlüssel kommt nur über `stdin` herein, nie über die Kommandozeile:
+/// `argv` steht in `/proc/<pid>/cmdline` für jeden Prozess desselben Nutzers
+/// und in der Historie der Shell. Keine Antwort des Daemons trägt den
+/// Schlüssel, also auch keine Ausgabe dieses Befehls.
+async fn key(ctx: &Context, cmd: &AgentKeyCmd) -> Result<u8, Failure> {
+    let (agent, op) = match cmd {
+        AgentKeyCmd::Status { agent } => (
+            agent,
+            v1::llm_key_request::Op::Status(v1::llm_key_request::Status {}),
+        ),
+        AgentKeyCmd::Set { agent } => {
+            let Some(key) = crate::cmd::llm::read_key_interruptible(&AGENT_KEY)
+                .await
+                .map_err(Failure::new)?
+            else {
+                return Ok(crate::cmd::llm::EXIT_INTERRUPTED);
+            };
+            (
+                agent,
+                v1::llm_key_request::Op::Set(v1::llm_key_request::Set { key }),
+            )
+        }
+        AgentKeyCmd::Remove { agent } => (
+            agent,
+            v1::llm_key_request::Op::Remove(v1::llm_key_request::Remove {}),
+        ),
+    };
+    let mut client = ctx.connect().await?;
+    // Ein Dienst vor 1.66 kennt `agent` nicht, überginge das Feld und nähme
+    // den Auftrag als einen für `llm.api_key_ref`: `set` überschriebe den
+    // gemeinsamen Schlüssel, `remove` löschte ihn. Darum nie ohne die Minor.
+    let info = client
+        .get_info(())
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "GetInfo")))?
+        .into_inner();
+    crate::cmd::daemon::check_proto(&info)?;
+    refuse_before_agent_keys(info.proto_minor).map_err(Failure::new)?;
+    let status = client
+        .llm_key(v1::LlmKeyRequest {
+            op: Some(op),
+            agent: agent.trim().to_owned(),
+            ..v1::LlmKeyRequest::default()
+        })
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "LlmKey")))?
+        .into_inner();
+    let store = crate::cmd::llm::store_name(status.store, &status.key_ref);
+    if ctx.render.is_json() {
+        ctx.render.value(&serde_json::json!({
+            "agent": agent,
+            "set": status.set,
+            "store": store,
+            "key_ref": status.key_ref,
+            "diagnostics": status
+                .diagnostics
+                .iter()
+                .filter_map(crate::cmd::from_proto)
+                .map(|diagnostic| crate::render::diagnostic_json(&diagnostic))
+                .collect::<Vec<serde_json::Value>>(),
+        }));
+        return Ok(EXIT_OK);
+    }
+    if status.set {
+        ctx.render.line(&format!(
+            "own access key of {agent}: set ({}, {store})",
+            status.key_ref
+        ));
+    } else {
+        ctx.render.line(&format!(
+            "own access key of {agent}: not set; a session of {agent} takes llm.api_key_ref"
+        ));
+    }
+    for wire in &status.diagnostics {
+        if let Some(diagnostic) = crate::cmd::from_proto(wire) {
+            ctx.render
+                .note(crate::render::diagnostic_block(&diagnostic).trim_end());
+        }
+    }
     Ok(EXIT_OK)
 }
 
@@ -778,6 +894,8 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
                 })).collect::<Vec<_>>(),
                 "maintenance": entry.maintenance.as_ref().map(maintenance_json),
                 "capabilities": entry.capabilities.as_ref().map(capabilities_json),
+                "key_origin": entry.key_origin,
+                "key_ref": entry.key_ref,
             })).collect::<Vec<_>>(),
         }));
         return;
@@ -791,6 +909,9 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
     }
     for entry in shown {
         ctx.render.line(&line(entry));
+        if let Some(key) = key_line(entry) {
+            ctx.render.line(&key);
+        }
         for diagnostic in entry.diagnostics.iter().filter_map(from_proto) {
             ctx.render.diagnostic(&diagnostic);
         }
@@ -816,7 +937,34 @@ fn capabilities_json(capabilities: &v1::AgentCapabilities) -> serde_json::Value 
         "fullscreen_tui": capabilities.fullscreen_tui,
         "docs_url": capabilities.docs_url,
         "install_hint": capabilities.install_hint,
+        "own_key": capabilities.own_key,
     })
+}
+
+/// Die Zeile zum Schlüssel einer Sitzung des Agenten (GitHub #199): woher
+/// er käme, mit Verweis, nie der Schlüssel. `None` ohne Schlüssel und bei
+/// einem Daemon vor 1.66, der das Feld nicht schickt.
+fn key_line(entry: &v1::AgentDepot) -> Option<String> {
+    let own = entry
+        .capabilities
+        .as_ref()
+        .is_some_and(|capabilities| capabilities.own_key);
+    match entry.key_origin.as_str() {
+        "" => None,
+        "shared" if own => Some(format!(
+            "  key: the shared one, llm.api_key_ref ({}); an own key comes with humanitl agents \
+             key set {}",
+            entry.key_ref, entry.agent
+        )),
+        "shared" => Some(format!(
+            "  key: the model server's, llm.api_key_ref ({})",
+            entry.key_ref
+        )),
+        _ => Some(format!(
+            "  key: its own, agents.{}.api_key_ref ({}), before llm.api_key_ref",
+            entry.agent, entry.key_ref
+        )),
+    }
 }
 
 /// Die Anmeldeform als Wort: der Name des Enum-Werts ohne
@@ -975,6 +1123,51 @@ mod tests {
         assert!(encryption_line(&off).starts_with("Credential files: not encrypted"));
     }
 
+    /// GitHub #199: a service before 1.66 would take `agents key` for the
+    /// shared key; the command refuses before it sends anything. Mutation
+    /// proof: without the check, `refuse_before_agent_keys(65)` passes and
+    /// this turns red.
+    #[test]
+    fn an_old_service_gets_no_agent_key_request() {
+        let refused = refuse_before_agent_keys(65).unwrap_err();
+        assert_eq!(refused.code, codes::CLI_004);
+        assert!(refused.why.contains("1.65"), "{}", refused.why);
+        assert!(refused.fix.is_some());
+        assert!(refuse_before_agent_keys(AGENT_KEY_MINOR).is_ok());
+    }
+
+    /// GitHub #199: the status names where the key of a session comes from,
+    /// with the reference and never the key.
+    #[test]
+    fn the_key_line_names_the_origin() {
+        let entry = |origin: &str, key_ref: &str, own_key: bool| v1::AgentDepot {
+            agent: "claude".to_owned(),
+            key_origin: origin.to_owned(),
+            key_ref: key_ref.to_owned(),
+            capabilities: Some(v1::AgentCapabilities {
+                own_key,
+                ..v1::AgentCapabilities::default()
+            }),
+            ..v1::AgentDepot::default()
+        };
+        assert_eq!(key_line(&entry("", "", true)), None);
+        assert_eq!(
+            key_line(&entry("own", "secret-service:humanitl/agent-claude", true)).unwrap(),
+            "  key: its own, agents.claude.api_key_ref (secret-service:humanitl/agent-claude), \
+             before llm.api_key_ref"
+        );
+        assert!(
+            key_line(&entry("shared", "file:llm", true))
+                .unwrap()
+                .contains("humanitl agents key set claude")
+        );
+        assert!(
+            !key_line(&entry("shared", "file:llm", false))
+                .unwrap()
+                .contains("agents key set")
+        );
+    }
+
     #[test]
     fn the_outcome_line_says_what_changed() {
         let run = |version: &str, previous: &str| v1::AgentMaintenance {
@@ -1044,6 +1237,7 @@ mod tests {
             fullscreen_tui: true,
             docs_url: "https://example.test/docs".to_owned(),
             install_hint: "true".to_owned(),
+            own_key: true,
         };
         let shown = capabilities_json(&capabilities);
         assert_eq!(shown["login_flow"], "device_code");
@@ -1054,9 +1248,10 @@ mod tests {
         assert_eq!(shown["fullscreen_tui"], true);
         assert_eq!(shown["docs_url"], "https://example.test/docs");
         assert_eq!(shown["install_hint"], "true");
+        assert_eq!(shown["own_key"], true);
         assert_eq!(
             shown.as_object().unwrap().len(),
-            8,
+            9,
             "one key per field of AgentCapabilities"
         );
         for (flow, word) in [

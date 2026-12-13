@@ -48,8 +48,10 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use humanitl_config::secret::ApiKey;
+use std::collections::BTreeMap;
+
 use humanitl_config::{
-    AgentBriefing, AgentInference, HoldConfig, Language, LlmConfig, PiWebAccess,
+    AgentBriefing, AgentInference, AgentOptionValue, HoldConfig, Language, LlmConfig,
 };
 use humanitl_core::rule::Rule;
 use humanitl_core::{Diagnostic, SessionId};
@@ -236,9 +238,12 @@ pub struct AgentContext {
     /// Who may own a program the daemon binds into the sandbox; `None` means
     /// the user this process runs as ([`locate::Trust::of_this_process`]).
     pub trust: Option<locate::Trust>,
-    /// Whether the pi adapter loads the extension `pi-web-access`
-    /// (`agent.pi.web_access`, HUM-309). Other adapters ignore it.
-    pub pi_web_access: PiWebAccess,
+    /// The agent's own options (`agents.<id>.options.*` of the adapter of
+    /// this session, GitHub #199), as the configuration holds them; an
+    /// option that is not set is missing. Read one through
+    /// [`AgentContext::option`], which falls back to the default the
+    /// adapter's descriptor declares.
+    pub options: BTreeMap<String, AgentOptionValue>,
     /// Where the agent sends its inference (`agents.<id>.inference` of the
     /// adapter of this session, GitHub #112). Read it through
     /// [`AgentContext::model_server`].
@@ -310,7 +315,7 @@ impl AgentContext {
             llm_key: AgentKey::None,
             host_home: None,
             trust: None,
-            pi_web_access: PiWebAccess::default(),
+            options: BTreeMap::new(),
             inference: AgentInference::default(),
         }
     }
@@ -393,12 +398,21 @@ impl AgentContext {
         self
     }
 
-    /// Sets whether the pi adapter loads `pi-web-access`
-    /// (`agent.pi.web_access`, HUM-309).
+    /// Sets the agent's own options (`agents.<id>.options.*`, GitHub #199).
     #[must_use]
-    pub const fn with_pi_web_access(mut self, mode: PiWebAccess) -> Self {
-        self.pi_web_access = mode;
+    pub fn with_options(mut self, options: BTreeMap<String, AgentOptionValue>) -> Self {
+        self.options = options;
         self
+    }
+
+    /// The value of the agent's own option `name` as text: the configured
+    /// one, else the default `declared` names (GitHub #199). An adapter
+    /// passes the declaration from its own descriptor.
+    #[must_use]
+    pub fn option(&self, declared: &descriptor::AgentOption) -> String {
+        self.options
+            .get(declared.name)
+            .map_or_else(|| declared.default.to_owned(), AgentOptionValue::as_text)
     }
 
     /// Sets where the agent sends its inference (`agents.<id>.inference`,

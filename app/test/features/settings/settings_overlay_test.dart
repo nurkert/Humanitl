@@ -240,6 +240,8 @@ void main() {
           FormKeys.agentAdapter,
           // GitHub #112: wohin die Inferenz geht, gilt ab der nächsten Sitzung.
           'agents.opencode.inference',
+          // GitHub #199: die eigenen Optionen eines Agenten ebenso.
+          'agents.pi.options.web_access',
           FormKeys.sandboxWorkDir,
           FormKeys.sandboxMode,
           // HUM-440: Eine laufende Sitzung behält ihr Backend.

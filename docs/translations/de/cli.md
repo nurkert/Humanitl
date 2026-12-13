@@ -2065,6 +2065,18 @@ remove AGENT` entfernt eine isolierte Installation mit Programm, Konfiguration u
 `--yes` nicht; abgelehnt mit `AGENT_018`, solange eine Session oder ein Wartungslauf sie nutzt). Mit
 `--json` gibt `status` ein Objekt mit der Liste `agents` aus.
 
+`humanitl agents key set AGENT` legt den eigenen Zugangsschlüssel des Agenten ab (GitHub #199),
+gelesen von stdin, nie von der Kommandozeile (`printf '%s' "$KEY" | humanitl agents key set claude`;
+am Terminal ist die Eingabe verdeckt). Er liegt unter `secret-service:humanitl/agent-AGENT`
+(`keychain:` unter macOS, ohne Schlüsselbund die Datei mit `0600`), und `config.toml` bekommt nur
+den Verweis `agents.AGENT.api_key_ref`. Eine Session dieses Agenten nimmt ihn vor
+`llm.api_key_ref` und spricht mit dem eigenen Anbieter des Agenten statt mit dem Modellserver.
+`humanitl agents key status AGENT` sagt, ob einer abgelegt ist und wo, `humanitl agents key remove
+AGENT` entfernt ihn, und der Agent fällt auf `llm.api_key_ref` zurück. Einen eigenen Schlüssel
+nimmt nur ein Agent, der ein Modell nicht allein über den Modellserver erreicht; für jeden anderen
+antwortet der Hintergrunddienst mit `CONFIG_021`. `humanitl agents status` nennt je Agent, woher
+der Schlüssel einer Session kommt (`key: its own`, `the shared one`).
+
 `humanitl agents install AGENT [--version V]` und `humanitl agents update AGENT [--version V]`
 führen Installation und Update als **Wartungslauf** aus (HUM-563): eine Sandbox wie die einer
 Session, mit den drei Garantien und dem Proxy, aber ohne Projekt. Schreibbar ist nur ihr eigener

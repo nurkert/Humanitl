@@ -712,6 +712,7 @@ fn table() -> Vec<Case> {
                         v1::llm_key_request::Status {},
                     )),
                     server: "nowhere".to_owned(),
+                    ..v1::LlmKeyRequest::default()
                 }
             ),
         },
@@ -725,6 +726,7 @@ fn table() -> Vec<Case> {
                         v1::llm_key_request::Status {},
                     )),
                     server: "../etc".to_owned(),
+                    ..v1::LlmKeyRequest::default()
                 }
             ),
         },

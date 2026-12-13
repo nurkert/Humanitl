@@ -23,7 +23,7 @@ import '../../../core/ui/untranslated_wording.dart';
 import '../../../l10n/l10n.dart';
 import '../registry/setting_entry.dart';
 import '../settings_scope.dart';
-import '../widgets/secret_field.dart';
+import '../../../core/ui/secret_field.dart';
 import '../widgets/setting_controls.dart';
 import '../widgets/setting_row.dart';
 

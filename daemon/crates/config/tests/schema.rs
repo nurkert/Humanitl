@@ -233,6 +233,12 @@ fn every_alias_points_at_a_field_and_no_alias_group_is_a_field() {
 fn the_defaults_of_the_schema_are_the_defaults_of_the_type() {
     let serialized = serde_json::to_value(Config::default()).expect("Config serializes");
     for field in schema::leaves() {
+        // Das Blatt einer offenen Gruppe hat keine Vorgabe: Die erklärt der
+        // Adapter je Name (GitHub #199).
+        if field.path.ends_with(".*") {
+            assert_eq!(field.default, None, "{}", field.path);
+            continue;
+        }
         let pointer = format!("/{}", field.path.replace('.', "/"));
         let Some(actual) = serialized.pointer(&pointer) else {
             // Optionale Felder ohne Wert fehlen in der Ausgabe; im Schema

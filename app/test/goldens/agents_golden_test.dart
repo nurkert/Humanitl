@@ -3,7 +3,8 @@
 // Depot, gesperrt mit Befund, ohne Rezept) und die Läufe (Anmeldung mit der
 // URL eines Anmeldehosts, einer fremden und dem Callback-Feld,
 // Konfigurationslauf mit hervorgehobenen Befehls-Schlüsseln), dazu die
-// Verschlüsselung der Zugangsdateien an und ohne Schlüsselbund (HUM-523). Je
+// Verschlüsselung der Zugangsdateien an und ohne Schlüsselbund (HUM-523) und
+// die eigenen Schlüssel zweier Agenten (GitHub #199). Je
 // in den vier Varianten aus `support/golden_variants.dart`.
 //
 // Erneuern mit `make goldens-update`.
@@ -111,6 +112,27 @@ AgentDepot configWaiting() => FakeAgents.fakeAgent(
     ],
   ),
 );
+
+/// Die eigenen Schlüssel zweier Agenten (GitHub #199): Claude Code mit
+/// eigenem Schlüssel, Codex mit dem gemeinsamen Rückfall. Ein Agent auf dem
+/// Rechner ohne isolierte Installation, damit die Karte nur Quelle,
+/// Rückschrift und Schlüssel zeigt.
+List<AgentDepot> ownKeys() => <AgentDepot>[
+  FakeAgents.fakeAgent(
+    'claude',
+    'Claude Code',
+    capabilities: const AgentCapabilities(ownKey: true),
+    keyOrigin: AgentKeyOrigin.own,
+    keyRef: 'secret-service:humanitl/agent-claude',
+  ),
+  FakeAgents.fakeAgent(
+    'codex',
+    'Codex',
+    capabilities: const AgentCapabilities(ownKey: true),
+    keyOrigin: AgentKeyOrigin.shared,
+    keyRef: 'secret-service:humanitl/llm',
+  ),
+];
 
 /// [entries] als Karten untereinander, auf der Fläche einer Seite.
 Widget cards(GoldenVariant variant, List<AgentDepot> entries) => goldenFrame(
@@ -221,6 +243,12 @@ void main() {
     'settings_agents_encryption',
     constraints: const BoxConstraints.tightFor(width: 900, height: 1020),
     builder: encryption,
+  );
+
+  goldenVariants(
+    'settings_agents_own_keys',
+    constraints: const BoxConstraints.tightFor(width: 900, height: 900),
+    builder: (GoldenVariant variant) => cards(variant, ownKeys()),
   );
 
   goldenVariants(

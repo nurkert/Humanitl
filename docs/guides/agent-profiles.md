@@ -605,7 +605,8 @@ under `/usr/local/lib/node_modules` and `/usr/lib/node_modules`, and counts a
 directory only if the sandbox reaches its `package.json` and that file names
 `pi-web-access`. When found, `settings.json` lists the directory under
 `packages`, and pi loads it from there read-only, without installing
-anything. The switch is `agent.pi.web_access`:
+anything. The switch is `agents.pi.options.web_access` (GitHub #199; the old name
+`agent.pi.web_access` still works, and loading says so):
 
 | Value | Effect |
 |---|---|
@@ -614,7 +615,7 @@ anything. The switch is `agent.pi.web_access`:
 | `off` | never load it |
 
 ```sh
-humanitl config set agent.pi.web_access off
+humanitl config set agents.pi.options.web_access off
 ```
 
 The key is closed to profiles in the repository: loading third-party code into the
@@ -662,7 +663,7 @@ the start the adapter checks:
   points at the Node.js download page. When the `#!` line names an absolute
   `node` outside the mounts, the fix is reinstalling pi with a Node.js under
   `/usr` or `/usr/local`.
-- `AGENT_007` (warning): `agent.pi.web_access = "on"`, and `pi-web-access`
+- `AGENT_007` (warning): `agents.pi.options.web_access = "on"`, and `pi-web-access`
   is not installed where the sandbox sees it; pi starts without web tools.
 - `LLM_004`: `llm.models` is empty.
 

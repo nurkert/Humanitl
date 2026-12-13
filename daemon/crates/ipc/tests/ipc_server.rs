@@ -1123,7 +1123,7 @@ async fn llm_key_over_the_wire_never_carries_the_key_back() {
             op: Some(v1::llm_key_request::Op::Set(v1::llm_key_request::Set {
                 key: KEY.to_owned(),
             })),
-            server: String::new(),
+            ..v1::LlmKeyRequest::default()
         })
         .await
         .unwrap()
@@ -1146,7 +1146,7 @@ async fn llm_key_over_the_wire_never_carries_the_key_back() {
             op: Some(v1::llm_key_request::Op::Status(
                 v1::llm_key_request::Status {},
             )),
-            server: String::new(),
+            ..v1::LlmKeyRequest::default()
         })
         .await
         .unwrap()

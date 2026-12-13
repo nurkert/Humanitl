@@ -175,7 +175,11 @@ abstract final class ProtoVersion {
   /// Raised to 65 with the capabilities of an agent: the guided setup reads
   /// the sign-in form and the own providers from `AgentDepot.capabilities`
   /// (GitHub #198). 64 has no reader here.
-  static const int minor = 65;
+  /// Raised to 66 with the key per agent: the app reads
+  /// `AgentCapabilities.own_key` and `AgentDepot.key_origin` and sends
+  /// `LlmKeyRequest.agent` only for an agent that declared `own_key`
+  /// (GitHub #199).
+  static const int minor = 66;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

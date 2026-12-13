@@ -57,11 +57,11 @@ help = "The agent a new session starts in the sandbox."
 details = "The agent the next session starts in the sandbox. Humanitl writes its configuration, endpoint, models and key for it."
 keywords = ["agent", "OpenCode", "pi", "Claude Code", "claude", "Codex", "codex", "Antigravity", "agy", "Gemini", "coding", "assistant"]
 
-[entries."agents.opencode.inference"]
-title = "OpenCode inference"
-help = "Model server: OpenCode uses only the model server Humanitl sets. OpenCode providers: OpenCode keeps its own providers, such as OpenCode Zen and its free models."
-details = "With OpenCode providers, Humanitl writes no provider and no model for OpenCode and passes only the inference paths of OpenCode Zen on opencode.ai without holding them. Prompts and the files the agent reads then go to opencode.ai; the first start asks once. A provider connected with /connect is held like any other request."
-keywords = ["OpenCode", "Zen", "free", "provider", "model", "inference", "cloud", "opencode.ai", "connect"]
+[entries."agents.*.inference"]
+title = "{agent} inference"
+help = "Model server: {agent} uses only the model server Humanitl sets. {agent} providers: {agent} keeps its own providers."
+details = "With its own providers, Humanitl writes no provider and no model for {agent} and passes only the inference paths of those providers without holding them. Prompts and the files the agent reads then go to the provider; the first start asks once. Any other provider the agent contacts is held like any other request."
+keywords = ["{agent}", "free", "provider", "model", "inference", "cloud"]
 
 [entries."agents.depot"]
 title = "Agent depot"
@@ -197,9 +197,9 @@ system = "System"
 proxy = "Proxy"
 humanitl = "Humanitl"
 
-[choices."agents.opencode.inference"]
+[choices."agents.*.inference"]
 model-server = "Model server"
-own = "OpenCode providers"
+own = "{agent} providers"
 
 [choices."llm.cloud"]
 allow = "Allowed, after the cloud notice"

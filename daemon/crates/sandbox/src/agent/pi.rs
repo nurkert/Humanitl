@@ -45,7 +45,8 @@
 //! write to `~/.pi/agent` on the host, which the sandbox does not see, so the
 //! owner installs it globally next to pi ([`WEB_ACCESS_INSTALL_COMMAND`]), and
 //! the adapter lists the directory it finds under `packages` in
-//! `settings.json` (`agent.pi.web_access`). pi loads a local package from
+//! `settings.json` (`agents.pi.options.web_access`, before GitHub #199
+//! `agent.pi.web_access`). pi loads a local package from
 //! there without installing anything, also with `PI_OFFLINE=1`. The adapter
 //! writes `web-search.json` next to it with `ssrf.trustEnvProxy`: the
 //! extension resolves every target itself before it fetches, and the sandbox
@@ -67,7 +68,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use humanitl_config::{LlmConfig, PiWebAccess, llm_endpoint};
+use humanitl_config::{LlmConfig, llm_endpoint};
 use humanitl_core::diagnostics::codes::{AGENT_006, AGENT_007};
 use humanitl_core::rule::Rule;
 use humanitl_core::{Diagnostic, FixAction, Severity};
@@ -77,6 +78,7 @@ use crate::agent::common::{
     placeholder_model_finding,
 };
 use crate::agent::depot::recipe::KnownAgent;
+use crate::agent::descriptor::{AgentOption, Localized, OptionKind};
 use crate::agent::pi_config::{
     ENV_KEY_FILE, NO_KEY_PLACEHOLDER, api_key_command, render_models, render_settings,
     render_settings_without_provider, render_web_search,
@@ -552,11 +554,71 @@ pub fn find_web_access(ctx: &AgentContext) -> WebAccessLookup {
     }
 }
 
+/// Whether pi loads the extension `pi-web-access` (HUM-309): the option
+/// `agents.pi.options.web_access` (GitHub #199, before `agent.pi.web_access`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PiWebAccess {
+    /// Load it when the sandbox finds the package; otherwise silently without.
+    #[default]
+    Auto,
+    /// Load it; a missing package is reported (`AGENT_007`).
+    On,
+    /// Never load it.
+    Off,
+}
+
+impl PiWebAccess {
+    /// The value as the option writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    /// The mode of this session. A value outside the declared ones never
+    /// reaches here: the start refuses it first
+    /// ([`crate::agent::descriptor::check_options`]); should one slip
+    /// through, it reads as `off`, the value that loads nothing.
+    #[must_use]
+    pub fn of(ctx: &AgentContext) -> Self {
+        match ctx.option(&WEB_ACCESS_OPTION).as_str() {
+            "auto" => Self::Auto,
+            "on" => Self::On,
+            _ => Self::Off,
+        }
+    }
+}
+
+/// The option `web_access` (GitHub #199): which values it takes, its
+/// default and its sentence, for catalog, settings, preflight and docs.
+pub const WEB_ACCESS_OPTION: AgentOption = AgentOption {
+    name: "web_access",
+    kind: OptionKind::Choice(&["auto", "on", "off"]),
+    default: "auto",
+    project_locked: true,
+    title: Localized {
+        en: "Web access for pi",
+        de: "Webzugriff für pi",
+    },
+    help: Localized {
+        en: "Loads the pi extension pi-web-access (web search and fetching pages) when it is \
+             installed globally: auto when the sandbox finds it, on also reports AGENT_007 when it \
+             is missing, off never; its requests go through the proxy like any other.",
+        de: "Lädt die pi-Erweiterung pi-web-access (Websuche und Abruf von Seiten), wenn sie \
+             global installiert ist: auto, wenn die Sandbox sie findet, on meldet zusätzlich \
+             AGENT_007, wenn sie fehlt, off nie; ihre Anfragen gehen wie jede andere durch den \
+             Proxy.",
+    },
+};
+
 /// The package directory pi loads in this sandbox, or `None`: switched off,
-/// or not found (`agent.pi.web_access`, HUM-309).
+/// or not found (`agents.pi.options.web_access`, HUM-309).
 #[must_use]
 pub fn web_access_package(ctx: &AgentContext) -> Option<PathBuf> {
-    match ctx.pi_web_access {
+    match PiWebAccess::of(ctx) {
         PiWebAccess::Off => None,
         PiWebAccess::Auto | PiWebAccess::On => match find_web_access(ctx) {
             WebAccessLookup::Found(package) => Some(package),
@@ -565,18 +627,19 @@ pub fn web_access_package(ctx: &AgentContext) -> Option<PathBuf> {
     }
 }
 
-/// `AGENT_007`: `agent.pi.web_access` is `on`, and the package is missing.
+/// `AGENT_007`: `agents.pi.options.web_access` is `on`, and the package is
+/// missing.
 ///
 /// A warning, not a stop: pi runs without the web tools, and the user sees
 /// why. `auto` says nothing, and neither does an undecidable lookup.
 fn web_access_preflight(ctx: &AgentContext) -> Option<Diagnostic> {
-    if ctx.pi_web_access != PiWebAccess::On || find_web_access(ctx) != WebAccessLookup::Missing {
+    if PiWebAccess::of(ctx) != PiWebAccess::On || find_web_access(ctx) != WebAccessLookup::Missing {
         return None;
     }
     Some(
         Diagnostic::builder(AGENT_007, Severity::Warning)
             .why(format!(
-                "agent.pi.web_access is on, and the sandbox finds no package {WEB_ACCESS_PACKAGE} \
+                "agents.pi.options.web_access is on, and the sandbox finds no package {WEB_ACCESS_PACKAGE} \
                  next to pi or under {}; pi starts without web_search and fetch_content. \
                  `pi install` does not help: it writes to ~/.pi/agent on this machine, which the \
                  sandbox does not see. Install it globally: {WEB_ACCESS_INSTALL_COMMAND}",
@@ -621,6 +684,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
         (ENV_TELEMETRY, "0"),
     ],
     system_config_dirs: &[],
+    options: &[WEB_ACCESS_OPTION],
 };
 
 impl AgentAdapter for PiAdapter {

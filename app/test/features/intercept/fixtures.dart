@@ -505,6 +505,13 @@ class TestDaemonClient implements DaemonClient {
   Future<LlmKeyStatus> clearLlmKey({String? server}) async =>
       LlmKeyStatus.unset;
 
+  @override
+  Future<LlmKeyStatus> setAgentKey(String agent, String key) async =>
+      LlmKeyStatus.unset;
+
+  @override
+  Future<LlmKeyStatus> clearAgentKey(String agent) async => LlmKeyStatus.unset;
+
   // Die gespeicherten Modellserver (HUM-289) gehören nicht zur
   // Warteschlange: keiner gespeichert, und nichts ändert sich.
   @override

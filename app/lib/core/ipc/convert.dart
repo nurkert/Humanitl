@@ -1350,6 +1350,7 @@ extension AgentCapabilitiesToDomain on pb.AgentCapabilities {
     fullscreenTui: fullscreenTui,
     docsUrl: docsUrl,
     installHint: installHint,
+    ownKey: ownKey,
   );
 }
 
@@ -1400,6 +1401,12 @@ extension AgentsStatusToDomain on pb.AgentsStatus {
           capabilities: entry.hasCapabilities()
               ? entry.capabilities.toDomain()
               : null,
+          keyOrigin: switch (entry.keyOrigin) {
+            'own' => AgentKeyOrigin.own,
+            'shared' => AgentKeyOrigin.shared,
+            _ => AgentKeyOrigin.none,
+          },
+          keyRef: entry.keyRef,
         ),
       ),
     ),

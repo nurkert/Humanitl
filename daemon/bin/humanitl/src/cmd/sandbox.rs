@@ -315,6 +315,24 @@ struct RunFlags {
     yes: bool,
 }
 
+/// Die Konfiguration eines Starts von `sandbox run`, wie der Dienst sie
+/// auflöste: der eigene Schlüssel des Agenten vor `llm.api_key_ref`
+/// (GitHub #199), und mit ihm ohne Modellserver. Jedes Tor danach (Server
+/// der Sitzung, Bestätigung des Projekts, Cloud-Inferenz) liest diese eine
+/// Konfiguration. Die Sperre der Cloud-Inferenz prüft sie gleich hier: Unter
+/// ihr gibt es nichts zu bestätigen, nur `LLM_014`.
+///
+/// # Errors
+///
+/// `LLM_014` aus [`humanitl_ipc::cloud::lock`].
+fn start_config(mut resolved: Resolved) -> Result<Resolved, Diagnostic> {
+    if let Some(notice) = humanitl_ipc::sandbox::with_own_key(&mut resolved.config) {
+        resolved.diagnostics.push(notice);
+    }
+    humanitl_ipc::cloud::lock(&resolved)?;
+    Ok(resolved)
+}
+
 /// `sandbox run`: starten, durchreichen, mit dem Code des Befehls enden.
 async fn start(
     ctx: &Context,
@@ -322,7 +340,14 @@ async fn start(
     tests_dir: Option<&Path>,
     flags: RunFlags,
 ) -> Result<u8, Failure> {
-    let resolved = ctx.config()?;
+    let resolved = start_config(ctx.config()?).map_err(Failure::new)?;
+    for notice in resolved
+        .diagnostics
+        .iter()
+        .filter(|found| found.code == codes::LLM_015)
+    {
+        ctx.render.note(diagnostic_block(notice).trim_end());
+    }
     let disposable = throwaway_wanted(flags.disposable, flags.direct, resolved.config.sandbox.mode);
 
     // Schritt 1 der Spezifikation: ohne Daemon kein Lauf. Er hält den
@@ -347,10 +372,8 @@ async fn start(
     }
     // Derselbe Hinweis auf Cloud-Inferenz wie bei `humanitl run` (HUM-516):
     // Dieser Befehl startet im eigenen Prozess, am Tor des Daemons vorbei,
-    // und fragt deshalb selbst; die Bestätigung merkt der Daemon. Vorher die
-    // Sperre `llm.cloud = "block"` (GitHub #113): Unter ihr gibt es nichts
-    // zu bestätigen, nur `LLM_014`.
-    humanitl_ipc::cloud::lock(&resolved).map_err(Failure::new)?;
+    // und fragt deshalb selbst; die Bestätigung merkt der Daemon. Die Sperre
+    // `llm.cloud = "block"` (GitHub #113) prüft schon [`start_config`].
     let on_terminal = std::io::IsTerminal::is_terminal(&std::io::stdin())
         && std::io::IsTerminal::is_terminal(&std::io::stderr());
     let mode = crate::cmd::cloud::mode(flags.yes, ctx.render.is_json(), on_terminal);
@@ -1347,6 +1370,17 @@ fn agent_contribution(
             )
         })?;
 
+    // Wie im Hintergrunddienst: der eigene Schlüssel des Agenten vor
+    // `llm.api_key_ref`, und seine Optionen gegen seine Erklärung
+    // (GitHub #199).
+    let mut own = config.clone();
+    humanitl_ipc::sandbox::with_own_key(&mut own);
+    let config = &own;
+    humanitl_sandbox::agent::descriptor::check_options(
+        adapter.descriptor(),
+        &humanitl_ipc::sandbox::agent_options(config),
+    )
+    .map_err(Failure::new)?;
     let agent_ctx = AgentContext::new(session, work_src.to_path_buf(), config.llm.clone())
         // Das Kommando, das wirklich läuft, steht weiter unten: Es hängt daran,
         // ob der Aufrufer eines genannt hat, und die Herkunft geht mit.
@@ -1358,7 +1392,7 @@ fn agent_contribution(
         // eine Wartezeit, die es nicht gibt.
         .with_hold(config.hold.for_agent(&config.egress))
         .with_briefing(config.agent.briefing.clone())
-        .with_pi_web_access(config.agent.pi.web_access)
+        .with_options(humanitl_ipc::sandbox::agent_options(config))
         .with_inference(config.agents.inference(&config.agent.adapter))
         // Das Heimatverzeichnis, das der Agent tatsächlich vorfindet, und das
         // Konfigurationsverzeichnis dazu.
@@ -1752,6 +1786,42 @@ fn shim_path(wiring: &Wiring) -> Result<PathBuf, Failure> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    /// GitHub #199: `sandbox run` resolves the agent's own key before every
+    /// gate, as the background service does. Under `llm.cloud = "block"`
+    /// with a model server in the own network, Claude Code with its own key
+    /// would speak to its cloud provider: refused with `LLM_014`, and
+    /// without the own key the same start passes the lock. Mutation proof:
+    /// without `with_own_key` in `start_config` the first assert turns red.
+    #[test]
+    fn the_own_key_counts_before_the_cloud_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.toml");
+        let write = |own: bool| {
+            std::fs::write(
+                &file,
+                format!(
+                    "[agent]\nadapter = \"claude\"\n[llm]\ncloud = \"block\"\n\
+                     endpoint = \"http://192.168.1.50:11434/v1\"\n{}",
+                    if own {
+                        "[agents.claude]\napi_key_ref = \"file:agent-claude\"\n"
+                    } else {
+                        ""
+                    }
+                ),
+            )
+            .unwrap();
+            humanitl_config::load(&humanitl_config::Sources {
+                global_toml: Some(file.clone()),
+                ..humanitl_config::Sources::empty()
+            })
+            .unwrap()
+        };
+        let refused = super::start_config(write(true)).unwrap_err();
+        assert_eq!(refused.code.as_str(), "LLM_014", "{}", refused.why);
+        let passed = super::start_config(write(false)).unwrap();
+        assert!(passed.config.llm.endpoint.is_some());
+    }
 
     /// The start path of the CLI without a daemon (HUM-518): the same depot
     /// planning and the same guard as the daemon. A host program of a depot

@@ -370,6 +370,28 @@ pub enum ProjectsCmd {
     },
 }
 
+/// Die Unterkommandos von `humanitl agents key` (GitHub #199).
+#[derive(Debug, Subcommand)]
+pub enum AgentKeyCmd {
+    /// Whether the agent has its own key, and where it lies.
+    Status {
+        /// The agent, such as `claude`.
+        agent: String,
+    },
+    /// Store the agent's own key. It is read from stdin, never from the
+    /// command line; at a terminal the input is hidden.
+    Set {
+        /// The agent, such as `claude`.
+        agent: String,
+    },
+    /// Remove the agent's own key and its reference; the agent falls back
+    /// to `llm.api_key_ref`.
+    Remove {
+        /// The agent, such as `claude`.
+        agent: String,
+    },
+}
+
 /// Die Unterkommandos von `humanitl agents` (HUM-518, ADR-0023).
 #[derive(Debug, Subcommand)]
 pub enum AgentsCmd {
@@ -379,6 +401,18 @@ pub enum AgentsCmd {
     Status {
         /// Only this agent, such as `claude`.
         agent: Option<String>,
+    },
+    /// An agent's own access key: status, set from stdin, remove.
+    ///
+    /// The agent's own access key, `agents.<id>.api_key_ref`: a session of
+    /// this agent gets it instead of `llm.api_key_ref` and speaks to the
+    /// agent's own provider. The key is read from stdin, never from the
+    /// command line; at a terminal the input is hidden. Only for an agent
+    /// that does not reach a model through the model server alone.
+    Key {
+        /// What to do with the key.
+        #[command(subcommand)]
+        cmd: AgentKeyCmd,
     },
     /// Set where an agent comes from: `host` (on this computer) or `depot`
     /// (installed in isolation), the key `agents.<id>.source`. Switching back
@@ -2085,7 +2119,9 @@ pub fn flags() -> &'static [ConfigFlag] {
     FLAGS.get_or_init(|| {
         schema::leaves()
             .into_iter()
-            .filter(|field| !field.free_table)
+            // Das Blatt einer offenen Gruppe (`agents.<id>.options.*`) ebenso:
+            // Seine Namen erklärt der Adapter (GitHub #199).
+            .filter(|field| !field.free_table && !field.path.ends_with(".*"))
             .map(|field| ConfigFlag {
                 path: field.path.as_str(),
                 long: flag_name(&field.path),
@@ -2256,7 +2292,7 @@ mod tests {
             .collect();
 
         for field in schema::leaves() {
-            if field.free_table {
+            if field.free_table || field.path.ends_with(".*") {
                 continue;
             }
             let expected = flag_name(&field.path);

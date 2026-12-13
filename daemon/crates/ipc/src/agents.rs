@@ -327,7 +327,20 @@ fn adapter_status(
     adapter: &dyn AgentAdapter,
 ) -> v1::AgentDepot {
     let mut entry = agent_status(paths, config, lock, in_use, &adapter.descriptor().known);
-    entry.capabilities = Some(capabilities_to_proto(&AgentCapabilities::of(adapter)));
+    let capabilities = AgentCapabilities::of(adapter);
+    entry.capabilities = Some(capabilities_to_proto(&capabilities));
+    // Woher der Schlüssel einer Sitzung dieses Agenten käme (GitHub #199):
+    // nur die Einstellung und ihr Verweis, nie der Schlüssel.
+    let origin = humanitl_config::key_origin(config, adapter.id(), capabilities.own_key());
+    origin.as_str().clone_into(&mut entry.key_origin);
+    entry.key_ref = match origin {
+        humanitl_config::KeyOrigin::Agent => {
+            humanitl_config::own_key_ref(config, adapter.id()).map(ToOwned::to_owned)
+        }
+        humanitl_config::KeyOrigin::Shared => config.llm.api_key_ref.clone(),
+        humanitl_config::KeyOrigin::None => None,
+    }
+    .unwrap_or_default();
     entry
 }
 
@@ -354,6 +367,7 @@ pub fn capabilities_to_proto(capabilities: &AgentCapabilities) -> v1::AgentCapab
         fullscreen_tui: capabilities.fullscreen_tui,
         docs_url: capabilities.docs_url.to_owned(),
         install_hint: capabilities.install_hint.to_owned(),
+        own_key: capabilities.own_key(),
     }
 }
 

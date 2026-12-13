@@ -96,6 +96,10 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl egress auth remove`](#humanitl-egress-auth-remove) Remove the credentials and `egress.proxy_auth_ref`
 - [`humanitl agents`](#humanitl-agents) Show and manage agents installed in isolation
 - [`humanitl agents status`](#humanitl-agents-status) Show every agent, or one
+- [`humanitl agents key`](#humanitl-agents-key) An agent's own access key: status, set from stdin, remove
+- [`humanitl agents key status`](#humanitl-agents-key-status) Whether the agent has its own key, and where it lies
+- [`humanitl agents key set`](#humanitl-agents-key-set) Store the agent's own key
+- [`humanitl agents key remove`](#humanitl-agents-key-remove) Remove the agent's own key and its reference
 - [`humanitl agents source`](#humanitl-agents-source) Set where an agent comes from
 - [`humanitl agents remove`](#humanitl-agents-remove) Remove the isolated installation of an agent with its program
 - [`humanitl agents install`](#humanitl-agents-install) Install an agent in isolation, in a maintenance sandbox
@@ -3177,6 +3181,7 @@ Usage: humanitl agents [OPTIONS] <COMMAND>
 
 Commands:
   status    Show every agent, or one
+  key       An agent's own access key: status, set from stdin, remove
   source    Set where an agent comes from
   remove    Remove the isolated installation of an agent with its program
   install   Install an agent in isolation, in a maintenance sandbox
@@ -3216,6 +3221,134 @@ Usage: humanitl agents status [OPTIONS] [AGENT]
 Arguments:
   [AGENT]
           Only this agent, such as `claude`
+
+Options:
+      --json
+          Machine-readable output, one JSON value
+
+      --config <PATH>
+          Read this config file instead of the usual one
+
+  -v, --verbose...
+          Explain what is happening; repeat for more
+
+  -q, --quiet
+          Only the result, no notes
+
+      --profile <NAME>
+          Use this profile (or that sandbox profile)
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## humanitl agents key
+
+```text
+An agent's own access key: status, set from stdin, remove.
+
+The agent's own access key, `agents.<id>.api_key_ref`: a session of this agent gets it instead of `llm.api_key_ref` and speaks to the agent's own provider. The key is read from stdin, never from the command line; at a terminal the input is hidden. Only for an agent that does not reach a model through the model server alone.
+
+Usage: humanitl agents key [OPTIONS] <COMMAND>
+
+Commands:
+  status  Whether the agent has its own key, and where it lies
+  set     Store the agent's own key
+  remove  Remove the agent's own key and its reference
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --json
+          Machine-readable output, one JSON value
+
+      --config <PATH>
+          Read this config file instead of the usual one
+
+  -v, --verbose...
+          Explain what is happening; repeat for more
+
+  -q, --quiet
+          Only the result, no notes
+
+      --profile <NAME>
+          Use this profile (or that sandbox profile)
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## humanitl agents key status
+
+```text
+Whether the agent has its own key, and where it lies
+
+Usage: humanitl agents key status [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>
+          The agent, such as `claude`
+
+Options:
+      --json
+          Machine-readable output, one JSON value
+
+      --config <PATH>
+          Read this config file instead of the usual one
+
+  -v, --verbose...
+          Explain what is happening; repeat for more
+
+  -q, --quiet
+          Only the result, no notes
+
+      --profile <NAME>
+          Use this profile (or that sandbox profile)
+
+  -h, --help
+          Print help
+```
+
+## humanitl agents key set
+
+```text
+Store the agent's own key. It is read from stdin, never from the command line; at a terminal the input is hidden
+
+Usage: humanitl agents key set [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>
+          The agent, such as `claude`
+
+Options:
+      --json
+          Machine-readable output, one JSON value
+
+      --config <PATH>
+          Read this config file instead of the usual one
+
+  -v, --verbose...
+          Explain what is happening; repeat for more
+
+  -q, --quiet
+          Only the result, no notes
+
+      --profile <NAME>
+          Use this profile (or that sandbox profile)
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## humanitl agents key remove
+
+```text
+Remove the agent's own key and its reference; the agent falls back to `llm.api_key_ref`
+
+Usage: humanitl agents key remove [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>
+          The agent, such as `claude`
 
 Options:
       --json

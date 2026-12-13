@@ -826,4 +826,53 @@ void main() {
       );
     }, variant: _desktops);
   });
+
+  testWidgets('an agent with its own provider takes its own key through '
+      'LlmKey; the key never stands on the screen or in the state, and the '
+      'card names its origin (GitHub #199)', (WidgetTester tester) async {
+    const String key = 'sk-ant-own-0123456789abcdef';
+    final FakeDaemonClient client = FakeDaemonClient();
+    await _open(tester, client);
+    expect(find.byKey(const ValueKey<String>('agent-key-claude')), findsOne);
+    expect(
+      _text(tester, 'agent-key-state-claude'),
+      contains('signs in on its own'),
+      reason: 'a fresh machine without any key is a normal state',
+    );
+    final Finder input = find.byKey(
+      const ValueKey<String>('agent-key-input-claude'),
+    );
+    await tester.ensureVisible(input);
+    await tester.enterText(input, key);
+    await tester.pumpAndSettle();
+    await _tap(tester, 'agent-key-save-claude');
+    expect(client.setKeyLengths, <int>[key.length]);
+    final AgentDepot claude = client.agentsStatus.of('claude')!;
+    expect(claude.keyOrigin, AgentKeyOrigin.own);
+    expect(claude.keyRef, 'secret-service:humanitl/agent-claude');
+    expect(_text(tester, 'agent-key-state-claude'), contains('agent-claude'));
+    expect(find.textContaining(key), findsNothing);
+    expect(client.llmKey.set, isFalse, reason: 'the shared key stays');
+
+    await _tap(tester, 'agent-key-remove-claude');
+    expect(client.agentsStatus.of('claude')!.keyOrigin, AgentKeyOrigin.none);
+  }, variant: _desktops);
+
+  testWidgets('an agent that reaches a model only through the model server '
+      'shows no field for a key of its own (GitHub #199)', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = FakeDaemonClient()
+      ..agentsStatus = AgentsStatus(
+        agents: <AgentDepot>[
+          FakeAgents.fakeAgent(
+            'pi',
+            'pi',
+            capabilities: const AgentCapabilities(needsModelServer: true),
+          ),
+        ],
+      );
+    await _open(tester, client);
+    expect(find.byKey(const ValueKey<String>('agent-key-pi')), findsNothing);
+  }, variant: _desktops);
 }

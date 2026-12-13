@@ -75,7 +75,7 @@ then adds the directory as a local package to `settings.json`
 (`"packages": ["/usr/local/lib/node_modules/pi-web-access"]`); pi loads a
 local package in place and installs nothing, also with `PI_OFFLINE=1`.
 
-`agent.pi.web_access` decides: `auto` (default) loads the package when it is
+`agents.pi.options.web_access` (before GitHub #199 `agent.pi.web_access`) decides: `auto` (default) loads the package when it is
 there, `on` also warns with `AGENT_007` when it is not, `off` never loads it.
 
 `web-search.json` sets `ssrf.trustEnvProxy` to `true`. The extension checks

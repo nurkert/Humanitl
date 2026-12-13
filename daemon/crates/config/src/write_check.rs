@@ -38,7 +38,7 @@ pub fn keys_named_in(diagnostic: &Diagnostic) -> (Option<String>, Vec<String>) {
             why.match_indices(path)
                 .map(move |(at, _)| (at, path.len(), path))
         })
-        .chain(alias::ALIASES.iter().flat_map(|entry| {
+        .chain(alias::all().iter().flat_map(|entry| {
             why.match_indices(entry.old)
                 .map(move |(at, _)| (at, entry.old.len(), entry.canonical))
         }))

@@ -419,6 +419,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
     launch_scripts: &[KEY_START_API_KEY, KEY_START_AUTH_TOKEN],
     version_probe_env: &[(ENV_NONESSENTIAL_TRAFFIC, "1"), (ENV_DISABLE_UPDATES, "1")],
     system_config_dirs: &[],
+    options: &[],
 };
 
 impl AgentAdapter for ClaudeCodeAdapter {

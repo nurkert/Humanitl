@@ -329,7 +329,13 @@ fn get(ctx: &Context, key: Option<&str>, origin: bool) -> Result<u8, Failure> {
 /// `config get KEY`: ein Wert, und auf `stderr` die Ebene, die ihn gesetzt hat.
 fn one(ctx: &Context, resolved: &Resolved, key: &str) -> Result<u8, Failure> {
     let path = canonical_path(ctx, key)?;
-    let value = value_at(resolved, &path)?;
+    // Eine eigene Option eines Agenten, die nirgends gesetzt ist (GitHub
+    // #199), hat keinen Wert in der Konfiguration: Es gilt die Vorgabe ihres
+    // Adapters, und hier steht `null`.
+    let value = match value_at(resolved, &path) {
+        Err(_) if schema::is_open_group_entry(&path) => Value::Null,
+        other => other?,
+    };
     let origin = resolved.origin(&path);
 
     if ctx.render.is_json() {
@@ -370,6 +376,18 @@ fn origin_json(origin: Option<&Origin>) -> Value {
 fn all(ctx: &Context, resolved: &Resolved, origin: bool) -> Result<u8, Failure> {
     let mut rows: Vec<(String, Value, Option<&Origin>)> = Vec::new();
     for path in schema::leaf_paths() {
+        // Das Blatt einer offenen Gruppe (`agents.<id>.options.*`, GitHub
+        // #199) steht für die Namen darunter: eine Zeile je gesetzter Option.
+        if let Some(group) = path.strip_suffix(&format!(".{}", schema::OPEN_GROUP_ITEM)) {
+            if let Value::Object(options) = value_at(resolved, group)? {
+                for (name, value) in options {
+                    let key = format!("{group}.{name}");
+                    let from = resolved.origin(&key);
+                    rows.push((key, value, from));
+                }
+            }
+            continue;
+        }
         let value = value_at(resolved, path)?;
         rows.push((path.to_owned(), value, resolved.origin(path)));
     }
@@ -422,7 +440,7 @@ fn schema_out(ctx: &Context) {
 /// (`CONFIG_005`, Stufe `info`).
 fn canonical_path(ctx: &Context, key: &str) -> Result<String, Failure> {
     let known = schema::known_paths();
-    if known.contains(key) {
+    if known.contains(key) || schema::is_open_group_entry(key) {
         return Ok(key.to_owned());
     }
     if let Some(entry) = alias::lookup(key) {
@@ -538,10 +556,7 @@ fn flag_for(path: &str) -> String {
 /// wirkt, nicht ob er dasteht.
 async fn set(ctx: &Context, key: &str, text: &str, project: bool) -> Result<u8, Failure> {
     let path = canonical_path(ctx, key)?;
-    let field = schema::fields()
-        .iter()
-        .find(|field| field.path == path)
-        .ok_or_else(|| Failure::new(unknown_key(&path)))?;
+    let field = schema::field(&path).ok_or_else(|| Failure::new(unknown_key(&path)))?;
     // Die Vertrauensgrenze zuerst: Wer einen gesperrten Schlüssel ins
     // Projekt schreiben will, soll die Grenze erfahren und nicht, dass sein
     // Wert falsch geschrieben ist.
@@ -553,6 +568,9 @@ async fn set(ctx: &Context, key: &str, text: &str, project: bool) -> Result<u8, 
     }
     let value = parse_value(field, text).map_err(Failure::new)?;
     check_value(field, &value).map_err(Failure::new)?;
+    // Eine eigene Option eines Agenten nimmt nur, was sein Adapter erklärt
+    // (GitHub #199); dieselbe Prüfung wie `SetConfig` und der Start.
+    humanitl_ipc::config_rpc::check_declared_option(&path, &value).map_err(Failure::new)?;
     // Eine Firmenvorgabe, die die Quelle eines Agenten auf das Depot sperrt,
     // gilt für jeden Schreibweg gleich (HUM-518); dieselbe Prüfung wie
     // `SetConfig` und `humanitl agents source`.

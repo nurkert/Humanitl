@@ -93,8 +93,9 @@ pub use crate::validate::{
 };
 
 pub use crate::agents::{
-    AgentInference, AgentSource, AgentSourceSettings, AgentsConfig, EffectiveSource, LockScope,
-    Locked, SourceLock, SourceOrigin, effective_source,
+    AgentInference, AgentOptionValue, AgentSource, AgentSourceSettings, AgentsConfig,
+    EffectiveSource, KeyOrigin, LockScope, Locked, SourceLock, SourceOrigin, apply_own_key,
+    effective_source, key_origin, own_key_ref,
 };
 pub use crate::alias::{ALIASES, Alias, Retired, RetiredShape};
 pub use crate::env::{Env, LOADER_ENV_KEYS, is_loader_key};
@@ -104,10 +105,10 @@ pub use crate::load::{
 pub use crate::model::{
     AgentBriefing, AgentRef, AskMode, AuditConfig, Config, DetachKeys, EgressConfig, Experimental,
     FindingsConfig, HoldConfig, IpPreference, Language, Limits, LlmCloud, LlmConfig, LlmServer,
-    MinIsolation, OnClose, PiAgentConfig, PiWebAccess, PodmanConfig, PodmanRootfs, PodmanRuntime,
-    ProxyResolve, PseudonymConfig, QemuConfig, RecorderConfig, ResolverConfig, SandboxBackendName,
-    SandboxMode, SandboxRef, StatusField, StatusLine, TerminalConfig, Theme, TlsConfig, UiConfig,
-    UpdateConfig, WorkMode,
+    MinIsolation, OnClose, PodmanConfig, PodmanRootfs, PodmanRuntime, ProxyResolve,
+    PseudonymConfig, QemuConfig, RecorderConfig, ResolverConfig, SandboxBackendName, SandboxMode,
+    SandboxRef, StatusField, StatusLine, TerminalConfig, Theme, TlsConfig, UiConfig, UpdateConfig,
+    WorkMode,
 };
 pub use crate::origin::{Origin, Resolved, SESSION_SETTING_KEYS, SettingLevel, visible_level};
 pub use crate::paths::{

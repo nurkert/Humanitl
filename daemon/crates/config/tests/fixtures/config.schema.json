@@ -10,10 +10,7 @@
         "briefing": {
           "enabled": true
         },
-        "command": null,
-        "pi": {
-          "web_access": "auto"
-        }
+        "command": null
       },
       "description": "Welcher Agent in der Sandbox läuft.",
       "properties": {
@@ -55,41 +52,6 @@
           ],
           "x-project-scope": "denied",
           "x-tier": "expert"
-        },
-        "pi": {
-          "additionalProperties": false,
-          "default": {
-            "web_access": "auto"
-          },
-          "description": "Einstellungen, die nur der Adapter `pi` liest (HUM-309).",
-          "properties": {
-            "web_access": {
-              "default": "auto",
-              "description": "Lädt die pi-Erweiterung `pi-web-access` (Websuche und Abruf von Seiten), wenn sie mit `npm install -g` installiert ist (`sudo npm install -g --ignore-scripts pi-web-access`). `auto` lädt sie, wenn die Sandbox sie findet, `on` ebenso und meldet `AGENT_007`, wenn sie fehlt, `off` lädt sie nie. Jede Anfrage der Erweiterung geht wie jede andere durch den Proxy. Im Profil im Repository gesperrt: fremden Code in den Agenten zu laden, entscheidet der Nutzer.",
-              "oneOf": [
-                {
-                  "const": "auto",
-                  "description": "Laden, wenn die Sandbox das Paket findet; sonst still ohne.",
-                  "type": "string"
-                },
-                {
-                  "const": "on",
-                  "description": "Laden; fehlt das Paket, sagt es ein Befund (`AGENT_007`).",
-                  "type": "string"
-                },
-                {
-                  "const": "off",
-                  "description": "Nie laden.",
-                  "type": "string"
-                }
-              ],
-              "x-project-scope": "denied",
-              "x-tier": "advanced"
-            }
-          },
-          "type": "object",
-          "x-project-scope": "denied",
-          "x-tier": "advanced"
         }
       },
       "type": "object",
@@ -100,29 +62,39 @@
       "additionalProperties": false,
       "default": {
         "agy": {
+          "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "options": {},
           "source": null
         },
         "claude": {
+          "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "options": {},
           "source": null
         },
         "codex": {
+          "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "options": {},
           "source": null
         },
         "encrypt_credentials": false,
         "opencode": {
+          "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "options": {},
           "source": null
         },
         "pi": {
+          "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "options": {},
           "source": null
         },
         "source": "host"
@@ -132,12 +104,24 @@
         "agy": {
           "additionalProperties": false,
           "default": {
+            "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "options": {},
             "source": null
           },
           "description": "Die Antigravity CLI (`agy`).",
           "properties": {
+            "api_key_ref": {
+              "default": null,
+              "description": "Verweis auf den eigenen Zugangsschlüssel dieses Agenten im Schlüsselbund (GitHub #199), in der Form von `llm.api_key_ref`; nie der Schlüssel selbst. Gesetzt mit `humanitl agents key set <agent>` (der Schlüssel kommt über die Standardeingabe) oder im Anmeldeschritt der geführten Einrichtung. Eine Session dieses Agenten bekommt dann diesen Schlüssel statt `llm.api_key_ref`, und der Agent spricht mit seinem eigenen Anbieter statt mit dem Modellserver; `llm.api_key_ref` bleibt der Rückfall für jeden Agenten ohne eigenen Schlüssel und der Schlüssel des Modellservers. Nur für einen Agenten, der ein Modell nicht allein über den Modellserver erreicht. Im Profil im Repository gesperrt.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
             "credential_writeback": {
               "default": true,
               "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
@@ -160,6 +144,21 @@
                   "type": "string"
                 }
               ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
+            "options": {
+              "additionalProperties": {
+                "type": [
+                  "boolean",
+                  "integer",
+                  "string"
+                ]
+              },
+              "default": {},
+              "description": "Die eigenen Optionen dieses Agenten (GitHub #199), `agents.<id>.options.<name>`. Welche es gibt, mit Typ, Vorgabe und einem Satz, erklärt der Adapter des Agenten; Katalog, Einstellungen und `docs/CONFIG.md` zeigen sie. Ein unbekannter Name oder ein Wert außerhalb der erklärten lässt den Start mit `CONFIG_003` ablehnen. Im Profil im Repository gesperrt.",
+              "type": "object",
+              "x-open-group": true,
               "x-project-scope": "denied",
               "x-tier": "advanced"
             },
@@ -186,12 +185,24 @@
         "claude": {
           "additionalProperties": false,
           "default": {
+            "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "options": {},
             "source": null
           },
           "description": "Claude Code.",
           "properties": {
+            "api_key_ref": {
+              "default": null,
+              "description": "Verweis auf den eigenen Zugangsschlüssel dieses Agenten im Schlüsselbund (GitHub #199), in der Form von `llm.api_key_ref`; nie der Schlüssel selbst. Gesetzt mit `humanitl agents key set <agent>` (der Schlüssel kommt über die Standardeingabe) oder im Anmeldeschritt der geführten Einrichtung. Eine Session dieses Agenten bekommt dann diesen Schlüssel statt `llm.api_key_ref`, und der Agent spricht mit seinem eigenen Anbieter statt mit dem Modellserver; `llm.api_key_ref` bleibt der Rückfall für jeden Agenten ohne eigenen Schlüssel und der Schlüssel des Modellservers. Nur für einen Agenten, der ein Modell nicht allein über den Modellserver erreicht. Im Profil im Repository gesperrt.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
             "credential_writeback": {
               "default": true,
               "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
@@ -214,6 +225,21 @@
                   "type": "string"
                 }
               ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
+            "options": {
+              "additionalProperties": {
+                "type": [
+                  "boolean",
+                  "integer",
+                  "string"
+                ]
+              },
+              "default": {},
+              "description": "Die eigenen Optionen dieses Agenten (GitHub #199), `agents.<id>.options.<name>`. Welche es gibt, mit Typ, Vorgabe und einem Satz, erklärt der Adapter des Agenten; Katalog, Einstellungen und `docs/CONFIG.md` zeigen sie. Ein unbekannter Name oder ein Wert außerhalb der erklärten lässt den Start mit `CONFIG_003` ablehnen. Im Profil im Repository gesperrt.",
+              "type": "object",
+              "x-open-group": true,
               "x-project-scope": "denied",
               "x-tier": "advanced"
             },
@@ -240,12 +266,24 @@
         "codex": {
           "additionalProperties": false,
           "default": {
+            "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "options": {},
             "source": null
           },
           "description": "Codex.",
           "properties": {
+            "api_key_ref": {
+              "default": null,
+              "description": "Verweis auf den eigenen Zugangsschlüssel dieses Agenten im Schlüsselbund (GitHub #199), in der Form von `llm.api_key_ref`; nie der Schlüssel selbst. Gesetzt mit `humanitl agents key set <agent>` (der Schlüssel kommt über die Standardeingabe) oder im Anmeldeschritt der geführten Einrichtung. Eine Session dieses Agenten bekommt dann diesen Schlüssel statt `llm.api_key_ref`, und der Agent spricht mit seinem eigenen Anbieter statt mit dem Modellserver; `llm.api_key_ref` bleibt der Rückfall für jeden Agenten ohne eigenen Schlüssel und der Schlüssel des Modellservers. Nur für einen Agenten, der ein Modell nicht allein über den Modellserver erreicht. Im Profil im Repository gesperrt.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
             "credential_writeback": {
               "default": true,
               "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
@@ -268,6 +306,21 @@
                   "type": "string"
                 }
               ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
+            "options": {
+              "additionalProperties": {
+                "type": [
+                  "boolean",
+                  "integer",
+                  "string"
+                ]
+              },
+              "default": {},
+              "description": "Die eigenen Optionen dieses Agenten (GitHub #199), `agents.<id>.options.<name>`. Welche es gibt, mit Typ, Vorgabe und einem Satz, erklärt der Adapter des Agenten; Katalog, Einstellungen und `docs/CONFIG.md` zeigen sie. Ein unbekannter Name oder ein Wert außerhalb der erklärten lässt den Start mit `CONFIG_003` ablehnen. Im Profil im Repository gesperrt.",
+              "type": "object",
+              "x-open-group": true,
               "x-project-scope": "denied",
               "x-tier": "advanced"
             },
@@ -301,12 +354,24 @@
         "opencode": {
           "additionalProperties": false,
           "default": {
+            "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "options": {},
             "source": null
           },
           "description": "`OpenCode`.",
           "properties": {
+            "api_key_ref": {
+              "default": null,
+              "description": "Verweis auf den eigenen Zugangsschlüssel dieses Agenten im Schlüsselbund (GitHub #199), in der Form von `llm.api_key_ref`; nie der Schlüssel selbst. Gesetzt mit `humanitl agents key set <agent>` (der Schlüssel kommt über die Standardeingabe) oder im Anmeldeschritt der geführten Einrichtung. Eine Session dieses Agenten bekommt dann diesen Schlüssel statt `llm.api_key_ref`, und der Agent spricht mit seinem eigenen Anbieter statt mit dem Modellserver; `llm.api_key_ref` bleibt der Rückfall für jeden Agenten ohne eigenen Schlüssel und der Schlüssel des Modellservers. Nur für einen Agenten, der ein Modell nicht allein über den Modellserver erreicht. Im Profil im Repository gesperrt.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
             "credential_writeback": {
               "default": true,
               "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
@@ -329,6 +394,21 @@
                   "type": "string"
                 }
               ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
+            "options": {
+              "additionalProperties": {
+                "type": [
+                  "boolean",
+                  "integer",
+                  "string"
+                ]
+              },
+              "default": {},
+              "description": "Die eigenen Optionen dieses Agenten (GitHub #199), `agents.<id>.options.<name>`. Welche es gibt, mit Typ, Vorgabe und einem Satz, erklärt der Adapter des Agenten; Katalog, Einstellungen und `docs/CONFIG.md` zeigen sie. Ein unbekannter Name oder ein Wert außerhalb der erklärten lässt den Start mit `CONFIG_003` ablehnen. Im Profil im Repository gesperrt.",
+              "type": "object",
+              "x-open-group": true,
               "x-project-scope": "denied",
               "x-tier": "advanced"
             },
@@ -355,12 +435,24 @@
         "pi": {
           "additionalProperties": false,
           "default": {
+            "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "options": {},
             "source": null
           },
           "description": "pi.",
           "properties": {
+            "api_key_ref": {
+              "default": null,
+              "description": "Verweis auf den eigenen Zugangsschlüssel dieses Agenten im Schlüsselbund (GitHub #199), in der Form von `llm.api_key_ref`; nie der Schlüssel selbst. Gesetzt mit `humanitl agents key set <agent>` (der Schlüssel kommt über die Standardeingabe) oder im Anmeldeschritt der geführten Einrichtung. Eine Session dieses Agenten bekommt dann diesen Schlüssel statt `llm.api_key_ref`, und der Agent spricht mit seinem eigenen Anbieter statt mit dem Modellserver; `llm.api_key_ref` bleibt der Rückfall für jeden Agenten ohne eigenen Schlüssel und der Schlüssel des Modellservers. Nur für einen Agenten, der ein Modell nicht allein über den Modellserver erreicht. Im Profil im Repository gesperrt.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
             "credential_writeback": {
               "default": true,
               "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
@@ -383,6 +475,21 @@
                   "type": "string"
                 }
               ],
+              "x-project-scope": "denied",
+              "x-tier": "advanced"
+            },
+            "options": {
+              "additionalProperties": {
+                "type": [
+                  "boolean",
+                  "integer",
+                  "string"
+                ]
+              },
+              "default": {},
+              "description": "Die eigenen Optionen dieses Agenten (GitHub #199), `agents.<id>.options.<name>`. Welche es gibt, mit Typ, Vorgabe und einem Satz, erklärt der Adapter des Agenten; Katalog, Einstellungen und `docs/CONFIG.md` zeigen sie. Ein unbekannter Name oder ein Wert außerhalb der erklärten lässt den Start mit `CONFIG_003` ablehnen. Im Profil im Repository gesperrt.",
+              "type": "object",
+              "x-open-group": true,
               "x-project-scope": "denied",
               "x-tier": "advanced"
             },

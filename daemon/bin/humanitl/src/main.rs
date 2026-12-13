@@ -113,7 +113,10 @@ fn main() -> ExitCode {
             Ok(invocation) => invocation,
             Err(error) => return Err(report_usage(&error)),
         };
-        Ok(dispatch(invocation).await)
+        // Auf dem Heap: Die Zukunft trägt die aufgelöste Konfiguration, und
+        // seit den Schlüsseln und Optionen je Agent (GitHub #199) liegt sie
+        // über der Grenze von `clippy::large_futures`.
+        Ok(Box::pin(dispatch(invocation)).await)
     });
     // **Die Laufzeit wird nicht abgewartet, sondern im Hintergrund
     // fallengelassen.** `sandbox attach` liest die Tastatur über

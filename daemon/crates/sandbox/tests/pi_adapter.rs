@@ -16,13 +16,13 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use humanitl_config::secret::ApiKey;
-use humanitl_config::{AgentBriefing, AskMode, HoldConfig, Language, LlmConfig, PiWebAccess};
+use humanitl_config::{AgentBriefing, AgentOptionValue, AskMode, HoldConfig, Language, LlmConfig};
 use humanitl_core::{FixAction, SessionId, Severity};
 use humanitl_sandbox::agent::opencode_models::{PLACEHOLDER_MODEL, PROVIDER_ID};
 use humanitl_sandbox::agent::pi::{
-    API_KEY_DST, DOCS_URL, INSTALL_COMMAND, NODE_DOWNLOAD_URL, VISIBLE_ENV, WEB_ACCESS_DOCS_URL,
-    WEB_ACCESS_INSTALL_COMMAND, WebAccessLookup, briefing_dst, file_targets, find_web_access,
-    models_dst, settings_dst, skill_dst, web_search_dst,
+    API_KEY_DST, DOCS_URL, INSTALL_COMMAND, NODE_DOWNLOAD_URL, PiWebAccess, VISIBLE_ENV,
+    WEB_ACCESS_DOCS_URL, WEB_ACCESS_INSTALL_COMMAND, WebAccessLookup, briefing_dst, file_targets,
+    find_web_access, models_dst, settings_dst, skill_dst, web_search_dst,
 };
 use humanitl_sandbox::agent::pi_config::{ENV_KEY_FILE, NO_KEY_PLACEHOLDER};
 use humanitl_sandbox::agent::{files_on_reserved_targets, skill};
@@ -905,7 +905,25 @@ fn with_usr_local(usr_local: &Path, mode: PiWebAccess) -> AgentContext {
             vec![Mount::new(usr_local, "/usr/local")],
             Vec::new(),
         ))
-        .with_pi_web_access(mode)
+        .with_options(std::collections::BTreeMap::from([(
+            "web_access".to_owned(),
+            AgentOptionValue::Text(mode.as_str().to_owned()),
+        )]))
+}
+
+/// GitHub #199: without the option the adapter's default `auto` holds, and
+/// the option is read from `agents.pi.options.web_access` and nowhere else.
+#[test]
+fn web_access_defaults_to_auto_and_is_read_from_the_option() {
+    let ctx = context(None);
+    assert_eq!(PiWebAccess::of(&ctx), PiWebAccess::Auto);
+    for mode in [PiWebAccess::Auto, PiWebAccess::On, PiWebAccess::Off] {
+        let usr_local = tempfile::tempdir().unwrap();
+        assert_eq!(
+            PiWebAccess::of(&with_usr_local(usr_local.path(), mode)),
+            mode
+        );
+    }
 }
 
 fn settings_json(ctx: &AgentContext) -> Value {
