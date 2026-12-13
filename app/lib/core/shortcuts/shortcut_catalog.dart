@@ -74,6 +74,9 @@ enum ShortcutScope {
   /// Die Befehlspalette.
   palette,
 
+  /// Die Bildschirme des ersten Starts (GitHub #190).
+  onboarding,
+
   /// Dialoge, Rückfragen und einzelne Bedienelemente mit Fokus.
   controls;
 
@@ -89,6 +92,7 @@ enum ShortcutScope {
     ShortcutScope.settings => l10n.shortcutScopeSettings,
     ShortcutScope.lists => l10n.shortcutScopeLists,
     ShortcutScope.palette => l10n.shortcutScopePalette,
+    ShortcutScope.onboarding => l10n.shortcutScopeOnboarding,
     ShortcutScope.controls => l10n.shortcutScopeControls,
   };
 }
@@ -527,6 +531,22 @@ enum AppShortcut {
   dividerForward(ShortcutScope.controls, <ShortcutActivator>[
     SingleActivator(LogicalKeyboardKey.arrowDown),
     SingleActivator(LogicalKeyboardKey.arrowRight),
+  ]),
+
+  // --- Erster Start (GitHub #190) -------------------------------------------
+  //
+  // Ein fokussiertes Bedienelement nimmt `Enter` selbst (ein Knopf drückt
+  // sich, ein Textfeld schickt ab); der Rahmen der Bildschirme lässt die
+  // Taste dann durch.
+
+  /// `Enter`: die eine primäre Handlung des Bildschirms.
+  onboardingPrimary(ShortcutScope.onboarding, <ShortcutActivator>[
+    SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false),
+  ]),
+
+  /// `Esc`: zurück zum vorigen Bildschirm.
+  onboardingBack(ShortcutScope.onboarding, <ShortcutActivator>[
+    SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false),
   ]);
 
   const AppShortcut(
@@ -625,6 +645,8 @@ enum AppShortcut {
     AppShortcut.closeLayer => l10n.shortcutCloseLayer,
     AppShortcut.dividerBack => l10n.shortcutDividerBack,
     AppShortcut.dividerForward => l10n.shortcutDividerForward,
+    AppShortcut.onboardingPrimary => l10n.shortcutOnboardingPrimary,
+    AppShortcut.onboardingBack => l10n.shortcutOnboardingBack,
   };
 
   /// Ob [event] eine Taste dieses Eintrags ist, nach der Taste allein.

@@ -1,0 +1,326 @@
+/// What the first-run flow shows, as one plain value (GitHub #190).
+///
+/// The five screens of the flow draw nothing but this value and call back
+/// with what the person chose; they keep no state of their own beyond the
+/// text in a field. [OnboardingView] is the shape the background service
+/// answers with once the flow is wired (O.2 in #86), so its fields say what
+/// is true, not how a widget draws it: which levels this computer offers,
+/// which agents it found, how far an install got.
+///
+/// Nothing here decides (ADR-018). Which level is recommended, which agents
+/// are found, why an agent cannot be installed in isolation and whether a
+/// sign-in is due all come from the background service.
+library;
+
+import 'package:flutter/foundation.dart';
+
+import '../../core/domain/domain.dart';
+
+/// The five screens, in the order the flow walks them.
+enum OnboardingStep {
+  /// The mark, the name, one sentence; "Set up" or skip.
+  welcome,
+
+  /// How strongly to isolate: the three isolation level cards.
+  isolation,
+
+  /// Which agents to use.
+  agents,
+
+  /// Install and sign in, one row per chosen agent.
+  install,
+
+  /// What was set, and the two ways to start.
+  ready,
+}
+
+/// Where an agent program is right now, before the flow changes anything.
+enum OnboardingAgentPresence {
+  /// The program is installed on this computer.
+  onThisComputer,
+
+  /// Humanitl already installed a copy in isolation.
+  installedInIsolation,
+
+  /// Neither.
+  notInstalled,
+}
+
+/// Which copy of an agent the sessions start.
+enum OnboardingAgentSource {
+  /// The program installed on this computer (`source = "host"`).
+  onThisComputer,
+
+  /// The copy installed in isolation (`source = "depot"`).
+  inIsolation,
+}
+
+/// Why an agent cannot be installed in isolation on this system.
+enum OnboardingIsolationUnavailable {
+  /// Its adapter brings no recipe for an install in isolation.
+  noRecipe,
+
+  /// Installs in isolation do not exist on macOS yet.
+  macos,
+
+  /// The chosen level "Own kernel" cannot use a copy installed in
+  /// isolation yet.
+  ownKernel,
+}
+
+/// How far one chosen agent got on the install screen.
+enum OnboardingAgentProgress {
+  /// Its install waits for the one before it.
+  waiting,
+
+  /// Its install runs.
+  installing,
+
+  /// Installed; its sign-in has not started yet.
+  installed,
+
+  /// Its sign-in is open and waits for the person.
+  signingIn,
+
+  /// Installed and signed in, or nothing to do.
+  ready,
+
+  /// Installed; the person chose to sign in later.
+  signInLater,
+
+  /// The install or the sign-in failed; [OnboardingAgent.failure] says why.
+  failed,
+}
+
+/// The isolation part of the flow: what the cards of screen 2 show.
+@immutable
+final class OnboardingIsolation {
+  /// Creates the isolation part.
+  const OnboardingIsolation({
+    required this.backends,
+    this.recommended,
+    this.chosen,
+  });
+
+  /// What `SandboxBackends` answered on this computer.
+  final SandboxBackendList backends;
+
+  /// The strongest level this computer offers without further setup,
+  /// marked "Recommended here"; null when no level can start.
+  final IsolationLevel? recommended;
+
+  /// The level chosen so far, preset to [recommended].
+  final IsolationLevel? chosen;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OnboardingIsolation &&
+      other.backends == backends &&
+      other.recommended == recommended &&
+      other.chosen == chosen;
+
+  @override
+  int get hashCode => Object.hash(backends, recommended, chosen);
+}
+
+/// An open sign-in of one agent, in the form the agent declares.
+@immutable
+final class OnboardingSignIn {
+  /// Creates an open sign-in.
+  const OnboardingSignIn({
+    required this.flow,
+    this.address = '',
+    this.deviceCode = '',
+  });
+
+  /// How the agent signs in: [AgentLoginFlow.pastedCode],
+  /// [AgentLoginFlow.deviceCode] or [AgentLoginFlow.apiKey].
+  final AgentLoginFlow flow;
+
+  /// The page to open in the browser; empty for an API key.
+  final String address;
+
+  /// The code to confirm on that page, for [AgentLoginFlow.deviceCode].
+  final String deviceCode;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OnboardingSignIn &&
+      other.flow == flow &&
+      other.address == address &&
+      other.deviceCode == deviceCode;
+
+  @override
+  int get hashCode => Object.hash(flow, address, deviceCode);
+}
+
+/// One known agent.
+@immutable
+final class OnboardingAgent {
+  /// Creates an agent.
+  const OnboardingAgent({
+    required this.id,
+    required this.name,
+    required this.presence,
+    this.about = '',
+    this.selected = false,
+    this.source = OnboardingAgentSource.inIsolation,
+    this.isolationUnavailable,
+    this.progress = OnboardingAgentProgress.waiting,
+    this.progressLine = '',
+    this.progressFraction,
+    this.signIn,
+    this.failure,
+  });
+
+  /// The adapter id, as `humanitl <id>` starts it.
+  final String id;
+
+  /// The name to show.
+  final String name;
+
+  /// Where the program is before the flow changes anything.
+  final OnboardingAgentPresence presence;
+
+  /// One line about the agent, as its adapter describes it; empty when it
+  /// has none, and the row then shows the name only. The app names no
+  /// agent itself (GitHub #197, #198).
+  final String about;
+
+  /// Whether the person chose to use it; preset only for an agent found on
+  /// this computer.
+  final bool selected;
+
+  /// Which copy the sessions start. Preset to the one on this computer for
+  /// an agent found there.
+  final OnboardingAgentSource source;
+
+  /// Why it cannot be installed in isolation here; null when it can.
+  final OnboardingIsolationUnavailable? isolationUnavailable;
+
+  /// How far it got on the install screen.
+  final OnboardingAgentProgress progress;
+
+  /// The current step of a running install, as the install reports it.
+  final String progressLine;
+
+  /// How much of a running install is done, from 0 to 1; null when the
+  /// install does not say.
+  final double? progressFraction;
+
+  /// The sign-in that waits for the person, while [progress] is
+  /// [OnboardingAgentProgress.signingIn].
+  final OnboardingSignIn? signIn;
+
+  /// Why the install or the sign-in failed.
+  final Diagnostic? failure;
+
+  /// Whether it can be installed in isolation on this system.
+  bool get installableInIsolation => isolationUnavailable == null;
+
+  /// Whether choosing it installs a copy in isolation.
+  bool get willInstall =>
+      selected &&
+      installableInIsolation &&
+      presence != OnboardingAgentPresence.installedInIsolation &&
+      (presence == OnboardingAgentPresence.notInstalled ||
+          source == OnboardingAgentSource.inIsolation);
+
+  /// Whether it can be chosen at all: it is somewhere already, or it can
+  /// be installed in isolation.
+  bool get choosable =>
+      presence != OnboardingAgentPresence.notInstalled ||
+      installableInIsolation;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OnboardingAgent &&
+      other.id == id &&
+      other.name == name &&
+      other.presence == presence &&
+      other.about == about &&
+      other.selected == selected &&
+      other.source == source &&
+      other.isolationUnavailable == isolationUnavailable &&
+      other.progress == progress &&
+      other.progressLine == progressLine &&
+      other.progressFraction == progressFraction &&
+      other.signIn == signIn &&
+      other.failure == failure;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    presence,
+    about,
+    selected,
+    source,
+    isolationUnavailable,
+    progress,
+    progressLine,
+    progressFraction,
+    signIn,
+    failure,
+  );
+}
+
+/// Everything the first-run flow shows.
+@immutable
+final class OnboardingView {
+  /// Creates the view. [agents] is copied, so the view stays as it was
+  /// built even when the caller changes its list afterwards.
+  OnboardingView({
+    required this.step,
+    required this.isolation,
+    List<OnboardingAgent> agents = const <OnboardingAgent>[],
+  }) : agents = List<OnboardingAgent>.unmodifiable(agents);
+
+  /// The screen to show.
+  final OnboardingStep step;
+
+  /// The isolation part.
+  final OnboardingIsolation isolation;
+
+  /// Every known agent, in the order of the background service;
+  /// unmodifiable.
+  final List<OnboardingAgent> agents;
+
+  /// The agents the person chose.
+  List<OnboardingAgent> get chosenAgents => <OnboardingAgent>[
+    for (final OnboardingAgent agent in agents)
+      if (agent.selected) agent,
+  ];
+
+  /// Whether going on from the agents screen installs something.
+  bool get installs => agents.any((OnboardingAgent a) => a.willInstall);
+
+  /// The chosen agents that are ready to start.
+  List<OnboardingAgent> get ready => <OnboardingAgent>[
+    for (final OnboardingAgent agent in chosenAgents)
+      if (agent.progress == OnboardingAgentProgress.ready) agent,
+  ];
+
+  /// Whether the install screen may go on: no agent was chosen, at least
+  /// one is ready, or every chosen one was installed and its sign-in put
+  /// off.
+  bool get canLeaveInstall {
+    final List<OnboardingAgent> chosen = chosenAgents;
+    return chosen.isEmpty ||
+        ready.isNotEmpty ||
+        (chosen.every(
+          (OnboardingAgent a) =>
+              a.progress == OnboardingAgentProgress.signInLater,
+        ));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is OnboardingView &&
+      other.step == step &&
+      other.isolation == isolation &&
+      listEquals(other.agents, agents);
+
+  @override
+  int get hashCode => Object.hash(step, isolation, Object.hashAll(agents));
+}

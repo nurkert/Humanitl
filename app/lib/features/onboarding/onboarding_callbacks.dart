@@ -1,0 +1,71 @@
+/// What the person can do in the first-run flow (GitHub #190): one
+/// callback per choice, handed to the screens with the view.
+library;
+
+import 'package:flutter/widgets.dart';
+
+import '../../core/domain/domain.dart';
+import 'onboarding_view.dart';
+
+/// Everything the person can do in the flow.
+@immutable
+final class OnboardingCallbacks {
+  /// Creates the callbacks; every one may be null in a test that does not
+  /// care.
+  const OnboardingCallbacks({
+    this.onSetUp,
+    this.onSkip,
+    this.onBack,
+    this.onContinue,
+    this.onChooseLevel,
+    this.onUseAgent,
+    this.onAgentSource,
+    this.onRetry,
+    this.onSignInLater,
+    this.onSubmitSignIn,
+    this.onOpenSignInPage,
+    this.onOpenFolder,
+    this.onCopyCommand,
+  });
+
+  /// Welcome: "Set up".
+  final VoidCallback? onSetUp;
+
+  /// Welcome: skip the flow and keep the strict defaults.
+  final VoidCallback? onSkip;
+
+  /// Back to the screen before.
+  final VoidCallback? onBack;
+
+  /// The primary action of screens 2 to 4: on to the next screen, on the
+  /// agents screen with the installs started.
+  final VoidCallback? onContinue;
+
+  /// A card of the isolation screen was chosen.
+  final ValueChanged<IsolationLevel>? onChooseLevel;
+
+  /// The box "Use" of an agent changed.
+  final void Function(String agent, bool use)? onUseAgent;
+
+  /// The copy of an agent found on this computer was chosen.
+  final void Function(String agent, OnboardingAgentSource source)?
+  onAgentSource;
+
+  /// "Try again" on a failed row.
+  final ValueChanged<String>? onRetry;
+
+  /// "Later" on an open sign-in.
+  final ValueChanged<String>? onSignInLater;
+
+  /// A pasted code or an API key was submitted for an agent.
+  final void Function(String agent, String value)? onSubmitSignIn;
+
+  /// The sign-in page of an agent is to be opened in the browser.
+  final ValueChanged<String>? onOpenSignInPage;
+
+  /// Ready: "Open a folder".
+  final VoidCallback? onOpenFolder;
+
+  /// Ready: the command line was copied.
+  final ValueChanged<String>? onCopyCommand;
+}

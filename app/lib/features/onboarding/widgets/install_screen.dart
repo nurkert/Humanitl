@@ -1,0 +1,527 @@
+/// Screen 4 of the first-run flow (GitHub #190): install and sign in.
+///
+/// One row per chosen agent with how far it got: waiting, installing with
+/// its progress line, installed, signing in, ready. The installs run one
+/// after another without a click. A sign-in that needs the person opens in
+/// its row, in the form the agent declares: a code pasted from the browser,
+/// a device code with the address to open, or an API key; "Later" puts it
+/// off for that agent. A failed row says the cause in one line and offers
+/// "Try again"; the other rows go on. "Continue" is enabled as soon as one
+/// agent is ready, every sign-in was put off, or no agent was chosen.
+///
+/// The failed row is the only place of the flow that shows a failure, and
+/// it shows the cause sentence, never a code or a severity.
+library;
+
+import 'package:flutter/widgets.dart';
+
+import '../../../core/domain/domain.dart';
+import '../../../core/ui/secret_field.dart';
+import '../../../core/ui/ui.dart';
+import '../../../l10n/l10n.dart';
+import '../onboarding_callbacks.dart';
+import '../onboarding_view.dart';
+import 'onboarding_frame.dart';
+
+/// The installs and sign-ins of the chosen agents.
+class InstallScreen extends StatelessWidget {
+  /// Creates the screen.
+  const InstallScreen({required this.view, required this.callbacks, super.key});
+
+  /// What to show.
+  final OnboardingView view;
+
+  /// What the person does.
+  final OnboardingCallbacks callbacks;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final VoidCallback? next = view.canLeaveInstall
+        ? callbacks.onContinue
+        : null;
+    final List<OnboardingAgent> chosen = view.chosenAgents;
+    return OnboardingFrame(
+      step: OnboardingStep.install,
+      onPrimary: next,
+      onBack: callbacks.onBack,
+      footer: OnboardingActions(
+        onBack: callbacks.onBack,
+        primary: HButton(
+          key: const Key('onboarding-primary'),
+          variant: HButtonVariant.primary,
+          size: HButtonSize.md,
+          onPressed: next,
+          child: Text(l10n.onboardingContinue),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          OnboardingHeading(
+            title: l10n.onboardingInstallTitle,
+            lead: l10n.onboardingInstallLead,
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: tokens.colors.bg1,
+              borderRadius: BorderRadius.circular(tokens.radii.card),
+              border: Border.all(color: tokens.colors.line),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (final OnboardingAgent agent in chosen) ...<Widget>[
+                  if (agent != chosen.first) const HHairline(),
+                  _ProgressRow(
+                    key: ValueKey<String>('onboarding-install-${agent.id}'),
+                    agent: agent,
+                    callbacks: callbacks,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One chosen agent and how far it got.
+class _ProgressRow extends StatelessWidget {
+  const _ProgressRow({required this.agent, required this.callbacks, super.key});
+
+  final OnboardingAgent agent;
+  final OnboardingCallbacks callbacks;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final String prefix = 'onboarding-install-${agent.id}';
+    final OnboardingAgentProgress progress = agent.progress;
+    final bool failed = progress == OnboardingAgentProgress.failed;
+    final OnboardingSignIn? signIn =
+        progress == OnboardingAgentProgress.signingIn ? agent.signIn : null;
+    final Diagnostic? failure = failed ? agent.failure : null;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.spacing.x4,
+        vertical: tokens.spacing.x3,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: _StateMark(progress: progress),
+              ),
+              SizedBox(width: tokens.spacing.x3),
+              Expanded(
+                child: Text(
+                  agent.name,
+                  key: ValueKey<String>('$prefix-name'),
+                  style: tokens.typography.ui13.medium.tinted(
+                    tokens.colors.fg0,
+                  ),
+                ),
+              ),
+              SizedBox(width: tokens.spacing.x3),
+              // Das Zustandswort steht rechtsbündig und nimmt höchstens
+              // 200 Pixel; ein langes bricht um, statt den Namen zu kürzen.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 200),
+                child: Text(
+                  _word(l10n, progress),
+                  key: ValueKey<String>('$prefix-state'),
+                  textAlign: TextAlign.end,
+                  style: tokens.typography.ui12.tinted(
+                    failed ? tokens.stateText.error : tokens.colors.fg1,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (progress == OnboardingAgentProgress.installing)
+            _Indented(
+              child: _Installing(prefix: prefix, agent: agent),
+            ),
+          if (failed)
+            _Indented(
+              child: _Failure(
+                prefix: prefix,
+                failure: failure,
+                onRetry: callbacks.onRetry == null
+                    ? null
+                    : () => callbacks.onRetry!(agent.id),
+              ),
+            ),
+          if (signIn != null)
+            _Indented(
+              child: _SignInPanel(
+                key: ValueKey<String>('$prefix-sign-in'),
+                prefix: prefix,
+                agent: agent,
+                signIn: signIn,
+                callbacks: callbacks,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String _word(
+    AppLocalizations l10n,
+    OnboardingAgentProgress progress,
+  ) => switch (progress) {
+    OnboardingAgentProgress.waiting => l10n.onboardingRowWaiting,
+    OnboardingAgentProgress.installing => l10n.onboardingRowInstalling,
+    OnboardingAgentProgress.installed => l10n.onboardingRowInstalled,
+    OnboardingAgentProgress.signingIn => l10n.onboardingRowSigningIn,
+    OnboardingAgentProgress.ready => l10n.onboardingRowReady,
+    OnboardingAgentProgress.signInLater => l10n.onboardingRowSignInLater,
+    OnboardingAgentProgress.failed => l10n.onboardingRowFailed,
+  };
+}
+
+/// Content under the name, in line with it.
+class _Indented extends StatelessWidget {
+  const _Indented({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 14 + tokens.spacing.x3,
+        top: tokens.spacing.x2,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// The small mark in front of a row.
+class _StateMark extends StatelessWidget {
+  const _StateMark({required this.progress});
+
+  final OnboardingAgentProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    return switch (progress) {
+      OnboardingAgentProgress.ready => HGlyphIcon(
+        HGlyph.check,
+        size: 14,
+        color: tokens.stateText.allowed,
+      ),
+      OnboardingAgentProgress.failed => HGlyphIcon(
+        HGlyph.triangleAlert,
+        size: 14,
+        color: tokens.stateText.error,
+      ),
+      OnboardingAgentProgress.waiting || OnboardingAgentProgress.signInLater =>
+        _Dot(filled: false, color: tokens.colors.lineStrong),
+      _ => _Dot(filled: true, color: tokens.colors.fg1),
+    };
+  }
+}
+
+/// A 14 px slot with a small round dot, filled or as a ring.
+class _Dot extends StatelessWidget {
+  const _Dot({required this.filled, required this.color});
+
+  final bool filled;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 14,
+    child: Center(
+      child: SizedBox.square(
+        dimension: 8,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: filled ? color : null,
+            border: filled ? null : Border.all(color: color, width: 1.5),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// The progress line of a running install, with a thin bar when the
+/// install says how much is done.
+class _Installing extends StatelessWidget {
+  const _Installing({required this.prefix, required this.agent});
+
+  final String prefix;
+  final OnboardingAgent agent;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final double? fraction = agent.progressFraction;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (fraction != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x2),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(1),
+              child: SizedBox(
+                height: 2,
+                child: ColoredBox(
+                  color: tokens.colors.line,
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey<String>('$prefix-bar'),
+                    tween: Tween<double>(end: fraction.clamp(0, 1)),
+                    // Der Balken rückt nur unter normaler Bewegung weich
+                    // nach; unter reduzierter springt er.
+                    duration: HReducedMotion.displace(
+                      context,
+                      tokens.motion.arrive,
+                    ),
+                    builder: (BuildContext context, double value, Widget? _) =>
+                        FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: value,
+                          child: ColoredBox(color: tokens.colors.fg1),
+                        ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (agent.progressLine.isNotEmpty)
+          Text(
+            agent.progressLine,
+            key: ValueKey<String>('$prefix-line'),
+            style: tokens.typography.mono11.tinted(tokens.colors.fg2),
+          ),
+      ],
+    );
+  }
+}
+
+/// The cause of a failed install or sign-in in one line, and "Try again".
+class _Failure extends StatelessWidget {
+  const _Failure({
+    required this.prefix,
+    required this.failure,
+    required this.onRetry,
+  });
+
+  final String prefix;
+  final Diagnostic? failure;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final Diagnostic? failure = this.failure;
+    // Der Satz des Hintergrunddienstes nennt, was genau scheiterte; der
+    // übersetzte allgemeine Grund steht nur, wo er fehlt (wie #189).
+    final String cause = failure == null
+        ? ''
+        : failure.why.isNotEmpty
+        ? failure.why
+        : DiagnosticL10n.resolve(failure, l10n).why;
+    return Wrap(
+      spacing: tokens.spacing.x3,
+      runSpacing: tokens.spacing.x2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: <Widget>[
+        if (cause.isNotEmpty)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              cause,
+              key: ValueKey<String>('$prefix-cause'),
+              style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+            ),
+          ),
+        HButton(
+          key: ValueKey<String>('$prefix-retry'),
+          onPressed: onRetry,
+          child: Text(l10n.onboardingRetry),
+        ),
+      ],
+    );
+  }
+}
+
+/// An open sign-in in the form the agent declares.
+class _SignInPanel extends StatefulWidget {
+  const _SignInPanel({
+    required this.prefix,
+    required this.agent,
+    required this.signIn,
+    required this.callbacks,
+    super.key,
+  });
+
+  final String prefix;
+  final OnboardingAgent agent;
+  final OnboardingSignIn signIn;
+  final OnboardingCallbacks callbacks;
+
+  @override
+  State<_SignInPanel> createState() => _SignInPanelState();
+}
+
+class _SignInPanelState extends State<_SignInPanel> {
+  final TextEditingController _input = TextEditingController();
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final String value = _input.text.trim();
+    if (value.isEmpty) {
+      return;
+    }
+    widget.callbacks.onSubmitSignIn?.call(widget.agent.id, value);
+    _input.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final String prefix = widget.prefix;
+    final OnboardingSignIn signIn = widget.signIn;
+    final String id = widget.agent.id;
+    final OnboardingCallbacks callbacks = widget.callbacks;
+    final TextStyle lead = tokens.typography.ui12.tinted(tokens.colors.fg1);
+    final TextStyle address = tokens.typography.mono12.tinted(
+      tokens.colors.fg0,
+    );
+    final Widget later = HButton(
+      key: ValueKey<String>('$prefix-later'),
+      variant: HButtonVariant.ghost,
+      onPressed: callbacks.onSignInLater == null
+          ? null
+          : () => callbacks.onSignInLater!(id),
+      child: Text(l10n.onboardingSignInLater),
+    );
+    final Widget open = HButton(
+      key: ValueKey<String>('$prefix-open'),
+      onPressed: callbacks.onOpenSignInPage == null
+          ? null
+          : () => callbacks.onOpenSignInPage!(id),
+      child: Text(l10n.onboardingSignInOpen),
+    );
+    Widget actions(List<Widget> children) => Padding(
+      padding: EdgeInsets.only(top: tokens.spacing.x2),
+      child: Wrap(
+        spacing: tokens.spacing.x2,
+        runSpacing: tokens.spacing.x2,
+        children: children,
+      ),
+    );
+    Widget field(Widget input, String submitLabel) => Padding(
+      padding: EdgeInsets.only(top: tokens.spacing.x2),
+      child: Row(
+        children: <Widget>[
+          // `Enter` im Feld schickt das Feld ab; der Rahmen lässt die Taste
+          // durch, solange ein Textfeld den Fokus hat.
+          Expanded(child: input),
+          SizedBox(width: tokens.spacing.x2),
+          HButton(
+            key: ValueKey<String>('$prefix-submit'),
+            onPressed: _submit,
+            child: Text(submitLabel),
+          ),
+        ],
+      ),
+    );
+    final List<Widget> body = switch (signIn.flow) {
+      AgentLoginFlow.deviceCode => <Widget>[
+        Text(l10n.onboardingSignInDeviceLead, style: lead),
+        SizedBox(height: tokens.spacing.x2),
+        Text(
+          signIn.deviceCode,
+          key: ValueKey<String>('$prefix-device-code'),
+          style: tokens.typography.mono14.semibold.tinted(tokens.colors.fg0),
+        ),
+        SizedBox(height: tokens.spacing.x1),
+        Text(
+          signIn.address,
+          key: ValueKey<String>('$prefix-address'),
+          style: address,
+        ),
+        actions(<Widget>[open, later]),
+      ],
+      AgentLoginFlow.apiKey => <Widget>[
+        Text(l10n.onboardingSignInKeyLead(widget.agent.name), style: lead),
+        field(
+          SecretField(
+            inputKey: ValueKey<String>('$prefix-input'),
+            controller: _input,
+            semanticsLabel: l10n.onboardingSignInKeyHint,
+            hint: l10n.onboardingSignInKeyHint,
+            onSubmitted: (_) => _submit(),
+          ),
+          l10n.onboardingSignInKeySave,
+        ),
+        actions(<Widget>[later]),
+      ],
+      // Ein Code aus dem Browser, und jede Form, die dieser Build nicht
+      // kennt: die Seite öffnen und einfügen, was sie zeigt.
+      _ => <Widget>[
+        Text(l10n.onboardingSignInPastedLead, style: lead),
+        if (signIn.address.isNotEmpty) ...<Widget>[
+          SizedBox(height: tokens.spacing.x1),
+          Text(
+            signIn.address,
+            key: ValueKey<String>('$prefix-address'),
+            style: address,
+          ),
+        ],
+        // In der Reihenfolge des Tuns: Seite öffnen, Code einfügen.
+        actions(<Widget>[open]),
+        field(
+          HTextField(
+            key: ValueKey<String>('$prefix-input'),
+            controller: _input,
+            semanticsLabel: l10n.onboardingSignInCodeHint,
+            hint: l10n.onboardingSignInCodeHint,
+            onSubmitted: (_) => _submit(),
+          ),
+          l10n.onboardingSignInSubmit,
+        ),
+        actions(<Widget>[later]),
+      ],
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.colors.bg2,
+        borderRadius: BorderRadius.circular(tokens.radii.card),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(tokens.spacing.x3),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: body,
+        ),
+      ),
+    );
+  }
+}

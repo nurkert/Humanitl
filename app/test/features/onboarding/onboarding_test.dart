@@ -1,0 +1,514 @@
+// Die fünf Bildschirme der Erstlauf-Strecke (GitHub #190): je genau eine
+// primäre Handlung, `Enter` löst sie aus, `Esc` geht zurück, der Fokus
+// folgt der Lesereihenfolge, und auf Deutsch bei 1000×700 läuft nichts über.
+// Dazu die Fallstricke: eine Stufe, die hier nicht startet, ist nie gewählt,
+// und reduzierte Bewegung steht still.
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ui/ui.dart';
+import 'package:humanitl/features/onboarding/onboarding_flow.dart';
+
+import '../../goldens/support/golden_variants.dart';
+import 'onboarding_examples.dart';
+
+/// What the callbacks saw.
+class _Calls {
+  final List<String> log = <String>[];
+
+  OnboardingCallbacks get callbacks => OnboardingCallbacks(
+    onSetUp: () => log.add('setUp'),
+    onSkip: () => log.add('skip'),
+    onBack: () => log.add('back'),
+    onContinue: () => log.add('continue'),
+    onChooseLevel: (IsolationLevel level) => log.add('level:${level.name}'),
+    onUseAgent: (String agent, bool use) => log.add('use:$agent:$use'),
+    onAgentSource: (String agent, OnboardingAgentSource source) =>
+        log.add('source:$agent:${source.name}'),
+    onRetry: (String agent) => log.add('retry:$agent'),
+    onSignInLater: (String agent) => log.add('later:$agent'),
+    onSubmitSignIn: (String agent, String value) =>
+        log.add('signIn:$agent:$value'),
+    onOpenSignInPage: (String agent) => log.add('open:$agent'),
+    onOpenFolder: () => log.add('openFolder'),
+    onCopyCommand: (String command) => log.add('copy:$command'),
+  );
+}
+
+/// The primary action each screen's `Enter` must reach.
+String _primaryCall(OnboardingStep step) => switch (step) {
+  OnboardingStep.welcome => 'setUp',
+  OnboardingStep.ready => 'openFolder',
+  _ => 'continue',
+};
+
+Future<_Calls> _pump(
+  WidgetTester tester,
+  OnboardingView view, {
+  GoldenVariant variant = GoldenVariant.darkEn,
+  Size size = const Size(1000, 700),
+  bool reducedMotion = false,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final _Calls calls = _Calls();
+  await tester.pumpWidget(
+    goldenFrame(
+      variant: variant,
+      child: Builder(
+        builder: (BuildContext context) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(disableAnimations: reducedMotion),
+          child: OnboardingFlow(view: view, callbacks: calls.callbacks),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return calls;
+}
+
+int _primaries(WidgetTester tester) => tester
+    .widgetList<HButton>(find.byType(HButton))
+    .where((HButton b) => b.variant == HButtonVariant.primary)
+    .length;
+
+/// The rectangles of every focus stop, in the order `Tab` visits them,
+/// starting from the frame's own focus, and the button or checkbox each
+/// stop belongs to.
+Future<(List<Rect>, Set<Element>)> _tabOrder(WidgetTester tester) async {
+  final List<Rect> order = <Rect>[];
+  final Set<Element> controls = <Element>{};
+  for (int i = 0; i < 40; i++) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    final FocusNode node = FocusManager.instance.primaryFocus!;
+    final Rect rect = node.rect;
+    if (order.isNotEmpty && rect == order.first) {
+      break;
+    }
+    order.add(rect);
+    node.context?.visitAncestorElements((Element element) {
+      if (element.widget is HButton || element.widget is HCheckbox) {
+        controls.add(element);
+        return false;
+      }
+      return true;
+    });
+  }
+  return (order, controls);
+}
+
+/// Every button and checkbox that can be pressed.
+Set<Element> _enabledControls(WidgetTester tester) => <Element>{
+  for (final Element element in find.byType(HButton).evaluate())
+    if ((element.widget as HButton).enabled) element,
+  for (final Element element in find.byType(HCheckbox).evaluate())
+    if ((element.widget as HCheckbox).enabled) element,
+};
+
+/// Whether [b] comes after [a] in reading order: below it, or on the same
+/// line to its right.
+bool _readsAfter(Rect a, Rect b) {
+  final bool sameLine = b.top < a.bottom && a.top < b.bottom;
+  return sameLine ? b.left >= a.right - 1 : b.top >= a.bottom - 1;
+}
+
+void main() {
+  group('every screen', () {
+    for (final MapEntry<String, OnboardingView> state in goldenStates.entries) {
+      final OnboardingView view = state.value;
+
+      testWidgets('${state.key}: exactly one primary action', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, view);
+        expect(_primaries(tester), 1);
+        expect(find.byKey(const Key('onboarding-primary')), findsOneWidget);
+      });
+
+      testWidgets('${state.key}: Enter triggers the primary action', (
+        WidgetTester tester,
+      ) async {
+        final _Calls calls = await _pump(tester, view);
+        final bool enabled = tester
+            .widget<HButton>(find.byKey(const Key('onboarding-primary')))
+            .enabled;
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        // Eine abgeschaltete Handlung löst auch `Enter` nicht aus.
+        expect(
+          calls.log,
+          enabled ? <String>[_primaryCall(view.step)] : isEmpty,
+        );
+      });
+
+      testWidgets('${state.key}: Esc goes back', (WidgetTester tester) async {
+        final _Calls calls = await _pump(tester, view);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(
+          calls.log,
+          view.step == OnboardingStep.welcome ? isEmpty : <String>['back'],
+        );
+      });
+
+      testWidgets('${state.key}: focus follows the reading order', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, view);
+        final (List<Rect> order, Set<Element> visited) = await _tabOrder(
+          tester,
+        );
+        expect(order, isNotEmpty);
+        // Kein Control, das sich drücken lässt, fehlt im Tab-Zyklus.
+        expect(visited, containsAll(_enabledControls(tester)));
+        for (int i = 1; i < order.length; i++) {
+          expect(
+            _readsAfter(order[i - 1], order[i]),
+            isTrue,
+            reason: 'stop $i ${order[i]} after ${order[i - 1]} in $order',
+          );
+        }
+        // The primary action is a stop when it can be pressed; below the
+        // welcome it is the last one, bottom right.
+        final Finder primary = find.byKey(const Key('onboarding-primary'));
+        if (tester.widget<HButton>(primary).enabled) {
+          final Rect rect = tester.getRect(primary);
+          if (view.step == OnboardingStep.welcome) {
+            expect(order.where((Rect r) => r.overlaps(rect)), isNotEmpty);
+          } else {
+            expect(order.last.overlaps(rect), isTrue);
+          }
+        }
+      });
+
+      testWidgets('${state.key}: German at 1000x700 does not overflow', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, view, variant: GoldenVariant.lightDe);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
+  testWidgets('welcome: skip keeps the strict defaults', (
+    WidgetTester tester,
+  ) async {
+    final _Calls calls = await _pump(tester, welcome);
+    await tester.tap(find.byKey(const Key('onboarding-skip')));
+    expect(calls.log, <String>['skip']);
+  });
+
+  testWidgets('a focused button takes Enter for itself', (
+    WidgetTester tester,
+  ) async {
+    // Der erste Halt der letzten Seite ist „Kopieren": `Enter` drückt ihn,
+    // nicht die primäre Handlung.
+    final _Calls calls = await _pump(tester, ready);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(calls.log, <String>['copy:humanitl claude']);
+  });
+
+  group('isolation', () {
+    testWidgets('the recommended level is chosen and marked', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, isolationOnLinux);
+      expect(
+        find.byKey(const Key('onboarding-isolation-namespaces-recommended')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('onboarding-isolation-kernel-recommended')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a level that cannot start is never chosen', (
+      WidgetTester tester,
+    ) async {
+      // Der Hintergrunddienst schlüge die Stufe vor, die hier nicht startet:
+      // Die Karte bleibt ungewählt, und es geht nicht weiter.
+      final _Calls calls = await _pump(
+        tester,
+        OnboardingView(
+          step: OnboardingStep.isolation,
+          isolation: OnboardingIsolation(
+            backends: linuxWithoutKernel,
+            chosen: IsolationLevel.kernel,
+          ),
+        ),
+      );
+      final HButton primary = tester.widget<HButton>(
+        find.byKey(const Key('onboarding-primary')),
+      );
+      expect(primary.enabled, isFalse);
+      await tester.tap(find.byKey(const Key('onboarding-isolation-kernel')));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(calls.log, isEmpty);
+    });
+
+    testWidgets('a level that cannot start is never recommended', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        OnboardingView(
+          step: OnboardingStep.isolation,
+          isolation: OnboardingIsolation(
+            backends: linuxWithoutKernel,
+            recommended: IsolationLevel.kernel,
+            chosen: IsolationLevel.namespaces,
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const Key('onboarding-isolation-kernel-recommended')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('choosing an available card calls back with its level', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, isolationOnLinuxKernel);
+      await tester.tap(
+        find.byKey(const Key('onboarding-isolation-namespaces')),
+      );
+      expect(calls.log, <String>['level:namespaces']);
+    });
+  });
+
+  group('agents', () {
+    testWidgets('the primary action says when something is installed', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, agentsOneFound);
+      expect(find.text('Install and continue'), findsOneWidget);
+      expect(
+        find.byKey(const Key('onboarding-agent-codex-note')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('nothing to install: the primary action says Continue', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, agentsNoneFound);
+      expect(find.text('Install and continue'), findsNothing);
+      expect(find.text('Continue'), findsOneWidget);
+    });
+
+    testWidgets('an agent found here offers the quiet source choice', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, agentsOneFound);
+      await tester.tap(
+        find.byKey(const Key('onboarding-agent-claude-source-inIsolation')),
+      );
+      await tester.tap(find.byKey(const Key('onboarding-agent-opencode-use')));
+      expect(calls.log, <String>[
+        'source:claude:inIsolation',
+        'use:opencode:true',
+      ]);
+    });
+
+    testWidgets('on macOS an agent that is nowhere cannot be chosen', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, agentsOnMacos);
+      expect(
+        find.byKey(const Key('onboarding-agent-claude-source-inIsolation')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<HCheckbox>(
+              find.byKey(const Key('onboarding-agent-codex-use')),
+            )
+            .enabled,
+        isFalse,
+      );
+      expect(
+        find.byKey(const Key('onboarding-agent-codex-note')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('onboarding-agent-codex-use')));
+      expect(calls.log, isEmpty);
+    });
+  });
+
+  group('install', () {
+    testWidgets('Continue stays off until one agent is ready', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, installNothingReady);
+      expect(
+        tester
+            .widget<HButton>(find.byKey(const Key('onboarding-primary')))
+            .enabled,
+        isFalse,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(calls.log, isEmpty);
+    });
+
+    test('every sign-in put off lets the flow go on', () {
+      final OnboardingView later = OnboardingView(
+        step: OnboardingStep.install,
+        isolation: isolationLinux,
+        agents: <OnboardingAgent>[
+          agent(
+            'claude',
+            selected: true,
+            progress: OnboardingAgentProgress.signInLater,
+          ),
+          agent('pi'),
+        ],
+      );
+      expect(later.canLeaveInstall, isTrue);
+      expect(installNothingReady.canLeaveInstall, isFalse);
+      expect(installFailedRow.canLeaveInstall, isTrue);
+    });
+
+    testWidgets('no agent chosen: Continue leaves the install screen', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(
+        tester,
+        OnboardingView(
+          step: OnboardingStep.install,
+          isolation: isolationLinux,
+          agents: agentsNoneFound.agents,
+        ),
+      );
+      expect(
+        tester
+            .widget<HButton>(find.byKey(const Key('onboarding-primary')))
+            .enabled,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(calls.log, <String>['continue']);
+    });
+
+    testWidgets('Enter in the key field submits the key, not the screen', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, installSignInKey);
+      await tester.enterText(
+        find.byKey(const Key('onboarding-install-pi-input')),
+        'sk-test',
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(calls.log, <String>['signIn:pi:sk-test']);
+    });
+
+    test('the view keeps its own copy of the agents', () {
+      final List<OnboardingAgent> agents = <OnboardingAgent>[agent('pi')];
+      final OnboardingView view = OnboardingView(
+        step: OnboardingStep.agents,
+        isolation: isolationLinux,
+        agents: agents,
+      );
+      agents.add(agent('claude'));
+      expect(view.agents, hasLength(1));
+      expect(() => view.agents.add(agent('codex')), throwsUnsupportedError);
+    });
+
+    testWidgets('a failed row shows its cause and Try again, nothing else', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, installFailedRow);
+      expect(
+        find.byKey(const Key('onboarding-install-codex-cause')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('AGENT_011'), findsNothing);
+      await tester.tap(find.byKey(const Key('onboarding-install-codex-retry')));
+      expect(calls.log, <String>['retry:codex']);
+    });
+
+    testWidgets('a pasted code is sent, Later puts the sign-in off', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, installSignInCode);
+      await tester.enterText(
+        find.byKey(const Key('onboarding-install-claude-input')),
+        'abc123',
+      );
+      await tester.tap(
+        find.byKey(const Key('onboarding-install-claude-submit')),
+      );
+      await tester.tap(
+        find.byKey(const Key('onboarding-install-claude-later')),
+      );
+      expect(calls.log, <String>['signIn:claude:abc123', 'later:claude']);
+    });
+
+    testWidgets('a device code shows the code and the address', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, installSignInDevice);
+      expect(find.text('WDJB-MJHT'), findsOneWidget);
+      expect(find.text('https://sign-in.example.com/device'), findsOneWidget);
+    });
+  });
+
+  testWidgets('ready: the command line names the first ready agent', (
+    WidgetTester tester,
+  ) async {
+    final _Calls calls = await _pump(tester, ready);
+    await tester.tap(find.byKey(const Key('onboarding-ready-copy')));
+    expect(calls.log, <String>['copy:humanitl claude']);
+  });
+
+  testWidgets('ready without a level leaves the level out', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      OnboardingView(
+        step: OnboardingStep.ready,
+        isolation: OnboardingIsolation(backends: linuxWithoutKernel),
+        agents: ready.agents,
+      ),
+    );
+    expect(find.text('Ready: Claude Code, Codex.'), findsOneWidget);
+    expect(find.textContaining('isolation level'), findsNothing);
+  });
+
+  group('reduced motion', () {
+    Duration dotDuration(WidgetTester tester) => tester
+        .widget<AnimatedContainer>(
+          find.byKey(const Key('onboarding-dot-agents')),
+        )
+        .duration;
+
+    testWidgets('the progress mark moves a little', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, agentsNoneFound);
+      expect(dotDuration(tester), greaterThan(Duration.zero));
+    });
+
+    testWidgets('and stands still under reduced motion', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, agentsNoneFound, reducedMotion: true);
+      expect(dotDuration(tester), Duration.zero);
+    });
+  });
+}
