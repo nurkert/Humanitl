@@ -730,3 +730,42 @@ fn the_status_finishes_an_interrupted_switch_first() {
     assert!(seal::is_sealed(&std::fs::read(&stored).unwrap()));
     assert!(!paths.agents_dir().join("credential-seal.journal").exists());
 }
+
+/// GitHub #198: every entry carries its adapter's capabilities, the four
+/// login forms included, and the install hint and docs of the adapter.
+#[test]
+fn every_entry_carries_the_capabilities_of_its_adapter() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = answer(
+        &paths(dir.path()),
+        &SourceLock::none(),
+        None,
+        &no_keyring(),
+        status_op(),
+    )
+    .unwrap();
+    let caps = |agent: &str| of(&status, agent).capabilities.clone().unwrap();
+    assert_eq!(caps("claude").login_flow(), v1::AgentLoginFlow::PastedCode);
+    assert_eq!(caps("codex").login_flow(), v1::AgentLoginFlow::DeviceCode);
+    assert_eq!(caps("agy").login_flow(), v1::AgentLoginFlow::ApiKey);
+    assert_eq!(
+        caps("opencode").login_flow(),
+        v1::AgentLoginFlow::TerminalPrompt
+    );
+    assert_eq!(caps("pi").login_flow(), v1::AgentLoginFlow::Unspecified);
+    assert!(caps("claude").isolated_install);
+    assert!(caps("claude").isolated_install_refused.is_empty());
+    assert!(!caps("agy").isolated_install);
+    assert!(!caps("agy").isolated_install_refused.is_empty());
+    assert!(caps("opencode").own_inference);
+    assert!(caps("opencode").needs_model_server);
+    assert!(!caps("codex").own_inference);
+    let registry = AdapterRegistry::builtin();
+    for entry in &status.agents {
+        let adapter = registry.get(&entry.agent).unwrap();
+        let shown = entry.capabilities.as_ref().unwrap();
+        assert_eq!(shown.install_hint, adapter.install_command());
+        assert_eq!(shown.docs_url, adapter.docs_url());
+        assert_eq!(shown.fullscreen_tui, adapter.is_fullscreen_tui());
+    }
+}

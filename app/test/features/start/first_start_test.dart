@@ -786,7 +786,8 @@ void main() {
     final ProposalField none = (await client.projectsProposal(
       path: '/home/dev/fresh',
     )).field('agent')!;
-    expect(none.value, FormKeys.agentAdapters.first);
+    expect(none.value, none.options.first.value);
+    expect(none.value, isNotEmpty);
     expect(none.origin, 'default');
 
     client.proposalMissingAgents = <String>{'codex', 'opencode'};

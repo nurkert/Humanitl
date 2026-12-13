@@ -223,7 +223,7 @@ mixin FakeStartProposal on FakeProjects {
   /// The agent of the defaults when no level sets `agent.adapter`
   /// (GitHub #200): the agent of the latest start, else the first agent
   /// installed, with the rule as the origin; else the first agent of the
-  /// daemon's registry ([FormKeys.agentAdapters]) with origin `default`.
+  /// daemon's registry, the first option, with origin `default`.
   ProposalField _defaultAgent(ProposalField agent) {
     ProjectEntry? latest;
     for (final ProjectEntry entry in projects) {
@@ -244,7 +244,7 @@ mixin FakeStartProposal on FakeProjects {
         last != null && agent.options.any((ProposalOption o) => o.value == last)
         ? (last, 'last_used')
         : installed.isEmpty
-        ? (FormKeys.agentAdapters.first, 'default')
+        ? (agent.options.isEmpty ? '' : agent.options.first.value, 'default')
         : (
             installed.first,
             installed.length == 1 ? 'only_installed' : 'first_installed',

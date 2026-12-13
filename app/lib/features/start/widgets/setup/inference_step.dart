@@ -69,7 +69,11 @@ class _InferenceStepState extends ConsumerState<InferenceStep> {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final SetupView view = widget.view;
-    final bool offered = ownInferenceOffered(view.catalog, view.agent);
+    final bool offered = ownInferenceOffered(
+      view.depot,
+      view.catalog,
+      view.agent,
+    );
     final String current = offered
         ? inferenceOf(view.config, view.agent)
         : inferenceModelServer;

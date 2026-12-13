@@ -777,6 +777,7 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
                     "why": found.why,
                 })).collect::<Vec<_>>(),
                 "maintenance": entry.maintenance.as_ref().map(maintenance_json),
+                "capabilities": entry.capabilities.as_ref().map(capabilities_json),
             })).collect::<Vec<_>>(),
         }));
         return;
@@ -800,6 +801,30 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
             }
         }
     }
+}
+
+/// Die Fähigkeiten eines Agenten als JSON (GitHub #198), Feld für Feld wie
+/// `AgentCapabilities`; die Anmeldeform als Wort ohne Präfix
+/// (`pasted_code`). Ein Daemon vor 1.65 schickt sie nicht: dann `null`.
+fn capabilities_json(capabilities: &v1::AgentCapabilities) -> serde_json::Value {
+    json!({
+        "login_flow": login_flow_word(capabilities.login_flow()),
+        "isolated_install": capabilities.isolated_install,
+        "isolated_install_refused": capabilities.isolated_install_refused,
+        "own_inference": capabilities.own_inference,
+        "needs_model_server": capabilities.needs_model_server,
+        "fullscreen_tui": capabilities.fullscreen_tui,
+        "docs_url": capabilities.docs_url,
+        "install_hint": capabilities.install_hint,
+    })
+}
+
+/// Die Anmeldeform als Wort: der Name des Enum-Werts ohne
+/// `AGENT_LOGIN_FLOW_`, klein geschrieben; `unspecified` ohne Rezept.
+fn login_flow_word(flow: v1::AgentLoginFlow) -> String {
+    flow.as_str_name()
+        .trim_start_matches("AGENT_LOGIN_FLOW_")
+        .to_ascii_lowercase()
 }
 
 /// Der letzte Wartungslauf als JSON (HUM-563).
@@ -1004,6 +1029,45 @@ mod tests {
         assert_eq!(shown["state"], "failed");
         assert_eq!(shown["sandbox_id"], "s1");
         assert_eq!(shown["diagnostics"][0]["code"], "AGENT_011");
+    }
+
+    /// GitHub #198: `--json` carries every field of the capabilities the
+    /// RPC carries, with the login form as a word.
+    #[test]
+    fn the_json_carries_the_capabilities() {
+        let capabilities = v1::AgentCapabilities {
+            login_flow: v1::AgentLoginFlow::DeviceCode.into(),
+            isolated_install: false,
+            isolated_install_refused: "no pin".to_owned(),
+            own_inference: true,
+            needs_model_server: true,
+            fullscreen_tui: true,
+            docs_url: "https://example.test/docs".to_owned(),
+            install_hint: "true".to_owned(),
+        };
+        let shown = capabilities_json(&capabilities);
+        assert_eq!(shown["login_flow"], "device_code");
+        assert_eq!(shown["isolated_install"], false);
+        assert_eq!(shown["isolated_install_refused"], "no pin");
+        assert_eq!(shown["own_inference"], true);
+        assert_eq!(shown["needs_model_server"], true);
+        assert_eq!(shown["fullscreen_tui"], true);
+        assert_eq!(shown["docs_url"], "https://example.test/docs");
+        assert_eq!(shown["install_hint"], "true");
+        assert_eq!(
+            shown.as_object().unwrap().len(),
+            8,
+            "one key per field of AgentCapabilities"
+        );
+        for (flow, word) in [
+            (v1::AgentLoginFlow::Unspecified, "unspecified"),
+            (v1::AgentLoginFlow::ApiKey, "api_key"),
+            (v1::AgentLoginFlow::PastedCode, "pasted_code"),
+            (v1::AgentLoginFlow::DeviceCode, "device_code"),
+            (v1::AgentLoginFlow::TerminalPrompt, "terminal_prompt"),
+        ] {
+            assert_eq!(login_flow_word(flow), word);
+        }
     }
 
     #[test]

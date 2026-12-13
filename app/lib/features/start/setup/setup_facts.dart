@@ -61,10 +61,18 @@ String inferenceOf(ConfigValues? config, String agent) =>
       _ => inferenceModelServer,
     };
 
-/// Whether the daemon offers the agent's own providers: its catalog has
+/// Whether the daemon offers the agent's own providers: the capabilities
+/// of its depot entry say so (GitHub #198). A daemon before contract 1.65
+/// sends none; then its catalog decides, which has
 /// `agents.<agent>.inference` only for an adapter that declares them.
-bool ownInferenceOffered(SettingsCatalog? catalog, String agent) =>
-    catalog?.entry('agents.$agent.inference') != null;
+bool ownInferenceOffered(
+  AgentDepot? depot,
+  SettingsCatalog? catalog,
+  String agent,
+) => switch (depot?.capabilities) {
+  final AgentCapabilities capabilities => capabilities.ownInference,
+  null => catalog?.entry('agents.$agent.inference') != null,
+};
 
 /// The catalog entry of `agents.<agent>.inference`, with its lock.
 SettingsCatalogEntry? inferenceEntry(SettingsCatalog? catalog, String agent) =>
@@ -98,6 +106,6 @@ SetupFacts setupFacts({
   findings: findings,
   hostAvailable: proposedSource(proposal, agent, AgentSource.host)?.available,
   inference: inferenceOf(config, agent),
-  ownSupported: ownInferenceOffered(catalog, agent),
+  ownSupported: ownInferenceOffered(depot, catalog, agent),
   hasServer: serverSet(proposal, servers),
 );

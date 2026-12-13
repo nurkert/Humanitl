@@ -881,4 +881,68 @@ void main() {
     expect(image.digest, 'sha256:${'a' * 64}');
     expect(image.imageId, 'f00d');
   });
+
+  test('AgentDepot.capabilities carries every field and each sign-in form; '
+      'without them the entry has none (GitHub #198)', () {
+    AgentsStatus of(pb.AgentCapabilities? capabilities) =>
+        (pb.AgentsStatus()
+              ..agents.add(
+                pb.AgentDepot(agent: 'sixth', displayName: 'Sixth Agent')
+                  ..capabilities = capabilities ?? pb.AgentCapabilities(),
+              ))
+            .toDomain();
+    final AgentCapabilities shown = of(
+      pb.AgentCapabilities(
+        loginFlow: pb.AgentLoginFlow.AGENT_LOGIN_FLOW_DEVICE_CODE,
+        isolatedInstall: false,
+        isolatedInstallRefused: 'no pin',
+        ownInference: true,
+        needsModelServer: true,
+        fullscreenTui: true,
+        docsUrl: 'https://example.test/docs',
+        installHint: 'true',
+      ),
+    ).agents.single.capabilities!;
+    expect(shown.loginFlow, AgentLoginFlow.deviceCode);
+    expect(shown.isolatedInstall, isFalse);
+    expect(shown.isolatedInstallRefused, 'no pin');
+    expect(shown.ownInference, isTrue);
+    expect(shown.needsModelServer, isTrue);
+    expect(shown.fullscreenTui, isTrue);
+    expect(shown.docsUrl, 'https://example.test/docs');
+    expect(shown.installHint, 'true');
+    for (final (pb.AgentLoginFlow wire, AgentLoginFlow flow)
+        in <(pb.AgentLoginFlow, AgentLoginFlow)>[
+          (
+            pb.AgentLoginFlow.AGENT_LOGIN_FLOW_UNSPECIFIED,
+            AgentLoginFlow.unknown,
+          ),
+          (pb.AgentLoginFlow.AGENT_LOGIN_FLOW_API_KEY, AgentLoginFlow.apiKey),
+          (
+            pb.AgentLoginFlow.AGENT_LOGIN_FLOW_PASTED_CODE,
+            AgentLoginFlow.pastedCode,
+          ),
+          (
+            pb.AgentLoginFlow.AGENT_LOGIN_FLOW_DEVICE_CODE,
+            AgentLoginFlow.deviceCode,
+          ),
+          (
+            pb.AgentLoginFlow.AGENT_LOGIN_FLOW_TERMINAL_PROMPT,
+            AgentLoginFlow.terminalPrompt,
+          ),
+        ]) {
+      expect(
+        of(pb.AgentCapabilities(loginFlow: wire)).agents.single.loginFlow,
+        flow,
+        reason: wire.name,
+      );
+    }
+    final AgentDepot old =
+        (pb.AgentsStatus()..agents.add(pb.AgentDepot(agent: 'sixth')))
+            .toDomain()
+            .agents
+            .single;
+    expect(old.capabilities, isNull);
+    expect(old.loginFlow, AgentLoginFlow.unknown);
+  });
 }

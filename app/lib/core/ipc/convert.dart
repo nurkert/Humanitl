@@ -1328,6 +1328,31 @@ extension AgentMaintenanceToDomain on pb.AgentMaintenance {
   );
 }
 
+/// `AgentCapabilities` to [AgentCapabilities] (GitHub #198).
+extension AgentCapabilitiesToDomain on pb.AgentCapabilities {
+  /// The domain form; a login flow this build does not know is
+  /// [AgentLoginFlow.unknown].
+  AgentCapabilities toDomain() => AgentCapabilities(
+    loginFlow: switch (loginFlow) {
+      pb.AgentLoginFlow.AGENT_LOGIN_FLOW_API_KEY => AgentLoginFlow.apiKey,
+      pb.AgentLoginFlow.AGENT_LOGIN_FLOW_PASTED_CODE =>
+        AgentLoginFlow.pastedCode,
+      pb.AgentLoginFlow.AGENT_LOGIN_FLOW_DEVICE_CODE =>
+        AgentLoginFlow.deviceCode,
+      pb.AgentLoginFlow.AGENT_LOGIN_FLOW_TERMINAL_PROMPT =>
+        AgentLoginFlow.terminalPrompt,
+      _ => AgentLoginFlow.unknown,
+    },
+    isolatedInstall: isolatedInstall,
+    isolatedInstallRefused: isolatedInstallRefused,
+    ownInference: ownInference,
+    needsModelServer: needsModelServer,
+    fullscreenTui: fullscreenTui,
+    docsUrl: docsUrl,
+    installHint: installHint,
+  );
+}
+
 /// `AgentsStatus` to [AgentsStatus] (HUM-521).
 extension AgentsStatusToDomain on pb.AgentsStatus {
   /// The domain form. A daemon before contract 1.54 sends no `actions`;
@@ -1372,6 +1397,9 @@ extension AgentsStatusToDomain on pb.AgentsStatus {
               : AgentActions.none,
           credentialWriteback: entry.credentialWriteback,
           credentialsEncrypted: entry.credentialsEncrypted,
+          capabilities: entry.hasCapabilities()
+              ? entry.capabilities.toDomain()
+              : null,
         ),
       ),
     ),

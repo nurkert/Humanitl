@@ -133,6 +133,44 @@ def main() -> None:
         "daemon/crates/sandbox/src/agent/briefing.rs": 'const F: &str = "agents/beta/other.md";\n',
     }), "another path in the briefing file fails")
 
+    # The app (GitHub #198): no id and no product name in a literal of
+    # app/lib, outside the fakes and comments.
+    named = {"daemon/crates/sandbox/src/agent/beta.rs": '    display_name: "Beta Studio",\n'}
+    app = "app/lib/features/thing.dart"
+    for what, line in [
+        ("an id literal in the app", "const String a = 'beta';"),
+        ("an id in double quotes in the app", 'const String a = "beta";'),
+        ("a key of one agent in the app", "const String k = 'agents.beta.source';"),
+        ("a product name in the app", "final String n = 'Beta Studio';"),
+        ("the first word of a product name", "final String n = 'Studio of Beta';"),
+        ("a product name inside a sentence", "final String n = 'Start Beta Studio now';"),
+        ("an id in a triple-quoted string", "const String t = \'\'\'\nbeta\n\'\'\';"),
+        ("a product name in a triple double-quoted string",
+         'const String t = """\nStart Beta Studio\n""";'),
+        ("an id in a raw string", "const String a = r'beta';"),
+        ("a name after a raw string with a backslash", "const String a = r'x\\'; final n = 'Beta Studio';"),
+    ]:
+        expect(False, tree({**named, app: f"void f() {{\n  {line}\n}}\n"}), f"{what} is found")
+    expect(True, tree({
+        **named,
+        app: (
+            "// 'beta' and Beta Studio in a comment\n"
+            "/// 'Beta Studio' in a doc comment\n"
+            "void f(String agent) {\n"
+            "  final String k = 'agents.$agent.inference'; // 'beta' here too\n"
+            "  final String w = 'alphabet betamax Betas';\n"
+            "}\n"
+        ),
+        "app/lib/features/other.dart": (
+            "/* a block comment: 'beta' and \"Beta Studio\"\n"
+            "   over two lines /* nested 'beta' */ still 'Beta Studio' */\n"
+            "const String a = 'alphabet';\n"
+        ),
+        "app/lib/core/ipc/fake_daemon_client.dart": "const String a = 'beta';\n",
+        "app/lib/core/ipc/fake/proposal.dart": "const String n = 'Beta Studio';\n",
+        "app/lib/l10n/generated/app_localizations_en.dart": "String get n => 'Beta Studio';\n",
+    }), "line and block comments, interpolated keys, fakes and generated code in the app pass")
+
     # The real tree passes.
     result = check(ROOT)
     if result.returncode != 0:

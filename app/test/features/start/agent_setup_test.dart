@@ -44,6 +44,7 @@ AgentDepot _opencode({
   List<String> versions = const <String>[],
   AgentMaintenance? run,
   List<Diagnostic> diagnostics = const <Diagnostic>[],
+  AgentCapabilities? capabilities,
 }) => FakeAgents.fakeAgent(
   'opencode',
   'OpenCode',
@@ -55,6 +56,7 @@ AgentDepot _opencode({
   loginDeclared: true,
   maintenance: run,
   diagnostics: diagnostics,
+  capabilities: capabilities,
 );
 
 /// What the daemon says of a depot agent before its install.
@@ -783,4 +785,117 @@ void main() {
       }
     },
   );
+
+  // GitHub #198: the install step names the sign-in form the capabilities
+  // of the daemon declare, before any run, for each of the four forms; a
+  // daemon that declares none gets no such row.
+  for (final (AgentLoginFlow flow, String name, String hint)
+      in <(AgentLoginFlow, String, String)>[
+        (
+          AgentLoginFlow.pastedCode,
+          'Code from the browser',
+          'Paste the code it shows into its terminal.',
+        ),
+        (
+          AgentLoginFlow.deviceCode,
+          'Device code',
+          'Confirm it on the sign-in page in your browser',
+        ),
+        (
+          AgentLoginFlow.apiKey,
+          'API key',
+          'the agent takes its API key from the keyring of Humanitl',
+        ),
+        (
+          AgentLoginFlow.terminalPrompt,
+          'In the terminal',
+          'asks in its terminal for the provider and its key',
+        ),
+      ]) {
+    testWidgets('the install step shows the sign-in form ${flow.name} the '
+        'capabilities declare', (WidgetTester tester) async {
+      final FakeDaemonClient client = _client(
+        _opencode(capabilities: AgentCapabilities(loginFlow: flow)),
+      );
+      await _pump(tester, client);
+      await _tap(tester, 'start-start-$_id');
+      expect(find.byKey(const Key('agent-setup-panel-install')), findsOne);
+
+      final Finder form = find.byKey(
+        ValueKey<String>('agent-setup-signin-form-${flow.name}'),
+      );
+      expect(form, findsOneWidget);
+      expect(find.descendant(of: form, matching: find.text(name)), findsOne);
+      expect(
+        find.descendant(of: form, matching: find.textContaining(hint)),
+        findsOne,
+      );
+      for (final AgentLoginFlow other in AgentLoginFlow.values) {
+        if (other != flow) {
+          expect(
+            find.byKey(
+              ValueKey<String>('agent-setup-signin-form-${other.name}'),
+            ),
+            findsNothing,
+            reason: other.name,
+          );
+        }
+      }
+    });
+  }
+
+  testWidgets('without declared capabilities the install step shows no '
+      'sign-in form and nothing red', (WidgetTester tester) async {
+    final FakeDaemonClient client = _client(_opencode());
+    await _pump(tester, client);
+    await _tap(tester, 'start-start-$_id');
+    expect(find.byKey(const Key('agent-setup-panel-install')), findsOne);
+    for (final AgentLoginFlow flow in AgentLoginFlow.values) {
+      expect(
+        find.byKey(ValueKey<String>('agent-setup-signin-form-${flow.name}')),
+        findsNothing,
+        reason: flow.name,
+      );
+    }
+    expect(find.byType(HDiagnosticCard), findsNothing);
+  });
+
+  testWidgets('with a sign-in stored the install step shows no sign-in '
+      'form', (WidgetTester tester) async {
+    final FakeDaemonClient client = _client(
+      _opencode(
+        installed: true,
+        loggedIn: true,
+        capabilities: const AgentCapabilities(
+          loginFlow: AgentLoginFlow.pastedCode,
+        ),
+      ),
+    );
+    await _pump(tester, client);
+    await _tap(tester, 'start-agent-setup-$_id');
+    await _tap(tester, 'agent-setup-step-install');
+    expect(find.byKey(const Key('agent-setup-install-login')), findsOne);
+    expect(
+      find.byKey(const ValueKey<String>('agent-setup-signin-form-pastedCode')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('with an API key the sign-in form stands in place of the '
+      'row "Sign-in", never beside "Not signed in"', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = _client(
+      _opencode(
+        capabilities: const AgentCapabilities(loginFlow: AgentLoginFlow.apiKey),
+      ),
+    );
+    await _pump(tester, client);
+    await _tap(tester, 'start-start-$_id');
+    expect(
+      find.byKey(const ValueKey<String>('agent-setup-signin-form-apiKey')),
+      findsOne,
+    );
+    expect(find.byKey(const Key('agent-setup-install-login')), findsNothing);
+  });
 }

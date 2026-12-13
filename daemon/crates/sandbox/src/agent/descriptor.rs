@@ -101,3 +101,113 @@ impl AgentDescriptor {
         self.known.recipe.map(|recipe| recipe.login)
     }
 }
+
+/// Warum ein Agent ohne Rezept nicht in Isolation installiert wird.
+pub const NO_RECIPE: &str = "the adapter brings no recipe for the isolated installation yet";
+
+/// Warum ein Rezept ohne Installation und ohne eigenen Grund nicht
+/// installiert.
+pub const NO_INSTALL: &str = "the recipe of the isolated installation brings no install yet";
+
+/// Was ein Agent kann (GitHub #198): die Beschreibung und die Erklärungen
+/// seines Adapters, unabhängig vom Stand des Depots. Status, CLI und App
+/// lesen Anmeldeform und Fähigkeiten nur von hier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentCapabilities {
+    /// Wie sich der Agent in einem Anmeldelauf anmeldet; `None` ohne Rezept.
+    pub login_flow: Option<LoginFlow>,
+    /// `Ok` mit einer Installation im Rezept, sonst der Grund dagegen.
+    pub isolated_install: Result<(), &'static str>,
+    /// Ob der Adapter eigene Anbieter erklärt
+    /// ([`super::AgentAdapter::own_inference`]).
+    pub own_inference: bool,
+    /// Ob der Agent ein Modell nur über `llm.endpoint` erreicht
+    /// ([`super::AgentAdapter::uses_model_server`]).
+    pub needs_model_server: bool,
+    /// Ob der Agent ein Vollbild-TUI ist.
+    pub fullscreen_tui: bool,
+    /// Die Dokumentation des Agenten.
+    pub docs_url: &'static str,
+    /// Der Befehl, der das Programm auf diesem Rechner installiert.
+    pub install_hint: &'static str,
+}
+
+impl AgentCapabilities {
+    /// Die Fähigkeiten von `adapter`, aus seinen Methoden, damit ein Adapter,
+    /// der eine davon überschreibt, auch hier so erscheint.
+    #[must_use]
+    pub fn of(adapter: &dyn super::AgentAdapter) -> Self {
+        let recipe = adapter.depot_recipe();
+        Self {
+            login_flow: recipe.map(|recipe| recipe.login),
+            isolated_install: match recipe {
+                None => Err(NO_RECIPE),
+                Some(recipe) if recipe.install.is_some() => Ok(()),
+                Some(recipe) => Err(recipe.install_refused.unwrap_or(NO_INSTALL)),
+            },
+            own_inference: adapter.own_inference().is_some(),
+            needs_model_server: adapter.uses_model_server(),
+            fullscreen_tui: adapter.is_fullscreen_tui(),
+            docs_url: adapter.docs_url(),
+            install_hint: adapter.install_command(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::*;
+    use crate::agent::AdapterRegistry;
+
+    fn of(id: &str) -> AgentCapabilities {
+        AgentCapabilities::of(AdapterRegistry::builtin().get(id).unwrap())
+    }
+
+    /// GitHub #198: every login form a recipe declares appears, each from
+    /// its adapter's recipe, and an agent without a recipe has none.
+    #[test]
+    fn the_capabilities_follow_the_adapter() {
+        assert_eq!(of("claude").login_flow, Some(LoginFlow::PastedCode));
+        assert_eq!(of("codex").login_flow, Some(LoginFlow::DeviceCode));
+        assert_eq!(of("agy").login_flow, Some(LoginFlow::ApiKeyOnly));
+        assert_eq!(of("opencode").login_flow, Some(LoginFlow::TerminalPrompt));
+        assert_eq!(of("pi").login_flow, None);
+        assert_eq!(of("pi").isolated_install, Err(NO_RECIPE));
+        assert_eq!(of("claude").isolated_install, Ok(()));
+        assert_eq!(
+            of("agy").isolated_install,
+            Err(crate::agent::depot::recipe::AGY_RECIPE
+                .install_refused
+                .unwrap())
+        );
+        assert!(of("opencode").own_inference && of("opencode").needs_model_server);
+        assert!(!of("claude").own_inference && !of("claude").needs_model_server);
+        assert!(of("pi").needs_model_server && !of("pi").own_inference);
+    }
+
+    /// Each field is the adapter's own answer, for every built-in adapter.
+    #[test]
+    fn every_field_is_the_adapters_answer() {
+        let registry = AdapterRegistry::builtin();
+        for id in registry.ids() {
+            let adapter = registry.get(id).unwrap();
+            let caps = AgentCapabilities::of(adapter);
+            assert_eq!(caps.fullscreen_tui, adapter.is_fullscreen_tui(), "{id}");
+            assert_eq!(caps.docs_url, adapter.docs_url(), "{id}");
+            assert_eq!(caps.install_hint, adapter.install_command(), "{id}");
+            assert_eq!(
+                caps.own_inference,
+                adapter.own_inference().is_some(),
+                "{id}"
+            );
+            assert_eq!(caps.needs_model_server, adapter.uses_model_server(), "{id}");
+            assert_eq!(
+                caps.login_flow,
+                adapter.depot_recipe().map(|recipe| recipe.login),
+                "{id}"
+            );
+        }
+    }
+}

@@ -148,7 +148,7 @@ fn a_sixth_agent_appears_everywhere_without_another_change() {
     let keys = CredentialKeys::new(
         humanitl_config::secret::KeyStore::for_paths(&paths).with_secret_tool(None),
     );
-    let status = crate::agents::status_of(&known, &paths, &config, &lock, None, &keys);
+    let status = crate::agents::status_of(&registry, &paths, &config, &lock, None, &keys);
     let depot = status
         .agents
         .iter()
@@ -157,4 +157,21 @@ fn a_sixth_agent_appears_everywhere_without_another_change() {
     assert_eq!(depot.display_name, "Sixth Agent");
     assert_eq!(depot.source, "host");
     assert!(!depot.depot_supported);
+
+    // 6. Seine Fähigkeiten, aus der Beschreibung (GitHub #198).
+    let capabilities = depot.capabilities.as_ref().expect("capabilities");
+    assert_eq!(
+        capabilities.login_flow(),
+        crate::v1::AgentLoginFlow::Unspecified
+    );
+    assert!(!capabilities.isolated_install);
+    assert_eq!(
+        capabilities.isolated_install_refused,
+        humanitl_sandbox::agent::descriptor::NO_RECIPE
+    );
+    assert!(capabilities.fullscreen_tui);
+    assert!(!capabilities.own_inference);
+    assert!(!capabilities.needs_model_server);
+    assert_eq!(capabilities.docs_url, SIXTH.docs_url);
+    assert_eq!(capabilities.install_hint, SIXTH.install_command);
 }
