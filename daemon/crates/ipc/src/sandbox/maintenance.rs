@@ -54,6 +54,7 @@
 //! Art, die statt eines Rezepts das Programm des Depots starten; was für sie
 //! anders ist, steht in [`super::account`].
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use humanitl_config::{Config, SandboxMode, WorkMode};
@@ -73,7 +74,7 @@ use tokio::sync::mpsc;
 
 use super::{
     BackendPick, CA_BUNDLE_FILE, ENV_SESSION, EVENT_BUFFER, Inner, Prepared, SandboxService,
-    SessionState, already_running, joined_failed, leaving_daemon, lock, shim_path,
+    SessionState, StartClaim, already_running, joined_failed, leaving_daemon, lock, shim_path,
 };
 use crate::session::{SessionRequest, bundled_rules};
 use crate::{convert, v1};
@@ -86,6 +87,47 @@ pub const STATE_DONE: &str = "done";
 pub const STATE_FAILED: &str = "failed";
 /// `confirm`: ein Konfigurationslauf wartet auf die Bestätigung (HUM-520).
 pub const STATE_CONFIRM: &str = "confirm";
+/// `deferred`: ein automatisches Update wich dem Start eines Menschen
+/// (GitHub #203); nichts wurde übernommen, die nächste Runde versucht es
+/// wieder. Nur die Antwort an den Aufrufer, nie ein Eintrag des Status.
+pub const STATE_DEFERRED: &str = "deferred";
+
+/// Wie lange ein Start auf das Ende eines abgebrochenen automatischen
+/// Updates wartet (GitHub #203).
+const PREEMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Das automatische Update, das gerade den Anspruch auf den Start hält
+/// (GitHub #203).
+#[derive(Debug)]
+pub(crate) struct AutoUpdateRun {
+    /// Der Agent.
+    agent: String,
+    /// Gesetzt, sobald ein Start es abbricht.
+    deferred: Arc<AtomicBool>,
+}
+
+/// Hält die Anmeldung eines automatischen Updates, solange sein Anspruch
+/// lebt, und nimmt sie beim Ende wieder heraus.
+struct AutomaticGuard {
+    inner: Arc<Inner>,
+}
+
+impl AutoUpdateRun {
+    /// Die Anmeldung eines automatischen Updates von `agent`, für Tests.
+    #[cfg(test)]
+    pub(crate) fn new(agent: &str, deferred: Arc<AtomicBool>) -> Self {
+        Self {
+            agent: agent.to_owned(),
+            deferred,
+        }
+    }
+}
+
+impl Drop for AutomaticGuard {
+    fn drop(&mut self) {
+        lock(&self.inner.automatic).take();
+    }
+}
 
 impl SandboxService {
     /// Startet eine Installation oder ein Update von `agent` (HUM-563).
@@ -106,7 +148,34 @@ impl SandboxService {
         task: MaintenanceTask,
         version: Option<String>,
     ) -> Result<v1::AgentMaintenance, Diagnostic> {
-        Arc::clone(&self.inner).maintain(agent, task, version).await
+        Arc::clone(&self.inner)
+            .maintain(agent, task, version, None)
+            .await
+    }
+
+    /// Ein automatisches Update von `agent` auf `version` (GitHub #203):
+    /// derselbe Lauf wie [`SandboxService::maintain`], aber ein Start eines
+    /// Menschen bricht ihn ab, solange er den Anspruch hält. Dann setzt der
+    /// Dienst `deferred`, übernimmt nichts, vergisst den Lauf und antwortet
+    /// mit dem Zustand `deferred`, wenn der Abbruch vor dem Start kam.
+    ///
+    /// # Errors
+    ///
+    /// Wie [`SandboxService::maintain`].
+    pub async fn maintain_automatic(
+        &self,
+        agent: &str,
+        version: String,
+        deferred: Arc<AtomicBool>,
+    ) -> Result<v1::AgentMaintenance, Diagnostic> {
+        Arc::clone(&self.inner)
+            .maintain(
+                agent,
+                MaintenanceTask::Update,
+                Some(version),
+                Some(deferred),
+            )
+            .await
     }
 
     /// Der letzte Wartungslauf je Agent in diesem Daemon.
@@ -246,6 +315,93 @@ fn keep_run_output_with(
     }
 }
 
+/// Die Antwort auf ein automatisches Update, das einem Start wich
+/// (GitHub #203).
+fn deferred_outcome(task: MaintenanceTask) -> v1::AgentMaintenance {
+    v1::AgentMaintenance {
+        task: task.as_str().to_owned(),
+        state: STATE_DEFERRED.to_owned(),
+        ..v1::AgentMaintenance::default()
+    }
+}
+
+/// Ob ein Start das automatische Update mit `deferred` abgebrochen hat.
+fn gave_way(deferred: Option<&Arc<AtomicBool>>) -> bool {
+    deferred.is_some_and(|deferred| deferred.load(Ordering::SeqCst))
+}
+
+impl Inner {
+    /// Meldet ein automatisches Update von `agent` an, solange der
+    /// zurückgegebene Wächter lebt (GitHub #203); `None` für ein Update von
+    /// Hand.
+    fn register_automatic(
+        self: &Arc<Self>,
+        agent: &str,
+        deferred: Option<&Arc<AtomicBool>>,
+    ) -> Option<AutomaticGuard> {
+        let deferred = deferred?;
+        *lock(&self.automatic) = Some(AutoUpdateRun {
+            agent: agent.to_owned(),
+            deferred: Arc::clone(deferred),
+        });
+        Some(AutomaticGuard {
+            inner: Arc::clone(self),
+        })
+    }
+
+    /// Nach dem Ende eines Laufs: Hat ein Start das automatische Update
+    /// abgebrochen und ist nichts übernommen, vergisst der Dienst den Lauf
+    /// (kein Fehlschlag, kein Hinweis) und sagt `true` (GitHub #203).
+    fn gave_way_to_a_start(&self, agent: &str, succeeded: bool) -> bool {
+        let preempted = lock(&self.automatic)
+            .as_ref()
+            .is_some_and(|run| run.deferred.load(Ordering::SeqCst));
+        if !preempted || succeeded {
+            return false;
+        }
+        lock(&self.maintenance).remove(agent);
+        tracing::info!(
+            session = %self.session,
+            agent,
+            "an automatic update gave way to a start; nothing was taken over"
+        );
+        true
+    }
+
+    /// Bricht das automatische Update ab, das den Anspruch auf den Start
+    /// hält, und nimmt den Anspruch, sobald der Lauf ihn freigibt
+    /// (GitHub #203). `None`, wenn kein automatisches Update ihn hält oder
+    /// er nicht binnen [`PREEMPT_WAIT`] frei wird: dann bleibt es beim
+    /// `CLI_005` des Starts. Ein Update von Hand bricht nichts ab.
+    pub(super) async fn preempt_automatic(self: &Arc<Self>) -> Option<StartClaim> {
+        let agent = {
+            let automatic = lock(&self.automatic);
+            let run = automatic.as_ref()?;
+            run.deferred.store(true, Ordering::SeqCst);
+            run.agent.clone()
+        };
+        tracing::info!(
+            session = %self.session,
+            agent = %agent,
+            "a start breaks off the automatic update; the installed version stays"
+        );
+        if self.running_handle().is_some() {
+            let (tx, _rx) = mpsc::channel(EVENT_BUFFER);
+            Arc::clone(self).stop(tx).await;
+        }
+        let until = tokio::time::Instant::now() + PREEMPT_WAIT;
+        loop {
+            if let Some(claim) = self.claim_start() {
+                return Some(claim);
+            }
+            if tokio::time::Instant::now() >= until || self.is_leaving() {
+                return None;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+}
+
 /// Wo ein Lauf mit dieser Sitzung die Programme seines Skripts sucht
 /// (GitHub #188): im Profil der Sitzung, und nur, wenn ihr Backend sie aus
 /// den Systemordnern des Rechners startet.
@@ -268,6 +424,7 @@ impl Inner {
         agent: &str,
         task: MaintenanceTask,
         version: Option<String>,
+        automatic: Option<Arc<AtomicBool>>,
     ) -> Result<v1::AgentMaintenance, Diagnostic> {
         let entry = self
             .depot_agents
@@ -287,6 +444,9 @@ impl Inner {
                 already_running(&self.running_facts())
             });
         };
+        // Ein automatisches Update meldet sich mit dem Anspruch an: Ab hier
+        // darf ein Start es abbrechen (GitHub #203).
+        let guard = self.register_automatic(entry.id, automatic.as_ref());
         let this = Arc::clone(&self);
         let staged = tokio::task::spawn_blocking(move || {
             if task.runs_agent() {
@@ -305,6 +465,11 @@ impl Inner {
                 return Ok(outcome);
             }
         };
+        // Ein Start kam während der Vorbereitung: nichts starten.
+        if gave_way(automatic.as_ref()) {
+            self.unwind_rules(&staged);
+            return Ok(deferred_outcome(task));
+        }
         let (output_tx, output_rx) = std::sync::mpsc::channel();
         // A login's output passes the reader of its URLs on the way
         // (HUM-520).
@@ -360,8 +525,10 @@ impl Inner {
         let answer = outcome.clone();
         tokio::spawn(async move {
             // The claim lives until the run is taken over: no other start
-            // gets between the end and the takeover.
+            // gets between the end and the takeover. The registration of an
+            // automatic update goes before it (GitHub #203).
             let _claim = claim;
+            let _automatic = guard;
             // On the heap: the run carries a plan and its session.
             Box::pin(this.accompany_run(staged, outcome, warnings, output_rx, kept)).await;
         });
@@ -611,6 +778,11 @@ impl Inner {
         self.unwind_rules(&staged);
         // Green guarantees and status 0, or nothing is taken over.
         let succeeded = code == Some(0) && !failed;
+        // An automatic update a start broke off (GitHub #203): nothing is
+        // taken over, and no failure is shown; the next round tries again.
+        if self.gave_way_to_a_start(staged.job.agent().id, succeeded) {
+            return;
+        }
         let own_loopback = staged.prepared.backend.own_loopback();
         let Staged { job, .. } = staged;
         let agent = job.agent().id;

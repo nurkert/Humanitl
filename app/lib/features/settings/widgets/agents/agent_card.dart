@@ -27,6 +27,7 @@ import '../../../../core/ui/agents/agent_inset.dart';
 import '../../../../core/ui/agents/agent_run_panel.dart';
 import '../../../../core/ui/agents/agent_version_picker.dart';
 import '../../../../core/ui/agents/agent_key_field.dart';
+import '../../../../core/ui/agents/agent_updates.dart';
 import '../../../../core/ui/agents/install_anchor.dart';
 import 'agent_remove_confirm.dart';
 
@@ -159,7 +160,34 @@ class _AgentCardState extends ConsumerState<AgentCard> {
             ),
             _gap(tokens),
             if (entry.depotSupported || hasDepot) ...<Widget>[
-              _Facts(entry: entry),
+              _Facts(
+                entry: entry,
+                // GitHub #203: whether a newer version exists, and the
+                // button that asks the vendors now.
+                updates: AgentUpdateFact.shows(entry)
+                    ? AgentUpdateFact(
+                        entry: entry,
+                        busy: _busy,
+                        onCheck: () => unawaited(_send(AgentsOp.checkVersions)),
+                      )
+                    : null,
+              ),
+              SizedBox(height: tokens.spacing.x3),
+            ],
+            // GitHub #203: the last automatic update, a quiet line or a
+            // quiet notice with its cause and "Try again".
+            if (entry.autoUpdate != null) ...<Widget>[
+              AgentAutoUpdateNotice(
+                entry: entry,
+                busy: _busy,
+                onRetry: actions.update
+                    ? (String version) => unawaited(
+                        _maintain(
+                          AgentsOp.update(entry.agent, version: version),
+                        ),
+                      )
+                    : null,
+              ),
               SizedBox(height: tokens.spacing.x3),
             ],
             _WritebackRow(
@@ -396,9 +424,12 @@ class _Header extends StatelessWidget {
 /// Version and signature, login and last write-back, size: one label
 /// column, one value column.
 class _Facts extends StatelessWidget {
-  const _Facts({required this.entry});
+  const _Facts({required this.entry, this.updates});
 
   final AgentDepot entry;
+
+  /// The row about a newer version (GitHub #203); null without one.
+  final Widget? updates;
 
   /// The width of the label column.
   static const double labelWidth = 112;
@@ -473,6 +504,12 @@ class _Facts extends StatelessWidget {
                 ),
           middle: entry.installed,
         ),
+        if (updates case final Widget updates)
+          fact(
+            l10n.agentUpdatesLabel,
+            updates,
+            middle: entry.versionCheck?.diagnostics.isEmpty ?? true,
+          ),
         fact(
           l10n.settingsAgentsLogin,
           Column(

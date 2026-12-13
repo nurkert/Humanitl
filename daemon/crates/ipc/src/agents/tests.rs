@@ -92,7 +92,7 @@ fn fill(paths: &Paths, agent: &str) {
 #[allow(clippy::unnecessary_wraps)]
 fn status_op() -> Option<v1::agents_request::Op> {
     Some(v1::agents_request::Op::Status(
-        v1::agents_request::Status {},
+        v1::agents_request::Status::default(),
     ))
 }
 
@@ -340,7 +340,7 @@ fn install_and_update_go_to_the_sandbox_service() {
     assert_eq!(wanted_version("  "), None);
     assert!(
         maintenance_of(Some(&v1::agents_request::Op::Status(
-            v1::agents_request::Status {}
+            v1::agents_request::Status::default()
         )))
         .is_none()
     );

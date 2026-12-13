@@ -63,6 +63,12 @@ title = "Agent-Depot"
 help = "Je Agent: ob Sitzungen das auf diesem Rechner installierte Programm starten oder die Kopie im Depot, welche Version das Depot hält und ob es angemeldet ist. Installieren, Aktualisieren, Anmelden und Konfigurieren laufen in einer eigenen Sandbox."
 keywords = ["Agenten", "Depot", "Claude Code", "Codex", "installieren", "aktualisieren", "Version", "Anmeldung", "Zugangsdaten", "Quelle", "Host"]
 
+[entries."agents.auto_update"]
+title = "Agenten aktuell halten"
+help = "Aus: Keine Anfrage geht von sich aus hinaus; nach einer neueren Version wird nur gesucht, wenn du prüfst. Hinweisen: höchstens einmal am Tag je Agent. Installieren: installiert sie auch, zwischen den Sessions."
+details = "Gilt für isoliert installierte Agenten. Aus (die Vorgabe) schickt keine Anfrage von sich aus: Humanitl fragt einen Anbieter nur nach seiner aktuellen Version, wenn du selbst prüfst (Nach Updates suchen, humanitl agents status --check). Hinweisen fragt den Anbieter jedes installierten Agenten höchstens einmal am Tag, an derselben Adresse, die seine Installation nimmt (Claude Code: downloads.claude.ai; Codex: releases.openai.com; OpenCode: api.github.com; pi: registry.npmjs.org; die Antigravity-CLI nennt keine eigene Version und wird nicht gefragt), nur nach der Versionsnummer, und zeigt eine neuere an. Installieren fragt ebenso und installiert eine neuere Version in einem Wartungslauf mit denselben Prüfungen wie ein Update von Hand, nur solange keine Session läuft; eine laufende Session behält ihre Version, und die vorige Version bleibt für den Weg zurück. Der Agent aktualisiert sich nie selbst. Je Agent: agents.<id>.auto_update in config.toml."
+keywords = ["Update", "Aktualisierung", "Version", "neuer", "automatisch", "hinweisen", "installieren", "Agenten", "Claude Code", "Codex", "OpenCode", "pi"]
+
 [entries."sandbox.work_dir"]
 title = "Projektordner"
 help = "Wird als /work eingehängt. Ohne ihn der Ordner, in dem Humanitl startet."
@@ -195,6 +201,11 @@ humanitl = "Humanitl"
 [choices."agents.*.inference"]
 model-server = "Modellserver"
 own = "Provider von {agent}"
+
+[choices."agents.auto_update"]
+off = "Aus"
+notify = "Hinweisen"
+install = "Installieren"
 
 [choices."llm.cloud"]
 allow = "Erlaubt, nach dem Cloud-Hinweis"

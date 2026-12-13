@@ -68,6 +68,12 @@ title = "Agent depot"
 help = "Per agent: whether sessions start the program installed on this machine or the copy in the depot, which version the depot holds, and whether it is logged in. Install, update, log in and configure run in a sandbox of their own."
 keywords = ["agents", "depot", "Claude Code", "Codex", "install", "update", "version", "login", "credentials", "source", "host"]
 
+[entries."agents.auto_update"]
+title = "Keep agents up to date"
+help = "Off: no request leaves on its own; Humanitl looks for a newer version only when you check. Notify: at most once a day per agent. Install: also installs it between sessions."
+details = "Applies to agents installed in isolation. Off (the default) sends no request of its own: Humanitl asks a vendor for its current version only when you check yourself (Check for updates, humanitl agents status --check). Notify asks each installed agent's vendor at most once a day, at the same address its installation uses (Claude Code: downloads.claude.ai; Codex: releases.openai.com; OpenCode: api.github.com; pi: registry.npmjs.org; the Antigravity CLI names no version of its own and is not asked), only for the version number, and shows a newer one. Install asks the same way and installs a newer version in a maintenance run with the same checks as a manual update, only while no session runs; a running session keeps its version, and the previous version stays for going back. The agent never updates itself. Per agent: agents.<id>.auto_update in config.toml."
+keywords = ["update", "upgrade", "version", "newer", "automatic", "notify", "install", "agents", "Claude Code", "Codex", "OpenCode", "pi"]
+
 [entries."sandbox.work_dir"]
 title = "Project folder"
 help = "Mounted as /work. Without one, the folder Humanitl starts in."
@@ -200,6 +206,11 @@ humanitl = "Humanitl"
 [choices."agents.*.inference"]
 model-server = "Model server"
 own = "{agent} providers"
+
+[choices."agents.auto_update"]
+off = "Off"
+notify = "Notify"
+install = "Install"
 
 [choices."llm.cloud"]
 allow = "Allowed, after the cloud notice"

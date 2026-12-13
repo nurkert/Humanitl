@@ -453,7 +453,7 @@ async fn run_daemon(cli: &Cli, passed: Option<systemd::Passed>) -> Result<(), Di
     };
     let (signal, stop_reason) = shutdown_with_reason(Some(retirement(&socket, &sandbox)));
     let (signal, farewell) = signal_that_ends_the_sandbox(signal, sandbox.clone());
-    let result = systemd::serve(socket, &paths.socket, &paths.token, server, signal).await;
+    let result = serve_beside_updates(socket, &paths.socket, &paths.token, server, signal).await;
     join_farewell(farewell, sandbox).await;
     // Mit dem Daemon endet die Pause; ihr Ende steht im Audit-Log, bevor der
     // Sink unten `session.ended` schreibt (HUM-407).
@@ -475,6 +475,26 @@ async fn run_daemon(cli: &Cli, passed: Option<systemd::Passed>) -> Result<(), Di
     // Zuletzt das Audit-Log: `session.ended`, `daemon.stopped`, der Anker.
     stop_audit(sink, audit, stop_reason_of(&result, &stop_reason)).await;
     result
+}
+
+/// [`systemd::serve`], und neben dem Dienst die stündliche Runde der
+/// automatischen Updates isoliert installierter Agenten (GitHub #203), die mit
+/// ihm endet. Mit der Vorgabe `agents.auto_update = "off"` geht dabei keine
+/// Anfrage hinaus.
+fn serve_beside_updates<'a>(
+    socket: systemd::Socket,
+    path: &'a Path,
+    token_path: &'a Path,
+    server: IpcServer,
+    signal: impl Future<Output = ()> + Send + 'static,
+) -> std::pin::Pin<Box<dyn Future<Output = Result<(), Diagnostic>> + Send + 'a>> {
+    // Auf dem Heap: der Dienst ist groß (`clippy::large_futures`).
+    Box::pin(async move {
+        let agent_updates = tokio::spawn(server.agent_update_loop());
+        let result = systemd::serve(socket, path, token_path, server, signal).await;
+        agent_updates.abort();
+        result
+    })
 }
 
 /// Dasselbe Signal, und der Abschied der Sandbox, der mit ihm beginnt.

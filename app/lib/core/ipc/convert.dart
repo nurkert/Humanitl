@@ -1255,7 +1255,7 @@ extension AgentsOpToProto on AgentsOp {
     pb.AgentsRequest_Agent named() => pb.AgentsRequest_Agent(agent: agent);
     switch (kind) {
       case AgentsOpKind.status:
-        request.status = pb.AgentsRequest_Status();
+        request.status = pb.AgentsRequest_Status(checkVersions: checksVersions);
       case AgentsOpKind.setSource:
         request.setSource = pb.AgentsRequest_SetSource(
           agent: agent,
@@ -1419,6 +1419,29 @@ extension AgentsStatusToDomain on pb.AgentsStatus {
             _ => AgentInstallAnchor.unknown,
           },
           installPath: entry.installPath,
+          versionCheck: entry.hasVersionCheck()
+              ? AgentVersionCheck(
+                  mode: entry.versionCheck.mode,
+                  available: entry.versionCheck.available,
+                  latest: entry.versionCheck.latest,
+                  newer: entry.versionCheck.newer,
+                  checkedAt: entry.versionCheck.checkedAt,
+                  diagnostics: entry.versionCheck.diagnostics
+                      .map((pb.Diagnostic d) => d.toDomain())
+                      .toList(growable: false),
+                )
+              : null,
+          autoUpdate: entry.hasAutoUpdate()
+              ? AgentAutoUpdate(
+                  done: entry.autoUpdate.state == 'done',
+                  version: entry.autoUpdate.version,
+                  previous: entry.autoUpdate.previous,
+                  at: entry.autoUpdate.at,
+                  diagnostics: entry.autoUpdate.diagnostics
+                      .map((pb.Diagnostic d) => d.toDomain())
+                      .toList(growable: false),
+                )
+              : null,
         ),
       ),
     ),

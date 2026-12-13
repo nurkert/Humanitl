@@ -157,6 +157,24 @@ One maintenance run at a time, and only while no session runs in the background 
 `remove` asks first and is refused while a session or a maintenance run uses the isolated installation (`AGENT_018`); the
 source setting stays as it is.
 
+**Kept up to date (GitHub #203).** `humanitl agents status --check` (or "Check for updates" in the section
+Agents and in the guided setup) asks each installed agent's vendor once for its current version, at the same
+address its install asks, only for the version, and shows `version: 2.1.0, newer: 2.2.0`. Nothing leaves on its
+own until you switch it on:
+
+```sh
+humanitl config set agents.auto_update notify   # at most once a day per installed agent, only shown
+humanitl config set agents.auto_update install  # also installs it, only while no session runs
+humanitl config set agents.claude.auto_update off   # per agent
+```
+
+With `install` the background service runs the same maintenance run as `humanitl agents update`, to exactly the
+version the last check named, and only while no session runs and none holds the agent. A running session keeps
+its version; the next one starts the new version; the previous version stays for `agents update --version`. A
+finished update is one quiet line in the start window and in `agents status`; a failed one shows its cause and
+"Try again", and the old version keeps working. The agent never updates itself. The Antigravity CLI names no
+version of its own and is not checked.
+
 ## What installing in isolation protects
 
 - **No agent on the host.** The program lives under `$XDG_DATA_HOME/humanitl/agents/<id>/`, owned

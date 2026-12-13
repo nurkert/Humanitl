@@ -59,6 +59,7 @@ static PACKAGE: KnownAgent = KnownAgent {
         login: LoginFlow::ApiKeyOnly,
         credential_format: None,
         login_run: None,
+        latest: None,
         command_keys: &[],
     }),
 };

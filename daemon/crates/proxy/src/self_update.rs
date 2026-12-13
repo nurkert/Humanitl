@@ -1,6 +1,11 @@
 //! Updates von Humanitl selbst: das letzte Release, sein signiertes Manifest
 //! und der Download des Zips (HUM-382).
 //!
+//! Derselbe Weg fragt auch den Anbieter eines isoliert installierten Agenten
+//! nach seiner aktuellen Version ([`SelfUpdate::vendor_answer`], GitHub
+//! #203), an der Adresse aus dem Rezept des Agenten und nur nach der
+//! Version.
+//!
 //! Das ist die eine Verbindung, die der Daemon für sich selbst aufbaut. Sie
 //! geht über einen eigenen [`Upstream`] mit dem Egress `Direct`, nie über den
 //! Proxy der Sandbox, und nur zu GitHub: `api.github.com` für die Frage nach
@@ -612,6 +617,92 @@ impl SelfUpdate {
             ));
         }
         Ok(())
+    }
+
+    /// Die Antwort auf ein `GET` an `url`, höchstens `cap` Bytes: die Frage
+    /// nach der aktuellen Version eines isoliert installierten Agenten bei
+    /// seinem Anbieter (GitHub #203).
+    ///
+    /// Derselbe Weg wie die Frage nach dem eigenen Release: ein eigener
+    /// [`Upstream`] mit dem Egress `Direct`, nie der Proxy der Sandbox, mit
+    /// `Accept` und `User-Agent: Humanitl/<version>` und sonst nichts. Eine
+    /// Umleitung folgt er nur über HTTPS zu einem der `hosts` (den Hosts,
+    /// die das Rezept des Agenten nennt), im Test auch zum Ursprung von
+    /// `url`. Die Antwort wird gelesen, nie gespeichert und nie ausgeführt.
+    ///
+    /// # Errors
+    ///
+    /// Ein [`Diagnostic`] mit `UPDATE_001`, das der Aufrufer in seinen
+    /// eigenen Befund übersetzt: keine Antwort, ein anderer Status als
+    /// `200`, eine Umleitung zu einem anderen Host, mehr als `cap` Bytes.
+    pub async fn vendor_answer(
+        &self,
+        url: &Url,
+        cap: u64,
+        hosts: &[&str],
+    ) -> Result<Vec<u8>, Diagnostic> {
+        let mut current = url.clone();
+        for _ in 0..=MAX_REDIRECTS {
+            let request = self.request(&current, "application/json, text/plain")?;
+            let response = self
+                .upstream
+                .forward(&request, Bytes::new(), self.source.allow_private)
+                .await
+                .map_err(|err| check_failed(format!("{current} did not answer: {err}")))?;
+            match response.status().as_u16() {
+                200 => {
+                    let bytes = body::buffer(response.into_body(), cap, IDLE)
+                        .await
+                        .map_err(|error| {
+                            check_failed(match error {
+                                BufferError::Cap => {
+                                    format!("{current} answered with more than {cap} bytes")
+                                }
+                                BufferError::Idle => {
+                                    format!("{current} stalled for {} s", IDLE.as_secs())
+                                }
+                                BufferError::Read | BufferError::Budget => {
+                                    format!("the answer of {current} broke off")
+                                }
+                            })
+                        })?;
+                    return Ok(bytes.to_vec());
+                }
+                301 | 302 | 303 | 307 | 308 => {
+                    let next = response
+                        .headers()
+                        .get(LOCATION)
+                        .and_then(|value| value.to_str().ok())
+                        .and_then(|location| current.join(location).ok())
+                        .ok_or_else(|| {
+                            check_failed(format!(
+                                "{current} redirected without a readable location"
+                            ))
+                        })?;
+                    let declared = next.scheme() == "https"
+                        && next.port().is_none()
+                        && next.username().is_empty()
+                        && next.password().is_none()
+                        && next.host_str().is_some_and(|host| hosts.contains(&host));
+                    let test_origin = self.source.allow_private && next.origin() == url.origin();
+                    if !declared && !test_origin {
+                        return Err(check_failed(format!(
+                            "{current} redirected to {}, which is not a host of the agent's recipe",
+                            next.origin().ascii_serialization()
+                        )));
+                    }
+                    current = next;
+                }
+                other => {
+                    return Err(check_failed(format!(
+                        "{current} answered with status {other}"
+                    )));
+                }
+            }
+        }
+        Err(check_failed(format!(
+            "{url} redirected more than {MAX_REDIRECTS} times"
+        )))
     }
 
     /// Ein `GET` mit gelesenem Körper, höchstens `cap` Bytes.

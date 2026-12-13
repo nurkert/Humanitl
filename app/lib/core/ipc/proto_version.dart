@@ -181,7 +181,11 @@ abstract final class ProtoVersion {
   /// (GitHub #199).
   /// Raised to 67 with the anchor of an install: the section Agents and the
   /// guided setup read `AgentDepot.install_anchor` (GitHub #202).
-  static const int minor = 67;
+  /// Raised to 68 with the version check of an agent installed in
+  /// isolation: the section Agents and the guided setup read
+  /// `AgentDepot.version_check` and `AgentDepot.auto_update`, and "Check for
+  /// updates" sends `AgentsRequest.Status.check_versions` (GitHub #203).
+  static const int minor = 68;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

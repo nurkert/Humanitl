@@ -22,6 +22,15 @@ type IsOff = fn(&Config) -> bool;
 const INVENTORY: &[(&str, IsOff)] = &[
     // Die Update-Prüfung bei GitHub.
     ("update.check", |config| !config.update.check),
+    // Die Versionsprüfung isoliert installierter Agenten und, mit
+    // `install`, ihr Update (GitHub #203); die Überschreibung je Agent ist
+    // in der Vorgabe ungesetzt.
+    ("agents.auto_update", |config| {
+        config.agents.auto_update == humanitl_config::AutoUpdate::Off
+            && humanitl_config::agents::KNOWN_AGENTS.iter().all(|agent| {
+                config.agents.auto_update_of(agent) == humanitl_config::AutoUpdate::Off
+            })
+    }),
     // Der Kontakt zum gespeicherten Modellserver, solange die Einrichtung
     // offen ist: ohne gespeicherten Server kein Kontakt.
     ("llm.endpoint", |config| config.llm.endpoint.is_none()),
@@ -142,4 +151,47 @@ fn an_explicit_update_check_in_config_toml_keeps_checking() {
         "an explicit `check = true` must survive the new default"
     );
     assert_eq!(resolved.origin("update.check"), Some(&Origin::Global));
+}
+
+/// GitHub #203, review: a company lock on `agents.auto_update` also fixes
+/// every `agents.<id>.auto_update`; the override of one agent neither lifts
+/// a locked `off` nor may it be written. Mutation proof: without the
+/// expansion in the policy layer, Claude Code would install on its own.
+#[test]
+fn a_lock_on_auto_update_also_fixes_the_override_of_each_agent() {
+    use humanitl_config::policy::refuse_locked_write;
+    use humanitl_config::{AutoUpdate, PolicyLocks};
+    let dir = tempfile::tempdir().unwrap();
+    let global = dir.path().join("config.toml");
+    std::fs::write(
+        &global,
+        "[agents]\nauto_update = \"install\"\n\n[agents.claude]\nauto_update = \"install\"\n",
+    )
+    .unwrap();
+    let locks = PolicyLocks::none().with("agents.auto_update", "off", "/etc/humanitl/policy.toml");
+    let resolved = load(
+        &Sources {
+            global_toml: Some(global),
+            ..Sources::empty()
+        }
+        .with_policy(locks.clone()),
+    )
+    .unwrap();
+    assert_eq!(resolved.config.agents.auto_update, AutoUpdate::Off);
+    for agent in humanitl_config::agents::KNOWN_AGENTS {
+        assert_eq!(
+            resolved.config.agents.auto_update_of(agent),
+            AutoUpdate::Off,
+            "{agent}"
+        );
+    }
+    assert_eq!(
+        resolved
+            .origin("agents.claude.auto_update")
+            .map(Origin::kind),
+        Some("policy")
+    );
+    assert!(refuse_locked_write("agents.claude.auto_update", &locks).is_err());
+    assert!(refuse_locked_write("agents.auto_update", &locks).is_err());
+    assert!(refuse_locked_write("agents.claude.install", &locks).is_ok());
 }

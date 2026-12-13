@@ -2154,6 +2154,17 @@ registry! {
     LLM_015 => "llm", "Model server not used: the agent has its own key", "#llm_015",
         "The agent of this session has an access key of its own (`agents.<id>.api_key_ref`), so its session speaks to the agent's own provider with that key and not to a model server. The model server named for this session is not used, and its key goes nowhere. The sentence names the server and the agent.",
         "`CopyCommand` with `humanitl agents key remove AGENT`, after which the agent takes the model server and its key again.";
+    // GitHub #203: the version check of an agent installed in isolation.
+    /// The background service asked an agent's vendor for its current
+    /// version, on its own (`agents.auto_update`) or on request (`humanitl
+    /// agents status --check`, "Check for updates"), and got no version: the
+    /// vendor did not answer, answered with an error, redirected to a host
+    /// the agent's recipe does not declare, or named no version Humanitl
+    /// can read. A notice, never a stop: the installed version stays as it
+    /// is and keeps working.
+    AGENT_022 => "agent", "Version check of an agent failed", "#agent_022",
+        "Humanitl asked the vendor of an agent installed in isolation for its current version, at the same address the installation asks, and got none. The sentence names the address and what went wrong: no answer, a status other than 200, a redirect to a host the agent's recipe does not name, or an answer without a version Humanitl can read. Nothing was installed or changed; the installed version keeps working. With `agents.auto_update` on, the next check comes a day later.",
+        "`CopyCommand` with `humanitl agents status --check` to ask again now.";
 }
 
 /// Sucht einen Code im Register.

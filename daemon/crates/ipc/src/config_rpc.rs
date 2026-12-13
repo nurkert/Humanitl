@@ -85,6 +85,10 @@ pub const FORM_KEYS: &[&str] = &[
     // `config.toml`; over all levels the strictest value applies, so a
     // global `block` stays whatever another level says.
     "llm.cloud",
+    // Whether the daemon keeps agents installed in isolation up to date
+    // (GitHub #203): `off`, `notify` or `install`. Closed to project
+    // profiles; here only the human writes.
+    "agents.auto_update",
 ];
 
 /// The key of the agent choice in the form (HUM-274).
@@ -220,8 +224,9 @@ pub fn form_value(
 
 /// Ob `SetConfig` diesen Schlüssel schreibt: eine Einstellung aus
 /// [`FORM_KEYS`] oder eine der Quelle eines Agenten (HUM-518):
-/// `agents.source`, `agents.<id>.source`, `agents.<id>.credential_writeback`
-/// und `agents.<id>.inference` (GitHub #112, #131) für jeden Agenten, den
+/// `agents.source`, `agents.<id>.source`, `agents.<id>.credential_writeback`,
+/// `agents.<id>.inference` (GitHub #112, #131) und `agents.<id>.auto_update`
+/// (GitHub #203) für jeden Agenten, den
 /// `agents` kennt. Die Oberfläche (HUM-521, die geführte Einrichtung #111) und
 /// ein `ChangeSetting`-Fix schreiben sie hierüber; den Wert prüft das Schema.
 #[must_use]
@@ -238,7 +243,10 @@ pub fn is_form_key(key: &str) -> bool {
         .and_then(|rest| rest.split_once('.'))
         .is_some_and(|(agent, leaf)| {
             humanitl_config::agents::KNOWN_AGENTS.contains(&agent)
-                && matches!(leaf, "source" | "credential_writeback" | "inference")
+                && matches!(
+                    leaf,
+                    "source" | "credential_writeback" | "inference" | "auto_update"
+                )
         })
 }
 

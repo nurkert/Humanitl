@@ -109,6 +109,45 @@ pub struct DepotRecipe {
     /// The keys of the agent's configuration files that run commands; the
     /// configuration run highlights a change of them (HUM-520 point 5).
     pub command_keys: &'static [&'static str],
+    /// Where the vendor names its current version (GitHub #203): the same
+    /// address the install recipe asks when no version is given, read for
+    /// the version only, never for a download. `None` where the vendor
+    /// names none the background service can read: then no version check
+    /// happens, neither on its own nor on request.
+    pub latest: Option<LatestVersion>,
+}
+
+/// Where a vendor names its current version (GitHub #203), as data.
+///
+/// The background service asks this one address with a plain `GET`, never
+/// through a sandbox and never for more than the version: the answer is at
+/// most [`LatestVersion::CAP`] bytes, and only the version is read from it.
+/// A redirect is followed only to a host the agent's recipes declare.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LatestVersion {
+    /// The address, HTTPS: the one the install script asks without a
+    /// version.
+    pub url: &'static str,
+    /// The JSON pointer of the version in the answer; `None` when the
+    /// answer is the version as its first line of text.
+    pub pointer: Option<&'static str>,
+    /// What precedes the version in that value (`v`, `rust-v`), removed.
+    pub prefix: &'static str,
+    /// Where the vendor documents it, with the date it was read.
+    pub evidence: &'static str,
+}
+
+impl LatestVersion {
+    /// The largest answer read: a release's metadata with its notes.
+    pub const CAP: u64 = 2 * 1024 * 1024;
+
+    /// The host of [`LatestVersion::url`], for the inventory of requests of
+    /// the background service's own.
+    #[must_use]
+    pub fn host(&self) -> &'static str {
+        let rest = self.url.strip_prefix("https://").unwrap_or(self.url);
+        rest.split(['/', ':', '?']).next().unwrap_or(rest)
+    }
 }
 
 /// A login inside a maintenance run (HUM-520 point 1).
@@ -821,6 +860,12 @@ pub const CLAUDE_RECIPE: DepotRecipe = DepotRecipe {
         "policyHelper",
         "sshHostCommands",
     ],
+    latest: Some(LatestVersion {
+        url: "https://downloads.claude.ai/claude-code-releases/latest",
+        pointer: None,
+        prefix: "",
+        evidence: "CLAUDE_INSTALL asks $base/latest without a version; https://downloads.claude.ai/claude-code-releases/bootstrap.sh does the same, read 2026-12-13",
+    }),
 };
 
 /// The vendor's repository at the tag every `OpenCode` source below was read
@@ -899,6 +944,12 @@ pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
     }),
     // No configuration run, so nothing to highlight.
     command_keys: &[],
+    latest: Some(LatestVersion {
+        url: "https://api.github.com/repos/anomalyco/opencode/releases/latest",
+        pointer: Some("/tag_name"),
+        prefix: "v",
+        evidence: "OPENCODE_INSTALL asks $api/releases/latest without a version; https://docs.github.com/en/rest/releases/releases#get-the-latest-release, read 2026-11-27",
+    }),
 };
 
 /// One key of an `OpenCode` login entry.
@@ -1174,6 +1225,10 @@ pub const AGY_RECIPE: DepotRecipe = DepotRecipe {
     login_run: None,
     // No configuration run, so nothing to highlight.
     command_keys: &[],
+    // The vendor's manifest names only the current version of one platform
+    // under a name of its own, and nothing installs a chosen version: no
+    // version check (GitHub #203).
+    latest: None,
 };
 
 /// Why the depot installs no `agy` (HUM-566, decision on point 3).
@@ -1419,6 +1474,12 @@ pub const PI_RECIPE: DepotRecipe = DepotRecipe {
     login: LoginFlow::ApiKeyOnly,
     credential_format: None,
     login_run: None,
+    latest: Some(LatestVersion {
+        url: "https://registry.npmjs.org/@earendil-works/pi-coding-agent/latest",
+        pointer: Some("/version"),
+        prefix: "",
+        evidence: "https://docs.npmjs.com/cli/v10/using-npm/registry and the registry API (GET /<package>/<dist-tag> answers the package.json of that tag), read 2026-12-13",
+    }),
     command_keys: &[],
 };
 
@@ -1491,6 +1552,12 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
         "shell_environment_policy",
         "profiles",
     ],
+    latest: Some(LatestVersion {
+        url: "https://releases.openai.com/codex/channels/latest",
+        pointer: Some("/tag_name"),
+        prefix: "rust-v",
+        evidence: "CODEX_INSTALL asks $base/channels/latest without a version and reads tag_name after rust-v, read 2026-11-27",
+    }),
 };
 
 /// The values of `auth_mode` the format takes: the two modes Codex's own

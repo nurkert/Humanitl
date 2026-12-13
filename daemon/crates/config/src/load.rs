@@ -520,15 +520,18 @@ fn choice_entries(choice: &ProjectChoice) -> Vec<Entry> {
 }
 
 /// Die Einträge der Firmenvorgabe: Text wie von der Kommandozeile.
+///
+/// Eine Sperre auf `agents.auto_update` legt jedes `agents.<id>.auto_update`
+/// auf denselben Wert fest (GitHub #203): Die Überschreibung je Agent hebt
+/// eine Sperre nicht auf.
 fn policy_entries(policy: &PolicyLocks) -> Vec<Entry> {
     policy
         .iter()
-        .map(|(key, locked)| {
-            entry_from_text(
-                key.to_owned(),
-                &locked.value,
-                Origin::Policy(locked.by.clone()),
-            )
+        .flat_map(|(key, locked)| {
+            std::iter::once(key.to_owned())
+                .chain(crate::policy::agent_overrides_of(key))
+                .map(|path| entry_from_text(path, &locked.value, Origin::Policy(locked.by.clone())))
+                .collect::<Vec<_>>()
         })
         .collect()
 }

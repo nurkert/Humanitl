@@ -297,6 +297,48 @@ const String fakeSettingsCatalogJson = r'''
         "category": "agents",
         "choices": [
           {
+            "title": "Aus",
+            "value": "off"
+          },
+          {
+            "title": "Hinweisen",
+            "value": "notify"
+          },
+          {
+            "title": "Installieren",
+            "value": "install"
+          }
+        ],
+        "client": "",
+        "control": "choice",
+        "details": "Gilt für isoliert installierte Agenten. Aus (die Vorgabe) schickt keine Anfrage von sich aus: Humanitl fragt einen Anbieter nur nach seiner aktuellen Version, wenn du selbst prüfst (Nach Updates suchen, humanitl agents status --check). Hinweisen fragt den Anbieter jedes installierten Agenten höchstens einmal am Tag, an derselben Adresse, die seine Installation nimmt (Claude Code: downloads.claude.ai; Codex: releases.openai.com; OpenCode: api.github.com; pi: registry.npmjs.org; die Antigravity-CLI nennt keine eigene Version und wird nicht gefragt), nur nach der Versionsnummer, und zeigt eine neuere an. Installieren fragt ebenso und installiert eine neuere Version in einem Wartungslauf mit denselben Prüfungen wie ein Update von Hand, nur solange keine Session läuft; eine laufende Session behält ihre Version, und die vorige Version bleibt für den Weg zurück. Der Agent aktualisiert sich nie selbst. Je Agent: agents.<id>.auto_update in config.toml.",
+        "help": "Aus: Keine Anfrage geht von sich aus hinaus; nach einer neueren Version wird nur gesucht, wenn du prüfst. Hinweisen: höchstens einmal am Tag je Agent. Installieren: installiert sie auch, zwischen den Sessions.",
+        "id": "agents.auto_update",
+        "inProjectChoice": false,
+        "isKey": true,
+        "keywords": [
+          "Update",
+          "Aktualisierung",
+          "Version",
+          "neuer",
+          "automatisch",
+          "hinweisen",
+          "installieren",
+          "Agenten",
+          "Claude Code",
+          "Codex",
+          "OpenCode",
+          "pi"
+        ],
+        "nextSession": false,
+        "order": 1,
+        "tier": "advanced",
+        "title": "Agenten aktuell halten"
+      },
+      {
+        "category": "agents",
+        "choices": [
+          {
             "title": "Modellserver",
             "value": "model-server"
           },
@@ -321,7 +363,7 @@ const String fakeSettingsCatalogJson = r'''
           "Cloud"
         ],
         "nextSession": true,
-        "order": 1,
+        "order": 2,
         "tier": "advanced",
         "title": "Inferenz von OpenCode"
       },
@@ -353,7 +395,7 @@ const String fakeSettingsCatalogJson = r'''
           "web access"
         ],
         "nextSession": true,
-        "order": 2,
+        "order": 3,
         "tier": "advanced",
         "title": "Webzugriff für pi"
       },
@@ -1176,6 +1218,48 @@ const String fakeSettingsCatalogJson = r'''
         "category": "agents",
         "choices": [
           {
+            "title": "Off",
+            "value": "off"
+          },
+          {
+            "title": "Notify",
+            "value": "notify"
+          },
+          {
+            "title": "Install",
+            "value": "install"
+          }
+        ],
+        "client": "",
+        "control": "choice",
+        "details": "Applies to agents installed in isolation. Off (the default) sends no request of its own: Humanitl asks a vendor for its current version only when you check yourself (Check for updates, humanitl agents status --check). Notify asks each installed agent's vendor at most once a day, at the same address its installation uses (Claude Code: downloads.claude.ai; Codex: releases.openai.com; OpenCode: api.github.com; pi: registry.npmjs.org; the Antigravity CLI names no version of its own and is not asked), only for the version number, and shows a newer one. Install asks the same way and installs a newer version in a maintenance run with the same checks as a manual update, only while no session runs; a running session keeps its version, and the previous version stays for going back. The agent never updates itself. Per agent: agents.<id>.auto_update in config.toml.",
+        "help": "Off: no request leaves on its own; Humanitl looks for a newer version only when you check. Notify: at most once a day per agent. Install: also installs it between sessions.",
+        "id": "agents.auto_update",
+        "inProjectChoice": false,
+        "isKey": true,
+        "keywords": [
+          "update",
+          "upgrade",
+          "version",
+          "newer",
+          "automatic",
+          "notify",
+          "install",
+          "agents",
+          "Claude Code",
+          "Codex",
+          "OpenCode",
+          "pi"
+        ],
+        "nextSession": false,
+        "order": 1,
+        "tier": "advanced",
+        "title": "Keep agents up to date"
+      },
+      {
+        "category": "agents",
+        "choices": [
+          {
             "title": "Model server",
             "value": "model-server"
           },
@@ -1200,7 +1284,7 @@ const String fakeSettingsCatalogJson = r'''
           "cloud"
         ],
         "nextSession": true,
-        "order": 1,
+        "order": 2,
         "tier": "advanced",
         "title": "OpenCode inference"
       },
@@ -1232,7 +1316,7 @@ const String fakeSettingsCatalogJson = r'''
           "web access"
         ],
         "nextSession": true,
-        "order": 2,
+        "order": 3,
         "tier": "advanced",
         "title": "Web access for pi"
       },

@@ -86,22 +86,28 @@ const REGISTER: &[(&str, &str)] = &[
     // `api_key_ref` von der Auflösung eines Starts, die den eigenen Schlüssel
     // eines Agenten vor `llm.api_key_ref` setzt, und vom Status (GitHub #199);
     // `install` von der Vorbereitung eines Wartungslaufs und vom Status
-    // (GitHub #202); `options.*` vom Adapter, der seine Optionen erklärt, beim Rendern
+    // (GitHub #202); `auto_update` von der Runde der automatischen Updates
+    // und vom Status (GitHub #203); `options.*` vom Adapter, der seine Optionen erklärt, beim Rendern
     // seiner Dateien und in der Vorprüfung (GitHub #199, vorher
     // `agent.pi.web_access`, HUM-309).
     ("agents.agy.api_key_ref", "effective"),
+    ("agents.agy.auto_update", "effective"),
     ("agents.agy.credential_writeback", "effective"),
     ("agents.agy.inference", "effective"),
     ("agents.agy.install", "effective"),
     ("agents.agy.options.*", "effective"),
     ("agents.agy.source", "effective"),
+    // Die Vorgabe der automatischen Updates (GitHub #203).
+    ("agents.auto_update", "effective"),
     ("agents.claude.api_key_ref", "effective"),
+    ("agents.claude.auto_update", "effective"),
     ("agents.claude.credential_writeback", "effective"),
     ("agents.claude.inference", "effective"),
     ("agents.claude.install", "effective"),
     ("agents.claude.options.*", "effective"),
     ("agents.claude.source", "effective"),
     ("agents.codex.api_key_ref", "effective"),
+    ("agents.codex.auto_update", "effective"),
     ("agents.codex.credential_writeback", "effective"),
     ("agents.codex.inference", "effective"),
     ("agents.codex.install", "effective"),
@@ -111,12 +117,14 @@ const REGISTER: &[(&str, &str)] = &[
     // Stand der Verschlüsselung nachzieht, und vom Status (HUM-523).
     ("agents.encrypt_credentials", "effective"),
     ("agents.opencode.api_key_ref", "effective"),
+    ("agents.opencode.auto_update", "effective"),
     ("agents.opencode.credential_writeback", "effective"),
     ("agents.opencode.inference", "effective"),
     ("agents.opencode.install", "effective"),
     ("agents.opencode.options.*", "effective"),
     ("agents.opencode.source", "effective"),
     ("agents.pi.api_key_ref", "effective"),
+    ("agents.pi.auto_update", "effective"),
     ("agents.pi.credential_writeback", "effective"),
     ("agents.pi.inference", "effective"),
     ("agents.pi.install", "effective"),

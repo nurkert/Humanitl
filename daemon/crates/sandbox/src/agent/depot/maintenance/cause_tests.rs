@@ -46,6 +46,7 @@ const fn stand_in(install: &InstallRecipe) -> DepotRecipe {
         login: LoginFlow::ApiKeyOnly,
         credential_format: None,
         login_run: None,
+        latest: None,
         command_keys: &[],
     }
 }

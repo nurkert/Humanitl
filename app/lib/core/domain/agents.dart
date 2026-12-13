@@ -100,6 +100,20 @@ final class AgentsOp {
   /// Read the state.
   static const AgentsOp status = AgentsOp._(AgentsOpKind.status);
 
+  /// Read the state after asking each installed agent's vendor for its
+  /// current version (GitHub #203): a person's request, the only way a
+  /// request leaves while `agents.auto_update` is `off`.
+  static const AgentsOp checkVersions = AgentsOp._(
+    AgentsOpKind.status,
+    value: _checkVersions,
+  );
+
+  static const String _checkVersions = 'check-versions';
+
+  /// For [AgentsOpKind.status]: whether the vendors are asked first.
+  bool get checksVersions =>
+      kind == AgentsOpKind.status && value == _checkVersions;
+
   /// Set the source of [agent] to [source].
   const AgentsOp.setSource(String agent, String source)
     : this._(AgentsOpKind.setSource, agent: agent, value: source);
@@ -324,6 +338,70 @@ enum AgentInstallAnchor {
       this == signature || this == checksums || this == releaseDigest;
 }
 
+/// What the background service knows about the vendor's current version
+/// of an agent (GitHub #203, #125), mirror of `AgentVersionCheck`.
+final class AgentVersionCheck {
+  /// Creates the state.
+  const AgentVersionCheck({
+    this.mode = 'off',
+    this.available = false,
+    this.latest = '',
+    this.newer = false,
+    this.checkedAt = '',
+    this.diagnostics = const <Diagnostic>[],
+  });
+
+  /// The effective `agents.auto_update` of the agent: `off`, `notify` or
+  /// `install`.
+  final String mode;
+
+  /// Whether the vendor names a version the background service can read.
+  final bool available;
+
+  /// The version the vendor named at the last check; empty if unknown.
+  final String latest;
+
+  /// Whether [latest] is newer than the installed version.
+  final bool newer;
+
+  /// When the vendor was last asked, RFC 3339; empty if never.
+  final String checkedAt;
+
+  /// Why the last check failed (`AGENT_022`).
+  final List<Diagnostic> diagnostics;
+
+  /// The time of [checkedAt], or null.
+  DateTime? get checkedAtTime => DateTime.tryParse(checkedAt);
+}
+
+/// The last automatic update of an agent (GitHub #203), mirror of
+/// `AgentAutoUpdate`.
+final class AgentAutoUpdate {
+  /// Creates the record.
+  const AgentAutoUpdate({
+    required this.done,
+    this.version = '',
+    this.previous = '',
+    this.at = '',
+    this.diagnostics = const <Diagnostic>[],
+  });
+
+  /// Whether the new version was taken over; false when it failed.
+  final bool done;
+
+  /// The version it went to, or should have.
+  final String version;
+
+  /// The version before; it stays and keeps working.
+  final String previous;
+
+  /// When, RFC 3339.
+  final String at;
+
+  /// The cause of a failure.
+  final List<Diagnostic> diagnostics;
+}
+
 /// A URL a login run printed, mirror of `AgentLoginUrl`.
 final class AgentLoginUrl {
   /// Creates a URL.
@@ -440,6 +518,8 @@ final class AgentDepot {
     this.keyRef = '',
     this.installAnchor = AgentInstallAnchor.unknown,
     this.installPath = '',
+    this.versionCheck,
+    this.autoUpdate,
   });
 
   /// The id, as in `agents.<id>`.
@@ -521,6 +601,20 @@ final class AgentDepot {
   /// The effective `agents.<id>.install`, `verified` or `vendor-script`;
   /// empty from a daemon before contract 1.67.
   final String installPath;
+
+  /// What is known about a newer version (GitHub #203); null from a
+  /// daemon before contract 1.68.
+  final AgentVersionCheck? versionCheck;
+
+  /// The last automatic update while it is recent (GitHub #203); null
+  /// without one.
+  final AgentAutoUpdate? autoUpdate;
+
+  /// The newer version the vendor named, or empty.
+  String get newerVersion {
+    final AgentVersionCheck? check = versionCheck;
+    return installed && check != null && check.newer ? check.latest : '';
+  }
 
   /// Whether the agent takes an access key of its own.
   bool get takesOwnKey => capabilities?.ownKey ?? false;

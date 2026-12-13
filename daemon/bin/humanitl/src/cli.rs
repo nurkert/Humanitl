@@ -401,6 +401,12 @@ pub enum AgentsCmd {
     Status {
         /// Only this agent, such as `claude`.
         agent: Option<String>,
+        /// Ask each installed agent's vendor for its current version first,
+        /// only for the version, no download (GitHub #203). Without it, a
+        /// request leaves only when `agents.auto_update` is `notify` or
+        /// `install`, at most once a day.
+        #[arg(long)]
+        check: bool,
     },
     /// An agent's own access key: status, set from stdin, remove.
     ///

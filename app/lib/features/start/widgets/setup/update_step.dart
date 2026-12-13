@@ -16,7 +16,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/domain/domain.dart';
+import '../../../../core/ipc/agents_provider.dart';
 import '../../../../core/ui/agents/agent_run_panel.dart';
+import '../../../../core/ui/agents/agent_updates.dart';
 import '../../../../core/ui/agents/install_anchor.dart';
 import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
@@ -110,6 +112,19 @@ class _DepotUpdate extends ConsumerWidget {
             ],
           ),
         ),
+        // GitHub #203: whether the vendor names a newer version, and the
+        // button that asks now.
+        if (AgentUpdateFact.shows(depot))
+          SetupFact(
+            label: l10n.agentUpdatesLabel,
+            value: AgentUpdateFact(
+              entry: depot,
+              busy: view.setup.busy,
+              onCheck: () => unawaited(
+                ref.read(agentsProvider.notifier).run(AgentsOp.checkVersions),
+              ),
+            ),
+          ),
         SetupFact(
           label: l10n.agentSetupUpdateHeld,
           value: Text(
@@ -120,6 +135,20 @@ class _DepotUpdate extends ConsumerWidget {
                 : tokens.typography.mono12.tinted(tokens.colors.fg1),
           ),
         ),
+        if (depot.autoUpdate != null) ...<Widget>[
+          SizedBox(height: tokens.spacing.x2),
+          AgentAutoUpdateNotice(
+            entry: depot,
+            busy: view.setup.busy,
+            onRetry: open
+                ? (String version) => unawaited(
+                    setup.maintain(
+                      AgentsOp.update(depot.agent, version: version),
+                    ),
+                  )
+                : null,
+          ),
+        ],
         SizedBox(height: tokens.spacing.x2),
         Text(
           l10n.agentSetupUpdateCheckNote,

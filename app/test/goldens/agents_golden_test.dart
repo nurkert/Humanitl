@@ -5,7 +5,8 @@
 // Konfigurationslauf mit hervorgehobenen Befehls-Schlüsseln), dazu die
 // Verschlüsselung der Zugangsdateien an und ohne Schlüsselbund (HUM-523) und
 // die eigenen Schlüssel zweier Agenten (GitHub #199) und die Prüfung der
-// Installation neben der Version (GitHub #202). Je
+// Installation neben der Version (GitHub #202), dazu die neuere Version des
+// Anbieters und das automatische Update (GitHub #203). Je
 // in den vier Varianten aus `support/golden_variants.dart`.
 //
 // Erneuern mit `make goldens-update`.
@@ -276,6 +277,118 @@ void main() {
         version: '1.3.0',
         sizeBytes: 41000000,
         installAnchor: AgentInstallAnchor.vendorScript,
+      ),
+    ]),
+  );
+
+  // GitHub #203, #125: whether a newer version exists, beside the button
+  // that asks the vendors now; a check that found nothing says why.
+  goldenVariants(
+    'settings_agents_newer_version',
+    constraints: const BoxConstraints.tightFor(width: 900, height: 1300),
+    builder: (GoldenVariant variant) => cards(variant, <AgentDepot>[
+      FakeAgents.fakeAgent(
+        'claude',
+        'Claude Code',
+        depotSupported: true,
+        source: AgentSource.depot,
+        version: '2.1.0',
+        loggedIn: true,
+        sizeBytes: 187400000,
+        installAnchor: AgentInstallAnchor.signature,
+        versionCheck: const AgentVersionCheck(
+          mode: 'notify',
+          available: true,
+          latest: '2.2.0',
+          newer: true,
+          checkedAt: '2026-12-13T08:00:00Z',
+        ),
+      ),
+      FakeAgents.fakeAgent(
+        'opencode',
+        'OpenCode',
+        depotSupported: true,
+        source: AgentSource.depot,
+        version: '1.19.6',
+        sizeBytes: 96000000,
+        installAnchor: AgentInstallAnchor.releaseDigest,
+        versionCheck: const AgentVersionCheck(
+          available: true,
+          checkedAt: '2026-12-13T08:00:00Z',
+          diagnostics: <Diagnostic>[
+            Diagnostic(
+              code: 'AGENT_022',
+              severity: Severity.warning,
+              why:
+                  'https://api.github.com/repos/anomalyco/opencode/releases/'
+                  'latest answered with status 503',
+            ),
+          ],
+        ),
+      ),
+    ]),
+  );
+
+  // GitHub #203: after an automatic update, one quiet line; after a failed
+  // one, a quiet notice with its cause and "Try again", the old version
+  // still installed.
+  goldenVariants(
+    'settings_agents_auto_updated',
+    constraints: const BoxConstraints.tightFor(width: 900, height: 1300),
+    builder: (GoldenVariant variant) => cards(variant, <AgentDepot>[
+      FakeAgents.fakeAgent(
+        'claude',
+        'Claude Code',
+        depotSupported: true,
+        source: AgentSource.depot,
+        version: '2.2.0',
+        versions: const <String>['2.2.0', '2.1.0'],
+        loggedIn: true,
+        sizeBytes: 187400000,
+        installAnchor: AgentInstallAnchor.signature,
+        versionCheck: const AgentVersionCheck(
+          mode: 'install',
+          available: true,
+          latest: '2.2.0',
+          checkedAt: '2026-12-13T08:00:00Z',
+        ),
+        autoUpdate: const AgentAutoUpdate(
+          done: true,
+          version: '2.2.0',
+          previous: '2.1.0',
+          at: '2026-12-13T08:01:12Z',
+        ),
+      ),
+      FakeAgents.fakeAgent(
+        'codex',
+        'Codex',
+        depotSupported: true,
+        source: AgentSource.depot,
+        version: '0.41.0',
+        sizeBytes: 64000000,
+        installAnchor: AgentInstallAnchor.checksums,
+        versionCheck: const AgentVersionCheck(
+          mode: 'install',
+          available: true,
+          latest: '0.42.0',
+          newer: true,
+          checkedAt: '2026-12-13T08:00:00Z',
+        ),
+        autoUpdate: const AgentAutoUpdate(
+          done: false,
+          version: '0.42.0',
+          previous: '0.41.0',
+          at: '2026-12-13T08:01:40Z',
+          diagnostics: <Diagnostic>[
+            Diagnostic(
+              code: 'AGENT_011',
+              severity: Severity.warning,
+              why:
+                  'the maintenance run ended with exit status 22: curl: (22) '
+                  'The requested URL returned error: 503',
+            ),
+          ],
+        ),
       ),
     ]),
   );

@@ -53,8 +53,12 @@ const CONFIRM: &str = "confirm";
 /// fragen kann oder die Antwort nicht ja war.
 pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
     let (op, only) = match cmd {
-        AgentsCmd::Status { agent } => (
-            v1::agents_request::Op::Status(v1::agents_request::Status {}),
+        AgentsCmd::Status { agent, check } => (
+            v1::agents_request::Op::Status(v1::agents_request::Status {
+                check_versions: *check,
+                // Mit einem Agenten fragt `--check` nur dessen Anbieter.
+                agent: agent.clone().unwrap_or_default(),
+            }),
             agent.clone(),
         ),
         AgentsCmd::Source { agent, source } => (
@@ -563,7 +567,7 @@ async fn open_login_url(mut client: humanitl_ipc::client::Client, agent: String,
         let Ok(status) = client
             .agents(v1::AgentsRequest {
                 op: Some(v1::agents_request::Op::Status(
-                    v1::agents_request::Status {},
+                    v1::agents_request::Status::default(),
                 )),
             })
             .await
@@ -633,7 +637,7 @@ async fn last_run(ctx: &Context, agent: &str) -> Result<v1::AgentMaintenance, Fa
     let status = client
         .agents(v1::AgentsRequest {
             op: Some(v1::agents_request::Op::Status(
-                v1::agents_request::Status {},
+                v1::agents_request::Status::default(),
             )),
         })
         .await
@@ -673,7 +677,7 @@ async fn wait_for_outcome(
         let status = client
             .agents(v1::AgentsRequest {
                 op: Some(v1::agents_request::Op::Status(
-                    v1::agents_request::Status {},
+                    v1::agents_request::Status::default(),
                 )),
             })
             .await
@@ -898,6 +902,8 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
                 "key_ref": entry.key_ref,
                 "install_anchor": anchor_word(entry.install_anchor()),
                 "install_path": entry.install_path,
+                "version_check": entry.version_check.as_ref().map(version_check_json),
+                "auto_update": entry.auto_update.as_ref().map(auto_update_json),
             })).collect::<Vec<_>>(),
         }));
         return;
@@ -916,6 +922,20 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
         }
         if let Some(key) = key_line(entry) {
             ctx.render.line(&key);
+        }
+        if let Some(check) = &entry.version_check {
+            if let Some(version) = version_line(entry, check) {
+                ctx.render.line(&version);
+            }
+            for diagnostic in check.diagnostics.iter().filter_map(from_proto) {
+                ctx.render.diagnostic(&diagnostic);
+            }
+        }
+        if let Some(last) = &entry.auto_update {
+            ctx.render.line(&auto_update_line(entry, last));
+            for diagnostic in last.diagnostics.iter().filter_map(from_proto) {
+                ctx.render.diagnostic(&diagnostic);
+            }
         }
         for diagnostic in entry.diagnostics.iter().filter_map(from_proto) {
             ctx.render.diagnostic(&diagnostic);
@@ -995,6 +1015,84 @@ fn anchor_line(entry: &v1::AgentDepot) -> Option<String> {
         )
     };
     Some(format!("  install: {words}{path}"))
+}
+
+/// Die Zeile zur Version des Anbieters (GitHub #203, #125): installiert,
+/// neuer, wann gefragt, und der Schalter. `None` ohne installierte Version
+/// und für einen Agenten, dessen Anbieter keine Version nennt.
+fn version_line(entry: &v1::AgentDepot, check: &v1::AgentVersionCheck) -> Option<String> {
+    if entry.version.is_empty() || !check.available {
+        return None;
+    }
+    let switch = format!("agents.auto_update = \"{}\"", check.mode);
+    Some(if check.checked_at.is_empty() {
+        format!(
+            "  version: {}; never checked, humanitl agents status --check asks now ({switch})",
+            entry.version
+        )
+    } else if check.newer {
+        format!(
+            "  version: {}, newer: {} (checked {}; {switch})",
+            entry.version, check.latest, check.checked_at
+        )
+    } else if check.latest.is_empty() {
+        format!(
+            "  version: {}; the last check found no version (checked {}; {switch})",
+            entry.version, check.checked_at
+        )
+    } else {
+        format!(
+            "  version: {}, up to date (checked {}; {switch})",
+            entry.version, check.checked_at
+        )
+    })
+}
+
+/// Die ruhige Zeile zum letzten automatischen Update (GitHub #203): fertig
+/// mit der behaltenen Version, oder gescheitert mit dem Weg, es noch einmal
+/// zu versuchen; die vorige Version läuft weiter.
+fn auto_update_line(entry: &v1::AgentDepot, last: &v1::AgentAutoUpdate) -> String {
+    if last.state == DONE {
+        format!(
+            "  {} was updated to {}; previous version {} kept ({})",
+            entry.display_name, last.version, last.previous, last.at
+        )
+    } else {
+        format!(
+            "  the automatic update to {} failed ({}); {} keeps working. Try again: humanitl \
+             agents update {} --version {}",
+            last.version, last.at, last.previous, entry.agent, last.version
+        )
+    }
+}
+
+/// Die Frage nach der Version als JSON (GitHub #203).
+fn version_check_json(check: &v1::AgentVersionCheck) -> serde_json::Value {
+    json!({
+        "mode": check.mode,
+        "available": check.available,
+        "latest": check.latest,
+        "newer": check.newer,
+        "checked_at": check.checked_at,
+        "diagnostics": check.diagnostics.iter().map(|found| json!({
+            "code": found.code,
+            "why": found.why,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// Das letzte automatische Update als JSON (GitHub #203).
+fn auto_update_json(last: &v1::AgentAutoUpdate) -> serde_json::Value {
+    json!({
+        "state": last.state,
+        "version": last.version,
+        "previous": last.previous,
+        "at": last.at,
+        "diagnostics": last.diagnostics.iter().map(|found| json!({
+            "code": found.code,
+            "why": found.why,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 /// Der Anker als Wort für `--json`: der Name des Enum-Werts ohne
@@ -1375,6 +1473,62 @@ mod tests {
             failure.diagnostic.why.contains("1.52"),
             "{}",
             failure.diagnostic.why
+        );
+    }
+
+    /// GitHub #203, #125: the version line says installed, newer and the
+    /// switch; the line of an automatic update is quiet when it went
+    /// through and names the way back in when it failed.
+    #[test]
+    fn the_status_names_a_newer_version_and_the_last_automatic_update() {
+        let entry = v1::AgentDepot {
+            agent: "claude".to_owned(),
+            display_name: "Claude Code".to_owned(),
+            version: "2.1.0".to_owned(),
+            ..v1::AgentDepot::default()
+        };
+        let mut check = v1::AgentVersionCheck {
+            mode: "off".to_owned(),
+            available: true,
+            ..v1::AgentVersionCheck::default()
+        };
+        assert_eq!(
+            version_line(&entry, &check).unwrap(),
+            "  version: 2.1.0; never checked, humanitl agents status --check asks now \
+             (agents.auto_update = \"off\")"
+        );
+        check.latest = "2.2.0".to_owned();
+        check.newer = true;
+        check.checked_at = "2026-12-13T08:00:00Z".to_owned();
+        assert_eq!(
+            version_line(&entry, &check).unwrap(),
+            "  version: 2.1.0, newer: 2.2.0 (checked 2026-12-13T08:00:00Z; \
+             agents.auto_update = \"off\")"
+        );
+        check.available = false;
+        assert!(version_line(&entry, &check).is_none());
+        let done = v1::AgentAutoUpdate {
+            state: "done".to_owned(),
+            version: "2.2.0".to_owned(),
+            previous: "2.1.0".to_owned(),
+            at: "2026-12-13T08:01:12Z".to_owned(),
+            ..v1::AgentAutoUpdate::default()
+        };
+        assert_eq!(
+            auto_update_line(&entry, &done),
+            "  Claude Code was updated to 2.2.0; previous version 2.1.0 kept \
+             (2026-12-13T08:01:12Z)"
+        );
+        let failed = v1::AgentAutoUpdate {
+            state: "failed".to_owned(),
+            ..done
+        };
+        assert!(
+            auto_update_line(&entry, &failed).contains(
+                "2.1.0 keeps working. Try again: humanitl agents update claude --version 2.2.0"
+            ),
+            "{}",
+            auto_update_line(&entry, &failed)
         );
     }
 }

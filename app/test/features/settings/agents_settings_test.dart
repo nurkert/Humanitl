@@ -875,4 +875,124 @@ void main() {
     await _open(tester, client);
     expect(find.byKey(const ValueKey<String>('agent-key-pi')), findsNothing);
   }, variant: _desktops);
+
+  group('a newer version and the automatic update (GitHub #203)', () {
+    AgentDepot claude({AgentVersionCheck? check, AgentAutoUpdate? last}) =>
+        FakeAgents.fakeAgent(
+          'claude',
+          'Claude Code',
+          depotSupported: true,
+          source: AgentSource.depot,
+          version: '2.1.0',
+          versions: const <String>['2.1.0', '2.0.31'],
+          loggedIn: true,
+          sizeBytes: 187400000,
+          loginDeclared: true,
+          versionCheck: check,
+          autoUpdate: last,
+        );
+
+    testWidgets('a newer version is named, and the check is a request of '
+        'the person', (WidgetTester tester) async {
+      final FakeDaemonClient client = _with(
+        claude(
+          check: const AgentVersionCheck(
+            mode: 'off',
+            available: true,
+            latest: '2.2.0',
+            newer: true,
+            checkedAt: '2026-12-13T08:00:00Z',
+          ),
+        ),
+      );
+      await _open(tester, client);
+      expect(find.text('Newer: 2.2.0'), findsOneWidget);
+      expect(
+        client.agentsCalls.where((AgentsOp op) => op.checksVersions),
+        isEmpty,
+        reason: 'nothing is asked on its own',
+      );
+      await _tap(tester, 'agent-update-check-claude');
+      expect(
+        client.agentsCalls.where((AgentsOp op) => op.checksVersions),
+        hasLength(1),
+      );
+    }, variant: _desktops);
+
+    testWidgets('a daemon before 1.68 shows no update row', (
+      WidgetTester tester,
+    ) async {
+      await _open(tester, _with(claude()));
+      expect(
+        find.byKey(const ValueKey<String>('agent-update-check-claude')),
+        findsNothing,
+      );
+    }, variant: _desktops);
+
+    testWidgets('a finished automatic update is one quiet line', (
+      WidgetTester tester,
+    ) async {
+      await _open(
+        tester,
+        _with(
+          claude(
+            last: const AgentAutoUpdate(
+              done: true,
+              version: '2.1.0',
+              previous: '2.0.31',
+              at: '2026-12-13T08:01:12Z',
+            ),
+          ),
+        ),
+      );
+      expect(
+        _text(tester, 'agent-auto-update-claude'),
+        'Claude Code was updated to 2.1.0; previous version 2.0.31 kept.',
+      );
+      expect(
+        find.byKey(const ValueKey<String>('agent-auto-update-retry-claude')),
+        findsNothing,
+      );
+    }, variant: _desktops);
+
+    testWidgets('a failed automatic update names its cause and Try again '
+        'starts the same update by hand', (WidgetTester tester) async {
+      final FakeDaemonClient client = _with(
+        claude(
+          last: const AgentAutoUpdate(
+            done: false,
+            version: '2.2.0',
+            previous: '2.1.0',
+            at: '2026-12-13T08:01:12Z',
+            diagnostics: <Diagnostic>[
+              Diagnostic(
+                code: 'AGENT_011',
+                severity: Severity.warning,
+                why: 'the maintenance run ended with exit status 22',
+              ),
+            ],
+          ),
+        ),
+      );
+      await _open(tester, client);
+      expect(
+        find.text(
+          'The automatic update of Claude Code to 2.2.0 failed; 2.1.0 keeps '
+          'working.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        _text(tester, 'agent-auto-update-cause-claude'),
+        contains('exit status 22'),
+      );
+      // The old version is what the card shows and what sessions start.
+      expect(_text(tester, 'agent-version-claude'), '2.1.0');
+      await _tap(tester, 'agent-auto-update-retry-claude');
+      expect(
+        client.agentsCalls,
+        contains(const AgentsOp.update('claude', version: '2.2.0')),
+      );
+    }, variant: _desktops);
+  });
 }

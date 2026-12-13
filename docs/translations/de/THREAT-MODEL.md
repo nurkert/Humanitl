@@ -1114,7 +1114,11 @@ Release-Metadaten von GitHub (`"immutable": true`, der SHA-256 des Archivs in `a
 und schaltet erst dann `current` mit einem Journal um;
 ein Wartungslauf mit einem Status ungleich 0 oder einer roten Garantie ändert nichts. Die Version ist
 angeheftet, Sessions behalten ihre, und der nur lesbare Programmordner einer Session lässt ein
-Selbst-Update scheitern. *Restrisiko:* Die Version eines Rezepts ohne Signatur ist das Wort des
+Selbst-Update scheitern. Ein automatisches Update (`agents.auto_update = "install"`, Opt-in, GitHub
+#203) ist derselbe Wartungslauf auf die Version, die die letzte Prüfung nannte, vom
+Hintergrunddienst nur gestartet, solange keine Session läuft oder die Installation hält; die Prüfung
+selbst ist ein `GET` der Versionsadresse des Rezepts, aus der Antwort wird nur die Version gelesen,
+einer Umleitung nur zu einem Host des Rezepts gefolgt. *Restrisiko:* Die Version eines Rezepts ohne Signatur ist das Wort des
 Wartungslaufs; hinter einer Liste von Prüfsummen steht nur TLS zum Host des Anbieters; hinter dem
 Release-Digest von GitHub steht GitHub, nicht der Anbieter: Wer im Repository des Anbieters ein
 Release veröffentlichen kann (ein gestohlenes Token eines Maintainers, ein kompromittierter
@@ -1432,6 +1436,7 @@ Gegen diese Angreifer gibt es keine Abwehr, und Humanitl behauptet das auch nich
 | 2026-11-29 | K-38: `session.ended` zählt gescheiterte Flows in `failed`, die `flow.failed`, die der Audit-Sink für die Session geschrieben hat; ein Ereignis `Failed`, das in einer Lücke verloren geht, fehlt auch dort, die Zahl ist also eine untere Grenze; ein früher geschriebenes `session.ended` hat das Feld nicht und bleibt gültig | #145 |
 | 2026-12-13 | K-02: ein Schlüssel je Agent (`agents.<id>.api_key_ref`, GitHub #199): Eine Session eines Agenten, der mit seinem eigenen Anbieter spricht, bekommt seinen eigenen Schlüssel vor `llm.api_key_ref`, und der Modellserver fällt für diese Session weg, sodass Durchleitung und Maske des Schlüssels nur diesen Anbieter nennen; ein Schlüssel je Session, nie der eines anderen Agenten; gesetzt nur über `LlmKey` von stdin, `config.toml` trägt den Verweis. `agent.pi.web_access` heißt jetzt `agents.pi.options.web_access`, der alte Name wird weiter gelesen, beide für Profile im Repository gesperrt. |
 | 2026-12-13 | K-36: das eigene Installationsskript oder npm-Paket des Anbieters als zweiter Weg der Installation (GitHub #202): der Weg von pi und der Antigravity CLI, für die anderen nur mit `agents.<id>.install = "vendor-script"` (im Profil im Repository gesperrt, Vorgabe `verified`); es läuft nur im Wartungslauf mit eigenem leerem Home und den genannten Hosts, nie auf dem Host, der Baum, den es schrieb, geprüft wie jeder Baum, seine Profildateien der Shell verworfen, seine Version im Wartungslauf gefragt; Status, `--json` und Einrichtung nennen den Anker jeder Installation; Restrisiko: am Download wird nichts geprüft, nur TLS zu den genannten Hosts bindet ihn an den Anbieter | #202 |
+| 2026-12-13 | K-36: isoliert installierte Agenten auf Wunsch aktuell gehalten (`agents.auto_update`, Vorgabe `off`, im Profil im Repository gesperrt): Der Hintergrunddienst fragt einen Anbieter höchstens einmal am Tag nach seiner Version und nur, wenn der Mensch es eingeschaltet hat, und startet mit `install` denselben Wartungslauf wie `agents update`, nur solange keine Session läuft; eine Session, die währenddessen startet, behält die alte Version; die Anfrage steht in SECURITY.md | GitHub #203 |
 
 Jede sicherheitsrelevante Änderung am Shim, an der Mount-Erlaubnisliste, am Filter oder an der
 Durchleitung bekommt hier eine Zeile. Schwachstellen werden gemeldet, wie in

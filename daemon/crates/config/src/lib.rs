@@ -94,8 +94,8 @@ pub use crate::validate::{
 
 pub use crate::agents::{
     AgentInference, AgentInstall, AgentOptionValue, AgentSource, AgentSourceSettings, AgentsConfig,
-    EffectiveSource, KeyOrigin, LockScope, Locked, SourceLock, SourceOrigin, apply_own_key,
-    effective_source, key_origin, own_key_ref,
+    AutoUpdate, EffectiveSource, KeyOrigin, LockScope, Locked, SourceLock, SourceOrigin,
+    apply_own_key, effective_source, key_origin, own_key_ref,
 };
 pub use crate::alias::{ALIASES, Alias, Retired, RetiredShape};
 pub use crate::env::{Env, LOADER_ENV_KEYS, is_loader_key};

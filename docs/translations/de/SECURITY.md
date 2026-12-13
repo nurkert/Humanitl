@@ -205,7 +205,12 @@ nennen für das Archiv genau einen SHA-256, den das Archiv haben muss; ein Relea
 unveränderlich ist, wird abgelehnt, und der Wartungslauf prüft dasselbe, bevor er das Archiv lädt oder
 `tar` es auspackt. Ein
 Wartungslauf, der mit einem Status ungleich 0 oder einer roten Garantie endet, ändert nichts. Die Version
-ist angeheftet: nur `update` ändert sie, und Sessions behalten die Version, mit der sie starteten. In
+ist angeheftet: nur `update` ändert sie, oder, wenn der Mensch `agents.auto_update = "install"` setzt
+(Vorgabe `off`, im Profil im Repository gesperrt, GitHub #203), das automatische Update des
+Hintergrunddienstes; es ist derselbe Wartungslauf mit denselben Prüfungen, startet nur, solange keine
+Session läuft und keine die isolierte Installation des Agenten hält, und geht genau auf die Version, die
+der Anbieter bei der letzten Prüfung nannte. Sessions behalten die Version, mit der sie starteten, und
+die vorige Version bleibt. In
 einer Session ist der Programmordner nur lesbar; ein Selbst-Update des Agenten scheitert dort mit
 Absicht. *Grenzen:* Die Version eines Rezepts ohne Signatur ist das Wort des Wartungslaufs, nur auf ihre
 Form geprüft; eine Liste von Prüfsummen bindet Version und Archiv an die Release-Metadaten des
@@ -1861,13 +1866,16 @@ eine Verbindung zu einer IP-Adresse ohne Namen sieht er nicht.
 | Anfrage | Wer sie stellt | Host | Wann | Was sie sendet | Schalter | Vorgabe vor #204 | Vorgabe jetzt |
 |---|---|---|---|---|---|---|---|
 | Update-Prüfung | der Hintergrunddienst, wenn die App (beim Start, danach stündlich) oder `humanitl settings` ihn nach dem Stand der Updates fragt | `api.github.com`, `github.com` und der Speicher von GitHub, auf den ein Download umgeleitet wird (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | höchstens einmal am Tag | `GET` des letzten Releases, seines Manifests und der Signatur, mit `Accept` und `User-Agent: Humanitl/<Version>`; GitHub erfährt die Adresse und die installierte Version | `update.check` | an | aus |
+| Versionsprüfung isoliert installierter Agenten, mit `install` auch ihr Update | der Hintergrunddienst, der einmal in der Stunde nachsieht, ob eine Prüfung fällig ist (GitHub #203) | je installiertem Agenten die Adresse, die sein Rezept nach der aktuellen Version fragt: `downloads.claude.ai` (Claude Code), `releases.openai.com` (Codex), `api.github.com` (OpenCode), `registry.npmjs.org` (pi); die Antigravity-CLI wird nie gefragt. Einer Umleitung folgt er nur zu einem Host des Rezepts dieses Agenten. Mit `install` erreicht der Wartungslauf des Updates die Hosts der Installation dieses Agenten, wie `humanitl agents update` | höchstens einmal am Tag je installiertem Agenten; ein Update nur, solange keine Session läuft | `GET` dieser Adresse mit `Accept` und `User-Agent: Humanitl/<Version>`, sonst nichts; der Anbieter erfährt die Adresse, die Version von Humanitl und dass dieser Agent installiert ist, nicht die installierte Version des Agenten. Aus der Antwort wird nur die Version gelesen, nichts geladen oder ausgeführt. Mit `install` lädt das Update wie ein Update von Hand | `agents.auto_update` (je Agent `agents.<id>.auto_update`) | gab es nicht | aus |
 | Kontakt zum gespeicherten Modellserver | der Hintergrunddienst (`ProbeLlm`), wenn die App die Einrichtung zeigt und der gespeicherte Server für das, was der Schritt zeigt, noch nicht gemessen ist | der Modellserver, den der Mensch gespeichert hat (`llm.endpoint`, der aktive Eintrag von `llm.servers`) | einmal je Wechsel von Server, Schlüssel oder Konfiguration, solange die Einrichtung offen ist | höchstens zwei `GET`-Anfragen nach der Liste der Modelle, den hinterlegten Schlüssel nur an den Origin dieses Servers | `llm.endpoint` | leer, kein Kontakt | leer, kein Kontakt |
 
 Nicht in der Tabelle, weil ein Mensch in diesem Augenblick darum bittet: `humanitl update check`
 und „Jetzt prüfen", das Installieren eines Updates, die Probe eines Modellservers
 (`humanitl llm test`, die Prüfung in den Einstellungen), die Suche nach Modellservern
 (`humanitl llm discover`), die Prüfung eines Entscheidungs-Proxys (`egress.check`), das
-Installieren oder Aktualisieren eines Agenten (`humanitl agents install`, `update`) und das Ziehen
+Installieren oder Aktualisieren eines Agenten (`humanitl agents install`, `update`), die Frage an
+die Anbieter der Agenten nach ihrer aktuellen Version (`humanitl agents status --check`, „Nach
+Updates suchen" im Abschnitt Agenten und in der geführten Einrichtung) und das Ziehen
 eines Sandbox-Abbilds. Ebenfalls nicht in der Tabelle: was der Proxy für einen Agenten weiterreicht.
 Das ist Verkehr des Agenten, entschieden von den Regeln und von einem Menschen, nie eine eigene
 Anfrage von Humanitl.
