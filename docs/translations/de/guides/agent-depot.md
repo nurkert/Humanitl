@@ -403,3 +403,36 @@ gesetzt, während das Token in keiner Kommandozeile des Rechners, keiner anderen
 Datei ihres Konfigurationsordners, keiner Log-Zeile und keinem Eintrag des Audit-Logs steht; nach
 `agents logout claude` startet die nächste Session ohne es. Ein echtes Release, seine echte Signatur
 und eine echte Abo-Anmeldung gehören nicht zur CI.
+
+### Jeder Agent, und eine frische Maschine
+
+`daemon/crates/ipc/tests/agent_contract.rs` geht jeden Agenten, den das Register der Adapter kennt,
+nie eine Liste von Hand, mit einem Stellvertreter in seiner Form
+(`tests/agent-contract/stand-ins/<id>.sh`): die Installation in Isolation über das
+Installationsskript des Anbieters unter der Adresse des echten Rezepts, die Anmeldung in der
+erklärten Form (ein eingefügter Code mit Token für Claude Code, ein Gerätecode für Codex, Anbieter
+und Schlüssel im Terminal der Anmeldung für OpenCode), zwei Sessions nacheinander ohne neue Anmeldung,
+die jede das Briefing, den Zugang oder Schlüssel, den Ordner der Kopie und die Schalter gegen das
+Selbst-Update finden, danach eine Session mit dem eigenen Schlüssel des Agenten und eine mit seinen
+eigenen Anbietern, wo er sie erklärt, und eine nach `humanitl agents logout`, die keine Anmeldung
+findet. Jeder Stellvertreter meldet, was er an der Stelle des echten Agenten gelesen hat, als
+Prüfsumme; Schlüssel, Code der Anmeldung, die Markierung in der Kopie und die Entscheidungsfrist,
+die das Briefing nennt, sind bei jedem Testgang zufällig, ein Stellvertreter, der nur behauptet,
+fällt durch. Ein Agent im Register ohne Stellvertreter oder mit einer erklärten Fähigkeit, die sein Stellvertreter nicht abdeckt, lässt den Test scheitern.
+
+Der Job `clean-machine` installiert das Paket desselben Commits auf einem frischen Debian stable
+und einem frischen Ubuntu LTS, ruft `humanitl doctor` als gewöhnlicher Nutzer und geht denselben
+Vertrag durch Hintergrunddienst und Kommandozeile des Pakets, mit echtem `npm` für die Agenten,
+deren Anbieter ein npm-Paket ausliefert (`tests/agent-contract/clean-machine/`). Er läuft in
+Containern, deren seccomp-, AppArmor- und `/proc`-Masken von Docker aufgehoben sind, weil sie die
+Nutzer-Namensräume verbieten, die die Sandbox braucht; der Kernel ist der des CI-Läufers.
+
+### Was der Vertragstest belegt und was der Durchgang misst
+
+Die Stellvertreter antworten so, wie die Dokumentation der Anbieter es von den echten Agenten
+sagt; keiner ist ein echter Agent, und zur Testzeit wird nichts geladen. Was ein echter Agent beim
+ersten Start fragt, ob eine zweite Session ohne diese Fragen startet und ob seine echte Anmeldung
+so endet wie die seines Stellvertreters, misst der Durchgang mit dem Eigentümer (HUM-553, Punkt 8):
+je Agent ein Gang mit dem echten Programm. Seine Ergebnisse kommen mit Datum und Version hierher;
+wo ein echter Agent anders antwortet, ändern sich sein Stellvertreter und der Test mit ihm. Bis
+dahin behauptet hier nichts mehr, als die Stellvertreter zeigen.

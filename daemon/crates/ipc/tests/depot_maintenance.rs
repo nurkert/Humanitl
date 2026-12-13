@@ -53,28 +53,22 @@
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+#[path = "common/proxy_stand_in.rs"]
+mod proxy_stand_in;
+
 use std::collections::BTreeMap;
-use std::future::Future;
-use std::net::{IpAddr, Ipv4Addr};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use humanitl_config::agents::AgentSource;
-use humanitl_config::{Config, Env, HoldConfig, Limits, Paths, RecorderConfig};
-use humanitl_core::{Authority, Diagnostic, FlowEvent, HostName, SessionId};
+use humanitl_config::{Config, Env, Paths};
+use humanitl_core::{FlowEvent, SessionId};
 use humanitl_ipc::sandbox::SandboxPorts;
 use humanitl_ipc::session::SessionResolver;
 use humanitl_ipc::{SandboxService, v1};
-use humanitl_proxy::ca::{CaStore, LeafCache};
-use humanitl_proxy::rules_store::{Origin, RulesStore};
-use humanitl_proxy::{
-    AskPipeline, AsyncStream, ClientTls, ConnectionContext, Egress, FlowHandler, FlowPipeline,
-    HandlerPorts, HoldQueue, ProxyCore, ProxyLimits, ResolveError, Resolver, RulesPipeline,
-    SessionSettings, SessionState, TrustAnchors, Upstream,
-};
+use humanitl_proxy::rules_store::Origin;
 use humanitl_sandbox::agent::depot::credential::{
     CredentialField, CredentialFormat, Expiry, NamedFields, TimeUnit, ValueForm,
 };
@@ -83,7 +77,7 @@ use humanitl_sandbox::agent::depot::{
     Depot, DepotRecipe, HostPlatform, HostProgram, InstallHost, InstallRecipe, KnownAgent,
     LoginFlow, LoginRecipe, MaintenanceTask, VendorInstaller, VendorSource, VendorVersion,
 };
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use proxy_stand_in::{Net, StandIn, usable};
 use tokio_stream::StreamExt as _;
 
 /// Der Host des Rezepts.
@@ -162,118 +156,23 @@ static STAND_IN: [KnownAgent; 1] = [KnownAgent {
     }),
 }];
 
-/// Ein Namensdienst, der jeden Namen auf eine Adresse des
-/// Dokumentationsnetzes auflöst; verbunden wird ohnehin nur mit dem
-/// Stellvertreter.
-struct AnyName;
-
-impl Resolver for AnyName {
-    fn resolve<'life0, 'life1, 'async_trait>(
-        &'life0 self,
-        _host: &'life1 str,
-    ) -> Pin<Box<dyn Future<Output = Result<Vec<IpAddr>, ResolveError>> + Send + 'async_trait>>
-    where
-        'life0: 'async_trait,
-        'life1: 'async_trait,
-        Self: 'async_trait,
-    {
-        Box::pin(async { Ok(vec![IpAddr::V4(Ipv4Addr::new(203, 0, 113, 7))]) })
-    }
-}
-
-/// Der Stellvertreter-Server: TLS mit einem Blatt der CA des Proxys, HTTP/1.1,
-/// eine Antwort je Verbindung. Er zählt, welche Hosts ihn erreicht haben.
-#[derive(Clone)]
-struct StandIn {
-    leaves: Arc<LeafCache>,
-    seen: Arc<Mutex<Vec<String>>>,
-    /// Further answers by `host/path`, set by a test before its run
-    /// (HUM-522: the vendor's release bucket).
-    files: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
-}
-
-impl StandIn {
-    fn hosts(&self) -> Vec<String> {
-        self.seen.lock().unwrap().clone()
-    }
-
-    async fn serve(self, io: tokio::io::DuplexStream, host: HostName) {
-        let Ok(config) = self.leaves.server_config(&host) else {
-            return;
-        };
-        // Nur HTTP/1.1: Die Antwort unten ist von Hand geschrieben.
-        let mut config = (*config).clone();
-        config.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let Ok((mut tls, _)) = humanitl_proxy::tls::accept(Arc::new(config), io).await else {
-            return;
-        };
-        let mut head = Vec::new();
-        let mut byte = [0_u8; 1];
-        while !head.ends_with(b"\r\n\r\n") {
-            match tls.read(&mut byte).await {
-                Ok(1) => head.push(byte[0]),
-                _ => return,
+/// Was der Stellvertreter-Server über das Hinterlegte hinaus beantwortet:
+/// der Endpunkt hinter `ANTHROPIC_BASE_URL` nur mit dem gespeicherten
+/// Schlüssel, die aktuelle Version, das Programm dieser Version und sonst
+/// eine kurze Antwort.
+fn answer(host: &str, path: &str, head: &str) -> (&'static str, Vec<u8>) {
+    match path {
+        "/v1/messages" if host == ENDPOINT_HOST => {
+            let bearer = format!("authorization: bearer {ENDPOINT_KEY}\r\n");
+            if head.to_ascii_lowercase().contains(&bearer) {
+                ("200 OK", b"{}".to_vec())
+            } else {
+                ("401 Unauthorized", b"{}".to_vec())
             }
         }
-        let text = String::from_utf8_lossy(&head).into_owned();
-        let path = text.split_whitespace().nth(1).unwrap_or("/").to_owned();
-        self.seen.lock().unwrap().push(format!("{host}{path}"));
-        let served = self
-            .files
-            .lock()
-            .unwrap()
-            .get(&format!("{host}{path}"))
-            .cloned();
-        let (status, body): (&str, Vec<u8>) = match (served, path.as_str()) {
-            (Some(body), _) => ("200 OK", body),
-            // The stand-in for the model endpoint behind `ANTHROPIC_BASE_URL`
-            // answers only a request that carries the stored key.
-            (None, "/v1/messages") if host.to_string() == ENDPOINT_HOST => {
-                let bearer = format!("authorization: bearer {ENDPOINT_KEY}\r\n");
-                if text.to_ascii_lowercase().contains(&bearer) {
-                    ("200 OK", b"{}".to_vec())
-                } else {
-                    ("401 Unauthorized", b"{}".to_vec())
-                }
-            }
-            (None, "/latest") => ("200 OK", format!("{VERSION}\n").into_bytes()),
-            (None, p) if p == format!("/{VERSION}/claude") => {
-                ("200 OK", PROGRAM.as_bytes().to_vec())
-            }
-            (None, _) => ("200 OK", b"stand-in\n".to_vec()),
-        };
-        let response = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            body.len()
-        );
-        let _ = tls.write_all(response.as_bytes()).await;
-        let _ = tls.write_all(&body).await;
-        let _ = tls.shutdown().await;
-    }
-}
-
-/// Der Weg hinaus: jede Verbindung zum Stellvertreter-Server, über ein Paar
-/// verbundener Ströme im Speicher.
-struct ToStandIn(StandIn);
-
-impl Egress for ToStandIn {
-    fn connect<'life0, 'life1, 'async_trait>(
-        &'life0 self,
-        authority: &'life1 Authority,
-        _resolved: Option<IpAddr>,
-    ) -> Pin<Box<dyn Future<Output = Result<Box<dyn AsyncStream>, Diagnostic>> + Send + 'async_trait>>
-    where
-        'life0: 'async_trait,
-        'life1: 'async_trait,
-        Self: 'async_trait,
-    {
-        let server = self.0.clone();
-        let host = authority.host.clone();
-        Box::pin(async move {
-            let (near, far) = tokio::io::duplex(64 * 1024);
-            tokio::spawn(server.serve(far, host));
-            Ok(Box::new(near) as Box<dyn AsyncStream>)
-        })
+        "/latest" => ("200 OK", format!("{VERSION}\n").into_bytes()),
+        p if p == format!("/{VERSION}/claude") => ("200 OK", PROGRAM.as_bytes().to_vec()),
+        _ => ("200 OK", b"stand-in\n".to_vec()),
     }
 }
 
@@ -284,11 +183,8 @@ struct Fixture {
     paths: Paths,
     work: PathBuf,
     session: SessionId,
-    rules: Arc<RulesStore>,
-    settings: Arc<SessionSettings>,
-    queue: Arc<HoldQueue>,
     stand_in: StandIn,
-    _core: ProxyCore,
+    net: Net,
 }
 
 impl Fixture {
@@ -351,35 +247,10 @@ impl Fixture {
 
         // Die CA des Proxys; die Sandbox vertraut ihr über Zertifikat und
         // Bundle, der Stellvertreter-Server bekommt seine Blätter von ihr.
-        let ca = Arc::new(CaStore::load_or_create(&paths.ca_dir()).expect("the CA"));
-        ca.write_bundle(None).expect("the CA bundle");
-        let leaves = Arc::new(LeafCache::new(Arc::clone(&ca), 16));
-        let stand_in = StandIn {
-            leaves: Arc::clone(&leaves),
-            seen: Arc::new(Mutex::new(Vec::new())),
-            files: Arc::new(Mutex::new(BTreeMap::new())),
-        };
-
         let session = SessionId::new();
-        let queue = Arc::new(HoldQueue::new(&Limits::default()));
-        let settings = Arc::new(SessionSettings::new(SessionState::for_config(
-            Config::default().hold.ask_mode,
-            HOLD_SECS,
-            None,
-        )));
-        let rules = Arc::new(RulesStore::in_memory(session));
-        let core = proxy(
-            &paths,
-            session,
-            ProxyParts {
-                queue: Arc::clone(&queue),
-                settings: Arc::clone(&settings),
-                rules: Arc::clone(&rules),
-                ca: &ca,
-                leaves,
-                stand_in: stand_in.clone(),
-            },
-        );
+        let net = Net::start(&paths, session, HOLD_SECS, |host, path, head| {
+            Some(answer(host, path, head))
+        });
 
         Self {
             dir,
@@ -387,11 +258,8 @@ impl Fixture {
             paths,
             work,
             session,
-            rules,
-            settings,
-            queue,
-            stand_in,
-            _core: core,
+            stand_in: net.stand_in.clone(),
+            net,
         }
     }
 
@@ -419,83 +287,17 @@ impl Fixture {
             SessionResolver::for_config(self.paths.clone(), config),
             self.session,
             SandboxPorts::none()
-                .with_rules(Arc::clone(&self.rules))
-                .with_settings(Arc::clone(&self.settings))
+                .with_rules(Arc::clone(&self.net.rules))
+                .with_settings(Arc::clone(&self.net.settings))
                 .with_depot_agents(agents),
         )
     }
 }
 
-/// Was der Proxy des Tests braucht.
-struct ProxyParts<'a> {
-    queue: Arc<HoldQueue>,
-    settings: Arc<SessionSettings>,
-    rules: Arc<RulesStore>,
-    ca: &'a CaStore,
-    leaves: Arc<LeafCache>,
-    stand_in: StandIn,
-}
-
-/// Der Proxy wie im Daemon: Regeln vor der Frage-Pipeline, gehaltene Flows
-/// in der Warteschlange, der Weg hinaus zum Stellvertreter.
-fn proxy(paths: &Paths, session: SessionId, parts: ProxyParts<'_>) -> ProxyCore {
-    let limits = Limits::default();
-    let ask: Arc<dyn FlowPipeline> = Arc::new(AskPipeline::with_settings(
-        Arc::clone(&parts.queue),
-        Arc::clone(&parts.settings),
-    ));
-    let pipeline: Arc<dyn FlowPipeline> = Arc::new(RulesPipeline::new(
-        Arc::clone(&parts.queue),
-        parts.rules.snapshot(),
-        ask,
-    ));
-    let tls = ClientTls::new(
-        &TrustAnchors::bundled(),
-        &[parts.ca.cert_der().clone()],
-        false,
-    )
-    .expect("the upstream TLS");
-    let upstream = Upstream::new(
-        Arc::new(ToStandIn(parts.stand_in)),
-        Arc::new(AnyName),
-        tls,
-        Config::default().resolver.prefer,
-        Duration::from_secs(10),
-    );
-    let proxy_limits = ProxyLimits::from_config(&limits, &RecorderConfig::default())
-        .with_hold(&HoldConfig::default());
-    let handler = FlowHandler::with_ports(
-        parts.queue,
-        pipeline,
-        upstream,
-        parts.leaves,
-        proxy_limits,
-        HandlerPorts {
-            settings: Some(parts.settings),
-            ..HandlerPorts::default()
-        },
-    );
-    std::fs::create_dir_all(paths.proxy_socket_dir()).unwrap();
-    std::fs::set_permissions(
-        paths.proxy_socket_dir(),
-        std::fs::Permissions::from_mode(0o700),
-    )
-    .unwrap();
-    let core = ProxyCore::new();
-    core.start_session(
-        session,
-        &paths.proxy_socket(),
-        handler,
-        ConnectionContext::plain(session),
-    )
-    .expect("the proxy listens");
-    core
-}
-
 /// Merkt sich die Hosts aller gehaltenen Flows.
-fn watch_holds(queue: &HoldQueue) -> Arc<Mutex<Vec<String>>> {
+fn watch_holds(net: &Net) -> Arc<Mutex<Vec<String>>> {
     let held = Arc::new(Mutex::new(Vec::new()));
-    let mut events = queue.subscribe();
+    let mut events = net.queue.subscribe();
     let seen = Arc::clone(&held);
     tokio::spawn(async move {
         let mut hosts = BTreeMap::new();
@@ -516,43 +318,6 @@ fn watch_holds(queue: &HoldQueue) -> Arc<Mutex<Vec<String>>> {
         }
     });
     held
-}
-
-/// Ob dieser Rechner den Test tragen kann.
-fn usable(paths: &Paths) -> bool {
-    let refuse = |why: &str| {
-        assert!(
-            std::env::var_os("CI").is_none(),
-            "under CI this test must run: {why}"
-        );
-        eprintln!("skipping: {why}");
-        false
-    };
-    if let Err(found) = humanitl_sandbox::Backend::detect(
-        humanitl_sandbox::AUTO_BACKEND,
-        paths.clone(),
-        &humanitl_config::SandboxRef::default(),
-    ) {
-        return refuse(&format!(
-            "the sandbox backend is not usable here: {}",
-            found.why
-        ));
-    }
-    if !Path::new("/usr/bin/curl").is_file() {
-        return refuse("/usr/bin/curl is missing, and the stand-in recipe downloads with it");
-    }
-    let shim = std::env::current_exe().ok().is_some_and(|exe| {
-        exe.parent().is_some_and(|dir| {
-            dir.join("humanitl-shim").is_file()
-                || dir
-                    .parent()
-                    .is_some_and(|up| up.join("humanitl-shim").is_file())
-        })
-    });
-    if !shim {
-        return refuse("humanitl-shim is not built next to the test binary");
-    }
-    true
 }
 
 /// Wartet, bis der Lauf von `claude` nicht mehr läuft.
@@ -618,7 +383,7 @@ async fn an_install_runs_behind_the_proxy_and_the_next_session_starts_it() {
         return;
     }
     let service = fixture.service();
-    let held = watch_holds(&fixture.queue);
+    let held = watch_holds(&fixture.net);
 
     let started = service
         .maintain("claude", MaintenanceTask::Install, None)
@@ -628,6 +393,7 @@ async fn an_install_runs_behind_the_proxy_and_the_next_session_starts_it() {
     assert!(!started.sandbox_id.is_empty());
     // While it runs, the recipe host is a session rule and nothing else.
     let session_rules: Vec<_> = fixture
+        .net
         .rules
         .list()
         .into_iter()
@@ -655,7 +421,7 @@ async fn an_install_runs_behind_the_proxy_and_the_next_session_starts_it() {
     assert_eq!(service.depot_in_use(), None);
 
     // 1. Through the recipe's rules into the depot.
-    let reached = fixture.stand_in.hosts();
+    let reached = fixture.stand_in.requests();
     assert!(
         reached.contains(&format!("{RECIPE_HOST}/latest"))
             && reached.contains(&format!("{RECIPE_HOST}/{VERSION}/claude")),
@@ -683,12 +449,13 @@ async fn an_install_runs_behind_the_proxy_and_the_next_session_starts_it() {
     //    program, read-only, with the recipe host held again.
     assert!(
         fixture
+            .net
             .rules
             .list()
             .iter()
             .all(|stored| stored.origin != Origin::Session),
         "{:?}",
-        fixture.rules.list()
+        fixture.net.rules.list()
     );
     held.lock().unwrap().clear();
     let (output, found) = follow_up(&service, &fixture.work).await;
@@ -1118,22 +885,21 @@ fn serve_release(stand_in: &StandIn, signer: &Signer, scratch: &Path) {
         platforms.join(",")
     );
     let (signature, key) = signer.sign(manifest.as_bytes(), scratch);
-    let mut files = stand_in.files.lock().unwrap();
-    files.insert(
+    stand_in.put(
         format!("{base}/latest"),
         format!("{CLAUDE_LATEST}\n").into_bytes(),
     );
-    files.insert(
+    stand_in.put(
         format!("{base}/{CLAUDE_VERSION}/manifest.json"),
         manifest.into_bytes(),
     );
-    files.insert(
+    stand_in.put(
         format!("{base}/{CLAUDE_VERSION}/manifest.json.sig"),
         signature,
     );
-    files.insert(format!("{VENDOR_HOST}/keys/claude-code.asc"), key);
+    stand_in.put(format!("{VENDOR_HOST}/keys/claude-code.asc"), key);
     for platform in VENDOR_PLATFORMS {
-        files.insert(
+        stand_in.put(
             format!("{base}/{CLAUDE_VERSION}/{platform}/claude"),
             CLAUDE_STAND_IN.as_bytes().to_vec(),
         );
@@ -1274,12 +1040,12 @@ async fn claude_code_from_the_depot_runs_two_sessions_without_a_login_and_leaves
         SessionResolver::new(fixture.paths.clone(), resolved),
         fixture.session,
         SandboxPorts::none()
-            .with_rules(Arc::clone(&fixture.rules))
-            .with_settings(Arc::clone(&fixture.settings))
+            .with_rules(Arc::clone(&fixture.net.rules))
+            .with_settings(Arc::clone(&fixture.net.settings))
             .with_keys(keys)
             .with_depot_agents(claude_signed_by(&signer.fingerprint)),
     );
-    let held = watch_holds(&fixture.queue);
+    let held = watch_holds(&fixture.net);
 
     // 2. Install the fixed version.
     let depot = install_pinned(&fixture, &service, &signer).await;
@@ -1292,7 +1058,7 @@ async fn claude_code_from_the_depot_runs_two_sessions_without_a_login_and_leaves
     }
     let messages = fixture
         .stand_in
-        .hosts()
+        .requests()
         .iter()
         .filter(|seen| *seen == &format!("{ENDPOINT_HOST}/v1/messages"))
         .count();
@@ -1379,7 +1145,7 @@ async fn install_pinned(fixture: &Fixture, service: &SandboxService, signer: &Si
     let done = outcome(service).await;
     assert_eq!(done.state, "done", "{:?}", done.diagnostics);
     assert_eq!(done.version, CLAUDE_VERSION);
-    let reached = fixture.stand_in.hosts();
+    let reached = fixture.stand_in.requests();
     let release = format!("{VENDOR_HOST}/claude-code-releases");
     for path in [
         format!("{release}/{CLAUDE_VERSION}/manifest.json"),
@@ -1617,9 +1383,9 @@ async fn an_install_with_a_missing_host_program_starts_no_sandbox() {
     assert_eq!(service.depot_in_use(), None);
     assert!(service.can_start());
     assert!(
-        fixture.stand_in.hosts().is_empty(),
+        fixture.stand_in.requests().is_empty(),
         "{:?}",
-        fixture.stand_in.hosts()
+        fixture.stand_in.requests()
     );
     assert!(
         !fixture
@@ -1630,12 +1396,13 @@ async fn an_install_with_a_missing_host_program_starts_no_sandbox() {
     );
     assert!(
         fixture
+            .net
             .rules
             .list()
             .iter()
             .all(|stored| stored.origin != Origin::Session),
         "{:?}",
-        fixture.rules.list()
+        fixture.net.rules.list()
     );
 }
 
@@ -1965,7 +1732,7 @@ exit 0
 
 /// Der Stellvertreter-Server liefert `script` als Installationsskript aus.
 fn serve_vendor_script(stand_in: &StandIn, script: &str) {
-    stand_in.files.lock().unwrap().insert(
+    stand_in.put(
         format!("{SCRIPT_HOST}/install.sh"),
         script.as_bytes().to_vec(),
     );
@@ -2001,10 +1768,10 @@ async fn the_vendors_script_installs_in_the_run_and_the_next_session_starts_it()
     assert!(
         fixture
             .stand_in
-            .hosts()
+            .requests()
             .contains(&format!("{SCRIPT_HOST}/install.sh")),
         "{:?}",
-        fixture.stand_in.hosts()
+        fixture.stand_in.requests()
     );
 
     let depot = Depot::of(&fixture.paths, "claude");
@@ -2340,8 +2107,8 @@ async fn claude_code_signs_in_with_a_subscription_and_the_token_reaches_only_its
         SessionResolver::new(fixture.paths.clone(), resolved),
         fixture.session,
         SandboxPorts::none()
-            .with_rules(Arc::clone(&fixture.rules))
-            .with_settings(Arc::clone(&fixture.settings))
+            .with_rules(Arc::clone(&fixture.net.rules))
+            .with_settings(Arc::clone(&fixture.net.settings))
             .with_keys(keys.clone())
             .with_sandbox_notices(sink)
             .with_depot_agents(&STAND_IN_SIGN_IN),

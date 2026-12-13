@@ -370,3 +370,35 @@ session finds `CLAUDE_CODE_OAUTH_TOKEN` set while the token stands in no command
 no other variable, no file of its configuration directory, no log line and no audit record; after
 `agents logout claude` the next session starts without it. A real release, its real signature and a
 real subscription sign-in are not part of CI.
+
+### Every agent, and a fresh machine
+
+`daemon/crates/ipc/tests/agent_contract.rs` walks every agent the registry of adapters knows, never
+a list by hand, with a stand-in shaped like it (`tests/agent-contract/stand-ins/<id>.sh`): the
+install in isolation through the vendor's installer at the address of the real recipe, the sign-in
+in the declared form (a pasted code with a token for Claude Code, a device code for Codex, provider
+and key typed into the sign-in's terminal for OpenCode), two sessions in a row without a new sign-in that each
+find the briefing, the credential or key, the directory of the copy and the switches against
+self-updates, then a session with the agent's own key, one with its own providers where it
+declares them, and one after `humanitl agents logout` that finds no sign-in. Each stand-in reports
+what it read at the real agent's place as a checksum; keys, sign-in code, the marker in the copy and
+the decision deadline the briefing names are random each time, so a stand-in that only claims
+fails. An agent in the registry without a stand-in, or with a declared capability its stand-in does
+not cover, fails the test.
+
+The job `clean-machine` installs the package of the same commit on a fresh Debian stable and a
+fresh Ubuntu LTS, runs `humanitl doctor` as a normal user and walks the same contract through the
+package's own background service and CLI, with real `npm` for the agents their vendor ships as an
+npm package (`tests/agent-contract/clean-machine/`). It runs in containers whose seccomp, AppArmor
+and `/proc` masks of Docker are lifted, because they forbid the user namespaces the sandbox needs;
+the kernel is the CI runner's.
+
+### What the contract test proves and what the walkthrough measures
+
+The stand-ins answer the way the vendors' documentation says the real agents do; none of them is a
+real agent, and nothing is downloaded at test time. What a real agent asks on its first start,
+whether a second session starts without those questions, and whether its real sign-in ends the way
+its stand-in's does, is measured in the owner walkthrough (HUM-553, item 8): one walk per agent
+with the real program. Its results are added here with date and version; where a real agent
+answers differently, its stand-in and the test change with it. Until then nothing here claims more
+than the stand-ins show.
