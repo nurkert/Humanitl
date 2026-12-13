@@ -981,4 +981,55 @@ void main() {
     expect(old.keyOrigin, AgentKeyOrigin.none);
     expect(old.takesOwnKey, isFalse, reason: 'a daemon before 1.66');
   });
+
+  test('AgentDepot carries the anchor of its install and the install path '
+      '(GitHub #202)', () {
+    AgentDepot of(pb.AgentInstallAnchor anchor, String path) =>
+        (pb.AgentsStatus()
+              ..agents.add(
+                pb.AgentDepot(
+                  agent: 'sixth',
+                  installAnchor: anchor,
+                  installPath: path,
+                ),
+              ))
+            .toDomain()
+            .agents
+            .single;
+    for (final (pb.AgentInstallAnchor wire, AgentInstallAnchor domain)
+        in <(pb.AgentInstallAnchor, AgentInstallAnchor)>[
+          (
+            pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_SIGNATURE,
+            AgentInstallAnchor.signature,
+          ),
+          (
+            pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_CHECKSUMS,
+            AgentInstallAnchor.checksums,
+          ),
+          (
+            pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_RELEASE_DIGEST,
+            AgentInstallAnchor.releaseDigest,
+          ),
+          (
+            pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_VENDOR_SCRIPT,
+            AgentInstallAnchor.vendorScript,
+          ),
+        ]) {
+      expect(of(wire, 'verified').installAnchor, domain);
+    }
+    final AgentDepot vendor = of(
+      pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_VENDOR_SCRIPT,
+      'vendor-script',
+    );
+    expect(vendor.installPath, 'vendor-script');
+    expect(vendor.installAnchor.checked, isFalse);
+    expect(AgentInstallAnchor.signature.checked, isTrue);
+    final AgentDepot old =
+        (pb.AgentsStatus()..agents.add(pb.AgentDepot(agent: 'sixth')))
+            .toDomain()
+            .agents
+            .single;
+    expect(old.installAnchor, AgentInstallAnchor.unknown);
+    expect(old.installPath, isEmpty, reason: 'a daemon before 1.67');
+  });
 }

@@ -186,7 +186,8 @@ dem Ende des Wartungslaufs gehen; die gespeicherten Regeln werden nie geschriebe
 mitgelieferte Gruppe nur `rules/default.yaml`, ohne Durchreiche zum Sprachmodell und ohne Regeln
 eines Profils; jede andere Anfrage wartet auf eine Entscheidung wie in jeder Session, und die eigenen Regeln des
 Menschen gelten wie immer. Was der Wartungslauf nicht darf: etwas anderes als den Programmbaum übergeben,
-etwas Heruntergeladenes ausführen (das Rezept lädt nur, der Installer des Anbieters läuft nicht)
+etwas Heruntergeladenes ausführen (ein geprüftes Rezept lädt nur, der Installer des Anbieters läuft
+nicht; das Installationsskript des Anbieters unten ist die eine Ausnahme)
 oder sein eigenes Urteil sprechen: Der Hintergrunddienst prüft den Baum an seiner eigenen Kopie (reguläre
 Dateien, Ordner, relative Verweise innerhalb, keine Sockets, FIFOs, Geräte, harten Links oder
 Set-ID-Bits, höchstens 2 GiB und 50 000 Einträge), prüft das Manifest eines signierenden Anbieters mit
@@ -223,6 +224,27 @@ maskiert, steht im Log des Hintergrunddienstes, in der Zeile, die den gescheiter
 meldet. Ein Geheimnis, das die Ausgabe selbst über zwei Zeilen bricht, wird nicht erkannt und
 erscheint als zwei Stücke. Die Ausgabe einer Anmeldung oder eines Konfigurationslaufs wird nie
 behalten, in keinem Befund und in keiner Log-Zeile (GitHub #188).
+
+**Das Installationsskript des Anbieters (GitHub #202).** Wo ein Anbieter keine Prüfung anbietet, die der
+Hintergrunddienst vornehmen kann (pi, die Antigravity CLI), und für jeden anderen Agenten nur, wenn der Mensch
+`agents.<id>.install = "vendor-script"` setzt (im Profil im Repository gesperrt, Vorgabe `verified`),
+führt der Wartungslauf das eigene Installationsskript des Anbieters aus, oder
+`npm install --global --ignore-scripts` mit dem Paket des Anbieters. Es läuft nur in demselben Wartungslauf: die drei Garantien, kein
+Projekt, das `/usr` des Hosts nur lesbar, ohne Halt nur die Hosts, die der Adapter dafür nennt, als
+Regeln nur dieses Wartungslaufs. Es bekommt ein eigenes leeres Home im Ordner des Wartungslaufs; was es dort
+schreibt, ist der Baum, den der Hintergrunddienst übernimmt, mit denselben Prüfungen wie jeder Baum, ein
+relativer Verweis nur innerhalb des Baums, ein absoluter nur auf einen Ort in diesem Home, der dann
+relativ wird. Die Profildateien der Shell, die es geändert hat, werden nie übernommen. Nichts davon läuft
+auf dem Host, nicht einmal `--version`: Die Version kommt aus der Versionsdatei des Anbieters oder aus
+der Antwort des Programms im Wartungslauf und ist, wie bei einem Rezept ohne Signatur, das Wort des
+Wartungslaufs, nur auf ihre Form geprüft. Ein Skript, das `sudo` über seinen `PATH` ruft, scheitert, und die Ursache sagt
+es; ruft es `sudo` über einen absoluten Pfad, scheitert es ebenso, weil im Wartungslauf nichts ein Recht hat, und seine eigene Ausgabe nennt den Grund. Status, `--json` und die geführte Einrichtung nennen, woran jede Installation hängt: „Signatur geprüft",
+„Prüfsummen geprüft", „Release-Digest geprüft" oder „Installationsskript des Anbieters, über TLS vertraut wie
+die Anleitung des Anbieters". *Grenzen:* Der Hintergrunddienst prüft am Download selbst nichts; was das
+Programm an seinen Anbieter bindet, ist TLS zu den genannten Hosts, dasselbe Vertrauen, das die Anleitung des
+Anbieters verlangt, und was diese Hosts ausliefern, läuft im Wartungslauf. Die Sandbox begrenzt, was es
+erreichen und schreiben kann, nicht, was es installiert, und das installierte Programm läuft in späteren
+Sessions wie jeder andere Agent.
 
 **Anmelde- und Konfigurationslauf (HUM-520).** `humanitl agents login` und `humanitl agents config`
 sind Wartungsläufe derselben Art, die statt eines Rezepts das isoliert installierte Programm starten: der

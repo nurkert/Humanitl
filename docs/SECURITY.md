@@ -171,8 +171,8 @@ agent's recipe, each with the vendor's documentation as evidence (Claude Code:
 when the maintenance run ends; the stored rules are never written. For the maintenance run the bundled group is only
 `rules/default.yaml`, without the LLM passthrough or a profile's rules; every other request waits for a decision
 like in any session, and the person's own rules apply as always. What the maintenance run may not do: take over
-anything but the program tree, run anything it downloaded (the recipe only downloads, the vendor's
-installer is not executed), or name its own verdict: the background service checks the tree on its own copy
+anything but the program tree, run anything it downloaded (a verified recipe only downloads, the vendor's
+installer is not executed; the vendor's install script below is the one exception), or name its own verdict: the background service checks the tree on its own copy
 (regular files, directories, relative links inside, no sockets, FIFOs, devices, hard links or set-ID
 bits, at most 2 GiB and 50,000 entries), verifies a signing vendor's manifest with the host's `gpg`
 against the fingerprint fixed in the adapter, compares the program's SHA-256 with it, and only then
@@ -203,6 +203,26 @@ secrets the background service knows masked; the same text, cleaned and masked t
 to the log of the background service, in the line that reports the failed maintenance run. A secret that
 the output itself breaks across two lines is not recognised and appears as two pieces. The output of a
 login or a configuration run is never kept, in no finding and in no log line (GitHub #188).
+
+**The vendor's install script (GitHub #202).** Where a vendor offers no check the background service can
+make (pi, the Antigravity CLI), and for every other agent only when the person sets
+`agents.<id>.install = "vendor-script"` (closed to the profile in the repository, default
+`verified`), the maintenance run executes the vendor's own install script or
+`npm install --global --ignore-scripts` of the vendor's package. It runs only inside the same maintenance run: the three guarantees,
+no project, the host's `/usr` read-only, only the hosts the adapter declares for it without a hold,
+as rules of this maintenance run alone. It gets an empty home of its own inside the maintenance run's directory; what it
+writes there is the tree the background service takes over, with the same checks as every tree, a
+relative link only inside the tree, an absolute link only to a place inside that home, which becomes
+relative. The shell profile files it changed are never taken over. Nothing of it is run on the host,
+not even `--version`: the version comes from the vendor's version file or from the program's answer
+inside the maintenance run, and like an unsigned recipe's it is the maintenance run's word, checked for its form.
+A script that calls `sudo` from its `PATH` fails, and the cause says so; one that calls it by an absolute path fails too, as nothing in a maintenance run has a privilege, and its own output names why. Status, `--json` and the guided setup name
+the anchor of each install: "signature checked", "checksums checked", "release digest checked" or
+"vendor's install script, trusted over TLS like the vendor's own instructions". *Limits:* the
+background service checks nothing of the download itself; what binds the program to its vendor is TLS to the
+declared hosts, the same trust the vendor's own instructions ask for, and whatever those hosts serve
+runs in the maintenance run. The sandbox bounds what it can reach and write, not what it installs, and the
+installed program runs in later sessions like any other agent.
 
 **Login and configuration runs (HUM-520).** `humanitl agents login` and `humanitl agents config`
 are maintenance runs of the same kind that start the program installed in isolation instead of a recipe: the

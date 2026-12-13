@@ -179,7 +179,9 @@ abstract final class ProtoVersion {
   /// `AgentCapabilities.own_key` and `AgentDepot.key_origin` and sends
   /// `LlmKeyRequest.agent` only for an agent that declared `own_key`
   /// (GitHub #199).
-  static const int minor = 66;
+  /// Raised to 67 with the anchor of an install: the section Agents and the
+  /// guided setup read `AgentDepot.install_anchor` (GitHub #202).
+  static const int minor = 67;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

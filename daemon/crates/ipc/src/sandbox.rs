@@ -10864,15 +10864,16 @@ mod tests {
                 "agent.command: {}",
                 found.why
             );
-            for caller in [&["/usr/local/bin/claude"][..], &["pi"][..]] {
-                let found = start_path(&home, lock.clone(), None, caller, tweak).unwrap_err();
-                assert_eq!(
-                    found.code.as_str(),
-                    "AGENT_017",
-                    "run -- {caller:?}: {}",
-                    found.why
-                );
-            }
+            // pi has a depot recipe since GitHub #202 and, uninstalled, ends
+            // at `AGENT_008` before the guard; a host path is the case here.
+            let caller = &["/usr/local/bin/claude"][..];
+            let found = start_path(&home, lock.clone(), None, caller, tweak).unwrap_err();
+            assert_eq!(
+                found.code.as_str(),
+                "AGENT_017",
+                "run -- {caller:?}: {}",
+                found.why
+            );
             let command =
                 start_path(&home, lock.clone(), None, &["claude", "-p", "hi"], tweak).unwrap();
             assert_eq!(command, ["/run/humanitl/agent/claude", "-p", "hi"]);

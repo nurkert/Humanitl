@@ -507,6 +507,59 @@ and a second table of option types next to the id table would be a second place 
 a free table for the options (a higher level would replace the whole table and could reset
 an option it does not name).
 
+## Amendment 2026-12-13: the vendor's install script as a second install path (GitHub #202)
+
+Point 5 admitted only recipes the background service can check: a signed manifest, a list of checksums, or
+GitHub's digest of an immutable release. pi had no recipe, the Antigravity CLI was refused
+(HUM-566), and every change of a vendor's release layout broke a recipe. Every vendor publishes an
+install script that installs its agent cleanly. The owner decided on 2026-12-12 that it may run as a
+second path, inside the maintenance run. Decided:
+
+1. **A second recipe kind, `VendorInstaller`, as data in the descriptor**
+   (`DepotRecipe::vendor`): the address of the vendor's script with its shell and words (or the
+   name of an npm package), where the program lands relative to the run's home, the files that
+   must exist, where the version comes from (a version file of the vendor's, or the program's
+   answer to its version words), and the hosts it needs with evidence. No agent brings code of
+   its own; one generic run script runs every one.
+2. **Only in the maintenance run.** The same sandbox as every install (three guarantees, no
+   project, the host's `/usr` read-only, only the declared hosts without a hold as rules of this
+   run). The script gets an empty home of its own inside the maintenance run's directory; whatever it
+   writes there is the tree the background service takes over, the shell profile files it changed
+   excepted. A `sudo` on its `PATH` fails and marks the cause; a `sudo` called by an absolute path fails without privileges and leaves only its own output as the cause. It never runs on the host, not even
+   `--version`: the version probe runs inside the same maintenance run.
+3. **Takeover as for every recipe.** The tree checks of `adopt` (owner, modes, links only inside,
+   size and entry caps); an absolute link to a place inside the script's home becomes the
+   relative link to the same place, any other is refused. The program must exist and be
+   executable, reached through links inside the tree if need be, and the background service names it with
+   its own link at the top. The manifest records the anchor `vendor-script`. A failed run
+   changes nothing and names its cause.
+4. **Which agent takes which path.** The verified recipes stay the default where the vendor
+   offers a check (Claude Code: signed manifest; Codex: list of checksums; OpenCode: GitHub's
+   release digest). `VendorInstaller` is the recipe of pi (its npm package) and of the
+   Antigravity CLI (its install script), and the path a person may choose for the others with
+   `agents.<id>.install = "vendor-script"`. A dedicated key, not an option of the agent
+   (`agents.<id>.options`): the choice is the depot's and the same for every agent, the
+   configuration validates it as an enumeration with the default `verified`, and it is closed
+   to the profile in the repository so a cloned project cannot lower an install's anchor.
+5. **Said where it is chosen.** `humanitl agents status`, its `--json` and the guided setup
+   name the anchor of each install (`AgentDepot.install_anchor`, contract 1.67): "signature
+   checked", "checksums checked", "release digest checked" or "vendor's install script, trusted
+   over TLS like the vendor's own instructions".
+
+What this path does not check: nothing of the download. TLS to the declared hosts binds the
+program to its vendor, the same trust the vendor's own instructions ask for, and the version is
+the maintenance run's word. What it bounds: where the script can reach and write, and what of it
+reaches the isolated installation. `docs/SECURITY.md` and threat K-36 say the same.
+
+Rejected: running the vendor's script on the host (the point of the depot is that nothing of an
+agent's install runs there); a per-agent installer in code (every vendor change would need a
+release of Humanitl, and the depot core would name agents); taking over the whole home with
+the profile files (they would carry the script's `PATH` changes into nothing that reads them,
+and a profile is the classic place to persist).
+
+The contract test of every agent (GitHub #201) does not exist yet; it is to run this path with a
+stand-in installer for every agent that declares one, as the end-to-end test of #202 does for one.
+
 ## Affected issues
 
 `HUM-518` (depot core, configuration, policy lock, RPC, CLI status, source
@@ -516,5 +569,6 @@ statement and threat model), `HUM-521` (app section "Agents"), `HUM-522`
 (end-to-end run and guide), `HUM-523` (credentials encrypted at rest); the
 adapters `HUM-514`, `HUM-515` and `HUM-517` use the depot when it is chosen. GitHub #197 makes the
 adapter's descriptor the one place of an agent (amendment); GitHub #199 adds a key and options per
-agent (amendment).
+agent (amendment); GitHub #202 adds the vendor's install script as a second install path
+(amendment).
 See `backlog/sprint-7.md`.

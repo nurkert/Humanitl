@@ -298,6 +298,32 @@ enum AgentKeyOrigin {
   shared,
 }
 
+/// What binds an install in isolation to its vendor (GitHub #202), mirror
+/// of `AgentInstallAnchor`.
+enum AgentInstallAnchor {
+  /// Not known: no recipe, a version from before contract 1.67, or a daemon
+  /// that does not send it.
+  unknown,
+
+  /// The vendor's signature, checked by the background service.
+  signature,
+
+  /// The vendor's list of checksums, checked by the background service.
+  checksums,
+
+  /// GitHub's digest of an immutable release, checked by the background
+  /// service.
+  releaseDigest,
+
+  /// The vendor's install script, trusted over TLS like the vendor's own
+  /// instructions; run only in a maintenance run.
+  vendorScript;
+
+  /// Whether the background service checked the download itself.
+  bool get checked =>
+      this == signature || this == checksums || this == releaseDigest;
+}
+
 /// A URL a login run printed, mirror of `AgentLoginUrl`.
 final class AgentLoginUrl {
   /// Creates a URL.
@@ -412,6 +438,8 @@ final class AgentDepot {
     this.capabilities,
     this.keyOrigin = AgentKeyOrigin.none,
     this.keyRef = '',
+    this.installAnchor = AgentInstallAnchor.unknown,
+    this.installPath = '',
   });
 
   /// The id, as in `agents.<id>`.
@@ -484,6 +512,15 @@ final class AgentDepot {
 
   /// The reference of [keyOrigin], never the key; empty without one.
   final String keyRef;
+
+  /// What binds the install to its vendor (GitHub #202): the installed
+  /// version's, otherwise that of the path an install would take now;
+  /// [AgentInstallAnchor.unknown] from a daemon before contract 1.67.
+  final AgentInstallAnchor installAnchor;
+
+  /// The effective `agents.<id>.install`, `verified` or `vendor-script`;
+  /// empty from a daemon before contract 1.67.
+  final String installPath;
 
   /// Whether the agent takes an access key of its own.
   bool get takesOwnKey => capabilities?.ownKey ?? false;

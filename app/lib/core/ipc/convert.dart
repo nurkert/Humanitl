@@ -1407,6 +1407,18 @@ extension AgentsStatusToDomain on pb.AgentsStatus {
             _ => AgentKeyOrigin.none,
           },
           keyRef: entry.keyRef,
+          installAnchor: switch (entry.installAnchor) {
+            pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_SIGNATURE =>
+              AgentInstallAnchor.signature,
+            pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_CHECKSUMS =>
+              AgentInstallAnchor.checksums,
+            pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_RELEASE_DIGEST =>
+              AgentInstallAnchor.releaseDigest,
+            pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_VENDOR_SCRIPT =>
+              AgentInstallAnchor.vendorScript,
+            _ => AgentInstallAnchor.unknown,
+          },
+          installPath: entry.installPath,
         ),
       ),
     ),

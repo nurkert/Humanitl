@@ -65,6 +65,7 @@
           "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "install": "verified",
           "options": {},
           "source": null
         },
@@ -72,6 +73,7 @@
           "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "install": "verified",
           "options": {},
           "source": null
         },
@@ -79,6 +81,7 @@
           "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "install": "verified",
           "options": {},
           "source": null
         },
@@ -87,6 +90,7 @@
           "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "install": "verified",
           "options": {},
           "source": null
         },
@@ -94,6 +98,7 @@
           "api_key_ref": null,
           "credential_writeback": true,
           "inference": "model-server",
+          "install": "verified",
           "options": {},
           "source": null
         },
@@ -107,6 +112,7 @@
             "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "install": "verified",
             "options": {},
             "source": null
           },
@@ -147,6 +153,24 @@
               "x-project-scope": "denied",
               "x-tier": "advanced"
             },
+            "install": {
+              "default": "verified",
+              "description": "Wie dieser Agent in Isolation installiert wird (GitHub #202). `verified` (Vorgabe) nimmt den geprüften Weg, wo der Anbieter eine Prüfung anbietet (Signatur, Prüfsummenliste oder Release-Digest); ein Agent, dessen Anbieter keine anbietet, hat nur das Installationsskript des Anbieters, und Status und geführte Einrichtung sagen das. `vendor-script` nimmt das Installationsskript des Anbieters (oder sein npm-Paket) auch dort, wo es einen geprüften Weg gibt: Es läuft nur im Wartungslauf, in einer Sandbox ohne Projekt mit eigenem leerem Home, und ihm wird über TLS vertraut wie der Anleitung des Anbieters, ohne eigene Prüfung des Hintergrunddienstes. Im Profil im Repository gesperrt.",
+              "oneOf": [
+                {
+                  "const": "verified",
+                  "description": "Der geprüfte Weg, wo der Anbieter eine Prüfung anbietet.",
+                  "type": "string"
+                },
+                {
+                  "const": "vendor-script",
+                  "description": "Das Installationsskript oder npm-Paket des Anbieters, nur im\nWartungslauf.",
+                  "type": "string"
+                }
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
+            },
             "options": {
               "additionalProperties": {
                 "type": [
@@ -188,6 +212,7 @@
             "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "install": "verified",
             "options": {},
             "source": null
           },
@@ -227,6 +252,24 @@
               ],
               "x-project-scope": "denied",
               "x-tier": "advanced"
+            },
+            "install": {
+              "default": "verified",
+              "description": "Wie dieser Agent in Isolation installiert wird (GitHub #202). `verified` (Vorgabe) nimmt den geprüften Weg, wo der Anbieter eine Prüfung anbietet (Signatur, Prüfsummenliste oder Release-Digest); ein Agent, dessen Anbieter keine anbietet, hat nur das Installationsskript des Anbieters, und Status und geführte Einrichtung sagen das. `vendor-script` nimmt das Installationsskript des Anbieters (oder sein npm-Paket) auch dort, wo es einen geprüften Weg gibt: Es läuft nur im Wartungslauf, in einer Sandbox ohne Projekt mit eigenem leerem Home, und ihm wird über TLS vertraut wie der Anleitung des Anbieters, ohne eigene Prüfung des Hintergrunddienstes. Im Profil im Repository gesperrt.",
+              "oneOf": [
+                {
+                  "const": "verified",
+                  "description": "Der geprüfte Weg, wo der Anbieter eine Prüfung anbietet.",
+                  "type": "string"
+                },
+                {
+                  "const": "vendor-script",
+                  "description": "Das Installationsskript oder npm-Paket des Anbieters, nur im\nWartungslauf.",
+                  "type": "string"
+                }
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
             },
             "options": {
               "additionalProperties": {
@@ -269,6 +312,7 @@
             "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "install": "verified",
             "options": {},
             "source": null
           },
@@ -308,6 +352,24 @@
               ],
               "x-project-scope": "denied",
               "x-tier": "advanced"
+            },
+            "install": {
+              "default": "verified",
+              "description": "Wie dieser Agent in Isolation installiert wird (GitHub #202). `verified` (Vorgabe) nimmt den geprüften Weg, wo der Anbieter eine Prüfung anbietet (Signatur, Prüfsummenliste oder Release-Digest); ein Agent, dessen Anbieter keine anbietet, hat nur das Installationsskript des Anbieters, und Status und geführte Einrichtung sagen das. `vendor-script` nimmt das Installationsskript des Anbieters (oder sein npm-Paket) auch dort, wo es einen geprüften Weg gibt: Es läuft nur im Wartungslauf, in einer Sandbox ohne Projekt mit eigenem leerem Home, und ihm wird über TLS vertraut wie der Anleitung des Anbieters, ohne eigene Prüfung des Hintergrunddienstes. Im Profil im Repository gesperrt.",
+              "oneOf": [
+                {
+                  "const": "verified",
+                  "description": "Der geprüfte Weg, wo der Anbieter eine Prüfung anbietet.",
+                  "type": "string"
+                },
+                {
+                  "const": "vendor-script",
+                  "description": "Das Installationsskript oder npm-Paket des Anbieters, nur im\nWartungslauf.",
+                  "type": "string"
+                }
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
             },
             "options": {
               "additionalProperties": {
@@ -357,6 +419,7 @@
             "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "install": "verified",
             "options": {},
             "source": null
           },
@@ -396,6 +459,24 @@
               ],
               "x-project-scope": "denied",
               "x-tier": "advanced"
+            },
+            "install": {
+              "default": "verified",
+              "description": "Wie dieser Agent in Isolation installiert wird (GitHub #202). `verified` (Vorgabe) nimmt den geprüften Weg, wo der Anbieter eine Prüfung anbietet (Signatur, Prüfsummenliste oder Release-Digest); ein Agent, dessen Anbieter keine anbietet, hat nur das Installationsskript des Anbieters, und Status und geführte Einrichtung sagen das. `vendor-script` nimmt das Installationsskript des Anbieters (oder sein npm-Paket) auch dort, wo es einen geprüften Weg gibt: Es läuft nur im Wartungslauf, in einer Sandbox ohne Projekt mit eigenem leerem Home, und ihm wird über TLS vertraut wie der Anleitung des Anbieters, ohne eigene Prüfung des Hintergrunddienstes. Im Profil im Repository gesperrt.",
+              "oneOf": [
+                {
+                  "const": "verified",
+                  "description": "Der geprüfte Weg, wo der Anbieter eine Prüfung anbietet.",
+                  "type": "string"
+                },
+                {
+                  "const": "vendor-script",
+                  "description": "Das Installationsskript oder npm-Paket des Anbieters, nur im\nWartungslauf.",
+                  "type": "string"
+                }
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
             },
             "options": {
               "additionalProperties": {
@@ -438,6 +519,7 @@
             "api_key_ref": null,
             "credential_writeback": true,
             "inference": "model-server",
+            "install": "verified",
             "options": {},
             "source": null
           },
@@ -477,6 +559,24 @@
               ],
               "x-project-scope": "denied",
               "x-tier": "advanced"
+            },
+            "install": {
+              "default": "verified",
+              "description": "Wie dieser Agent in Isolation installiert wird (GitHub #202). `verified` (Vorgabe) nimmt den geprüften Weg, wo der Anbieter eine Prüfung anbietet (Signatur, Prüfsummenliste oder Release-Digest); ein Agent, dessen Anbieter keine anbietet, hat nur das Installationsskript des Anbieters, und Status und geführte Einrichtung sagen das. `vendor-script` nimmt das Installationsskript des Anbieters (oder sein npm-Paket) auch dort, wo es einen geprüften Weg gibt: Es läuft nur im Wartungslauf, in einer Sandbox ohne Projekt mit eigenem leerem Home, und ihm wird über TLS vertraut wie der Anleitung des Anbieters, ohne eigene Prüfung des Hintergrunddienstes. Im Profil im Repository gesperrt.",
+              "oneOf": [
+                {
+                  "const": "verified",
+                  "description": "Der geprüfte Weg, wo der Anbieter eine Prüfung anbietet.",
+                  "type": "string"
+                },
+                {
+                  "const": "vendor-script",
+                  "description": "Das Installationsskript oder npm-Paket des Anbieters, nur im\nWartungslauf.",
+                  "type": "string"
+                }
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
             },
             "options": {
               "additionalProperties": {

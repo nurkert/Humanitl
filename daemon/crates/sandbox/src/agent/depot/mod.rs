@@ -68,9 +68,9 @@ pub use self::maintenance::{
     Committed, DepotMaintenance, Maintenance, MaintenanceRequest, MaintenanceRun, MaintenanceTask,
 };
 pub use self::recipe::{
-    ChecksumList, DepotRecipe, HostPlatform, HostProgram, InstallHost, InstallRecipe, KnownAgent,
-    LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest, SignedManifest, known_agents,
-    known_agents_of,
+    ChecksumList, DepotRecipe, HostPlatform, HostProgram, InstallAnchor, InstallHost, InstallPath,
+    InstallRecipe, KnownAgent, LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest,
+    SignedManifest, VendorInstaller, VendorSource, VendorVersion, known_agents, known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};
 pub use self::scratch::Scratch;

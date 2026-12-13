@@ -155,6 +155,43 @@ pub struct AgentSourceSettings {
         extend("x-tier" = "advanced", "x-project-scope" = "denied")
     )]
     pub options: BTreeMap<String, AgentOptionValue>,
+    /// Wie dieser Agent in Isolation installiert wird (GitHub #202). `verified` (Vorgabe) nimmt den geprüften Weg, wo der Anbieter eine Prüfung anbietet (Signatur, Prüfsummenliste oder Release-Digest); ein Agent, dessen Anbieter keine anbietet, hat nur das Installationsskript des Anbieters, und Status und geführte Einrichtung sagen das. `vendor-script` nimmt das Installationsskript des Anbieters (oder sein npm-Paket) auch dort, wo es einen geprüften Weg gibt: Es läuft nur im Wartungslauf, in einer Sandbox ohne Projekt mit eigenem leerem Home, und ihm wird über TLS vertraut wie der Anleitung des Anbieters, ohne eigene Prüfung des Hintergrunddienstes. Im Profil im Repository gesperrt.
+    #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
+    pub install: AgentInstall,
+}
+
+/// Wie ein Agent in Isolation installiert wird (`agents.<id>.install`,
+/// GitHub #202).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentInstall {
+    /// Der geprüfte Weg, wo der Anbieter eine Prüfung anbietet.
+    #[default]
+    Verified,
+    /// Das Installationsskript oder npm-Paket des Anbieters, nur im
+    /// Wartungslauf.
+    VendorScript,
+}
+
+impl AgentInstall {
+    /// Der Name, wie ihn `config.toml` und `humanitl config set` schreiben.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Verified => "verified",
+            Self::VendorScript => "vendor-script",
+        }
+    }
+}
+
+impl AgentsConfig {
+    /// `agents.<id>.install` eines Agenten; ein unbekannter Agent nimmt die
+    /// Vorgabe `verified` (GitHub #202).
+    #[must_use]
+    pub fn install(&self, agent: &str) -> AgentInstall {
+        self.settings(agent)
+            .map_or(AgentInstall::default(), |settings| settings.install)
+    }
 }
 
 /// Der Wert einer eigenen Option eines Agenten (`agents.<id>.options.<name>`,
@@ -331,6 +368,7 @@ impl Default for AgentSourceSettings {
             inference: AgentInference::default(),
             api_key_ref: None,
             options: BTreeMap::new(),
+            install: AgentInstall::default(),
         }
     }
 }

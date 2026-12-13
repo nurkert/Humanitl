@@ -53,7 +53,12 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
-/// `66` seit dem eigenen Schlüssel je Agent (GitHub #199):
+/// `67` seit dem Installationsskript des Anbieters als zweitem Weg der
+/// Installation in Isolation (GitHub #202): `AgentDepot.install_anchor` sagt,
+/// woran eine Installation hängt (Signatur, Prüfsummen, Release-Digest oder
+/// das Skript des Anbieters), `AgentDepot.install_path` den wirksamen Wert
+/// von `agents.<id>.install`.
+/// `66` war der eigene Schlüssel je Agent (GitHub #199):
 /// `LlmKeyRequest.agent` legt den Schlüssel eines Agenten ab und richtet
 /// `agents.<id>.api_key_ref` darauf, `AgentCapabilities.own_key` sagt, ob
 /// ein Agent einen nimmt, und `AgentDepot.key_origin` und `.key_ref`, woher
@@ -374,7 +379,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 66;
+pub const PROTO_MINOR: u32 = 67;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).

@@ -70,6 +70,7 @@ const RECIPE: DepotRecipe = DepotRecipe {
     credential_file: Some(".credentials.json"),
     install: None,
     install_refused: None,
+    vendor: None,
     config_refused: None,
     login: LoginFlow::DeviceCode,
     credential_format: Some(FORMAT),

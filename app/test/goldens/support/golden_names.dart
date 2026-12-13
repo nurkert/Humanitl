@@ -160,4 +160,8 @@ const List<String> goldenNames = <String>[
   'start_fresh_install_1400',
   'start_fresh_install_failed_1000',
   'start_fresh_install_failed_1400',
+  // agents_golden_test.dart and agent_setup_golden_test.dart (GitHub #202):
+  // the anchor of an install.
+  'settings_agents_install_anchors',
+  'start_agent_setup_install_vendor_script_1000',
 ];

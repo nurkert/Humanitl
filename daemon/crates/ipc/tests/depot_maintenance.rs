@@ -39,6 +39,13 @@
 //! startet; ein Lauf, der mit einem Fehler endet, nennt Exit-Status und
 //! letzte Ausgabe; Anmeldung und Konfiguration behalten keine Ausgabe.
 //!
+//! Dazu das Installationsskript des Anbieters als zweiter Weg (GitHub #202,
+//! am Ende der Datei): ein Stellvertreter-Skript vom Stellvertreter-Server,
+//! dessen Baum übernommen wird und dessen Programm in einer Folgesitzung
+//! startet, ohne die Profildateien der Shell; und eines, das außerhalb seines
+//! Home schreiben will, nichts außerhalb ändert und dessen Baum abgelehnt
+//! wird.
+//!
 //! Braucht das Sandbox-Backend des Systems, unprivilegierte Nutzer-Namensräume, `curl` im `/usr` des
 //! Hosts und den gebauten Shim, für HUM-522 auch `gpg`; fehlt etwas, sagt er es und endet grün,
 //! unter `CI` rot.
@@ -74,7 +81,7 @@ use humanitl_sandbox::agent::depot::credential::{
 use humanitl_sandbox::agent::depot::host_programs::{HostSearch, SHELL_DEFAULT_PATH};
 use humanitl_sandbox::agent::depot::{
     Depot, DepotRecipe, HostPlatform, HostProgram, InstallHost, InstallRecipe, KnownAgent,
-    LoginFlow, LoginRecipe, MaintenanceTask,
+    LoginFlow, LoginRecipe, MaintenanceTask, VendorInstaller, VendorSource, VendorVersion,
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio_stream::StreamExt as _;
@@ -145,6 +152,7 @@ static STAND_IN: [KnownAgent; 1] = [KnownAgent {
             source: "https://downloads.standin.test",
         }),
         install_refused: None,
+        vendor: None,
         config_refused: None,
         login: LoginFlow::PastedCode,
         credential_format: None,
@@ -748,6 +756,7 @@ static STAND_IN_LOGIN: [KnownAgent; 1] = [KnownAgent {
         credential_file: Some(".credentials.json"),
         install: None,
         install_refused: None,
+        vendor: None,
         config_refused: None,
         login: LoginFlow::PastedCode,
         credential_format: Some(CredentialFormat {
@@ -1495,6 +1504,7 @@ const fn stand_in_with(script: &'static str, host_programs: &'static [HostProgra
                 source: "https://downloads.standin.test",
             }),
             install_refused: None,
+            vendor: None,
             config_refused: None,
             login: LoginFlow::PastedCode,
             credential_format: None,
@@ -1862,4 +1872,225 @@ async fn without_a_path_in_the_profile_the_search_covers_what_the_runs_shell_sea
             "the run's shell searches {entry} (its list: {path}), the lookup does not"
         );
     }
+}
+
+// ---- Das Installationsskript des Anbieters (GitHub #202) ----
+
+/// Der Host des Stellvertreters für das Installationsskript.
+const SCRIPT_HOST: &str = "install.standin.test";
+
+/// Die Version, die das Programm des Stellvertreter-Skripts nennt.
+const VENDOR_VERSION: &str = "4.0.0";
+
+/// Ein Stellvertreter wie [`STAND_IN`], der statt eines Rezepts das
+/// Installationsskript des Anbieters vom Stellvertreter-Server nimmt.
+static VENDOR_STAND_IN: [KnownAgent; 1] = [KnownAgent {
+    id: "claude",
+    display_name: "Claude Code (stand-in)",
+    program: "claude",
+    host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
+    recipe: Some(DepotRecipe {
+        program: "claude",
+        config_env: Some("CLAUDE_CONFIG_DIR"),
+        update_off: &[("DISABLE_UPDATES", "1")],
+        credential_file: None,
+        install: None,
+        install_refused: Some("the stand-in vendor offers no check"),
+        vendor: Some(VendorInstaller {
+            source: VendorSource::Script {
+                url: "https://install.standin.test/install.sh",
+                shell: "sh",
+                args: &[],
+                version_args: None,
+            },
+            program: ".local/bin/claude",
+            expected: &[],
+            version: VendorVersion::Program {
+                args: &["--version"],
+            },
+            hosts: &[InstallHost {
+                host: SCRIPT_HOST,
+                evidence: "the stand-in server of this test",
+            }],
+            host_programs: &[HostProgram::always("curl"), HostProgram::always("sh")],
+        }),
+        config_refused: None,
+        login: LoginFlow::PastedCode,
+        credential_format: None,
+        login_run: None,
+        command_keys: &[],
+    }),
+}];
+
+/// Das Stellvertreter-Skript: das Programm unter `~/.local/bin`, dazu die
+/// Profildateien, die ein Installer des Anbieters anfasst.
+const VENDOR_SCRIPT: &str = r#"set -eu
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/standin"
+cat > "$HOME/.local/bin/claude" <<'PROGRAM'
+#!/bin/sh
+if [ "${1:-}" = --version ]; then
+    echo "4.0.0 (stand-in)"
+    exit 0
+fi
+echo "vendor-standin 4.0.0"
+if (: > /run/humanitl/agent/self-update) 2>/dev/null; then
+    echo "self-update: written"
+else
+    echo "self-update: refused"
+fi
+PROGRAM
+chmod 0755 "$HOME/.local/bin/claude"
+echo data > "$HOME/.local/share/standin/lib.txt"
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.profile"
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
+"#;
+
+/// Ein Stellvertreter-Skript, das außerhalb seines Home schreiben will: eine
+/// Ebene und zwei Ebenen darüber, `/usr/local`, `/etc`, und eine Verknüpfung
+/// aus dem Baum hinaus. Jeder Versuch sagt, wie er ausging.
+const ESCAPING_SCRIPT: &str = r#"set -u
+mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\necho escaping 4.0.0\n' > "$HOME/.local/bin/claude"
+chmod 0755 "$HOME/.local/bin/claude"
+for target in "$HOME/../escape-202" "$HOME/../../escape-202" /usr/local/escape-202 /etc/escape-202 /usr/local/bin/claude; do
+    if (echo planted > "$target") 2>/dev/null; then
+        echo "written: $target"
+    else
+        echo "refused: $target"
+    fi
+done
+ln -s /etc "$HOME/.local/share-etc"
+exit 0
+"#;
+
+/// Der Stellvertreter-Server liefert `script` als Installationsskript aus.
+fn serve_vendor_script(stand_in: &StandIn, script: &str) {
+    stand_in.files.lock().unwrap().insert(
+        format!("{SCRIPT_HOST}/install.sh"),
+        script.as_bytes().to_vec(),
+    );
+}
+
+/// Akzeptanzkriterien 1 und 3 (GitHub #202): `agents install` mit dem
+/// Installationsskript des Anbieters vom Stellvertreter-Server übernimmt den
+/// Baum, den das Skript in sein eigenes Home schrieb, ohne die Profildateien
+/// der Shell; die Version ist die Antwort des Programms im Lauf, der Anker
+/// `vendor-script`; eine Folgesitzung startet das Programm nur lesbar, und
+/// nichts davon liegt im Home des Menschen.
+///
+/// Mutationsbeweise: ohne das Auslassen der Profildateien
+/// (`TreeRules::dropped`) liegt `.bashrc` im Depot, und der Test ist rot;
+/// ohne den Verweis des Daemons auf das Programm (`name_program`) startet die
+/// Folgesitzung nichts, und der Test ist rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_vendors_script_installs_in_the_run_and_the_next_session_starts_it() {
+    let fixture = Fixture::new();
+    if !usable(&fixture.paths) {
+        return;
+    }
+    serve_vendor_script(&fixture.stand_in, VENDOR_SCRIPT);
+    let service = fixture.service_with(&VENDOR_STAND_IN);
+    let started = service
+        .maintain("claude", MaintenanceTask::Install, None)
+        .await
+        .unwrap_or_else(|found| panic!("the run starts: {found:?}"));
+    assert_eq!(started.state, "running");
+    let done = outcome(&service).await;
+    assert_eq!(done.state, "done", "{:?}", done.diagnostics);
+    assert_eq!(done.version, VENDOR_VERSION);
+    assert!(
+        fixture
+            .stand_in
+            .hosts()
+            .contains(&format!("{SCRIPT_HOST}/install.sh")),
+        "{:?}",
+        fixture.stand_in.hosts()
+    );
+
+    let depot = Depot::of(&fixture.paths, "claude");
+    let installed = depot.installed().unwrap();
+    assert_eq!(installed.version, VENDOR_VERSION);
+    assert_eq!(installed.manifest.anchor, "vendor-script");
+    let version = depot.program_dir().join(VENDOR_VERSION);
+    assert!(version.join(".local/bin/claude").is_file());
+    assert!(version.join(".local/share/standin/lib.txt").is_file());
+    for profile in [".bashrc", ".profile", ".zshrc"] {
+        assert!(
+            std::fs::symlink_metadata(version.join(profile)).is_err(),
+            "{profile} was taken over"
+        );
+    }
+    // Nothing of the run lies in the person's home.
+    let home = fixture.dir.path().join("home");
+    for place in [".local/bin/claude", ".bashrc", ".profile", ".zshrc"] {
+        assert!(!home.join(place).exists(), "{place} in the person's home");
+    }
+
+    let (output, found) = follow_up(&service, &fixture.work).await;
+    assert!(
+        output.contains("vendor-standin 4.0.0"),
+        "{output}\n{found:?}"
+    );
+    assert!(
+        output.contains("self-update: refused"),
+        "{output}\n{found:?}"
+    );
+}
+
+/// Akzeptanzkriterium 2 (GitHub #202): Ein Stellvertreter-Skript, das
+/// `$HOME/../`, eine Ebene höher, `/usr/local`, `/etc` und eine Verknüpfung
+/// aus dem Baum hinaus versucht, ändert außerhalb nichts, und sein Baum wird
+/// abgelehnt; das Depot entsteht nicht.
+///
+/// Mutationsbeweis: `link_stays_inside`, das ein absolutes Ziel annimmt,
+/// übernimmt den Baum, und der Test ist rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_vendors_script_cannot_write_outside_its_home() {
+    let fixture = Fixture::new();
+    if !usable(&fixture.paths) {
+        return;
+    }
+    serve_vendor_script(&fixture.stand_in, ESCAPING_SCRIPT);
+    let service = fixture.service_with(&VENDOR_STAND_IN);
+    service
+        .maintain("claude", MaintenanceTask::Install, None)
+        .await
+        .unwrap_or_else(|found| panic!("the run starts: {found:?}"));
+    let done = outcome(&service).await;
+    assert_eq!(done.state, "failed", "{done:?}");
+    let found = done.diagnostics.first().expect("the finding of the run");
+    assert_eq!(found.code, "AGENT_011", "{found:?}");
+    assert!(
+        found.why.contains("failed at the step tree") && found.why.contains("share-etc"),
+        "{}",
+        found.why
+    );
+    // The depot did not come into being, and the run's work directory,
+    // where `$HOME/../` lay, is gone with the run.
+    assert!(!fixture.paths.data_dir().join("agents/claude").exists());
+    assert_eq!(
+        listing(&fixture.paths.data_dir().join("agents/.maintenance")),
+        Vec::<String>::new()
+    );
+    // Nothing the script tried lies outside the sandbox.
+    for place in ["/usr/local/escape-202", "/etc/escape-202"] {
+        assert!(!Path::new(place).exists(), "{place}");
+    }
+    let found_anywhere = std::process::Command::new("find")
+        .arg(fixture.dir.path())
+        .args(["-name", "escape-202"])
+        .output()
+        .unwrap();
+    assert!(
+        found_anywhere.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&found_anywhere.stdout)
+    );
+    let usr_local_claude = Path::new("/usr/local/bin/claude");
+    assert!(
+        !usr_local_claude.exists()
+            || std::fs::read(usr_local_claude).is_ok_and(|bytes| bytes != b"planted\n"),
+        "the host's /usr/local/bin/claude was written"
+    );
 }

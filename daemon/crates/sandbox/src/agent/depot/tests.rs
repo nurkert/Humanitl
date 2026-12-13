@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use humanitl_config::agents::{AgentSource, LockScope, SourceLock};
 use humanitl_config::{Config, Env, Paths, WorkMode};
-use humanitl_core::diagnostics::codes::{AGENT_008, AGENT_015, AGENT_017};
+use humanitl_core::diagnostics::codes::{AGENT_008, AGENT_017};
 use humanitl_core::ids::SessionId;
 
 use super::store::tests::filled;
@@ -156,10 +156,11 @@ fn a_depot_agent_that_is_not_installed_is_agent_008() {
     assert_eq!(found.code, AGENT_008);
 }
 
-/// `agents.pi.source = "depot"` loads, the start says `AGENT_015` (`OpenCode`
-/// has a recipe since #110).
+/// `agents.pi.source = "depot"` loads; since GitHub #202 pi has a recipe
+/// (the vendor's npm package), so a start without an install says
+/// `AGENT_008` with the install command, not `AGENT_015`.
 #[test]
-fn an_agent_without_a_recipe_is_agent_015_at_the_start() {
+fn pi_from_the_depot_without_an_install_is_agent_008() {
     let fx = Fixture::new();
     let command = vec![OsString::from("pi")];
     let found = plan_session(&DepotInput {
@@ -174,7 +175,13 @@ fn an_agent_without_a_recipe_is_agent_015_at_the_start() {
         keys: None,
     })
     .unwrap_err();
-    assert_eq!(found.code, AGENT_015);
+    assert_eq!(found.code, AGENT_008);
+    assert_eq!(
+        found.fix,
+        Some(humanitl_core::FixAction::CopyCommand(
+            "humanitl agents install pi".to_owned()
+        ))
+    );
 }
 
 /// A shell of the caller starts beside an unavailable depot agent; the
@@ -276,9 +283,6 @@ fn every_named_host_program_is_agent_017() {
         for command in [
             vec!["/usr/local/bin/claude"],
             vec![link.as_str()],
-            // An agent without a depot recipe (`codex` has one since HUM-515,
-            // `agy` since HUM-517).
-            vec!["pi"],
             vec!["/home/u/.local/bin/claude", "-p"],
         ] {
             let (command, depot) = depot_session(&fx, &config, &lock, &command, true);

@@ -41,6 +41,7 @@ const fn stand_in(install: &InstallRecipe) -> DepotRecipe {
         credential_file: None,
         install: Some(*install),
         install_refused: None,
+        vendor: None,
         config_refused: None,
         login: LoginFlow::ApiKeyOnly,
         credential_format: None,

@@ -376,12 +376,19 @@ impl Inner {
         task: MaintenanceTask,
         version: Option<&str>,
     ) -> Result<Result<Staged, v1::AgentMaintenance>, Diagnostic> {
+        // The configuration first: it chooses the install path
+        // (`agents.<id>.install`, GitHub #202).
+        let config = self
+            .resolver
+            .resolve(&SessionRequest::default())
+            .map(|resolved| resolved.config)?;
         let request = MaintenanceRequest {
             paths: &self.paths,
             agent: entry.id,
             task,
             version,
             session: self.session,
+            install: config.agents.install(entry.id),
         };
         let run = match depot_maintenance::prepare_known(&request, entry)? {
             Maintenance::Run(run) => run,
@@ -399,10 +406,6 @@ impl Inner {
                 }));
             }
         };
-        let config = self
-            .resolver
-            .resolve(&SessionRequest::default())
-            .map(|resolved| resolved.config)?;
         let mut prepared = self.maintenance_session(&config, &run)?;
         // GitHub #188: a program of the host the run will not find refuses
         // the start. As the plan's refusal it comes after the backend's own
