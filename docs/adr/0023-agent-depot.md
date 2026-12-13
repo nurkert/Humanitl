@@ -557,8 +557,10 @@ release of Humanitl, and the depot core would name agents); taking over the whol
 the profile files (they would carry the script's `PATH` changes into nothing that reads them,
 and a profile is the classic place to persist).
 
-The contract test of every agent (GitHub #201) does not exist yet; it is to run this path with a
-stand-in installer for every agent that declares one, as the end-to-end test of #202 does for one.
+The contract test of every agent (GitHub #201, `daemon/crates/ipc/tests/agent_contract.rs`) runs
+this path for every registered agent with a stand-in installer at the address of the real recipe; an
+npm package is replaced there by a script that writes the same files, and the job `clean-machine`
+runs the real `npm` against a stand-in registry.
 
 ## Amendment 2026-12-13: a sign-in may be a token the background service keeps (GitHub #191)
 

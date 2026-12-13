@@ -6713,6 +6713,48 @@ Durchgang mit der KI über die ganze Liste.
      fragt (Theme, Vertrauen in `/work`, Anmeldung), und ob es ohne
      Anmeldebildschirm bis zum Prompt kommt; danach `humanitl agents
      logout claude` und ob die nächste Sitzung ohne Token startet.
+8. GitHub #201, der Vertragstest jedes Agenten: je echtem Agenten einmal
+   der Weg, den der Test mit dem Stellvertreter geht
+   (`tests/agent-contract/stand-ins/<id>.sh`), am eigenen Rechner mit dem
+   echten Programm: Installation in Isolation, Anmeldung in der erklärten
+   Form, zwei Sitzungen nacheinander ohne neue Anmeldung, und die Fragen,
+   die der echte Agent beim ersten Start stellt. Wo der echte Agent anders
+   antwortet als sein Stellvertreter, wird der Stellvertreter angepasst
+   und der Test mit ihm; die Ergebnisse mit Datum und Version kommen in
+   `docs/guides/agent-depot.md` (Abschnitt „What the contract test proves
+   and what the walkthrough measures"). Ohne echtes Konto oder ohne
+   Schlüssel bleibt der Punkt offen, nichts wird geschätzt.
+   - **Claude Code**: `humanitl agents source claude depot`, `humanitl
+     agents install claude` (Signatur geprüft) und einmal mit
+     `agents.claude.install = "vendor-script"`; `humanitl agents login
+     claude` (überschneidet sich mit Punkt 7); zweimal `humanitl go
+     claude`: ob die zweite Sitzung ohne Anmeldung und ohne die Fragen der
+     ersten (Theme, Vertrauen in `/work`) bis zum Prompt kommt, ob das
+     Briefing unter `/etc/claude-code/CLAUDE.md` geladen ist (`/memory`).
+   - **Codex**: `humanitl agents install codex` (Prüfsummen) und einmal über
+     das npm-Paket; `humanitl agents login codex` mit Gerätecode
+     (`auth.openai.com/codex/device`), danach liegt `auth.json` im Depot;
+     zweimal `humanitl go codex`: ob die zweite Sitzung angemeldet startet,
+     welche Fragen der erste Start stellt (Vertrauen, Modellwahl,
+     Hinweise) und ob sie mit der nur lesbaren `config.toml` wiederkommen
+     (überschneidet sich mit Punkt 4).
+   - **OpenCode**: `humanitl agents install opencode` (Digest des Releases);
+     `humanitl agents login opencode`: welche Fragen `opencode auth login`
+     im Terminal des Laufs stellt (Anbieter, Schlüssel) und ob danach
+     `opencode/auth.json` im Depot liegt; zweimal `humanitl go opencode`
+     mit Modellserver und einmal mit `agents.opencode.inference = "own"`;
+     welche Fragen der erste Start stellt.
+   - **pi**: `humanitl agents install pi` über das npm-Paket in Isolation
+     (`npm` und `node` des Rechners); zweimal `humanitl go pi` mit
+     Modellserver: ob pi den Schlüssel aus der Datei nimmt, ohne zu fragen,
+     ob das Briefing `~/.pi/agent/AGENTS.md` geladen ist und welche Fragen
+     der erste Start stellt.
+   - **Antigravity CLI (`agy`)**: `humanitl agents install agy` über das
+     Installationsskript des Anbieters in Isolation; `humanitl agents key
+     set agy` mit einem echten Gemini-Schlüssel; zweimal `humanitl go agy`:
+     ob die zweite Sitzung ohne die Fragen der ersten (Farbschema,
+     Vertrauen in `/work`) startet, ob `~/.gemini/GEMINI.md` geladen ist
+     (überschneidet sich mit Punkt 5).
 
 Weitere Punkte hängen spätere Issues hier an.
 

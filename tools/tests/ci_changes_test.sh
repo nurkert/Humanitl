@@ -21,6 +21,10 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 repo="$work/repo"
 git init -q -b main "$repo"
+# Kein automatisches Packen: Der Fall unreadable_base_diff_runs_everything
+# entfernt ein loses Objekt, und mit mehr Commits packt git sonst von selbst.
+git -C "$repo" config gc.auto 0
+git -C "$repo" config maintenance.auto false
 g() { git -C "$repo" "$@"; }
 put() { # <pfad> <inhalt>
   mkdir -p "$(dirname "$repo/$1")"
@@ -28,6 +32,10 @@ put() { # <pfad> <inhalt>
 }
 put daemon/crates/proxy/src/lib.rs 'pub fn plain() {}'
 put daemon/crates/sandbox/src/lib.rs '#[cfg(target_os = "macos")] mod seat;'
+put daemon/crates/sandbox/src/agent/pi.rs 'pub fn pi() {}'
+put packaging/deb/control.in 'Package: humanitl'
+put tests/agent-contract/stand-ins/pi.sh '#!/bin/sh'
+put .github/workflows/release.yml 'name: release'
 put daemon/Cargo.lock 'version = 4'
 put app/lib/main.dart 'void main() {}'
 put app/lib/platform.dart 'bool get mac => Platform.isMacOS;'
@@ -92,7 +100,7 @@ expect() {
 
 heavy=(rust-check rust-test macos deps-lint proto-lint-and-gen flutter-analyze-test goldens
   escape-tests escape-tests-podman kvm-tests escape-tests-qemu e2e e2e-xvfb e2e-agent e2e-m4 e2e-m4-package
-  parity-check install-script install-linux install-macos)
+  clean-machine parity-check install-script install-linux install-macos)
 all_true=("${heavy[@]/%/=true}")
 # Alles ausser den Jobs des Installationsskripts (HUM-528).
 not_install=()
@@ -154,10 +162,25 @@ expect app_mac_content --base "$base" app_mac -- area-macos=true macos=true
 change app_runner app/macos/Runner/MainFlutterWindow.swift 'class W {}'
 expect app_mac_path --base "$base" app_runner -- macos=true
 change rust_plain daemon/crates/proxy/src/lib.rs 'pub fn plain() { }'
-expect rust_plain_branch --base "$base" rust_plain -- area-rust=true macos=false rust-check=true \
+expect rust_plain_branch --base "$base" rust_plain -- area-rust=true area-agents=false clean-machine=false \
+  macos=false rust-check=true \
   rust-test=true escape-tests=true escape-tests-podman=true kvm-tests=true escape-tests-qemu=true e2e=true e2e-agent=true \
   goldens=false
-expect rust_plain_main --main --base "$base" rust_plain -- macos=true
+expect rust_plain_main --main --base "$base" rust_plain -- macos=true clean-machine=false
+
+# GitHub #201: clean-machine for the agents, packaging, the contract test
+# itself and (through .github/) the release workflow; not for other code.
+change agent daemon/crates/sandbox/src/agent/pi.rs 'pub fn pi() { }'
+expect agent_code --base "$base" agent -- full=false area-agents=true area-rust=true clean-machine=true \
+  e2e-m4-package=true rust-test=true
+change packaging packaging/deb/control.in 'Package: humanitl # x'
+expect packaging --base "$base" packaging -- full=false area-agents=true clean-machine=true e2e-m4-package=true
+change contract_test daemon/crates/ipc/tests/agent_contract.rs '// x'
+expect contract_test --base "$base" contract_test -- full=false area-agents=true clean-machine=true
+change stand_in tests/agent-contract/stand-ins/pi.sh '#!/bin/sh # x'
+expect stand_in --base "$base" stand_in -- full=false area-agents=true clean-machine=true
+change release_workflow .github/workflows/release.yml 'name: release # x'
+expect release_workflow --base "$base" release_workflow -- full=true clean-machine=true
 change rust_mac daemon/crates/sandbox/src/lib.rs 'mod seat;'
 expect rust_mac_old_content --base "$base" rust_mac -- macos=true
 change rust_lock daemon/Cargo.lock 'version = 4 # bumped'

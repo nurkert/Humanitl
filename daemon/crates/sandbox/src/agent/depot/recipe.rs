@@ -2382,10 +2382,10 @@ mod tests {
     /// vendor's installer as the path a person may choose. Each path names
     /// its anchor.
     ///
-    /// The contract test of every agent (GitHub #201) does not exist yet;
-    /// when it comes, it runs this path with a stand-in installer for every
-    /// agent whose recipe declares one (`DepotRecipe::vendor`), as
-    /// `daemon/crates/ipc/tests/depot_maintenance.rs` does for one.
+    /// The contract test of every agent (GitHub #201,
+    /// `daemon/crates/ipc/tests/agent_contract.rs`) runs this path with a
+    /// stand-in installer for every registered agent
+    /// (`DepotRecipe::vendor`), at the address of the real recipe.
     #[test]
     fn pi_and_agy_install_through_the_vendors_installer() {
         use humanitl_config::AgentInstall;
