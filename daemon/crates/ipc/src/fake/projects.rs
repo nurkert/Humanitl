@@ -97,6 +97,23 @@ pub(super) fn answer(
     }
 }
 
+/// Die Untergrenze aller Ebenen außer der Wahl, wie im Daemon (GitHub
+/// #156): die Auflösung ohne `sandbox.min_isolation` der Wahl.
+fn outer_floor(
+    choice: &humanitl_config::ProjectChoice,
+) -> Result<humanitl_sandbox::IsolationLevel, Diagnostic> {
+    let without = humanitl_config::ProjectChoice::from_pairs(
+        choice
+            .iter()
+            .filter(|(key, _)| *key != crate::projects::proposal::MIN_ISOLATION_KEY)
+            .map(|(key, value)| (key.to_owned(), value.to_owned())),
+    )?;
+    let resolved = humanitl_config::load(&Sources::empty().with_project_choice(Some(without)))?;
+    Ok(humanitl_sandbox::IsolationLevel::from(
+        resolved.config.sandbox.min_isolation,
+    ))
+}
+
 /// Der Startvorschlag des Fakes für einen absoluten Ordner oder das Projekt
 /// der Sitzung, mit der Teilwahl der Anfrage.
 fn proposal(
@@ -120,6 +137,7 @@ fn proposal(
         }
     };
     let choice = crate::projects::proposal::merged(None, &asked.values)?;
+    let outer_floor = outer_floor(&choice)?;
     let mut resolved = humanitl_config::load(&Sources::empty().with_project_choice(Some(choice)))?;
     let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
         "XDG_DATA_HOME",
@@ -166,6 +184,7 @@ fn proposal(
         locks: &humanitl_config::PolicyLocks::none(),
         plan: crate::projects::proposal::assumed_plan(config),
         backends: &backends,
+        outer_floor,
         agents,
         agent_rule: pick.map(|pick| pick.rule),
         servers: config

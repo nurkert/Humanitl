@@ -7,12 +7,14 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/client_providers.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/ipc/launch_options.dart';
 import 'package:humanitl/core/time/now.dart';
+import 'package:humanitl/core/ui/project_request.dart';
 import 'package:humanitl/features/shell/shell_screen.dart';
 import 'package:humanitl/features/start/start_screen.dart';
 import 'package:humanitl/features/tray/providers/attention.dart';
@@ -280,5 +282,27 @@ void main() {
     final String body = desktop.notifications.announcements.single.$2;
     expect(body, contains('/home/dev/&lt;b&gt;x&lt;/b&gt; &amp; co'));
     expect(body, isNot(contains('<b>')));
+  });
+
+  testWidgets('"Change for this project…" on the isolation tab opens the '
+      'start choice of the known project and starts nothing (GitHub #156)', (
+    WidgetTester tester,
+  ) async {
+    // Mutationsbeweis: `_open` ohne den Zweig für `change` markiert das
+    // Projekt nur unter „Zuletzt", und der Erststart-Bildschirm fehlt.
+    final _Client client = _Client();
+    await _pump(tester, client);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(StartScreen)),
+    );
+
+    container
+        .read(projectRequestProvider.notifier)
+        .changeChoice('/home/dev/api');
+    await _settle(tester);
+
+    expect(find.byKey(const Key('first-start')), findsOneWidget);
+    expect(client.proposalCalls.last.$2, 'p-api');
+    _nothingStarted(client);
   });
 }

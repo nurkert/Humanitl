@@ -3981,8 +3981,13 @@ oder der laufenden Sitzung. Gespeichert wird nichts.
 **Felder** in der Reihenfolge des Bildschirms: `agent` (`agent.adapter`),
 `folder_mode` (`sandbox.mode` und `sandbox.work_mode`: `disposable` =
 `disposable`+`rw`, `rw` = `direct`+`rw`, `ro` = `direct`+`ro`), `isolation`
-(`sandbox.backend`: `shared_kernel` behält ein Backend über dem geteilten Kern
-oder nimmt `auto`, `kernel` nennt das VM-Backend), `ask_mode`
+(`sandbox.backend` und `sandbox.min_isolation`, seit GitHub #156 je Stufe eine
+Option mit ihrem Namen als Wert, `policy`, `namespaces`, `kernel`, von schwach
+nach stark: die Stufe des Systems behält ein Backend über dem geteilten Kern
+oder nimmt `auto`, `kernel` nennt das VM-Backend, und jede schreibt ihre Stufe
+als `sandbox.min_isolation`; die Stufe, die es auf dieser Art System nicht
+gibt, steht ohne Paare mit `SANDBOX_034` da; eine gesperrte Untergrenze fällt
+aus den Paaren und sperrt das Feld nicht), `ask_mode`
 (`hold.ask_mode`), `llm_server` (`llm.server`, die gespeicherten Server),
 `profile` (`sandbox.profile`, die Sandbox-Profile, die ein Start fände). Jede
 Option trägt die Paare, die `save_choice` nimmt; ein Schlüssel des Felds, der

@@ -32,7 +32,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/config_providers.dart';
 import '../../../core/ui/cloud_inference_tag.dart';
+import '../../../core/ipc/sandbox_backends_feed.dart';
 import '../../../core/ui/hover_label.dart';
+import '../../../core/ui/isolation_level_cards.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../providers/first_start.dart';
@@ -431,12 +433,15 @@ class _Fields extends StatelessWidget {
           for (final (int index, ProposalField field)
               in proposal.fields.indexed) ...<Widget>[
             if (index > 0) const HHairline(),
-            _FieldRow(
-              field: field,
-              enabled: enabled,
-              sourceNotes: !sourceField,
-              commandSet: commandSet,
-            ),
+            if (field.id == 'isolation')
+              _IsolationRow(field: field, enabled: enabled)
+            else
+              _FieldRow(
+                field: field,
+                enabled: enabled,
+                sourceNotes: !sourceField,
+                commandSet: commandSet,
+              ),
           ],
         ],
       ),
@@ -705,6 +710,138 @@ class _FieldRow extends ConsumerWidget {
     }
     final DiagnosticText text = DiagnosticL10n.resolve(reasons.first, l10n);
     return text.causeWithOriginal(l10n);
+  }
+}
+
+/// The field "Isolation" as the three isolation level cards (GitHub #156).
+///
+/// The cards show what `SandboxBackends` says about each level; which level
+/// can be chosen here and what choosing it writes are the daemon's proposal:
+/// each option of the field carries the name of its level as its value and
+/// the pairs `sandbox.backend` and `sandbox.min_isolation`. A card is chosen
+/// with the option of its level, through the same `choose` as every other
+/// field, and "Start" saves the pairs (`Projects.save_choice`). Without an
+/// answer of `SandboxBackends` (a daemon before it, or none yet) the field
+/// stays the segmented row of the other fields.
+class _IsolationRow extends ConsumerWidget {
+  const _IsolationRow({required this.field, required this.enabled});
+
+  final ProposalField field;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final SandboxBackendList? list = ref
+        .watch(sandboxBackendsProvider(null))
+        .value;
+    final Map<IsolationLevel, ProposalOption> byLevel =
+        <IsolationLevel, ProposalOption>{
+          for (final ProposalOption option in field.options)
+            for (final IsolationLevel level in IsolationLevel.values)
+              if (level.name == option.value) level: option,
+        };
+    // Ohne Liste, oder von einem Daemon, dessen Optionen noch keine Stufe
+    // nennen (vor GitHub #156: `shared_kernel`), bleibt das Feld die Zeile
+    // mit Segmenten.
+    if (list == null || byLevel.isEmpty) {
+      return _FieldRow(
+        field: field,
+        enabled: enabled,
+        sourceNotes: false,
+        commandSet: false,
+      );
+    }
+    final SettingsLock? lock = field.lock;
+    final IsolationMinimumSource? floorSource = isolationMinimumSourceOfOrigin(
+      l10n,
+      ref.watch(configProvider).value?.origins['sandbox.min_isolation'],
+    );
+    final FirstStartNotifier notifier = ref.read(firstStartProvider.notifier);
+    return Padding(
+      key: Key('first-start-field-${field.id}'),
+      padding: EdgeInsets.symmetric(
+        horizontal: tokens.spacing.x4,
+        vertical: tokens.spacing.x3,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Padding(
+            // Die Beschriftung steht auf der Mitte der Titelzeile der ersten
+            // Karte (Rahmen, Innenabstand, Zeile), wie in den anderen Zeilen
+            // auf der Mitte ihres Controls.
+            padding: EdgeInsets.only(top: 1 + tokens.spacing.x2),
+            child: SizedBox(
+              width: _labelColumn,
+              height: tokens.sizes.hitMin,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  fieldLabel(l10n, field.id),
+                  style: tokens.typography.ui13
+                      .copyWith(fontWeight: FontWeight.w600)
+                      .tinted(tokens.colors.fg1),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                IsolationLevelCards(
+                  key: const Key('first-start-options-isolation'),
+                  keyPrefix: 'first-start-isolation',
+                  list: list,
+                  selected: byLevel.entries
+                      .where(
+                        (MapEntry<IsolationLevel, ProposalOption> e) =>
+                            e.value.value == field.value,
+                      )
+                      .map(
+                        (MapEntry<IsolationLevel, ProposalOption> e) => e.key,
+                      )
+                      .firstOrNull,
+                  writes: SettingLevel.thisProject,
+                  minimumSource: floorSource,
+                  // Warum der Daemon eine Stufe hier nicht anbietet, auch
+                  // wenn eines ihrer Backends starten könnte.
+                  refusals: <IsolationLevel, Diagnostic>{
+                    for (final MapEntry<IsolationLevel, ProposalOption> e
+                        in byLevel.entries)
+                      if (!e.value.available && e.value.reasons.isNotEmpty)
+                        e.key: e.value.reasons.first,
+                  },
+                  choosable: <IsolationLevel>{
+                    for (final MapEntry<IsolationLevel, ProposalOption> e
+                        in byLevel.entries)
+                      if (e.value.available) e.key,
+                  },
+                  enabled: enabled && lock == null,
+                  onSelect: (IsolationLevel level) {
+                    if (byLevel[level] case final ProposalOption option) {
+                      unawaited(notifier.choose(field, option));
+                    }
+                  },
+                ),
+                if (lock != null)
+                  Padding(
+                    padding: EdgeInsets.only(top: tokens.spacing.x2),
+                    child: _Note(
+                      key: Key('first-start-locked-${field.id}'),
+                      glyph: HGlyph.lock,
+                      color: tokens.colors.fg2,
+                      text: l10n.firstStartLockedBy(lock.lockedBy),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

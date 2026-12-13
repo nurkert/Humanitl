@@ -108,7 +108,7 @@ void main() {
     expect(client.proposalCalls.single.$1, '/home/dev/fresh');
     expect(
       tester.widget<Text>(find.byKey(const Key('first-start-defaults'))).data,
-      'Claude Code on this computer · Working copy · Namespaces · '
+      'Claude Code on this computer · Working copy · Namespaces (shared kernel) · '
       'ask in the app · model server local · profile default',
     );
     // Die Felder stehen erst hinter „Anpassen…".
@@ -146,37 +146,213 @@ void main() {
     expect(find.byType(ShellScreen), findsOneWidget);
   });
 
-  testWidgets('an isolation level that is not available stands visible, '
-      'disabled and with its reason; tapping it asks nothing', (
+  testWidgets('the field Isolation is the three level cards; a level that '
+      'is not available stands with its reason, and tapping it asks nothing', (
     WidgetTester tester,
   ) async {
-    // Mutationsbeweis: `enabled: option.available` in `_FieldRow` durch
-    // `enabled: true` ersetzt färbt den Test rot.
-    final FakeDaemonClient client = _client();
+    // Mutationsbeweis: `choosable` in `_IsolationRow` aus allen Optionen
+    // statt aus den verfügbaren gebaut lässt den Tipp auf „Own kernel"
+    // fragen, und der Test ist rot.
+    final FakeDaemonClient client = _client()
+      ..sandboxBackendList = const SandboxBackendList(
+        minIsolation: IsolationLevel.policy,
+        autoBackend: DoctorCheckId.sandboxTool,
+        backends: <SandboxBackendInfo>[
+          SandboxBackendInfo(
+            name: DoctorCheckId.sandboxTool,
+            isolation: IsolationLevel.namespaces,
+            available: true,
+            selected: true,
+          ),
+          FakeSandboxBackends.kernelBackendUnavailable,
+        ],
+      );
     await _pump(tester, client);
     await _openNew(tester);
     await _customize(tester);
 
     expect(find.byKey(const Key('first-start-field-isolation')), findsOne);
-    expect(_segment(tester, 'isolation', 'Namespaces').enabled, isTrue);
-    expect(_segment(tester, 'isolation', 'Own kernel').enabled, isFalse);
-    final Text reason = tester.widget<Text>(
+    for (final String level in <String>['policy', 'namespaces', 'kernel']) {
+      expect(find.byKey(Key('first-start-isolation-$level')), findsOne);
+    }
+    expect(
       find.descendant(
-        of: find.byKey(const Key('first-start-reason-isolation-kernel')),
-        matching: find.byType(Text),
+        of: find.byKey(const Key('first-start-isolation-kernel-state')),
+        matching: find.text('Not on this computer'),
       ),
+      findsOne,
     );
-    expect(reason.data, startsWith('Own kernel: '));
-    expect(reason.data, contains('/dev/kvm'));
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const Key('first-start-isolation-kernel-reason')),
+          )
+          .data,
+      contains('/dev/kvm'),
+    );
 
     final int asked = client.proposalCalls.length;
+    await tester.ensureVisible(
+      find.byKey(const Key('first-start-isolation-kernel-sentence')),
+    );
+    await tester.pump();
     await tester.tap(
-      find.descendant(
-        of: find.byKey(const Key('first-start-options-isolation')),
-        matching: find.text('Own kernel'),
-      ),
+      find.byKey(const Key('first-start-isolation-kernel-sentence')),
       warnIfMissed: false,
     );
+    await _settle(tester);
+    expect(client.proposalCalls, hasLength(asked));
+  });
+
+  testWidgets('choosing Own kernel saves the floor and the backend of the '
+      'level in the project choice', (WidgetTester tester) async {
+    // Mutationsbeweis: Die Option „Own kernel" nur mit `sandbox.backend`
+    // (ohne das Paar `sandbox.min_isolation`, im Daemon wie im Fake) lässt
+    // die letzte Prüfung rot werden.
+    final FakeDaemonClient client = _client()..proposalKernelAvailable = true;
+    await _pump(tester, client);
+    await _openNew(tester);
+    await _customize(tester);
+
+    final Finder kernel = find.byKey(
+      const Key('first-start-isolation-kernel-sentence'),
+    );
+    await tester.ensureVisible(kernel);
+    await tester.pump();
+    await tester.tap(kernel);
+    await _settle(tester);
+    expect(
+      client.proposalCalls.last.$3,
+      containsAll(<ChoiceValue>[
+        const ChoiceValue(
+          'sandbox.backend',
+          FakeSandboxBackends.kernelBackendName,
+        ),
+        const ChoiceValue('sandbox.min_isolation', 'kernel'),
+      ]),
+    );
+    await tester.ensureVisible(find.byKey(const Key('first-start-start')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('first-start-start')));
+    await _settle(tester);
+
+    expect(client.savedChoices, hasLength(1));
+    final List<ChoiceValue> saved = client.savedChoices.single.$3;
+    expect(
+      saved,
+      contains(
+        const ChoiceValue(
+          'sandbox.backend',
+          FakeSandboxBackends.kernelBackendName,
+        ),
+      ),
+    );
+    expect(
+      saved,
+      contains(const ChoiceValue('sandbox.min_isolation', 'kernel')),
+    );
+  });
+
+  testWidgets('a minimum the company policy sets holds the weaker level back '
+      'and names the company', (WidgetTester tester) async {
+    // Mutationsbeweis: `writes` des Felds auf `SettingLevel.company`
+    // gesetzt (das Minimum gälte als eigenes) lässt die Zeile mit der Ebene
+    // verschwinden, und der Test ist rot.
+    const Diagnostic below = Diagnostic(
+      code: DiagnosticCodes.belowIsolationFloor,
+      severity: Severity.blocking,
+      why:
+          'the backend of the system isolates at namespaces, below the floor '
+          'kernel',
+    );
+    final FakeDaemonClient client = _client()
+      ..proposalKernelAvailable = true
+      ..proposalOuterFloor = IsolationLevel.kernel
+      ..configValues = const ConfigValues(
+        origins: <String, String>{'sandbox.min_isolation': 'policy'},
+      )
+      ..sandboxBackendList = const SandboxBackendList(
+        minIsolation: IsolationLevel.kernel,
+        autoBackend: DoctorCheckId.sandboxTool,
+        backends: <SandboxBackendInfo>[
+          SandboxBackendInfo(
+            name: DoctorCheckId.sandboxTool,
+            isolation: IsolationLevel.namespaces,
+            selected: true,
+            diagnostics: <Diagnostic>[below],
+          ),
+          SandboxBackendInfo(
+            name: FakeSandboxBackends.kernelBackendName,
+            isolation: IsolationLevel.kernel,
+            available: true,
+          ),
+        ],
+      );
+    await _pump(tester, client);
+    await _openNew(tester);
+    await _customize(tester);
+
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(
+              const Key('first-start-isolation-namespaces-minimum-source'),
+            ),
+          )
+          .data,
+      contains('Company (locked)'),
+    );
+    final int asked = client.proposalCalls.length;
+    await tester.ensureVisible(
+      find.byKey(const Key('first-start-isolation-namespaces-sentence')),
+    );
+    await tester.pump();
+    await tester.tap(
+      find.byKey(const Key('first-start-isolation-namespaces-sentence')),
+      warnIfMissed: false,
+    );
+    await _settle(tester);
+    expect(client.proposalCalls, hasLength(asked));
+  });
+
+  testWidgets('a minimum from the profile in the repository holds Namespaces '
+      'back and names the profile', (WidgetTester tester) async {
+    // Mutationsbeweis: `isolationMinimumSourceOfOrigin` mit `choice: true`
+    // für `profile_project` lässt die Zeile mit der Herkunft fehlen.
+    final FakeDaemonClient client = _client()
+      ..proposalKernelAvailable = true
+      ..proposalOuterFloor = IsolationLevel.kernel
+      ..configValues = const ConfigValues(
+        origins: <String, String>{'sandbox.min_isolation': 'profile_project'},
+      );
+    await _pump(tester, client);
+    await _openNew(tester);
+    await _customize(tester);
+
+    final Finder namespaces = find.byKey(
+      const Key('first-start-isolation-namespaces-sentence'),
+    );
+    await tester.ensureVisible(namespaces);
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('first-start-isolation-namespaces-state')),
+        matching: find.text('Below the minimum'),
+      ),
+      findsOne,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(
+              const Key('first-start-isolation-namespaces-minimum-source'),
+            ),
+          )
+          .data,
+      contains('from the repository'),
+    );
+    final int asked = client.proposalCalls.length;
+    await tester.tap(namespaces, warnIfMissed: false);
     await _settle(tester);
     expect(client.proposalCalls, hasLength(asked));
   });

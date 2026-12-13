@@ -23,7 +23,16 @@ import 'session_view.dart';
 /// One request of `humanitl app`.
 final class ProjectRequest {
   /// Creates the request for [path]; empty means no preselection.
-  const ProjectRequest({required this.path, required this.serial});
+  const ProjectRequest({
+    required this.path,
+    required this.serial,
+    this.change = false,
+  });
+
+  /// Whether the request opens the start choice of the project at [path]
+  /// ("Change for this project…" on the isolation tab, GitHub #156) instead
+  /// of only marking it in the list.
+  final bool change;
 
   /// The folder to preselect, absolute as the command line canonicalized
   /// it; empty for the start window without a preselection.
@@ -35,10 +44,13 @@ final class ProjectRequest {
 
   @override
   bool operator ==(Object other) =>
-      other is ProjectRequest && other.path == path && other.serial == serial;
+      other is ProjectRequest &&
+      other.path == path &&
+      other.serial == serial &&
+      other.change == change;
 
   @override
-  int get hashCode => Object.hash(path, serial);
+  int get hashCode => Object.hash(path, serial, change);
 }
 
 /// The request not yet taken by the start window, or null.
@@ -68,10 +80,15 @@ class ProjectRequestNotifier extends Notifier<ProjectRequest?> {
         : ProjectRequest(path: initial, serial: ++_serial);
   }
 
-  void _ask(String path) {
+  void _ask(String path, {bool change = false}) {
     ref.read(sessionViewProvider.notifier).detach();
-    state = ProjectRequest(path: path, serial: ++_serial);
+    state = ProjectRequest(path: path, serial: ++_serial, change: change);
   }
+
+  /// Opens the start window with the start choice of the project at [path]
+  /// (GitHub #156): the isolation tab's "Change for this project…". The
+  /// session keeps running; nothing is saved until "Start" there.
+  void changeChoice(String path) => _ask(path, change: true);
 
   /// Hands the request to the start window once: returns it and forgets
   /// it, so that a start window built again later does not preselect the

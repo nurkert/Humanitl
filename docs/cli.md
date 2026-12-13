@@ -350,24 +350,37 @@ unit without these variables does not start its own backend instead.
 
 ```text
 $ humanitl sandbox backends
-BACKEND  ISOLATION   AVAILABLE  SELECTED
-bwrap    namespaces  yes        *
-podman   namespaces  yes
-  crun   namespaces  yes        *
-qemu     kernel      yes
+Kernel policy
+  The macOS kernel limits what the agent may read, write and reach, but the agent runs on your kernel and your real paths.
+  no backend of this level on this kind of system
+
+Namespaces (shared kernel)
+  The agent gets its own view of the files and no network of its own, but shares your computer's kernel.
+  BACKEND  AVAILABLE  SELECTED
+  bwrap    yes        *
+  podman   yes
+    crun   yes        *
+
+Own kernel
+  The agent runs on its own kernel in a micro-VM; this costs extra packages, more memory and a longer start.
+  BACKEND  AVAILABLE  SELECTED
+  qemu     yes
 ```
 
 `humanitl sandbox backends` asks the background service (`SandboxBackends`) and starts
-nothing. Each row names a backend, the isolation level it offers (`policy`,
-`namespaces` or `kernel`, the values of `sandbox.min_isolation`), whether a
+nothing. The list is grouped by isolation level, from the weakest to the
+strongest; each group is headed by the name of its level and the one
+sentence of the glossary that says what it protects against and what it
+costs (#156). Under it each row names a backend of that level, whether a
 start with it would pass, and with `*` the one `sandbox.backend` chooses.
 Under Podman the indented rows are its runtimes, with `*` at the one
-`sandbox.podman.runtime` chooses. Below the table stands, for every backend
+`sandbox.podman.runtime` chooses. Below the table of a level stands, for every backend
 and runtime that is not available, the finding that stops it with its fix:
 a missing or too old program (`SANDBOX_034`, `SANDBOX_037`), missing
 subordinate IDs (`SANDBOX_039`), the first missing prerequisite of the kernel
 level (`SANDBOX_045`), a level below the floor (`SANDBOX_035`). The floor
-`sandbox.min_isolation` goes to `stderr` as a note. With `--json` the list is one value with the same fields.
+`sandbox.min_isolation` goes to `stderr` as a note. With `--json` the list is one value with the same fields, and
+`levels` names each level with its `name` and its `level_sentence`.
 
 The isolation levels:
 

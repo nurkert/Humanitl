@@ -91,13 +91,13 @@ class PreselectionNotifier extends Notifier<Preselection?> {
             .read(projectRequestProvider.notifier)
             .take();
         if (request != null) {
-          unawaited(_open(request.path));
+          unawaited(_open(request.path, change: request.change));
         }
       }),
     );
   }
 
-  Future<void> _open(String path) async {
+  Future<void> _open(String path, {bool change = false}) async {
     final int ticket = ++_asked;
     // Ein offener Erststart-Bildschirm stünde sonst vor der neuen Vorwahl
     // (HUM-539, Review). Er bleibt mit seinen Eingaben nur, wenn die Bitte
@@ -129,6 +129,24 @@ class PreselectionNotifier extends Notifier<Preselection?> {
       return;
     }
     if (proposal.known) {
+      if (change) {
+        // „Für dieses Projekt ändern…" (GitHub #156): die gespeicherte Wahl
+        // des Projekts auf dem Erststart-Bildschirm, wie „Startwahl ändern"
+        // in der Liste.
+        state = null;
+        unawaited(
+          ref
+              .read(firstStartProvider.notifier)
+              .openProject(
+                ProjectEntry(
+                  projectId: proposal.projectId,
+                  path: proposal.path,
+                  displayName: proposal.displayName,
+                ),
+              ),
+        );
+        return;
+      }
       state = Preselection(path: proposal.path, projectId: proposal.projectId);
       return;
     }

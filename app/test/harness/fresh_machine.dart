@@ -100,9 +100,24 @@ StartProposal freshProposal({
       _option('rw', 'folder read-write'),
       _option('ro', 'folder read-only'),
     ]),
-    _field('isolation', 'shared_kernel', <ProposalOption>[
-      _option('shared_kernel', 'shared kernel'),
-      _option('kernel', 'kernel level'),
+    // Je Stufe eine Option mit ihrem Namen als Wert (GitHub #156); die
+    // Kernel-Richtlinie gibt es unter Linux nicht.
+    _field('isolation', 'namespaces', <ProposalOption>[
+      _option(
+        'policy',
+        'Kernel policy',
+        reasons: const <Diagnostic>[
+          Diagnostic(
+            code: 'SANDBOX_034',
+            severity: Severity.blocking,
+            why:
+                'the isolation level "Kernel policy" exists only on macOS '
+                '(Seatbelt)',
+          ),
+        ],
+      ),
+      _option('namespaces', 'Namespaces (shared kernel)'),
+      _option('kernel', 'Own kernel'),
     ]),
     _field('ask_mode', 'ui', <ProposalOption>[
       _option('ui', 'ask in the app'),

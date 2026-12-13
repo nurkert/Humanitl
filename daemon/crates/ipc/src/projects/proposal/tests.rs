@@ -13,7 +13,8 @@ use humanitl_recorder::{ProjectRow, ProjectStart, Recorder, RecorderSettings, Se
 
 use super::{
     AGENT, AGENT_SOURCE, ASK_MODE, BackendFacts, FOLDER_MODE, ISOLATION, Inputs, KERNEL,
-    LLM_SERVER, PROFILE, Ports, SHARED_KERNEL, ServerFacts, build,
+    LLM_SERVER, MIN_ISOLATION_KEY, NAMESPACES, POLICY, PROFILE, Ports, SYSTEM_LEVEL, ServerFacts,
+    build,
 };
 use crate::projects::{Context, ProjectIdentity, answer};
 use crate::v1;
@@ -226,11 +227,11 @@ async fn without_kvm_the_kernel_level_is_sandbox_045_and_the_default_is_shared()
     let proposal = propose(fixture.context(PolicyLocks::none(), no_kvm), ask(&dir, &[])).await;
 
     let isolation = field(&proposal, ISOLATION);
-    assert_eq!(isolation.value, SHARED_KERNEL, "{isolation:?}");
+    assert_eq!(isolation.value, SYSTEM_LEVEL, "{isolation:?}");
     let kernel = option(isolation, KERNEL);
     assert!(!kernel.available, "{kernel:?}");
     assert_eq!(codes(&kernel.reasons), ["SANDBOX_045"], "{kernel:?}");
-    let shared = option(isolation, SHARED_KERNEL);
+    let shared = option(isolation, SYSTEM_LEVEL);
     assert!(shared.available, "{shared:?}");
     assert!(proposal.defaults_line.starts_with("Defaults: "));
     // Die geteilte Stufe heißt nach dem Backend dieser Plattform: auf macOS
@@ -244,6 +245,141 @@ async fn without_kvm_the_kernel_level_is_sandbox_045_and_the_default_is_shared()
         proposal.defaults_line.contains(shared_label),
         "{}",
         proposal.defaults_line
+    );
+}
+
+fn pairs(option: &v1::ProposalOption) -> Vec<(&str, &str)> {
+    option
+        .choice
+        .iter()
+        .map(|pair| (pair.key.as_str(), pair.value.as_str()))
+        .collect()
+}
+
+/// GitHub #156: every isolation level is one option, named by its level and
+/// ordered from weak to strong; the option of a level writes the backend
+/// that gives it here and the level as the floor. The level this kind of
+/// system does not have stands there, not choosable, with `SANDBOX_034`.
+///
+/// Mutation proof: dropping the pair `sandbox.min_isolation` from the
+/// options turns the assertions on the pairs red.
+#[tokio::test]
+async fn every_level_is_an_option_writing_backend_and_floor() {
+    let fixture = Fixture::new("");
+    let dir = fixture.folder("repo");
+    let proposal = propose(
+        fixture.context(PolicyLocks::none(), nothing_missing),
+        ask(&dir, &[]),
+    )
+    .await;
+
+    let isolation = field(&proposal, ISOLATION);
+    let values: Vec<&str> = isolation
+        .options
+        .iter()
+        .map(|option| option.value.as_str())
+        .collect();
+    assert_eq!(values, [POLICY, NAMESPACES, KERNEL], "{isolation:?}");
+    assert_eq!(isolation.keys, ["sandbox.backend", MIN_ISOLATION_KEY]);
+    let absent = option(
+        isolation,
+        if cfg!(target_os = "macos") {
+            NAMESPACES
+        } else {
+            POLICY
+        },
+    );
+    assert!(!absent.available, "{absent:?}");
+    assert_eq!(codes(&absent.reasons), ["SANDBOX_034"], "{absent:?}");
+    assert!(absent.choice.is_empty(), "{absent:?}");
+    assert_eq!(
+        pairs(option(isolation, KERNEL)),
+        [
+            ("sandbox.backend", humanitl_sandbox::VM_BACKEND),
+            (MIN_ISOLATION_KEY, KERNEL)
+        ]
+    );
+    assert_eq!(
+        pairs(option(isolation, SYSTEM_LEVEL)),
+        [
+            ("sandbox.backend", humanitl_sandbox::AUTO_BACKEND),
+            (MIN_ISOLATION_KEY, SYSTEM_LEVEL)
+        ]
+    );
+    // The defaults save the floor of the shared level with its backend.
+    assert!(
+        proposal
+            .choice
+            .iter()
+            .any(|pair| pair.key == MIN_ISOLATION_KEY && pair.value == SYSTEM_LEVEL),
+        "{:?}",
+        proposal.choice
+    );
+}
+
+/// GitHub #156: the floor the project choice set itself does not hold a
+/// weaker level back. After "Own kernel" (floor `kernel` in the partial
+/// choice) the shared level stays choosable, because its option replaces
+/// that floor with its own; a floor from `config.toml` does hold it back
+/// (`a_kernel_floor_makes_the_shared_kernel_unavailable_with_a_reason`).
+///
+/// Mutation proof: passing the floor with the choice as `outer_floor` (or
+/// not filtering `SANDBOX_035`) makes the shared level unavailable and this
+/// test red.
+#[tokio::test]
+async fn the_floor_of_the_choice_itself_does_not_hold_a_weaker_level_back() {
+    let fixture = Fixture::new("");
+    let dir = fixture.folder("repo");
+    let proposal = propose(
+        fixture.context(PolicyLocks::none(), nothing_missing),
+        ask(
+            &dir,
+            &[
+                ("sandbox.backend", humanitl_sandbox::VM_BACKEND),
+                (MIN_ISOLATION_KEY, KERNEL),
+            ],
+        ),
+    )
+    .await;
+
+    let isolation = field(&proposal, ISOLATION);
+    if !cfg!(target_os = "macos") {
+        assert_eq!(isolation.value, KERNEL, "{isolation:?}");
+    }
+    let shared = option(isolation, SYSTEM_LEVEL);
+    assert!(shared.available, "{shared:?}");
+    assert!(
+        !codes(&shared.reasons).contains(&"SANDBOX_035"),
+        "{shared:?}"
+    );
+}
+
+/// GitHub #156: a company lock on the floor keeps `sandbox.min_isolation`
+/// out of every pair (the choice may not carry a locked key, `CONFIG_024`),
+/// locks the field not, and holds every level below the locked floor back.
+///
+/// Mutation proof: building the field over both keys with the lock taken
+/// from either locks the whole field and turns the first assertion red.
+#[tokio::test]
+async fn a_locked_floor_stays_out_of_the_pairs_and_holds_weaker_levels_back() {
+    let fixture = Fixture::new("");
+    let dir = fixture.folder("repo");
+    let locks = PolicyLocks::none().with(MIN_ISOLATION_KEY, KERNEL, "/etc/humanitl/policy.toml");
+    let proposal = propose(fixture.context(locks, nothing_missing), ask(&dir, &[])).await;
+
+    let isolation = field(&proposal, ISOLATION);
+    assert!(isolation.lock.is_none(), "{isolation:?}");
+    for each in &isolation.options {
+        assert!(
+            each.choice.iter().all(|pair| pair.key != MIN_ISOLATION_KEY),
+            "{each:?}"
+        );
+    }
+    let shared = option(isolation, SYSTEM_LEVEL);
+    assert!(!shared.available, "{shared:?}");
+    assert!(
+        codes(&shared.reasons).contains(&"SANDBOX_035"),
+        "{shared:?}"
     );
 }
 
@@ -264,7 +400,7 @@ async fn a_kernel_floor_makes_the_shared_kernel_unavailable_with_a_reason() {
     .await;
 
     let isolation = field(&proposal, ISOLATION);
-    let shared = option(isolation, SHARED_KERNEL);
+    let shared = option(isolation, SYSTEM_LEVEL);
     assert!(!shared.available, "{shared:?}");
     assert!(
         codes(&shared.reasons).contains(&"SANDBOX_035"),
@@ -518,6 +654,7 @@ fn a_server_name_that_is_not_saved_stays_the_default_and_says_why() {
         locks: &PolicyLocks::none(),
         plan: super::assumed_plan(&resolved.config),
         backends: &[],
+        outer_floor: humanitl_sandbox::IsolationLevel::Policy,
         agents: Vec::new(),
         agent_rule: None,
         servers: vec![ServerFacts {
@@ -611,7 +748,7 @@ models = ["small"]
     let level = if status.isolation_level == v1::IsolationLevel::Kernel as i32 {
         KERNEL
     } else {
-        SHARED_KERNEL
+        SYSTEM_LEVEL
     };
     assert_eq!(field(&proposal, ISOLATION).value, level);
     assert_eq!(field(&proposal, PROFILE).value, status.profile);
@@ -781,7 +918,7 @@ async fn a_slow_backend_search_does_not_hold_up_the_proposal() {
     let proposal = propose(ctx, ask(&dir, &[])).await;
     let took = started.elapsed();
     assert!(took < std::time::Duration::from_secs(5), "took {took:?}");
-    let shared = option(field(&proposal, ISOLATION), SHARED_KERNEL);
+    let shared = option(field(&proposal, ISOLATION), SYSTEM_LEVEL);
     assert!(!shared.available, "{shared:?}");
     assert!(codes(&shared.reasons).contains(&"DOCTOR_012"), "{shared:?}");
 }
@@ -854,14 +991,14 @@ async fn the_session_floor_reaches_the_proposal_like_the_start() {
     let ctx = || fixture.context(PolicyLocks::none(), nothing_missing);
 
     let without = propose(ctx(), ask(&dir, &[])).await;
-    assert!(option(field(&without, ISOLATION), SHARED_KERNEL).available);
+    assert!(option(field(&without, ISOLATION), SYSTEM_LEVEL).available);
 
     let with = propose(
         ctx(),
         ask_with(&dir, &[("sandbox.min_isolation", "kernel")]),
     )
     .await;
-    let shared = option(field(&with, ISOLATION), SHARED_KERNEL);
+    let shared = option(field(&with, ISOLATION), SYSTEM_LEVEL);
     assert!(!shared.available, "{shared:?}");
     assert!(
         codes(&with.diagnostics).contains(&"SANDBOX_035"),
@@ -895,7 +1032,7 @@ async fn the_session_backend_lies_above_the_saved_choice() {
         ask_with(&dir, &[("sandbox.backend", humanitl_sandbox::AUTO_BACKEND)]),
     )
     .await;
-    assert_eq!(field(&session, ISOLATION).value, SHARED_KERNEL);
+    assert_eq!(field(&session, ISOLATION).value, SYSTEM_LEVEL);
     // The values to save stay those without the session (HUM-567): the
     // backend of the saved choice, not the one of this call.
     //

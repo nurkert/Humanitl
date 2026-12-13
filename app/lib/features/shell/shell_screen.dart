@@ -6,6 +6,8 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// `ProviderListenable` lebt in riverpod 3 im Nebeneingang `misc.dart`.
+import 'package:flutter_riverpod/misc.dart';
 
 import '../../core/domain/domain.dart';
 import '../../core/ipc/config_providers.dart';
@@ -42,6 +44,7 @@ import 'providers/intercept_pause.dart';
 import 'providers/language.dart';
 import 'providers/navigation.dart';
 import 'providers/rail.dart';
+import 'providers/session_status.dart';
 import 'providers/setup_state.dart';
 import 'providers/theme.dart';
 import 'section.dart';
@@ -855,7 +858,13 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
       ),
       _snapshot(frozen, _keys[1], const HistoryScreen()),
       _snapshot(frozen, _keys[2], const RulesScreen()),
-      _snapshot(frozen, _keys[3], const SandboxScreen()),
+      _snapshot(
+        frozen,
+        _keys[3],
+        // Die Isolation der Sitzung aus ihrem Status (1.2a) für die Karten
+        // im Reiter „Isolation" (GitHub #156); gelesen wird sie erst dort.
+        const _SandboxSection(),
+      ),
       _snapshot(frozen, _keys[4], const AuditScreen()),
       const SetupHost(),
     ]),
@@ -1120,4 +1129,19 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
       ),
     );
   }
+}
+
+/// The Sandbox section with the isolation of the session the window shows,
+/// from its status (1.2a, GitHub #156). Constant, so a rebuild of the shell
+/// does not rebuild the section; the isolation tab reads the status itself.
+class _SandboxSection extends StatelessWidget {
+  const _SandboxSection();
+
+  static final ProviderListenable<IsolationStatus?> _isolation =
+      shownSessionProvider.select(
+        (ShownSession? shown) => shown?.status.isolation,
+      );
+
+  @override
+  Widget build(BuildContext context) => SandboxScreen(isolation: _isolation);
 }

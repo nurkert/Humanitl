@@ -168,4 +168,8 @@ const List<String> goldenNames = <String>[
   // automatic update.
   'settings_agents_newer_version',
   'settings_agents_auto_updated',
+  // isolation_cards_golden_test.dart (GitHub #156): the three isolation
+  // level cards on the first-start screen and on the isolation tab.
+  'isolation_cards_first_start',
+  'isolation_cards_tab',
 ];

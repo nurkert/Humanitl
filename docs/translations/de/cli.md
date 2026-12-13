@@ -327,25 +327,38 @@ Backend startet.
 
 ```text
 $ humanitl sandbox backends
-BACKEND  ISOLATION   AVAILABLE  SELECTED
-bwrap    namespaces  yes        *
-podman   namespaces  yes
-  crun   namespaces  yes        *
-qemu     kernel      yes
+Kernel policy
+  The macOS kernel limits what the agent may read, write and reach, but the agent runs on your kernel and your real paths.
+  no backend of this level on this kind of system
+
+Namespaces (shared kernel)
+  The agent gets its own view of the files and no network of its own, but shares your computer's kernel.
+  BACKEND  AVAILABLE  SELECTED
+  bwrap    yes        *
+  podman   yes
+    crun   yes        *
+
+Own kernel
+  The agent runs on its own kernel in a micro-VM; this costs extra packages, more memory and a longer start.
+  BACKEND  AVAILABLE  SELECTED
+  qemu     yes
 ```
 
 `humanitl sandbox backends` fragt den Hintergrunddienst (`SandboxBackends`) und startet
-nichts. Jede Zeile nennt ein Backend, die Isolationsstufe, die es bietet
-(`policy`, `namespaces` oder `kernel`, die Werte von `sandbox.min_isolation`),
-ob ein Start damit durchginge, und mit `*` das, welches `sandbox.backend`
-wählt. Unter Podman stehen eingerückt seine Laufzeiten, mit `*` an der, die
-`sandbox.podman.runtime` wählt. Unter der Tabelle steht für jedes Backend und
+nichts. Die Liste ist nach Isolationsstufen gruppiert, von der schwächsten zur
+stärksten; über jeder Gruppe stehen der Name der Stufe und der eine Satz aus
+dem Glossar, der sagt, wogegen sie schützt und was sie kostet (#156). Darunter
+nennt jede Zeile ein Backend dieser Stufe, ob ein Start damit durchginge, und
+mit `*` das, welches `sandbox.backend` wählt. Unter Podman stehen eingerückt
+seine Laufzeiten, mit `*` an der, die `sandbox.podman.runtime` wählt. Unter der
+Tabelle einer Stufe steht für jedes Backend und
 jede Laufzeit, die nicht verfügbar ist, der Befund, der sie aufhält, mit seinem
 Fix: ein fehlendes oder zu altes Programm (`SANDBOX_034`, `SANDBOX_037`),
 fehlende untergeordnete IDs (`SANDBOX_039`), die erste fehlende Voraussetzung
 der Stufe „Eigener Kernel" (`SANDBOX_045`), eine Stufe unter der Untergrenze
 (`SANDBOX_035`). Die Untergrenze `sandbox.min_isolation` geht als Hinweis nach
-`stderr`. Mit `--json` ist die Liste ein Wert mit denselben Feldern.
+`stderr`. Mit `--json` ist die Liste ein Wert mit denselben Feldern, und
+`levels` nennt jede Stufe mit ihrem `name` und ihrem `level_sentence`.
 
 Die Isolationsstufen:
 
