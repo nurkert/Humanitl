@@ -79,8 +79,18 @@ impl PolicyLocks {
     /// Vorfahren. Eine Sperre auf `sandbox.env` gilt für jedes
     /// `sandbox.env.NAME`, eine auf `llm.servers` für jeden Eintrag darin
     /// (HUM-534). Liefert den gesperrten Pfad mit.
+    ///
+    /// Eine Sperre auf einem Schlüssel aus [`AGENT_WIDE_LEAVES`]
+    /// (`agents.auto_update`) gilt auch für die Überschreibung je Agent
+    /// (`agents.<id>.auto_update`, GitHub #203): sonst höbe der Wert eines
+    /// Agenten ein gesperrtes `off` auf.
     #[must_use]
     pub fn covering(&self, key: &str) -> Option<(&str, &LockedValue)> {
+        if let Some(wide) = agent_wide_key(key)
+            && let Some((locked, value)) = self.locks.get_key_value(wide.as_str())
+        {
+            return Some((locked.as_str(), value));
+        }
         let mut path = key;
         loop {
             if let Some((locked, value)) = self.locks.get_key_value(path) {
@@ -102,6 +112,33 @@ impl PolicyLocks {
     pub fn is_empty(&self) -> bool {
         self.locks.is_empty()
     }
+}
+
+/// Die Blätter, die `agents.<id>.<leaf>` je Agent überschreibt und deren
+/// Sperre auf `agents.<leaf>` die Überschreibung mitsperrt (GitHub #203).
+pub const AGENT_WIDE_LEAVES: &[&str] = &["auto_update"];
+
+/// `agents.<leaf>` für `agents.<id>.<leaf>` mit einem Blatt aus
+/// [`AGENT_WIDE_LEAVES`] und einem bekannten Agenten; sonst `None`.
+fn agent_wide_key(key: &str) -> Option<String> {
+    let (agent, leaf) = key.strip_prefix("agents.")?.split_once('.')?;
+    (crate::agents::KNOWN_AGENTS.contains(&agent) && AGENT_WIDE_LEAVES.contains(&leaf))
+        .then(|| format!("agents.{leaf}"))
+}
+
+/// Die Schlüssel je Agent, die eine Sperre auf `key` mitfestlegt
+/// (GitHub #203): für `agents.auto_update` jedes `agents.<id>.auto_update`.
+#[must_use]
+pub fn agent_overrides_of(key: &str) -> Vec<String> {
+    key.strip_prefix("agents.")
+        .filter(|leaf| AGENT_WIDE_LEAVES.contains(leaf))
+        .map(|leaf| {
+            crate::agents::KNOWN_AGENTS
+                .iter()
+                .map(|agent| format!("agents.{agent}.{leaf}"))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Lehnt das Schreiben eines gesperrten Schlüssels ab, gleich mit welchem

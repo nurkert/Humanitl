@@ -157,6 +157,7 @@ static STAND_IN: [KnownAgent; 1] = [KnownAgent {
         login: LoginFlow::PastedCode,
         credential_format: None,
         login_run: None,
+        latest: None,
         command_keys: &[],
     }),
 }];
@@ -793,6 +794,7 @@ static STAND_IN_LOGIN: [KnownAgent; 1] = [KnownAgent {
             }),
             device_flow_setting: None,
         }),
+        latest: None,
         command_keys: &["hooks", "mcpServers"],
     }),
 }];
@@ -1509,6 +1511,7 @@ const fn stand_in_with(script: &'static str, host_programs: &'static [HostProgra
             login: LoginFlow::PastedCode,
             credential_format: None,
             login_run: None,
+            latest: None,
             command_keys: &[],
         }),
     }
@@ -1918,6 +1921,7 @@ static VENDOR_STAND_IN: [KnownAgent; 1] = [KnownAgent {
         login: LoginFlow::PastedCode,
         credential_format: None,
         login_run: None,
+        latest: None,
         command_keys: &[],
     }),
 }];

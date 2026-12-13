@@ -125,7 +125,7 @@ use crate::v1;
 mod account;
 pub(crate) use account::config_change_to_proto;
 mod cleanup;
-mod maintenance;
+pub(crate) mod maintenance;
 mod project;
 mod proposal;
 mod status_facts;
@@ -771,6 +771,9 @@ struct Inner {
     /// Der letzte Wartungslauf je Agent in diesem Daemon (HUM-563): läuft,
     /// fertig oder gescheitert, mit seinen Befunden. `Agents` nennt ihn.
     maintenance: Mutex<BTreeMap<String, v1::AgentMaintenance>>,
+    /// The automatic update that holds the start slot now (GitHub #203); a
+    /// person's start pre-empts it ([`Inner::preempt_automatic`]).
+    automatic: Mutex<Option<maintenance::AutoUpdateRun>>,
     /// Die abgelehnten Rückschriften der Zugangsdatei je Agent, bis zur
     /// nächsten Übernahme (HUM-520); `Agents` nennt sie im Status.
     writeback_refusals: account::Refusals,
@@ -989,6 +992,7 @@ impl SandboxService {
                     .depot_agents
                     .unwrap_or(humanitl_sandbox::agent::depot::known_agents()),
                 maintenance: Mutex::new(BTreeMap::new()),
+                automatic: Mutex::new(None),
                 writeback_refusals: Arc::default(),
                 origins: RwLock::new(Arc::default()),
                 status_cache: Mutex::new(None),
@@ -2258,7 +2262,14 @@ impl Inner {
         // Der Anspruch zuerst, vor jeder Prüfung, die etwas merkt: Ein
         // zweiter Start soll `pending` nicht anfassen, während der erste
         // daraus seine Sitzung auflöst.
-        let Some(_claim) = self.claim_start() else {
+        // Ein automatisches Update weicht dem Start eines Menschen
+        // (GitHub #203): es wird abgebrochen, nichts davon übernommen, und
+        // die Sitzung startet mit der alten Version.
+        let claim = match self.claim_start() {
+            Some(claim) => Some(claim),
+            None => self.preempt_automatic().await,
+        };
+        let Some(_claim) = claim else {
             // Der Befund zuerst, dann der Zustand. Die Oberfläche schaltet die
             // Schaltfläche ohnehin ab und sieht ihn selten; `humanitl run`
             // dagegen bekäme sonst nur einen laufenden Zustand ohne Ausgabe
@@ -8908,6 +8919,97 @@ mod tests {
             "the finding says which thread and that it failed: {}",
             finding.why
         );
+    }
+
+    /// GitHub #203, review: a person's start pre-empts an automatic update
+    /// that holds the start slot. The run is told it gave way (`deferred`),
+    /// the start waits until the run released its claim, and then gets the
+    /// claim; a manual run (no registration) is never broken off and the
+    /// start keeps its `CLI_005`. Mutation proof: without the pre-emption in
+    /// `start`, i.e. `preempt_automatic` answering `None`, this turns red.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_preempts_an_automatic_update_but_not_a_manual_one() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let home = tempfile::tempdir().unwrap();
+        let service = service_for(&home, "opencode");
+
+        // A manual run holds the slot: nothing is broken off.
+        let manual = service.inner.claim_start().expect("the claim is free");
+        assert!(service.inner.preempt_automatic().await.is_none());
+        drop(manual);
+
+        // A slow automatic run holds it: it gives way.
+        let deferred = Arc::new(AtomicBool::new(false));
+        let claim = service.inner.claim_start().expect("the claim is free");
+        *lock(&service.inner.automatic) = Some(maintenance::AutoUpdateRun::new(
+            "claude",
+            Arc::clone(&deferred),
+        ));
+        let inner = Arc::clone(&service.inner);
+        let told = Arc::clone(&deferred);
+        let run = tokio::spawn(async move {
+            // The run ends only once it is told, as a stopped sandbox does;
+            // bounded, so a broken pre-emption cannot hang the test.
+            for _ in 0..200 {
+                if told.load(Ordering::SeqCst) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            lock(&inner.automatic).take();
+            drop(claim);
+        });
+        let started = service.inner.preempt_automatic().await;
+        assert!(started.is_some(), "the start gets the slot");
+        assert!(
+            deferred.load(Ordering::SeqCst),
+            "the run was told to give way"
+        );
+        run.await.unwrap();
+        drop(started);
+
+        // The same through `Start`: no `CLI_005` while an automatic run
+        // holds the slot; what follows the claim is no business of this
+        // test (no backend here).
+        let deferred = Arc::new(AtomicBool::new(false));
+        let claim = service.inner.claim_start().expect("the claim is free");
+        *lock(&service.inner.automatic) = Some(maintenance::AutoUpdateRun::new(
+            "claude",
+            Arc::clone(&deferred),
+        ));
+        let inner = Arc::clone(&service.inner);
+        let told = Arc::clone(&deferred);
+        let run = tokio::spawn(async move {
+            for _ in 0..200 {
+                if told.load(Ordering::SeqCst) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            lock(&inner.automatic).take();
+            drop(claim);
+        });
+        let work = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = mpsc::channel(EVENT_BUFFER);
+        let starting = tokio::spawn(Arc::clone(&service.inner).start(
+            v1::sandbox_request::Start {
+                work_dir: work.path().display().to_string(),
+                ..v1::sandbox_request::Start::default()
+            },
+            tx,
+        ));
+        let first = tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv())
+            .await
+            .expect("the start answers");
+        let refused = matches!(
+            first.and_then(|event| event.event),
+            Some(v1::sandbox_event::Event::Diagnostic(found)) if found.code == "CLI_005"
+        );
+        assert!(!refused, "the start was refused beside an automatic update");
+        assert!(deferred.load(Ordering::SeqCst));
+        run.await.unwrap();
+        drop(rx);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(20), starting).await;
     }
 
     /// Ein Daemon, dessen Programm ersetzt wurde, geht nur ohne Sitzung

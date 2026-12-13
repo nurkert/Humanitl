@@ -63,14 +63,17 @@
       "default": {
         "agy": {
           "api_key_ref": null,
+          "auto_update": null,
           "credential_writeback": true,
           "inference": "model-server",
           "install": "verified",
           "options": {},
           "source": null
         },
+        "auto_update": "off",
         "claude": {
           "api_key_ref": null,
+          "auto_update": null,
           "credential_writeback": true,
           "inference": "model-server",
           "install": "verified",
@@ -79,6 +82,7 @@
         },
         "codex": {
           "api_key_ref": null,
+          "auto_update": null,
           "credential_writeback": true,
           "inference": "model-server",
           "install": "verified",
@@ -88,6 +92,7 @@
         "encrypt_credentials": false,
         "opencode": {
           "api_key_ref": null,
+          "auto_update": null,
           "credential_writeback": true,
           "inference": "model-server",
           "install": "verified",
@@ -96,6 +101,7 @@
         },
         "pi": {
           "api_key_ref": null,
+          "auto_update": null,
           "credential_writeback": true,
           "inference": "model-server",
           "install": "verified",
@@ -110,6 +116,7 @@
           "additionalProperties": false,
           "default": {
             "api_key_ref": null,
+            "auto_update": null,
             "credential_writeback": true,
             "inference": "model-server",
             "install": "verified",
@@ -128,6 +135,22 @@
               "x-project-scope": "denied",
               "x-tier": "advanced"
             },
+            "auto_update": {
+              "default": null,
+              "description": "Ob der Hintergrunddienst diesen Agenten aktuell hält (GitHub #203), `off`, `notify` oder `install`; ungesetzt gilt `agents.auto_update`. Im Profil im Repository gesperrt.",
+              "enum": [
+                "off",
+                "notify",
+                "install",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
+            },
             "credential_writeback": {
               "default": true,
               "description": "Ob eine Session die geprüfte Zugangsdatei des Agenten in die isolierte Installation zurückschreiben darf, damit eine erneuerte Anmeldung die Session überdauert. Der Wächter lässt nur diese eine Datei durch, im Format des Adapters, nie älter und nie von einem anderen Konto (HUM-520); mit `false` bleibt nichts einer Session in der isolierten Installation. Im Profil im Repository gesperrt.",
@@ -206,10 +229,34 @@
           "x-project-scope": "denied",
           "x-tier": "advanced"
         },
+        "auto_update": {
+          "default": "off",
+          "description": "Ob der Hintergrunddienst isoliert installierte Agenten aktuell hält (GitHub #203). `off` (Vorgabe) schickt keine Anfrage von sich aus: Nach einer neueren Version wird nur gefragt, wenn du selbst prüfst (`humanitl agents status --check`, „Nach Updates suchen“). `notify` fragt höchstens einmal am Tag je installiertem Agenten beim Anbieter nach dessen aktueller Version, an derselben Stelle, die seine Installation nimmt (nur die Version, kein Download), und zeigt eine neuere an. `install` fragt ebenso und installiert eine neuere Version in einem Wartungslauf mit denselben Prüfungen wie `humanitl agents update`, nur solange keine Session läuft; die vorige Version bleibt für `humanitl agents update --version`. Nie während einer Session, nie durch den Agenten selbst. Je Agent überschreibbar (`agents.<id>.auto_update`). Im Profil im Repository gesperrt.",
+          "oneOf": [
+            {
+              "const": "off",
+              "description": "Keine Anfrage von sich aus; nach einer neueren Version wird nur auf\nWunsch gefragt.",
+              "type": "string"
+            },
+            {
+              "const": "notify",
+              "description": "Höchstens einmal am Tag nach der aktuellen Version fragen und eine\nneuere zeigen; nichts installieren.",
+              "type": "string"
+            },
+            {
+              "const": "install",
+              "description": "Wie `notify`, und eine neuere Version in einem Wartungslauf\ninstallieren, solange keine Sitzung läuft.",
+              "type": "string"
+            }
+          ],
+          "x-project-scope": "denied",
+          "x-tier": "advanced"
+        },
         "claude": {
           "additionalProperties": false,
           "default": {
             "api_key_ref": null,
+            "auto_update": null,
             "credential_writeback": true,
             "inference": "model-server",
             "install": "verified",
@@ -227,6 +274,22 @@
               ],
               "x-project-scope": "denied",
               "x-tier": "advanced"
+            },
+            "auto_update": {
+              "default": null,
+              "description": "Ob der Hintergrunddienst diesen Agenten aktuell hält (GitHub #203), `off`, `notify` oder `install`; ungesetzt gilt `agents.auto_update`. Im Profil im Repository gesperrt.",
+              "enum": [
+                "off",
+                "notify",
+                "install",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
             },
             "credential_writeback": {
               "default": true,
@@ -310,6 +373,7 @@
           "additionalProperties": false,
           "default": {
             "api_key_ref": null,
+            "auto_update": null,
             "credential_writeback": true,
             "inference": "model-server",
             "install": "verified",
@@ -327,6 +391,22 @@
               ],
               "x-project-scope": "denied",
               "x-tier": "advanced"
+            },
+            "auto_update": {
+              "default": null,
+              "description": "Ob der Hintergrunddienst diesen Agenten aktuell hält (GitHub #203), `off`, `notify` oder `install`; ungesetzt gilt `agents.auto_update`. Im Profil im Repository gesperrt.",
+              "enum": [
+                "off",
+                "notify",
+                "install",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
             },
             "credential_writeback": {
               "default": true,
@@ -417,6 +497,7 @@
           "additionalProperties": false,
           "default": {
             "api_key_ref": null,
+            "auto_update": null,
             "credential_writeback": true,
             "inference": "model-server",
             "install": "verified",
@@ -434,6 +515,22 @@
               ],
               "x-project-scope": "denied",
               "x-tier": "advanced"
+            },
+            "auto_update": {
+              "default": null,
+              "description": "Ob der Hintergrunddienst diesen Agenten aktuell hält (GitHub #203), `off`, `notify` oder `install`; ungesetzt gilt `agents.auto_update`. Im Profil im Repository gesperrt.",
+              "enum": [
+                "off",
+                "notify",
+                "install",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
             },
             "credential_writeback": {
               "default": true,
@@ -517,6 +614,7 @@
           "additionalProperties": false,
           "default": {
             "api_key_ref": null,
+            "auto_update": null,
             "credential_writeback": true,
             "inference": "model-server",
             "install": "verified",
@@ -534,6 +632,22 @@
               ],
               "x-project-scope": "denied",
               "x-tier": "advanced"
+            },
+            "auto_update": {
+              "default": null,
+              "description": "Ob der Hintergrunddienst diesen Agenten aktuell hält (GitHub #203), `off`, `notify` oder `install`; ungesetzt gilt `agents.auto_update`. Im Profil im Repository gesperrt.",
+              "enum": [
+                "off",
+                "notify",
+                "install",
+                null
+              ],
+              "type": [
+                "string",
+                "null"
+              ],
+              "x-project-scope": "denied",
+              "x-tier": "expert"
             },
             "credential_writeback": {
               "default": true,

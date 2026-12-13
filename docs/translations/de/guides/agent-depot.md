@@ -167,6 +167,24 @@ Ein Wartungslauf zur Zeit, und nur, solange keine Session im Hintergrunddienst l
 fragt vorher und wird abgelehnt, solange eine Session oder ein Wartungslauf die isolierte Installation nutzt
 (`AGENT_018`); die Einstellung der Quelle bleibt, wie sie ist.
 
+**Aktuell halten (GitHub #203).** `humanitl agents status --check` (oder „Nach Updates suchen" im Abschnitt
+Agenten und in der geführten Einrichtung) fragt den Anbieter jedes installierten Agenten einmal nach seiner
+aktuellen Version, an derselben Adresse, die seine Installation fragt, nur nach der Version, und zeigt
+`version: 2.1.0, newer: 2.2.0`. Von sich aus geht nichts hinaus, bis du es einschaltest:
+
+```sh
+humanitl config set agents.auto_update notify   # höchstens einmal am Tag je installiertem Agenten, nur angezeigt
+humanitl config set agents.auto_update install  # installiert auch, nur solange keine Session läuft
+humanitl config set agents.claude.auto_update off   # je Agent
+```
+
+Mit `install` startet der Hintergrunddienst denselben Wartungslauf wie `humanitl agents update`, genau auf die
+Version, die die letzte Prüfung nannte, und nur, solange keine Session läuft und keine den Agenten hält. Eine
+laufende Session behält ihre Version; die nächste startet die neue; die vorige Version bleibt für
+`agents update --version`. Ein fertiges Update ist eine ruhige Zeile im Startfenster und in `agents status`; ein
+gescheitertes zeigt seine Ursache und „Erneut versuchen", und die alte Version läuft weiter. Der Agent
+aktualisiert sich nie selbst. Die Antigravity-CLI nennt keine eigene Version und wird nicht geprüft.
+
 ## Was die isolierte Installation schützt
 
 - **Kein Agent auf dem Host.** Das Programm liegt unter `$XDG_DATA_HOME/humanitl/agents/<id>/`, im

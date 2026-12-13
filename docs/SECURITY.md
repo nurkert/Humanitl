@@ -187,7 +187,11 @@ it names the release of the version, says `"immutable": true`, and names exactly
 the archive, which the archive must have; a release that is not immutable is refused, and the maintenance run
 checks the same before it downloads the archive or `tar` unpacks it. A run that ends with a status
 other than 0 or with a red guarantee changes nothing. The version is pinned: only `update` changes
-it, and sessions keep the version they started with. In a session the program directory is
+it, or, when the person sets `agents.auto_update = "install"` (default `off`, closed to the profile in
+the repository, GitHub #203), the background service's automatic update, which is the same maintenance run
+with the same checks, starts only while no session runs and no session holds the agent's isolated
+installation, and goes to exactly the version the vendor named in the last check; sessions keep the
+version they started with, and the previous version stays. In a session the program directory is
 read-only, so an agent's self-update fails there on purpose. *Limits:* an unsigned recipe's version
 is the maintenance run's word, checked only for its form; a checksum list binds the version and the archive to
 the vendor's release metadata, but only TLS to the vendor's host vouches for that metadata, and
@@ -1966,12 +1970,15 @@ literal address is not observed.
 | Request | Sent by | Host | When | What it sends | Switch | Default before #204 | Default now |
 |---|---|---|---|---|---|---|---|
 | Update check | the background service, when the app (at start, then every hour) or `humanitl settings` asks it for the update status | `api.github.com`, `github.com`, and the GitHub storage a download is redirected to (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | at most once a day | `GET` of the latest release, its manifest and the signature, with `Accept` and `User-Agent: Humanitl/<version>`; GitHub learns the address and the installed version | `update.check` | on | off |
+| Version check of agents installed in isolation, and with `install` their update | the background service, which looks once an hour whether a check is due (GitHub #203) | per installed agent the address its recipe asks for the current version: `downloads.claude.ai` (Claude Code), `releases.openai.com` (Codex), `api.github.com` (OpenCode), `registry.npmjs.org` (pi); the Antigravity CLI is never asked. A redirect is followed only to a host of that agent's recipe. With `install` the maintenance run of the update reaches the hosts of that agent's install, as `humanitl agents update` does | at most once a day per installed agent; an update only while no session runs | `GET` of that address with `Accept` and `User-Agent: Humanitl/<version>`, nothing else; the vendor learns the address, the Humanitl version and that this agent is installed, not the installed agent version. Only the version is read from the answer, nothing is downloaded or run. With `install` the update downloads as a manual update does | `agents.auto_update` (per agent `agents.<id>.auto_update`) | did not exist | off |
 | Contact of the saved model server | the background service (`ProbeLlm`), when the app shows Setup and the saved server was not yet measured for what the step shows | the model server the person saved (`llm.endpoint`, the active entry of `llm.servers`) | once per change of server, key or configuration while Setup is open | at most two `GET` requests for the model list, with the stored key only to that server's origin | `llm.endpoint` | empty, no contact | empty, no contact |
 
 Not in the table, because a person asks for them in that moment: `humanitl update check` and "Check
 now", installing an update, the probe of a model server (`humanitl llm test`, the check in the
 settings), the search for model servers (`humanitl llm discover`), the check of a decision proxy
-(`egress.check`), installing or updating an agent (`humanitl agents install`, `update`), and
+(`egress.check`), installing or updating an agent (`humanitl agents install`, `update`), asking
+the agents' vendors for their current version (`humanitl agents status --check`, "Check for updates"
+in the section Agents and in the guided setup), and
 pulling a sandbox image. Also not in the table: what the proxy forwards for an agent. That is the
 agent's traffic, decided by the rules and by a person, never a request of Humanitl's own.
 

@@ -108,6 +108,9 @@ macro_rules! known_agents {
             /// Ob die Zugangsdateien isoliert installierter Agenten verschlüsselt liegen (ChaCha20-Poly1305, HUM-523). Der Schlüssel liegt nur im Schlüsselbund des Systems, nie in einer Datei neben den Daten; ohne erreichbaren Schlüsselbund lehnt der Hintergrunddienst `true` ab. Umschalten über `humanitl config set agents.encrypt_credentials` oder den Schalter im Abschnitt Agenten: Der Hintergrunddienst verschlüsselt oder entschlüsselt dabei die vorhandenen Dateien. Der Hintergrunddienst entschlüsselt für jede Session in ihre Arbeitskopie. Im Profil im Repository gesperrt.
             #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
             pub encrypt_credentials: bool,
+            /// Ob der Hintergrunddienst isoliert installierte Agenten aktuell hält (GitHub #203). `off` (Vorgabe) schickt keine Anfrage von sich aus: Nach einer neueren Version wird nur gefragt, wenn du selbst prüfst (`humanitl agents status --check`, „Nach Updates suchen“). `notify` fragt höchstens einmal am Tag je installiertem Agenten beim Anbieter nach dessen aktueller Version, an derselben Stelle, die seine Installation nimmt (nur die Version, kein Download), und zeigt eine neuere an. `install` fragt ebenso und installiert eine neuere Version in einem Wartungslauf mit denselben Prüfungen wie `humanitl agents update`, nur solange keine Session läuft; die vorige Version bleibt für `humanitl agents update --version`. Nie während einer Session, nie durch den Agenten selbst. Je Agent überschreibbar (`agents.<id>.auto_update`). Im Profil im Repository gesperrt.
+            #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
+            pub auto_update: AutoUpdate,
             $(
                 #[doc = $doc]
                 #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
@@ -158,6 +161,67 @@ pub struct AgentSourceSettings {
     /// Wie dieser Agent in Isolation installiert wird (GitHub #202). `verified` (Vorgabe) nimmt den geprüften Weg, wo der Anbieter eine Prüfung anbietet (Signatur, Prüfsummenliste oder Release-Digest); ein Agent, dessen Anbieter keine anbietet, hat nur das Installationsskript des Anbieters, und Status und geführte Einrichtung sagen das. `vendor-script` nimmt das Installationsskript des Anbieters (oder sein npm-Paket) auch dort, wo es einen geprüften Weg gibt: Es läuft nur im Wartungslauf, in einer Sandbox ohne Projekt mit eigenem leerem Home, und ihm wird über TLS vertraut wie der Anleitung des Anbieters, ohne eigene Prüfung des Hintergrunddienstes. Im Profil im Repository gesperrt.
     #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
     pub install: AgentInstall,
+    /// Ob der Hintergrunddienst diesen Agenten aktuell hält (GitHub #203), `off`, `notify` oder `install`; ungesetzt gilt `agents.auto_update`. Im Profil im Repository gesperrt.
+    #[schemars(
+        schema_with = "optional_auto_update_schema",
+        extend("x-tier" = "expert", "x-project-scope" = "denied")
+    )]
+    pub auto_update: Option<AutoUpdate>,
+}
+
+/// Ob der Hintergrunddienst einen isoliert installierten Agenten aktuell
+/// hält (`agents.auto_update`, `agents.<id>.auto_update`, GitHub #203).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AutoUpdate {
+    /// Keine Anfrage von sich aus; nach einer neueren Version wird nur auf
+    /// Wunsch gefragt.
+    #[default]
+    Off,
+    /// Höchstens einmal am Tag nach der aktuellen Version fragen und eine
+    /// neuere zeigen; nichts installieren.
+    Notify,
+    /// Wie `notify`, und eine neuere Version in einem Wartungslauf
+    /// installieren, solange keine Sitzung läuft.
+    Install,
+}
+
+impl AutoUpdate {
+    /// Der Name, wie ihn `config.toml`, die Leitung und die CLI schreiben.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Notify => "notify",
+            Self::Install => "install",
+        }
+    }
+
+    /// Ob der Hintergrunddienst von sich aus nach der Version fragt.
+    #[must_use]
+    pub const fn checks(self) -> bool {
+        !matches!(self, Self::Off)
+    }
+}
+
+impl AgentsConfig {
+    /// Der wirksame Wert für `agent` (GitHub #203): `agents.<id>.auto_update`,
+    /// sonst `agents.auto_update`, sonst `off`.
+    #[must_use]
+    pub fn auto_update_of(&self, agent: &str) -> AutoUpdate {
+        self.settings(agent)
+            .and_then(|settings| settings.auto_update)
+            .unwrap_or(self.auto_update)
+    }
+}
+
+/// Das Schema von `agents.<id>.auto_update`: ein Wert der Aufzählung oder
+/// nichts, als ein Knoten ohne `anyOf` wie [`optional_source_schema`].
+fn optional_auto_update_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": ["string", "null"],
+        "enum": ["off", "notify", "install", null],
+    })
 }
 
 /// Wie ein Agent in Isolation installiert wird (`agents.<id>.install`,
@@ -369,6 +433,7 @@ impl Default for AgentSourceSettings {
             api_key_ref: None,
             options: BTreeMap::new(),
             install: AgentInstall::default(),
+            auto_update: None,
         }
     }
 }

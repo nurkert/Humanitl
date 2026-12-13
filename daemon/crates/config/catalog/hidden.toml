@@ -23,6 +23,7 @@ agent_key = "the agent's own key goes through LlmKey with the agent (humanitl ag
 "agent.briefing.enabled" = "file_only"
 "agent.command" = "file_only"
 "agents.*.api_key_ref" = "agent_key"
+"agents.*.auto_update" = "file_only"
 "agents.*.credential_writeback" = "agent_source"
 "agents.*.inference" = "agent_rows"
 "agents.*.install" = "file_only"

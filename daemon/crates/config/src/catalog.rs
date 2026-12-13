@@ -199,6 +199,10 @@ pub const DEFS: &[Def] = &[
     // Wartungsläufe über `Agents`; die Schlüssel `agents.*` zeichnet die
     // Zeile selbst, darum stehen sie in `catalog/hidden.toml`.
     Def::key("agents.depot", "agents", Control::Special),
+    // Ob der Hintergrunddienst isoliert installierte Agenten aktuell hält
+    // (GitHub #203); die Vorgabe `off` schickt keine Anfrage von sich aus.
+    // Die Überschreibung je Agent steht nur in `config.toml`.
+    Def::key("agents.auto_update", "agents", Control::Choice),
     // Wohin ein Agent seine Inferenz schickt (GitHub #112) und seine eigenen
     // Optionen (GitHub #199) haben keine Zeile hier: Der Dienst zeichnet sie
     // je Agent aus dessen Beschreibung ([`agent_row`]), für jeden Agenten,

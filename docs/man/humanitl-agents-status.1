@@ -4,11 +4,14 @@
 .SH NAME
 humanitl\-agents\-status \- Show every agent, or one
 .SH SYNOPSIS
-\fBhumanitl agents status\fR [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIAGENT\fR] 
+\fBhumanitl agents status\fR [\fB\-\-check\fR] [\fB\-\-json\fR] [\fB\-\-config\fR] [\fB\-v\fR|\fB\-\-verbose\fR]... [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-profile\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIAGENT\fR] 
 .SH DESCRIPTION
 .PP
 Show every agent, or one: its source with origin or company lock, the installed version and signature, whether it is logged in, its size. No agent installed in isolation is started for this
 .SH OPTIONS
+.TP
+\fB\-\-check\fR
+Ask each installed agent\*(Aqs vendor for its current version first, only for the version, no download (GitHub #203). Without it, a request leaves only when agents.auto_update is notify or install, at most once a day
 .TP
 \fB\-\-json\fR
 Machine\-readable output, one JSON value

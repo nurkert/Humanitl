@@ -195,6 +195,27 @@ pub struct IpcServer {
     ledger: Arc<crate::status::outcomes::Ledger>,
     /// Die festgelegten Uhrzeiten der Fristen (GitHub #144).
     deadlines: Arc<crate::status::outcomes::Deadlines>,
+    /// Versionsprüfung und automatisches Update isoliert installierter
+    /// Agenten (GitHub #203): eine Prüfung zur Zeit, und im Test eine
+    /// Stellvertreter-Adresse statt der Anbieter und ein Stellvertreter des
+    /// Wartungslaufs.
+    agent_updates: AgentUpdateSetup,
+}
+
+/// Woraus [`crate::agent_updates::AgentUpdates`] gebaut wird (GitHub #203).
+#[derive(Clone, Default)]
+struct AgentUpdateSetup {
+    gates: Arc<crate::agent_updates::Gates>,
+    base: Option<url::Url>,
+    runner: Option<crate::agent_updates::Runner>,
+}
+
+impl std::fmt::Debug for AgentUpdateSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentUpdateSetup")
+            .field("base", &self.base)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Wann zuletzt ein Abonnent hinter den Ereignisstrom fiel (GitHub #144).
@@ -421,6 +442,7 @@ impl IpcServer {
             lags: Arc::new(LagRecord::default()),
             ledger: Arc::default(),
             deadlines: Arc::default(),
+            agent_updates: AgentUpdateSetup::default(),
         };
         feed_ledger(&server.registry, Arc::clone(&server.ledger));
         server
@@ -662,6 +684,87 @@ impl IpcServer {
         }
         self.sandbox = Some(sandbox);
         self
+    }
+
+    /// Derselbe Dienst, der jeden Anbieter unter `base` statt an seiner
+    /// Adresse nach der aktuellen Version fragt (`<base><agent>`), und, mit
+    /// `runner`, ein automatisches Update durch diesen Stellvertreter statt
+    /// eines Wartungslaufs laufen lässt; für Tests (GitHub #203). Die
+    /// Anfrage geht über den Stapel aus [`IpcServer::with_update_source`].
+    #[must_use]
+    pub fn with_agent_update_stand_ins(
+        mut self,
+        base: url::Url,
+        runner: Option<crate::agent_updates::Runner>,
+    ) -> Self {
+        self.agent_updates.base = Some(base);
+        self.agent_updates.runner = runner;
+        self
+    }
+
+    /// Versionsprüfung und automatische Updates dieses Dienstes
+    /// (GitHub #203), über demselben Stapel wie die eigene Update-Prüfung.
+    fn agent_updates(&self) -> crate::agent_updates::AgentUpdates {
+        let fetch = self.self_update.as_ref().map(|self_update| {
+            let self_update = Arc::clone(self_update);
+            let fetch: crate::agent_updates::Fetch =
+                Arc::new(move |url: url::Url, cap: u64, hosts: Vec<&'static str>| {
+                    let self_update = Arc::clone(&self_update);
+                    Box::pin(async move { self_update.vendor_answer(&url, cap, &hosts).await })
+                        as crate::agent_updates::Pending<Vec<u8>>
+                });
+            fetch
+        });
+        crate::agent_updates::AgentUpdates::new(
+            self.doctor.paths.clone(),
+            fetch,
+            Arc::clone(&self.agent_updates.gates),
+        )
+        .with_base(self.agent_updates.base.clone())
+    }
+
+    /// Eine Runde der automatischen Updates (GitHub #203): die fälligen
+    /// Prüfungen, dann ein Update je Agent mit `install` und neuerer
+    /// Version, solange keine Sitzung läuft. Mit `agents.auto_update = "off"`
+    /// geht keine Anfrage hinaus. Zurück kommen die Agenten, für die ein
+    /// Update lief.
+    pub async fn agent_update_tick(&self) -> Vec<&'static str> {
+        agent_update_round(
+            self.agent_updates(),
+            self.doctor.paths.clone(),
+            self.sandbox.clone(),
+            self.agent_updates.runner.clone(),
+        )
+        .await
+    }
+
+    /// Die Aufgabe, die [`IpcServer::agent_update_tick`] zehn Minuten nach
+    /// dem Start ([`crate::agent_updates::FIRST_ROUND`]) und danach jede
+    /// Stunde ([`crate::agent_updates::TICK`]) ausführt, bis
+    /// der Daemon endet. Der Daemon startet sie neben dem Dienst.
+    pub fn agent_update_loop(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let updates = self.agent_updates();
+        let paths = self.doctor.paths.clone();
+        let sandbox = self.sandbox.clone();
+        let runner = self.agent_updates.runner.clone();
+        async move {
+            // The first round only after a while (GitHub #203, review).
+            let mut every = tokio::time::interval_at(
+                tokio::time::Instant::now() + crate::agent_updates::FIRST_ROUND,
+                crate::agent_updates::TICK,
+            );
+            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                every.tick().await;
+                let _tried = agent_update_round(
+                    updates.clone(),
+                    paths.clone(),
+                    sandbox.clone(),
+                    runner.clone(),
+                )
+                .await;
+            }
+        }
     }
 
     /// Derselbe Dienst über anderen Pfaden als denen des Prozesses.
@@ -2813,7 +2916,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                     .await
                     .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
                 Some(v1::agents_request::Op::Status(
-                    v1::agents_request::Status {},
+                    v1::agents_request::Status::default(),
                 ))
             }
             None => op,
@@ -2830,11 +2933,25 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                     .await
                     .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
                 Some(v1::agents_request::Op::Status(
-                    v1::agents_request::Status {},
+                    v1::agents_request::Status::default(),
                 ))
             }
             other => other,
         };
+        // Auf Wunsch eines Menschen jeden Anbieter nach seiner aktuellen
+        // Version fragen (GitHub #203), auch mit `agents.auto_update = "off"`.
+        let updates = self.agent_updates();
+        if let Some(v1::agents_request::Op::Status(status)) = &op
+            && status.check_versions
+        {
+            let only = Some(status.agent.trim().to_owned()).filter(|agent| !agent.is_empty());
+            let read = self.doctor.paths.clone();
+            let config = tokio::task::spawn_blocking(move || crate::agents::configured(&read))
+                .await
+                .map_err(|error| diagnostic_to_status(&unfinished("Agents", &error)))?
+                .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
+            let _checked = updates.check(&config, true, only.as_deref()).await;
+        }
         let decided = crate::agents::config_decision_of(op.as_ref());
         let paths = self.doctor.paths.clone();
         let lock = self.source_lock();
@@ -2850,8 +2967,13 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                 .is_some_and(|agent| {
                     humanitl_sandbox::agent::depot::account::pending_dir(&paths, agent.id).is_dir()
                 });
-            crate::agents::answer(&paths, &lock, in_use.as_deref(), &keys, op)
-                .map(|state| (state, waited))
+            crate::agents::answer(&paths, &lock, in_use.as_deref(), &keys, op).map(|mut state| {
+                // Was über neuere Versionen bekannt ist (GitHub #203); eine
+                // Konfiguration, die sich nicht lesen lässt, zeigt `off`.
+                let config = crate::agents::configured(&paths).unwrap_or_default();
+                updates.annotate(&mut state, &config);
+                (state, waited)
+            })
         })
         .await
         .map_err(|error| diagnostic_to_status(&unfinished("Agents", &error)))?
@@ -3354,6 +3476,26 @@ impl IpcServer {
         ));
         Ok(rx)
     }
+}
+
+/// Eine Runde der automatischen Updates (GitHub #203). Die Konfiguration
+/// wird je Runde neu gelesen; lässt sie sich nicht lesen, gilt die Vorgabe
+/// `off`, und nichts geht hinaus.
+async fn agent_update_round(
+    updates: crate::agent_updates::AgentUpdates,
+    paths: humanitl_config::Paths,
+    sandbox: Option<SandboxService>,
+    runner: Option<crate::agent_updates::Runner>,
+) -> Vec<&'static str> {
+    let read = paths.clone();
+    let Ok(Ok(config)) =
+        tokio::task::spawn_blocking(move || crate::agents::configured(&read)).await
+    else {
+        return Vec::new();
+    };
+    let runner = runner.or_else(|| sandbox.clone().map(crate::agent_updates::runner_of));
+    let free = move |agent: &str| crate::agent_updates::free_of(&paths, sandbox.as_ref(), agent);
+    updates.tick(&config, runner.as_ref(), &free).await
 }
 
 /// Baut den Verbindungsstapel der Updates (HUM-382).

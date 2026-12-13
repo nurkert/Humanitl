@@ -1818,6 +1818,14 @@ Program for installing an agent is missing
 
 **Fix.** `CopyCommand` with the install command of the system's package manager (`sudo apt install …`, `sudo dnf install …`, `sudo pacman -S …`, `sudo zypper install …`) where `/etc/os-release` names the family and the package of every missing program is known; otherwise none, and the sentence says why: install the named programs with the system's own package manager, then run the install again.
 
+#### AGENT_022
+
+Version check of an agent failed
+
+**Auslöser.** Humanitl asked the vendor of an agent installed in isolation for its current version, at the same address the installation asks, and got none. The sentence names the address and what went wrong: no answer, a status other than 200, a redirect to a host the agent's recipe does not name, or an answer without a version Humanitl can read. Nothing was installed or changed; the installed version keeps working. With `agents.auto_update` on, the next check comes a day later.
+
+**Fix.** `CopyCommand` with `humanitl agents status --check` to ask again now.
+
 ### Bereich `edit`
 
 #### EDIT_001

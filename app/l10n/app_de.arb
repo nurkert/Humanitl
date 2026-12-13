@@ -2361,5 +2361,17 @@
   "installAnchorReleaseDigest": "Release-Digest geprüft",
   "installAnchorVendorScript": "Installationsskript des Anbieters",
   "installAnchorVendorScriptHint": "Über TLS vertraut wie die Anleitung des Anbieters. Es läuft nur in einem Wartungslauf ohne Projekt, nie auf diesem Rechner.",
-  "installAnchorLabel": "Prüfung der Installation"
+  "installAnchorLabel": "Prüfung der Installation",
+  "agentUpdatesLabel": "Updates",
+  "agentUpdateNewer": "Neuer: {version}",
+  "agentUpdateCurrent": "Aktuell",
+  "agentUpdateNever": "Noch nicht geprüft",
+  "agentUpdateCheck": "Nach Updates suchen",
+  "agentUpdateCheckHint": "Fragt den Anbieter jedes installierten Agenten einmal nach seiner aktuellen Version, nur nach der Version. Installiert wird nichts.",
+  "agentUpdateCheckFailed": "Keine Version gefunden: {cause}",
+  "agentAutoUpdateDone": "{agent} wurde auf {version} aktualisiert; die vorige Version {previous} bleibt.",
+  "agentAutoUpdateFailed": "Das automatische Update von {agent} auf {version} ist gescheitert; {previous} läuft weiter.",
+  "agentAutoUpdateRetry": "Erneut versuchen",
+  "diagAGENT022Title": "Versionsprüfung eines Agenten gescheitert",
+  "diagAGENT022Why": "Humanitl hat den Anbieter dieses Agenten nach seiner aktuellen Version gefragt und keine bekommen. Nichts wurde installiert oder geändert, und die installierte Version läuft weiter."
 }

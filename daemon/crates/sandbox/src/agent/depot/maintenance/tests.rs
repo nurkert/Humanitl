@@ -70,6 +70,7 @@ static SIGNED: KnownAgent = KnownAgent {
         login: LoginFlow::ApiKeyOnly,
         credential_format: None,
         login_run: None,
+        latest: None,
         command_keys: &[],
     }),
 };
@@ -105,6 +106,7 @@ static UNSIGNED: KnownAgent = KnownAgent {
         login: LoginFlow::ApiKeyOnly,
         credential_format: None,
         login_run: None,
+        latest: None,
         command_keys: &[],
     }),
 };
@@ -846,6 +848,41 @@ fn a_crash_between_place_and_switch_is_undone() {
     adopt::recover(&depot);
     assert!(depot.program_dir().join("3.0.0").exists());
     assert!(!depot.root().join(adopt::JOURNAL).exists());
+}
+
+/// GitHub #203: a session that starts while an update runs (the daemon's
+/// automatic update, beside a local `humanitl sandbox run`) resolves the
+/// version `current` names, which is the old one until the takeover, and
+/// keeps its version directory after it. The previous version stays for
+/// `agents update --version`.
+#[test]
+fn a_session_started_during_an_update_keeps_the_old_version() {
+    let fixture = Fixture::new();
+    fixture.install(MaintenanceTask::Install, "1.0.0");
+    let depot = fixture.depot(&SIGNED);
+    let run = fixture.run(&SIGNED, MaintenanceTask::Update, Some("2.0.0"));
+    let release = fixture.release("2.0.0", None);
+    let ok = fixture.execute(&run, &release);
+    // The session starts while the update's result waits for its takeover:
+    // it reserves the depot and resolves the version as `mount_for` does.
+    let session = depot.reserve_for_session().unwrap();
+    let started = depot.installed().unwrap();
+    assert_eq!(started.version, "1.0.0");
+    let committed = run.commit_at(ok, "2026-12-13T00:00:00Z").unwrap();
+    assert_eq!(committed.version, "2.0.0");
+    assert_eq!(committed.previous.as_deref(), Some("1.0.0"));
+    assert_eq!(depot.installed().unwrap().version, "2.0.0");
+    // The running session's program is still where it was resolved.
+    assert!(
+        started.dir.join("standin").is_file(),
+        "{}",
+        started.dir.display()
+    );
+    drop(session);
+    assert_eq!(
+        depot.versions(),
+        vec!["2.0.0".to_owned(), "1.0.0".to_owned()]
+    );
 }
 
 /// A switch whose sync fails while a session holds the depot: `current`

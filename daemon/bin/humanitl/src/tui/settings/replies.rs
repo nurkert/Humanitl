@@ -47,7 +47,7 @@ pub fn load_specials(screen: &SettingsScreen) {
     screen.send(
         None,
         Request::Agents(v1::AgentsRequest {
-            op: Some(agents_request::Op::Status(agents_request::Status {})),
+            op: Some(agents_request::Op::Status(agents_request::Status::default())),
         }),
     );
     screen.send(None, Request::GetInfo);

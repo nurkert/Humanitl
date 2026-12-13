@@ -75,6 +75,7 @@ const RECIPE: DepotRecipe = DepotRecipe {
     login: LoginFlow::DeviceCode,
     credential_format: Some(FORMAT),
     login_run: Some(LOGIN),
+    latest: None,
     command_keys: &["hooks", "mcpServers"],
 };
 

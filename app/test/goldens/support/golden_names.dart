@@ -164,4 +164,8 @@ const List<String> goldenNames = <String>[
   // the anchor of an install.
   'settings_agents_install_anchors',
   'start_agent_setup_install_vendor_script_1000',
+  // agents_golden_test.dart (GitHub #203): a newer version and the
+  // automatic update.
+  'settings_agents_newer_version',
+  'settings_agents_auto_updated',
 ];

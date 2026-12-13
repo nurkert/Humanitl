@@ -1032,4 +1032,53 @@ void main() {
     expect(old.installAnchor, AgentInstallAnchor.unknown);
     expect(old.installPath, isEmpty, reason: 'a daemon before 1.67');
   });
+
+  test('AgentDepot carries the version check and the last automatic update, '
+      'and checkVersions asks for them (GitHub #203)', () {
+    expect(AgentsOp.checkVersions.toProto().status.checkVersions, isTrue);
+    expect(AgentsOp.status.toProto().status.checkVersions, isFalse);
+    expect(AgentsOp.checkVersions.checksVersions, isTrue);
+    expect(AgentsOp.status.checksVersions, isFalse);
+    final AgentDepot entry =
+        (pb.AgentsStatus()
+              ..agents.add(
+                pb.AgentDepot(
+                  agent: 'claude',
+                  version: '2.1.0',
+                  versionCheck: pb.AgentVersionCheck(
+                    mode: 'notify',
+                    available: true,
+                    latest: '2.2.0',
+                    newer: true,
+                    checkedAt: '2026-12-13T08:00:00Z',
+                  ),
+                  autoUpdate: pb.AgentAutoUpdate(
+                    state: 'failed',
+                    version: '2.2.0',
+                    previous: '2.1.0',
+                    at: '2026-12-13T08:01:12Z',
+                    diagnostics: <pb.Diagnostic>[
+                      pb.Diagnostic(code: 'AGENT_011', why: 'exit status 22'),
+                    ],
+                  ),
+                ),
+              ))
+            .toDomain()
+            .agents
+            .single;
+    expect(entry.versionCheck!.mode, 'notify');
+    expect(entry.newerVersion, '2.2.0');
+    expect(entry.versionCheck!.checkedAtTime, isNotNull);
+    expect(entry.autoUpdate!.done, isFalse);
+    expect(entry.autoUpdate!.previous, '2.1.0');
+    expect(entry.autoUpdate!.diagnostics.single.code, 'AGENT_011');
+    final AgentDepot old =
+        (pb.AgentsStatus()..agents.add(pb.AgentDepot(agent: 'sixth')))
+            .toDomain()
+            .agents
+            .single;
+    expect(old.versionCheck, isNull, reason: 'a daemon before 1.68');
+    expect(old.autoUpdate, isNull);
+    expect(old.newerVersion, isEmpty);
+  });
 }

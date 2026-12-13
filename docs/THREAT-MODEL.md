@@ -1105,7 +1105,11 @@ metadata over the list to the archive, or, for a vendor that publishes neither b
 GitHub as an immutable release (OpenCode, #110), GitHub's release metadata (`"immutable": true`,
 the archive's SHA-256 in `assets[].digest`), and only then switches `current` with a journal; a run with a
 status other than 0 or a red guarantee changes nothing. The version is pinned, sessions keep theirs,
-and a session's read-only program directory makes a self-update fail. *Residual risk:* an unsigned
+and a session's read-only program directory makes a self-update fail. An automatic update
+(`agents.auto_update = "install"`, opt-in, GitHub #203) is the same maintenance run to the version the
+last check named, started by the background service only while no session runs or holds the
+installation; the check itself is one `GET` of the recipe's version address, its answer read for
+the version only, a redirect followed only to a host of the recipe. *Residual risk:* an unsigned
 recipe's version is the maintenance run's word; behind a checksum list stands only TLS to the vendor's host;
 behind GitHub's release digest stands GitHub, not the vendor: whoever can publish a release in the
 vendor's repository (a stolen maintainer token, a compromised release workflow) publishes an archive
@@ -1438,6 +1442,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-12-12 | K-25: the update check is opt-in, `update.check` off by default, an explicit `true` kept; every request Humanitl makes on its own listed with its switch in `SECURITY.md` | GitHub #204 |
 | 2026-12-13 | K-02: a key per agent (`agents.<id>.api_key_ref`, GitHub #199): a session of an agent that speaks to its own provider gets its own key before `llm.api_key_ref`, and the model server drops out of that session, so the passthrough and the key's mask name only that provider; one key per session, never another agent's; set only over `LlmKey` from stdin, `config.toml` holds the reference. `agent.pi.web_access` moved to `agents.pi.options.web_access`, the old name still read and both closed to profiles in the repository. |
 | 2026-12-13 | K-36: the vendor's own install script or npm package as a second install path (GitHub #202): the path of pi and the Antigravity CLI, for the others only with `agents.<id>.install = "vendor-script"` (closed to profiles in the repository, default `verified`); it runs only in the maintenance run with an empty home of its own and the declared hosts, never on the host, the tree it wrote checked like every tree, its shell profile files dropped, its version asked inside the maintenance run; status, `--json` and setup name the anchor of every install; residual: nothing of the download is checked, only TLS to the declared hosts binds it to the vendor | #202 |
+| 2026-12-13 | K-36: agents installed in isolation kept up to date on request (`agents.auto_update`, default `off`, closed to the profile in the repository): the background service asks a vendor for its version at most once a day only when the person switched it on, and with `install` runs the same maintenance run as `agents update` only while no session runs; a session started meanwhile keeps the old version; the request is listed in SECURITY.md | GitHub #203 |
 
 Every security-relevant change to the shim, the mount allowlist, the filter or the passthrough gets
 a line here. Vulnerabilities are reported as described in

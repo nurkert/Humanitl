@@ -3060,7 +3060,19 @@ enum InterceptResumeReason {
 // danach.
 message AgentsRequest {
   // Nur den Stand lesen.
-  message Status {}
+  message Status {
+    // Vorher jeden installierten Agenten beim Anbieter nach seiner
+    // aktuellen Version fragen (GitHub #203, PROTO_MINOR 68), auch mit
+    // `agents.auto_update = "off"`: Ein Mensch hat in diesem Augenblick
+    // darum gebeten. Nur die Version, kein Download; das Ergebnis steht in
+    // `AgentDepot.version_check`. Ein Daemon vor Minor 68 liest das Feld
+    // nicht und fragt nicht. `check_versions` und nicht `check`: Der
+    // Dart-Generator benennt ein Feld `check` um.
+    bool check_versions = 1;
+    // Mit `check_versions`: nur den Anbieter dieses Agenten fragen; leer
+    // fuer jeden installierten (GitHub #203).
+    string agent = 2;
+  }
   // `agents.<agent>.source` setzen: `host` oder `depot`.
   message SetSource {
     string agent = 1;
@@ -3275,6 +3287,52 @@ message AgentDepot {
   // Der wirksame Wert von `agents.<id>.install`: `verified` oder
   // `vendor-script` (GitHub #202); leer bei einem Daemon vor Minor 67.
   string install_path = 24;
+  // Die Frage nach der aktuellen Version des Anbieters (GitHub #203,
+  // PROTO_MINOR 68). Fehlt bei einem Daemon vor Minor 68.
+  AgentVersionCheck version_check = 25;
+  // Das letzte automatische Update dieses Agenten (GitHub #203), solange
+  // es nicht aelter als sieben Tage ist; fehlt sonst und bei einem Daemon
+  // vor Minor 68.
+  AgentAutoUpdate auto_update = 26;
+}
+
+// Was der Hintergrunddienst ueber die aktuelle Version des Anbieters weiss
+// (GitHub #203). Gefragt wird an derselben Adresse, die die Installation
+// ohne Version fragt, nur nach der Version.
+message AgentVersionCheck {
+  // Der wirksame Wert von `agents.auto_update` fuer diesen Agenten (mit
+  // `agents.<id>.auto_update`): `off`, `notify` oder `install`.
+  string mode = 1;
+  // Wahr, wenn der Anbieter eine Version nennt, die der Dienst lesen kann;
+  // falsch etwa fuer die Antigravity-CLI. Dann fragt der Dienst nie.
+  bool available = 2;
+  // Die Version, die der Anbieter bei der letzten Frage nannte; leer, wenn
+  // noch nie gefragt wurde oder die Frage scheiterte.
+  string latest = 3;
+  // Wahr, wenn `latest` neuer ist als die installierte Version.
+  bool newer = 4;
+  // Wann zuletzt gefragt wurde, RFC 3339; leer, wenn noch nie.
+  string checked_at = 5;
+  // Warum die letzte Frage scheiterte (`AGENT_022`); leer nach einer
+  // Antwort.
+  repeated Diagnostic diagnostics = 6;
+}
+
+// Das letzte automatische Update eines Agenten (GitHub #203). Ein Client
+// zeigt es als ruhige Zeile; ein Fehlschlag ist ein Hinweis mit Ursache
+// und "Erneut versuchen" (ein gewoehnliches `update`), nie ein Banner, der
+// etwas sperrt: die vorige Version bleibt benutzbar.
+message AgentAutoUpdate {
+  // `done` nach der Uebernahme, `failed`, wenn nichts uebernommen wurde.
+  string state = 1;
+  // Die Version, auf die aktualisiert wurde oder werden sollte.
+  string version = 2;
+  // Die Version davor; sie bleibt im Depot fuer `update --version`.
+  string previous = 3;
+  // Wann, RFC 3339.
+  string at = 4;
+  // Die Ursache eines Fehlschlags (`AGENT_011` und die Befunde des Laufs).
+  repeated Diagnostic diagnostics = 5;
 }
 
 // Woran eine Installation in Isolation haengt (GitHub #202): was das

@@ -3223,6 +3223,9 @@ Arguments:
           Only this agent, such as `claude`
 
 Options:
+      --check
+          Ask each installed agent's vendor for its current version first, only for the version, no download (GitHub #203). Without it, a request leaves only when `agents.auto_update` is `notify` or `install`, at most once a day
+
       --json
           Machine-readable output, one JSON value
 

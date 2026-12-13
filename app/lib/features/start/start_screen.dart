@@ -26,6 +26,7 @@ import '../../l10n/l10n.dart';
 import 'providers/cleanup.dart';
 import 'providers/first_start.dart';
 import 'providers/preselection.dart';
+import 'widgets/agent_update_lines.dart';
 import 'widgets/cleanup_pane.dart';
 import 'widgets/project_list.dart';
 import 'widgets/update_check_action.dart';
@@ -200,6 +201,9 @@ class _StartRail extends StatelessWidget {
               // aus nach Updates; bis die Einrichtung fragt, steht hier die
               // leise Aktion, die einmal fragt.
               const Spacer(),
+              // GitHub #203: die ruhige Zeile nach einem automatischen
+              // Update eines isoliert installierten Agenten.
+              const StartAgentUpdates(),
               const StartUpdateCheck(),
             ],
           ),

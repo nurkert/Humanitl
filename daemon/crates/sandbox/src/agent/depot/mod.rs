@@ -34,6 +34,10 @@
 //!   checks a pasted callback.
 //! - [`seal`]: the credential files encrypted at rest with a key from the
 //!   system keyring (`agents.encrypt_credentials`, HUM-523).
+//! - [`version_check`]: whether a vendor names a newer version, and what
+//!   the background service remembers of its checks and automatic updates
+//!   (`agents.auto_update`, GitHub #203); the request itself is the
+//!   background service's.
 //!
 //! **Never on the host.** No function here starts anything from the depot,
 //! not even `--version`: the version comes from `manifest.json`.
@@ -53,6 +57,7 @@ pub mod seal;
 pub mod store;
 pub(crate) mod tree;
 pub mod verify;
+pub mod version_check;
 pub mod writeback;
 
 use std::ffi::{OsStr, OsString};
@@ -69,7 +74,7 @@ pub use self::maintenance::{
 };
 pub use self::recipe::{
     ChecksumList, DepotRecipe, HostPlatform, HostProgram, InstallAnchor, InstallHost, InstallPath,
-    InstallRecipe, KnownAgent, LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest,
+    InstallRecipe, KnownAgent, LatestVersion, LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest,
     SignedManifest, VendorInstaller, VendorSource, VendorVersion, known_agents, known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};

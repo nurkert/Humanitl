@@ -6535,6 +6535,8 @@ mixin FakeAgents {
     AgentKeyOrigin keyOrigin = AgentKeyOrigin.none,
     String keyRef = '',
     AgentInstallAnchor installAnchor = AgentInstallAnchor.unknown,
+    AgentVersionCheck? versionCheck,
+    AgentAutoUpdate? autoUpdate,
   }) => withActions(
     AgentDepot(
       agent: agent,
@@ -6562,6 +6564,8 @@ mixin FakeAgents {
       installPath: installAnchor == AgentInstallAnchor.unknown
           ? ''
           : 'verified',
+      versionCheck: versionCheck,
+      autoUpdate: autoUpdate,
     ),
     loginDeclared: loginDeclared,
   );
@@ -6704,6 +6708,7 @@ mixin FakeAgents {
             keyRef: entry.keyRef,
             installAnchor: entry.installAnchor,
             installPath: entry.installPath,
+            versionCheck: entry.versionCheck,
           ),
         );
       case AgentsOpKind.install:
@@ -6885,6 +6890,20 @@ mixin FakeAgents {
     keyRef: keyRef ?? entry.keyRef,
     installAnchor: entry.installAnchor,
     installPath: entry.installPath,
+    // GitHub #203: a version taken over is no longer newer, and a finished
+    // or failed automatic update stays as the daemon shows it.
+    versionCheck: switch (entry.versionCheck) {
+      final AgentVersionCheck check
+          when version != null && version == check.latest =>
+        AgentVersionCheck(
+          mode: check.mode,
+          available: check.available,
+          latest: check.latest,
+          checkedAt: check.checkedAt,
+        ),
+      final AgentVersionCheck? check => check,
+    },
+    autoUpdate: entry.autoUpdate,
   );
 
   /// `set_encryption` as the daemon does it (HUM-523): refused without a
