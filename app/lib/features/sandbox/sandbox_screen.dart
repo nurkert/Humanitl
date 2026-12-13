@@ -13,6 +13,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+// `ProviderListenable` lebt in riverpod 3 im Nebeneingang `misc.dart`.
+import 'package:flutter_riverpod/misc.dart';
 
 import '../../core/domain/domain.dart';
 import '../../core/ipc/daemon_client.dart';
@@ -86,7 +88,14 @@ const int sandboxSkeletonRows = 6;
 /// The Sandbox section.
 class SandboxScreen extends ConsumerStatefulWidget {
   /// Creates the section.
-  const SandboxScreen({super.key});
+  const SandboxScreen({this.isolation, super.key});
+
+  /// The isolation of the running session as its status names it (level,
+  /// minimum, the setting level of the minimum and its mark, 1.2a); null
+  /// without a session or from a background service without `Sessions`.
+  /// The shell hands it in, since no feature imports another one
+  /// (GitHub #156).
+  final ProviderListenable<IsolationStatus?>? isolation;
 
   @override
   ConsumerState<SandboxScreen> createState() => _SandboxScreenState();
@@ -273,6 +282,7 @@ class _SandboxScreenState extends ConsumerState<SandboxScreen> {
                               status: status,
                               onShowArgv: _showArgv,
                               cameBack: _terminalCameBack,
+                              isolation: widget.isolation,
                             ),
                           ),
                         },
@@ -324,9 +334,13 @@ class _Body extends ConsumerWidget {
     required this.status,
     required this.onShowArgv,
     required this.cameBack,
+    this.isolation,
   });
 
   final SandboxStatus status;
+
+  /// See [SandboxScreen.isolation].
+  final ProviderListenable<IsolationStatus?>? isolation;
 
   /// True once the terminal has come back from the whole window: then it
   /// takes the keyboard again when its pane shows it (HUM-298).
@@ -371,7 +385,7 @@ class _Body extends ConsumerWidget {
           SandboxTerminal(focusOnMount: cameBack)
         else
           const _TerminalElsewhere(),
-        _Details(status: status, onShowArgv: onShowArgv),
+        _Details(status: status, onShowArgv: onShowArgv, isolation: isolation),
       ],
     );
   }
@@ -394,10 +408,17 @@ class _TerminalElsewhere extends StatelessWidget {
 
 /// The tab bar and the open tab: the lower pane of the section.
 class _Details extends ConsumerWidget {
-  const _Details({required this.status, required this.onShowArgv});
+  const _Details({
+    required this.status,
+    required this.onShowArgv,
+    this.isolation,
+  });
 
   final SandboxStatus status;
   final VoidCallback onShowArgv;
+
+  /// See [SandboxScreen.isolation].
+  final ProviderListenable<IsolationStatus?>? isolation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -409,6 +430,7 @@ class _Details extends ConsumerWidget {
       SandboxTab.isolation => IsolationPanel(
         status: status,
         onShowArgv: onShowArgv,
+        isolation: isolation,
       ),
       SandboxTab.log => const LogTab(),
     };

@@ -55,6 +55,17 @@ mixin FakeStartProposal on FakeProjects {
   /// When set, `proposal` answers only once it completes.
   Completer<void>? proposalHold;
 
+  /// Whether the option "Own kernel" is available; false plays a system
+  /// without `/dev/kvm` (GitHub #156).
+  bool proposalKernelAvailable = false;
+
+  /// The minimum isolation level of the layers other than the project
+  /// choice; `kernel` makes "Namespaces" unavailable with `SANDBOX_035`, as
+  /// the daemon's `outer_floor` does (GitHub #156). A lock of the minimum
+  /// itself stands under the id `min_isolation` in [proposalLocks]: it takes
+  /// `sandbox.min_isolation` out of every pair and locks no field.
+  IsolationLevel? proposalOuterFloor;
+
   /// What `save_choice` throws once instead of saving, when set.
   Diagnostic? saveChoiceFailure;
 
@@ -260,158 +271,188 @@ mixin FakeStartProposal on FakeProjects {
   }
 
   /// The fields of the fake system: id, default and options.
-  List<(String, String, List<_Option>)> _fields() =>
-      <(String, String, List<_Option>)>[
+  List<(String, String, List<_Option>)>
+  _fields() => <(String, String, List<_Option>)>[
+    (
+      'agent',
+      'claude',
+      <_Option>[
+        for (final (String id, String label) in const <(String, String)>[
+          ('claude', 'Claude Code'),
+          ('codex', 'Codex'),
+          ('opencode', 'OpenCode'),
+        ])
+          (
+            id,
+            label,
+            _pairs(<String, String>{'agent.adapter': id}),
+            <Diagnostic>[
+              if (proposalMissingAgents.contains(id))
+                _blocking(
+                  'AGENT_001',
+                  '$id is neither on PATH on the host nor in the agent '
+                      'depot',
+                ),
+            ],
+          ),
+      ],
+    ),
+    (
+      'folder_mode',
+      'disposable',
+      <_Option>[
         (
-          'agent',
-          'claude',
-          <_Option>[
-            for (final (String id, String label) in const <(String, String)>[
-              ('claude', 'Claude Code'),
-              ('codex', 'Codex'),
-              ('opencode', 'OpenCode'),
-            ])
-              (
-                id,
-                label,
-                _pairs(<String, String>{'agent.adapter': id}),
-                <Diagnostic>[
-                  if (proposalMissingAgents.contains(id))
-                    _blocking(
-                      'AGENT_001',
-                      '$id is neither on PATH on the host nor in the agent '
-                          'depot',
-                    ),
-                ],
+          'disposable',
+          'Working copy',
+          _pairs(<String, String>{
+            'sandbox.mode': 'disposable',
+            'sandbox.work_mode': 'rw',
+          }),
+          const <Diagnostic>[],
+        ),
+        (
+          'rw',
+          'Direct into the project folder',
+          _pairs(<String, String>{
+            'sandbox.mode': 'direct',
+            'sandbox.work_mode': 'rw',
+          }),
+          const <Diagnostic>[],
+        ),
+        (
+          'ro',
+          'Read only',
+          _pairs(<String, String>{
+            'sandbox.mode': 'direct',
+            'sandbox.work_mode': 'ro',
+          }),
+          const <Diagnostic>[],
+        ),
+      ],
+    ),
+    // Je Stufe eine Option mit ihrem Namen als Wert, von schwach nach
+    // stark; jede schreibt Backend und Untergrenze (GitHub #156). Die
+    // Kernel-Richtlinie gibt es unter Linux nicht.
+    (
+      'isolation',
+      'namespaces',
+      <_Option>[
+        (
+          'policy',
+          'Kernel policy',
+          const <ChoiceValue>[],
+          <Diagnostic>[
+            _blocking(
+              'SANDBOX_034',
+              'the isolation level "Kernel policy" exists only on macOS '
+                  '(Seatbelt)',
+            ),
+          ],
+        ),
+        (
+          'namespaces',
+          'Namespaces (shared kernel)',
+          _pairs(<String, String>{
+            'sandbox.backend': 'auto',
+            if (proposalLocks['min_isolation'] == null)
+              'sandbox.min_isolation': 'namespaces',
+          }),
+          <Diagnostic>[
+            if (proposalOuterFloor == IsolationLevel.kernel)
+              _blocking(
+                'SANDBOX_035',
+                'the backend of the system isolates at namespaces, below the '
+                    'floor kernel',
               ),
           ],
         ),
         (
-          'folder_mode',
-          'disposable',
-          <_Option>[
-            (
-              'disposable',
-              'Working copy',
-              _pairs(<String, String>{
-                'sandbox.mode': 'disposable',
-                'sandbox.work_mode': 'rw',
-              }),
-              const <Diagnostic>[],
-            ),
-            (
-              'rw',
-              'Direct into the project folder',
-              _pairs(<String, String>{
-                'sandbox.mode': 'direct',
-                'sandbox.work_mode': 'rw',
-              }),
-              const <Diagnostic>[],
-            ),
-            (
-              'ro',
-              'Read only',
-              _pairs(<String, String>{
-                'sandbox.mode': 'direct',
-                'sandbox.work_mode': 'ro',
-              }),
-              const <Diagnostic>[],
-            ),
+          'kernel',
+          'Own kernel',
+          _pairs(<String, String>{
+            'sandbox.backend': FakeSandboxBackends.kernelBackendName,
+            if (proposalLocks['min_isolation'] == null)
+              'sandbox.min_isolation': 'kernel',
+          }),
+          <Diagnostic>[
+            if (!proposalKernelAvailable)
+              _blocking(
+                'SANDBOX_045',
+                'the kernel level needs /dev/kvm, and this system has '
+                    'none',
+              ),
           ],
         ),
+      ],
+    ),
+    (
+      'ask_mode',
+      'ui',
+      <_Option>[
         (
-          'isolation',
-          'shared_kernel',
-          <_Option>[
-            (
-              'shared_kernel',
-              'Namespaces',
-              _pairs(<String, String>{'sandbox.backend': 'auto'}),
-              const <Diagnostic>[],
-            ),
-            (
-              'kernel',
-              'Own kernel',
-              _pairs(<String, String>{
-                'sandbox.backend': FakeSandboxBackends.kernelBackendName,
-              }),
-              <Diagnostic>[
-                _blocking(
-                  'SANDBOX_045',
-                  'the kernel level needs /dev/kvm, and this system has none',
-                ),
-              ],
-            ),
-          ],
-        ),
-        (
-          'ask_mode',
           'ui',
-          <_Option>[
-            (
-              'ui',
-              'ask in the app',
-              _pairs(<String, String>{'hold.ask_mode': 'ui'}),
-              const <Diagnostic>[],
-            ),
-            (
-              'terminal',
-              'ask in the terminal',
-              _pairs(<String, String>{'hold.ask_mode': 'terminal'}),
-              const <Diagnostic>[],
-            ),
-            (
-              'none',
-              'do not ask',
-              _pairs(<String, String>{'hold.ask_mode': 'none'}),
-              const <Diagnostic>[],
-            ),
-            (
-              'upstream',
-              'ask the upstream proxy',
-              _pairs(<String, String>{'hold.ask_mode': 'upstream'}),
-              <Diagnostic>[
-                _blocking(
-                  'CONFIG_003',
-                  'asking the upstream proxy needs egress.proxy, and none is '
-                      'set; requests without a rule would have no one to '
-                      'decide them',
-                ),
-              ],
+          'ask in the app',
+          _pairs(<String, String>{'hold.ask_mode': 'ui'}),
+          const <Diagnostic>[],
+        ),
+        (
+          'terminal',
+          'ask in the terminal',
+          _pairs(<String, String>{'hold.ask_mode': 'terminal'}),
+          const <Diagnostic>[],
+        ),
+        (
+          'none',
+          'do not ask',
+          _pairs(<String, String>{'hold.ask_mode': 'none'}),
+          const <Diagnostic>[],
+        ),
+        (
+          'upstream',
+          'ask the upstream proxy',
+          _pairs(<String, String>{'hold.ask_mode': 'upstream'}),
+          <Diagnostic>[
+            _blocking(
+              'CONFIG_003',
+              'asking the upstream proxy needs egress.proxy, and none is '
+                  'set; requests without a rule would have no one to '
+                  'decide them',
             ),
           ],
         ),
+      ],
+    ),
+    (
+      'llm_server',
+      'local',
+      <_Option>[
         (
-          'llm_server',
           'local',
-          <_Option>[
-            (
-              'local',
-              'local',
-              _pairs(<String, String>{'llm.server': 'local'}),
-              const <Diagnostic>[],
-            ),
-          ],
+          'local',
+          _pairs(<String, String>{'llm.server': 'local'}),
+          const <Diagnostic>[],
+        ),
+      ],
+    ),
+    (
+      'profile',
+      'default',
+      <_Option>[
+        (
+          'default',
+          'default',
+          _pairs(<String, String>{'sandbox.profile': 'default'}),
+          const <Diagnostic>[],
         ),
         (
-          'profile',
-          'default',
-          <_Option>[
-            (
-              'default',
-              'default',
-              _pairs(<String, String>{'sandbox.profile': 'default'}),
-              const <Diagnostic>[],
-            ),
-            (
-              'strict',
-              'strict',
-              _pairs(<String, String>{'sandbox.profile': 'strict'}),
-              const <Diagnostic>[],
-            ),
-          ],
+          'strict',
+          'strict',
+          _pairs(<String, String>{'sandbox.profile': 'strict'}),
+          const <Diagnostic>[],
         ),
-      ];
+      ],
+    ),
+  ];
 
   ProposalField _field(
     String id,
@@ -422,16 +463,20 @@ mixin FakeStartProposal on FakeProjects {
     final String? lockedBy = proposalLocks[id];
     String value = fallback;
     for (final (String option, _, List<ChoiceValue> pairs, _) in options) {
-      if (pairs.every((ChoiceValue p) => chosen[p.key] == p.value)) {
+      // Eine Option ohne Paare (eine Stufe, die es hier nicht gibt) ist nie
+      // die gewählte.
+      if (pairs.isNotEmpty &&
+          pairs.every((ChoiceValue p) => chosen[p.key] == p.value)) {
         value = option;
       }
     }
     if (lockedBy != null) {
       value = fallback;
     }
-    final List<String> keys = options.first.$3
-        .map((ChoiceValue p) => p.key)
-        .toList(growable: false);
+    final List<String> keys = <String>{
+      for (final (_, _, List<ChoiceValue> pairs, _) in options)
+        for (final ChoiceValue pair in pairs) pair.key,
+    }.toList(growable: false);
     return ProposalField(
       id: id,
       keys: keys,
@@ -469,7 +514,7 @@ mixin FakeStartProposal on FakeProjects {
   ) {
     final List<Diagnostic> all = <Diagnostic>[
       ...reasons,
-      if (lockedBy != null && value != fallback)
+      if (lockedBy != null && value != fallback && pairs.isNotEmpty)
         _blocking(
           'CONFIG_003',
           'the company policy $lockedBy fixes ${pairs.first.key} to '

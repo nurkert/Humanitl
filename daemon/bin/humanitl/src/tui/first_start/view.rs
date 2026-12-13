@@ -381,12 +381,52 @@ fn field_rows(
             );
         }
     }
+    if field.id == "isolation" {
+        level_rows(field, body, theme);
+        return;
+    }
     for option in field.options.iter().filter(|option| !option.available) {
         body.text(
             &format!("× {}: {}", clean(&option.label), reason(&option.reasons)),
             theme.key(),
             MARGIN + LABEL,
         );
+    }
+}
+
+/// Unter dem Feld der Isolation je Stufe ihr Name und Satz aus der Tabelle
+/// der Stufen (GitHub #156), eine nicht
+/// verfügbare gedämpft und mit ihrem Grund darunter. Der Satz kommt aus der
+/// Tabelle der Stufen; eine Option, deren Wert keine Stufe nennt, steht wie
+/// in jedem anderen Feld nur mit ihrem Grund da.
+fn level_rows(field: &v1::ProposalField, body: &mut Body, theme: Theme) {
+    for option in &field.options {
+        let style = if option.available {
+            Style::new()
+        } else {
+            theme.hint()
+        };
+        if let Some(level) = humanitl_config::MinIsolation::parse(&option.value) {
+            let words = humanitl_config::isolation_levels::level_words(level);
+            body.text(
+                &format!("{}: {}", words.name, words.sentence),
+                style,
+                MARGIN + LABEL,
+            );
+            if !option.available {
+                body.text(
+                    &format!("× {}", reason(&option.reasons)),
+                    theme.hint(),
+                    MARGIN + LABEL + 2,
+                );
+            }
+        } else if !option.available {
+            body.text(
+                &format!("× {}: {}", clean(&option.label), reason(&option.reasons)),
+                theme.key(),
+                MARGIN + LABEL,
+            );
+        }
     }
 }
 

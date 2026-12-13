@@ -24,6 +24,9 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+// `ProviderListenable` lebt in riverpod 3 im Nebeneingang `misc.dart`.
+import 'package:flutter_riverpod/misc.dart';
+
 import '../../../core/domain/domain.dart';
 import '../../../core/ui/fix_control.dart';
 import '../../../core/ui/h_diagnostic_card.dart';
@@ -33,6 +36,7 @@ import '../../../core/ui/untranslated_wording.dart';
 import '../../../l10n/l10n.dart';
 import '../sandbox_text.dart';
 import 'backend_section.dart';
+import 'isolation_level_section.dart';
 import 'refusals_section.dart';
 
 /// Diameter of the dot in front of a guarantee.
@@ -61,8 +65,12 @@ class IsolationPanel extends StatelessWidget {
   const IsolationPanel({
     required this.status,
     required this.onShowArgv,
+    this.isolation,
     super.key,
   });
+
+  /// The isolation of the running session from its status (GitHub #156).
+  final ProviderListenable<IsolationStatus?>? isolation;
 
   /// What the daemon last said.
   final SandboxStatus status;
@@ -84,6 +92,10 @@ class IsolationPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          // Die drei Isolationsstufen mit ihrem Satz, die der Sitzung
+          // markiert (GitHub #156); darunter die Wahl des Backends für
+          // Fachleute.
+          IsolationLevelSection(status: status, isolation: isolation),
           // Welches Backend, und welche Stufe, vor dem, was darin gemessen
           // wurde (HUM-440).
           SandboxBackendSection(status: status),

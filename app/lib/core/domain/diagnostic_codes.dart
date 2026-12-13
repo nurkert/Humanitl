@@ -172,4 +172,10 @@ abstract final class DiagnosticCodes {
   /// Raised by the daemon (`SandboxBackends`, every start; HUM-431,
   /// HUM-440).
   static const String backendNotAdmitted = 'SANDBOX_048';
+
+  /// A sandbox backend isolates less than `sandbox.min_isolation` asks for.
+  /// Raised by the daemon (`SandboxBackends`, every start; HUM-431); the
+  /// isolation level cards name the level below the minimum by it
+  /// (GitHub #156).
+  static const String belowIsolationFloor = 'SANDBOX_035';
 }

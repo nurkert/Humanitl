@@ -55,8 +55,8 @@ mod fields;
 
 pub use fields::{
     AGENT, AGENT_SOURCE, ASK_MODE, AgentFacts, Built, DISPOSABLE, FOLDER_MODE, ISOLATION, Inputs,
-    KERNEL, LLM_SERVER, PROFILE, PlanFacts, ProfileFacts, READ_ONLY, READ_WRITE, SHARED_KERNEL,
-    ServerFacts, build,
+    KERNEL, LLM_SERVER, MIN_ISOLATION_KEY, NAMESPACES, POLICY, PROFILE, PlanFacts, ProfileFacts,
+    READ_ONLY, READ_WRITE, SYSTEM_LEVEL, ServerFacts, build,
 };
 
 /// Was einem Backend auf dem System fehlt, oder nichts.
@@ -359,11 +359,13 @@ fn propose(
         },
         crate::SandboxService::sandbox_profiles,
     );
+    let outer_floor = outer_floor(ctx, path, choice, overrides, &resolved);
     let inputs = Inputs {
         resolved: &resolved,
         locks: &ctx.locks,
         plan,
         backends: &backends,
+        outer_floor,
         agents: agent_facts
             .into_iter()
             .map(|mut facts| {
@@ -401,6 +403,35 @@ fn propose(
         }
     }
     Ok(proposal(row, path, built))
+}
+
+/// Die Untergrenze aller Ebenen außer der Projektwahl (GitHub #156): die
+/// Auflösung ohne `sandbox.min_isolation` der Wahl, mit den Werten der
+/// Sitzung. Lässt sie sich nicht bilden, gilt die Untergrenze mit der Wahl;
+/// die ist nie niedriger, und so wird keine Stufe still wählbar.
+fn outer_floor(
+    ctx: &Context,
+    path: &str,
+    choice: &ProjectChoice,
+    overrides: &[(String, String)],
+    resolved: &Resolved,
+) -> humanitl_sandbox::IsolationLevel {
+    let with_choice = humanitl_sandbox::IsolationLevel::from(resolved.config.sandbox.min_isolation);
+    if choice.get(MIN_ISOLATION_KEY).is_none() {
+        return with_choice;
+    }
+    let Ok(without) = ProjectChoice::from_pairs(
+        choice
+            .iter()
+            .filter(|(key, _)| *key != MIN_ISOLATION_KEY)
+            .map(|(key, value)| (key.to_owned(), value.to_owned())),
+    ) else {
+        return with_choice;
+    };
+    super::resolve_at_with(&ctx.paths, &ctx.locks, path, Some(&without), overrides)
+        .map_or(with_choice, |outer| {
+            humanitl_sandbox::IsolationLevel::from(outer.config.sandbox.min_isolation)
+        })
 }
 
 /// Schlüssel der Wahl, die kein Feld des Bildschirms schreibt (heute

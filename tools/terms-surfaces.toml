@@ -41,6 +41,9 @@ include = [
   # The table of the prefix key: its English texts are the help behind `?`
   # and of `humanitl sandbox attach`.
   "daemon/crates/config/src/prefix.rs",
+  # The name and card sentence of each isolation level (#156), which
+  # `humanitl sandbox backends` and the terminal first-start screen show.
+  "daemon/crates/config/src/isolation_levels.rs",
 ]
 exclude = []
 

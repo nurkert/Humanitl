@@ -61,6 +61,7 @@ pub mod edit;
 pub mod env;
 mod floor;
 pub mod inference;
+pub mod isolation_levels;
 pub mod llm_endpoint;
 pub mod load;
 pub mod model;

@@ -764,3 +764,124 @@ fn a_locked_source_is_read_only_with_the_policy() {
         "a locked field takes nothing"
     );
 }
+
+/// Das Feld der Isolation mit den drei Stufen, wie der Daemon es seit
+/// GitHub #156 schickt: je Stufe eine Option mit ihrem Namen als Wert, die
+/// Backend und Untergrenze schreibt; die Kernel-Richtlinie gibt es unter
+/// Linux nicht.
+fn levels_isolation() -> v1::ProposalField {
+    field(
+        "isolation",
+        &["sandbox.backend", "sandbox.min_isolation"],
+        "namespaces",
+        vec![
+            unavailable(
+                option("policy", "Kernel policy", &[]),
+                "SANDBOX_034",
+                "the isolation level \"Kernel policy\" exists only on macOS (Seatbelt)",
+            ),
+            option(
+                "namespaces",
+                "Namespaces",
+                &[
+                    ("sandbox.backend", "auto"),
+                    ("sandbox.min_isolation", "namespaces"),
+                ],
+            ),
+            option(
+                "kernel",
+                "Own kernel",
+                &[
+                    ("sandbox.backend", humanitl_sandbox::VM_BACKEND),
+                    ("sandbox.min_isolation", "kernel"),
+                ],
+            ),
+        ],
+    )
+}
+
+/// Ein Bildschirm, dessen Isolation die drei Stufen trägt.
+fn levels_screen() -> (FirstStartScreen, Far) {
+    let (link, far) = link::pair();
+    let mut shown = proposal("opencode", "disposable");
+    shown.fields[2] = levels_isolation();
+    let screen = FirstStartScreen::new(link, PATH.to_owned(), shown, Vec::new());
+    (screen, far)
+}
+
+/// GitHub #156: das aufgeklappte Feld der Isolation nennt die drei Stufen
+/// mit ihrem Satz aus der Tabelle der Stufen, die nicht verfügbare mit
+/// ihrem Grund darunter.
+///
+/// Mutation proof: `field_rows` without the call of `level_rows` shows no
+/// sentence, and the assertions on the sentences turn red.
+#[test]
+fn the_isolation_field_lists_the_three_levels_with_their_sentences() {
+    let (mut screen, _far) = levels_screen();
+    press(&mut screen, KeyCode::Char('a'));
+    for _ in 0..3 {
+        press(&mut screen, KeyCode::Down);
+    }
+    let lines = shot(&mut screen, "isolation-levels", (100, 40));
+    let text = lines.join("\n");
+    // Ein Satz läuft über Zeilen; verglichen wird der Text ohne Umbruch.
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    for words in humanitl_config::isolation_levels::ISOLATION_LEVEL_WORDS {
+        assert!(
+            flat.contains(words.sentence),
+            "{:?} missing:\n{text}",
+            words.sentence
+        );
+    }
+    assert!(flat.contains("Kernel policy: The macOS kernel"), "{text}");
+    assert!(
+        flat.contains("× the isolation level \"Kernel policy\" exists only on macOS (Seatbelt)"),
+        "{text}"
+    );
+    let row = lines
+        .iter()
+        .find(|line| line.starts_with(" Isolation"))
+        .unwrap_or_else(|| panic!("no isolation row:\n{text}"));
+    assert!(row.contains("×Kernel policy"), "{row}");
+    assert!(row.contains("[Namespaces]"), "{row}");
+    assert!(row.contains("Own kernel"), "{row}");
+}
+
+/// GitHub #156: choosing "Own kernel" asks the daemon again with both keys
+/// of the level, `sandbox.backend` naming the VM backend and
+/// `sandbox.min_isolation = "kernel"`; the level that is not available is
+/// not taken.
+///
+/// Mutation proof: `choose` taking only the first pair of the option (the
+/// backend) loses the floor, and the last assertion turns red.
+#[test]
+fn choosing_a_level_writes_backend_and_floor() {
+    let (mut screen, mut far) = levels_screen();
+    press(&mut screen, KeyCode::Char('a'));
+    for _ in 0..3 {
+        press(&mut screen, KeyCode::Down);
+    }
+    // Die Kernel-Richtlinie: nicht verfügbar, keine Frage.
+    press(&mut screen, KeyCode::Left);
+    press(&mut screen, KeyCode::Enter);
+    assert!(proposals(&mut far).is_empty());
+    press(&mut screen, KeyCode::Right);
+    press(&mut screen, KeyCode::Right);
+    press(&mut screen, KeyCode::Enter);
+    let asked = proposals(&mut far);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let values: Vec<(&str, &str)> = asked[0]
+        .1
+        .values
+        .iter()
+        .map(|pair| (pair.key.as_str(), pair.value.as_str()))
+        .collect();
+    assert!(
+        values.contains(&("sandbox.backend", humanitl_sandbox::VM_BACKEND)),
+        "{values:?}"
+    );
+    assert!(
+        values.contains(&("sandbox.min_isolation", "kernel")),
+        "{values:?}"
+    );
+}

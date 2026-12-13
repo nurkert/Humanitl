@@ -104,14 +104,17 @@ The real levels of the code, with their technical names (owner decision of
 2026-11-23). The sandbox backend stands next to the level as a second detail,
 for example "Namespaces (shared kernel) · bubblewrap". Each level has one
 sentence: what it protects against, what it does not protect against, what
-it costs.
+it costs. The card sentence is the short form the app, the first-start screens
+and `humanitl sandbox backends` show next to the level (#156); the constant
+table `ISOLATION_LEVEL_WORDS` in `daemon/crates/config/src/isolation_levels.rs`
+carries the English one, and the ARB keys `isolationCardSentence*` carry both.
 
 <!-- lang: de -->
-| Level | en | de | Backends | Protects against / does not protect against / costs |
-|---|---|---|---|---|
-| `policy` | Kernel policy (macOS, Seatbelt) | Kernel-Richtlinie (macOS, Seatbelt) | Seatbelt | The macOS kernel allows the agent network only to Humanitl (its socket and one loopback port) and to a second loopback port for the agent's own local server; it may read the system trees, but in the private trees `/Users`, `/Volumes`, `/private/tmp`, `/private/var/tmp` and `/private/var/folders` only the project folder, the session folder, the extra folders of the profile and single listed files; it may write only in the project folder (when writable), the session folder and the planned paths, and masked paths are refused; but the agent runs on your kernel and over your real paths, so a flaw in the kernel or in Seatbelt is not contained; it needs no extra install on macOS. |
-| `namespaces` | Namespaces (shared kernel; bubblewrap, Podman) | Namensräume (geteilter Kernel; bubblewrap, Podman) | bubblewrap, Podman | The agent gets no network interface except loopback, its own view of the files with only the project folder and the planned mounts, and a seccomp filter that limits which sockets it may open (under bubblewrap: only `SOCK_STREAM` sockets over IPv4 and IPv6, every other family and type refused, the protocol not checked; Podman applies its own profile), but it shares the host's kernel, so a flaw in the kernel is not contained; it needs no virtual machine and starts quickly. |
-| `kernel` | Own kernel (micro-VM, QEMU) | Eigener Kernel (Micro-VM, QEMU) | QEMU | The agent runs on its own guest kernel in a micro-VM, so a flaw in the guest kernel does not reach the host directly, but a flaw in QEMU or KVM is not contained, and the level exists only on Linux on x86-64 with `/dev/kvm`; it costs extra packages, more memory and a longer start. |
+| Level | en | de | Backends | Protects against / does not protect against / costs | Card sentence (en) | Card sentence (de) |
+|---|---|---|---|---|---|---|
+| `policy` | Kernel policy (macOS, Seatbelt) | Kernel-Richtlinie (macOS, Seatbelt) | Seatbelt | The macOS kernel allows the agent network only to Humanitl (its socket and one loopback port) and to a second loopback port for the agent's own local server; it may read the system trees, but in the private trees `/Users`, `/Volumes`, `/private/tmp`, `/private/var/tmp` and `/private/var/folders` only the project folder, the session folder, the extra folders of the profile and single listed files; it may write only in the project folder (when writable), the session folder and the planned paths, and masked paths are refused; but the agent runs on your kernel and over your real paths, so a flaw in the kernel or in Seatbelt is not contained; it needs no extra install on macOS. | The macOS kernel limits what the agent may read, write and reach, but the agent runs on your kernel and your real paths. | Der macOS-Kernel begrenzt, was der Agent lesen, schreiben und erreichen darf, aber der Agent läuft auf deinem Kernel und deinen echten Pfaden. |
+| `namespaces` | Namespaces (shared kernel; bubblewrap, Podman) | Namensräume (geteilter Kernel; bubblewrap, Podman) | bubblewrap, Podman | The agent gets no network interface except loopback, its own view of the files with only the project folder and the planned mounts, and a seccomp filter that limits which sockets it may open (under bubblewrap: only `SOCK_STREAM` sockets over IPv4 and IPv6, every other family and type refused, the protocol not checked; Podman applies its own profile), but it shares the host's kernel, so a flaw in the kernel is not contained; it needs no virtual machine and starts quickly. | The agent gets its own view of the files and no network of its own, but shares your computer's kernel. | Der Agent bekommt eine eigene Sicht auf die Dateien und kein eigenes Netz, teilt sich aber den Kernel deines Rechners. |
+| `kernel` | Own kernel (micro-VM, QEMU) | Eigener Kernel (Micro-VM, QEMU) | QEMU | The agent runs on its own guest kernel in a micro-VM, so a flaw in the guest kernel does not reach the host directly, but a flaw in QEMU or KVM is not contained, and the level exists only on Linux on x86-64 with `/dev/kvm`; it costs extra packages, more memory and a longer start. | The agent runs on its own kernel in a micro-VM; this costs extra packages, more memory and a longer start. | Der Agent läuft auf einem eigenen Kernel in einer Micro-VM; das kostet zusätzliche Pakete, mehr Speicher und einen längeren Start. |
 <!-- /lang -->
 
 The older names "kernel policy over the real paths", "shared kernel, own
@@ -253,6 +256,9 @@ they replace (HUM-086). Sandbox, Diagnostic and Finding stay unchanged.
 | settings tier expert | Expert | Experte | `settingsTierExpert` | |
 | origin (of a setting) | Source | Herkunft | `settingsOrigin` | |
 | reset | Reset to default | Auf Standard zurücksetzen | `settingsResetToDefault` | |
+| isolation card sentence (Kernel policy) | The macOS kernel limits what the agent may read, write and reach, but the agent runs on your kernel and your real paths. | Der macOS-Kernel begrenzt, was der Agent lesen, schreiben und erreichen darf, aber der Agent läuft auf deinem Kernel und deinen echten Pfaden. | `isolationCardSentencePolicy` | Card of the level `policy` (#156) |
+| isolation card sentence (Namespaces) | The agent gets its own view of the files and no network of its own, but shares your computer's kernel. | Der Agent bekommt eine eigene Sicht auf die Dateien und kein eigenes Netz, teilt sich aber den Kernel deines Rechners. | `isolationCardSentenceNamespaces` | Card of the level `namespaces` (#156) |
+| isolation card sentence (Own kernel) | The agent runs on its own kernel in a micro-VM; this costs extra packages, more memory and a longer start. | Der Agent läuft auf einem eigenen Kernel in einer Micro-VM; das kostet zusätzliche Pakete, mehr Speicher und einen längeren Start. | `isolationCardSentenceKernel` | Card of the level `kernel` (#156) |
 <!-- /lang -->
 
 ## Forbidden words

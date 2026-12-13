@@ -12,9 +12,10 @@
 //! `StartProposal.diagnostics`, wie der Start ihn gäbe.
 
 use humanitl_config::agents::AgentSource;
-use humanitl_config::{AskMode, PolicyLocks, Resolved, SandboxMode, WorkMode};
+use humanitl_config::isolation_levels::level_words;
+use humanitl_config::{AskMode, MinIsolation, PolicyLocks, Resolved, SandboxMode, WorkMode};
 use humanitl_core::block::sanitize_note;
-use humanitl_core::diagnostics::codes::{CONFIG_003, SANDBOX_045};
+use humanitl_core::diagnostics::codes::{CONFIG_003, SANDBOX_034, SANDBOX_035, SANDBOX_045};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::{BackendEntry, IsolationLevel};
 
@@ -41,10 +42,23 @@ pub const DISPOSABLE: &str = "disposable";
 pub const READ_WRITE: &str = "rw";
 /// Direkt, nur lesend.
 pub const READ_ONLY: &str = "ro";
-/// Ein Backend über dem geteilten Kern des Hosts.
-pub const SHARED_KERNEL: &str = "shared_kernel";
+/// Die Option der Stufe unter dem eigenen Kernel, die dieses System hat:
+/// unter Linux die Namensräume, unter macOS die Kernel-Richtlinie. Seit
+/// GitHub #156 heißt jede Option des Felds wie ihre Stufe.
+pub const SYSTEM_LEVEL: &str = if cfg!(target_os = "macos") {
+    POLICY
+} else {
+    NAMESPACES
+};
+/// Die Stufe `policy` (Seatbelt, nur unter macOS).
+pub const POLICY: &str = "policy";
+/// Die Stufe `namespaces` (nur unter Linux).
+pub const NAMESPACES: &str = "namespaces";
 /// Die Kernel-Stufe.
 pub const KERNEL: &str = "kernel";
+/// Die Untergrenze, die das Feld der Isolation mit dem Backend schreibt
+/// (GitHub #156).
+pub const MIN_ISOLATION_KEY: &str = "sandbox.min_isolation";
 
 /// Was ein Start mit der aufgelösten Konfiguration in diesem Ordner bekäme,
 /// vom Sandbox-Dienst gebaut wie die Momentaufnahme eines `Plan`.
@@ -128,6 +142,13 @@ pub struct Inputs<'a> {
     pub plan: Result<PlanFacts, Diagnostic>,
     /// Die Backends, gemessen an der Gruppe `sandbox` der Auflösung.
     pub backends: &'a [BackendEntry],
+    /// Die Untergrenze `sandbox.min_isolation` aller Ebenen außer der
+    /// Projektwahl, die Werte der Sitzung und die Firmenvorgabe
+    /// eingeschlossen (GitHub #156). Jede Option des Felds der Isolation
+    /// schreibt ihre Stufe als Untergrenze der Projektwahl; eine Stufe
+    /// liegt also nur unter dieser Untergrenze, nie unter der, die die
+    /// Projektwahl selbst gesetzt hat.
+    pub outer_floor: IsolationLevel,
     /// Je Adapter, woher sein Programm käme.
     pub agents: Vec<AgentFacts>,
     /// Die Regel, die den Agenten der Vorgabe gewählt hat, wenn keine Ebene
@@ -639,6 +660,13 @@ const fn folder_value(mode: SandboxMode, work: WorkMode) -> &'static str {
     }
 }
 
+/// Das Feld der Isolation (GitHub #156): je Stufe eine Option, von schwach
+/// nach stark, mit dem Namen der Stufe als Wert. Eine Option schreibt zwei
+/// Schlüssel: `sandbox.backend`, das Backend, das die Stufe auf diesem
+/// System gibt (`auto` für die Stufe des Systems, das VM-Backend für den eigenen
+/// Kernel), und `sandbox.min_isolation`, die Stufe selbst. Die Stufe, die es
+/// auf dieser Art System nicht gibt, steht unwählbar mit ihrem Grund da;
+/// keine Option fällt auf eine andere Stufe zurück.
 fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
     let sandbox = &inputs.resolved.config.sandbox;
     let configured = humanitl_sandbox::backend_name(sandbox.backend);
@@ -655,7 +683,7 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         shared
     };
     let entry = |name: &str| inputs.backends.iter().find(|entry| entry.name == name);
-    let shared_label = shared_label(entry(shared_name).map(|entry| entry.isolation), shared_name);
+    let shared_level = shared_level(entry(shared_name).map(|entry| entry.isolation), shared_name);
     let shared_reasons = entry(shared_name).map_or_else(
         || {
             vec![not_listed(
@@ -688,50 +716,122 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
                 |choice| choice.isolation,
             ),
     };
+    // Die Vorgabe liegt nie unter der wirksamen Untergrenze, auch wenn der
+    // Plan scheiterte und die Stufe nur geschätzt ist.
+    let level = level.max(IsolationLevel::from(sandbox.min_isolation));
     let value = if level >= IsolationLevel::Kernel {
         KERNEL
     } else {
-        SHARED_KERNEL
+        shared_level.as_str()
     };
+    // Sperrt die Firmenvorgabe die Untergrenze, gehört sie nicht in die
+    // Wahl (`CONFIG_024`); die gesperrte Untergrenze steckt dann in
+    // `outer_floor` und hält jede Stufe darunter unwählbar.
+    let floor_locked = inputs.locks.covering(MIN_ISOLATION_KEY).is_some();
     // Wie in der Liste der Backends: Jeder Befund, auch „wird geprüft"
-    // (`DOCTOR_012`, eine Warnung), macht eine Stufe unwählbar.
-    let level_option = |value: &str, label: &str, backend: &str, reasons: Vec<Diagnostic>| {
-        let blocked = !reasons.is_empty();
-        let mut built = option(
-            inputs.locks,
-            value,
-            label,
-            &[("sandbox.backend", backend)],
-            reasons,
-        );
-        built.available &= !blocked;
-        built
-    };
-    let options = vec![
-        level_option(SHARED_KERNEL, shared_label, shared, shared_reasons),
-        level_option(
-            KERNEL,
-            "Own kernel",
-            humanitl_sandbox::VM_BACKEND,
-            kernel_reasons,
-        ),
-    ];
-    field(inputs, ISOLATION, &["sandbox.backend"], value, options)
+    // (`DOCTOR_012`, eine Warnung), macht eine Stufe unwählbar. Nur die
+    // Untergrenze, die die Projektwahl selbst gesetzt hat, zählt nicht: Die
+    // Option ersetzt sie durch ihre eigene Stufe (GitHub #156).
+    let level_option =
+        |level: IsolationLevel, label: &str, backend: &str, reasons: Vec<Diagnostic>| {
+            let reasons: Vec<Diagnostic> = reasons
+                .into_iter()
+                .filter(|reason| reason.code != SANDBOX_035 || level < inputs.outer_floor)
+                .collect();
+            let blocked = !reasons.is_empty();
+            let mut pairs = vec![("sandbox.backend", backend)];
+            if !floor_locked {
+                pairs.push((MIN_ISOLATION_KEY, level.as_str()));
+            }
+            let mut built = option(inputs.locks, level.as_str(), label, &pairs, reasons);
+            built.available &= !blocked;
+            built
+        };
+    let mut options = Vec::new();
+    for each in IsolationLevel::ALL {
+        if each == IsolationLevel::Kernel {
+            options.push(level_option(
+                each,
+                "Own kernel",
+                humanitl_sandbox::VM_BACKEND,
+                kernel_reasons.clone(),
+            ));
+        } else if each == shared_level {
+            options.push(level_option(
+                each,
+                level_label(each),
+                shared,
+                shared_reasons.clone(),
+            ));
+        } else if each == absent_level() {
+            options.push(absent_option(each));
+        }
+    }
+    let mut built = field(inputs, ISOLATION, &["sandbox.backend"], value, options);
+    // Die Sperre des Felds kommt nur vom Backend: Eine gesperrte Untergrenze
+    // lässt jede Stufe darüber wählbar.
+    built.keys.push(MIN_ISOLATION_KEY.to_owned());
+    built
 }
 
-/// Der Name der Stufe unter dem eigenen Kernel, wie das Glossar sie nennt:
-/// die Stufe des Backends aus der Liste, ohne Eintrag die seines Namens.
-/// Unter macOS ist das Seatbelt mit der Stufe `policy`, sonst `namespaces`.
-fn shared_label(level: Option<IsolationLevel>, backend: &str) -> &'static str {
+/// Die Stufe unter dem eigenen Kernel, die es auf dieser Art System nicht
+/// gibt: unter macOS die Namensräume, sonst die Kernel-Richtlinie.
+const fn absent_level() -> IsolationLevel {
+    if cfg!(target_os = "macos") {
+        IsolationLevel::Namespaces
+    } else {
+        IsolationLevel::Policy
+    }
+}
+
+/// Die Option einer Stufe, die es auf dieser Art System nicht gibt: ohne
+/// Paare, unwählbar, mit `SANDBOX_034` als Grund.
+fn absent_option(level: IsolationLevel) -> v1::ProposalOption {
+    let why = if level == IsolationLevel::Policy {
+        "the isolation level \"Kernel policy\" exists only on macOS (Seatbelt)"
+    } else {
+        "the isolation level \"Namespaces\" exists only on Linux"
+    };
+    let reason = Diagnostic::builder(SANDBOX_034, Severity::Blocking)
+        .why(why.to_owned())
+        .fix(FixAction::CopyCommand(
+            "humanitl sandbox backends".to_owned(),
+        ))
+        .build();
+    v1::ProposalOption {
+        value: level.as_str().to_owned(),
+        label: level_label(level).to_owned(),
+        available: false,
+        reasons: vec![convert::diagnostic_to_proto(&reason)],
+        ..v1::ProposalOption::default()
+    }
+}
+
+/// Der Name einer Stufe aus der Tabelle der Stufen, auf jeder Fläche
+/// derselbe (GitHub #156).
+fn level_label(level: IsolationLevel) -> &'static str {
+    let floor = match level {
+        IsolationLevel::Policy => MinIsolation::Policy,
+        IsolationLevel::Namespaces => MinIsolation::Namespaces,
+        IsolationLevel::Kernel => MinIsolation::Kernel,
+    };
+    level_words(floor).name
+}
+
+/// Die Stufe unter dem eigenen Kernel: die des Backends aus der Liste, ohne
+/// Eintrag die seines Namens. Unter macOS ist das Seatbelt mit der Stufe
+/// `policy`, sonst `namespaces`. Ein Backend der Kernel-Stufe ist hier nie
+/// gemeint; es zählt als Namensräume.
+fn shared_level(level: Option<IsolationLevel>, backend: &str) -> IsolationLevel {
     let level = level.unwrap_or(if backend == humanitl_sandbox::SEATBELT_BACKEND {
         IsolationLevel::Policy
     } else {
         IsolationLevel::Namespaces
     });
     if level <= IsolationLevel::Policy {
-        "Kernel policy"
+        IsolationLevel::Policy
     } else {
-        "Namespaces"
+        IsolationLevel::Namespaces
     }
 }
 
@@ -888,7 +988,7 @@ fn profile_field(inputs: &Inputs<'_>) -> v1::ProposalField {
 
 #[cfg(test)]
 mod tests {
-    use super::{IsolationLevel, shared_label};
+    use super::{IsolationLevel, level_label, shared_level};
 
     /// Unter macOS ist die Stufe unter dem eigenen Kernel Seatbelt mit
     /// `policy`; sie heißt nach dem Glossar „Kernel policy", nicht
@@ -897,15 +997,16 @@ mod tests {
     #[test]
     fn the_shared_option_is_named_after_its_level() {
         let seatbelt = humanitl_sandbox::SEATBELT_BACKEND;
+        let label = |level, backend| level_label(shared_level(level, backend));
         assert_eq!(
-            shared_label(Some(IsolationLevel::Policy), seatbelt),
+            label(Some(IsolationLevel::Policy), seatbelt),
             "Kernel policy"
         );
-        assert_eq!(shared_label(None, seatbelt), "Kernel policy");
+        assert_eq!(label(None, seatbelt), "Kernel policy");
         assert_eq!(
-            shared_label(Some(IsolationLevel::Namespaces), "another"),
-            "Namespaces"
+            label(Some(IsolationLevel::Namespaces), "another"),
+            "Namespaces (shared kernel)"
         );
-        assert_eq!(shared_label(None, "another"), "Namespaces");
+        assert_eq!(label(None, "another"), "Namespaces (shared kernel)");
     }
 }

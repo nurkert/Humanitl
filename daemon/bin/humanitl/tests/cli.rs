@@ -6961,6 +6961,27 @@ fn sandbox_backends_prints_the_list_of_the_daemon() {
     );
     assert_eq!(backends[0]["available"], true, "{value}");
     assert_eq!(backends[0]["selected"], true, "{value}");
+    // GitHub #156: the levels with their sentences beside every key that
+    // was there, and the text grouped by level, each group headed by the
+    // name and sentence of its level, weakest first.
+    let words = humanitl_config::isolation_levels::ISOLATION_LEVEL_WORDS;
+    let levels = value["levels"].as_array().expect("the levels");
+    assert_eq!(levels.len(), words.len(), "{value}");
+    for (level, words) in levels.iter().zip(words) {
+        assert_eq!(level["level"], words.level.as_str(), "{value}");
+        assert_eq!(level["level_sentence"], words.sentence, "{value}");
+    }
+    let grouped = harness.run(["sandbox", "backends"]);
+    assert_eq!(code(&grouped), 0, "{}", stderr(&grouped));
+    let text = stdout(&grouped);
+    let mut at = 0;
+    for words in words {
+        let heading = format!("{}\n  {}\n", words.name, words.sentence);
+        let found = text[at..]
+            .find(&heading)
+            .unwrap_or_else(|| panic!("no group {:?} after {at}:\n{text}", words.name));
+        at += found + heading.len();
+    }
     if cfg!(target_os = "macos") {
         return;
     }
