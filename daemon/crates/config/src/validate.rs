@@ -22,6 +22,7 @@ use humanitl_core::diagnostics::codes::{CONFIG_003, CONFIG_012};
 use humanitl_core::shell::shell_path;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 
+use crate::agents::AgentsConfig;
 use crate::model::{
     AgentRef, AuditConfig, Config, DetachKeys, EgressConfig, FindingsConfig, Limits, LlmConfig,
     PodmanRootfs, RecorderConfig, ResolverConfig, SandboxRef, TerminalConfig,
@@ -650,6 +651,32 @@ fn agent_is_well_formed(agent: &AgentRef) -> Result<(), Diagnostic> {
     Ok(())
 }
 
+/// Der eigene Schlüssel eines Agenten (`agents.<id>.api_key_ref`,
+/// GitHub #199) ist ein Verweis wie `llm.api_key_ref`.
+///
+/// Anders als dort nennt der Befund den gefundenen Text nicht: Wer statt des
+/// Verweises den Schlüssel selbst eingefügt hat, fände ihn sonst in der
+/// Meldung, im Log und in der Oberfläche wieder.
+fn agent_keys_are_references(agents: &AgentsConfig) -> Result<(), Diagnostic> {
+    for agent in crate::agents::KNOWN_AGENTS {
+        let Some(reference) = agents
+            .settings(agent)
+            .and_then(|settings| settings.api_key_ref.as_deref())
+        else {
+            continue;
+        };
+        if crate::secret::KeyRef::parse(reference).is_none() {
+            return Err(out_of_range(
+                &format!("agents.{agent}.api_key_ref"),
+                "a text that is not a key reference (not shown, it may be the key itself)",
+                "secret-service:humanitl/NAME, keychain:humanitl/NAME or file:NAME; store the \
+                 key with `humanitl agents key set`, which sets the reference",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Das Terminal der Kommandozeile: ein Präfix, das [`DetachKeys::parse`]
 /// lesen kann (HUM-279). Ein unlesbarer Wert fiele sonst erst beim nächsten
 /// `attach` auf, und dann mit einem Terminal, aus dem niemand mehr herausfindet.
@@ -971,7 +998,8 @@ impl Config {
         podman_is_well_formed(&self.sandbox)?;
         kernel_level_is_well_formed(&self.sandbox)?;
         terminal_is_well_formed(&self.terminal)?;
-        agent_is_well_formed(&self.agent)
+        agent_is_well_formed(&self.agent)?;
+        agent_keys_are_references(&self.agents)
     }
 }
 
@@ -1661,5 +1689,26 @@ mod tests {
             let parsed = crate::value::parse_value(field, &value).expect("the fix parses");
             crate::value::check_value(field, &parsed).expect("the fix is a valid value");
         }
+    }
+
+    /// GitHub #199: a key pasted into `agents.<id>.api_key_ref` instead of a
+    /// reference is refused, and the refusal never repeats it. Mutation
+    /// proof: the found text in the refusal turns this red.
+    #[test]
+    fn an_agent_key_ref_that_is_the_key_itself_is_refused_without_echo() {
+        const KEY: &str = "sk-ant-pasted-0123456789abcdef";
+        let mut config = Config::default();
+        config.agents.claude.api_key_ref = Some(KEY.to_owned());
+        let refused = config.validate().unwrap_err();
+        assert_eq!(refused.code.as_str(), "CONFIG_003");
+        assert!(
+            refused.why.contains("agents.claude.api_key_ref"),
+            "{}",
+            refused.why
+        );
+        assert!(!refused.why.contains(KEY), "{}", refused.why);
+        assert!(!format!("{refused:?}").contains(KEY));
+        config.agents.claude.api_key_ref = Some("file:agent-claude".to_owned());
+        assert!(config.validate().is_ok());
     }
 }

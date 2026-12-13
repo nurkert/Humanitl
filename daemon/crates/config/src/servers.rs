@@ -336,6 +336,37 @@ pub fn check_name(name: &str) -> Result<(), Diagnostic> {
     )))
 }
 
+/// Der Anfang der Namen, unter denen die eigenen Schlüssel der Agenten im
+/// Speicher liegen (`agent-<id>`, GitHub #199). Ein neuer Server bekommt
+/// keinen Namen damit: Sein Schlüssel läge sonst unter dem eines Agenten.
+pub const AGENT_KEY_PREFIX: &str = "agent-";
+
+/// [`check_name`] für einen Namen, den ein Server neu bekommt (anlegen,
+/// umbenennen): dazu nie mit [`AGENT_KEY_PREFIX`] vorn. Ein Server, der in
+/// einer älteren Datei schon so heißt, lädt weiter; sein Schlüssel bekommt
+/// einen anderen Namen ([`key_name_for`]).
+///
+/// # Errors
+///
+/// `CONFIG_021` mit einem Vorschlag ohne den Anfang.
+pub fn check_new_name(name: &str) -> Result<(), Diagnostic> {
+    check_name(name)?;
+    let Some(rest) = name.strip_prefix(AGENT_KEY_PREFIX) else {
+        return Ok(());
+    };
+    let suggestion = if rest.is_empty() { "server" } else { rest };
+    Err(Diagnostic::builder(CONFIG_021, Severity::Error)
+        .why(format!(
+            "the model servers were not changed: {name:?} begins with {AGENT_KEY_PREFIX:?}, which \
+             is kept for the own keys of the agents in the keyring; choose another name, for \
+             example {suggestion:?}"
+        ))
+        .fix(FixAction::CopyCommand(format!(
+            "humanitl llm server add {suggestion} URL"
+        )))
+        .build())
+}
+
 /// Die Einträge, wie `config.toml` sie trägt.
 ///
 /// Ohne Einträge, aber mit einem flachen Endpunkt, Modell oder Verweis auf
@@ -374,7 +405,7 @@ pub fn add(
     activate: bool,
     local: bool,
 ) -> Result<Vec<Edit>, Diagnostic> {
-    check_name(name)?;
+    check_new_name(name)?;
     check_endpoint(name, endpoint)?;
     let mut state = State::read(table);
     if state.servers.contains_key(name) {
@@ -416,7 +447,7 @@ pub fn add(
 /// `CONFIG_021` für einen ungültigen neuen Namen, einen unbekannten alten
 /// oder einen vergebenen neuen.
 pub fn rename(table: &toml::Table, name: &str, new_name: &str) -> Result<Vec<Edit>, Diagnostic> {
-    check_name(new_name)?;
+    check_new_name(new_name)?;
     let mut state = State::read(table);
     let entry = state.take(name)?;
     if state.servers.contains_key(new_name) {
@@ -758,7 +789,7 @@ pub fn key_name_for(table: &toml::Table, name: &str) -> Result<String, Diagnosti
         }
         return Ok(own.name().to_owned());
     }
-    let taken: BTreeSet<String> = state
+    let mut taken: BTreeSet<String> = state
         .servers
         .iter()
         .filter(|(other, _)| other.as_str() != name)
@@ -766,6 +797,13 @@ pub fn key_name_for(table: &toml::Table, name: &str) -> Result<String, Diagnosti
         .filter_map(KeyRef::parse)
         .map(|key_ref| key_ref.name().to_owned())
         .collect();
+    // Die eigenen Schlüssel der Agenten (GitHub #199): Ein Server aus einer
+    // älteren Datei, der `agent-<id>` heißt, legt seinen Schlüssel nie
+    // darüber.
+    taken.extend(state.agent_keys.iter().cloned());
+    if name.starts_with(AGENT_KEY_PREFIX) {
+        taken.insert(name.to_owned());
+    }
     if !taken.contains(name) {
         return Ok(name.to_owned());
     }
@@ -1516,6 +1554,9 @@ struct State {
     flat: toml::Table,
     /// Ob die Datei selbst Einträge trägt.
     had_servers: bool,
+    /// Die Namen der eigenen Schlüssel der Agenten im Speicher
+    /// (`agents.<id>.api_key_ref`, GitHub #199).
+    agent_keys: BTreeSet<String>,
 }
 
 impl State {
@@ -1546,11 +1587,21 @@ impl State {
             })
             .collect();
         let had_servers = !servers.is_empty();
+        let agent_keys = table
+            .get("agents")
+            .and_then(TomlValue::as_table)
+            .into_iter()
+            .flat_map(|agents| agents.values())
+            .filter_map(|agent| agent.get("api_key_ref").and_then(TomlValue::as_str))
+            .filter_map(KeyRef::parse)
+            .map(|key_ref| key_ref.name().to_owned())
+            .collect();
         let mut state = Self {
             servers,
             active,
             flat,
             had_servers,
+            agent_keys,
         };
         if !had_servers && !state.flat.is_empty() {
             state
@@ -1589,6 +1640,12 @@ impl State {
     /// Ein anderer Eintrag als `except`, dessen Verweis denselben Namen trägt
     /// wie `key_ref`, gleich an welchem Ort.
     fn holder_of(&self, key_ref: &KeyRef, except: &str) -> Option<String> {
+        // Der eigene Schlüssel eines Agenten (GitHub #199) gehört keinem
+        // Server: Er gilt als geteilt, wird nie überschrieben und nie mit
+        // einem Server gelöscht.
+        if self.agent_keys.contains(key_ref.name()) {
+            return Some("an agent's own key".to_owned());
+        }
         self.servers
             .iter()
             .filter(|(name, _)| name.as_str() != except)
@@ -1604,13 +1661,14 @@ impl State {
 
     /// Ob ein Eintrag auf diesen Schlüssel zeigt.
     fn uses_key(&self, key_ref: &KeyRef) -> bool {
-        self.servers.values().any(|entry| {
-            entry
-                .get("api_key_ref")
-                .and_then(TomlValue::as_str)
-                .and_then(KeyRef::parse)
-                .is_some_and(|other| other.name() == key_ref.name())
-        })
+        self.agent_keys.contains(key_ref.name())
+            || self.servers.values().any(|entry| {
+                entry
+                    .get("api_key_ref")
+                    .and_then(TomlValue::as_str)
+                    .and_then(KeyRef::parse)
+                    .is_some_and(|other| other.name() == key_ref.name())
+            })
     }
 
     /// Die Änderungen, die aus der Datei `table` diesen Stand machen.

@@ -160,9 +160,50 @@ pub fn free_table_paths() -> BTreeSet<&'static str> {
 }
 
 /// Das Feld zu einem Pfad.
+///
+/// Ein Name unter einer offenen Gruppe (`agents.<id>.options.<name>`,
+/// GitHub #199) hat kein eigenes Feld im Schema: Er bekommt das eine Blatt
+/// `<gruppe>.*` dieser Gruppe, mit dessen Typen, Stufe und Vertrauensgrenze.
+/// Der Name selbst ist ein Bezeichner aus `a-z`, `0-9` und `_`.
 #[must_use]
 pub fn field(path: &str) -> Option<&'static Field> {
-    fields().iter().find(|field| field.path == path)
+    if let Some(found) = fields().iter().find(|field| field.path == path) {
+        return Some(found);
+    }
+    let (parent, name) = path.rsplit_once('.')?;
+    if !is_option_name(name) {
+        return None;
+    }
+    let item = format!("{parent}.{OPEN_GROUP_ITEM}");
+    fields().iter().find(|field| field.path == item)
+}
+
+/// Das Zeichen, unter dem eine offene Gruppe ihr eines Blatt führt:
+/// `agents.pi.options.*` steht für jeden Namen darunter.
+pub const OPEN_GROUP_ITEM: &str = "*";
+
+/// Der Schlüssel im Schema, der eine Tabelle als offene Gruppe markiert:
+/// Ihre Namen erklärt eine andere Schicht, jeder ist ein eigenes Blatt.
+pub const OPEN_GROUP_KEY: &str = "x-open-group";
+
+/// Ob `name` als Name unter einer offenen Gruppe taugt: 1 bis 64 Zeichen aus
+/// `a-z`, `0-9` und `_`, mit einem Buchstaben vorn.
+#[must_use]
+pub fn is_option_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .next()
+            .is_some_and(|byte| byte.is_ascii_lowercase())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+}
+
+/// Ob der Pfad ein Name unter einer offenen Gruppe ist.
+#[must_use]
+pub fn is_open_group_entry(path: &str) -> bool {
+    field(path).is_some_and(|field| field.path.ends_with(&format!(".{OPEN_GROUP_ITEM}")))
 }
 
 /// Die Blattfelder je Gruppe, in Pfad-Reihenfolge.
@@ -186,10 +227,15 @@ fn walk(node: &Value, prefix: &str, out: &mut Vec<Field>) {
         } else {
             format!("{prefix}.{name}")
         };
-        let group = child
-            .get("properties")
-            .and_then(Value::as_object)
-            .is_some_and(|map| !map.is_empty());
+        let open_group = child
+            .get(OPEN_GROUP_KEY)
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let group = open_group
+            || child
+                .get("properties")
+                .and_then(Value::as_object)
+                .is_some_and(|map| !map.is_empty());
         out.push(Field {
             path: path.clone(),
             tier: child
@@ -217,9 +263,45 @@ fn walk(node: &Value, prefix: &str, out: &mut Vec<Field>) {
             group,
             free_table: !group && is_free_table(child),
         });
-        if group {
+        if open_group {
+            out.push(open_group_item(child, &path));
+        } else if group {
             walk(child, &path, out);
         }
+    }
+}
+
+/// Das eine Blatt einer offenen Gruppe (GitHub #199): `<gruppe>.*`, mit den
+/// Typen der Werte, der Stufe und der Vertrauensgrenze der Gruppe. Eine
+/// Vorgabe hat es nicht; die erklärt der Adapter je Name.
+fn open_group_item(group: &Value, path: &str) -> Field {
+    let values = group.get("additionalProperties").unwrap_or(&Value::Null);
+    Field {
+        path: format!("{path}.{OPEN_GROUP_ITEM}"),
+        tier: group
+            .get(TIER_KEY)
+            .and_then(Value::as_str)
+            .and_then(Tier::parse)
+            .unwrap_or(Tier::Expert),
+        project_scope: group
+            .get(PROJECT_SCOPE_KEY)
+            .and_then(Value::as_str)
+            .and_then(ProjectScope::parse)
+            .unwrap_or(ProjectScope::Denied),
+        readiness: Readiness::from_issue(group.get(PENDING_ISSUE_KEY).and_then(Value::as_str)),
+        description: group
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        type_label: types_of(values).join(" or "),
+        default: None,
+        types: types_of(values),
+        allowed: None,
+        minimum: None,
+        maximum: None,
+        group: false,
+        free_table: false,
     }
 }
 

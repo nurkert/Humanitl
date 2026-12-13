@@ -325,6 +325,17 @@ abstract class DaemonClient {
   /// reference of [server]).
   Future<LlmKeyStatus> clearLlmKey({String? server});
 
+  /// `LlmKey(set)` with `agent` (GitHub #199, contract 1.66): stores [key]
+  /// as the own key of [agent] and points `agents.<id>.api_key_ref` at it;
+  /// `llm.api_key_ref` stays. Never returns the key. Only for an agent whose
+  /// capabilities say `ownKey`; a daemon before 1.66 would store it as the
+  /// shared key, so a caller sends it only when the daemon declared `ownKey`.
+  Future<LlmKeyStatus> setAgentKey(String agent, String key);
+
+  /// `LlmKey(remove)` with `agent`: removes the own key of [agent] and its
+  /// reference; the agent falls back to `llm.api_key_ref`.
+  Future<LlmKeyStatus> clearAgentKey(String agent);
+
   /// `LlmServers(list)`: the saved model servers (HUM-289).
   Future<SavedServers> listLlmServers();
 

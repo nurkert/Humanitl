@@ -23,8 +23,11 @@
 /// stored the row goes; for an API key it stands in place of the row
 /// "Sign-in", which would only say "not signed in".
 ///
-/// For a program on this machine the step has nothing to do: installing
-/// and signing in happen there.
+/// For a program on this machine the step has nothing to install: that
+/// and a login happen there. An agent that takes an API key of its own
+/// (GitHub #199) gets the field for it either way: the key goes to the
+/// keyring through the background service and never to the agent's own
+/// files.
 library;
 
 import 'dart:async';
@@ -37,6 +40,7 @@ import '../../../../core/ui/agents/agent_inset.dart';
 import '../../../../core/ui/agents/agent_run_panel.dart';
 import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
+import '../../../../core/ui/agents/agent_key_field.dart';
 import '../../providers/agent_setup.dart';
 import '../../setup/setup_steps.dart';
 import 'install_failure.dart';
@@ -79,9 +83,36 @@ class InstallStep extends ConsumerWidget {
       refusal: view.setup.refusal,
       onBack: view.onBack,
       onNext: view.onNext,
-      body: depot == null || !fromDepot
-          ? const SizedBox.shrink()
-          : _DepotInstall(view: view, depot: depot),
+      body: _body(context, depot, fromDepot: fromDepot),
+    );
+  }
+
+  /// The depot part of the step, and for an agent that takes a key of its
+  /// own the field for it, on this computer and from the depot alike
+  /// (GitHub #199).
+  Widget _body(
+    BuildContext context,
+    AgentDepot? depot, {
+    required bool fromDepot,
+  }) {
+    if (depot == null) {
+      return const SizedBox.shrink();
+    }
+    final Widget? install = fromDepot
+        ? _DepotInstall(view: view, depot: depot)
+        : null;
+    if (!depot.takesOwnKey) {
+      return install ?? const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (install != null) ...<Widget>[
+          install,
+          SizedBox(height: HTheme.of(context).spacing.x4),
+        ],
+        AgentKeyField(entry: depot),
+      ],
     );
   }
 }

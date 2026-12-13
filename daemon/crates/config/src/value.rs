@@ -95,7 +95,13 @@ pub fn parse_value(field: &schema::Field, text: &str) -> Result<Value, Diagnosti
         return Ok(Value::Bool(flag));
     }
     if has("integer") {
-        return integer(field, text).map(Value::from);
+        // Ein Feld, das auch Text nimmt (eine Option eines Agenten,
+        // GitHub #199), liest `off` als Text statt als falsche Zahl.
+        match integer(field, text) {
+            Ok(number) => return Ok(Value::from(number)),
+            Err(refused) if !has("string") => return Err(refused),
+            Err(_) => {}
+        }
     }
     if has("number")
         && let Ok(number) = text.parse::<f64>()

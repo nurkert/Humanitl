@@ -128,6 +128,9 @@ const List<String> goldenNames = <String>[
   'settings_agents_runs',
   // agents_golden_test.dart (HUM-523)
   'settings_agents_encryption',
+  // GitHub #199: the own key of an agent and where the key of a session comes
+  // from.
+  'settings_agents_own_keys',
   // agent_setup_golden_test.dart (GitHub #111)
   'start_agent_setup_inference_1000',
   'start_agent_setup_inference_1400',

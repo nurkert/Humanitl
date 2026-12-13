@@ -2861,6 +2861,68 @@ class FakeDaemonClient
     return llmKey;
   }
 
+  /// The own key of an agent (GitHub #199), as the daemon does it: only for
+  /// an agent whose capabilities say `ownKey`, under `agent-<id>`, and the
+  /// entry of `Agents` names it as the origin. The key is never kept.
+  @override
+  Future<LlmKeyStatus> setAgentKey(String agent, String key) async {
+    _check();
+    final AgentDepot entry = _ownKeyAgent(agent);
+    if (key.isEmpty || key.length > 4096 || RegExp(r'\s').hasMatch(key)) {
+      throw const DaemonException(
+        Diagnostic(
+          code: 'CONFIG_020',
+          severity: Severity.error,
+          why:
+              'the access key was not stored: it is empty, too long, or '
+              'contains white space',
+        ),
+      );
+    }
+    setKeyLengths.add(key.length);
+    final String ref = 'secret-service:humanitl/agent-$agent';
+    _put(FakeAgents._copy(entry, keyOrigin: AgentKeyOrigin.own, keyRef: ref));
+    return LlmKeyStatus(
+      set: true,
+      store: LlmKeyStore.secretService,
+      keyRef: ref,
+    );
+  }
+
+  /// Removes the own key of [agent]; the entry falls back to the shared key.
+  @override
+  Future<LlmKeyStatus> clearAgentKey(String agent) async {
+    _check();
+    final AgentDepot entry = _ownKeyAgent(agent);
+    _put(
+      FakeAgents._copy(
+        entry,
+        keyOrigin: llmKey.set ? AgentKeyOrigin.shared : AgentKeyOrigin.none,
+        keyRef: llmKey.set ? llmKey.keyRef : '',
+      ),
+    );
+    return LlmKeyStatus.unset;
+  }
+
+  /// The entry of [agent], or the refusal `CONFIG_021` of the daemon for an
+  /// agent that takes no own key.
+  AgentDepot _ownKeyAgent(String agent) {
+    for (final AgentDepot entry in agentsStatus.agents) {
+      if (entry.agent == agent && entry.takesOwnKey) {
+        return entry;
+      }
+    }
+    throw DaemonException(
+      Diagnostic(
+        code: 'CONFIG_021',
+        severity: Severity.error,
+        why:
+            'LlmKey changed nothing: $agent reaches a model only through the '
+            'model server, or is no agent',
+      ),
+    );
+  }
+
   /// Prueft und uebernimmt einen Wert des Formulars.
   void _setFormValue(String key, String text) {
     Never refuse(String why) => throw DaemonException(
@@ -6320,6 +6382,7 @@ mixin FakeAgents {
           loginFlow: AgentLoginFlow.pastedCode,
           isolatedInstall: true,
           fullscreenTui: true,
+          ownKey: true,
         ),
       ),
       fakeAgent(
@@ -6328,6 +6391,7 @@ mixin FakeAgents {
         capabilities: const AgentCapabilities(
           loginFlow: AgentLoginFlow.deviceCode,
           fullscreenTui: true,
+          ownKey: true,
         ),
       ),
     ],
@@ -6468,6 +6532,8 @@ mixin FakeAgents {
     List<Diagnostic> diagnostics = const <Diagnostic>[],
     AgentMaintenance? maintenance,
     AgentCapabilities? capabilities,
+    AgentKeyOrigin keyOrigin = AgentKeyOrigin.none,
+    String keyRef = '',
   }) => withActions(
     AgentDepot(
       agent: agent,
@@ -6489,6 +6555,8 @@ mixin FakeAgents {
       diagnostics: diagnostics,
       maintenance: maintenance,
       capabilities: capabilities,
+      keyOrigin: keyOrigin,
+      keyRef: keyRef,
     ),
     loginDeclared: loginDeclared,
   );
@@ -6627,6 +6695,8 @@ mixin FakeAgents {
             lockedBy: entry.lockedBy,
             depotSupported: entry.depotSupported,
             capabilities: entry.capabilities,
+            keyOrigin: entry.keyOrigin,
+            keyRef: entry.keyRef,
           ),
         );
       case AgentsOpKind.install:
@@ -6781,6 +6851,8 @@ mixin FakeAgents {
     AgentActions? actions,
     bool? credentialWriteback,
     bool? credentialsEncrypted,
+    AgentKeyOrigin? keyOrigin,
+    String? keyRef,
   }) => AgentDepot(
     agent: entry.agent,
     displayName: entry.displayName,
@@ -6802,6 +6874,8 @@ mixin FakeAgents {
     credentialWriteback: credentialWriteback ?? entry.credentialWriteback,
     credentialsEncrypted: credentialsEncrypted ?? entry.credentialsEncrypted,
     capabilities: entry.capabilities,
+    keyOrigin: keyOrigin ?? entry.keyOrigin,
+    keyRef: keyRef ?? entry.keyRef,
   );
 
   /// `set_encryption` as the daemon does it (HUM-523): refused without a

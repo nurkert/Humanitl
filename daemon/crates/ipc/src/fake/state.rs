@@ -270,6 +270,9 @@ struct Inner {
     /// Ob ein Zugangsschlüssel „hinterlegt" ist (HUM-140). Der Fake hält
     /// nie den Schlüssel selbst, nur diese Aussage.
     llm_key_set: bool,
+    /// Die Agenten mit eigenem Schlüssel (GitHub #199); wie bei
+    /// `llm_key_set` nur die Aussage, nie der Schlüssel.
+    agent_keys: std::collections::BTreeSet<String>,
     /// Der Teil `[llm]` einer gedachten `config.toml` mit den gespeicherten
     /// Modellservern (HUM-289). Der Fake schreibt keine Datei; dieselben
     /// Rechnungen wie im echten Dienst laufen über dieser Tabelle.
@@ -315,6 +318,7 @@ impl FakeState {
                 scripted: BTreeMap::new(),
                 config: BTreeMap::new(),
                 llm_key_set: false,
+                agent_keys: std::collections::BTreeSet::new(),
                 llm_servers: toml::Table::new(),
                 server_keys: std::collections::BTreeSet::new(),
                 sandbox_id: SandboxId::new(),
@@ -641,6 +645,22 @@ impl FakeState {
     /// Setzt die Aussage, ob ein Zugangsschlüssel hinterlegt ist.
     pub fn set_llm_key(&self, set: bool) {
         self.lock().llm_key_set = set;
+    }
+
+    /// Ob der Agent einen eigenen Schlüssel hat (GitHub #199).
+    #[must_use]
+    pub fn agent_key_set(&self, agent: &str) -> bool {
+        self.lock().agent_keys.contains(agent)
+    }
+
+    /// Setzt die Aussage, ob der Agent einen eigenen Schlüssel hat.
+    pub fn set_agent_key(&self, agent: &str, set: bool) {
+        let mut state = self.lock();
+        if set {
+            state.agent_keys.insert(agent.to_owned());
+        } else {
+            state.agent_keys.remove(agent);
+        }
     }
 
     /// Die gedachte `config.toml` mit den Modellservern (HUM-289).

@@ -490,6 +490,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
     launch_scripts: &[KEY_START],
     version_probe_env: &[],
     system_config_dirs: &[],
+    options: &[],
 };
 
 impl AgentAdapter for CodexAdapter {

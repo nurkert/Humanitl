@@ -470,6 +470,43 @@ refreshed token may change). A configuration run is refused for `OpenCode`
 (`DepotRecipe::config_refused`): its copy is the data directory, not
 configuration.
 
+## Amendment 2026-12-13: a key per agent and the agent's own options (GitHub #199)
+
+Point 1 left one key for every agent, `llm.api_key_ref`, delivered to whichever agent starts. A
+person who uses Claude Code with an Anthropic key and Codex with an OpenAI key had to swap it
+before each start. Decided:
+
+1. **A key per agent.** `agents.<id>.api_key_ref` references the agent's own key in the keyring
+   (`secret-service:humanitl/agent-<id>`, `keychain:` on macOS, `file:agent-<id>` without a
+   keyring), never the key itself. It is stored through `LlmKey` with `agent`, from `humanitl
+   agents key set <agent>` (stdin only) or the sign-in step of the guided setup. Only an agent
+   that speaks to its own provider takes one (`AgentCapabilities.own_key`, the inverse of
+   `uses_model_server`); an agent that reaches a model only through the model server keeps the
+   server's key.
+2. **Precedence.** The start resolves the agent first, then its key: `agents.<id>.api_key_ref`
+   before `llm.api_key_ref`. With an own key the model server drops out of that session
+   (endpoint, models, saved servers), so the key only goes to the agent's own provider, and
+   passthrough, cloud notice and the recording's mask read the same resolved configuration
+   (`humanitl_config::apply_own_key`). `llm.api_key_ref` stays the fallback for every agent
+   without its own key and the key of the model server. `humanitl agents status`, the RPC
+   `Agents` (`AgentDepot.key_origin`, `key_ref`) and the settings name the origin.
+3. **The agent's own options.** `agents.<id>.options.<name>` is an open group of the schema:
+   every name a leaf of its own with its own origin, merged per name across levels, and closed
+   to the profile in the repository as a whole. Which names exist, with type, default, project
+   lock and one sentence in both languages, the agent's descriptor declares
+   (`AgentDescriptor.options`); the start, `SetConfig` and `humanitl config set` refuse an
+   undeclared name or value with `CONFIG_003`. The catalog draws a row per declared option. The
+   first one is pi's `web_access`, before `agent.pi.web_access`; the old name keeps working as an
+   alias of `agents.<id>.options.<name>` and loading says so (`CONFIG_005`).
+4. **Own inference through the descriptor.** The settings row `agents.<id>.inference` is no
+   longer one const row per agent but drawn by the background service for every agent whose
+   adapter declares its own providers, from one template with the product name filled in.
+
+Rejected: options typed per agent in `humanitl-config` (the crate cannot know the adapters,
+and a second table of option types next to the id table would be a second place of an agent);
+a free table for the options (a higher level would replace the whole table and could reset
+an option it does not name).
+
 ## Affected issues
 
 `HUM-518` (depot core, configuration, policy lock, RPC, CLI status, source
@@ -478,5 +515,6 @@ version, signature), `HUM-520` (login, credential write-back guard, security
 statement and threat model), `HUM-521` (app section "Agents"), `HUM-522`
 (end-to-end run and guide), `HUM-523` (credentials encrypted at rest); the
 adapters `HUM-514`, `HUM-515` and `HUM-517` use the depot when it is chosen. GitHub #197 makes the
-adapter's descriptor the one place of an agent (amendment).
+adapter's descriptor the one place of an agent (amendment); GitHub #199 adds a key and options per
+agent (amendment).
 See `backlog/sprint-7.md`.

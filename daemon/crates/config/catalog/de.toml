@@ -52,11 +52,11 @@ help = "Der Agent, den eine neue Sitzung in der Sandbox startet."
 details = "Der Agent, den die nächste Sitzung in der Sandbox startet. Humanitl schreibt ihm Konfiguration, Endpunkt, Modelle und Schlüssel."
 keywords = ["Agent", "OpenCode", "pi", "Claude Code", "claude", "Codex", "codex", "Antigravity", "agy", "Gemini", "programmieren", "Assistent"]
 
-[entries."agents.opencode.inference"]
-title = "Inferenz von OpenCode"
-help = "Modellserver: OpenCode nutzt nur den Modellserver, den Humanitl einstellt. Provider von OpenCode: OpenCode behält seine eigenen Provider, etwa OpenCode Zen mit seinen freien Modellen."
-details = "Mit den Providern von OpenCode schreibt Humanitl OpenCode weder Provider noch Modell und reicht nur die Inferenz-Pfade von OpenCode Zen auf opencode.ai ungehalten durch. Prompts und die Dateien, die der Agent liest, gehen dann an opencode.ai; der erste Start fragt einmal. Ein mit /connect verbundener Anbieter wird wie jede andere Anfrage angehalten."
-keywords = ["OpenCode", "Zen", "kostenlos", "Provider", "Modell", "Inferenz", "Cloud", "opencode.ai", "connect"]
+[entries."agents.*.inference"]
+title = "Inferenz von {agent}"
+help = "Modellserver: {agent} nutzt nur den Modellserver, den Humanitl einstellt. Provider von {agent}: {agent} behält seine eigenen Provider."
+details = "Mit den eigenen Providern schreibt Humanitl {agent} weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und die Dateien, die der Agent liest, gehen dann an den Anbieter; der erste Start fragt einmal. Jeder andere Anbieter, den der Agent anspricht, wird wie jede andere Anfrage angehalten."
+keywords = ["{agent}", "kostenlos", "Provider", "Modell", "Inferenz", "Cloud"]
 
 [entries."agents.depot"]
 title = "Agent-Depot"
@@ -192,9 +192,9 @@ system = "System"
 proxy = "Proxy"
 humanitl = "Humanitl"
 
-[choices."agents.opencode.inference"]
+[choices."agents.*.inference"]
 model-server = "Modellserver"
-own = "Provider von OpenCode"
+own = "Provider von {agent}"
 
 [choices."llm.cloud"]
 allow = "Erlaubt, nach dem Cloud-Hinweis"

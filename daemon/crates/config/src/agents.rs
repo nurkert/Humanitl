@@ -146,6 +146,137 @@ pub struct AgentSourceSettings {
     /// Wohin dieser Agent seine Inferenz schickt (GitHub #112). `model-server` (Vorgabe) nimmt nur den Modellserver, den Humanitl einstellt (`llm.endpoint`); ein Agent, der nur so ein Modell erreicht (`OpenCode`, pi), startet ohne ihn nicht (`LLM_012`). `own` lässt den Agenten seine eigenen Provider nutzen, bei `OpenCode` etwa dessen Provider `opencode` (`OpenCode Zen`) mit seinen freien Modellen: Humanitl schreibt ihm dann weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und gelesene Dateien gehen dann an den Anbieter, erst nach dem Hinweis auf Cloud-Inferenz (`LLM_010`) und einer Bestätigung (`LLM_011`). Jeder andere Anbieter, den der Agent selbst anspricht, wird wie jede andere Anfrage gehalten. Ein Agent ohne diesen Modus in Humanitl startet mit `own` nicht (`LLM_013`). Im Profil im Repository gesperrt: wohin Prompts und Dateien gehen, entscheidet der Nutzer.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub inference: AgentInference,
+    /// Verweis auf den eigenen Zugangsschlüssel dieses Agenten im Schlüsselbund (GitHub #199), in der Form von `llm.api_key_ref`; nie der Schlüssel selbst. Gesetzt mit `humanitl agents key set <agent>` (der Schlüssel kommt über die Standardeingabe) oder im Anmeldeschritt der geführten Einrichtung. Eine Session dieses Agenten bekommt dann diesen Schlüssel statt `llm.api_key_ref`, und der Agent spricht mit seinem eigenen Anbieter statt mit dem Modellserver; `llm.api_key_ref` bleibt der Rückfall für jeden Agenten ohne eigenen Schlüssel und der Schlüssel des Modellservers. Nur für einen Agenten, der ein Modell nicht allein über den Modellserver erreicht. Im Profil im Repository gesperrt.
+    #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
+    pub api_key_ref: Option<String>,
+    /// Die eigenen Optionen dieses Agenten (GitHub #199), `agents.<id>.options.<name>`. Welche es gibt, mit Typ, Vorgabe und einem Satz, erklärt der Adapter des Agenten; Katalog, Einstellungen und `docs/CONFIG.md` zeigen sie. Ein unbekannter Name oder ein Wert außerhalb der erklärten lässt den Start mit `CONFIG_003` ablehnen. Im Profil im Repository gesperrt.
+    #[schemars(
+        schema_with = "options_schema",
+        extend("x-tier" = "advanced", "x-project-scope" = "denied")
+    )]
+    pub options: BTreeMap<String, AgentOptionValue>,
+}
+
+/// Der Wert einer eigenen Option eines Agenten (`agents.<id>.options.<name>`,
+/// GitHub #199): ein Schalter, eine ganze Zahl oder ein Text. Welche Werte
+/// gelten, erklärt der Adapter; dieses Crate kennt ihn nicht.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum AgentOptionValue {
+    /// Ein Schalter.
+    Bool(bool),
+    /// Eine ganze Zahl.
+    Integer(i64),
+    /// Ein Text, auch der Wert einer Auswahl.
+    Text(String),
+}
+
+impl AgentOptionValue {
+    /// Der Wert als Text, wie `humanitl config set` ihn nimmt.
+    #[must_use]
+    pub fn as_text(&self) -> String {
+        match self {
+            Self::Bool(value) => value.to_string(),
+            Self::Integer(value) => value.to_string(),
+            Self::Text(value) => value.clone(),
+        }
+    }
+}
+
+/// Das Schema von `agents.<id>.options`: eine offene Gruppe, deren Namen
+/// der Adapter erklärt (`x-open-group`). Das Laden zerlegt sie wie eine
+/// Gruppe, jeder Name ist ein eigenes Blatt mit eigener Herkunft
+/// ([`crate::schema::field`]); eine höhere Ebene ersetzt so nur die Optionen,
+/// die sie nennt, nie die ganze Tabelle.
+fn options_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "x-open-group": true,
+        "additionalProperties": { "type": ["boolean", "integer", "string"] },
+        "default": {},
+    })
+}
+
+/// Woher der Zugangsschlüssel einer Session dieses Agenten kommt
+/// (GitHub #199).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyOrigin {
+    /// Kein Schlüssel: weder ein eigener noch `llm.api_key_ref`.
+    None,
+    /// Der eigene Schlüssel des Agenten, `agents.<id>.api_key_ref`.
+    Agent,
+    /// Der gemeinsame Rückfall, `llm.api_key_ref`.
+    Shared,
+}
+
+impl KeyOrigin {
+    /// Das Wort, wie es Status, Leitung und CLI führen: `own` für
+    /// `agents.<id>.api_key_ref`, `shared` für `llm.api_key_ref`, leer ohne
+    /// Schlüssel. Den Verweis selbst trägt `AgentDepot.key_ref`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Agent => "own",
+            Self::Shared => "shared",
+        }
+    }
+}
+
+/// Woher der Schlüssel einer Session von `agent` käme (GitHub #199).
+///
+/// Die Rangfolge: der eigene Schlüssel des Agenten
+/// (`agents.<id>.api_key_ref`) vor dem gemeinsamen (`llm.api_key_ref`). Den
+/// eigenen nimmt nur ein Agent, der mit seinem eigenen Anbieter spricht
+/// (`own_provider`, die Antwort seines Adapters); einer, der ein Modell nur
+/// über den Modellserver erreicht, nimmt immer den gemeinsamen.
+#[must_use]
+pub fn key_origin(config: &Config, agent: &str, own_provider: bool) -> KeyOrigin {
+    if own_provider && own_key_ref(config, agent).is_some() {
+        return KeyOrigin::Agent;
+    }
+    if config.llm.api_key_ref.is_some() {
+        KeyOrigin::Shared
+    } else {
+        KeyOrigin::None
+    }
+}
+
+/// `agents.<id>.api_key_ref`, wenn er gesetzt und nicht leer ist.
+#[must_use]
+pub fn own_key_ref<'a>(config: &'a Config, agent: &str) -> Option<&'a str> {
+    config
+        .agents
+        .settings(agent)
+        .and_then(|settings| settings.api_key_ref.as_deref())
+        .filter(|reference| !reference.trim().is_empty())
+}
+
+/// Richtet die Konfiguration einer Session von `agent` auf dessen eigenen
+/// Schlüssel aus (GitHub #199), und gibt zurück, woher der Schlüssel kommt.
+///
+/// Mit eigenem Schlüssel ([`KeyOrigin::Agent`]) steht er an der Stelle von
+/// `llm.api_key_ref`, und der Modellserver fällt für diese Session weg
+/// (`llm.endpoint`, `llm.models`, `llm.servers`, die Wahl des Servers): Der
+/// eigene Schlüssel gehört zum eigenen Anbieter des Agenten und geht nie an
+/// einen Modellserver, für den ihn niemand eingegeben hat. Alles, was danach
+/// den Schlüssel, die Durchreiche, den Hinweis auf Cloud-Inferenz oder die
+/// Maske der Aufzeichnung liest, liest dieselbe Konfiguration. Ohne eigenen
+/// Schlüssel bleibt alles, wie es ist. Ein zweiter Aufruf ändert nichts mehr.
+pub fn apply_own_key(config: &mut Config, agent: &str, own_provider: bool) -> KeyOrigin {
+    let origin = key_origin(config, agent, own_provider);
+    if origin != KeyOrigin::Agent {
+        return origin;
+    }
+    let reference = own_key_ref(config, agent).map(ToOwned::to_owned);
+    config.llm.api_key_ref = reference;
+    config.llm.endpoint = None;
+    config.llm.models = Vec::new();
+    config.llm.servers = BTreeMap::new();
+    config.llm.active = None;
+    config.llm.server = None;
+    config.llm.choice = None;
+    origin
 }
 
 /// Wohin ein Agent seine Inferenz schickt (`agents.<id>.inference`,
@@ -198,6 +329,8 @@ impl Default for AgentSourceSettings {
             source: None,
             credential_writeback: true,
             inference: AgentInference::default(),
+            api_key_ref: None,
+            options: BTreeMap::new(),
         }
     }
 }
@@ -597,6 +730,41 @@ mod tests {
         assert!(refuse_locked_write("agents.claude.source", Some("host"), &lock).is_err());
         assert!(refuse_locked_write("agents.codex.source", Some("host"), &lock).is_ok());
         assert!(refuse_locked_write("agents.source", Some("host"), &lock).is_err());
+    }
+
+    /// GitHub #199: the agent's own key comes before `llm.api_key_ref`, and
+    /// with it the model server drops out of the session, so the own key
+    /// never goes to a server it was not entered for. Mutation proof: a
+    /// `key_origin` that checks `llm.api_key_ref` first colours this red.
+    #[test]
+    fn the_own_key_comes_before_the_shared_one_and_drops_the_model_server() {
+        let mut config = Config::default();
+        config.llm.api_key_ref = Some("file:llm".to_owned());
+        config.llm.endpoint = Some(url::Url::parse("http://127.0.0.1:11434/v1").unwrap());
+        config.llm.models = vec!["qwen".to_owned()];
+        config.agents.claude.api_key_ref = Some("file:agent-claude".to_owned());
+
+        assert_eq!(key_origin(&config, "claude", true), KeyOrigin::Agent);
+        assert_eq!(key_origin(&config, "codex", true), KeyOrigin::Shared);
+        // An agent that reaches a model only through the server keeps the
+        // server's key, even with an own reference written by hand.
+        assert_eq!(key_origin(&config, "claude", false), KeyOrigin::Shared);
+
+        let mut claude = config.clone();
+        assert_eq!(apply_own_key(&mut claude, "claude", true), KeyOrigin::Agent);
+        assert_eq!(claude.llm.api_key_ref.as_deref(), Some("file:agent-claude"));
+        assert_eq!(claude.llm.endpoint, None);
+        assert!(claude.llm.models.is_empty());
+        let again = claude.clone();
+        apply_own_key(&mut claude, "claude", true);
+        assert_eq!(claude, again, "a second call changes nothing");
+
+        let mut codex = config.clone();
+        assert_eq!(apply_own_key(&mut codex, "codex", true), KeyOrigin::Shared);
+        assert_eq!(codex, config, "without an own key nothing changes");
+
+        let mut none = Config::default();
+        assert_eq!(apply_own_key(&mut none, "codex", true), KeyOrigin::None);
     }
 
     #[test]

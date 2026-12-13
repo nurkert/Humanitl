@@ -250,6 +250,7 @@ final class AgentCapabilities {
     this.fullscreenTui = false,
     this.docsUrl = '',
     this.installHint = '',
+    this.ownKey = false,
   });
 
   /// How the sign-in goes.
@@ -277,6 +278,24 @@ final class AgentCapabilities {
 
   /// The command that installs the program on this computer.
   final String installHint;
+
+  /// Whether the agent takes an access key of its own
+  /// (`agents.<id>.api_key_ref`, GitHub #199): it speaks to its own
+  /// provider. False from a daemon before contract 1.66.
+  final bool ownKey;
+}
+
+/// Where the key of a session of an agent comes from (GitHub #199), mirror
+/// of `AgentDepot.key_origin`.
+enum AgentKeyOrigin {
+  /// No key: neither an own one nor `llm.api_key_ref`.
+  none,
+
+  /// The agent's own key, `agents.<id>.api_key_ref`.
+  own,
+
+  /// The shared fallback, `llm.api_key_ref`.
+  shared,
 }
 
 /// A URL a login run printed, mirror of `AgentLoginUrl`.
@@ -391,6 +410,8 @@ final class AgentDepot {
     this.credentialWriteback = true,
     this.credentialsEncrypted = false,
     this.capabilities,
+    this.keyOrigin = AgentKeyOrigin.none,
+    this.keyRef = '',
   });
 
   /// The id, as in `agents.<id>`.
@@ -456,6 +477,16 @@ final class AgentDepot {
   /// What the agent can do, from its adapter (GitHub #198); null from a
   /// daemon before contract 1.65.
   final AgentCapabilities? capabilities;
+
+  /// Where the key of a session of this agent comes from (GitHub #199);
+  /// [AgentKeyOrigin.none] from a daemon before contract 1.66.
+  final AgentKeyOrigin keyOrigin;
+
+  /// The reference of [keyOrigin], never the key; empty without one.
+  final String keyRef;
+
+  /// Whether the agent takes an access key of its own.
+  bool get takesOwnKey => capabilities?.ownKey ?? false;
 
   /// The sign-in form the capabilities declare; [AgentLoginFlow.unknown]
   /// without them.

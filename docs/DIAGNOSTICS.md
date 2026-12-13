@@ -1116,6 +1116,14 @@ Cloud inference locked
 
 **Fix.** Choose a model server on this machine or in your network (`humanitl llm server use NAME`, or a saved server marked `local = true`), or `agents.<id>.inference = "model-server"`. Only the level that set the lock can switch it off.
 
+#### LLM_015
+
+Model server not used: the agent has its own key
+
+**Auslöser.** The agent of this session has an access key of its own (`agents.<id>.api_key_ref`), so its session speaks to the agent's own provider with that key and not to a model server. The model server named for this session is not used, and its key goes nowhere. The sentence names the server and the agent.
+
+**Fix.** `CopyCommand` with `humanitl agents key remove AGENT`, after which the agent takes the model server and its key again.
+
 ### Bereich `rules`
 
 #### RULES_001
@@ -1694,7 +1702,7 @@ Node.js missing in the sandbox
 
 pi web extension not installed
 
-**Auslöser.** `agent.pi.web_access` is `on`, and no directory the sandbox reaches holds the package `pi-web-access`. pi starts without `web_search` and `fetch_content`.
+**Auslöser.** `agents.pi.options.web_access` is `on`, and no directory the sandbox reaches holds the package `pi-web-access`. pi starts without `web_search` and `fetch_content`.
 
 **Fix.** `CopyCommand` with `sudo npm install -g --ignore-scripts pi-web-access`, which puts the package under `/usr/local`, where the sandbox sees it read-only.
 

@@ -572,7 +572,8 @@ Humanitl sucht es im `node_modules`-Verzeichnis, das pi enthält, dann unter
 `/usr/local/lib/node_modules` und `/usr/lib/node_modules`, und zählt ein Verzeichnis nur, wenn die
 Sandbox seine `package.json` erreicht und diese Datei `pi-web-access` nennt. Wird es gefunden,
 führt `settings.json` das Verzeichnis unter `packages` auf, und pi lädt es von dort nur lesbar,
-ohne etwas zu installieren. Der Schalter ist `agent.pi.web_access`:
+ohne etwas zu installieren. Der Schalter ist `agents.pi.options.web_access` (GitHub #199; der alte
+Name `agent.pi.web_access` wirkt weiter, und das Laden sagt es):
 
 | Wert | Wirkung |
 |---|---|
@@ -581,7 +582,7 @@ ohne etwas zu installieren. Der Schalter ist `agent.pi.web_access`:
 | `off` | nie laden |
 
 ```sh
-humanitl config set agent.pi.web_access off
+humanitl config set agents.pi.options.web_access off
 ```
 
 Der Schlüssel ist für Profile im Repository gesperrt: Code von Dritten in den Agenten zu laden, ist
@@ -626,7 +627,7 @@ dem Start prüft der Adapter:
   kopiert das `node` des Rechners nach `/usr/local/bin` oder verweist auf die Downloadseite von
   Node.js. Nennt die `#!`-Zeile ein absolutes `node` außerhalb der Mounts, ist die Abhilfe, pi mit
   einem Node.js unter `/usr` oder `/usr/local` neu zu installieren.
-- `AGENT_007` (Warnung): `agent.pi.web_access = "on"`, und `pi-web-access` ist nicht dort
+- `AGENT_007` (Warnung): `agents.pi.options.web_access = "on"`, und `pi-web-access` ist nicht dort
   installiert, wo die Sandbox es sieht; pi startet ohne Web-Werkzeuge.
 - `LLM_004`: `llm.models` ist leer.
 

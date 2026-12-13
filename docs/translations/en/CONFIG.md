@@ -104,7 +104,16 @@ Which agent runs in the sandbox.
 | `agent.adapter` | string | `"opencode"` | advanced | denied | yes | Identifier of the adapter, for example `opencode`. |
 | `agent.briefing.enabled` | boolean | `true` | advanced | allowed | yes | Creates the agent's instruction file in the sandbox. |
 | `agent.command` | list of string, optional | `-` | expert | denied | yes | Replaces the adapter's command line entirely. Empty means: the adapter's own. |
-| `agent.pi.web_access` | auto \| on \| off | `"auto"` | advanced | denied | yes | Loads the pi extension `pi-web-access` (web search and fetching pages) if it is installed globally (`sudo npm install -g --ignore-scripts pi-web-access`). `auto` loads it if the sandbox finds it, `on` does the same and reports `AGENT_007` if it is missing, `off` never loads it. Every request of the extension goes through the proxy like any other. Locked in the project profile: loading third-party code into the agent is the user's decision. |
+
+### `agents`
+
+Where the agents come from and what each one brings of its own (ADR-0023). Only an excerpt
+of the keys of this section; the German source lists every one.
+
+| Key | Type | Default | Tier | Project | Effect | Description |
+|---|---|---|---|---|---|---|
+| `agents.<id>.api_key_ref` | string, optional | `-` | advanced | denied | yes | Reference to the agent's own access key in the keyring (GitHub #199), in the form of `llm.api_key_ref`; never the key itself. Set with `humanitl agents key set <agent>` (the key comes on standard input) or in the sign-in step of the guided setup. A session of this agent then gets this key instead of `llm.api_key_ref`, and the agent speaks to its own provider instead of the model server; `llm.api_key_ref` stays the fallback for every agent without its own key and the key of the model server. Only for an agent that does not reach a model through the model server alone. Locked in the project profile. |
+| `agents.<id>.options.*` | boolean or integer or string | `-` | advanced | denied | yes | The agent's own options (GitHub #199), `agents.<id>.options.<name>`. The agent's adapter declares which exist, with type, default and one sentence; catalog, settings and this page show them. An unknown name or a value outside the declared ones refuses the start with `CONFIG_003`. Locked in the project profile. |
 
 ### `audit`
 
@@ -254,6 +263,18 @@ Language, appearance and notifications of the interface.
 | `ui.terminal_notices` | boolean | `true` | advanced | allowed | yes | The daemon's notice line when one of the agent's requests is waiting for a decision or has been decided. It goes to every client as a frame of its own, never into the agent's byte stream: whoever sits at the terminal sees it in the footer of the settings over the agent; the command line does not write it into the agent's terminal (GitHub #12), where `terminal.bell_on_hold` rings instead; only when its output goes to a file or a pipe does it stand there between the bytes. The interface shows it in the strip above the terminal. The strip stays in any case, because it comes from the event stream; this switch only concerns the frame. |
 | `ui.theme` | dark \| light \| system | `"dark"` | advanced | allowed | yes | Appearance of the interface. |
 
+## Own options of the agents
+
+Under `agents.<id>.options.<name>` stand the options only one agent knows (GitHub #199).
+The agent's adapter declares which exist, with type, default, lock in the project profile
+and one sentence; catalog and settings show them like any other key. A higher level
+replaces only the options it names. An unknown name or a value outside the declared ones
+refuses the start with `CONFIG_003`. Every option is locked in the project profile.
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `agents.pi.options.web_access` | `auto` \| `on` \| `off` | `"auto"` | Loads the pi extension `pi-web-access` (web search and fetching pages) if it is installed globally (`sudo npm install -g --ignore-scripts pi-web-access`). `auto` loads it if the sandbox finds it, `on` does the same and reports `AGENT_007` if it is missing, `off` never loads it. Every request of the extension goes through the proxy like any other. Formerly `agent.pi.web_access` (HUM-309); the old name keeps working. |
+
 ## Old names
 
 These keys keep working. If the old name stands next to the current one, the current
@@ -268,6 +289,7 @@ one wins, and loading adds a diagnostic about it.
 | `recorder.max_body_bytes` | `limits.recorder_max_body_bytes` | HUM-057 |
 | `terminal.detach_prefix` | `terminal.prefix` | GitHub #10 |
 | `upstream.connect_timeout_secs` | `limits.connect_timeout_secs` | HUM-057 |
+| `agent.pi.web_access` | `agents.pi.options.web_access` | GitHub #199 |
 
 ## Removed keys
 

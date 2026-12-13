@@ -26,6 +26,7 @@ import '../../../../core/ui/agents/agent_config_files.dart';
 import '../../../../core/ui/agents/agent_inset.dart';
 import '../../../../core/ui/agents/agent_run_panel.dart';
 import '../../../../core/ui/agents/agent_version_picker.dart';
+import '../../../../core/ui/agents/agent_key_field.dart';
 import 'agent_remove_confirm.dart';
 
 /// The question or choice open under the buttons of a card.
@@ -167,6 +168,13 @@ class _AgentCardState extends ConsumerState<AgentCard> {
               onChanged: (bool on) =>
                   writeSetting(context, _writebackKey, '$on'),
             ),
+            // Der eigene Schlüssel des Agenten und woher der Schlüssel einer
+            // Session kommt (GitHub #199), nur für einen Agenten, der einen
+            // nimmt.
+            if (entry.takesOwnKey) ...<Widget>[
+              SizedBox(height: tokens.spacing.x3),
+              AgentKeyField(entry: entry),
+            ],
             for (final Diagnostic found in entry.diagnostics) ...<Widget>[
               SizedBox(height: tokens.spacing.x3),
               AgentFinding(diagnostic: found),

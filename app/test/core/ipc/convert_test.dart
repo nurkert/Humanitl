@@ -945,4 +945,40 @@ void main() {
     expect(old.capabilities, isNull);
     expect(old.loginFlow, AgentLoginFlow.unknown);
   });
+
+  test('AgentDepot carries where the key of a session comes from and the '
+      'capability of an own key, never the key (GitHub #199)', () {
+    AgentDepot of(String origin, String ref, {bool ownKey = true}) =>
+        (pb.AgentsStatus()
+              ..agents.add(
+                pb.AgentDepot(
+                  agent: 'sixth',
+                  displayName: 'Sixth Agent',
+                  keyOrigin: origin,
+                  keyRef: ref,
+                )..capabilities = pb.AgentCapabilities(ownKey: ownKey),
+              ))
+            .toDomain()
+            .agents
+            .single;
+    final AgentDepot own = of('own', 'secret-service:humanitl/agent-sixth');
+    expect(own.keyOrigin, AgentKeyOrigin.own);
+    expect(own.keyRef, 'secret-service:humanitl/agent-sixth');
+    expect(own.takesOwnKey, isTrue);
+    expect(of('shared', 'file:llm').keyOrigin, AgentKeyOrigin.shared);
+    expect(
+      of('somewhere', '').keyOrigin,
+      AgentKeyOrigin.none,
+      reason: 'a word this build does not know claims no key',
+    );
+    expect(of('', '').keyOrigin, AgentKeyOrigin.none);
+    expect(of('', '', ownKey: false).takesOwnKey, isFalse);
+    final AgentDepot old =
+        (pb.AgentsStatus()..agents.add(pb.AgentDepot(agent: 'sixth')))
+            .toDomain()
+            .agents
+            .single;
+    expect(old.keyOrigin, AgentKeyOrigin.none);
+    expect(old.takesOwnKey, isFalse, reason: 'a daemon before 1.66');
+  });
 }

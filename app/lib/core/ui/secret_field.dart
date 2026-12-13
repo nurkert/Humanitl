@@ -12,8 +12,8 @@ library;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../core/ui/pasted_text.dart';
-import '../../../core/ui/ui.dart';
+import 'pasted_text.dart';
+import 'ui.dart';
 
 /// A one-line masked input.
 class SecretField extends StatefulWidget {

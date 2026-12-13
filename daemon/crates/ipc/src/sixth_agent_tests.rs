@@ -43,6 +43,7 @@ const SIXTH: AgentDescriptor = AgentDescriptor {
     launch_scripts: &[],
     version_probe_env: &[],
     system_config_dirs: &[],
+    options: &[],
 };
 
 /// Ein Adapter, der nur seine Beschreibung mitbringt.

@@ -17,6 +17,13 @@
 //! Server auch `llm.api_key_ref`. Ohne Namen gilt der aktive Server, und ohne
 //! Einträge `llm.api_key_ref` wie bisher.
 //!
+//! Mit `LlmKeyRequest.agent` gilt jede Operation dem eigenen Schlüssel
+//! dieses Agenten (GitHub #199): `set` legt ihn unter
+//! `secret-service:humanitl/agent-<id>` ab (macOS `keychain:`, ohne
+//! Schlüsselbund `file:agent-<id>`) und richtet `agents.<id>.api_key_ref`
+//! darauf; `llm.api_key_ref` bleibt, wie er ist. Nur für einen Agenten, der
+//! mit seinem eigenen Anbieter spricht, und nie zusammen mit `server`.
+//!
 //! Die Reihenfolge von `set` ist Absicht: erst der Speicher, dann der Verweis.
 //! Scheitert der Verweis, steht ein Schlüssel im Speicher, auf den nichts
 //! zeigt — harmlos, und das nächste `set` überschreibt ihn. Andersherum stünde
@@ -82,6 +89,19 @@ fn answer_locked(
 ) -> Result<v1::LlmKeyStatus, Diagnostic> {
     let is_status = matches!(request.op, Some(v1::llm_key_request::Op::Status(_)));
     let named = !request.server.trim().is_empty();
+    if !request.agent.trim().is_empty() {
+        if named {
+            return Err(Diagnostic::builder(CONFIG_021, Severity::Error)
+                .why(
+                    "LlmKey changed nothing: the request names a model server and an agent; a key \
+                     belongs to one of them"
+                        .to_owned(),
+                )
+                .build());
+        }
+        let agent = request.agent.trim().to_owned();
+        return answer_for_agent(paths, keys, &agent, request.op);
+    }
     match target(paths, request.server.trim())? {
         // Ein Setzen oder Entfernen ohne Namen träfe den Server, der gerade
         // aktiv ist, und nicht unbedingt den, für den der Mensch den Schlüssel
@@ -210,6 +230,149 @@ fn answer_for(
                 keys.clear(&key_ref)?;
             }
             write_server_ref(paths, server, None)?;
+            Ok(status_of(keys, None, Vec::new()))
+        }
+        None => Err(no_operation()),
+    }
+}
+
+/// Der Name des eigenen Schlüssels eines Agenten im Speicher (GitHub #199).
+fn agent_key_name(agent: &str) -> String {
+    format!("agent-{agent}")
+}
+
+/// Der Pfad von `agents.<id>.api_key_ref` in `config.toml`.
+fn agent_ref_path(agent: &str) -> Vec<String> {
+    vec![
+        "agents".to_owned(),
+        agent.to_owned(),
+        "api_key_ref".to_owned(),
+    ]
+}
+
+/// Prüft, dass `agent` ein Agent ist, der einen eigenen Schlüssel nimmt.
+fn check_own_key_agent(agent: &str) -> Result<(), Diagnostic> {
+    let registry = humanitl_sandbox::AdapterRegistry::builtin();
+    let Some(adapter) = registry.get(agent) else {
+        return Err(Diagnostic::builder(CONFIG_021, Severity::Error)
+            .why(format!(
+                "LlmKey changed nothing: there is no agent {agent:?}; known: {}",
+                registry.ids().join(", ")
+            ))
+            .build());
+    };
+    if adapter.uses_model_server() {
+        return Err(Diagnostic::builder(CONFIG_021, Severity::Error)
+            .why(format!(
+                "LlmKey changed nothing: {} reaches a model only through the model server, so it \
+                 takes the key of the model server, not one of its own",
+                adapter.descriptor().display_name()
+            ))
+            .fix(humanitl_core::FixAction::CopyCommand(
+                "humanitl llm key set".to_owned(),
+            ))
+            .build());
+    }
+    Ok(())
+}
+
+/// Die Konfiguration ohne Profilwunsch, frisch aus der Datei.
+///
+/// # Errors
+///
+/// Der Befund des Ladens, wenn `config.toml` sich nicht lesen lässt.
+fn fresh_config(paths: &Paths) -> Result<humanitl_config::Config, Diagnostic> {
+    humanitl_config::resolve(&ProfileSelection::default(), None, paths.env(), &[])
+        .map(|resolved| resolved.config)
+}
+
+/// Ob ein anderer Verweis als der eigene des Agenten auf denselben Eintrag
+/// im Speicher zeigt: `llm.api_key_ref`, ein gespeicherter Server oder ein
+/// anderer Agent. Dessen Schlüssel darf ein `set` nicht überschreiben und
+/// ein `remove` nicht löschen.
+fn used_elsewhere(config: &humanitl_config::Config, agent: &str, name: &str) -> bool {
+    let same = |text: Option<&str>| {
+        text.and_then(KeyRef::parse)
+            .is_some_and(|other| other.name() == name)
+    };
+    same(config.llm.api_key_ref.as_deref())
+        || config
+            .llm
+            .servers
+            .values()
+            .any(|server| same(server.api_key_ref.as_deref()))
+        || humanitl_config::agents::KNOWN_AGENTS
+            .iter()
+            .filter(|other| **other != agent)
+            .any(|other| same(humanitl_config::own_key_ref(config, other)))
+}
+
+/// Der Auftrag für den eigenen Schlüssel eines Agenten (GitHub #199).
+fn answer_for_agent(
+    paths: &Paths,
+    keys: &KeyStore,
+    agent: &str,
+    op: Option<v1::llm_key_request::Op>,
+) -> Result<v1::LlmKeyStatus, Diagnostic> {
+    check_own_key_agent(agent)?;
+    // Ohne lesbare Konfiguration lässt sich nicht prüfen, ob ein anderer
+    // Verweis auf denselben Eintrag zeigt: Setzen und Entfernen unterbleiben.
+    let config = match (fresh_config(paths), &op) {
+        (Ok(config), _) => Some(config),
+        (Err(_), Some(v1::llm_key_request::Op::Status(_))) => None,
+        (Err(refused), _) => return Err(refused),
+    };
+    let current = config
+        .as_ref()
+        .and_then(|config| humanitl_config::own_key_ref(config, agent))
+        .and_then(KeyRef::parse);
+    match op {
+        Some(v1::llm_key_request::Op::Status(_)) => Ok(status_of(keys, current, Vec::new())),
+        Some(v1::llm_key_request::Op::Set(mut set)) => {
+            // Der Text der Nachricht wird beim Fallenlassen überschrieben.
+            let text = Zeroizing::new(std::mem::take(&mut set.key));
+            let key = humanitl_config::secret::ApiKey::from_pasted(&text)?;
+            let name = agent_key_name(agent);
+            if config
+                .as_ref()
+                .is_none_or(|config| used_elsewhere(config, agent, &name))
+            {
+                return Err(Diagnostic::builder(CONFIG_021, Severity::Error)
+                    .why(format!(
+                        "LlmKey changed nothing: the keyring entry humanitl/{name} already holds \
+                         the key of a model server or of another agent; it is not overwritten"
+                    ))
+                    .build());
+            }
+            let stored = keys.store_named(&name, &key)?;
+            let value = toml::Value::String(stored.key_ref.to_string());
+            humanitl_config::edit::set_value(
+                &paths.config_path(),
+                &agent_ref_path(agent),
+                Some(&value),
+                |_| Ok(()),
+            )?;
+            let notes = stored
+                .note
+                .iter()
+                .map(convert::diagnostic_to_proto)
+                .collect();
+            Ok(status_of(keys, Some(stored.key_ref), notes))
+        }
+        Some(v1::llm_key_request::Op::Remove(_)) => {
+            if let Some(key_ref) = &current
+                && config
+                    .as_ref()
+                    .is_some_and(|config| !used_elsewhere(config, agent, key_ref.name()))
+            {
+                keys.clear(key_ref)?;
+            }
+            humanitl_config::edit::set_value(
+                &paths.config_path(),
+                &agent_ref_path(agent),
+                None,
+                |_| Ok(()),
+            )?;
             Ok(status_of(keys, None, Vec::new()))
         }
         None => Err(no_operation()),
@@ -898,5 +1061,309 @@ mod tests {
         )
         .expect("the state needs no name");
         answer(&paths, &keys, for_server(set_op(SECRET), "home")).expect("named, it is set");
+    }
+
+    fn for_agent(mut request: v1::LlmKeyRequest, agent: &str) -> v1::LlmKeyRequest {
+        request.agent = agent.to_owned();
+        request
+    }
+
+    /// GitHub #199: an agent's own key lands under its own name, only its
+    /// reference reaches `agents.<id>.api_key_ref`, the shared key stays,
+    /// and neither the file nor the answer carries the key.
+    #[test]
+    fn an_agent_key_goes_under_its_own_name_and_leaves_the_shared_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(fake_tool(dir.path())));
+        answer(&paths, &keys, set_op(SECRET)).unwrap();
+        let own = "sk-ant-own-0123456789abcdef";
+        let stored = answer(&paths, &keys, for_agent(set_op(own), "claude")).unwrap();
+        assert!(stored.set);
+        assert_eq!(stored.key_ref, "secret-service:humanitl/agent-claude");
+        assert!(!format!("{stored:?}").contains(own));
+
+        let text = std::fs::read_to_string(paths.config_path()).unwrap();
+        let table: toml::Table = text.parse().unwrap();
+        assert_eq!(
+            table["agents"]["claude"]["api_key_ref"].as_str(),
+            Some("secret-service:humanitl/agent-claude")
+        );
+        assert_eq!(
+            table["llm"]["api_key_ref"].as_str(),
+            Some("secret-service:humanitl/llm"),
+            "the shared key lost its reference: {text}"
+        );
+        assert!(!text.contains(own) && !text.contains(SECRET), "{text}");
+        let shared = keys
+            .lookup(&KeyRef::parse("secret-service:humanitl/llm").unwrap())
+            .unwrap();
+        assert!(shared.expose() == SECRET, "the shared key was overwritten");
+
+        let status = answer(
+            &paths,
+            &keys,
+            for_agent(
+                request(v1::llm_key_request::Op::Status(
+                    v1::llm_key_request::Status {},
+                )),
+                "claude",
+            ),
+        )
+        .unwrap();
+        assert!(status.set);
+        let other = answer(
+            &paths,
+            &keys,
+            for_agent(
+                request(v1::llm_key_request::Op::Status(
+                    v1::llm_key_request::Status {},
+                )),
+                "codex",
+            ),
+        )
+        .unwrap();
+        assert!(!other.set, "codex has no key of its own");
+
+        let removed = answer(
+            &paths,
+            &keys,
+            for_agent(
+                request(v1::llm_key_request::Op::Remove(
+                    v1::llm_key_request::Remove {},
+                )),
+                "claude",
+            ),
+        )
+        .unwrap();
+        assert!(!removed.set);
+        let text = std::fs::read_to_string(paths.config_path()).unwrap();
+        assert!(!text.contains("agent-claude"), "{text}");
+        assert!(text.contains("secret-service:humanitl/llm"), "{text}");
+        assert!(!dir.path().join("keyring/agent-claude").exists());
+        assert!(dir.path().join("keyring/llm").exists());
+    }
+
+    /// An agent that reaches a model only through the model server, an
+    /// unknown agent, and an agent together with a server are refused; no
+    /// file is written.
+    #[test]
+    fn an_agent_key_is_refused_where_it_cannot_apply() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(fake_tool(dir.path())));
+        for agent in ["opencode", "pi", "nope"] {
+            let refused = answer(&paths, &keys, for_agent(set_op(SECRET), agent)).unwrap_err();
+            assert_eq!(refused.code.as_str(), "CONFIG_021", "{agent}");
+            assert!(!refused.why.contains(SECRET));
+        }
+        let both = for_server(for_agent(set_op(SECRET), "claude"), "cloud");
+        assert_eq!(
+            answer(&paths, &keys, both).unwrap_err().code.as_str(),
+            "CONFIG_021"
+        );
+        assert!(!paths.config_path().exists());
+        assert!(!dir.path().join("keyring/agent-pi").exists());
+    }
+
+    /// A keyring entry that already holds the key of a server or of the
+    /// shared reference is never overwritten by an agent's key.
+    #[test]
+    fn an_agent_key_never_overwrites_another_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(fake_tool(dir.path())));
+        std::fs::create_dir_all(paths.config_dir()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            "[llm]\napi_key_ref = \"secret-service:humanitl/agent-codex\"\n",
+        )
+        .unwrap();
+        let refused = answer(
+            &paths,
+            &keys,
+            for_agent(set_op("sk-own-0123456789abcdef"), "codex"),
+        )
+        .unwrap_err();
+        assert_eq!(refused.code.as_str(), "CONFIG_021");
+        assert!(!dir.path().join("keyring/agent-codex").exists());
+    }
+
+    /// GitHub #199, review: a server named `agent-<id>` never shares the
+    /// keyring entry of an agent's own key, in either order. An agent key
+    /// first: a new server of that name is refused. A server of that name
+    /// from an older file first: its key goes under another name, and
+    /// removing the server with its key leaves the agent's key. Mutation
+    /// proofs: `check_name` instead of `check_new_name` in `servers::add`
+    /// turns the first assert red; the removal is guarded again in
+    /// `removing_a_server_never_deletes_an_agent_key_it_points_at`.
+    #[test]
+    fn a_server_never_takes_the_keyring_entry_of_an_agent_key() {
+        const AGENT: &str = "sk-ant-own-0123456789abcdef";
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(fake_tool(dir.path())));
+        answer(&paths, &keys, for_agent(set_op(AGENT), "claude")).unwrap();
+        let add = |name: &str| {
+            crate::llm_servers::answer(
+                &paths,
+                &keys,
+                &crate::llm_servers::OPEN,
+                &v1::LlmServersRequest {
+                    op: Some(v1::llm_servers_request::Op::Add(
+                        v1::llm_servers_request::Add {
+                            name: name.to_owned(),
+                            endpoint: "https://api.example.com/v1".to_owned(),
+                            models: Vec::new(),
+                            activate: true,
+                            local: false,
+                        },
+                    )),
+                },
+            )
+        };
+        let refused = add("agent-claude").unwrap_err();
+        assert_eq!(refused.code.as_str(), "CONFIG_021");
+        assert!(refused.why.contains("agent-"), "{}", refused.why);
+
+        // An older file already holds a server of that name.
+        let text = std::fs::read_to_string(paths.config_path()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            format!(
+                "{text}\n[llm]\nactive = \"agent-claude\"\nendpoint = \"https://api.example.com/v1\"\n\
+                 [llm.servers.agent-claude]\nendpoint = \"https://api.example.com/v1\"\n"
+            ),
+        )
+        .unwrap();
+        let server = answer(&paths, &keys, for_server(set_op(SECRET), "agent-claude")).unwrap();
+        assert_ne!(server.key_ref, "secret-service:humanitl/agent-claude");
+        let own = keys
+            .lookup(&KeyRef::parse("secret-service:humanitl/agent-claude").unwrap())
+            .unwrap();
+        assert!(
+            own.expose() == AGENT,
+            "the server key overwrote the agent key"
+        );
+
+        crate::llm_servers::answer(
+            &paths,
+            &keys,
+            &crate::llm_servers::OPEN,
+            &v1::LlmServersRequest {
+                op: Some(v1::llm_servers_request::Op::Remove(
+                    v1::llm_servers_request::Remove {
+                        name: "agent-claude".to_owned(),
+                        delete_key: true,
+                        replacement: String::new(),
+                    },
+                )),
+            },
+        )
+        .unwrap();
+        assert!(
+            dir.path().join("keyring/agent-claude").exists(),
+            "removing the server deleted the agent key"
+        );
+    }
+
+    /// The other order: a server from an older file whose reference is
+    /// `agent-claude` keeps its key; the agent's key is refused.
+    #[test]
+    fn an_agent_key_is_refused_over_a_server_of_that_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(fake_tool(dir.path())));
+        std::fs::create_dir_all(paths.config_dir()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            "[llm]\nactive = \"agent-claude\"\nendpoint = \"https://api.example.com/v1\"\n\
+             api_key_ref = \"secret-service:humanitl/agent-claude\"\n\
+             [llm.servers.agent-claude]\nendpoint = \"https://api.example.com/v1\"\n\
+             api_key_ref = \"secret-service:humanitl/agent-claude\"\n",
+        )
+        .unwrap();
+        let refused = answer(
+            &paths,
+            &keys,
+            for_agent(set_op("sk-own-0123456789abcdef"), "claude"),
+        )
+        .unwrap_err();
+        assert_eq!(refused.code.as_str(), "CONFIG_021");
+        assert!(!dir.path().join("keyring/agent-claude").exists());
+    }
+
+    /// GitHub #199, review: with a `config.toml` that does not load, an own
+    /// key is neither stored nor removed: nothing can say whether another
+    /// reference points at the same entry.
+    #[test]
+    fn an_unreadable_configuration_stores_and_removes_no_agent_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(fake_tool(dir.path())));
+        std::fs::create_dir_all(paths.config_dir()).unwrap();
+        std::fs::write(paths.config_path(), "[llm\n").unwrap();
+        assert!(answer(&paths, &keys, for_agent(set_op(SECRET), "claude")).is_err());
+        assert!(!dir.path().join("keyring/agent-claude").exists());
+        assert!(
+            answer(
+                &paths,
+                &keys,
+                for_agent(
+                    request(v1::llm_key_request::Op::Remove(
+                        v1::llm_key_request::Remove {},
+                    )),
+                    "claude",
+                ),
+            )
+            .is_err()
+        );
+        assert_eq!(
+            std::fs::read_to_string(paths.config_path()).unwrap(),
+            "[llm\n"
+        );
+    }
+
+    /// A server whose reference was written by hand onto an agent's own key
+    /// never deletes that key when it is removed with its key. Mutation
+    /// proof: dropping `agent_keys` from `uses_key` and `holder_of` deletes
+    /// the agent's key here.
+    #[test]
+    fn removing_a_server_never_deletes_an_agent_key_it_points_at() {
+        const AGENT: &str = "sk-ant-own-0123456789abcdef";
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(fake_tool(dir.path())));
+        answer(&paths, &keys, for_agent(set_op(AGENT), "claude")).unwrap();
+        let text = std::fs::read_to_string(paths.config_path()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            format!(
+                "{text}\n[llm]\nactive = \"home\"\nendpoint = \"http://home.lan/\"\n\
+                 [llm.servers.home]\nendpoint = \"http://home.lan/\"\n\
+                 [llm.servers.cloud]\nendpoint = \"https://api.example.com/v1\"\n\
+                 api_key_ref = \"secret-service:humanitl/agent-claude\"\n"
+            ),
+        )
+        .unwrap();
+        crate::llm_servers::answer(
+            &paths,
+            &keys,
+            &crate::llm_servers::OPEN,
+            &v1::LlmServersRequest {
+                op: Some(v1::llm_servers_request::Op::Remove(
+                    v1::llm_servers_request::Remove {
+                        name: "cloud".to_owned(),
+                        delete_key: true,
+                        replacement: String::new(),
+                    },
+                )),
+            },
+        )
+        .unwrap();
+        assert!(
+            dir.path().join("keyring/agent-claude").exists(),
+            "removing the server deleted the agent key"
+        );
     }
 }

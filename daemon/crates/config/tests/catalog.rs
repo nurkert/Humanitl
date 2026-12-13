@@ -222,7 +222,7 @@ fn the_language_files_name_nothing_the_catalog_lacks() {
         let file = texts(language);
         for id in file.entries.keys() {
             assert!(
-                ids.contains(id.as_str()),
+                ids.contains(id.as_str()) || catalog::AGENT_ROW_TEMPLATES.contains(&id.as_str()),
                 "{language:?}: unknown entry {id}"
             );
         }
@@ -233,6 +233,9 @@ fn the_language_files_name_nothing_the_catalog_lacks() {
             );
         }
         for (id, names) in &file.choices {
+            if catalog::AGENT_ROW_TEMPLATES.contains(&id.as_str()) {
+                continue;
+            }
             let def = DEFS
                 .iter()
                 .find(|def| def.id == id)
@@ -287,7 +290,7 @@ fn the_catalog_keeps_the_order_and_falls_back_to_english() {
     assert_eq!(en.categories.len(), CATEGORIES.len());
     assert_eq!(en.categories[0].title, "Models");
     assert_eq!(de.categories[0].title, "Modelle");
-    let ids: Vec<&str> = en.entries.iter().map(|entry| entry.id).collect();
+    let ids: Vec<&str> = en.entries.iter().map(|entry| entry.id.as_str()).collect();
     let defs: Vec<&str> = DEFS.iter().map(|def| def.id).collect();
     assert_eq!(ids, defs);
     let timeout = en
@@ -301,4 +304,39 @@ fn the_catalog_keeps_the_order_and_falls_back_to_english() {
     assert_eq!(catalog::language_of("de-DE", Language::En), Language::De);
     assert_eq!(catalog::language_of("", Language::De), Language::De);
     assert_eq!(catalog::language_of("fr", Language::De), Language::En);
+}
+
+/// GitHub #199: the row of an agent's own providers comes from one template
+/// with the product name filled in, in both languages, with every value of
+/// the schema named; no text is left with the placeholder.
+#[test]
+fn the_inference_template_names_the_agent_and_every_value() {
+    let agent = humanitl_core::agents::AGENT_IDS[0];
+    for language in [Language::En, Language::De] {
+        let entry = catalog::agent_inference_entry(language, agent, "Stand-in Agent");
+        assert_eq!(entry.id, format!("agents.{agent}.inference"));
+        assert_eq!(entry.category, "agents");
+        for text in [&entry.title, &entry.help, &entry.details] {
+            assert!(!text.is_empty(), "{language:?}: an empty text");
+            assert!(
+                !text.contains(catalog::AGENT_PLACEHOLDER),
+                "{language:?}: {text}"
+            );
+        }
+        assert!(entry.title.contains("Stand-in Agent"), "{}", entry.title);
+        let values: Vec<&str> = entry
+            .choices
+            .iter()
+            .map(|choice| choice.value.as_str())
+            .collect();
+        assert_eq!(values, ["model-server", "own"]);
+        for choice in &entry.choices {
+            assert_ne!(
+                choice.title, choice.value,
+                "{language:?}: {} has no name",
+                choice.value
+            );
+            assert!(!choice.title.contains(catalog::AGENT_PLACEHOLDER));
+        }
+    }
 }

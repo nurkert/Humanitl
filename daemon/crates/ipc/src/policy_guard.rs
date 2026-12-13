@@ -41,12 +41,16 @@ pub fn of_llm_servers(request: &v1::LlmServersRequest) -> &'static [&'static str
     }
 }
 
-/// Wie [`of_llm_servers`] für `LlmKey`.
+/// Wie [`of_llm_servers`] für `LlmKey`; mit `agent` der eigene Verweis
+/// dieses Agenten, `agents.<id>.api_key_ref` (GitHub #199).
 #[must_use]
-pub fn of_llm_key(request: &v1::LlmKeyRequest) -> &'static [&'static str] {
+pub fn of_llm_key(request: &v1::LlmKeyRequest) -> Vec<String> {
     match request.op {
-        Some(v1::llm_key_request::Op::Status(_)) | None => &[],
-        Some(_) => &KEY_KEYS,
+        Some(v1::llm_key_request::Op::Status(_)) | None => Vec::new(),
+        Some(_) if !request.agent.trim().is_empty() => {
+            vec![format!("agents.{}.api_key_ref", request.agent.trim())]
+        }
+        Some(_) => KEY_KEYS.iter().map(|key| (*key).to_owned()).collect(),
     }
 }
 

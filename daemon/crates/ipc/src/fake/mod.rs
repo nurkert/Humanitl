@@ -136,6 +136,58 @@ impl FakeDaemon {
 
     /// `LlmKey` für den Schlüssel eines Servers im Fake: nur die Aussage
     /// „hinterlegt", nie der Schlüssel.
+    /// `LlmKey` mit `agent` (GitHub #199), wie der Dienst: nur für einen
+    /// Agenten, der mit seinem eigenen Anbieter spricht.
+    fn agent_key(
+        &self,
+        agent: &str,
+        op: Option<v1::llm_key_request::Op>,
+    ) -> Result<v1::LlmKeyStatus, Diagnostic> {
+        let registry = humanitl_sandbox::AdapterRegistry::builtin();
+        let Some(adapter) = registry.get(agent) else {
+            return Err(Diagnostic::builder(codes::CONFIG_021, Severity::Error)
+                .why(format!(
+                    "LlmKey changed nothing: there is no agent {agent:?}"
+                ))
+                .build());
+        };
+        if adapter.uses_model_server() {
+            return Err(Diagnostic::builder(codes::CONFIG_021, Severity::Error)
+                .why(format!(
+                    "LlmKey changed nothing: {} reaches a model only through the model server",
+                    adapter.descriptor().display_name()
+                ))
+                .build());
+        }
+        match op {
+            Some(v1::llm_key_request::Op::Status(_)) => {}
+            Some(v1::llm_key_request::Op::Set(set)) => {
+                humanitl_config::secret::ApiKey::from_pasted(&set.key)?;
+                self.state.set_agent_key(agent, true);
+            }
+            Some(v1::llm_key_request::Op::Remove(_)) => self.state.set_agent_key(agent, false),
+            None => {
+                return Err(Diagnostic::builder(codes::CONFIG_020, Severity::Error)
+                    .why(
+                        "LlmKey changed nothing: the request names no operation (status, set or \
+                         remove)"
+                            .to_owned(),
+                    )
+                    .build());
+            }
+        }
+        Ok(if self.state.agent_key_set(agent) {
+            v1::LlmKeyStatus {
+                set: true,
+                store: v1::LlmKeyStore::SecretService as i32,
+                key_ref: format!("secret-service:humanitl/agent-{agent}"),
+                diagnostics: Vec::new(),
+            }
+        } else {
+            v1::LlmKeyStatus::default()
+        })
+    }
+
     fn server_key(
         &self,
         server: &str,
@@ -674,6 +726,9 @@ impl DaemonApi for FakeDaemon {
     /// Schlüssel (HUM-140). Was der echte Dienst an einem Schlüssel ablehnt,
     /// lehnt auch der Fake ab ([`humanitl_config::secret::ApiKey::from_pasted`]).
     async fn llm_key(&self, request: v1::LlmKeyRequest) -> Result<v1::LlmKeyStatus, Diagnostic> {
+        if !request.agent.trim().is_empty() {
+            return self.agent_key(request.agent.trim(), request.op);
+        }
         if let Some(server) = self.key_target(request.server.trim())? {
             // Wie der Dienst: Mit gespeicherten Servern setzt und entfernt
             // `LlmKey` nur mit Namen (HUM-289).

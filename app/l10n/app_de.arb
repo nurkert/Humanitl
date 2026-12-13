@@ -2345,5 +2345,15 @@
   "agentSetupSignInFormApiKey": "API-Schlüssel",
   "agentSetupSignInFormApiKeyHint": "Es gibt keine Anmeldung zu speichern: Der Agent nimmt seinen API-Schlüssel aus dem Schlüsselbund von Humanitl.",
   "agentSetupSignInFormTerminal": "Im Terminal",
-  "agentSetupSignInFormTerminalHint": "Die Anmeldung fragt in ihrem Terminal nach dem Anbieter und seinem Schlüssel. Füge den Schlüssel dort ein."
+  "agentSetupSignInFormTerminalHint": "Die Anmeldung fragt in ihrem Terminal nach dem Anbieter und seinem Schlüssel. Füge den Schlüssel dort ein.",
+  "agentKeyTitle": "Eigener API-Schlüssel für {agent}",
+  "agentKeyOwn": "Eigener Schlüssel hinterlegt ({ref}). Sessions von {agent} nutzen ihn und sprechen mit dem eigenen Anbieter.",
+  "agentKeyShared": "Kein eigener Schlüssel: Sessions von {agent} nutzen den gemeinsamen Schlüssel des Modellservers.",
+  "agentKeyNone": "Kein Schlüssel hinterlegt: {agent} meldet sich selbst an oder nimmt den Schlüssel, den du hier einträgst.",
+  "agentKeyHint": "Schlüssel einfügen",
+  "agentKeyReplaceHint": "Neuen Schlüssel einfügen",
+  "agentKeySave": "Speichern",
+  "agentKeyPrecedence": "Der Schlüssel von {agent} geht dem gemeinsamen Schlüssel vor und nur an den Anbieter von {agent}: Sessions von {agent} nutzen dann den Modellserver nicht. Er bleibt im Schlüsselbund; die Konfiguration trägt nur seinen Verweis.",
+  "diagLLM015Title": "Modellserver nicht genutzt: Der Agent hat einen eigenen Schlüssel",
+  "diagLLM015Why": "Dieser Agent hat einen eigenen Zugangsschlüssel; seine Session spricht deshalb mit dem eigenen Anbieter des Agenten und nicht mit dem Modellserver, der für sie genannt war. Entferne den eigenen Schlüssel des Agenten, um den Modellserver wieder zu nutzen."
 }

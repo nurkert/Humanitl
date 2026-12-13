@@ -307,26 +307,55 @@ const String fakeSettingsCatalogJson = r'''
         ],
         "client": "",
         "control": "choice",
-        "details": "Mit den Providern von OpenCode schreibt Humanitl OpenCode weder Provider noch Modell und reicht nur die Inferenz-Pfade von OpenCode Zen auf opencode.ai ungehalten durch. Prompts und die Dateien, die der Agent liest, gehen dann an opencode.ai; der erste Start fragt einmal. Ein mit /connect verbundener Anbieter wird wie jede andere Anfrage angehalten.",
-        "help": "Modellserver: OpenCode nutzt nur den Modellserver, den Humanitl einstellt. Provider von OpenCode: OpenCode behält seine eigenen Provider, etwa OpenCode Zen mit seinen freien Modellen.",
+        "details": "Mit den eigenen Providern schreibt Humanitl OpenCode weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und die Dateien, die der Agent liest, gehen dann an den Anbieter; der erste Start fragt einmal. Jeder andere Anbieter, den der Agent anspricht, wird wie jede andere Anfrage angehalten.",
+        "help": "Modellserver: OpenCode nutzt nur den Modellserver, den Humanitl einstellt. Provider von OpenCode: OpenCode behält seine eigenen Provider.",
         "id": "agents.opencode.inference",
         "inProjectChoice": false,
         "isKey": true,
         "keywords": [
           "OpenCode",
-          "Zen",
           "kostenlos",
           "Provider",
           "Modell",
           "Inferenz",
-          "Cloud",
-          "opencode.ai",
-          "connect"
+          "Cloud"
         ],
         "nextSession": true,
         "order": 1,
         "tier": "advanced",
         "title": "Inferenz von OpenCode"
+      },
+      {
+        "category": "agents",
+        "choices": [
+          {
+            "title": "auto",
+            "value": "auto"
+          },
+          {
+            "title": "on",
+            "value": "on"
+          },
+          {
+            "title": "off",
+            "value": "off"
+          }
+        ],
+        "client": "",
+        "control": "choice",
+        "details": "",
+        "help": "Lädt die pi-Erweiterung pi-web-access (Websuche und Abruf von Seiten), wenn sie global installiert ist: auto, wenn die Sandbox sie findet, on meldet zusätzlich AGENT_007, wenn sie fehlt, off nie; ihre Anfragen gehen wie jede andere durch den Proxy.",
+        "id": "agents.pi.options.web_access",
+        "inProjectChoice": false,
+        "isKey": true,
+        "keywords": [
+          "pi",
+          "web access"
+        ],
+        "nextSession": true,
+        "order": 2,
+        "tier": "advanced",
+        "title": "Webzugriff für pi"
       },
       {
         "category": "sandbox",
@@ -1157,26 +1186,55 @@ const String fakeSettingsCatalogJson = r'''
         ],
         "client": "",
         "control": "choice",
-        "details": "With OpenCode providers, Humanitl writes no provider and no model for OpenCode and passes only the inference paths of OpenCode Zen on opencode.ai without holding them. Prompts and the files the agent reads then go to opencode.ai; the first start asks once. A provider connected with /connect is held like any other request.",
-        "help": "Model server: OpenCode uses only the model server Humanitl sets. OpenCode providers: OpenCode keeps its own providers, such as OpenCode Zen and its free models.",
+        "details": "With its own providers, Humanitl writes no provider and no model for OpenCode and passes only the inference paths of those providers without holding them. Prompts and the files the agent reads then go to the provider; the first start asks once. Any other provider the agent contacts is held like any other request.",
+        "help": "Model server: OpenCode uses only the model server Humanitl sets. OpenCode providers: OpenCode keeps its own providers.",
         "id": "agents.opencode.inference",
         "inProjectChoice": false,
         "isKey": true,
         "keywords": [
           "OpenCode",
-          "Zen",
           "free",
           "provider",
           "model",
           "inference",
-          "cloud",
-          "opencode.ai",
-          "connect"
+          "cloud"
         ],
         "nextSession": true,
         "order": 1,
         "tier": "advanced",
         "title": "OpenCode inference"
+      },
+      {
+        "category": "agents",
+        "choices": [
+          {
+            "title": "auto",
+            "value": "auto"
+          },
+          {
+            "title": "on",
+            "value": "on"
+          },
+          {
+            "title": "off",
+            "value": "off"
+          }
+        ],
+        "client": "",
+        "control": "choice",
+        "details": "",
+        "help": "Loads the pi extension pi-web-access (web search and fetching pages) when it is installed globally: auto when the sandbox finds it, on also reports AGENT_007 when it is missing, off never; its requests go through the proxy like any other.",
+        "id": "agents.pi.options.web_access",
+        "inProjectChoice": false,
+        "isKey": true,
+        "keywords": [
+          "pi",
+          "web access"
+        ],
+        "nextSession": true,
+        "order": 2,
+        "tier": "advanced",
+        "title": "Web access for pi"
       },
       {
         "category": "sandbox",

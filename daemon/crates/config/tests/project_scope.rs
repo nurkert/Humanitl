@@ -47,7 +47,6 @@ const DENIED_BY_CONVENTION: &[&str] = &[
     "sandbox.qemu.*",
     "agent.adapter",
     "agent.command",
-    "agent.pi.web_access",
     // HUM-518: Ein Projekt, das die Quelle eines Agenten umstellt, holte ihn
     // vom Host statt aus dem Depot oder umgekehrt.
     "agents.*",
@@ -360,6 +359,11 @@ fn every_denied_key_is_rejected_from_a_project_profile() {
 
     for path in &denied {
         let field = schema::field(path).expect("a denied path is a field");
+        // Das Blatt einer offenen Gruppe (`agents.<id>.options.*`, GitHub
+        // #199) steht für jeden Namen darunter; die Zeile nimmt einen.
+        let path = &path
+            .strip_suffix(".*")
+            .map_or_else(|| path.clone(), |group| format!("{group}.web_access"));
         let line = format!("{path} = {}", sample_literal(field));
         let scratch = Scratch::new();
 
@@ -383,6 +387,25 @@ fn every_denied_key_is_rejected_from_a_project_profile() {
                 diagnostic.why
             );
         }
+    }
+}
+
+/// GitHub #199: the old `agent.pi.web_access` names a denied option and is
+/// refused from the profile in the repository like the new name: loading
+/// third-party code into the agent stays the user's decision.
+#[test]
+fn the_old_and_the_new_name_of_an_agent_option_are_denied_in_the_project() {
+    for line in [
+        "agent.pi.web_access = \"on\"",
+        "agents.pi.options.web_access = \"on\"",
+    ] {
+        let scratch = Scratch::new();
+        let profile = scratch.project_profile(line);
+        let diagnostic = expect_err(&Sources {
+            profile_project: Some(profile.clone()),
+            ..Sources::empty()
+        });
+        assert_denied(&diagnostic, "agents.pi.options.web_access", &profile);
     }
 }
 

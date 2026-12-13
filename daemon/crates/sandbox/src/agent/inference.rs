@@ -252,6 +252,7 @@ mod tests {
         launch_scripts: &[],
         version_probe_env: &[],
         system_config_dirs: &[],
+        options: &[],
     };
 
     impl AgentAdapter for Probe {

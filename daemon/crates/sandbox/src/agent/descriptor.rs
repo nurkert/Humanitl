@@ -66,6 +66,131 @@ pub struct AgentDescriptor {
     /// Systemweite Konfigurationsordner unter `/etc`, die der Agent liest
     /// und die Seatbelt deshalb auf die eigene Kopie der Sitzung umlenkt.
     pub system_config_dirs: &'static [&'static str],
+    /// Die eigenen Optionen des Agenten (`agents.<id>.options.<name>`,
+    /// GitHub #199): Name, Typ, Vorgabe, Sperre im Profil im Repository und
+    /// ein Satz. Katalog, Einstellungen, Vorprüfung und `docs/CONFIG.md`
+    /// lesen sie nur von hier.
+    pub options: &'static [AgentOption],
+}
+
+/// Eine eigene Option eines Agenten (`agents.<id>.options.<name>`,
+/// GitHub #199), wie sein Adapter sie erklärt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentOption {
+    /// Der Name unter `agents.<id>.options`, etwa `web_access`.
+    pub name: &'static str,
+    /// Welche Werte die Option nimmt.
+    pub kind: OptionKind,
+    /// Die Vorgabe als Text, wie `humanitl config set` sie nähme.
+    pub default: &'static str,
+    /// Ob das Profil im Repository die Option setzen darf. Heute ist jede
+    /// gesperrt: Die Konfiguration sperrt `agents.<id>.options` als Ganzes,
+    /// weil sie die Erklärungen der Adapter nicht kennt; ein Test hält jede
+    /// Erklärung darauf (`every_option_is_locked_in_the_project`).
+    pub project_locked: bool,
+    /// Der Name der Zeile in den Einstellungen, englisch und deutsch.
+    pub title: Localized,
+    /// Ein Satz dazu, englisch und deutsch.
+    pub help: Localized,
+}
+
+/// Ein Text in den beiden Sprachen der Oberfläche.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Localized {
+    /// Englisch, die Quelle.
+    pub en: &'static str,
+    /// Deutsch.
+    pub de: &'static str,
+}
+
+/// Welche Werte eine Option nimmt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionKind {
+    /// Ein Schalter, `true` oder `false`.
+    Switch,
+    /// Einer dieser Werte.
+    Choice(&'static [&'static str]),
+}
+
+impl AgentOption {
+    /// Ob `value` ein Wert ist, den die Option nimmt.
+    #[must_use]
+    pub fn takes(&self, value: &humanitl_config::AgentOptionValue) -> bool {
+        use humanitl_config::AgentOptionValue;
+        match (self.kind, value) {
+            (OptionKind::Switch, AgentOptionValue::Bool(_)) => true,
+            (OptionKind::Choice(values), AgentOptionValue::Text(text)) => {
+                values.contains(&text.as_str())
+            }
+            _ => false,
+        }
+    }
+
+    /// Die Werte, wie ein Befund sie aufzählt.
+    #[must_use]
+    pub fn values(&self) -> Vec<&'static str> {
+        match self.kind {
+            OptionKind::Switch => vec!["true", "false"],
+            OptionKind::Choice(values) => values.to_vec(),
+        }
+    }
+}
+
+/// Prüft die eigenen Optionen eines Agenten gegen seine Erklärung
+/// (GitHub #199), bevor eine Sitzung startet.
+///
+/// # Errors
+///
+/// `CONFIG_003` für einen Namen, den der Adapter nicht erklärt, und für
+/// einen Wert außerhalb der erklärten; der Vorschlag setzt die Vorgabe.
+/// Abgelehnt statt übergangen: Ein Tippfehler wie `of` statt `off` ließe
+/// sonst still die Vorgabe gelten, und die kann mehr laden, als der Mensch
+/// wollte.
+pub fn check_options(
+    descriptor: &AgentDescriptor,
+    options: &std::collections::BTreeMap<String, humanitl_config::AgentOptionValue>,
+) -> Result<(), humanitl_core::Diagnostic> {
+    use humanitl_core::diagnostics::codes::CONFIG_003;
+    use humanitl_core::{Diagnostic, FixAction, Severity};
+    let id = descriptor.id();
+    for (name, value) in options {
+        let key = format!("agents.{id}.options.{name}");
+        let Some(declared) = descriptor.options.iter().find(|option| option.name == name) else {
+            let known: Vec<&str> = descriptor
+                .options
+                .iter()
+                .map(|option| option.name)
+                .collect();
+            return Err(Diagnostic::builder(CONFIG_003, Severity::Blocking)
+                .why(format!(
+                    "{key} is not an option of {}; it knows {}",
+                    descriptor.display_name(),
+                    if known.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        known.join(", ")
+                    }
+                ))
+                .fix(FixAction::CopyCommand(format!(
+                    "humanitl config set {key} -"
+                )))
+                .build());
+        };
+        if !declared.takes(value) {
+            return Err(Diagnostic::builder(CONFIG_003, Severity::Blocking)
+                .why(format!(
+                    "{key} = {} is not a value of the option; it takes {}",
+                    value.as_text(),
+                    declared.values().join(", ")
+                ))
+                .maybe_fix(humanitl_config::value::change_setting(
+                    &key,
+                    declared.default,
+                ))
+                .build());
+        }
+    }
+    Ok(())
 }
 
 impl AgentDescriptor {
@@ -130,6 +255,17 @@ pub struct AgentCapabilities {
     pub docs_url: &'static str,
     /// Der Befehl, der das Programm auf diesem Rechner installiert.
     pub install_hint: &'static str,
+}
+
+impl AgentCapabilities {
+    /// Ob der Agent einen eigenen Zugangsschlüssel nimmt
+    /// (`agents.<id>.api_key_ref`, GitHub #199): wahr für einen Agenten,
+    /// der mit seinem eigenen Anbieter spricht, falsch für einen, der ein
+    /// Modell nur über den Modellserver erreicht.
+    #[must_use]
+    pub const fn own_key(&self) -> bool {
+        !self.needs_model_server
+    }
 }
 
 impl AgentCapabilities {
@@ -209,5 +345,124 @@ mod tests {
                 "{id}"
             );
         }
+    }
+
+    /// GitHub #199: an agent's own key only for an agent that speaks to its
+    /// own provider.
+    #[test]
+    fn only_an_agent_with_its_own_provider_takes_an_own_key() {
+        assert!(of("claude").own_key() && of("codex").own_key() && of("agy").own_key());
+        assert!(!of("opencode").own_key() && !of("pi").own_key());
+    }
+
+    fn options(
+        pairs: &[(&str, humanitl_config::AgentOptionValue)],
+    ) -> std::collections::BTreeMap<String, humanitl_config::AgentOptionValue> {
+        pairs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), value.clone()))
+            .collect()
+    }
+
+    /// GitHub #199: a declared option with a declared value passes; an
+    /// unknown name and a value outside the declared ones refuse the start
+    /// with `CONFIG_003`, and the refusal names the key.
+    #[test]
+    fn options_are_checked_against_the_declaration() {
+        use humanitl_config::AgentOptionValue;
+        let registry = AdapterRegistry::builtin();
+        let pi = registry.get("pi").unwrap().descriptor();
+        assert!(check_options(pi, &options(&[])).is_ok());
+        assert!(
+            check_options(
+                pi,
+                &options(&[("web_access", AgentOptionValue::Text("off".to_owned()))])
+            )
+            .is_ok()
+        );
+        let typo = check_options(
+            pi,
+            &options(&[("web_access", AgentOptionValue::Text("of".to_owned()))]),
+        )
+        .unwrap_err();
+        assert_eq!(typo.code.as_str(), "CONFIG_003");
+        assert!(
+            typo.why.contains("agents.pi.options.web_access"),
+            "{}",
+            typo.why
+        );
+        assert!(typo.why.contains("auto, on, off"), "{}", typo.why);
+        let unknown =
+            check_options(pi, &options(&[("colour", AgentOptionValue::Bool(true))])).unwrap_err();
+        assert!(
+            unknown.why.contains("agents.pi.options.colour"),
+            "{}",
+            unknown.why
+        );
+        let claude = registry.get("claude").unwrap().descriptor();
+        assert!(
+            check_options(
+                claude,
+                &options(&[("web_access", AgentOptionValue::Text("on".to_owned()))])
+            )
+            .is_err(),
+            "an option of another agent is unknown here"
+        );
+    }
+
+    /// Every option the adapters declare is locked in the profile in the
+    /// repository: the configuration locks `agents.<id>.options` as a
+    /// whole (GitHub #199). An option that wants to be open there needs the
+    /// configuration to learn it first.
+    #[test]
+    fn every_option_is_locked_in_the_project() {
+        for descriptor in AdapterRegistry::builtin().descriptors() {
+            for option in descriptor.options {
+                assert!(option.project_locked, "{}.{}", descriptor.id(), option.name);
+                let field = humanitl_config::schema::field(&format!(
+                    "agents.{}.options.{}",
+                    descriptor.id(),
+                    option.name
+                ))
+                .expect("an option is a key of the configuration");
+                assert_eq!(
+                    field.project_scope,
+                    humanitl_config::scope::ProjectScope::Denied
+                );
+            }
+        }
+    }
+
+    /// Every declared option: a name the configuration takes, a default it
+    /// takes itself, texts in both languages, and a paragraph in
+    /// `docs/CONFIG.md` and its English translation under its new name.
+    #[test]
+    fn every_declared_option_is_documented() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let de = std::fs::read_to_string(root.join("docs/CONFIG.md")).unwrap();
+        let en = std::fs::read_to_string(root.join("docs/translations/en/CONFIG.md")).unwrap();
+        let mut seen = 0;
+        for descriptor in AdapterRegistry::builtin().descriptors() {
+            for option in descriptor.options {
+                seen += 1;
+                assert!(humanitl_config::schema::is_option_name(option.name));
+                assert!(option.values().contains(&option.default), "{}", option.name);
+                for text in [
+                    option.title.en,
+                    option.title.de,
+                    option.help.en,
+                    option.help.de,
+                ] {
+                    assert!(!text.trim().is_empty(), "{}", option.name);
+                }
+                let key = format!("`agents.{}.options.{}`", descriptor.id(), option.name);
+                assert!(de.contains(&key), "docs/CONFIG.md lacks {key}");
+                assert!(
+                    en.contains(&key),
+                    "docs/translations/en/CONFIG.md lacks {key}"
+                );
+            }
+        }
+        assert!(seen > 0, "no adapter declares an option");
     }
 }

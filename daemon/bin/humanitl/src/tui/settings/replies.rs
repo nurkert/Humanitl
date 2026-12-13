@@ -24,7 +24,7 @@ pub fn load_specials(screen: &SettingsScreen) {
         None,
         Request::LlmKey(v1::LlmKeyRequest {
             op: Some(llm_key_request::Op::Status(llm_key_request::Status {})),
-            server: String::new(),
+            ..v1::LlmKeyRequest::default()
         }),
     );
     let plan = screen

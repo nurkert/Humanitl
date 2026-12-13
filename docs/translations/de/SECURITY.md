@@ -99,7 +99,8 @@ Vorgabe von OpenCode.
 
 ### Erweiterungen von Drittanbietern für Agenten (HUM-309)
 
-Mit `agent.pi.web_access` auf `auto` (der Vorgabe) oder `on` lädt pi das npm-Paket
+Mit `agents.pi.options.web_access` (vor GitHub #199 `agent.pi.web_access`, ein Name, der weiter
+wirkt) auf `auto` (der Vorgabe) oder `on` lädt pi das npm-Paket
 `pi-web-access`, wenn du es mit `npm install -g` installiert hast. Das ist Code von Drittanbietern, der im
 Prozess des Agenten läuft. Er sitzt also wie der Agent selbst auf der nicht vertrauenswürdigen
 Seite von B1 und bekommt kein Recht, das der Agent nicht hat: dieselben Namespaces, derselbe
@@ -111,7 +112,8 @@ weil die Sandbox keinen Resolver hat; das ändert keine Garantie, denn der Proxy
 einzige Tür. Kein API-Schlüssel eines Suchanbieters erreicht die Sandbox. Was die Aussage nicht
 abdeckt, ist das, was du installierst: Humanitl prüft das Paket nicht, eine bösartige Version
 kann also in der Sandbox tun, was ein gesteuerter Agent dort tun könnte.
-`agent.pi.web_access = off` hält es draußen, und ein Profil im Repository kann das nicht umschalten.
+`agents.pi.options.web_access = "off"` hält es draußen, und ein Profil im Repository kann das
+unter keinem der beiden Namen umschalten.
 
 ### Isoliert installierte Agenten (HUM-518, ADR-0023)
 
@@ -1124,6 +1126,26 @@ sonst wird der gespeicherte Eintrag wieder gelöscht. Ein Wechsel gilt für die 
 eine laufende Session behält den Server, den Schlüssel und die Durchleitung, mit denen sie
 gestartet ist, und der aktive Server lässt sich nicht entfernen, während eine Session läuft oder startet; kein Wechsel und keine Entfernung, die einen Schlüssel löscht, geschieht, während ein Start seine Konfiguration auflöst, und Endpunkt oder Schlüsselverweis eines Servers ändern sich nie, während sein Schlüssel gespeichert wird (eine Sperre für den Hintergrunddienst und die Kommandozeile). Das Entfernen eines Servers löscht seinen
 Eintrag im Schlüsselbund auf Wunsch, und nur, wenn kein anderer Server darauf verweist.
+
+*Ein Schlüssel je Agent (GitHub #199).* Ein Agent, der mit seinem eigenen Anbieter spricht
+(Claude Code, Codex, Antigravity; `AgentCapabilities.own_key`), darf einen eigenen Schlüssel
+haben, auf den `agents.<id>.api_key_ref` verweist (`secret-service:humanitl/agent-<id>`,
+`keychain:humanitl/agent-<id>` oder `file:agent-<id>`). Er wird abgelegt wie der Schlüssel des
+Modells, über `LlmKey` mit `agent`, von `humanitl agents key set <agent>` (liest ihn von `stdin`,
+nie von der Kommandozeile) oder aus dem Anmeldeschritt der geführten Einrichtung; `config.toml`
+trägt nur den Verweis, keine Antwort trägt den Schlüssel zurück, und ein Verweis, der keiner
+ist, wird beim Laden abgelehnt, ohne das Gefundene zu wiederholen. Rangfolge: Eine Session
+dieses Agenten bekommt seinen eigenen Schlüssel vor `llm.api_key_ref`, und mit ihm fällt der
+Modellserver für diese Session weg (Endpunkt, Modelle und gespeicherte Server); der eigene
+Schlüssel geht so nur an den eigenen Anbieter des Agenten und nie an einen Server, für den ihn
+niemand eingegeben hat. Durchleitung, Hinweis auf Cloud-Inferenz und Maske der Aufzeichnung
+folgen derselben aufgelösten Konfiguration. `llm.api_key_ref` bleibt der Rückfall für jeden
+Agenten ohne eigenen Schlüssel und der Schlüssel des Modellservers; ein Agent, der ein Modell
+nur über den Modellserver erreicht, nimmt nie einen eigenen. Eine Session bekommt genau einen
+Schlüssel: den ihres eigenen Agenten, nie den eines anderen. Ein eigener Schlüssel wird nie über
+einen Eintrag im Schlüsselbund gelegt, auf den ein Server, der gemeinsame Verweis oder ein
+anderer Agent verweist, und sein Entfernen löscht den Eintrag nur, wenn nichts anderes darauf
+verweist.
 
 **Ein Server je Projekt, Profil oder Session (HUM-400).* Der Schlüssel `llm.server` nennt einen der
 gespeicherten Server für eine Session und geht `llm.active` vor: `humanitl run --llm NAME` (oder
@@ -2266,6 +2288,7 @@ der Durchleitung oder am manipulationserkennbaren Protokoll bekommt hier eine Ze
 | 0.1.x | OpenCode installiert sich aus seinem GitHub-Release isoliert, geprüft gegen den SHA-256, den GitHub für ein unveränderliches Release nennt; ein Release, das nicht unveränderlich ist, wird abgelehnt. Der Anker ist der Digest von GitHub, keine Signatur und keine Liste des Anbieters (ADR-0023, Nachtrag 2026-11-27, #110, [Isoliert installierte Agenten](#isoliert-installierte-agenten-hum-518-adr-0023)). Seine Anmeldungen (`auth.json`) liegen in seinem Datenverzeichnis, also ist die Kopie der isolierten Installation sein `XDG_DATA_HOME` und die Zugangsdatei `opencode/auth.json`; der Wächter liest sie über jedes Verzeichnis auf dem Weg mit `O_NOFOLLOW`. Ihr Format ist eine Zuordnung von Providern, jeder ein Eintrag der Art `oauth`, `api` oder `wellknown` mit genau den Schlüsseln dieser Art; nur der Anmeldelauf `humanitl agents login opencode` speichert die erste Datei oder fügt einen Provider hinzu, und die Rückschrift einer Session muss genau die gespeicherten Provider enthalten (sonst `AGENT_012`). |
 | 0.1.x | Die Sperre der Cloud-Inferenz `llm.cloud = "block"`: Ein Start, dessen Inferenz diesen Rechner oder das eigene Netz verließe, wird mit `LLM_014` abgelehnt, gleich was bestätigt ist; keine Durchreiche zu einem Host, der nicht lokal ist; kein Modellserver außerhalb lässt sich anlegen oder wählen; es gilt der strengste Wert aller Ebenen, so dass kein Projekt, Profil und keine Session ein `block` einer anderen Ebene ausschaltet (GitHub #113, [Abschnitt 5.1](#sperre-der-cloud-inferenz-github-113), K-02). |
 | 0.1.x | Keine Anfrage geht von sich aus hinaus: Die Update-Prüfung (`update.check`) ist als Vorgabe aus, ein ausdrückliches `true` in der `config.toml` bleibt, eine unlesbare Konfiguration zählt als aus; jede Anfrage, die Humanitl stellt, ohne dass ein Mensch darum bittet, steht mit ihrem Schalter unter „Anfragen, die Humanitl von sich aus stellt", und ein End-to-End-Test lässt einen frischen Hintergrunddienst gegen einen aufzeichnenden Namensdienst laufen (GitHub #204). |
+| 0.1.x | Ein Schlüssel je Agent (`agents.<id>.api_key_ref`, GitHub #199): Eine Session eines Agenten, der mit seinem eigenen Anbieter spricht, bekommt seinen eigenen Schlüssel vor `llm.api_key_ref`, und der Modellserver fällt für diese Session weg, sodass der Schlüssel nur an diesen Anbieter geht; gesetzt nur über `LlmKey` (stdin, nie `argv`), in `config.toml` nur als Verweis, nie in einer Antwort, einem Log oder der Session eines anderen Agenten. `agent.pi.web_access` heißt jetzt `agents.pi.options.web_access`, der alte Name wird weiter gelesen, beide für Profile im Repository gesperrt. |
 
 ## 12. macOS: Seatbelt statt bubblewrap
 

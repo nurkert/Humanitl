@@ -49,11 +49,11 @@ fn catalog_json(language: Language) -> serde_json::Value {
             "nextSession": entry.next_session,
             "tier": entry.tier.as_str(),
             "client": entry.client.as_str(),
-            "inProjectChoice": PROJECT_CHOICE_KEYS.contains(&entry.id),
+            "inProjectChoice": PROJECT_CHOICE_KEYS.contains(&entry.id.as_str()),
             // Nur für den Fake, nicht auf der Leitung: ob die Zeile ein
             // Schlüssel ist, damit er wie der Daemon `default` als Herkunft
             // nennt.
-            "isKey": schema::field(entry.id).is_some(),
+            "isKey": schema::field(&entry.id).is_some(),
         })).collect::<Vec<_>>(),
     })
 }

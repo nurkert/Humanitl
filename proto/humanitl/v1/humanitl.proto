@@ -2692,6 +2692,13 @@ message LlmKeyRequest {
   // ohne eigenen Verweis bekommt beim Setzen den Eintrag
   // `secret-service:humanitl/<name>`.
   string server = 4;
+  // Der Agent, dessen eigener Schluessel gemeint ist (GitHub #199,
+  // PROTO_MINOR 66): `agents.<id>.api_key_ref` statt `llm.api_key_ref`.
+  // Abgelegt unter `secret-service:humanitl/agent-<id>` (macOS `keychain:`,
+  // ohne Schluesselbund `file:agent-<id>`). Leer heisst: kein Agent. Nur
+  // fuer einen Agenten, der mit seinem eigenen Anbieter spricht
+  // (`AgentCapabilities.own_key`); nie zusammen mit `server`.
+  string agent = 5;
 }
 
 // Der Stand des Zugangsschluessels, ohne den Schluessel selbst.
@@ -3250,6 +3257,16 @@ message AgentDepot {
   // fuehrt keine eigene Liste. Fehlt bei einem Daemon vor Minor 65: dann
   // nimmt ein Client nichts an und zeigt keine Anmeldeform.
   AgentCapabilities capabilities = 20;
+  // Woher der Schluessel einer Sitzung dieses Agenten kaeme (GitHub #199,
+  // PROTO_MINOR 66): `own` fuer den eigenen (`agents.<id>.api_key_ref`),
+  // `shared` fuer den gemeinsamen Rueckfall (`llm.api_key_ref`), leer ohne
+  // Schluessel.
+  // Nur die Einstellung, nie der Schluessel; ob der Speicher ihn haelt,
+  // sagt `LlmKey` mit `agent`.
+  string key_origin = 21;
+  // Der Verweis aus `key_origin`, etwa `secret-service:humanitl/agent-claude`;
+  // leer ohne Schluessel.
+  string key_ref = 22;
 }
 
 // Wie sich ein Agent in einem Anmeldelauf anmeldet (GitHub #198), aus dem
@@ -3291,6 +3308,11 @@ message AgentCapabilities {
   string docs_url = 7;
   // Der Befehl, der das Programm auf diesem Rechner installiert.
   string install_hint = 8;
+  // Wahr, wenn der Agent einen eigenen Zugangsschluessel nimmt
+  // (`agents.<id>.api_key_ref`, GitHub #199, PROTO_MINOR 66): ein Agent, der
+  // mit seinem eigenen Anbieter spricht. Falsch fuer einen, der ein Modell
+  // nur ueber den Modellserver erreicht, und bei einem Daemon vor Minor 66.
+  bool own_key = 9;
 }
 
 // Die Operationen, die `Agents` fuer einen Agenten jetzt annimmt (HUM-521).

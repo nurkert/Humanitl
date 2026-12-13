@@ -2732,6 +2732,13 @@ impl Inner {
             let pick = default_agent::pick(&resolved, &facts, last_used);
             default_agent::apply(&mut resolved, pick.as_ref());
         }
+        // Erst wenn der Agent feststeht: sein eigener Schlüssel vor
+        // `llm.api_key_ref` (GitHub #199). Alles danach, Durchreiche,
+        // Hinweis auf Cloud-Inferenz und Schlüssel, liest diese eine
+        // Konfiguration.
+        if let Some(notice) = with_own_key(&mut resolved.config) {
+            resolved.diagnostics.push(notice);
+        }
         Ok(resolved)
     }
 
@@ -4581,7 +4588,9 @@ impl Inner {
         need: KeyNeed,
         pick: &BackendPick<'_>,
     ) -> Result<Prepared, Diagnostic> {
-        let config = Arc::clone(config);
+        // Der eigene Schlüssel des Agenten auch für einen Plan ohne
+        // aufgelöste Sitzung (GitHub #199).
+        let config = with_own_key_shared(config);
         let policy = MountPolicy::from_paths(&self.paths);
         let name = self.profile_name(&config, choice, plan);
         let (profile_path, profile_origin) = self.profile_path(&name)?;
@@ -4830,6 +4839,9 @@ impl Inner {
                     .build()
             })?;
 
+        // Die eigenen Optionen des Agenten gegen seine Erklärung (GitHub
+        // #199), bevor irgendetwas davon in die Sandbox geht.
+        let options = checked_options(config, adapter)?;
         // A shell from the caller does not wait for a locked or missing key
         // (HUM-280): it starts without one and says so. The agent the daemon
         // starts itself still stops with `LLM_009`, because without the key
@@ -4866,7 +4878,7 @@ impl Inner {
             .with_language(config.ui.language)
             .with_hold(config.hold.for_agent(&config.egress))
             .with_briefing(config.agent.briefing.clone())
-            .with_pi_web_access(config.agent.pi.web_access)
+            .with_options(options)
             .with_inference(config.agents.inference(&config.agent.adapter))
             .with_home(
                 config
@@ -6474,6 +6486,76 @@ fn key_target(config: &Config) -> (Option<String>, &'static str) {
     (authority, adapter.key_header(&config.llm))
 }
 
+/// Richtet die Konfiguration einer Sitzung auf den eigenen Schlüssel ihres
+/// Agenten aus (GitHub #199, [`humanitl_config::apply_own_key`]): Den nimmt
+/// nur ein Agent, der mit seinem eigenen Anbieter spricht, nie einer, der ein
+/// Modell nur über den Modellserver erreicht.
+///
+/// Wurde für diese Session ein Modellserver ausdrücklich genannt
+/// (`llm.server`: `--llm`, `Start.llm_server`, `Plan.llm_server`, ein Profil
+/// oder das Projekt), den der eigene Schlüssel aus der Session nimmt, sagt
+/// es der Hinweis `LLM_015`; still fällt keine Wahl weg.
+pub fn with_own_key(config: &mut Config) -> Option<Diagnostic> {
+    let agent = config.agent.adapter.clone();
+    let named = config.llm.server.clone();
+    let own_provider = AdapterRegistry::builtin()
+        .get(&agent)
+        .is_some_and(|adapter| !adapter.uses_model_server());
+    let origin = humanitl_config::apply_own_key(config, &agent, own_provider);
+    let server = named.filter(|_| origin == humanitl_config::KeyOrigin::Agent)?;
+    Some(
+        Diagnostic::builder(codes::LLM_015, Severity::Info)
+            .why(format!(
+                "the model server {server} named for this session is not used: {agent} has its \
+                 own key (agents.{agent}.api_key_ref) and speaks to its own provider"
+            ))
+            .fix(FixAction::CopyCommand(format!(
+                "humanitl agents key remove {agent}"
+            )))
+            .build(),
+    )
+}
+
+/// [`with_own_key`] auf einer geteilten Konfiguration: dieselbe, wenn sich
+/// nichts ändert (nach `resolve_start` ändert der zweite Aufruf nichts mehr).
+fn with_own_key_shared(config: &Arc<Config>) -> Arc<Config> {
+    let mut own = (**config).clone();
+    with_own_key(&mut own);
+    if own == **config {
+        Arc::clone(config)
+    } else {
+        Arc::new(own)
+    }
+}
+
+/// Die eigenen Optionen des Agenten dieser Sitzung, geprüft gegen die
+/// Erklärung seines Adapters (GitHub #199).
+///
+/// # Errors
+///
+/// `CONFIG_003` aus [`humanitl_sandbox::agent::descriptor::check_options`].
+fn checked_options(
+    config: &Config,
+    adapter: &dyn humanitl_sandbox::agent::AgentAdapter,
+) -> Result<std::collections::BTreeMap<String, humanitl_config::AgentOptionValue>, Diagnostic> {
+    let options = agent_options(config);
+    humanitl_sandbox::agent::descriptor::check_options(adapter.descriptor(), &options)?;
+    Ok(options)
+}
+
+/// Die eigenen Optionen des Agenten dieser Sitzung
+/// (`agents.<id>.options.*`, GitHub #199); leer für einen unbekannten.
+#[must_use]
+pub fn agent_options(
+    config: &Config,
+) -> std::collections::BTreeMap<String, humanitl_config::AgentOptionValue> {
+    config
+        .agents
+        .settings(&config.agent.adapter)
+        .map(|settings| settings.options.clone())
+        .unwrap_or_default()
+}
+
 /// Ob eine Vorbereitung den Zugangsschlüssel des Modells braucht.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum KeyNeed {
@@ -7251,6 +7333,206 @@ mod tests {
         assert_eq!(
             with_launcher(&config, &launcher, agent.clone()).len(),
             launcher.len() + agent.len()
+        );
+    }
+
+    /// GitHub #199: two agents with two keys of their own, and a shared key
+    /// for the model server beside them. A session of each agent gets its
+    /// own agent's key, never the other's and never the shared one; the
+    /// model server drops out of the session, so the own key never goes to
+    /// the server's endpoint. The key is in no `argv`, no variable of the
+    /// plan, no `Debug` form and no log line.
+    ///
+    /// Mutation proofs: a `key_origin` that takes `llm.api_key_ref` before
+    /// `agents.<id>.api_key_ref` gives both sessions the shared key and turns
+    /// the content asserts red; dropping `with_own_key` in `prepare_picking`
+    /// does the same.
+    #[test]
+    fn two_agents_with_two_keys_each_get_their_own() {
+        const SHARED: &str = "sk-shared-server-0123456789abcdef";
+        const CLAUDE_KEY: &str = "sk-ant-own-0123456789abcdef";
+        const CODEX_KEY: &str = "sk-proj-own-0123456789abcdef";
+        let home = tempfile::TempDir::new().unwrap();
+        let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+            "XDG_DATA_HOME",
+            home.path().join("data").display().to_string(),
+        )]));
+        let keys =
+            KeyStore::for_paths(&paths).with_secret_tool(Some(fake_secret_tool(home.path())));
+        let store = |name: &str, key: &str| {
+            keys.store_named(name, &humanitl_config::secret::ApiKey::new(key).unwrap())
+                .unwrap()
+                .key_ref
+                .to_string()
+        };
+        let shared = store("llm", SHARED);
+        let claude_ref = store("agent-claude", CLAUDE_KEY);
+        let codex_ref = store("agent-codex", CODEX_KEY);
+
+        for (agent, own, other) in [
+            ("claude", CLAUDE_KEY, CODEX_KEY),
+            ("codex", CODEX_KEY, CLAUDE_KEY),
+        ] {
+            let (claude_ref, codex_ref) = (claude_ref.clone(), codex_ref.clone());
+            let service = service_configured(
+                &home,
+                agent,
+                Some(&shared),
+                SandboxPorts::none().with_keys(keys.clone()),
+                move |config| {
+                    config.agents.claude.api_key_ref = Some(claude_ref);
+                    config.agents.codex.api_key_ref = Some(codex_ref);
+                },
+            );
+            let log = LogBuffer::default();
+            let writer = log.clone();
+            let subscriber = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::TRACE)
+                .with_writer(move || writer.clone())
+                .finish();
+            let prepared = tracing::subscriber::with_default(subscriber, || {
+                tracing::info!("preparing the sandbox");
+                service.inner.prepare_keyed(
+                    &v1::sandbox_request::Plan::default(),
+                    &[],
+                    KeyNeed::Start,
+                )
+            })
+            .expect("the session is prepared");
+
+            let secrets: Vec<&[u8]> = prepared
+                .session
+                .files
+                .iter()
+                .filter(|file| file.secret)
+                .map(|file| file.content.as_slice())
+                .collect();
+            assert_eq!(secrets, vec![own.as_bytes()], "{agent} got another key");
+            let argv = shell_line(&prepared.argv());
+            let debug = format!("{:?}", prepared.session);
+            let logged = String::from_utf8_lossy(&lock(&log.0)).into_owned();
+            assert!(
+                logged.contains("preparing the sandbox"),
+                "the log was captured"
+            );
+            for key in [own, other, SHARED] {
+                assert!(!argv.contains(key), "{agent}: a key reached argv: {argv}");
+                assert!(!debug.contains(key), "{agent}: a key shows in a Debug form");
+                assert!(!logged.contains(key), "{agent}: a key reached the log");
+                for (name, value) in &prepared.session.session_env {
+                    assert!(!value.contains(key), "{agent}: a key reached {name}");
+                }
+            }
+            for file in prepared.session.files.iter().filter(|file| !file.secret) {
+                let text = String::from_utf8_lossy(&file.content);
+                for key in [own, other, SHARED] {
+                    assert!(
+                        !text.contains(key),
+                        "{agent}: a key in {}",
+                        file.dst.display()
+                    );
+                }
+                assert!(
+                    !text.contains("api.example.com"),
+                    "{agent}: the model server is still in {}",
+                    file.dst.display()
+                );
+            }
+        }
+    }
+
+    /// GitHub #199, review: a model server named for the session does not
+    /// fall away silently when the agent's own key takes the session; the
+    /// notice `LLM_015` names it. Without a named server, and without an own
+    /// key, there is no notice.
+    #[test]
+    fn a_named_server_dropped_by_the_own_key_is_said() {
+        let mut config = humanitl_config::Config::default();
+        "claude".clone_into(&mut config.agent.adapter);
+        config.llm.server = Some("home".to_owned());
+        config.agents.claude.api_key_ref = Some("file:agent-claude".to_owned());
+        let notice = with_own_key(&mut config.clone()).expect("a notice");
+        assert_eq!(notice.code, codes::LLM_015);
+        assert_eq!(notice.severity, Severity::Info);
+        assert!(notice.why.contains("home"), "{}", notice.why);
+        let mut unnamed = config.clone();
+        unnamed.llm.server = None;
+        assert!(with_own_key(&mut unnamed).is_none());
+        let mut shared = config;
+        shared.agents.claude.api_key_ref = None;
+        assert!(with_own_key(&mut shared).is_none());
+    }
+
+    /// GitHub #199: an agent that reaches a model only through the model
+    /// server keeps the server's key and the server, even with an own
+    /// reference written by hand.
+    #[test]
+    fn an_agent_of_the_model_server_keeps_the_shared_key() {
+        const SHARED: &str = "sk-shared-server-0123456789abcdef";
+        let home = tempfile::TempDir::new().unwrap();
+        let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+            "XDG_DATA_HOME",
+            home.path().join("data").display().to_string(),
+        )]));
+        let keys =
+            KeyStore::for_paths(&paths).with_secret_tool(Some(fake_secret_tool(home.path())));
+        let shared = keys
+            .store(&humanitl_config::secret::ApiKey::new(SHARED).unwrap())
+            .unwrap()
+            .key_ref
+            .to_string();
+        let own = keys
+            .store_named(
+                "agent-opencode",
+                &humanitl_config::secret::ApiKey::new("sk-own-0123456789abcdef").unwrap(),
+            )
+            .unwrap()
+            .key_ref
+            .to_string();
+        let service = service_configured(
+            &home,
+            "opencode",
+            Some(&shared),
+            SandboxPorts::none().with_keys(keys),
+            move |config| config.agents.opencode.api_key_ref = Some(own),
+        );
+        let prepared = service
+            .inner
+            .prepare_keyed(&v1::sandbox_request::Plan::default(), &[], KeyNeed::Start)
+            .expect("the session is prepared");
+        let secret = prepared
+            .session
+            .files
+            .iter()
+            .find(|file| file.secret)
+            .expect("the key travels as a file");
+        assert_eq!(secret.content, SHARED.as_bytes());
+    }
+
+    /// GitHub #199: an option the adapter does not declare, or a value
+    /// outside the declared ones, refuses the start with `CONFIG_003`; the
+    /// old `agent.pi.web_access` reaches the adapter as its option.
+    #[test]
+    fn an_undeclared_option_refuses_the_start() {
+        let home = tempfile::TempDir::new().unwrap();
+        let service = service_configured(&home, "claude", None, SandboxPorts::none(), |config| {
+            config.agents.claude.options.insert(
+                "web_access".to_owned(),
+                humanitl_config::AgentOptionValue::Text("on".to_owned()),
+            );
+        });
+        let Err(refused) =
+            service
+                .inner
+                .prepare_keyed(&v1::sandbox_request::Plan::default(), &[], KeyNeed::Start)
+        else {
+            panic!("an option claude does not know refuses the start");
+        };
+        assert_eq!(refused.code, codes::CONFIG_003);
+        assert!(
+            refused.why.contains("agents.claude.options.web_access"),
+            "{}",
+            refused.why
         );
     }
 
@@ -9449,7 +9731,7 @@ mod tests {
                 op: Some(v1::llm_key_request::Op::Set(v1::llm_key_request::Set {
                     key: KEY.to_owned(),
                 })),
-                server: String::new(),
+                ..v1::LlmKeyRequest::default()
             },
         )
         .expect("LlmKey stores");

@@ -27,14 +27,6 @@ ALLOWED_FILES = {
         "fn builtin() {\n    vec![\n        Box::new(AlphaAdapter::new()),\n    ];\n}\n"
     ),
     "daemon/crates/sandbox/src/lib.rs": "pub use crate::agent::{\n    AlphaAdapter, Mount,\n};\n",
-    "daemon/crates/config/src/model.rs": (
-        "struct AgentRef {\n    pub alpha: AlphaAgentConfig,\n}\n"
-        'fn d() {\n    alpha: AlphaAgentConfig::default(),\n}\n'
-    ),
-    "daemon/crates/config/src/catalog.rs": (
-        'const DEFS: &[Def] = &[\n'
-        '    Def::key("agents.alpha.inference", "agents", Control::Choice).next(),\n];\n'
-    ),
 }
 
 
@@ -116,19 +108,33 @@ def main() -> None:
     expect(False, _stale(), "a stale allow-list entry fails")
     expect(False, tree({
         "daemon/crates/config/src/model.rs": (
-            ALLOWED_FILES["daemon/crates/config/src/model.rs"]
-            + 'fn default() {\n    adapter: "alpha".to_owned(),\n}\n'
+            'fn default() {\n    adapter: "alpha".to_owned(),\n}\n'
         ),
     }), "a fixed default agent fails (GitHub #200)")
+    # GitHub #199: the settings of one agent moved to its descriptor's
+    # options; a field of one agent in the config is no home any more.
+    for what, files in [
+        ("an agent's own config struct", {
+            "daemon/crates/config/src/model.rs": "struct AgentRef {\n    pub alpha: AlphaAgentConfig,\n}\n",
+        }),
+        ("an agent's field read in the service", {
+            "daemon/crates/ipc/src/sandbox.rs": (
+                "fn f() {\n    x.with_alpha_web_access(config.agent.alpha.web_access)\n}\n"
+            ),
+        }),
+        ("a catalog row of one agent", {
+            "daemon/crates/config/src/catalog.rs": (
+                '    Def::key("agents.alpha.inference", "agents", Control::Choice).next(),\n'
+            ),
+        }),
+    ]:
+        expect(False, tree(files), f"{what} fails (GitHub #199)")
     expect(True, tree({
-        "daemon/crates/ipc/src/sandbox.rs": (
-            "fn f() {\n    x.with_alpha_web_access(config.agent.alpha.web_access)\n}\n"
-        ),
         "daemon/crates/sandbox/src/agent/briefing.rs": (
             'const T: &str = include_str!("../../../agents/alpha/briefing.en.md");\n'
             'const F: &str = "agents/alpha/briefing.de.md";\n'
         ),
-    }), "the allow-listed agent settings and briefing template pass")
+    }), "the allow-listed briefing template passes")
     expect(False, tree({
         "daemon/crates/sandbox/src/agent/briefing.rs": 'const F: &str = "agents/beta/other.md";\n',
     }), "another path in the briefing file fails")
@@ -180,7 +186,7 @@ def main() -> None:
 
 def _stale() -> Path:
     files = dict(ALLOWED_FILES)
-    files["daemon/crates/config/src/model.rs"] = "fn d() {}\n"
+    files["daemon/crates/sandbox/src/lib.rs"] = "pub use crate::profile::Mount;\n"
     root = Path(tempfile.mkdtemp(prefix="agent-names-"))
     files["daemon/crates/core-types/src/agents.rs"] = ID_TABLE
     for name, text in files.items():

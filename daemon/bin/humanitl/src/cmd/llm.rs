@@ -135,6 +135,7 @@ async fn key(ctx: &Context, server: Option<&str>, cmd: &KeyCmd) -> Result<u8, Fa
         .llm_key(v1::LlmKeyRequest {
             op: Some(op),
             server,
+            ..v1::LlmKeyRequest::default()
         })
         .await
         .map_err(|status| Failure::new(status_diagnostic(&status, "LlmKey")))?
@@ -174,7 +175,7 @@ async fn key(ctx: &Context, server: Option<&str>, cmd: &KeyCmd) -> Result<u8, Fa
 ///
 /// Der Wert auf dem Draht unterscheidet die Schlüsselbünde nicht; das tut der
 /// Verweis (HUM-349).
-fn store_name(store: i32, key_ref: &str) -> &'static str {
+pub(crate) fn store_name(store: i32, key_ref: &str) -> &'static str {
     match v1::LlmKeyStore::try_from(store) {
         Ok(v1::LlmKeyStore::SecretService) if key_ref.starts_with("keychain:") => "keychain",
         Ok(v1::LlmKeyStore::SecretService) => "secret-service",
@@ -184,7 +185,7 @@ fn store_name(store: i32, key_ref: &str) -> &'static str {
 }
 
 /// Der Exit-Code nach `Ctrl+C`: `128 + SIGINT`, wie `humanitl run`.
-const EXIT_INTERRUPTED: u8 = 130;
+pub(crate) const EXIT_INTERRUPTED: u8 = 130;
 
 /// [`read_key`] auf einem eigenen Faden, abbrechbar mit `Ctrl+C`.
 ///

@@ -2702,19 +2702,16 @@ impl v1::humanitl_server::Humanitl for IpcServer {
         let paths = self.doctor.paths.clone();
         let keys = self.key_store();
         let changes = !matches!(request.op, Some(v1::llm_key_request::Op::Status(_)) | None);
+        let touched = crate::policy_guard::of_llm_key(&request);
         // Eine Sperre der Firmenvorgabe gilt vor dem Schlüsselbund (HUM-534).
-        crate::policy_guard::refuse(
-            crate::policy_guard::of_llm_key(&request),
-            &self.policy_locks(),
-        )
-        .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
+        crate::policy_guard::refuse(&touched, &self.policy_locks())
+            .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
         let status = tokio::task::spawn_blocking(move || llm_key::answer(&paths, &keys, request))
             .await
             .map_err(|error| diagnostic_to_status(&unfinished("LlmKey", &error)))?
             .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
         if changes {
-            self.config_events
-                .publish(["llm.api_key_ref", "llm.servers"], "");
+            self.config_events.publish(touched, "");
         }
         Ok(Response::new(status))
     }

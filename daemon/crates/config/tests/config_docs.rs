@@ -51,6 +51,7 @@ fn render() -> String {
     let mut out = String::new();
     render_preamble(&mut out);
     render_fields(&mut out);
+    render_agent_options(&mut out);
     render_aliases_and_paths(&mut out);
     out
 }
@@ -206,6 +207,37 @@ fn render_fields(out: &mut String) {
     }
 }
 
+/// Die eigenen Optionen der Agenten (GitHub #199).
+///
+/// Welche Optionen ein Agent hat, erklärt sein Adapter im Sandbox-Crate, das
+/// diese Crate nicht kennt; der Text steht deshalb hier von Hand. Ein Test
+/// des Sandbox-Crates (`every_declared_option_is_documented`) hält ihn gegen
+/// die Erklärungen der Adapter: Eine Option ohne Absatz hier färbt ihn rot.
+fn render_agent_options(out: &mut String) {
+    out.push_str(
+        "## Eigene Optionen der Agenten
+
+",
+    );
+    out.push_str(
+        "Unter `agents.<id>.options.<name>` stehen die Optionen, die nur ein Agent kennt\n\
+         (GitHub #199). Welche es gibt, mit Typ, Vorgabe, Sperre im Profil im Repository und\n\
+         einem Satz, erklärt der Adapter des Agenten; Katalog und Einstellungen zeigen sie wie\n\
+         jeden anderen Schlüssel. Eine höhere Ebene ersetzt nur die Optionen, die sie nennt.\n\
+         Ein unbekannter Name oder ein Wert außerhalb der erklärten lässt den Start mit\n\
+         `CONFIG_003` ablehnen. Jede Option ist im Profil im Repository gesperrt.\n\n",
+    );
+    out.push_str("| Schlüssel | Typ | Vorgabe | Beschreibung |\n|---|---|---|---|\n");
+    out.push_str(
+        "| `agents.pi.options.web_access` | `auto` \\| `on` \\| `off` | `\"auto\"` | Lädt die \
+         pi-Erweiterung `pi-web-access` (Websuche und Abruf von Seiten), wenn sie mit `npm install \
+         -g` installiert ist (`sudo npm install -g --ignore-scripts pi-web-access`). `auto` lädt \
+         sie, wenn die Sandbox sie findet, `on` ebenso und meldet `AGENT_007`, wenn sie fehlt, \
+         `off` lädt sie nie. Jede Anfrage der Erweiterung geht wie jede andere durch den Proxy. \
+         Früher `agent.pi.web_access` (HUM-309); der alte Name wirkt weiter. |\n\n",
+    );
+}
+
 /// Alte Namen und Pfade.
 fn render_aliases_and_paths(out: &mut String) {
     out.push_str("## Alte Namen\n\n");
@@ -221,6 +253,11 @@ fn render_aliases_and_paths(out: &mut String) {
             entry.old, entry.canonical, entry.since
         );
     }
+    // Die verschobene Option von pi, mit ihren beiden Namen (GitHub #199).
+    // Der Alias gilt nach `alias::MOVED_AGENT_OPTIONS` für jeden Agenten,
+    // gegeben hat die Option aber nur pi.
+    assert_eq!(alias::MOVED_AGENT_OPTIONS, ["web_access"]);
+    out.push_str("| `agent.pi.web_access` | `agents.pi.options.web_access` | GitHub #199 |\n");
     out.push('\n');
 
     out.push_str("## Entfallene Schlüssel\n\n");
