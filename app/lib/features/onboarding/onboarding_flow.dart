@@ -2,9 +2,9 @@
 ///
 /// [OnboardingFlow] draws the screen [OnboardingView.step] names and hands
 /// every choice to [OnboardingCallbacks]. No provider, no request to the
-/// background service and no route live here: O.2 answers with the view,
-/// O.4 wires the callbacks. Until then the screens exist as widgets with
-/// example data and their goldens.
+/// background service and no route live here: `onboardingViewOf` (#231)
+/// builds the view from the answer of the background service, and
+/// `OnboardingGate` (#234) wires the callbacks to `OnboardingController`.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -41,6 +41,8 @@ class OnboardingFlow extends StatelessWidget {
     OnboardingStep.isolation => IsolationScreen(
       isolation: view.isolation,
       callbacks: callbacks,
+      refusal: view.refusal,
+      busy: view.busy,
     ),
     OnboardingStep.agents => AgentsScreen(view: view, callbacks: callbacks),
     OnboardingStep.install => InstallScreen(view: view, callbacks: callbacks),

@@ -203,4 +203,8 @@ const List<String> goldenNames = <String>[
   'onboarding_install_ready_1440',
   'onboarding_ready_1000',
   'onboarding_ready_1440',
+  // GitHub #234: ein abgelehntes `finish` und der vierte Bildschirm, während
+  // die Strecke den Zustand liest.
+  'onboarding_isolation_refused_1000',
+  'onboarding_install_polling_1000',
 ];

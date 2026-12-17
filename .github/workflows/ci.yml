@@ -1383,18 +1383,12 @@ jobs:
         # binary into the same target directory (tests/e2e/lib.sh), so this
         # step is the one build and not a second one.
         run: cd daemon && cargo build -p humanitld --bin humanitld
-      - name: The app on a screen against a real daemon (HUM-144)
-        # The frozen queue of HUM-029, measured against a real `humanitld
-        # --fake` playing fixtures/sessions/npm-install.jsonl, plus the shell
-        # test next to it. Without this step nothing runs app/integration_test
-        # except the M2 driver, and a file that no gate runs goes stale in
-        # silence. The resolution is not a suggestion: below 1400x900 the
-        # narrow layout takes over and the selectors miss.
-        run: xvfb-run -a --server-args='-screen 0 1600x1000x24' make flutter-test-integration
       - name: Allow unprivileged user namespaces
         # Ubuntu 24.04 restricts them through AppArmor (HUM-002). Without this
         # neither bwrap nor `unshare -rn` starts; the demo says so and fails,
-        # it does not hang.
+        # it does not hang. Before the integration tests: the first-run flow
+        # (GitHub #234) asks a real daemon for its isolation levels, and
+        # bwrap only counts as available when it can start.
         run: |
           set -euo pipefail
           if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
@@ -1402,6 +1396,16 @@ jobs:
           fi
       - name: bwrap is usable
         run: bwrap --version
+      - name: The app on a screen against a real daemon (HUM-144)
+        # The frozen queue of HUM-029, measured against a real `humanitld
+        # --fake` playing fixtures/sessions/npm-install.jsonl, plus the shell
+        # test next to it and the first-run flow against a fresh real daemon
+        # with a stand-in agent, its RPCs recorded (GitHub #234). Without
+        # this step nothing runs app/integration_test except the M2 driver,
+        # and a file that no gate runs goes stale in silence. The resolution
+        # is not a suggestion: below 1400x900 the narrow layout takes over
+        # and the selectors miss.
+        run: xvfb-run -a --server-args='-screen 0 1600x1000x24' make flutter-test-integration
       - name: M2 demo (grouping, batch release, block, timeout, history, screen)
         # The demo runs its own daemon, its own target, its own sandbox and its
         # own screen under xvfb in a throwaway tree and needs no network. It

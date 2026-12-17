@@ -163,6 +163,11 @@ title = "Version"
 help = "The background service this window is connected to."
 keywords = ["version", "daemon", "about", "build", "service"]
 
+[entries."daemon.onboarding"]
+title = "First-run setup"
+help = "Shows the setup of the first start again. Changes no setting by itself; the isolation level is only ever raised there."
+keywords = ["setup", "onboarding", "first run", "welcome", "start again", "wizard", "agents", "install"]
+
 [entries."daemon.restart"]
 title = "Restart"
 help = "Starts the background service of this user again. Never while an agent session runs without asking."

@@ -275,6 +275,8 @@ final class OnboardingView {
     required this.step,
     required this.isolation,
     List<OnboardingAgent> agents = const <OnboardingAgent>[],
+    this.refusal,
+    this.busy = false,
   }) : agents = List<OnboardingAgent>.unmodifiable(agents);
 
   /// The screen to show.
@@ -286,6 +288,16 @@ final class OnboardingView {
   /// Every known agent, in the order of the background service;
   /// unmodifiable.
   final List<OnboardingAgent> agents;
+
+  /// Why the background service refused the last step, shown as one calm
+  /// line on the screen it brought back (GitHub #234): a refused `finish`
+  /// on the isolation screen, a refused source on the agents screen. Null
+  /// when nothing was refused.
+  final Diagnostic? refusal;
+
+  /// True while the flow waits for the background service after a step;
+  /// the primary action of the screen is off meanwhile.
+  final bool busy;
 
   /// The agents the person chose.
   List<OnboardingAgent> get chosenAgents => <OnboardingAgent>[
@@ -320,8 +332,11 @@ final class OnboardingView {
       other is OnboardingView &&
       other.step == step &&
       other.isolation == isolation &&
-      listEquals(other.agents, agents);
+      listEquals(other.agents, agents) &&
+      other.refusal == refusal &&
+      other.busy == busy;
 
   @override
-  int get hashCode => Object.hash(step, isolation, Object.hashAll(agents));
+  int get hashCode =>
+      Object.hash(step, isolation, Object.hashAll(agents), refusal, busy);
 }

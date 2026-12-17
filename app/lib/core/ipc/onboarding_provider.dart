@@ -35,3 +35,22 @@ final FutureProvider<OnboardingStatus?> onboardingStatusProvider =
         rethrow;
       }
     }, retry: noConfigRetry);
+
+/// True once the person left the first-run flow with "Continue without
+/// setup" in this run of the app (GitHub #234): the start window shows
+/// although `finished` is empty. Nothing is written; the flow comes back at
+/// the next start of the app, and "Run setup again" shows it at once.
+final NotifierProvider<OnboardingDeferred, bool> onboardingDeferredProvider =
+    NotifierProvider<OnboardingDeferred, bool>(OnboardingDeferred.new);
+
+/// The notifier behind [onboardingDeferredProvider].
+class OnboardingDeferred extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  /// The flow steps aside until the app starts again.
+  void defer() => state = true;
+
+  /// The flow may show again.
+  void clear() => state = false;
+}

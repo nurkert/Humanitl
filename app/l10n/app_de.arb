@@ -2460,5 +2460,9 @@
   "diagAGENT023Why": "Die Einrichtung kann diesen Agenten hier nicht isoliert installieren: Sein Adapter hat dafür noch kein Rezept, die Sandbox dieses Systems kann einer Installation noch keinen eigenen Arbeitsordner geben, oder die Isolationsstufe „Eigener Kernel“ kann eine isoliert installierte Kopie noch nicht nutzen. Vom Rechner aus lässt sich der Agent weiter nutzen.",
   "isolationCardDetails": "Details",
   "isolationCardHideDetails": "Details ausblenden",
-  "shortcutControlActivate": "Karte mit Fokus wählen oder ihre Details aufklappen"
+  "shortcutControlActivate": "Karte mit Fokus wählen oder ihre Details aufklappen",
+  "settingsOnboardingAgain": "Einrichtung erneut ausführen",
+  "settingsOnboardingAgainDone": "Die Einrichtung erscheint im Startfenster.",
+  "onboardingIsolationNoneStarts": "Auf diesem Rechner startet noch keine Isolationsstufe. Die Karten sagen, was fehlt.",
+  "onboardingContinueWithout": "Ohne Einrichtung weiter"
 }

@@ -1,0 +1,779 @@
+// Die Erstlauf-Strecke in der App auf dem Fake-Daemon (GitHub #234): wann
+// sie statt des Startfensters steht, der Gang durch alle fünf Bildschirme
+// mit zwei Agenten (einer installiert, einer scheitert und gelingt nach
+// „Erneut versuchen"; einer meldet sich mit Schlüssel an, einer „Später"),
+// „Überspringen" mit der Stufe von heute, ein abgelehntes `finish` und
+// „Einrichtung erneut ausführen" in den Einstellungen.
+//
+// Dazu die Fallstricke: keine Anfrage, die den Hintergrunddienst einen
+// Anbieter kontaktieren ließe, bevor die Person „Installieren und weiter"
+// drückt; das Lesen des Zustands hört auf, wenn der Bildschirm wechselt.
+
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ipc/connection.dart';
+import 'package:humanitl/core/ipc/fake_daemon_client.dart';
+import 'package:humanitl/core/ui/agents/login_url_opener.dart';
+import 'package:humanitl/core/ui/ui.dart';
+import 'package:humanitl/core/ui/work_dir_picker.dart';
+import 'package:humanitl/features/onboarding/onboarding_controller.dart';
+
+import '../../harness/app_harness.dart';
+import '../../harness/settings_harness.dart';
+
+Finder _key(String key) => find.byKey(ValueKey<String>(key));
+
+final Finder _welcome = _key('onboarding-welcome-lead');
+final Finder _primary = _key('onboarding-primary');
+final Finder _startWindow = _key('start-projects');
+
+/// Two agents that can be installed in isolation: one takes an API key,
+/// one signs in with a code pasted from the browser. Neutral ids: the app
+/// names no agent.
+AgentsStatus _twoAgents() => AgentsStatus(
+  agents: <AgentDepot>[
+    FakeAgents.fakeAgent(
+      'alpha',
+      'Alpha',
+      depotSupported: true,
+      capabilities: const AgentCapabilities(
+        loginFlow: AgentLoginFlow.apiKey,
+        isolatedInstall: true,
+        ownKey: true,
+      ),
+    ),
+    FakeAgents.fakeAgent(
+      'beta',
+      'Beta',
+      depotSupported: true,
+      capabilities: const AgentCapabilities(
+        loginFlow: AgentLoginFlow.pastedCode,
+        isolatedInstall: true,
+      ),
+    ),
+  ],
+);
+
+/// A machine that never ran the flow.
+FakeDaemonClient _fresh() => FakeDaemonClient()
+  ..onboardingFinished = null
+  ..agentsStatus = _twoAgents();
+
+/// The operations of `Agents` that make the background service contact a
+/// vendor.
+Iterable<AgentsOp> _outgoing(FakeDaemonClient fake) => fake.agentsCalls.where(
+  (AgentsOp op) =>
+      op.kind == AgentsOpKind.install ||
+      op.kind == AgentsOpKind.update ||
+      op.kind == AgentsOpKind.login ||
+      op.checksVersions,
+);
+
+int _statusReads(FakeDaemonClient fake) => fake.onboardingCalls
+    .where((OnboardingOp op) => op.kind == OnboardingOpKind.status)
+    .length;
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// Pumps one reading interval of the install screen.
+Future<void> _poll(WidgetTester tester) async {
+  await tester.pump(onboardingPollInterval);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  FakeDaemonClient fake, {
+  List<Override> overrides = const <Override>[],
+}) async {
+  await pumpApp(
+    tester,
+    client: fake,
+    startWindow: true,
+    overrides: <Override>[
+      loginUrlOpenerProvider.overrideWithValue((String url) async => true),
+      ...overrides,
+    ],
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Welcome, the isolation level [level], the agents screen.
+Future<void> _toAgents(WidgetTester tester, IsolationLevel level) async {
+  await _tap(tester, _primary);
+  await _tap(tester, _key('onboarding-isolation-${level.name}'));
+  await _tap(tester, _primary);
+  expect(_key('onboarding-agent-alpha'), findsOneWidget);
+}
+
+/// The link as a switch, behind `linkLiveProvider`.
+class _Link extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set({required bool live}) => state = live;
+}
+
+final NotifierProvider<_Link, bool> _linkProvider =
+    NotifierProvider<_Link, bool>(_Link.new);
+
+void main() {
+  group('when the flow shows', () {
+    testWidgets('a fresh machine shows screen 1 instead of the start window', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, _fresh());
+      expect(_welcome, findsOneWidget);
+      expect(_startWindow, findsNothing);
+    });
+
+    testWidgets('a machine that ran the flow shows the start window', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, FakeDaemonClient());
+      expect(_welcome, findsNothing);
+      expect(_startWindow, findsOneWidget);
+    });
+
+    for (final (String name, FakeDaemonClient Function() make)
+        in <(String, FakeDaemonClient Function())>[
+          (
+            'a background service before 1.70',
+            () => _fresh()..onboardingKnown = false,
+          ),
+          (
+            'CONFIG_003',
+            () => _fresh()
+              ..onboardingFailure = const Diagnostic(
+                code: 'CONFIG_003',
+                severity: Severity.error,
+                why: 'the request names no operation',
+              ),
+          ),
+          (
+            'IPC_006',
+            () => _fresh()
+              ..onboardingFailure = const Diagnostic(
+                code: 'IPC_006',
+                severity: Severity.error,
+                why: 'this background service runs no sandbox',
+              ),
+          ),
+        ]) {
+      testWidgets('$name: the start window, and no finding on screen', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, make());
+        expect(_welcome, findsNothing);
+        expect(_startWindow, findsOneWidget);
+        expect(find.textContaining('CONFIG_003'), findsNothing);
+        expect(find.textContaining('IPC_006'), findsNothing);
+        expect(find.textContaining('no operation'), findsNothing);
+        expect(find.textContaining('runs no sandbox'), findsNothing);
+      });
+    }
+  });
+
+  testWidgets('the walk through all five screens with two agents', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    await _pump(
+      tester,
+      fake,
+      overrides: <Override>[
+        directoryChooserProvider.overrideWithValue(
+          () async => '/home/person/project',
+        ),
+      ],
+    );
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-alpha-use'));
+    await _tap(tester, _key('onboarding-agent-beta-use'));
+    // Bis hierher ging nichts hinaus, was einen Anbieter fragt.
+    expect(_outgoing(fake), isEmpty);
+    expect(
+      fake.onboardingCalls.where((OnboardingOp op) => op.level != null).single,
+      isA<OnboardingOp>().having(
+        (OnboardingOp op) => op.level,
+        'level',
+        IsolationLevel.namespaces,
+      ),
+    );
+
+    // „Installieren und weiter": die Quelle beider, dann die erste
+    // Installation ohne weiteren Klick.
+    await _tap(tester, _primary);
+    expect(
+      fake.agentsCalls
+          .where((AgentsOp op) => op.kind == AgentsOpKind.setSource)
+          .map((AgentsOp op) => '${op.agent}=${op.value}'),
+      <String>['alpha=depot', 'beta=depot'],
+    );
+    expect(_outgoing(fake).map((AgentsOp op) => op.agent), <String>['alpha']);
+    // Die nächste Lesung, spätestens nach einer Sekunde, zeigt den Lauf.
+    await _poll(tester);
+    expect(
+      tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
+      'Installing…',
+    );
+
+    // Alpha fertig: Beta folgt von selbst und scheitert.
+    fake.finishAgentRun('alpha');
+    await _poll(tester);
+    expect(
+      _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+      <String>['install:alpha', 'install:beta'],
+    );
+    fake.finishAgentRun(
+      'beta',
+      failure: const Diagnostic(
+        code: 'AGENT_009',
+        severity: Severity.error,
+        why: 'the download of Beta broke off',
+      ),
+    );
+    await _poll(tester);
+    expect(
+      tester.widget<Text>(_key('onboarding-install-beta-cause')).data,
+      'the download of Beta broke off',
+    );
+    // Ein gescheiterter Lauf startet nicht von selbst neu.
+    await _poll(tester);
+    expect(_outgoing(fake), hasLength(2));
+
+    await _tap(tester, _key('onboarding-install-beta-retry'));
+    expect(
+      _outgoing(fake).last,
+      isA<AgentsOp>()
+          .having((AgentsOp op) => op.kind, 'kind', AgentsOpKind.install)
+          .having((AgentsOp op) => op.agent, 'agent', 'beta'),
+    );
+    fake.finishAgentRun('beta');
+    await _poll(tester);
+
+    // Beta meldet sich mit einem Code an: der Lauf startet nach der
+    // Installation; Alpha nimmt einen Schlüssel, der keinen Lauf braucht.
+    expect(
+      _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+      <String>['install:alpha', 'install:beta', 'install:beta', 'login:beta'],
+    );
+    await tester.enterText(_key('onboarding-install-alpha-input'), 'sk-test-1');
+    await _tap(tester, _key('onboarding-install-alpha-submit'));
+    expect(fake.setKeyLengths.last, 'sk-test-1'.length);
+    expect(
+      tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
+      'Ready',
+    );
+    await _poll(tester);
+    expect(
+      tester.widget<Text>(_key('onboarding-install-beta-state')).data,
+      'Signing in',
+    );
+    expect(_key('onboarding-install-beta-input'), findsOneWidget);
+    await _tap(tester, _key('onboarding-install-beta-later'));
+    expect(
+      tester.widget<Text>(_key('onboarding-install-beta-state')).data,
+      'Sign-in put off',
+    );
+
+    expect(
+      fake.onboardingCalls.where(
+        (OnboardingOp op) => op.kind == OnboardingOpKind.finish,
+      ),
+      isEmpty,
+    );
+    await _tap(tester, _primary);
+    final List<OnboardingOp> finishes = fake.onboardingCalls
+        .where((OnboardingOp op) => op.kind == OnboardingOpKind.finish)
+        .toList();
+    expect(finishes, hasLength(1));
+    expect(finishes.single.level, IsolationLevel.namespaces);
+    expect(_key('onboarding-ready-command'), findsOneWidget);
+    expect(
+      tester.widget<Text>(_key('onboarding-ready-command')).data,
+      endsWith(' alpha'),
+    );
+
+    // Das Lesen hört mit dem Bildschirm auf.
+    final int reads = _statusReads(fake);
+    await tester.pump(const Duration(seconds: 5));
+    expect(_statusReads(fake), reads);
+
+    // „Ordner öffnen": der Ordner geht an das Startfenster, das ihn als neuen
+    // Ordner mit dem Erststart-Bildschirm zeigt (HUM-538).
+    await _tap(tester, _primary);
+    expect(_welcome, findsNothing);
+    expect(find.byKey(const Key('first-start')), findsOneWidget);
+  });
+
+  testWidgets('no RPC that contacts a vendor before the person chose it', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    await _pump(tester, fake);
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-alpha-use'));
+    // Zurück und wieder vor: noch immer nichts.
+    await _tap(tester, _key('onboarding-back'));
+    await _tap(tester, _primary);
+    expect(_outgoing(fake), isEmpty);
+    expect(
+      fake.agentsCalls.where(
+        (AgentsOp op) => op.kind == AgentsOpKind.setSource,
+      ),
+      isEmpty,
+    );
+  });
+
+  testWidgets('the reading stops when the install screen closes', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    await _pump(tester, fake);
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-alpha-use'));
+    await _tap(tester, _primary);
+    await _poll(tester);
+    await _poll(tester);
+    final int going = _statusReads(fake);
+    // Höchstens einmal je Sekunde.
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(_statusReads(fake), going);
+    await _tap(tester, _key('onboarding-back'));
+    final int after = _statusReads(fake);
+    await tester.pump(const Duration(seconds: 5));
+    expect(_statusReads(fake), after);
+    // Zurück auf dem vierten Bildschirm nimmt sie den laufenden Lauf wieder
+    // auf, ohne ihn ein zweites Mal zu starten.
+    await _tap(tester, _primary);
+    await _poll(tester);
+    expect(_statusReads(fake), greaterThan(after));
+    expect(_outgoing(fake), hasLength(1));
+    fake.finishAgentRun('alpha');
+    await _poll(tester);
+    final int done = _statusReads(fake);
+    await tester.pump(const Duration(seconds: 5));
+    expect(_statusReads(fake), done);
+  });
+
+  testWidgets('Skip finishes with the level of today and changes nothing', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    final ConfigValues config = fake.configValues;
+    final SandboxBackendList backends = fake.sandboxBackendList;
+    await _pump(tester, fake);
+    await _tap(tester, _key('onboarding-skip'));
+    final OnboardingOp finish = fake.onboardingCalls.singleWhere(
+      (OnboardingOp op) => op.kind == OnboardingOpKind.finish,
+    );
+    // Heute startet eine Sitzung mit „Namespaces"; empfohlen wäre der eigene
+    // Kernel, und den setzt „Überspringen" nicht.
+    expect(finish.level, IsolationLevel.namespaces);
+    expect(fake.onboardingFinished?.level, IsolationLevel.namespaces);
+    expect(identical(fake.configValues, config), isTrue);
+    expect(fake.configWrites, isEmpty);
+    // Die Stufe, mit der eine Sitzung startet, bleibt dieselbe: dasselbe
+    // Backend, und das Minimum höchstens auf die Stufe von heute gehoben,
+    // nie darüber.
+    expect(
+      fake.sandboxBackendList.minIsolation!.index,
+      lessThanOrEqualTo(IsolationLevel.namespaces.index),
+    );
+    expect(
+      fake.sandboxBackendList.backends
+          .where((SandboxBackendInfo b) => b.selected)
+          .map((SandboxBackendInfo b) => b.name),
+      backends.backends
+          .where((SandboxBackendInfo b) => b.selected)
+          .map((SandboxBackendInfo b) => b.name),
+    );
+    expect(_startWindow, findsOneWidget);
+    expect(_outgoing(fake), isEmpty);
+
+    // Der nächste Start zeigt das Startfenster.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pump(tester, fake);
+    expect(_welcome, findsNothing);
+    expect(_startWindow, findsOneWidget);
+  });
+
+  testWidgets('a refused finish brings screen 2 back with the reason', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    final ConfigValues config = fake.configValues;
+    await _pump(tester, fake);
+    await _toAgents(tester, IsolationLevel.namespaces);
+    fake.onboardingFailure = const Diagnostic(
+      code: 'SANDBOX_056',
+      severity: Severity.error,
+      why: 'the isolation level "Namespaces" does not start on this computer',
+    );
+    // Kein Agent gewählt: „Weiter" geht direkt an `finish`.
+    await _tap(tester, _primary);
+    expect(_key('onboarding-isolation-cards'), findsOneWidget);
+    expect(
+      tester.widget<Text>(_key('onboarding-refusal')).data,
+      'the isolation level "Namespaces" does not start on this computer',
+    );
+    expect(fake.onboardingFinished, isNull);
+    expect(identical(fake.configValues, config), isTrue);
+    expect(find.textContaining('SANDBOX_056'), findsNothing);
+  });
+
+  testWidgets('Run setup again in the settings shows screen 1', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = FakeDaemonClient();
+    final ConfigValues config = fake.configValues;
+    final SandboxBackendList backends = fake.sandboxBackendList;
+    await _pump(tester, fake);
+    expect(_startWindow, findsOneWidget);
+    await _tap(tester, _key('start-tab-settings'));
+    await showSettingsCategory(tester, 'daemon');
+    await _tap(tester, _key('settings-onboarding-again'));
+    expect(
+      fake.onboardingCalls.map((OnboardingOp op) => op.kind),
+      contains(OnboardingOpKind.reset),
+    );
+    expect(_welcome, findsOneWidget);
+    expect(identical(fake.configValues, config), isTrue);
+    expect(identical(fake.sandboxBackendList, backends), isTrue);
+    expect(fake.configWrites, isEmpty);
+  });
+
+  testWidgets('Open a folder cancelled leads to the start window', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    await _pump(
+      tester,
+      fake,
+      overrides: <Override>[
+        directoryChooserProvider.overrideWithValue(() async => null),
+      ],
+    );
+    await _toAgents(tester, IsolationLevel.namespaces);
+    // Kein Agent gewählt: „Weiter" geht direkt an `finish`.
+    await _tap(tester, _primary);
+    expect(_key('onboarding-ready-settings'), findsOneWidget);
+    // Nach `finish` gibt es kein Zurück.
+    expect(_key('onboarding-back'), findsNothing);
+    await _tap(tester, _primary);
+    expect(_welcome, findsNothing);
+    expect(_startWindow, findsOneWidget);
+    expect(fake.onboardingFinished, isNotNull);
+  });
+
+  testWidgets('a lost connection stops the reading, a new one resumes it', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    await _pump(
+      tester,
+      fake,
+      overrides: <Override>[
+        linkLiveProvider.overrideWith((Ref ref) => ref.watch(_linkProvider)),
+      ],
+    );
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(_welcome),
+    );
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-alpha-use'));
+    await _tap(tester, _primary);
+    await _poll(tester);
+    container.read(_linkProvider.notifier).set(live: false);
+    await _poll(tester);
+    final int lost = _statusReads(fake);
+    await tester.pump(const Duration(seconds: 5));
+    expect(_statusReads(fake), lost);
+    // Der Lauf ging im Dienst weiter; die Antwort nach dem Wiederverbinden
+    // zeigt ihn, und er startet kein zweites Mal.
+    fake.finishAgentRun('alpha');
+    container.read(_linkProvider.notifier).set(live: true);
+    await tester.pumpAndSettle();
+    expect(_statusReads(fake), greaterThan(lost));
+    expect(_outgoing(fake), hasLength(1));
+    expect(
+      tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
+      isNot('Installing…'),
+    );
+  });
+
+  group('review round 1', () {
+    testWidgets('no level starts: a calm line and a way to the start window', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient fake = _fresh()
+        ..sandboxBackendList = const SandboxBackendList(
+          minIsolation: IsolationLevel.policy,
+          backends: <SandboxBackendInfo>[
+            SandboxBackendInfo(
+              name: 'namespaces-backend',
+              isolation: IsolationLevel.namespaces,
+              available: false,
+              selected: true,
+            ),
+            SandboxBackendInfo(
+              name: 'kernel-backend',
+              isolation: IsolationLevel.kernel,
+              available: false,
+            ),
+          ],
+        );
+      final ConfigValues config = fake.configValues;
+      await _pump(tester, fake);
+      // „Überspringen" weist der Dienst ab: kein Level startet.
+      await _tap(tester, _key('onboarding-skip'));
+      expect(_key('onboarding-isolation-cards'), findsOneWidget);
+      expect(_key('onboarding-refusal'), findsOneWidget);
+      // Zurück und neu: ohne Abweisung sagt die ruhige Zeile, warum.
+      await _tap(tester, _key('onboarding-back'));
+      await _tap(tester, _primary);
+      expect(_key('onboarding-isolation-none'), findsOneWidget);
+      expect(
+        tester.widget<HButton>(_primary).onPressed,
+        isNull,
+        reason: 'no level can be chosen',
+      );
+      await _tap(tester, _key('onboarding-continue-without'));
+      expect(_welcome, findsNothing);
+      expect(_startWindow, findsOneWidget);
+      expect(fake.onboardingFinished, isNull);
+      expect(identical(fake.configValues, config), isTrue);
+      expect(find.textContaining('SANDBOX_056'), findsNothing);
+      expect(
+        fake.onboardingCalls.where(
+          (OnboardingOp op) => op.kind == OnboardingOpKind.finish,
+        ),
+        hasLength(1),
+        reason: 'only the refused Skip sent finish',
+      );
+
+      // Der nächste Start der Anwendung zeigt die Strecke wieder.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pump(tester, fake);
+      expect(_welcome, findsOneWidget);
+    });
+
+    testWidgets('a lost answer of install is no failure; a reconnect goes on', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient fake = _fresh();
+      await _pump(
+        tester,
+        fake,
+        overrides: <Override>[
+          linkLiveProvider.overrideWith((Ref ref) => ref.watch(_linkProvider)),
+        ],
+      );
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(_welcome),
+      );
+      await _toAgents(tester, IsolationLevel.namespaces);
+      await _tap(tester, _key('onboarding-agent-alpha-use'));
+      fake.agentsRefusals[AgentsOpKind.install] = const Diagnostic(
+        code: 'DAEMON_001',
+        severity: Severity.error,
+        why: 'no daemon answers on the socket',
+      );
+      await _tap(tester, _primary);
+      await _poll(tester);
+      expect(
+        tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
+        isNot('Failed'),
+      );
+      expect(_key('onboarding-install-alpha-cause'), findsNothing);
+      expect(find.textContaining('no daemon answers'), findsNothing);
+
+      container.read(_linkProvider.notifier).set(live: false);
+      await tester.pumpAndSettle();
+      container.read(_linkProvider.notifier).set(live: true);
+      await tester.pumpAndSettle();
+      await _poll(tester);
+      expect(
+        tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
+        'Installing…',
+      );
+      fake.finishAgentRun('alpha');
+      await _poll(tester);
+      expect(_key('onboarding-install-alpha-cause'), findsNothing);
+    });
+
+    testWidgets('Later on a running sign-in lets the next one start', (
+      WidgetTester tester,
+    ) async {
+      AgentDepot codeAgent(String id, String name) => FakeAgents.fakeAgent(
+        id,
+        name,
+        depotSupported: true,
+        source: AgentSource.depot,
+        version: '1.0.0',
+        capabilities: const AgentCapabilities(
+          loginFlow: AgentLoginFlow.pastedCode,
+          isolatedInstall: true,
+        ),
+      );
+      final FakeDaemonClient fake = FakeDaemonClient()
+        ..onboardingFinished = null
+        ..agentsStatus = AgentsStatus(
+          agents: <AgentDepot>[
+            codeAgent('beta', 'Beta'),
+            codeAgent('gamma', 'Gamma'),
+          ],
+        );
+      await _pump(tester, fake);
+      await _tap(tester, _primary);
+      await _tap(tester, _key('onboarding-isolation-namespaces'));
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      await _poll(tester);
+      expect(
+        _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+        <String>['login:beta'],
+      );
+      await _tap(tester, _key('onboarding-install-beta-later'));
+      await _poll(tester);
+      // Der Lauf von Beta geht noch; Gamma wartet trotzdem nicht auf ihn.
+      expect(
+        _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+        <String>['login:beta', 'login:gamma'],
+      );
+      expect(tester.widget<HButton>(_primary).onPressed, isNull);
+      await _tap(tester, _key('onboarding-install-gamma-later'));
+      expect(tester.widget<HButton>(_primary).onPressed, isNotNull);
+    });
+
+    testWidgets('a device code shows the line of the sign-in run', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient fake = FakeDaemonClient()
+        ..onboardingFinished = null
+        ..agentsStatus = AgentsStatus(
+          agents: <AgentDepot>[
+            FakeAgents.fakeAgent(
+              'delta',
+              'Delta',
+              depotSupported: true,
+              source: AgentSource.depot,
+              version: '1.0.0',
+              capabilities: const AgentCapabilities(
+                loginFlow: AgentLoginFlow.deviceCode,
+                isolatedInstall: true,
+              ),
+            ),
+          ],
+        );
+      await _pump(tester, fake);
+      await _tap(tester, _primary);
+      await _tap(tester, _key('onboarding-isolation-namespaces'));
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      expect(_outgoing(fake).single.kind, AgentsOpKind.login);
+      final AgentDepot delta = fake.agentsStatus.agents.single;
+      fake.agentsStatus = AgentsStatus(
+        agents: <AgentDepot>[
+          FakeAgents.fakeAgent(
+            'delta',
+            'Delta',
+            depotSupported: true,
+            source: AgentSource.depot,
+            version: '1.0.0',
+            capabilities: delta.capabilities,
+            maintenance: AgentMaintenance(
+              sandboxId: delta.maintenance!.sandboxId,
+              task: AgentRunTask.login,
+              state: AgentRunState.running,
+              progress: 'Enter the code WXYZ-1234',
+            ),
+          ),
+        ],
+      );
+      await _poll(tester);
+      expect(
+        tester.widget<Text>(_key('onboarding-install-delta-device-code')).data,
+        'Enter the code WXYZ-1234',
+      );
+    });
+
+    testWidgets('Try again while a read goes: one read at a time, one run', (
+      WidgetTester tester,
+    ) async {
+      final _HeldFake fake = _HeldFake()
+        ..onboardingFinished = null
+        ..agentsStatus = _twoAgents();
+      await _pump(tester, fake);
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(_welcome),
+      );
+      await _toAgents(tester, IsolationLevel.namespaces);
+      await _tap(tester, _key('onboarding-agent-beta-use'));
+      await _tap(tester, _primary);
+      fake.finishAgentRun(
+        'beta',
+        failure: const Diagnostic(
+          code: 'AGENT_009',
+          severity: Severity.error,
+          why: 'the download of Beta broke off',
+        ),
+      );
+      await _poll(tester);
+      expect(_key('onboarding-install-beta-retry'), findsOneWidget);
+      // Eine Lesung hängt, „Erneut versuchen" kommt dazu.
+      fake.hold = Completer<void>();
+      container.read(onboardingControllerProvider.notifier).resume();
+      await tester.pump();
+      await tester.tap(_key('onboarding-install-beta-retry'));
+      await tester.pump();
+      fake.hold!.complete();
+      fake.hold = null;
+      await tester.pumpAndSettle();
+      await _poll(tester);
+      expect(
+        _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+        <String>['install:beta', 'install:beta'],
+      );
+      // Nie zwei Lesungen nebeneinander.
+      expect(fake.mostOpen, 1);
+    });
+  });
+}
+
+/// A fake whose reads of `Onboarding(status)` wait for [hold], and that
+/// counts how many reads were open at once.
+class _HeldFake extends FakeDaemonClient {
+  Completer<void>? hold;
+  int _open = 0;
+  int mostOpen = 0;
+
+  @override
+  Future<OnboardingStatus?> onboarding(OnboardingOp op) async {
+    if (op.kind != OnboardingOpKind.status) {
+      return super.onboarding(op);
+    }
+    _open++;
+    mostOpen = mostOpen > _open ? mostOpen : _open;
+    try {
+      final Completer<void>? wait = hold;
+      if (wait != null) {
+        await wait.future;
+      }
+      return await super.onboarding(op);
+    } finally {
+      _open--;
+    }
+  }
+}

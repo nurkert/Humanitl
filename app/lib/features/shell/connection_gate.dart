@@ -18,6 +18,10 @@
 /// without a project, also not when `sandbox.work_dir` is set and not when a
 /// session already runs. The running one stands under "Running" there.
 ///
+/// On a fresh machine the first-run flow stands in place of the start
+/// window (GitHub #234): [OnboardingGate] asks the background service
+/// whether the flow ran.
+///
 /// A start window over a frozen connection (#149) carries the frozen banner
 /// of the shell above it, and the start window itself marks its lists as the
 /// last known state and switches off what needs the background service. It
@@ -33,6 +37,7 @@ import '../../core/ui/session_view.dart';
 import '../../core/ui/ui.dart';
 import '../../l10n/l10n.dart';
 import '../sandbox/widgets/cloud_confirm_dialog.dart';
+import '../onboarding/onboarding_gate.dart';
 import '../settings/settings_tab.dart';
 import '../start/start_screen.dart';
 import 'providers/connection.dart';
@@ -93,25 +98,29 @@ class ConnectionGate extends ConsumerWidget {
               // über das Kommen und Gehen des Banners hinweg.
               Expanded(
                 key: const Key('start-window'),
-                child: StartScreen(
-                  cloudConfirm:
-                      (
-                        CloudInference cloud,
-                        VoidCallback onCancel,
-                        VoidCallback onConfirm,
-                      ) => CloudConfirmDialog(
-                        cloud: cloud,
-                        onCancel: onCancel,
-                        onConfirm: onConfirm,
+                // Auf einem frischen Rechner steht an seiner Stelle der
+                // Erstlauf (GitHub #234); was gilt, sagt der Dienst.
+                child: OnboardingGate(
+                  child: StartScreen(
+                    cloudConfirm:
+                        (
+                          CloudInference cloud,
+                          VoidCallback onCancel,
+                          VoidCallback onConfirm,
+                        ) => CloudConfirmDialog(
+                          cloud: cloud,
+                          onCancel: onCancel,
+                          onConfirm: onConfirm,
+                        ),
+                    settings: SettingsTab(
+                      // Eingefroren lesbar, aber ohne Schreiben, ohne
+                      // Wiederholung und ohne Neustart (#149).
+                      readOnly: status is ConnectionFrozen,
+                      daemonRestart: DaemonRestartControl(
+                        daemonMinor: info.protoMinor,
+                        size: HButtonSize.sm,
+                        label: context.l10n.settingsRestartButton,
                       ),
-                  settings: SettingsTab(
-                    // Eingefroren lesbar, aber ohne Schreiben, ohne
-                    // Wiederholung und ohne Neustart (#149).
-                    readOnly: status is ConnectionFrozen,
-                    daemonRestart: DaemonRestartControl(
-                      daemonMinor: info.protoMinor,
-                      size: HButtonSize.sm,
-                      label: context.l10n.settingsRestartButton,
                     ),
                   ),
                 ),

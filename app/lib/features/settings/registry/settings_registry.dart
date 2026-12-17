@@ -32,6 +32,7 @@ import '../categories/shortcuts_category.dart';
 import '../widgets/sandbox_backend_row.dart';
 import '../widgets/sandbox_mode_row.dart';
 import '../widgets/generic_setting_row.dart';
+import '../widgets/onboarding_row.dart';
 import '../widgets/update_row.dart';
 import 'setting_entry.dart';
 
@@ -110,6 +111,10 @@ final Map<String, SettingRowSpec> settingRowSpecs = <String, SettingRowSpec>{
   SettingIds.daemonRestart: SettingRowSpec(
     drawnWhen: (SettingsPageData data) => data.daemonRestart != null,
     build: (SettingsPageData data) => RestartRow(control: data.daemonRestart),
+  ),
+  // Den Erstlauf noch einmal (GitHub #234): `Onboarding(reset)`.
+  SettingIds.onboarding: SettingRowSpec(
+    build: (SettingsPageData data) => const OnboardingRow(),
   ),
   FormKeys.updateCheck: SettingRowSpec(
     build: (SettingsPageData data) => UpdateRow(config: data.config),

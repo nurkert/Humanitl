@@ -861,6 +861,31 @@ const String fakeSettingsCatalogJson = r'''
       {
         "category": "daemon",
         "choices": [],
+        "client": "app",
+        "control": "special",
+        "details": "",
+        "help": "Zeigt die Einrichtung des ersten Starts noch einmal. Ändert von sich aus keine Einstellung; die Isolationsstufe wird dort nur angehoben.",
+        "id": "daemon.onboarding",
+        "inProjectChoice": false,
+        "isKey": false,
+        "keywords": [
+          "Einrichtung",
+          "Onboarding",
+          "erster Start",
+          "Willkommen",
+          "noch einmal",
+          "Assistent",
+          "Agenten",
+          "installieren"
+        ],
+        "nextSession": false,
+        "order": 1,
+        "tier": "basic",
+        "title": "Einrichtung beim ersten Start"
+      },
+      {
+        "category": "daemon",
+        "choices": [],
         "client": "",
         "control": "special",
         "details": "",
@@ -877,7 +902,7 @@ const String fakeSettingsCatalogJson = r'''
           "neu laden"
         ],
         "nextSession": false,
-        "order": 1,
+        "order": 2,
         "tier": "advanced",
         "title": "Neustart"
       },
@@ -900,7 +925,7 @@ const String fakeSettingsCatalogJson = r'''
           "neu"
         ],
         "nextSession": false,
-        "order": 2,
+        "order": 3,
         "tier": "basic",
         "title": "Update-Prüfung"
       },
@@ -923,7 +948,7 @@ const String fakeSettingsCatalogJson = r'''
           "erweitert"
         ],
         "nextSession": false,
-        "order": 3,
+        "order": 4,
         "tier": "advanced",
         "title": "config.toml"
       }
@@ -1785,6 +1810,31 @@ const String fakeSettingsCatalogJson = r'''
       {
         "category": "daemon",
         "choices": [],
+        "client": "app",
+        "control": "special",
+        "details": "",
+        "help": "Shows the setup of the first start again. Changes no setting by itself; the isolation level is only ever raised there.",
+        "id": "daemon.onboarding",
+        "inProjectChoice": false,
+        "isKey": false,
+        "keywords": [
+          "setup",
+          "onboarding",
+          "first run",
+          "welcome",
+          "start again",
+          "wizard",
+          "agents",
+          "install"
+        ],
+        "nextSession": false,
+        "order": 1,
+        "tier": "basic",
+        "title": "First-run setup"
+      },
+      {
+        "category": "daemon",
+        "choices": [],
         "client": "",
         "control": "special",
         "details": "",
@@ -1801,7 +1851,7 @@ const String fakeSettingsCatalogJson = r'''
           "start again"
         ],
         "nextSession": false,
-        "order": 1,
+        "order": 2,
         "tier": "advanced",
         "title": "Restart"
       },
@@ -1824,7 +1874,7 @@ const String fakeSettingsCatalogJson = r'''
           "new"
         ],
         "nextSession": false,
-        "order": 2,
+        "order": 3,
         "tier": "basic",
         "title": "Update check"
       },
@@ -1847,7 +1897,7 @@ const String fakeSettingsCatalogJson = r'''
           "advanced"
         ],
         "nextSession": false,
-        "order": 3,
+        "order": 4,
         "tier": "advanced",
         "title": "config.toml"
       }
