@@ -2457,5 +2457,8 @@
   "diagSANDBOX056Title": "Isolationsstufe startet auf diesem Rechner nicht",
   "diagSANDBOX056Why": "Die Einrichtung sollte mit einer Isolationsstufe enden, die dieser Rechner gerade nicht starten kann. Nichts wurde geschrieben: Die niedrigste Isolationsstufe bleibt, wie sie war, und die Einrichtung ist nicht beendet. Wähle eine Stufe, die hier als verfügbar gilt.",
   "diagAGENT023Title": "Agent lässt sich hier nicht isoliert installieren",
-  "diagAGENT023Why": "Die Einrichtung kann diesen Agenten hier nicht isoliert installieren: Sein Adapter hat dafür noch kein Rezept, die Sandbox dieses Systems kann einer Installation noch keinen eigenen Arbeitsordner geben, oder die Isolationsstufe „Eigener Kernel“ kann eine isoliert installierte Kopie noch nicht nutzen. Vom Rechner aus lässt sich der Agent weiter nutzen."
+  "diagAGENT023Why": "Die Einrichtung kann diesen Agenten hier nicht isoliert installieren: Sein Adapter hat dafür noch kein Rezept, die Sandbox dieses Systems kann einer Installation noch keinen eigenen Arbeitsordner geben, oder die Isolationsstufe „Eigener Kernel“ kann eine isoliert installierte Kopie noch nicht nutzen. Vom Rechner aus lässt sich der Agent weiter nutzen.",
+  "isolationCardDetails": "Details",
+  "isolationCardHideDetails": "Details ausblenden",
+  "shortcutControlActivate": "Karte mit Fokus wählen oder ihre Details aufklappen"
 }

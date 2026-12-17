@@ -456,6 +456,7 @@ class FixControl extends ConsumerStatefulWidget {
     this.diagnosticCode,
     this.primary = false,
     this.wrapText = false,
+    this.reflow = false,
     super.key,
   });
 
@@ -550,6 +551,14 @@ class FixControl extends ConsumerStatefulWidget {
   /// where the ellipsis guards their height.
   final bool wrapText;
 
+  /// Whether a command or link to copy moves under its button when the two
+  /// do not fit in one line, instead of standing beside it (GitHub #232).
+  ///
+  /// For a control in a card of a third of a window, such as the cards of
+  /// the isolation levels: there the button alone takes most of the line,
+  /// and the command beside it would shrink to a column of single letters.
+  final bool reflow;
+
   @override
   ConsumerState<FixControl> createState() => _FixControlState();
 }
@@ -640,12 +649,14 @@ class _FixControlState extends ConsumerState<FixControl> {
         text: command,
         style: mono,
         wrap: widget.wrapText,
+        reflow: widget.reflow,
       ),
       FixActionOpenUrl(:final url) => _copyRow(
         tokens,
         label: _copied ? l10n.setupFixCopied : l10n.setupFixCopyLink,
         text: url,
         wrap: widget.wrapText,
+        reflow: widget.reflow,
         // Der Akzent ist eine Fläche und misst hell 3,42:1 bis 3,74:1; ein
         // Wort darauf braucht 4,5:1 (`docs/UX.md` 6).
         style: tokens.typography.mono12.tinted(tokens.colors.accentText),

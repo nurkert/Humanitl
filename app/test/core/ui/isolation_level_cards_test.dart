@@ -147,11 +147,12 @@ void main() {
       findsOne,
     );
     expect(find.text('$_system · $_engine'), findsOne);
-    // Der Grund des VM-Backends mit seinem Fix, eine ruhige Zeile.
+    // Der Grund des VM-Backends kurz, aus der Überschrift des Befunds, mit
+    // seinem Fix; der Satz des Daemons erst hinter „Details" (GitHub #232).
     final Text reason = tester.widget<Text>(
       find.byKey(const ValueKey<String>('cards-kernel-reason')),
     );
-    expect(reason.data, contains('/dev/kvm'));
+    expect(reason.data, 'Own kernel: prerequisite missing');
     expect(find.byKey(const ValueKey<String>('cards-kernel-fix')), findsOne);
     expect(
       find.byKey(const ValueKey<String>('cards-policy-reason')),
@@ -197,7 +198,12 @@ void main() {
     expect(badge('policy', 'minimum', 'Minimum'), findsOne);
     expect(badge('namespaces', 'state', 'Only on Linux'), findsOne);
     expect(
-      badge('kernel', 'state', 'Only on Linux on x86-64 with /dev/kvm'),
+      // Der Pfad bricht nicht nach seinen Schrägstrichen um (GitHub #232).
+      badge(
+        'kernel',
+        'state',
+        'Only on Linux on x86-64 with /\u2060dev/\u2060kvm',
+      ),
       findsOne,
     );
     expect(find.text('seatbelt'), findsOne);
@@ -365,5 +371,56 @@ void main() {
           .data,
       contains('below the floor kernel'),
     );
+    // Der Satz steht schon in der Zeile, er sagt, wer das Minimum setzt;
+    // ein „Details" wiederholte ihn nur.
+    expect(
+      find.byKey(const ValueKey<String>('cards-namespaces-details-toggle')),
+      findsNothing,
+    );
+  });
+
+  // Die Karte, die hier nicht startet, sagt kurz warum; der ganze Satz des
+  // Daemons steht erst nach „Details" da, an Ort und Stelle (GitHub #232).
+  // Stünde der Satz schon zugeklappt im Baum oder gleich in der Grundzeile,
+  // fände der erste Blick ihn, und der Test ist rot.
+  testWidgets('the daemon sentence of an unavailable card waits behind '
+      'Details', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      host(
+        const IsolationLevelCards(
+          keyPrefix: 'cards',
+          list: linuxWithoutKvm,
+          inUse: IsolationLevel.namespaces,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('/dev/kvm'), findsNothing);
+    expect(find.textContaining('Permission denied'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('cards-kernel-details')),
+      findsNothing,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('cards-kernel-details-toggle')),
+    );
+    await tester.pumpAndSettle();
+
+    final Text details = tester.widget<Text>(
+      find.byKey(const ValueKey<String>('cards-kernel-details')),
+    );
+    expect(
+      details.data,
+      contains(FakeSandboxBackends.kernelPrerequisiteMissing.why),
+    );
+    // Der Knopf sagt jetzt, dass er wieder zuklappt, und tut es.
+    expect(find.text('Hide details'), findsOne);
+    await tester.tap(
+      find.byKey(const ValueKey<String>('cards-kernel-details-toggle')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('/dev/kvm'), findsNothing);
   });
 }

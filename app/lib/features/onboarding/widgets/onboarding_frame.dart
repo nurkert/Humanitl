@@ -21,7 +21,9 @@ import '../onboarding_view.dart';
 const double onboardingNarrowWidth = 640;
 
 /// The width of the content of the isolation screen: wide enough for the
-/// three cards side by side in a window of 1000 pixels.
+/// three cards side by side in a window of 1000 pixels, and still a centred
+/// column with a margin to the window's edge, like every other screen
+/// (GitHub #232).
 const double onboardingWideWidth = isolationCardsRowWidth;
 
 /// One screen of the flow in its frame.

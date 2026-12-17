@@ -5528,5 +5528,11 @@
   "diagAGENT023Title": "Agent cannot be installed in isolation here",
   "@diagAGENT023Title": {"description": "Title of the diagnostic AGENT_023 (docs/DIAGNOSTICS.md, GitHub #231): a notice of the first-run setup that this agent cannot be installed in isolation on this computer."},
   "diagAGENT023Why": "The setup cannot install this agent in isolation here: its adapter has no recipe for it yet, the sandbox on this system cannot give an install a working folder of its own yet, or the isolation level \"Own kernel\" cannot use a copy installed in isolation yet. The agent can still be used from this computer.",
-  "@diagAGENT023Why": {"description": "Generic cause of AGENT_023. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."}
+  "@diagAGENT023Why": {"description": "Generic cause of AGENT_023. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "isolationCardDetails": "Details",
+  "@isolationCardDetails": {"description": "Quiet button under the short reason of an isolation level that cannot start here (GitHub #232): opens the full sentence of the background service in place."},
+  "isolationCardHideDetails": "Hide details",
+  "@isolationCardHideDetails": {"description": "The same button while the full sentence is shown (GitHub #232): folds it away again."},
+  "shortcutControlActivate": "Choose a focused card or open its details",
+  "@shortcutControlActivate": {"description": "Keyboard shortcut label (GitHub #232): Enter or Space on a focused isolation level card chooses it, on its Details opens them."}
 }
