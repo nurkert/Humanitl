@@ -188,7 +188,7 @@ void main() {
             find.byKey(const Key('first-start-isolation-kernel-reason')),
           )
           .data,
-      contains('/dev/kvm'),
+      'Own kernel: prerequisite missing',
     );
 
     final int asked = client.proposalCalls.length;

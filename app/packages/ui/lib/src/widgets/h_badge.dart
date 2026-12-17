@@ -41,6 +41,7 @@ class HBadge extends StatelessWidget {
     this.focusNode,
     this.minLabelWidth = 0,
     this.overflow = TextOverflow.clip,
+    this.maxLines = 1,
     super.key,
   });
 
@@ -88,6 +89,12 @@ class HBadge extends StatelessWidget {
   /// (HUM-516).
   final TextOverflow overflow;
 
+  /// Wie viele Zeilen die Beschriftung höchstens nimmt; null bricht sie so
+  /// oft um, wie die Breite verlangt. Vorgabe ist eine Zeile. Ein Badge,
+  /// dessen Wort nirgends sonst steht und das in einer schmalen Karte stehen
+  /// kann, bricht lieber um, als abgeschnitten zu werden (GitHub #232).
+  final int? maxLines;
+
   /// Mindesthöhe des sichtbaren Chips, unabhängig vom Hit-Target.
   static const double chipHeight = 18;
 
@@ -115,7 +122,7 @@ class HBadge extends StatelessWidget {
       child: Center(
         widthFactor: minLabelWidth > 0 ? null : 1,
         heightFactor: 1,
-        child: Text(text, maxLines: 1, overflow: overflow),
+        child: Text(text, maxLines: maxLines, overflow: overflow),
       ),
     );
 

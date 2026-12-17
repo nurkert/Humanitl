@@ -12,9 +12,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/shortcuts/shortcut_catalog.dart';
 import 'package:humanitl/core/ui/h_resizable_panes.dart';
+import 'package:humanitl/core/ui/isolation_level_cards.dart';
 import 'package:humanitl/features/intercept/widgets/note_field.dart';
 
 import '../goldens/support/golden_variants.dart';
@@ -150,6 +152,50 @@ Future<void> Function(WidgetTester) onDivider(Axis axis) =>
       await tester.pump();
     };
 
+/// Die Karten mit dem eigenen Kernel, der hier nicht startet, und der
+/// Fokus auf seinem „Details" (GitHub #232).
+Future<void> onIsolationDetails(WidgetTester tester) async {
+  await tester.pumpWidget(
+    goldenFrame(
+      variant: GoldenVariant.darkEn,
+      child: const SingleChildScrollView(
+        child: IsolationLevelCards(
+          keyPrefix: 'cards',
+          list: SandboxBackendList(
+            minIsolation: IsolationLevel.policy,
+            autoBackend: DoctorCheckId.sandboxTool,
+            backends: <SandboxBackendInfo>[
+              SandboxBackendInfo(
+                name: DoctorCheckId.sandboxTool,
+                isolation: IsolationLevel.namespaces,
+                available: true,
+                selected: true,
+              ),
+              FakeSandboxBackends.kernelBackendUnavailable,
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  Focus.of(
+    tester.element(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('cards-kernel-details-toggle')),
+        matching: find.byType(GestureDetector),
+      ),
+    ),
+  ).requestFocus();
+  await tester.pump();
+}
+
+void detailsOpen(WidgetTester tester) => expect(
+  find.byKey(const ValueKey<String>('cards-kernel-details')),
+  findsOneWidget,
+  reason: 'the key opens the details of the focused card',
+);
+
 void main() {
   final TargetPlatformVariant linux = TargetPlatformVariant.only(
     TargetPlatform.linux,
@@ -252,6 +298,12 @@ void main() {
           AppShortcut.dividerForward: <Case>[
             at(onDivider(Axis.vertical), dividerMoved),
             at(onDivider(Axis.horizontal), dividerMoved),
+          ],
+          // Enter, NumpadEnter und Leertaste, wie im Katalog.
+          AppShortcut.controlActivate: <Case>[
+            at(onIsolationDetails, detailsOpen),
+            at(onIsolationDetails, detailsOpen),
+            at(onIsolationDetails, detailsOpen),
           ],
         },
       };

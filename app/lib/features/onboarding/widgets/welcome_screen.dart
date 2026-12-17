@@ -57,7 +57,8 @@ class WelcomeScreen extends StatelessWidget {
             textAlign: TextAlign.center,
             style: tokens.typography.ui13.tinted(tokens.colors.fg1),
           ),
-          SizedBox(height: tokens.spacing.x6),
+          // Etwas Luft um die eine Hauptaktion (GitHub #232).
+          SizedBox(height: tokens.spacing.x8),
           HButton(
             key: const Key('onboarding-primary'),
             variant: HButtonVariant.primary,
@@ -65,7 +66,7 @@ class WelcomeScreen extends StatelessWidget {
             onPressed: callbacks.onSetUp,
             child: Text(l10n.onboardingSetUp),
           ),
-          SizedBox(height: tokens.spacing.x2),
+          SizedBox(height: tokens.spacing.x4),
           HButton(
             key: const Key('onboarding-skip'),
             variant: HButtonVariant.ghost,

@@ -4,6 +4,7 @@
 // Dazu die Fallstricke: eine Stufe, die hier nicht startet, ist nie gewählt,
 // und reduzierte Bewegung steht still.
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -274,6 +275,123 @@ void main() {
         find.byKey(const Key('onboarding-isolation-kernel-recommended')),
         findsNothing,
       );
+    });
+
+    // Auf Deutsch bei 1000×700 steht jedes Zustandswort ganz da: keine
+    // Zeile über ihre Grenze, kein Wort breiter als sein Absatz, kein Badge
+    // über den Rand seiner Karte (GitHub #232). Mutationsbeweis: die
+    // Zustandswörter wieder in einer Zeile neben dem Namen, je auf eine
+    // Zeile begrenzt, und „Nicht auf diesem Rechner" wird abgeschnitten, der
+    // Test ist rot.
+    for (final MapEntry<String, OnboardingView> state
+        in <String, OnboardingView>{
+          'linux': isolationOnLinux,
+          'linux with kernel': isolationOnLinuxKernel,
+          'macOS': isolationOnMacos,
+        }.entries) {
+      testWidgets('${state.key}: German at 1000x700 cuts no badge', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, state.value, variant: GoldenVariant.lightDe);
+        final Finder badges = find.descendant(
+          of: find.byKey(const Key('onboarding-isolation-cards')),
+          matching: find.byType(HBadge),
+        );
+        expect(badges, findsAtLeastNWidgets(3));
+        for (final Element badge in badges.evaluate()) {
+          final String key = (badge.widget.key! as ValueKey<String>).value;
+          final String level = key.split('-')[2];
+          final Rect card = tester.getRect(
+            find.byKey(ValueKey<String>('onboarding-isolation-$level')),
+          );
+          final Rect rect = tester.getRect(find.byWidget(badge.widget));
+          expect(
+            card.contains(rect.topLeft) && card.contains(rect.bottomRight),
+            isTrue,
+            reason: '$key $rect outside its card $card',
+          );
+          final RenderParagraph text = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: find.byWidget(badge.widget),
+              matching: find.byType(RichText),
+            ),
+          );
+          // Mit `maxLines: null` ist das immer falsch; es hält eine
+          // Rückkehr zur Grenze von einer Zeile fest, die das Wort hinter
+          // ihr abschnitte. Ein Wort, breiter als sein Badge, fängt der
+          // Vergleich der Breiten darunter.
+          expect(text.didExceedMaxLines, isFalse, reason: '$key is cut');
+          expect(
+            text.getMinIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(text.size.width + 0.01),
+            reason: '$key has a word wider than its label',
+          );
+        }
+      });
+    }
+
+    // Eine fokussierte Karte und ihr „Details" nehmen `Enter` selbst; der
+    // Rahmen gäbe es sonst an „Weiter" (GitHub #232). Mutationsbeweis: die
+    // eigenen `shortcuts` an Karte oder „Details" entfernt, und `Enter`
+    // ruft „continue", der Test ist rot.
+    testWidgets('Enter on a focused Details opens it and does not continue', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, isolationOnLinux);
+      final Finder toggle = find.byKey(
+        const ValueKey<String>('onboarding-isolation-kernel-details-toggle'),
+      );
+      Focus.of(
+        tester.element(
+          find.descendant(of: toggle, matching: find.byType(GestureDetector)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(calls.log, isEmpty);
+      expect(
+        find.byKey(
+          const ValueKey<String>('onboarding-isolation-kernel-details'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Enter on a focused card chooses it and does not continue', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, isolationOnLinuxKernel);
+      Focus.of(
+        tester.element(
+          find
+              .descendant(
+                of: find.byKey(const Key('onboarding-isolation-namespaces')),
+                matching: find.byType(GestureDetector),
+              )
+              .first,
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(calls.log, <String>['level:namespaces']);
+    });
+
+    testWidgets('Details opens through its semantics action', (
+      WidgetTester tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await _pump(tester, isolationOnLinux);
+      tester.semantics.tap(find.semantics.byLabel(RegExp('^Details\$')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(
+          const ValueKey<String>('onboarding-isolation-kernel-details'),
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
 
     testWidgets('choosing an available card calls back with its level', (

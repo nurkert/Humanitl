@@ -22,10 +22,10 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../domain/domain.dart';
+import '../shortcuts/shortcut_catalog.dart';
 import '../../l10n/l10n.dart';
 import 'fix_control.dart';
 import 'ui.dart';
-import 'untranslated_wording.dart';
 
 /// The state word that says whether a level can be had here; exactly one
 /// per card.
@@ -405,8 +405,10 @@ class IsolationLevelCards extends StatelessWidget {
   }
 }
 
-/// From this width on the three cards stand side by side.
-const double isolationCardsRowWidth = 960;
+/// From this width on the three cards stand side by side: the wide column
+/// of the first-run flow in a window of 1000 pixels, with the frame's margin
+/// on both sides (GitHub #232).
+const double isolationCardsRowWidth = 880;
 
 /// One card: a radio mark when the surface chooses, the name with its state
 /// words, the backends, the sentence and, where needed, one quiet line.
@@ -472,14 +474,16 @@ class _CardState extends State<_Card> {
         .map((SandboxBackendInfo b) => b.name)
         .join(' · ');
     final Widget? note = _note(context, prefix);
-    final Widget body = Row(
+    final Widget head = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         if (widget.choosing) ...<Widget>[
           Padding(
             // Die Marke sitzt auf der Mitte der ersten Zeile, nicht auf der
             // Oberkante ihres Kastens.
-            padding: EdgeInsets.only(top: (_titleHeight(tokens) - 14) / 2),
+            padding: EdgeInsets.only(
+              top: (_titleHeight(tokens) - _radioMarkSize) / 2,
+            ),
             child: _RadioMark(
               selected: widget.selected,
               enabled: widget.selectable,
@@ -492,35 +496,52 @@ class _CardState extends State<_Card> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
+              // Name und Zustandswörter in einem Umbruch: Passen beide in
+              // eine Zeile, steht der Name links und die Wörter rechts; sonst
+              // rücken die Wörter unter den Namen, und ein Wort, das allein
+              // breiter ist als die Karte, bricht in sich um. Kein Badge wird
+              // abgeschnitten (GitHub #232).
               ConstrainedBox(
-                constraints: BoxConstraints(minHeight: _titleHeight(tokens)),
-                child: Row(
+                constraints: BoxConstraints(
+                  minHeight: _titleHeight(tokens),
+                  minWidth: double.infinity,
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: tokens.spacing.x3,
                   children: <Widget>[
-                    // Der Name nimmt höchstens die Hälfte und bricht in
-                    // einer schmalen Karte um, statt überzulaufen.
-                    Flexible(
-                      child: Text(
-                        name,
-                        key: ValueKey<String>('$prefix-name'),
-                        style: tokens.typography.ui13.medium.tinted(
-                          muted ? tokens.colors.fg1 : tokens.colors.fg0,
+                    // Der Name steht auf der Mitte der Titelzeile, auf der
+                    // auch die Marke sitzt, ob die Wörter neben ihm stehen
+                    // oder darunter.
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: _titleHeight(tokens),
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text(
+                          name,
+                          key: ValueKey<String>('$prefix-name'),
+                          style: tokens.typography.ui13.medium.tinted(
+                            muted ? tokens.colors.fg1 : tokens.colors.fg0,
+                          ),
                         ),
                       ),
                     ),
-                    SizedBox(width: tokens.spacing.x3),
-                    // Die Zustandswörter rechtsbündig; reicht die Breite
-                    // nicht, brechen sie in eine zweite Zeile um, statt den
-                    // Namen zu kürzen.
-                    Expanded(
-                      child: Wrap(
-                        alignment: WrapAlignment.end,
-                        spacing: tokens.spacing.x1,
-                        children: _badges(context, prefix),
-                      ),
+                    Wrap(
+                      spacing: tokens.spacing.x1,
+                      children: _badges(context, prefix),
                     ),
                   ],
                 ),
               ),
+              // Ein Zustandswort über zwei Zeilen ist höher als die Zeile,
+              // die ein Badge sonst freihält; der Abstand hält es vom Satz
+              // darunter fern.
+              SizedBox(height: tokens.spacing.x1),
               if (backends.isNotEmpty)
                 Padding(
                   padding: EdgeInsets.only(bottom: tokens.spacing.x1),
@@ -539,15 +560,26 @@ class _CardState extends State<_Card> {
                   muted ? tokens.colors.fg2 : tokens.colors.fg1,
                 ),
               ),
-              if (note != null) ...<Widget>[
-                SizedBox(height: tokens.spacing.x2),
-                note,
-              ],
             ],
           ),
         ),
       ],
     );
+    // Die ruhige Zeile nimmt die ganze Breite der Karte, ihr Zeichen steht
+    // unter der Marke und ihr Text auf der Kante des Satzes: In einer Karte
+    // von einem Drittel des Fensters braucht der Knopf des Fixes die Breite
+    // (GitHub #232).
+    final Widget body = note == null
+        ? head
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              head,
+              SizedBox(height: tokens.spacing.x2),
+              note,
+            ],
+          );
     final Widget card = DecoratedBox(
       decoration: BoxDecoration(
         color: widget.selected
@@ -591,6 +623,10 @@ class _CardState extends State<_Card> {
             : MouseCursor.defer,
         onShowFocusHighlight: (bool on) => setState(() => _focused = on),
         onShowHoverHighlight: (bool on) => setState(() => _hovered = on),
+        // Die eigene Bindung vor der des Rahmens: Im ersten Lauf bindet der
+        // Rahmen `Enter` an „Weiter", und eine fokussierte Karte wählt sich
+        // mit `Enter` selbst, statt den Bildschirm zu verlassen (GitHub #232).
+        shortcuts: _activateShortcuts,
         actions: <Type, Action<Intent>>{
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
@@ -664,7 +700,13 @@ class _CardState extends State<_Card> {
     ];
     return <Widget>[
       for (final (String id, String text, Color color) in badges)
-        HBadge(key: ValueKey<String>('$prefix-$id'), text: text, color: color),
+        HBadge(
+          key: ValueKey<String>('$prefix-$id'),
+          text: isolationBadgeText(text),
+          semanticsLabel: text,
+          color: color,
+          maxLines: null,
+        ),
     ];
   }
 
@@ -685,6 +727,7 @@ class _CardState extends State<_Card> {
       final bool floorKnown = floor != null && floor.index > facts.level.index;
       return _NoteLine(
         glyph: HGlyph.lock,
+        choosing: widget.choosing,
         child: Text(
           floorKnown
               ? l10n.isolationCardMinimumSetBy(
@@ -711,6 +754,7 @@ class _CardState extends State<_Card> {
     if (reason == null) {
       return _NoteLine(
         glyph: HGlyph.info,
+        choosing: widget.choosing,
         child: Text(
           l10n.isolationCardUnavailable,
           key: ValueKey<String>('$prefix-reason'),
@@ -718,17 +762,32 @@ class _CardState extends State<_Card> {
         ),
       );
     }
+    // Ruhig und kurz: die Überschrift des Befunds aus ARB als Grund, der
+    // Fix als kopierbarer Befehl, und der ganze Satz des Daemons erst hinter
+    // „Details" (GitHub #232). Der Satz nennt Pfad und Fehlertext und ist in
+    // einer anderen Sprache als Englisch unübersetzt; in der Karte stand er
+    // laut und technisch.
+    //
+    // Nur unter einem Minimum, dessen Ebene die Fläche nicht kennt, steht der
+    // Grund selbst in der Zeile: Allein er sagt, wer das Minimum setzt, und
+    // die Überschrift „unter der Untergrenze" wiederholte nur das Badge.
+    final DiagnosticText text = DiagnosticL10n.resolve(reason, l10n);
+    final String? original = text.original;
     final FixAction? fix = reason.fix;
+    final List<String> details = <String>[
+      if (!heldWithoutSource) text.cause,
+      if (original != null) l10n.diagnosticUntranslated(original),
+    ];
     return _NoteLine(
       glyph: HGlyph.info,
+      choosing: widget.choosing,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          DiagnosticCause(
-            diagnostic: reason,
-            textKey: ValueKey<String>('$prefix-reason'),
-            compact: true,
+          Text(
+            heldWithoutSource ? text.cause : text.title,
+            key: ValueKey<String>('$prefix-reason'),
             style: style,
           ),
           if (fix != null)
@@ -738,21 +797,135 @@ class _CardState extends State<_Card> {
                 fix: fix,
                 diagnosticCode: reason.code,
                 wrapText: true,
+                reflow: true,
                 copyKey: ValueKey<String>('$prefix-fix'),
               ),
             ),
+          if (details.isNotEmpty) _Details(prefix: prefix, lines: details),
         ],
       ),
     );
   }
 }
 
+/// The daemon's full sentence under a quiet "Details" that opens in place.
+/// Closed, the sentence is not built at all, so neither the eye nor a screen
+/// reader meets it before the person asks for it.
+class _Details extends StatefulWidget {
+  const _Details({required this.prefix, required this.lines});
+
+  /// The start of the keys of the card.
+  final String prefix;
+
+  /// What opens: the cause, and the daemon's sentence where the cause is a
+  /// translation of it.
+  final List<String> lines;
+
+  @override
+  State<_Details> createState() => _DetailsState();
+}
+
+class _DetailsState extends State<_Details> {
+  bool _open = false;
+  bool _focused = false;
+
+  void _toggle() => setState(() => _open = !_open);
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final String label = _open
+        ? l10n.isolationCardHideDetails
+        : l10n.isolationCardDetails;
+    // Ein Wort mit Winkel, kein Knopf: Es steht auf der Kante des Grundes
+    // und ist leiser als der Fix darüber. Ein Fokusstopp ist es trotzdem,
+    // `Enter` und `Leertaste` klappen es auf (`docs/UX.md` 5.1).
+    final Widget toggle = Semantics(
+      key: ValueKey<String>('${widget.prefix}-details-toggle'),
+      button: true,
+      focusable: true,
+      expanded: _open,
+      label: label,
+      onTap: _toggle,
+      excludeSemantics: true,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        // Vor der Bindung des Rahmens, der `Enter` sonst an „Weiter" gibt.
+        shortcuts: _activateShortcuts,
+        onShowFocusHighlight: (bool on) => setState(() => _focused = on),
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _toggle();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _toggle,
+          child: HFocusRing.inline(
+            visible: _focused,
+            radius: tokens.radii.control,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: HSize.hitMin),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    label,
+                    style: tokens.typography.ui12.tinted(tokens.colors.fg2),
+                  ),
+                  SizedBox(width: tokens.spacing.x1),
+                  RotatedBox(
+                    quarterTurns: _open ? 1 : 0,
+                    child: HGlyphIcon(
+                      HGlyph.chevronRight,
+                      size: 12,
+                      color: tokens.colors.fg2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        toggle,
+        if (_open)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x1),
+            child: Text(
+              widget.lines.join('\n'),
+              key: ValueKey<String>('${widget.prefix}-details'),
+              style: tokens.typography.ui12.tinted(tokens.colors.fg2),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// A small glyph in front of a line of text, on the text's first line.
+///
+/// In a card that chooses, the glyph stands under the radio mark and the
+/// text on the edge of the card's sentence.
 class _NoteLine extends StatelessWidget {
-  const _NoteLine({required this.glyph, required this.child});
+  const _NoteLine({
+    required this.glyph,
+    required this.child,
+    required this.choosing,
+  });
 
   final HGlyph glyph;
   final Widget child;
+  final bool choosing;
 
   @override
   Widget build(BuildContext context) {
@@ -762,14 +935,24 @@ class _NoteLine extends StatelessWidget {
       children: <Widget>[
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: HGlyphIcon(glyph, size: 12, color: tokens.colors.fg2),
+          child: SizedBox(
+            width: choosing ? _radioMarkSize : null,
+            child: Center(
+              widthFactor: choosing ? null : 1,
+              heightFactor: 1,
+              child: HGlyphIcon(glyph, size: 12, color: tokens.colors.fg2),
+            ),
+          ),
         ),
-        SizedBox(width: tokens.spacing.x2),
+        SizedBox(width: choosing ? tokens.spacing.x3 : tokens.spacing.x2),
         Expanded(child: child),
       ],
     );
   }
 }
+
+/// The side of the radio mark of a card that chooses.
+const double _radioMarkSize = 14;
 
 /// The round mark of a choice of one: a ring, filled with the accent when
 /// chosen.
@@ -788,7 +971,7 @@ class _RadioMark extends StatelessWidget {
         ? tokens.colors.fg2
         : tokens.colors.line;
     return SizedBox.square(
-      dimension: 14,
+      dimension: _radioMarkSize,
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
@@ -798,3 +981,13 @@ class _RadioMark extends StatelessWidget {
     );
   }
 }
+
+/// `Enter` and `Space` on a focused card or "Details", from the catalogue.
+final Map<ShortcutActivator, Intent> _activateShortcuts =
+    AppShortcut.bind<Intent>(<AppShortcut, Intent>{
+      AppShortcut.controlActivate: const ActivateIntent(),
+    });
+
+/// [word] as a badge shows it: a path such as `/dev/kvm` does not break
+/// after its slashes, only before it (GitHub #232).
+String isolationBadgeText(String word) => word.replaceAll('/', '/\u2060');

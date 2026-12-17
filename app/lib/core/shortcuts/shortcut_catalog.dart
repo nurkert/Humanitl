@@ -533,6 +533,16 @@ enum AppShortcut {
     SingleActivator(LogicalKeyboardKey.arrowRight),
   ]),
 
+  /// `Enter` und `Leertaste` auf einer fokussierten Karte der
+  /// Isolationsstufen und auf ihrem „Details": Sie wählt sich, es klappt
+  /// auf. Die eigene Bindung geht der des ersten Laufs vor, der `Enter` an
+  /// seine primäre Handlung gibt (GitHub #232).
+  controlActivate(ShortcutScope.controls, <ShortcutActivator>[
+    SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false),
+    SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false),
+    SingleActivator(LogicalKeyboardKey.space, includeRepeats: false),
+  ]),
+
   // --- Erster Start (GitHub #190) -------------------------------------------
   //
   // Ein fokussiertes Bedienelement nimmt `Enter` selbst (ein Knopf drückt
@@ -645,6 +655,7 @@ enum AppShortcut {
     AppShortcut.closeLayer => l10n.shortcutCloseLayer,
     AppShortcut.dividerBack => l10n.shortcutDividerBack,
     AppShortcut.dividerForward => l10n.shortcutDividerForward,
+    AppShortcut.controlActivate => l10n.shortcutControlActivate,
     AppShortcut.onboardingPrimary => l10n.shortcutOnboardingPrimary,
     AppShortcut.onboardingBack => l10n.shortcutOnboardingBack,
   };
