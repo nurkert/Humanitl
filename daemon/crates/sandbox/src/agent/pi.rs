@@ -673,6 +673,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
     },
     install_command: INSTALL_COMMAND,
     docs_url: DOCS_URL,
+    about: "A small coding agent you can extend.",
     visible_env: VISIBLE_ENV,
     user_bin_dirs: &[],
     fullscreen_tui: true,

@@ -102,7 +102,8 @@ pub static AREAS: &[AreaInfo] = &[
                (Sprint 7), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des \
                Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ \
                (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch \
-               oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486)",
+               oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486), \
+               056 Stufe der ersten Einrichtung startet hier nicht (GitHub #231)",
     },
     AreaInfo {
         area: "proxy",
@@ -2165,6 +2166,26 @@ registry! {
     AGENT_022 => "agent", "Version check of an agent failed", "#agent_022",
         "Humanitl asked the vendor of an agent installed in isolation for its current version, at the same address the installation asks, and got none. The sentence names the address and what went wrong: no answer, a status other than 200, a redirect to a host the agent's recipe does not name, or an answer without a version Humanitl can read. Nothing was installed or changed; the installed version keeps working. With `agents.auto_update` on, the next check comes a day later.",
         "`CopyCommand` with `humanitl agents status --check` to ask again now.";
+    // GitHub #231: the first run sets a level that does not start here.
+    /// The first-run flow was finished (`Onboarding.finish`, the last
+    /// screen of the app or `humanitl setup`) with an isolation level that
+    /// no sandbox backend of this computer starts without further setup:
+    /// no backend offers it here, or each one that does lacks something
+    /// (the kernel level without a usable `/dev/kvm`, for example).
+    /// Nothing was written: neither `sandbox.min_isolation` nor the note
+    /// that the flow ran.
+    SANDBOX_056 => "sandbox", "Isolation level does not start on this computer", "#sandbox_056",
+        "The first-run setup was to be finished with an isolation level that no sandbox backend of this computer can start right now. Either no backend offers this level here (the kernel policy exists only on macOS), or every backend that does lacks something; the sentence names the level and, where there is one, what the backend lacks. Nothing was written: the lowest isolation level stays as it was, and the setup counts as not finished.",
+        "`CopyCommand` with `humanitl doctor`, which names every requirement of the level on this computer; or choose a level the setup marks as available here.";
+    // GitHub #231: why the first run cannot install an agent in isolation.
+    /// A notice of the first-run flow (`Onboarding`): this agent cannot be
+    /// installed in isolation here, because its adapter has no recipe for
+    /// it yet, the system is macOS, or the chosen isolation level "Own
+    /// kernel" cannot bind a copy installed in isolation yet. Nothing was
+    /// refused; the flow offers the program on this computer instead.
+    AGENT_023 => "agent", "Agent cannot be installed in isolation here", "#agent_023",
+        "The setup shows this agent without the offer to install it in isolation. The sentence names the reason: the adapter of the agent has no recipe for installing it in isolation yet, the sandbox on macOS cannot give an install a working folder of its own yet, or the isolation level \"Own kernel\" cannot bind a copy installed in isolation yet and starts the agent from this computer. Nothing is wrong with the setup; the agent can still be used from this computer.",
+        "`CopyCommand` with the command that installs the agent on this computer, where its adapter names one; otherwise install it as its vendor describes.";
 }
 
 /// Sucht einen Code im Register.

@@ -245,6 +245,7 @@ mod tests {
         },
         install_command: "true",
         docs_url: "https://example.test/",
+        about: "",
         visible_env: &[],
         user_bin_dirs: &[],
         fullscreen_tui: false,

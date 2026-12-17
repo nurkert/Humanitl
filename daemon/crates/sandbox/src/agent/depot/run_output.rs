@@ -127,13 +127,35 @@ impl RunTail {
     /// `None` when no line is left.
     #[must_use]
     pub fn last_lines(&self, masks: &SecretMasks) -> Option<String> {
+        self.last(masks, MAX_LINES, false)
+    }
+
+    /// The last finished line of the output that holds something to read,
+    /// as the progress of a run that still goes (GitHub #231): cleaned,
+    /// masked and bounded like [`RunTail::last_lines`], only one line.
+    ///
+    /// Only a line the run ended with `\n` or `\r` counts. The line it is
+    /// still writing is left out: it may hold the first half of a secret,
+    /// which the mask cannot know yet.
+    #[must_use]
+    pub fn last_line(&self, masks: &SecretMasks) -> Option<String> {
+        self.last(masks, 1, true)
+    }
+
+    /// The last `count` lines that are not empty, joined and bounded;
+    /// without the unfinished last line when `finished_only`.
+    fn last(&self, masks: &SecretMasks, count: usize, finished_only: bool) -> Option<String> {
         let raw: Vec<u8> = self.bytes.iter().copied().collect();
         let mut filter = TerminalFilter::with_policy(TerminalPolicy::TextOnly);
         let mut plain = filter.push(&raw);
         plain.extend(filter.flush());
         let text = String::from_utf8_lossy(&plain);
         let mut pieces: Vec<&str> = text.split(['\n', '\r']).collect();
-        if self.cut {
+        if finished_only {
+            // What follows the last line end is a line still being written.
+            pieces.pop();
+        }
+        if self.cut && !pieces.is_empty() {
             // The start of this line fell out of the buffer.
             pieces.remove(0);
         }
@@ -141,7 +163,7 @@ impl RunTail {
             .into_iter()
             .rev()
             .filter_map(|line| clean_line(line, masks))
-            .take(MAX_LINES)
+            .take(count)
             .collect();
         lines.reverse();
         if lines.is_empty() {
@@ -327,6 +349,39 @@ mod tests {
         );
         assert_eq!(lines_of(b""), None);
         assert_eq!(lines_of(b"\n\r\n \t \n"), None);
+    }
+
+    /// GitHub #231: the progress of a running install is its last line
+    /// that holds something to read, cleaned and masked like a finding.
+    #[test]
+    fn the_progress_is_the_last_line_that_is_not_empty() {
+        const SECRET: &str = "sk-standin-0123456789abcdef";
+        let masks = SecretMasks::default();
+        masks.add(SECRET);
+        let tail = tail_of(&[b"Downloading\r10%\r", b"50% \x1b[1mof 42 MB\x1b[0m\n\n"]);
+        assert_eq!(tail.last_line(&masks).as_deref(), Some("50% of 42 MB"));
+        let secret = tail_of(&[format!("token {SECRET}\n").as_bytes()]);
+        assert_eq!(secret.last_line(&masks).as_deref(), Some("token ••••"));
+        assert_eq!(tail_of(&[b"\n \n"]).last_line(&masks), None);
+    }
+
+    /// GitHub #231: the line the run is still writing is never the
+    /// progress, so half a secret never shows; the line before it does.
+    ///
+    /// Mutation proof: without dropping the unfinished piece in `last` the
+    /// half line is the progress and this fails.
+    #[test]
+    fn the_progress_leaves_out_the_line_still_being_written() {
+        let masks = SecretMasks::default();
+        masks.add("sk-standin-0123456789abcdef");
+        let tail = tail_of(&[b"Downloading 42 MB\n", b"token sk-standin-0123"]);
+        assert_eq!(tail.last_line(&masks).as_deref(), Some("Downloading 42 MB"));
+        assert_eq!(tail_of(&[b"nothing finished yet"]).last_line(&masks), None);
+        // A finding after the end of the run keeps the last line as it is.
+        assert_eq!(
+            tail.last_lines(&masks).as_deref(),
+            Some("Downloading 42 MB | token sk-standin-0123")
+        );
     }
 
     /// Acceptance criterion: escape sequences and control characters never

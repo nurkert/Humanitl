@@ -385,6 +385,11 @@ class TestDaemonClient implements DaemonClient {
   Future<SandboxBackendList> sandboxBackends({String? backend}) async =>
       const SandboxBackendList();
 
+  // Den ersten Lauf kennt dieser Client nicht, wie ein Hintergrunddienst vor
+  // Vertrag 1.70 (GitHub #231).
+  @override
+  Future<OnboardingStatus?> onboarding(OnboardingOp op) async => null;
+
   // Der Entscheidungs-Proxy gehört den Einstellungen (HUM-511); dieser
   // Client geht direkt hinaus.
   @override

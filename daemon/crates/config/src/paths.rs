@@ -162,6 +162,14 @@ impl Paths {
         self.data_dir().join("prefix-notice-shown")
     }
 
+    /// Der Vermerk, dass die Strecke des ersten Laufs lief (GitHub #231):
+    /// wann und mit welcher Untergrenze. Im Datenverzeichnis des Daemons und
+    /// nie in `config.toml`, damit eine Firmenvorgabe ihn nicht kennen muss.
+    #[must_use]
+    pub fn onboarding_path(&self) -> PathBuf {
+        self.data_dir().join("onboarding.toml")
+    }
+
     /// Die Depots der Agenten (ADR-0023, HUM-518): je Agent ein Ordner
     /// `agents/<id>/` mit Programm, Konfiguration und Anmeldung. Im
     /// Datenverzeichnis des Daemons, das keine Sandbox einhängt; nur der
@@ -635,6 +643,7 @@ mod tests {
                 paths.project_servers_path(),
                 paths.cloud_inference_path(),
                 paths.prefix_notice_path(),
+                paths.onboarding_path(),
             ] {
                 assert!(
                     covered(&held),

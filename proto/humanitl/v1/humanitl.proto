@@ -132,6 +132,18 @@ service Humanitl {
   // Staende und faellt nie zurueck. Ein Daemon vor Minor 64 kennt den Aufruf
   // nicht (`UNIMPLEMENTED`); `Info.capabilities` nennt `sessions.status`.
   rpc Sessions(SessionsRequest) returns (stream SessionsEvent);
+  // Der erste Lauf (GitHub #231, O.2 in #86): was die Strecke der ersten
+  // Einrichtung zeigt, in einer Antwort, die App und Kommandozeile gleich
+  // lesen (ADR-018). `status` nennt die Isolationsstufen samt der
+  // empfohlenen, je bekanntem Agenten, wo er liegt, ob er sich in Isolation
+  // installieren liesse und wie weit Installation und Anmeldung sind, und ob
+  // die Strecke schon lief. `finish` haelt fest, dass sie lief, und hebt
+  // dabei hoechstens `sandbox.min_isolation` der Ebene des Nutzers, nie
+  // senkt es sie. `reset` vergisst das, ohne eine Einstellung zu aendern.
+  // `status` fragt keinen Anbieter und laedt nichts; alles kommt von diesem
+  // Rechner. Installieren und Anmelden bleiben bei `Agents`. Ein Daemon vor
+  // Minor 70 kennt den Aufruf nicht (`UNIMPLEMENTED`).
+  rpc Onboarding(OnboardingRequest) returns (OnboardingStatus);
 }
 
 // ---------- Info ----------
@@ -3213,6 +3225,13 @@ message AgentMaintenance {
   // Die Aenderungen eines Konfigurationslaufs im Zustand `confirm`, die auf
   // `config_accept` oder `config_discard` warten.
   repeated AgentConfigChange config_changes = 9;
+  // Die letzte abgeschlossene Zeile, die eine laufende Installation oder ein
+  // laufendes Update ausgab (GitHub #231, PROTO_MINOR 70), nie die, die noch
+  // geschrieben wird: ohne Steuerzeichen,
+  // Geheimnisse maskiert, hoechstens 400 Zeichen. Leer, wenn der Lauf nicht
+  // mehr geht, noch nichts schrieb, und fuer Anmeldung und Konfiguration,
+  // deren Ausgabe nie behalten wird.
+  string progress = 10;
 }
 
 // Der Stand eines Agenten im Depot.
@@ -4107,4 +4126,125 @@ enum WhyOutcome {
   WHY_OUTCOME_UPSTREAM_TLS_FAILED = 16;
   WHY_OUTCOME_DECISION_PROXY_CLOSED = 17;
   WHY_OUTCOME_NO_ROUTE = 18;
+}
+
+// ---------- Erster Lauf (GitHub #231) ----------
+
+// Auftrag an `Onboarding`. Genau eine Operation; jede antwortet mit dem
+// Stand danach.
+message OnboardingRequest {
+  // Den Stand lesen.
+  message Status {
+    // Die Stufe, an der `OnboardingAgent.isolation_unavailable` misst: die,
+    // die der Mensch gerade ansieht. `UNSPECIFIED` misst an der Stufe, die
+    // `finished` setzte, vor dem ersten Lauf an `recommended`.
+    IsolationLevel level = 1;
+  }
+  // Festhalten, dass die Strecke lief, mit der gewaehlten Stufe.
+  message Finish {
+    IsolationLevel level = 1;
+  }
+  // Vergessen, dass sie lief.
+  message Reset {}
+  oneof op {
+    Status status = 1;
+    // Eine Stufe, die auf diesem Rechner nicht startet, lehnt
+    // `SANDBOX_056` ab, und nichts wird geschrieben. Eine Stufe unter der,
+    // mit der ein Start heute laeuft, schreibt nichts. Sonst schreibt der
+    // Daemon in `config.toml` des Nutzers `sandbox.backend`, wenn das
+    // gewaehlte Backend die Stufe nicht hat (ein startbares Backend der
+    // Stufe, `auto` fuer das des Systems), und `sandbox.min_isolation`, wenn
+    // die Stufe staerker ist als die Untergrenze. Eine Firmenvorgabe, die
+    // einen dieser Schluessel sperrt, lehnt ab (`AGENT_010`). Der Vermerk
+    // liegt im Datenverzeichnis des Daemons (`onboarding.toml`), nie in
+    // `config.toml`.
+    Finish finish = 2;
+    // Entfernt nur den Vermerk; `config.toml` bleibt Byte fuer Byte, wie
+    // es war.
+    Reset reset = 3;
+  }
+}
+
+// Wo das Programm eines Agenten liegt, bevor die Strecke etwas aendert.
+enum OnboardingPresence {
+  // Ein Client kennt den Wert nicht.
+  ONBOARDING_PRESENCE_UNSPECIFIED = 0;
+  // Weder auf diesem Rechner noch in Isolation installiert.
+  ONBOARDING_PRESENCE_NONE = 1;
+  // Auf diesem Rechner gefunden, wie ein Start es sucht: dasselbe
+  // Programm (`agent.command`, wenn es diesen Agenten nennt), dieselben
+  // Ordner (`PATH` des Daemons, Programmordner des Nutzers) und dieselben
+  // Regeln (nur native Programme in Ordnern, die nur dem Nutzer gehoeren).
+  ONBOARDING_PRESENCE_HOST = 2;
+  // In Isolation installiert: das Depot haelt eine Version. Trifft auch
+  // `HOST` zu, gilt dieser Wert.
+  ONBOARDING_PRESENCE_DEPOT = 3;
+}
+
+// Warum ein Agent sich hier nicht in Isolation installieren laesst.
+enum OnboardingIsolationUnavailable {
+  // Er laesst sich installieren, oder ein Client kennt den Wert nicht.
+  ONBOARDING_ISOLATION_UNAVAILABLE_UNSPECIFIED = 0;
+  // Sein Adapter bringt kein Rezept fuer die Installation in Isolation mit.
+  ONBOARDING_ISOLATION_UNAVAILABLE_NO_RECIPE = 1;
+  // Unter macOS gibt es die Installation in Isolation noch nicht.
+  ONBOARDING_ISOLATION_UNAVAILABLE_MACOS = 2;
+  // Die Stufe "Eigener Kernel" kann eine Installation in Isolation noch
+  // nicht einbinden.
+  ONBOARDING_ISOLATION_UNAVAILABLE_OWN_KERNEL = 3;
+}
+
+// Ein bekannter Agent, wie die Strecke ihn zeigt.
+message OnboardingAgent {
+  // Kennung wie in `agents.<id>`.
+  string agent = 1;
+  // Der Name zur Anzeige, aus der Beschreibung seines Adapters.
+  string display_name = 2;
+  OnboardingPresence presence = 3;
+  // Ein Satz, was der Agent ist, aus der Beschreibung seines Adapters, auf
+  // Englisch. Ein Client zeigt ihn, wie er kommt; leer, wenn der Adapter
+  // keinen hat.
+  string about = 4;
+  // Warum er sich hier nicht in Isolation installieren laesst (`AGENT_023`
+  // mit `why` und, wo etwas hilft, `fix`); fehlt, wenn es geht.
+  Diagnostic isolation_unavailable = 5;
+  // Welcher der Faelle von `isolation_unavailable`; `UNSPECIFIED`, wenn es
+  // fehlt.
+  OnboardingIsolationUnavailable isolation_unavailable_reason = 6;
+  // Wie sich der Agent anmeldet, aus `AgentCapabilities.login_flow`.
+  AgentLoginFlow login_flow = 7;
+  // Ob eine Anmeldung gespeichert ist: eine Zugangsdatei im Depot oder ein
+  // Token des Hintergrunddienstes (`AgentDepot.logged_in`).
+  bool signed_in = 8;
+  // Der letzte Wartungslauf dieses Agenten in diesem Daemon, wie
+  // `AgentDepot.maintenance`, mit `progress`, solange er geht; fehlt, wenn
+  // es keinen gab. Ein Client, der sich mitten in einer Installation neu
+  // verbindet, sieht hier, wo sie steht.
+  AgentMaintenance maintenance = 9;
+}
+
+// Dass die Strecke lief.
+message OnboardingFinished {
+  // Wann, RFC 3339.
+  string at = 1;
+  // Die Stufe, mit der ein Start danach laeuft: die gewaehlte oder die
+  // staerkere, die schon galt.
+  IsolationLevel level = 2;
+}
+
+// Der Stand des ersten Laufs.
+message OnboardingStatus {
+  // Die Isolationsstufen dieses Rechners, wie `SandboxBackends` ohne Plan
+  // sie nennt.
+  SandboxBackendList backends = 1;
+  // Die staerkste Stufe, mit der ein Start nach `finish` mit ihr wirklich
+  // laeuft, unter keiner Untergrenze einer Ebene; sperrt eine Firmenvorgabe
+  // `sandbox.min_isolation`, genau deren Wert, sperrt sie `sandbox.backend`,
+  // nur die Stufe dieses Backends. `UNSPECIFIED`, wenn keine solche Stufe
+  // startet. Nie eine Stufe, die nicht startet.
+  IsolationLevel recommended = 2;
+  // Je bekanntem Agenten ein Eintrag, in der Reihenfolge von `agents.<id>`.
+  repeated OnboardingAgent agents = 3;
+  // Fehlt vor dem ersten Lauf und nach `reset`.
+  OnboardingFinished finished = 4;
 }

@@ -301,6 +301,26 @@ pub trait DaemonApi: Send + Sync + 'static {
         .build())
     }
 
+    /// Der erste Lauf (GitHub #231): Stand, Ende, zurücksetzen.
+    ///
+    /// Die Vorgabe antwortet `IPC_006`: Ein Dienst ohne Sandbox hat keine
+    /// Stufen, die er empfehlen könnte.
+    ///
+    /// # Errors
+    ///
+    /// [`Diagnostic`] mit `IPC_006`, oder dem Befund der Operation.
+    async fn onboarding(
+        &self,
+        _request: v1::OnboardingRequest,
+    ) -> Result<v1::OnboardingStatus, Diagnostic> {
+        Err(Diagnostic::builder(
+            humanitl_core::diagnostics::codes::IPC_006,
+            humanitl_core::Severity::Error,
+        )
+        .why("this background service runs no sandbox, so it has no first-run setup".to_owned())
+        .build())
+    }
+
     /// Das Projektregister (HUM-532): Liste, ein Projekt, Projektwahl.
     ///
     /// Die Vorgabe antwortet `IPC_006`: ohne Aufzeichnung kein Register.
@@ -803,6 +823,18 @@ impl<T: DaemonApi> v1::humanitl_server::Humanitl for DaemonService<T> {
         self.check_token(&request)?;
         self.api
             .agents(request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(|diagnostic| diagnostic_to_status(&diagnostic))
+    }
+
+    async fn onboarding(
+        &self,
+        request: Request<v1::OnboardingRequest>,
+    ) -> Result<Response<v1::OnboardingStatus>, Status> {
+        self.check_token(&request)?;
+        self.api
+            .onboarding(request.into_inner())
             .await
             .map(Response::new)
             .map_err(|diagnostic| diagnostic_to_status(&diagnostic))

@@ -178,10 +178,31 @@ impl SandboxService {
             .await
     }
 
-    /// Der letzte Wartungslauf je Agent in diesem Daemon.
+    /// Der letzte Wartungslauf je Agent in diesem Daemon; ein laufender
+    /// trägt seine letzte Zeile als Fortschritt (GitHub #231), bereinigt und
+    /// mit jedem Geheimnis maskiert, das der Daemon kennt.
     #[must_use]
     pub fn maintenance_runs(&self) -> std::collections::BTreeMap<String, v1::AgentMaintenance> {
-        lock(&self.inner.maintenance).clone()
+        let mut runs = lock(&self.inner.maintenance).clone();
+        let tails = lock(&self.inner.run_tails).clone();
+        if tails.is_empty() {
+            return runs;
+        }
+        let masks = self
+            .inner
+            .recorder
+            .as_ref()
+            .map(humanitl_recorder::Recorder::masks)
+            .unwrap_or_default();
+        for (agent, run) in &mut runs {
+            if run.state != STATE_RUNNING {
+                continue;
+            }
+            if let Some(tail) = tails.get(agent) {
+                run.progress = lock(tail).last_line(&masks).unwrap_or_default();
+            }
+        }
+        runs
     }
 }
 
@@ -419,6 +440,20 @@ pub(super) struct Staged {
 }
 
 impl Inner {
+    /// Its end is also the progress of the run while it goes (GitHub #231);
+    /// a run that keeps none leaves no progress of an earlier one.
+    fn remember_progress(&self, agent: &str, kept: &KeptOutput) {
+        let mut tails = lock(&self.run_tails);
+        match kept {
+            KeptOutput::Kept(tail) => {
+                tails.insert(agent.to_owned(), Arc::clone(tail));
+            }
+            KeptOutput::NotKept | KeptOutput::Unread => {
+                tails.remove(agent);
+            }
+        }
+    }
+
     async fn maintain(
         self: Arc<Self>,
         agent: &str,
@@ -477,6 +512,7 @@ impl Inner {
         // An install's or update's output passes the keeper of its end
         // (GitHub #188); a login's and a configuration's never does.
         let (launch_tx, kept) = keep_run_output(staged.job.output_tail(), launch_tx);
+        self.remember_progress(entry.id, &kept);
         // A sign-in that ends in a token (GitHub #191): its catcher reads
         // first, so every later reader sees the token masked.
         let (launch_tx, caught) = self.catch_sign_in(&staged, launch_tx)?;

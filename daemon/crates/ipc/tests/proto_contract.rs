@@ -1630,6 +1630,15 @@ const EXPECTED_RPCS: &[(&str, &str, &str, bool, bool)] = &[
         false,
         true,
     ),
+    // Der Stand des ersten Laufs (GitHub #231): Stand, Abschluss, Neubeginn;
+    // `finish` hebt die Untergrenze der Isolation höchstens an.
+    (
+        "Onboarding",
+        ".humanitl.v1.OnboardingRequest",
+        ".humanitl.v1.OnboardingStatus",
+        false,
+        false,
+    ),
 ];
 
 #[test]

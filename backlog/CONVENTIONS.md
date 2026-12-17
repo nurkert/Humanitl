@@ -4365,3 +4365,79 @@ kein Paar trägt den Schlüssel.
 der Vertrag bleibt 1.62. CLI-Bildschirm und App zeigen das Feld wie jedes
 andere (Name „Source"/„Quelle"); die Hinweise zu den Quellen unter dem
 Agenten stehen nur noch bei einem Daemon ohne das Feld.
+
+### 4.63 Aus der Umsetzung des ersten Laufs als RPC (#231, O.2 in #86, 2026-12-17)
+
+**RPC `Onboarding(OnboardingRequest) returns (OnboardingStatus)`**, Minor 70,
+mit genau einer Operation je Auftrag, jede antwortet mit dem Stand danach:
+
+- `status` (`OnboardingRequest.Status`, optional mit `level`): die Stufen als
+  `SandboxBackendList` ohne Plan, wie `SandboxBackends` sie nennt (dieselbe
+  Nachricht, keine Kopie), dazu `recommended`; je Agent aus
+  `AdapterRegistry::builtin` ein `OnboardingAgent` mit `presence`
+  (`NONE`, `HOST`, `DEPOT`; `DEPOT` geht vor `HOST`), `about`,
+  `isolation_unavailable` (`AGENT_023`, ein Hinweis, Fix der
+  Installationsbefehl des Adapters) samt `isolation_unavailable_reason` (`NO_RECIPE`, `MACOS`,
+  `OWN_KERNEL`, in dieser Reihenfolge geprüft), `login_flow`, `signed_in`
+  und `maintenance`; dazu `finished`. `level` ist die Stufe, an der
+  `OWN_KERNEL` misst; ohne sie die von `finished`, vorher `recommended`.
+- `finish` (`OnboardingRequest.Finish.level`), entschieden von
+  `onboarding::plan`: `SANDBOX_056`, wenn kein Backend die Stufe hier startet
+  (verfügbar, oder nur `SANDBOX_035` dagegen); dann wird nichts geschrieben.
+  Liegt die Stufe unter der, mit der ein Start heute läuft (Stufe des
+  gewählten Backends, mindestens die Untergrenze), wird nichts geschrieben,
+  und der Vermerk nennt die Stufe von heute. Sonst schreibt `finish` in
+  `config.toml` des Nutzers in einem Schreibvorgang, beide Schlüssel über
+  denselben Probelauf wie `SetConfig`: `sandbox.backend`, wenn das gewählte
+  Backend die Stufe nicht hat oder nicht startet (das erste startbare der
+  Stufe in der Reihenfolge der Liste, als `auto`, wenn es das Backend des
+  Systems ist), und `sandbox.min_isolation`, wenn die Stufe stärker ist als
+  die Untergrenze. Eine Firmensperre eines dieser Schlüssel lehnt ab
+  (`AGENT_010`), nichts geschrieben. Das weicht vom Text von #231 ab, der
+  nur `sandbox.min_isolation` nennt: `auto` wählt nie das Backend einer
+  stärkeren Stufe, und eine gehobene Untergrenze allein ließe jeden Start an
+  `SANDBOX_035` scheitern; die Karten aus #156 schreiben im Projekt dieselben
+  zwei Schlüssel. Der Vermerk wird nach den Einstellungen geschrieben;
+  scheitert er, bleiben sie, und der nächste `finish` schreibt nur noch ihn.
+- `reset`: entfernt nur den Vermerk; `config.toml` bleibt Byte für Byte.
+
+**`recommended`**: die stärkste Stufe, mit der ein Start nach `finish`
+wirklich läuft (`plan` nimmt sie an und bleibt nicht darunter), nicht unter
+`sandbox.min_isolation` der aufgelösten Konfiguration ohne Projekt. Unter
+einer Firmensperre der Untergrenze nur deren Wert, unter einer Sperre von
+`sandbox.backend` nur die Stufe dieses Backends. `UNSPECIFIED`, wenn keine
+startet (`onboarding::recommended`).
+
+**Vermerk** `$XDG_DATA_HOME/humanitl/onboarding.toml`
+(`Paths::onboarding_path`) mit `finished_at` (RFC 3339) und `level`
+(`policy`, `namespaces`, `kernel`); nie in `config.toml`. Eine Datei, die
+sich nicht lesen lässt, zählt als nicht gelaufen.
+
+**`presence`** sucht wie der Start: `locate::search` mit
+`Trust::of_this_process()` im `PATH` des Hintergrunddienstes und in den
+Programmordnern des Nutzers, nur native Programme in Ordnern, die nur dem
+Nutzer gehören; ein absoluter Pfad wird mit `locate::check_program` geprüft.
+Gesucht wird das erste Wort von `agent.command`, wenn `agent.adapter` diesen
+Agenten nennt, sonst das Programm des Adapters. `DEPOT`, sobald `AgentDepot.version`
+gesetzt ist. `status` fragt keinen Anbieter (`Agents.status` ohne
+`check_versions`).
+
+**`AgentDescriptor.about`**: ein englischer Satz je Adapter, nur dort; der
+Dienst hält keine Übersetzung, der Client zeigt ihn, wie er kommt.
+
+**`AgentMaintenance.progress`**: die letzte abgeschlossene (mit `\n` oder
+`\r` beendete), nicht leere Zeile eines laufenden Installations- oder
+Updatelaufs (`RunTail::last_line`), bereinigt und maskiert wie `AGENT_011`;
+nie die Zeile, die noch geschrieben wird. Leer für Anmeldung und
+Konfiguration.
+
+**Älterer Dienst.** `UNIMPLEMENTED` gibt im Client `null`
+(`DaemonClient.onboarding`), `CONFIG_003` und `IPC_006` (Dienst ohne
+Sandbox) auf `status` liest `onboardingStatusProvider` ebenso als „kein
+Stand": Die App zeigt die
+Strecke dann nicht und nichts Rotes. Die Kommandozeile bekommt den Aufruf mit
+`humanitl setup` (O.5); bis dahin steht er in `daemon/xtask/parity_exempt.toml`.
+
+**App.** `onboardingViewOf` (`features/onboarding/onboarding_status_view.dart`)
+wandelt nur um; `onboardingViewProvider` liefert die Ansicht, `null` ohne
+Stand. Verdrahtet wird in O.4.

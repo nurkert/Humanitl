@@ -468,6 +468,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
     },
     install_command: INSTALL_COMMAND,
     docs_url: DOCS_URL,
+    about: "The coding agent by Google, for the terminal.",
     visible_env: VISIBLE_ENV,
     user_bin_dirs: &[],
     fullscreen_tui: true,

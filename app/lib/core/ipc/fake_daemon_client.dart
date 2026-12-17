@@ -101,7 +101,8 @@ class FakeDaemonClient
         FakeAgents,
         FakeProjects,
         FakeStartProposal,
-        FakeSessions
+        FakeSessions,
+        FakeOnboarding
     implements DaemonClient {
   /// Creates a fake that answers `GetInfo` with [info] (or [defaultInfo]),
   /// or throws [infoFailure] when given, and replays [script] (or
@@ -7426,4 +7427,241 @@ mixin FakeSessions {
       ),
     ),
   ];
+}
+
+// ---------------------------------------------------------------------------
+// Onboarding (GitHub #231)
+// ---------------------------------------------------------------------------
+// Ein Mixin am Ende der Datei, damit dieser Abschnitt die Klasse oben nur in
+// ihrer Kopfzeile berührt. Der Fake rechnet wie
+// `daemon/crates/ipc/src/onboarding.rs`: aus [sandboxBackendList] die
+// empfohlene Stufe, aus [agentsStatus] je Agent Ort, Hindernis und Anmeldung.
+
+/// The scriptable `Onboarding` half of [FakeDaemonClient].
+mixin FakeOnboarding {
+  /// The levels the answer is measured against (from [FakeSandboxBackends]).
+  SandboxBackendList get sandboxBackendList;
+  set sandboxBackendList(SandboxBackendList list);
+
+  /// The agents the answer lists (from [FakeAgents]).
+  AgentsStatus get agentsStatus;
+
+  /// Whether the fake knows `Onboarding`; false plays a background service
+  /// before contract 1.70, and the call answers null.
+  bool onboardingKnown = true;
+
+  /// The agents whose program the fake finds on this computer.
+  Set<String> onboardingOnHost = <String>{};
+
+  /// Whether installs in isolation do not exist here, as on macOS.
+  bool onboardingMacos = false;
+
+  /// The adapters' sentences, as the background service sends them.
+  Map<String, String> onboardingAbout = <String, String>{
+    'claude': 'The coding agent by Anthropic, for the terminal.',
+    'codex': 'The coding agent by OpenAI, for the terminal.',
+    'opencode':
+        'An open-source coding agent that works with many model servers.',
+    'pi': 'A small coding agent you can extend.',
+  };
+
+  /// That the flow ran; null before and after a reset.
+  OnboardingFinished? onboardingFinished;
+
+  /// Every operation asked for, in order, for tests.
+  final List<OnboardingOp> onboardingCalls = <OnboardingOp>[];
+
+  /// Thrown once as a [DaemonException] by the next call when set.
+  Diagnostic? onboardingFailure;
+
+  /// The time `finish` records.
+  String onboardingNow = '2026-12-17T10:00:00Z';
+
+  /// `Onboarding`.
+  Future<OnboardingStatus?> onboarding(OnboardingOp op) async {
+    onboardingCalls.add(op);
+    if (!onboardingKnown) {
+      return null;
+    }
+    if (onboardingFailure case final Diagnostic failure) {
+      onboardingFailure = null;
+      throw DaemonException(failure);
+    }
+    IsolationLevel? measured = op.level;
+    switch (op.kind) {
+      case OnboardingOpKind.status:
+        break;
+      case OnboardingOpKind.finish:
+        final IsolationLevel? level = op.level;
+        if (level == null) {
+          throw const DaemonException(
+            Diagnostic(
+              code: 'CONFIG_003',
+              severity: Severity.error,
+              why:
+                  '`finish` names no isolation level; it takes policy, '
+                  'namespaces or kernel',
+            ),
+          );
+        }
+        final ({SandboxBackendInfo? backend, IsolationLevel level})? planned =
+            _onboardingPlan(level);
+        if (planned == null) {
+          throw DaemonException(
+            Diagnostic(
+              code: 'SANDBOX_056',
+              severity: Severity.error,
+              why:
+                  'the isolation level ${level.name} does not start on this '
+                  'computer; nothing was written',
+              fix: const FixAction.copyCommand(command: 'humanitl doctor'),
+            ),
+          );
+        }
+        final IsolationLevel minimum = _minimum();
+        final SandboxBackendInfo? target = planned.backend;
+        final SandboxBackendList list = sandboxBackendList;
+        sandboxBackendList = SandboxBackendList(
+          backends: <SandboxBackendInfo>[
+            for (final SandboxBackendInfo backend in list.backends)
+              target == null
+                  ? backend
+                  : SandboxBackendInfo(
+                      name: backend.name,
+                      isolation: backend.isolation,
+                      available: backend.available,
+                      selected: backend.name == target.name,
+                      diagnostics: backend.diagnostics,
+                      runtimes: backend.runtimes,
+                    ),
+          ],
+          // Nur heben, nie senken, wie der Daemon.
+          minIsolation: planned.level.index > minimum.index
+              ? planned.level
+              : list.minIsolation,
+          autoBackend: list.autoBackend,
+        );
+        onboardingFinished = OnboardingFinished(
+          at: onboardingNow,
+          level: planned.level,
+        );
+        measured = null;
+      case OnboardingOpKind.reset:
+        onboardingFinished = null;
+        measured = null;
+    }
+    final IsolationLevel? recommended = _recommended();
+    final IsolationLevel? level =
+        measured ?? onboardingFinished?.level ?? recommended;
+    return OnboardingStatus(
+      backends: sandboxBackendList,
+      recommended: recommended,
+      agents: <OnboardingAgentState>[
+        for (final AgentDepot entry in agentsStatus.agents)
+          _onboardingAgent(entry, level),
+      ],
+      finished: onboardingFinished,
+    );
+  }
+
+  IsolationLevel _minimum() =>
+      sandboxBackendList.minIsolation ?? IsolationLevel.policy;
+
+  /// Whether a backend starts here: available, or only below the present
+  /// minimum (`SANDBOX_035`).
+  static bool _startable(SandboxBackendInfo backend) =>
+      backend.available ||
+      (backend.diagnostics.isNotEmpty &&
+          backend.diagnostics.every((Diagnostic d) => d.code == 'SANDBOX_035'));
+
+  /// What `finish` with [level] does, as the background service decides it
+  /// (`onboarding::plan`): the backend to select, null to keep the selected
+  /// one, and the level a start has afterwards. A level below the one of
+  /// today changes nothing. Null when no backend starts [level] here.
+  ({SandboxBackendInfo? backend, IsolationLevel level})? _onboardingPlan(
+    IsolationLevel level,
+  ) {
+    final List<SandboxBackendInfo> all = sandboxBackendList.backends;
+    final SandboxBackendInfo? first = all
+        .where((SandboxBackendInfo b) => b.isolation == level && _startable(b))
+        .firstOrNull;
+    if (first == null) {
+      return null;
+    }
+    final SandboxBackendInfo? selected = all
+        .where((SandboxBackendInfo b) => b.selected)
+        .firstOrNull;
+    final IsolationLevel minimum = _minimum();
+    final IsolationLevel selectedLevel = selected?.isolation ?? minimum;
+    final IsolationLevel today = selectedLevel.index > minimum.index
+        ? selectedLevel
+        : minimum;
+    if (level.index < today.index) {
+      return (backend: null, level: today);
+    }
+    final bool keeps =
+        selected != null && selected.isolation == level && _startable(selected);
+    return (backend: keeps ? null : first, level: level);
+  }
+
+  /// The strongest level a start takes after `finish` with it, never below
+  /// the minimum.
+  IsolationLevel? _recommended() {
+    final IsolationLevel minimum = _minimum();
+    for (final IsolationLevel level in IsolationLevel.values.reversed) {
+      if (level.index >= minimum.index &&
+          _onboardingPlan(level)?.level == level) {
+        return level;
+      }
+    }
+    return null;
+  }
+
+  OnboardingAgentState _onboardingAgent(
+    AgentDepot entry,
+    IsolationLevel? level,
+  ) {
+    final AgentCapabilities? capabilities = entry.capabilities;
+    final (IsolatedInstallObstacle?, String) obstacle =
+        capabilities == null || !capabilities.isolatedInstall
+        ? (
+            IsolatedInstallObstacle.noRecipe,
+            '${entry.displayName} cannot be installed in isolation: '
+                '${capabilities?.isolatedInstallRefused ?? ''}',
+          )
+        : onboardingMacos
+        ? (
+            IsolatedInstallObstacle.macos,
+            '${entry.displayName} cannot be installed in isolation on macOS '
+                'yet',
+          )
+        : level == IsolationLevel.kernel
+        ? (
+            IsolatedInstallObstacle.ownKernel,
+            'the isolation level "Own kernel" cannot bind a copy of '
+                '${entry.displayName} installed in isolation yet',
+          )
+        : (null, '');
+    return OnboardingAgentState(
+      agent: entry.agent,
+      displayName: entry.displayName,
+      presence: entry.version.isNotEmpty
+          ? AgentPresence.depot
+          : onboardingOnHost.contains(entry.agent)
+          ? AgentPresence.host
+          : AgentPresence.none,
+      about: onboardingAbout[entry.agent] ?? '',
+      isolationUnavailable: obstacle.$1 == null
+          ? null
+          : Diagnostic(
+              code: 'AGENT_023',
+              severity: Severity.info,
+              why: obstacle.$2,
+            ),
+      obstacle: obstacle.$1,
+      loginFlow: capabilities?.loginFlow ?? AgentLoginFlow.unknown,
+      signedIn: entry.loggedIn,
+      maintenance: entry.maintenance,
+    );
+  }
 }

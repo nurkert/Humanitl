@@ -1325,24 +1325,27 @@ extension AgentMaintenanceToDomain on pb.AgentMaintenance {
     configChanges: List<AgentConfigChange>.unmodifiable(
       configChanges.map((pb.AgentConfigChange c) => c.toDomain()),
     ),
+    progress: progress,
   );
 }
+
+/// The login flow; one this build does not know is
+/// [AgentLoginFlow.unknown].
+AgentLoginFlow _loginFlow(pb.AgentLoginFlow wire) => switch (wire) {
+  pb.AgentLoginFlow.AGENT_LOGIN_FLOW_API_KEY => AgentLoginFlow.apiKey,
+  pb.AgentLoginFlow.AGENT_LOGIN_FLOW_PASTED_CODE => AgentLoginFlow.pastedCode,
+  pb.AgentLoginFlow.AGENT_LOGIN_FLOW_DEVICE_CODE => AgentLoginFlow.deviceCode,
+  pb.AgentLoginFlow.AGENT_LOGIN_FLOW_TERMINAL_PROMPT =>
+    AgentLoginFlow.terminalPrompt,
+  _ => AgentLoginFlow.unknown,
+};
 
 /// `AgentCapabilities` to [AgentCapabilities] (GitHub #198).
 extension AgentCapabilitiesToDomain on pb.AgentCapabilities {
   /// The domain form; a login flow this build does not know is
   /// [AgentLoginFlow.unknown].
   AgentCapabilities toDomain() => AgentCapabilities(
-    loginFlow: switch (loginFlow) {
-      pb.AgentLoginFlow.AGENT_LOGIN_FLOW_API_KEY => AgentLoginFlow.apiKey,
-      pb.AgentLoginFlow.AGENT_LOGIN_FLOW_PASTED_CODE =>
-        AgentLoginFlow.pastedCode,
-      pb.AgentLoginFlow.AGENT_LOGIN_FLOW_DEVICE_CODE =>
-        AgentLoginFlow.deviceCode,
-      pb.AgentLoginFlow.AGENT_LOGIN_FLOW_TERMINAL_PROMPT =>
-        AgentLoginFlow.terminalPrompt,
-      _ => AgentLoginFlow.unknown,
-    },
+    loginFlow: _loginFlow(loginFlow),
     isolatedInstall: isolatedInstall,
     isolatedInstallRefused: isolatedInstallRefused,
     ownInference: ownInference,
@@ -1768,5 +1771,69 @@ extension DaemonStatusToDomain on pb.DaemonStatus {
     holds: holds,
     expiredSinceDetach: expiredSinceDetach,
     pendingChanges: pendingChanges,
+  );
+}
+
+/// [OnboardingOp] to `OnboardingRequest` (GitHub #231).
+extension OnboardingOpToProto on OnboardingOp {
+  /// The request with exactly one operation.
+  pb.OnboardingRequest toProto() {
+    final pb.OnboardingRequest request = pb.OnboardingRequest();
+    final pb.IsolationLevel wire = switch (level) {
+      final IsolationLevel chosen => pb.IsolationLevel.valueOf(
+        enumToWire(chosen),
+      )!,
+      null => pb.IsolationLevel.ISOLATION_LEVEL_UNSPECIFIED,
+    };
+    switch (kind) {
+      case OnboardingOpKind.status:
+        request.status = pb.OnboardingRequest_Status(level: wire);
+      case OnboardingOpKind.finish:
+        request.finish = pb.OnboardingRequest_Finish(level: wire);
+      case OnboardingOpKind.reset:
+        request.reset = pb.OnboardingRequest_Reset();
+    }
+    return request;
+  }
+}
+
+/// `OnboardingAgent` to [OnboardingAgentState] (GitHub #231).
+extension OnboardingAgentToDomain on pb.OnboardingAgent {
+  /// The domain form. A presence this build does not know counts as
+  /// [AgentPresence.none]: the flow then offers what it offers for an agent
+  /// that is nowhere, never less.
+  OnboardingAgentState toDomain() => OnboardingAgentState(
+    agent: agent,
+    displayName: displayName,
+    presence:
+        enumFromWire(AgentPresence.values, presence.value) ??
+        AgentPresence.none,
+    about: about,
+    isolationUnavailable: hasIsolationUnavailable()
+        ? isolationUnavailable.toDomain()
+        : null,
+    obstacle: enumFromWire(
+      IsolatedInstallObstacle.values,
+      isolationUnavailableReason.value,
+    ),
+    loginFlow: _loginFlow(loginFlow),
+    signedIn: signedIn,
+    maintenance: hasMaintenance() ? maintenance.toDomain() : null,
+  );
+}
+
+/// `OnboardingStatus` to [OnboardingStatus] (GitHub #231).
+extension OnboardingStatusToDomain on pb.OnboardingStatus {
+  /// The domain form.
+  OnboardingStatus toDomain() => OnboardingStatus(
+    backends: backends.toDomain(),
+    recommended: enumFromWire(IsolationLevel.values, recommended.value),
+    agents: agents.map((pb.OnboardingAgent a) => a.toDomain()).toList(),
+    finished: hasFinished()
+        ? OnboardingFinished(
+            at: finished.at,
+            level: enumFromWire(IsolationLevel.values, finished.level.value),
+          )
+        : null,
   );
 }

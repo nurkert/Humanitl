@@ -503,6 +503,7 @@ final class AgentMaintenance {
     this.loginUrls = const <AgentLoginUrl>[],
     this.callbackPaste = false,
     this.configChanges = const <AgentConfigChange>[],
+    this.progress = '',
   });
 
   /// The sandbox of the run; empty when no run was needed.
@@ -532,6 +533,11 @@ final class AgentMaintenance {
 
   /// The changes waiting for Accept or Discard.
   final List<AgentConfigChange> configChanges;
+
+  /// The last line a running install or update printed, cleaned and with
+  /// secrets masked by the background service (GitHub #231); empty when the
+  /// run does not go on, printed nothing yet, or keeps no output.
+  final String progress;
 
   /// Whether the run goes on.
   bool get running => state == AgentRunState.running;

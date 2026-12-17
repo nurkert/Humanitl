@@ -426,7 +426,7 @@ async fn maintain(
 /// Wie ein Lauf am Terminal ausging.
 enum Attended {
     /// Er ist vorbei, mit diesem Ergebnis.
-    Ended(v1::AgentMaintenance),
+    Ended(Box<v1::AgentMaintenance>),
     /// Der Mensch hat sich abgehängt; der Lauf geht weiter.
     Detached,
     /// Ein Signal beendete das Anhängen.
@@ -442,7 +442,7 @@ async fn attended(
 ) -> Result<Attended, Failure> {
     if !ctx.render.is_json() {
         match attach_or_outcome(ctx, agent, &started.sandbox_id, keys).await? {
-            Attached::Ended(outcome) => return Ok(Attended::Ended(outcome)),
+            Attached::Ended(outcome) => return Ok(Attended::Ended(Box::new(outcome))),
             Attached::Terminal(Ending::Stream(_)) => {}
             Attached::Terminal(Ending::Detached) => {
                 ctx.render.note(&format!(
@@ -457,7 +457,7 @@ async fn attended(
         }
     }
     let outcome = wait_for_outcome(ctx, agent, &started.sandbox_id).await?;
-    Ok(Attended::Ended(outcome))
+    Ok(Attended::Ended(Box::new(outcome)))
 }
 
 /// Nach dem Lauf: das Ergebnis, und für einen Konfigurationslauf mit

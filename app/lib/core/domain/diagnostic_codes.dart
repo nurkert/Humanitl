@@ -178,4 +178,15 @@ abstract final class DiagnosticCodes {
   /// isolation level cards name the level below the minimum by it
   /// (GitHub #156).
   static const String belowIsolationFloor = 'SANDBOX_035';
+
+  /// A request names no operation or a value its RPC does not take. From
+  /// `Onboarding(status)` it comes from a background service that knows the
+  /// call but not the operation, and the app reads it as "no first-run
+  /// state" (GitHub #231).
+  static const String requestInvalid = 'CONFIG_003';
+
+  /// The first-run flow was to be finished with an isolation level that
+  /// does not start on this computer; nothing was written. Raised by the
+  /// daemon (`Onboarding(finish)`, GitHub #231).
+  static const String isolationLevelDoesNotStart = 'SANDBOX_056';
 }

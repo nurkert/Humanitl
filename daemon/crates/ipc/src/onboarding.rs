@@ -1,0 +1,594 @@
+//! `Onboarding`: the state of the first-run flow (GitHub #231, O.2 in #86).
+//!
+//! The app (O.4) and `humanitl setup` (O.5) show the same five screens and
+//! decide nothing themselves (ADR-018). Everything they need comes from here,
+//! in one answer:
+//!
+//! - **The isolation levels** as `SandboxBackends` lists them without a plan,
+//!   and [`recommended`]: the strongest level a start takes after [`finish`]
+//!   with it, never below any layer's `sandbox.min_isolation`. A company
+//!   lock of a key [`finish`] would have to write narrows it: under a lock
+//!   of the minimum only that value, under a lock of `sandbox.backend` only
+//!   the level of that backend.
+//! - **One entry per known agent**, in the order of the adapter registry:
+//!   where its program is ([`presence`]: the depot's installed version,
+//!   otherwise the same search with the same trust rules a start makes on
+//!   the host, for the configured `agent.command` where it names the agent), the one sentence of its
+//!   adapter descriptor, why it cannot be installed in isolation here
+//!   ([`isolation_unavailable`]), its sign-in form, whether a sign-in is
+//!   stored, and its last maintenance run with the progress line.
+//! - **Whether the flow ran**, from a small record in the data directory of
+//!   the background service ([`humanitl_config::Paths::onboarding_path`]),
+//!   never in `config.toml`, so a company policy file does not have to know
+//!   it.
+//!
+//! [`finish`] is the one write of the flow, and it only ever raises. The
+//! issue asked for `sandbox.min_isolation` alone; that is not enough, since
+//! `sandbox.backend = auto` never picks the backend of a stronger level, and
+//! a raised minimum alone would make every start fail with `SANDBOX_035`. So
+//! [`finish`] writes, in the user's `config.toml`, `sandbox.backend` when the
+//! chosen level needs another backend than the selected one, and
+//! `sandbox.min_isolation` when the level is stronger than the minimum, the
+//! same two keys the isolation cards of #156 write for a project ([`plan`]).
+//! A level below the one a start has today writes nothing. A level that does
+//! not start here is refused with `SANDBOX_056` before anything is written.
+//! [`reset`] removes the record and touches no setting.
+//!
+//! Nothing here asks a vendor for anything: no version check, no download.
+//! Every function iterates over the adapter registry; none names an agent.
+
+use std::path::Path;
+
+use humanitl_config::{Config, MinIsolation, Paths, PolicyLocks};
+use humanitl_core::diagnostics::codes::{
+    AGENT_023, CONFIG_003, CONFIG_015, SANDBOX_035, SANDBOX_056,
+};
+use humanitl_core::{Diagnostic, FixAction, Severity};
+use humanitl_sandbox::{AdapterRegistry, AgentAdapter, AgentCapabilities};
+
+use crate::{convert, v1};
+
+/// The key of the minimum [`finish`] raises.
+pub const MIN_ISOLATION_KEY: &str = "sandbox.min_isolation";
+
+/// The key of the backend [`finish`] sets for a stronger level.
+pub const BACKEND_KEY: &str = "sandbox.backend";
+
+/// The value of [`BACKEND_KEY`] that means the backend of this system.
+const AUTO: &str = "auto";
+
+/// What one answer is measured against.
+#[derive(Debug, Clone, Copy)]
+pub struct Context<'a> {
+    /// The adapters whose agents the answer lists.
+    pub registry: &'a AdapterRegistry,
+    /// Where the record, the depot and `config.toml` lie, and the
+    /// environment whose `PATH` and `HOME` the host search reads.
+    pub paths: &'a Paths,
+    /// The configuration without a project, as it lies on disk.
+    pub config: &'a Config,
+    /// The levels of this computer, as `SandboxBackends` answers without a
+    /// plan.
+    pub backends: &'a v1::SandboxBackendList,
+    /// The agents as `Agents.status` answers, with the maintenance runs of
+    /// this background service.
+    pub agents: &'a v1::AgentsStatus,
+    /// The company locks.
+    pub locks: &'a PolicyLocks,
+    /// Whether installs in isolation do not exist on this system (macOS).
+    pub no_isolated_installs: bool,
+}
+
+/// Answers one request.
+///
+/// Blocking: reads files and, for `finish`, writes `config.toml` and the
+/// record. The service calls it in [`tokio::task::spawn_blocking`].
+///
+/// # Errors
+///
+/// `CONFIG_003` without an operation or for `finish` without a level;
+/// the findings of [`finish`] and [`reset`].
+pub fn answer(
+    context: &Context<'_>,
+    op: Option<v1::onboarding_request::Op>,
+) -> Result<v1::OnboardingStatus, Diagnostic> {
+    match op {
+        Some(v1::onboarding_request::Op::Status(asked)) => {
+            Ok(status(context, level_of(asked.level)))
+        }
+        Some(v1::onboarding_request::Op::Finish(finish_op)) => {
+            let level = level_of(finish_op.level).ok_or_else(|| {
+                refused("`finish` names no isolation level; it takes policy, namespaces or kernel")
+            })?;
+            finish(context, level, &jiff::Timestamp::now().to_string())?;
+            Ok(status(context, None))
+        }
+        Some(v1::onboarding_request::Op::Reset(_)) => {
+            reset(context.paths)?;
+            Ok(status(context, None))
+        }
+        None => Err(refused("the request names no operation")),
+    }
+}
+
+/// The whole state. `level` is the one the agents' isolation is measured
+/// against; without one the level the flow set, before the first run the
+/// recommended one.
+#[must_use]
+pub fn status(context: &Context<'_>, level: Option<MinIsolation>) -> v1::OnboardingStatus {
+    status_with(context, level, record(context.paths))
+}
+
+/// [`status`] with `finished` instead of the record on disk; the fake
+/// background service keeps its record in memory.
+#[must_use]
+pub fn status_with(
+    context: &Context<'_>,
+    level: Option<MinIsolation>,
+    finished: Option<Finished>,
+) -> v1::OnboardingStatus {
+    let recommended = recommended(
+        context.backends,
+        context.config.sandbox.min_isolation,
+        context.locks,
+    );
+    let measured = level
+        .or(finished.as_ref().map(|done| done.level))
+        .or(recommended);
+    v1::OnboardingStatus {
+        backends: Some(context.backends.clone()),
+        recommended: recommended.map_or(v1::IsolationLevel::Unspecified, level_to_proto) as i32,
+        agents: context
+            .registry
+            .ids()
+            .into_iter()
+            .filter_map(|id| context.registry.get(id))
+            .map(|adapter| agent(context, adapter, measured))
+            .collect(),
+        finished: finished.map(|done| v1::OnboardingFinished {
+            at: done.at,
+            level: level_to_proto(done.level) as i32,
+        }),
+    }
+}
+
+/// The strongest level a start takes after [`finish`] with it: one
+/// [`plan`] accepts and that does not stay below the level of today, never
+/// below `minimum`. `None` when no level starts here.
+#[must_use]
+pub fn recommended(
+    backends: &v1::SandboxBackendList,
+    minimum: MinIsolation,
+    locks: &PolicyLocks,
+) -> Option<MinIsolation> {
+    [
+        MinIsolation::Kernel,
+        MinIsolation::Namespaces,
+        MinIsolation::Policy,
+    ]
+    .into_iter()
+    .filter(|level| *level >= minimum)
+    .find(|level| {
+        plan(backends, minimum, locks, *level).is_ok_and(|planned| planned.level == *level)
+    })
+}
+
+/// What [`finish`] writes for one level, as [`plan`] decides it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// The value for `sandbox.backend`, `auto` for the backend of this
+    /// system; `None` keeps the selected backend.
+    pub backend: Option<String>,
+    /// The value for `sandbox.min_isolation`; `None` keeps it.
+    pub minimum: Option<MinIsolation>,
+    /// The level a start has afterwards; the record names it.
+    pub level: MinIsolation,
+}
+
+/// Decides what [`finish`] with `level` writes, writing nothing itself.
+///
+/// - No backend starts `level` here: `SANDBOX_056`.
+/// - `level` is below the level a start has today (the selected backend's,
+///   at least `minimum`): nothing to write, the level of today stays. The
+///   flow never weakens a setting.
+/// - Otherwise the backend: the selected one when it has `level` and
+///   starts, else the first that does in the order of the list, written as
+///   `auto` when it is the backend of this system. The minimum: `level`
+///   when it is stronger than `minimum`.
+/// - A company lock of a key that would be written: `AGENT_010`.
+///
+/// # Errors
+///
+/// `SANDBOX_056` and `AGENT_010` as above.
+pub fn plan(
+    backends: &v1::SandboxBackendList,
+    minimum: MinIsolation,
+    locks: &PolicyLocks,
+    level: MinIsolation,
+) -> Result<Plan, Diagnostic> {
+    let of_level: Vec<&v1::SandboxBackend> = backends
+        .backends
+        .iter()
+        .filter(|backend| level_of(backend.isolation_level) == Some(level))
+        .collect();
+    let Some(first) = of_level.iter().copied().find(|backend| startable(backend)) else {
+        return Err(does_not_start(&of_level, level));
+    };
+    let selected = backends.backends.iter().find(|backend| backend.selected);
+    let today = selected
+        .and_then(|backend| level_of(backend.isolation_level))
+        .map_or(minimum, |selected_level| selected_level.max(minimum));
+    // The one write of the flow only ever raises (#190).
+    if level < today {
+        return Ok(Plan {
+            backend: None,
+            minimum: None,
+            level: today,
+        });
+    }
+    let keeps = selected.is_some_and(|backend| {
+        level_of(backend.isolation_level) == Some(level) && startable(backend)
+    });
+    let backend = (!keeps).then(|| {
+        if first.name == backends.auto_backend {
+            AUTO.to_owned()
+        } else {
+            first.name.clone()
+        }
+    });
+    let raised = (level > minimum).then_some(level);
+    let keys = backend
+        .as_ref()
+        .map(|_| BACKEND_KEY)
+        .into_iter()
+        .chain(raised.map(|_| MIN_ISOLATION_KEY));
+    humanitl_config::policy::refuse_locked_keys(keys, locks)?;
+    Ok(Plan {
+        backend,
+        minimum: raised,
+        level,
+    })
+}
+
+/// Whether a backend starts here without further setup: it is available,
+/// or the one thing against it is that it lies below the present minimum
+/// (`SANDBOX_035`), which the level the flow sets would raise or keep.
+fn startable(backend: &v1::SandboxBackend) -> bool {
+    backend.available
+        || (!backend.diagnostics.is_empty()
+            && backend
+                .diagnostics
+                .iter()
+                .all(|found| found.code == SANDBOX_035.as_str()))
+}
+
+/// `SANDBOX_056` for `level`, with what the first backend of that level
+/// lacks and `humanitl doctor`, which names every requirement of the level.
+fn does_not_start(of_level: &[&v1::SandboxBackend], level: MinIsolation) -> Diagnostic {
+    let words = humanitl_config::isolation_levels::level_words(level);
+    let lacks = of_level
+        .iter()
+        .flat_map(|backend| backend.diagnostics.iter())
+        .find(|found| found.code != SANDBOX_035.as_str());
+    let why = lacks.map_or_else(
+        || {
+            format!(
+                "the isolation level \"{}\" does not exist on this computer; nothing was written",
+                words.name
+            )
+        },
+        |found| {
+            format!(
+                "the isolation level \"{}\" does not start on this computer: {}; nothing was written",
+                words.name, found.why
+            )
+        },
+    );
+    Diagnostic::builder(SANDBOX_056, Severity::Error)
+        .why(why)
+        .fix(FixAction::CopyCommand("humanitl doctor".to_owned()))
+        .build()
+}
+
+/// Records that the flow ran with `level` at the time `at` (RFC 3339).
+///
+/// Writes what [`plan`] decides into the user's `config.toml`, both keys in
+/// one write through the same check as `SetConfig`, then the record. A
+/// weaker level than the one of today writes no setting, and the record
+/// names the level of today. When the record cannot be written after the
+/// setting was, the setting stays and the flow counts as not finished; the
+/// next `finish` with the same level writes no setting again, only the
+/// record. Returns the level a start has afterwards.
+///
+/// # Errors
+///
+/// The findings of [`plan`]; those of writing `config.toml` or the record.
+pub fn finish(
+    context: &Context<'_>,
+    level: MinIsolation,
+    at: &str,
+) -> Result<MinIsolation, Diagnostic> {
+    let planned = plan(
+        context.backends,
+        context.config.sandbox.min_isolation,
+        context.locks,
+        level,
+    )?;
+    write_settings(context.paths, &planned)?;
+    write_record(
+        context.paths,
+        &Finished {
+            at: at.to_owned(),
+            level: planned.level,
+        },
+    )?;
+    Ok(planned.level)
+}
+
+/// Forgets that the flow ran. Changes no setting.
+///
+/// # Errors
+///
+/// `CONFIG_015` when the record exists and cannot be removed.
+pub fn reset(paths: &Paths) -> Result<(), Diagnostic> {
+    let file = paths.onboarding_path();
+    match std::fs::remove_file(&file) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(Diagnostic::builder(CONFIG_015, Severity::Error)
+            .why(format!(
+                "{} could not be removed ({error}); the setup still counts as finished",
+                file.display()
+            ))
+            .build()),
+    }
+}
+
+/// That the flow ran: when, and the minimum that applied afterwards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finished {
+    /// RFC 3339.
+    pub at: String,
+    /// The level a start has after the flow.
+    pub level: MinIsolation,
+}
+
+/// The record, if the flow ran. A record that cannot be read counts as
+/// none: the flow then shows again, which is the harmless side.
+#[must_use]
+pub fn record(paths: &Paths) -> Option<Finished> {
+    let file = paths.onboarding_path();
+    let text = std::fs::read_to_string(&file).ok()?;
+    let table = humanitl_config::edit::parse_text(&file, &text).ok()?;
+    let at = table.get(FIELD_AT)?.as_str()?.to_owned();
+    let level = MinIsolation::parse(table.get(FIELD_LEVEL)?.as_str()?)?;
+    Some(Finished { at, level })
+}
+
+/// The field of the time in the record.
+const FIELD_AT: &str = "finished_at";
+/// The field of the level in the record.
+const FIELD_LEVEL: &str = "level";
+
+fn write_record(paths: &Paths, finished: &Finished) -> Result<(), Diagnostic> {
+    humanitl_config::edit::edit_with(
+        &paths.onboarding_path(),
+        |_| {
+            Ok(vec![
+                humanitl_config::edit::Edit::new(
+                    vec![FIELD_AT.to_owned()],
+                    Some(toml::Value::String(finished.at.clone())),
+                ),
+                humanitl_config::edit::Edit::new(
+                    vec![FIELD_LEVEL.to_owned()],
+                    Some(toml::Value::String(finished.level.as_str().to_owned())),
+                ),
+            ])
+        },
+        |_| Ok(()),
+    )
+    .map(|_written| ())
+}
+
+/// Writes the keys of `planned` into the user's `config.toml` in one write,
+/// each through the same check as `SetConfig`. Nothing when it keeps both.
+fn write_settings(paths: &Paths, planned: &Plan) -> Result<(), Diagnostic> {
+    let mut edits = Vec::new();
+    if let Some(backend) = &planned.backend {
+        edits.push((BACKEND_KEY, backend.clone()));
+    }
+    if let Some(minimum) = planned.minimum {
+        edits.push((MIN_ISOLATION_KEY, minimum.as_str().to_owned()));
+    }
+    if edits.is_empty() {
+        return Ok(());
+    }
+    let file = paths.config_path();
+    humanitl_config::edit::edit_with(
+        &file,
+        |_| {
+            Ok(edits
+                .iter()
+                .map(|(key, value)| {
+                    humanitl_config::edit::Edit::new(
+                        key.split('.').map(ToOwned::to_owned).collect(),
+                        Some(toml::Value::String(value.clone())),
+                    )
+                })
+                .collect())
+        },
+        |candidate| {
+            edits
+                .iter()
+                .try_for_each(|(key, _)| crate::config_rpc::probe(paths, &file, candidate, key))
+        },
+    )
+    .map(|_written| ())
+}
+
+/// The entry of one adapter, its isolation measured against `level`.
+fn agent(
+    context: &Context<'_>,
+    adapter: &dyn AgentAdapter,
+    level: Option<MinIsolation>,
+) -> v1::OnboardingAgent {
+    let descriptor = adapter.descriptor();
+    let depot = context
+        .agents
+        .agents
+        .iter()
+        .find(|entry| entry.agent == descriptor.id());
+    let capabilities = AgentCapabilities::of(adapter);
+    let unavailable =
+        isolation_unavailable(adapter, &capabilities, context.no_isolated_installs, level);
+    let (reason, finding) = unavailable.map_or((None, None), |(reason, finding)| {
+        (Some(reason), Some(finding))
+    });
+    v1::OnboardingAgent {
+        agent: descriptor.id().to_owned(),
+        display_name: descriptor.display_name().to_owned(),
+        presence: presence(
+            context.paths.env(),
+            &program_of(context.config, descriptor.id(), descriptor.program()),
+            depot.is_some_and(|entry| !entry.version.is_empty()),
+            &humanitl_sandbox::agent::locate::Trust::of_this_process(),
+        ) as i32,
+        about: descriptor.about.to_owned(),
+        isolation_unavailable: finding.as_ref().map(convert::diagnostic_to_proto),
+        isolation_unavailable_reason: reason
+            .unwrap_or(v1::OnboardingIsolationUnavailable::Unspecified)
+            as i32,
+        login_flow: crate::agents::capabilities_to_proto(&capabilities).login_flow,
+        signed_in: depot.is_some_and(|entry| entry.logged_in),
+        maintenance: depot.and_then(|entry| entry.maintenance.clone()),
+    }
+}
+
+/// The program a start of agent `id` runs: the first word of the
+/// configured `agent.command` when the configuration names this agent,
+/// otherwise the adapter's program.
+fn program_of(config: &Config, id: &str, program: &str) -> String {
+    config
+        .agent
+        .command
+        .as_ref()
+        .filter(|_| config.agent.adapter == id)
+        .and_then(|command| command.first())
+        .filter(|first| !first.is_empty())
+        .map_or_else(|| program.to_owned(), Clone::clone)
+}
+
+/// Where the program of an agent is: in isolation when the depot holds a
+/// version; otherwise on this computer when the search of a start accepts
+/// `command` with `trust` (an absolute path checked as it is, a bare name in
+/// the `PATH` of the background service and the user's program folders);
+/// otherwise nowhere. The search is the one of the start
+/// ([`humanitl_sandbox::agent::locate::search`]): a file a start would
+/// pass over (a script, a folder others can write to) is no program here.
+#[must_use]
+pub fn presence(
+    env: &humanitl_config::Env,
+    command: &str,
+    in_depot: bool,
+    trust: &humanitl_sandbox::agent::locate::Trust,
+) -> v1::OnboardingPresence {
+    use humanitl_sandbox::agent::locate;
+    if in_depot {
+        return v1::OnboardingPresence::Depot;
+    }
+    let named = Path::new(command);
+    let found = if named.is_absolute() {
+        locate::check_program(named, trust).is_ok()
+    } else if named.components().count() == 1 {
+        let dirs = locate::search_dirs(
+            env.non_empty("PATH").map(std::ffi::OsStr::new),
+            env.non_empty("HOME").map(Path::new),
+        );
+        locate::search(named.as_os_str(), &dirs, trust)
+            .found
+            .is_some()
+    } else {
+        false
+    };
+    if found {
+        v1::OnboardingPresence::Host
+    } else {
+        v1::OnboardingPresence::None
+    }
+}
+
+/// Why `adapter`'s agent cannot be installed in isolation here, measured
+/// against `level`: no recipe, no installs in isolation on this system, or
+/// the level "Own kernel", which cannot bind a copy installed in isolation
+/// yet. `None` when it can. The fix, where there is one, is the install
+/// command on this computer from the adapter's descriptor.
+#[must_use]
+pub fn isolation_unavailable(
+    adapter: &dyn AgentAdapter,
+    capabilities: &AgentCapabilities,
+    no_isolated_installs: bool,
+    level: Option<MinIsolation>,
+) -> Option<(v1::OnboardingIsolationUnavailable, Diagnostic)> {
+    let name = adapter.descriptor().display_name();
+    let (reason, why) = if let Err(refusal) = capabilities.isolated_install {
+        (
+            v1::OnboardingIsolationUnavailable::NoRecipe,
+            format!("{name} cannot be installed in isolation: {refusal}"),
+        )
+    } else if no_isolated_installs {
+        (
+            v1::OnboardingIsolationUnavailable::Macos,
+            format!(
+                "{name} cannot be installed in isolation on macOS yet: the sandbox there cannot give \
+                 the install a working folder of its own"
+            ),
+        )
+    } else if level == Some(MinIsolation::Kernel) {
+        (
+            v1::OnboardingIsolationUnavailable::OwnKernel,
+            format!(
+                "the isolation level \"Own kernel\" cannot bind a copy of {name} installed in \
+                 isolation yet; at that level it starts from this computer"
+            ),
+        )
+    } else {
+        return None;
+    };
+    let install = adapter.install_command();
+    let finding = Diagnostic::builder(AGENT_023, Severity::Info)
+        .why(why)
+        .maybe_fix((!install.is_empty()).then(|| FixAction::CopyCommand(install.to_owned())))
+        .build();
+    Some((reason, finding))
+}
+
+/// The level on the wire.
+#[must_use]
+pub const fn level_to_proto(level: MinIsolation) -> v1::IsolationLevel {
+    match level {
+        MinIsolation::Policy => v1::IsolationLevel::Policy,
+        MinIsolation::Namespaces => v1::IsolationLevel::Namespaces,
+        MinIsolation::Kernel => v1::IsolationLevel::Kernel,
+    }
+}
+
+/// The level of the wire value `raw`; `None` for `UNSPECIFIED` and for a
+/// value this background service does not know.
+#[must_use]
+pub fn level_of(raw: i32) -> Option<MinIsolation> {
+    match v1::IsolationLevel::try_from(raw).ok()? {
+        v1::IsolationLevel::Unspecified => None,
+        v1::IsolationLevel::Policy => Some(MinIsolation::Policy),
+        v1::IsolationLevel::Namespaces => Some(MinIsolation::Namespaces),
+        v1::IsolationLevel::Kernel => Some(MinIsolation::Kernel),
+    }
+}
+
+fn refused(why: &str) -> Diagnostic {
+    Diagnostic::builder(CONFIG_003, Severity::Error)
+        .why(why.to_owned())
+        .build()
+}
+
+#[cfg(test)]
+mod tests;

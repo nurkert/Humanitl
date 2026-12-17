@@ -2088,6 +2088,61 @@ fn body_stream(bytes: &Bytes, encoding_left: &str) -> BoxStream<Result<v1::BodyC
     Box::pin(tokio_stream::iter(chunks))
 }
 
+/// Die Liste der Backends, gemessen an `sandbox` und der Anforderung des
+/// Sandbox-Profils (HUM-432, HUM-440).
+fn listed_backends(
+    sandbox: &humanitl_config::SandboxRef,
+    profile_backend: &str,
+    paths: &humanitl_config::Paths,
+    searches: &humanitl_sandbox::BackendSearches,
+    deadline: Option<Instant>,
+) -> v1::SandboxBackendList {
+    convert::backend_list_to_proto(
+        &humanitl_sandbox::list_backends_within(
+            sandbox,
+            profile_backend,
+            paths,
+            searches,
+            deadline,
+        ),
+        humanitl_sandbox::IsolationLevel::from(sandbox.min_isolation),
+    )
+}
+
+/// Die Liste der Backends ohne Plan: an der Konfiguration ohne Wunsch, wie
+/// sie jetzt auf der Platte steht. `SandboxBackends` ohne Plan und
+/// `Onboarding` (GitHub #231) antworten damit.
+///
+/// Blockiert: Die Suche startet kurze Programme.
+fn backends_without_plan(
+    paths: &humanitl_config::Paths,
+    service: Option<&SandboxService>,
+    searches: &humanitl_sandbox::BackendSearches,
+    deadline: Option<Instant>,
+) -> Result<v1::SandboxBackendList, Diagnostic> {
+    let resolved = humanitl_config::resolve(
+        &humanitl_config::ProfileSelection::default(),
+        None,
+        paths.env(),
+        &[],
+    )?;
+    let sandbox = resolved.config.sandbox;
+    // Was das Sandbox-Profil verlangt, wie beim Start (`SANDBOX_036`). Ohne
+    // Sandbox-Dienst und bei einem Profil, das sich nicht lesen lässt,
+    // verlangt es nichts: Den Befund dazu nennt der Plan, und der Start
+    // scheitert an ihm, welches Backend auch gewählt ist.
+    let profile_backend = service
+        .and_then(|service| service.profile_backend(&sandbox.profile).ok())
+        .unwrap_or_else(|| humanitl_sandbox::AUTO_BACKEND.to_owned());
+    Ok(listed_backends(
+        &sandbox,
+        &profile_backend,
+        paths,
+        searches,
+        deadline,
+    ))
+}
+
 #[tonic::async_trait]
 impl v1::humanitl_server::Humanitl for IpcServer {
     type SubscribeStream = BoxStream<Result<v1::FlowEvent, Status>>;
@@ -3032,6 +3087,88 @@ impl v1::humanitl_server::Humanitl for IpcServer {
         Ok(Response::new(response))
     }
 
+    /// Der erste Lauf (GitHub #231, [`crate::onboarding`]): Stand, Ende,
+    /// zurücksetzen. Die Stufen wie `SandboxBackends` ohne Plan, die Agenten
+    /// wie `Agents.status` samt den Wartungsläufen dieses Dienstes. Fragt
+    /// keinen Anbieter und startet nichts außer der Suche der Backends.
+    async fn onboarding(
+        &self,
+        request: Request<v1::OnboardingRequest>,
+    ) -> Result<Response<v1::OnboardingStatus>, Status> {
+        let deadline = crate::deadline::search_deadline(request.metadata(), Instant::now());
+        let op = request.into_inner().op;
+        let finishing = matches!(op, Some(v1::onboarding_request::Op::Finish(_)));
+        let paths = self.doctor.paths.clone();
+        let service = self.sandbox.clone();
+        let searches = self.searches.clone();
+        let lock = self.source_lock();
+        let locks = self.policy_locks();
+        let in_use = self.sandbox.as_ref().and_then(SandboxService::depot_in_use);
+        let keys = self.credential_keys();
+        let runs = self
+            .sandbox
+            .as_ref()
+            .map(SandboxService::maintenance_runs)
+            .unwrap_or_default();
+        let (status, changed) = tokio::task::spawn_blocking(move || {
+            let registry = humanitl_sandbox::AdapterRegistry::builtin();
+            // Stufen, Konfiguration und Agenten, wie sie jetzt auf der Platte
+            // stehen; nach `finish` noch einmal, damit die Antwort die
+            // gehobene Untergrenze schon zeigt.
+            let measure = || {
+                let config = crate::agents::configured(&paths)?;
+                let backends =
+                    backends_without_plan(&paths, service.as_ref(), &searches, deadline)?;
+                let mut agents =
+                    crate::agents::status(&paths, &config, &lock, in_use.as_deref(), &keys);
+                crate::agents::with_maintenance(&mut agents, &runs);
+                Ok::<_, Diagnostic>((config, backends, agents))
+            };
+            let answer = |measured: &(Config, v1::SandboxBackendList, v1::AgentsStatus),
+                          op: Option<v1::onboarding_request::Op>| {
+                let (config, backends, agents) = measured;
+                let context = crate::onboarding::Context {
+                    registry: &registry,
+                    paths: &paths,
+                    config,
+                    backends,
+                    agents,
+                    locks: &locks,
+                    no_isolated_installs: cfg!(target_os = "macos"),
+                };
+                crate::onboarding::answer(&context, op)
+            };
+            let measured = measure()?;
+            let before = (measured.0.sandbox.min_isolation, measured.0.sandbox.backend);
+            let status = answer(&measured, op)?;
+            if !finishing {
+                return Ok::<_, Diagnostic>((status, Vec::new()));
+            }
+            let after = measure()?;
+            let mut changed = Vec::new();
+            if after.0.sandbox.backend != before.1 {
+                changed.push(crate::onboarding::BACKEND_KEY);
+            }
+            if after.0.sandbox.min_isolation != before.0 {
+                changed.push(crate::onboarding::MIN_ISOLATION_KEY);
+            }
+            let status = answer(
+                &after,
+                Some(v1::onboarding_request::Op::Status(
+                    v1::onboarding_request::Status::default(),
+                )),
+            )?;
+            Ok((status, changed))
+        })
+        .await
+        .map_err(|error| diagnostic_to_status(&unfinished("Onboarding", &error)))?
+        .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
+        if !changed.is_empty() {
+            self.config_events.publish(changed, "");
+        }
+        Ok(Response::new(status))
+    }
+
     /// Die Pause des Abfangens (HUM-407, [`crate::intercept`]): lesen,
     /// pausieren, wieder einschalten. Jeder Wechsel geht zusätzlich als
     /// `FlowEvent.intercept` an alle Abonnenten und ins Audit-Log.
@@ -3080,38 +3217,18 @@ impl v1::humanitl_server::Humanitl for IpcServer {
         let service = self.sandbox.clone();
         let searches = self.searches.clone();
         let plan = request.into_inner().plan;
-        let list = tokio::task::spawn_blocking(move || {
-            let (sandbox, profile_backend) = match (plan, service.as_ref()) {
-                (Some(plan), Some(service)) => service.plan_sandbox(&plan)?,
-                (_, service) => {
-                    let resolved = humanitl_config::resolve(
-                        &humanitl_config::ProfileSelection::default(),
-                        None,
-                        paths.env(),
-                        &[],
-                    )?;
-                    let sandbox = resolved.config.sandbox;
-                    // Was das Sandbox-Profil verlangt, wie beim Start
-                    // (`SANDBOX_036`). Ohne Sandbox-Dienst und bei einem
-                    // Profil, das sich nicht lesen lässt, verlangt es nichts:
-                    // Den Befund dazu nennt der Plan, und der Start scheitert
-                    // an ihm, welches Backend auch gewählt ist.
-                    let profile_backend = service
-                        .and_then(|service| service.profile_backend(&sandbox.profile).ok())
-                        .unwrap_or_else(|| humanitl_sandbox::AUTO_BACKEND.to_owned());
-                    (sandbox, profile_backend)
-                }
-            };
-            Ok::<_, Diagnostic>(convert::backend_list_to_proto(
-                &humanitl_sandbox::list_backends_within(
+        let list = tokio::task::spawn_blocking(move || match (plan, service.as_ref()) {
+            (Some(plan), Some(service)) => {
+                let (sandbox, profile_backend) = service.plan_sandbox(&plan)?;
+                Ok::<_, Diagnostic>(listed_backends(
                     &sandbox,
                     &profile_backend,
                     &paths,
                     &searches,
                     deadline,
-                ),
-                humanitl_sandbox::IsolationLevel::from(sandbox.min_isolation),
-            ))
+                ))
+            }
+            (_, service) => backends_without_plan(&paths, service, &searches, deadline),
         })
         .await
         .map_err(|error| Status::internal(format!("the backend list did not finish: {error}")))?

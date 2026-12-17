@@ -535,6 +535,18 @@ abstract class DaemonClient {
   /// without a wish.
   Future<SandboxBackendList> sandboxBackends({String? backend});
 
+  /// `Onboarding`: the state of the first-run flow (GitHub #231), the same
+  /// answer `humanitl setup` reads. `status` asks no vendor and starts
+  /// nothing but the search of the backends; `finish` raises the lowest
+  /// isolation level when the chosen one is stronger and records that the
+  /// flow ran; `reset` forgets that, changing no setting.
+  ///
+  /// Null from a background service before contract 1.70, which does not
+  /// know the call (`UNIMPLEMENTED`): there is no first-run state to show.
+  /// Throws a [DaemonException] for a refusal, `SANDBOX_056` for a level
+  /// that does not start here.
+  Future<OnboardingStatus?> onboarding(OnboardingOp op);
+
   /// `Sandbox(ImagePull)`: pulls the image a sandbox starts from, on the
   /// explicit request of a person (HUM-439). [reference] is
   /// `name@sha256:<hex>` with the registry in the name, empty for the

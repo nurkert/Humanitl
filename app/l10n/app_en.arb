@@ -5520,5 +5520,13 @@
   "shortcutOnboardingPrimary": "Take the action of the screen",
   "@shortcutOnboardingPrimary": {"description": "Keyboard shortcuts (GitHub #190): Enter triggers the one primary action of a first-run screen."},
   "shortcutOnboardingBack": "Back to the previous screen",
-  "@shortcutOnboardingBack": {"description": "Keyboard shortcuts (GitHub #190): Esc goes back one screen in the first-run flow."}
+  "@shortcutOnboardingBack": {"description": "Keyboard shortcuts (GitHub #190): Esc goes back one screen in the first-run flow."},
+  "diagSANDBOX056Title": "Isolation level does not start on this computer",
+  "@diagSANDBOX056Title": {"description": "Title of the diagnostic SANDBOX_056 (docs/DIAGNOSTICS.md, GitHub #231): the first-run setup was to be finished with an isolation level no sandbox backend of this computer starts."},
+  "diagSANDBOX056Why": "The setup was to be finished with an isolation level that this computer cannot start right now. Nothing was written: the lowest isolation level stays as it was, and the setup is not finished. Choose a level marked as available here.",
+  "@diagSANDBOX056Why": {"description": "Generic cause of SANDBOX_056. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "diagAGENT023Title": "Agent cannot be installed in isolation here",
+  "@diagAGENT023Title": {"description": "Title of the diagnostic AGENT_023 (docs/DIAGNOSTICS.md, GitHub #231): a notice of the first-run setup that this agent cannot be installed in isolation on this computer."},
+  "diagAGENT023Why": "The setup cannot install this agent in isolation here: its adapter has no recipe for it yet, the sandbox on this system cannot give an install a working folder of its own yet, or the isolation level \"Own kernel\" cannot use a copy installed in isolation yet. The agent can still be used from this computer.",
+  "@diagAGENT023Why": {"description": "Generic cause of AGENT_023. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."}
 }
