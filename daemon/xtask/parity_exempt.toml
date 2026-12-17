@@ -12,6 +12,3 @@
 # (`daemon/bin/humanitl/src/parity.rs`) hat, ist ein Fehler, ebenso eine RPC,
 # die der Vertrag nicht kennt.
 
-[[exempt]]
-rpc = "Humanitl.Onboarding"
-reason = "The first-run flow (GitHub #231) gets its terminal client with `humanitl setup` in O.5 of #86 and its app screens in O.4; until then the RPC has no client, and the agents and levels it reports stay reachable through `agents status` and `sandbox backends`."

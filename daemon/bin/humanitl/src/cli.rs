@@ -60,8 +60,10 @@ pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "Set up and maintain",
-        // terms: keep: the names of the subcommands
-        &["settings", "config", "llm", "agents", "daemon", "update"],
+        &[
+            // terms: keep: the names of the subcommands
+            "setup", "settings", "config", "llm", "agents", "daemon", "update",
+        ],
     ),
 ];
 
@@ -287,6 +289,90 @@ pub enum Cmd {
     /// and sent once. Without a terminal, or with --json, there is no view:
     /// use `humanitl config get` and `humanitl config set`.
     Settings(SettingsArgs),
+
+    /// Set up Humanitl: isolation level, agents, install and sign-in.
+    ///
+    /// The same walk as the first start of the desktop app, on a full-screen
+    /// view when stdin and stdout are a terminal: welcome, isolation level
+    /// (the recommended one preselected), agents (the ones found on this
+    /// computer marked, each from this computer or installed in isolation),
+    /// install and sign-in, then the ready line with `humanitl go <agent>`.
+    /// The level only ever raises the settings, never lowers them. An access
+    /// key is typed without echo; a sign-in with a code runs in the agent's
+    /// own login, where its page is printed, never opened. Esc, q and Ctrl+C end the walk: nothing is finished, and a
+    /// running install keeps running in the background service (`humanitl
+    /// agents status`). Without a terminal, or with --json, nothing is asked:
+    /// the flags carry the choice, without --level the recommended level is
+    /// taken, without --agent no agent is installed, and sign-in is left to
+    /// `humanitl agents login <agent>`. On a machine already set up the
+    /// command shows the state and asks whether to walk again; --again does
+    /// it without asking. A bare `humanitl` on a terminal of a machine not set
+    /// up offers this walk.
+    Setup(SetupArgs),
+}
+
+/// Die Argumente von `humanitl setup` (GitHub #240).
+#[derive(Debug, Default, Args)]
+pub struct SetupArgs {
+    /// The isolation level; without it the recommended one.
+    #[arg(long, value_name = "LEVEL", value_parser = ["policy", "namespaces", "kernel"])]
+    pub level: Option<String>,
+    /// An agent to set up, such as `claude`; repeat for more.
+    #[arg(long = "agent", value_name = "AGENT")]
+    pub agents: Vec<String>,
+    /// `host` or `depot` for the --agent before it; before any --agent, for all.
+    ///
+    /// `host` (the program on this computer) or `depot` (installed in
+    /// isolation), for the --agent right before it; given before every
+    /// --agent, for all of them. Without it an agent found on this computer
+    /// stays there, any other is installed in isolation.
+    #[arg(long = "source", value_name = "SOURCE", value_parser = ["host", "depot"])]
+    pub sources: Vec<String>,
+    /// Finish with the level of today and set up no agent.
+    #[arg(long, conflicts_with_all = ["level", "agents", "sources"])]
+    pub skip: bool,
+    /// Walk again on a machine already set up, without asking first.
+    #[arg(long)]
+    pub again: bool,
+    /// Die Quelle je `--agent` nach der Stellung auf der Kommandozeile:
+    /// `(agent, quelle)`, die Quelle `None` ohne eigenes `--source`. Steht in
+    /// [`parse`], `clap` kennt die Stellung nur in den `ArgMatches`.
+    #[arg(skip)]
+    pub paired: Vec<(String, Option<String>)>,
+    /// Ein `--source` vor jedem `--agent`: die Quelle aller.
+    #[arg(skip)]
+    pub source_for_all: Option<String>,
+}
+
+impl SetupArgs {
+    /// Ordnet jedes `--source` dem `--agent` davor zu, eines vor allen
+    /// `--agent` allen. Steht für einen Agenten mehr als eines, gilt das
+    /// letzte.
+    fn pair(&mut self, matches: &ArgMatches) {
+        let agents: Vec<(usize, &String)> = matches
+            .indices_of("agents")
+            .into_iter()
+            .flatten()
+            .zip(self.agents.iter())
+            .collect();
+        let sources: Vec<(usize, &String)> = matches
+            .indices_of("sources")
+            .into_iter()
+            .flatten()
+            .zip(self.sources.iter())
+            .collect();
+        let mut paired: Vec<(String, Option<String>)> = agents
+            .iter()
+            .map(|(_, agent)| ((*agent).clone(), None))
+            .collect();
+        for (at, source) in sources {
+            match agents.iter().rposition(|(agent_at, _)| *agent_at < at) {
+                Some(slot) => paired[slot].1 = Some(source.clone()),
+                None => self.source_for_all = Some(source.clone()),
+            }
+        }
+        self.paired = paired;
+    }
 }
 
 /// Die Argumente von `humanitl settings` (GitHub #7).
@@ -2095,7 +2181,12 @@ where
     T: Into<OsString> + Clone,
 {
     let matches = command().try_get_matches_from(argv)?;
-    let cli = Cli::from_arg_matches(&matches)?;
+    let mut cli = Cli::from_arg_matches(&matches)?;
+    if let Cmd::Setup(args) = &mut cli.cmd
+        && let Some(setup) = matches.subcommand_matches("setup")
+    {
+        args.pair(setup);
+    }
     let config = config_pairs(&matches);
     Ok(Invocation { cli, config })
 }

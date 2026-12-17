@@ -21,6 +21,10 @@ use humanitl_ipc::fake::{FakeDaemon, FakeOptions, Session};
 use humanitl_ipc::{BoxStream, DaemonApi, DaemonService, auth, bind_socket, v1};
 use tempfile::TempDir;
 
+mod setup;
+#[allow(unused_imports, reason = "not every test binary reads every item")]
+pub use setup::{SetupFake, SetupTweaks, VERSION as SETUP_VERSION, lock as setup_state};
+
 /// Das gebaute Binary.
 pub const BIN: &str = env!("CARGO_BIN_EXE_humanitl");
 
@@ -261,6 +265,7 @@ struct Tweaks {
     tracks_sessions: bool,
     tracking: Tracking,
     status: StatusKind,
+    setup: Option<SetupFake>,
 }
 
 /// Abweichungen der Buchführung über die Sitzung (GitHub #13, Review).
@@ -365,6 +370,21 @@ impl FakeServer {
                 ..Tweaks::default()
             },
         )
+    }
+
+    /// Wie [`FakeServer::start`], mit dem Fake hinter `humanitl setup`
+    /// (GitHub #240): Installationen mit Platzhaltern, `Onboarding` mit
+    /// ihrem Stand und das Protokoll jeder Anfrage.
+    pub fn start_with_setup(harness: &Harness, tweaks: SetupTweaks) -> (Self, SetupFake) {
+        let fake = setup::setup_fake(tweaks);
+        let server = Self::start_with(
+            harness,
+            Tweaks {
+                setup: Some(Arc::clone(&fake)),
+                ..Tweaks::default()
+            },
+        );
+        (server, fake)
     }
 
     /// Wie [`FakeServer::start`], aber `Projects.cleanup_plan` liefert einen
@@ -527,11 +547,19 @@ impl FakeServer {
                             tracking: tweaks.tracking,
                             status: tweaks.status,
                             terminal_sizes: sizes,
+                            setup: tweaks.setup.clone(),
                         }),
                         token,
                     ));
+                    let refuse_onboarding = tweaks
+                        .setup
+                        .as_ref()
+                        .is_some_and(|fake| setup::lock(fake).unimplemented());
                     let _ = tonic::transport::Server::builder()
-                        .add_service(service)
+                        .add_service(setup::Gate {
+                            inner: service,
+                            refuse_onboarding,
+                        })
                         .serve_with_incoming_shutdown(
                             tonic::codegen::tokio_stream::wrappers::UnixListenerStream::new(
                                 listener,
@@ -743,6 +771,8 @@ struct SilentExport {
     status: StatusKind,
     /// Die Größen aus `Open` und `Resize`.
     terminal_sizes: TerminalSizes,
+    /// Der Fake hinter `humanitl setup` (GitHub #240).
+    setup: Option<SetupFake>,
 }
 
 impl SilentExport {
@@ -1251,10 +1281,33 @@ impl DaemonApi for SilentExport {
         self.inner.get_session_summary(request).await
     }
     async fn llm_key(&self, request: v1::LlmKeyRequest) -> Result<v1::LlmKeyStatus, Diagnostic> {
+        if let Some(fake) = &self.setup
+            && let Some(status) = setup::llm_key(fake, &request)
+        {
+            return Ok(status);
+        }
         self.inner.llm_key(request).await
     }
     async fn agents(&self, request: v1::AgentsRequest) -> Result<v1::AgentsStatus, Diagnostic> {
+        if let Some(fake) = &self.setup {
+            return setup::agents(fake, &self.inner, request).await;
+        }
         self.inner.agents(request).await
+    }
+    async fn onboarding(
+        &self,
+        request: v1::OnboardingRequest,
+    ) -> Result<v1::OnboardingStatus, Diagnostic> {
+        if let Some(fake) = &self.setup {
+            return setup::onboarding(fake, &self.inner, request).await;
+        }
+        // Wie vorher: ohne den Fake von `setup` kein Stand (`IPC_006`).
+        Err(Diagnostic::builder(
+            humanitl_core::diagnostics::codes::IPC_006,
+            humanitl_core::Severity::Error,
+        )
+        .why("this fake background service has no first-run setup".to_owned())
+        .build())
     }
     async fn llm_servers(
         &self,

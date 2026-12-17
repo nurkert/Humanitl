@@ -124,6 +124,7 @@ pub fn take_special(screen: &mut SettingsScreen, row: Option<String>, answer: An
         | Answer::Written
         | Answer::Saved(_)
         | Answer::Changed(_)
+        | Answer::Onboarding(_)
         | Answer::LiveEnded => None,
     };
     let Some(row) = row else {

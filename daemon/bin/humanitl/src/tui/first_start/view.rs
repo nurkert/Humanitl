@@ -118,10 +118,11 @@ fn reason(reasons: &[v1::Diagnostic]) -> String {
         .unwrap_or_default()
 }
 
-/// Der Inhalt, Zeile für Zeile, nach Anzeigebreite umbrochen.
-struct Body {
+/// Der Inhalt, Zeile für Zeile, nach Anzeigebreite umbrochen; auch der
+/// Bildschirm von `humanitl setup` (GitHub #240) schreibt damit.
+pub(crate) struct Body {
     /// Die Zeilen.
-    lines: Vec<Line<'static>>,
+    pub(crate) lines: Vec<Line<'static>>,
     /// Die Breite, in die umbrochen wird.
     width: usize,
     /// Die Zeile, die sichtbar bleiben muss: der Fokus.
@@ -130,7 +131,7 @@ struct Body {
 
 impl Body {
     /// Ein leerer Inhalt für `width` Zellen.
-    const fn new(width: usize) -> Self {
+    pub(crate) const fn new(width: usize) -> Self {
         Self {
             lines: Vec::new(),
             width,
@@ -139,18 +140,18 @@ impl Body {
     }
 
     /// Eine leere Zeile.
-    fn blank(&mut self) {
+    pub(crate) fn blank(&mut self) {
         self.lines.push(Line::raw(""));
     }
 
     /// Merkt die nächste Zeile als die, die sichtbar bleiben muss.
-    const fn mark_focus(&mut self) {
+    pub(crate) const fn mark_focus(&mut self) {
         self.focus = self.lines.len();
     }
 
     /// Ein Text, nach Wörtern umbrochen, jede Zeile mit `indent` Zellen
     /// Einzug.
-    fn text(&mut self, text: &str, style: Style, indent: usize) {
+    pub(crate) fn text(&mut self, text: &str, style: Style, indent: usize) {
         let words = text
             .split_whitespace()
             .map(|word| Span::styled(word.to_owned(), style))
@@ -160,7 +161,7 @@ impl Body {
 
     /// Spannen nebeneinander, getrennt durch `gap`, umbrochen vor einer
     /// Spanne, die nicht mehr passt.
-    fn spans(&mut self, spans: Vec<Span<'static>>, indent: usize, gap: &'static str) {
+    pub(crate) fn spans(&mut self, spans: Vec<Span<'static>>, indent: usize, gap: &'static str) {
         let room = self.width.saturating_sub(indent).max(1);
         let mut row: Vec<Span<'static>> = Vec::new();
         let mut used = 0;
@@ -191,7 +192,7 @@ impl Body {
 
     /// Wie weit nach unten geschoben wird, damit der Fokus in `height`
     /// Zeilen sichtbar ist.
-    fn offset(&self, height: usize) -> usize {
+    pub(crate) fn offset(&self, height: usize) -> usize {
         if height == 0 || self.lines.len() <= height {
             return 0;
         }

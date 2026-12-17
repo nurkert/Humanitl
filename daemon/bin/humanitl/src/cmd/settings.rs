@@ -224,23 +224,43 @@ async fn restart(ctx: &Context) -> String {
 pub struct Worker {
     /// Beantwortet die Anfragen.
     calls: tokio::task::JoinHandle<()>,
-    /// Reicht `ConfigChanged` weiter.
-    events: tokio::task::JoinHandle<()>,
+    /// Reicht `ConfigChanged` weiter; `None` für eine Leitung ohne Strom
+    /// ([`spawn_calls`]).
+    events: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl Drop for Worker {
     fn drop(&mut self) {
         self.calls.abort();
-        self.events.abort();
+        if let Some(events) = &self.events {
+            events.abort();
+        }
     }
 }
 
 /// Eine Leitung an `client`.
 #[must_use]
 pub fn spawn(client: Client) -> (Link, Worker) {
+    let events_client = client.clone();
+    let (link, replies, mut worker) = spawn_with_replies(client);
+    worker.events = Some(tokio::spawn(watch(events_client, replies)));
+    (link, worker)
+}
+
+/// Eine Leitung an `client`, die nur Anfragen beantwortet und den
+/// Ereignisstrom nicht liest: `humanitl setup` (GitHub #240) fragt nur, was
+/// es zeigt, und abonniert nichts.
+#[must_use]
+pub fn spawn_calls(client: Client) -> (Link, Worker) {
+    let (link, _replies, worker) = spawn_with_replies(client);
+    (link, worker)
+}
+
+/// Der Auftrag, der die Anfragen beantwortet, und ein zweiter Absender für
+/// Antworten.
+fn spawn_with_replies(client: Client) -> (Link, std::sync::mpsc::Sender<Reply>, Worker) {
     let (link, far) = link::pair();
     let Far { mut calls, replies } = far;
-    let events_client = client.clone();
     let event_replies = replies.clone();
     let calls = tokio::spawn(async move {
         let mut client = client;
@@ -257,8 +277,14 @@ pub fn spawn(client: Client) -> (Link, Worker) {
             }
         }
     });
-    let events = tokio::spawn(watch(events_client, event_replies));
-    (link, Worker { calls, events })
+    (
+        link,
+        event_replies,
+        Worker {
+            calls,
+            events: None,
+        },
+    )
 }
 
 /// Eine Anfrage über gRPC.
@@ -305,6 +331,9 @@ async fn execute(client: &mut Client, request: Request) -> Result<Answer, Diagno
             Answer::Agents(client.agents(asked).await.map_err(fail)?.into_inner())
         }
         Request::GetInfo => Answer::Info(client.get_info(()).await.map_err(fail)?.into_inner()),
+        Request::Onboarding(asked) => {
+            Answer::Onboarding(client.onboarding(asked).await.map_err(fail)?.into_inner())
+        }
         Request::Update(asked) => {
             let mut stream = client.update(asked).await.map_err(fail)?.into_inner();
             loop {

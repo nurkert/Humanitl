@@ -426,6 +426,7 @@ impl Fake {
                 ..v1::Info::default()
             })),
             Request::Update(_) => Ok(Answer::Update(v1::UpdateStatus::default())),
+            Request::Onboarding(_) => Ok(Answer::Onboarding(v1::OnboardingStatus::default())),
         };
         self.calls.push(call.request);
         Reply {
@@ -475,7 +476,7 @@ impl Fake {
                 Request::Agents(asked) => {
                     !matches!(asked.op, Some(v1::agents_request::Op::Status(_)))
                 }
-                Request::SetConfig(_) => true,
+                Request::SetConfig(_) | Request::Onboarding(_) => true,
             })
             .count()
     }

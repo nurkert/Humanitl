@@ -116,6 +116,7 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl projects proposal`](#humanitl-projects-proposal) Show the start proposal for a folder
 - [`humanitl app`](#humanitl-app) Open the start window of the desktop app, with a folder preselected
 - [`humanitl settings`](#humanitl-settings) Show and change every setting in a full-screen view
+- [`humanitl setup`](#humanitl-setup) Set up Humanitl: isolation level, agents, install and sign-in
 
 ## Configuration flags
 
@@ -149,6 +150,7 @@ Inspect:
   projects   List, show and clean up known projects
   doctor     Check this machine: one line per precondition, with a fix
 Set up and maintain:
+  setup      Set up Humanitl: isolation level, agents, install and sign-in
   settings   Show and change every setting in a full-screen view
   config     Show, set and edit the configuration
   llm        Find, test and choose model servers and their keys
@@ -3938,6 +3940,56 @@ Options:
 
   -q, --quiet
           Only the result, no notes
+
+      --profile <NAME>
+          Use this profile (or that sandbox profile)
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## humanitl setup
+
+```text
+Set up Humanitl: isolation level, agents, install and sign-in.
+
+The same walk as the first start of the desktop app, on a full-screen view when stdin and stdout are a terminal: welcome, isolation level (the recommended one preselected), agents (the ones found on this computer marked, each from this computer or installed in isolation), install and sign-in, then the ready line with `humanitl go <agent>`. The level only ever raises the settings, never lowers them. An access key is typed without echo; a sign-in with a code runs in the agent's own login, where its page is printed, never opened. Esc, q and Ctrl+C end the walk: nothing is finished, and a running install keeps running in the background service (`humanitl agents status`). Without a terminal, or with --json, nothing is asked: the flags carry the choice, without --level the recommended level is taken, without --agent no agent is installed, and sign-in is left to `humanitl agents login <agent>`. On a machine already set up the command shows the state and asks whether to walk again; --again does it without asking. A bare `humanitl` on a terminal of a machine not set up offers this walk.
+
+Usage: humanitl setup [OPTIONS]
+
+Options:
+      --json
+          Machine-readable output, one JSON value
+
+      --level <LEVEL>
+          The isolation level; without it the recommended one
+
+          Possible values: policy, namespaces, kernel.
+
+      --agent <AGENT>
+          An agent to set up, such as `claude`; repeat for more
+
+      --config <PATH>
+          Read this config file instead of the usual one
+
+      --source <SOURCE>
+          `host` or `depot` for the --agent before it; before any --agent, for all.
+
+          `host` (the program on this computer) or `depot` (installed in isolation), for the --agent right before it; given before every --agent, for all of them. Without it an agent found on this computer stays there, any other is installed in isolation.
+
+          Possible values: host, depot.
+
+  -v, --verbose...
+          Explain what is happening; repeat for more
+
+  -q, --quiet
+          Only the result, no notes
+
+      --skip
+          Finish with the level of today and set up no agent
+
+      --again
+          Walk again on a machine already set up, without asking first
 
       --profile <NAME>
           Use this profile (or that sandbox profile)

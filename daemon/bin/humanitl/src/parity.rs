@@ -33,6 +33,8 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.Agents", "agents source"),
     ("Humanitl.Agents", "agents status"),
     ("Humanitl.Agents", "agents update"),
+    // Die erste Einrichtung schreibt Quellen und installiert (GitHub #240).
+    ("Humanitl.Agents", "setup"),
     ("Humanitl.Audit", "audit export"),
     ("Humanitl.Audit", "audit verify"),
     ("Humanitl.Decide", "flows decide"),
@@ -59,6 +61,7 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.ListFlows", "flows list"),
     ("Humanitl.LlmKey", "llm key remove"),
     ("Humanitl.LlmKey", "llm key set"),
+    ("Humanitl.LlmKey", "setup"),
     ("Humanitl.LlmKey", "llm key status"),
     ("Humanitl.LlmServers", "llm server add"),
     ("Humanitl.LlmServers", "llm server assign"),
@@ -69,6 +72,10 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.LlmServers", "llm server rm"),
     ("Humanitl.LlmServers", "llm server unassign"),
     ("Humanitl.LlmServers", "llm server use"),
+    // Der erste Lauf (GitHub #231) im Terminal (GitHub #240).
+    ("Humanitl.Onboarding", "setup"),
+    ("Humanitl.Onboarding", "setup --again"),
+    ("Humanitl.Onboarding", "setup --skip"),
     ("Humanitl.ProbeLlm", "llm test"),
     // `humanitl app` gibt den Ordner an die verbundene App (HUM-539).
     ("Humanitl.Projects", "app"),

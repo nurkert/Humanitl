@@ -60,7 +60,7 @@ use crate::cmd::run::{Launch, launch};
 use crate::cmd::{Context, EXIT_USER, Failure, status_diagnostic};
 use crate::splash::{self, Palette};
 
-mod first_start;
+pub(crate) mod first_start;
 mod rejoin;
 pub(crate) use first_start::{Next, first_start, signalled};
 pub(crate) use rejoin::{Here, rejoin};

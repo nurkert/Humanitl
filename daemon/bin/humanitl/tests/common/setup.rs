@@ -1,0 +1,380 @@
+//! Der Fake hinter `humanitl setup` (GitHub #240): Installationen mit
+//! Platzhaltern statt Programmen eines Anbieters, Anmeldung über `LlmKey`,
+//! und ein Protokoll jeder Anfrage an `Agents`, `LlmKey` und `Onboarding`.
+//!
+//! Eine Installation läuft zwei Fragen nach ihrem Stand lang und ist dann
+//! fertig, mit der Version `1.0.0-stand-in`; die erste eines Agenten aus
+//! [`SetupTweaks::fail_first`] scheitert mit `AGENT_011`. Mit
+//! [`SetupTweaks::endless`] endet keine. Nichts davon lädt oder startet ein
+//! Programm.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use humanitl_core::Diagnostic;
+use humanitl_core::diagnostics::codes;
+use humanitl_ipc::fake::FakeDaemon;
+use humanitl_ipc::{DaemonApi, v1};
+
+/// Wie der Fake von `setup` abweicht.
+#[derive(Clone, Debug, Default)]
+pub struct SetupTweaks {
+    /// Die erste Installation dieser Agenten scheitert.
+    pub fail_first: Vec<&'static str>,
+    /// Keine Installation endet.
+    pub endless: bool,
+    /// Die Strecke lief schon, mit der Stufe `namespaces`.
+    pub finished: bool,
+    /// `Onboarding` antwortet `UNIMPLEMENTED`, wie ein Dienst vor 1.70.
+    pub unimplemented: bool,
+    /// Kein Backend dieser Stufen startet: Die Liste nennt jedes als nicht
+    /// verfügbar, mit einem Grund.
+    pub unstartable: Vec<v1::IsolationLevel>,
+}
+
+/// Ein Wartungslauf des Fakes.
+#[derive(Clone, Debug)]
+struct Run {
+    sandbox: String,
+    task: String,
+    /// Wie oft nach ihm gefragt wurde.
+    polls: u32,
+    /// Ob er scheitert.
+    fails: bool,
+    /// `running`, `done` oder `failed`.
+    state: String,
+}
+
+/// Was der Fake weiß und mitschreibt.
+#[derive(Debug, Default)]
+pub struct SetupState {
+    /// Jede Anfrage an `Agents`, `LlmKey` und `Onboarding`, in Reihenfolge,
+    /// als kurze Zeile (`agents.install pi`, `onboarding.finish namespaces`).
+    pub calls: Vec<String>,
+    /// Jeder gespeicherte Schlüssel: Agent und Schlüssel.
+    pub keys: Vec<(String, String)>,
+    tweaks: SetupTweaks,
+    attempts: BTreeMap<String, u32>,
+    installed: BTreeSet<String>,
+    signed: BTreeSet<String>,
+    sources: BTreeMap<String, String>,
+    runs: BTreeMap<String, Run>,
+    started: bool,
+    next: u32,
+}
+
+/// Der geteilte Stand.
+pub type SetupFake = Arc<Mutex<SetupState>>;
+
+/// Ein neuer Stand mit diesen Abweichungen.
+pub fn setup_fake(tweaks: SetupTweaks) -> SetupFake {
+    Arc::new(Mutex::new(SetupState {
+        tweaks,
+        ..SetupState::default()
+    }))
+}
+
+/// Liest den Stand.
+pub fn lock(fake: &SetupFake) -> std::sync::MutexGuard<'_, SetupState> {
+    fake.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Die Version jeder Installation des Fakes.
+pub const VERSION: &str = "1.0.0-stand-in";
+
+impl SetupState {
+    /// Ob `Onboarding` `UNIMPLEMENTED` antwortet.
+    pub const fn unimplemented(&self) -> bool {
+        self.tweaks.unimplemented
+    }
+
+    /// Jede Frage nach dem Stand bringt laufende Installationen weiter.
+    fn advance(&mut self) {
+        let endless = self.tweaks.endless;
+        let mut installed = Vec::new();
+        for (agent, run) in &mut self.runs {
+            if run.state != "running" || endless {
+                continue;
+            }
+            run.polls += 1;
+            if run.polls >= 2 {
+                if run.fails {
+                    "failed".clone_into(&mut run.state);
+                } else {
+                    "done".clone_into(&mut run.state);
+                    installed.push(agent.clone());
+                }
+            }
+        }
+        self.installed.extend(installed);
+    }
+
+    /// Der Lauf von `agent` in der Wire-Form.
+    fn maintenance(&self, agent: &str) -> Option<v1::AgentMaintenance> {
+        let run = self.runs.get(agent)?;
+        let failed = run.state == "failed";
+        Some(v1::AgentMaintenance {
+            sandbox_id: run.sandbox.clone(),
+            task: run.task.clone(),
+            state: run.state.clone(),
+            version: if run.state == "done" {
+                VERSION.to_owned()
+            } else {
+                String::new()
+            },
+            progress: if run.state == "running" {
+                format!("stand-in installer: step {}", run.polls + 1)
+            } else {
+                String::new()
+            },
+            diagnostics: if failed {
+                vec![humanitl_ipc::diagnostic_to_proto(
+                    &Diagnostic::builder(codes::AGENT_011, humanitl_core::Severity::Error)
+                        .why(format!(
+                            "the stand-in installer of {agent} failed on purpose; nothing was \
+                             taken over"
+                        ))
+                        .build(),
+                )]
+            } else {
+                Vec::new()
+            },
+            ..v1::AgentMaintenance::default()
+        })
+    }
+
+    /// Trägt Depot, Anmeldung, Quelle und Lauf in eine Antwort von
+    /// `Agents` ein.
+    fn patch_agents(&self, status: &mut v1::AgentsStatus) {
+        for entry in &mut status.agents {
+            if self.installed.contains(&entry.agent) {
+                VERSION.clone_into(&mut entry.version);
+            }
+            entry.logged_in = self.signed.contains(&entry.agent);
+            if let Some(source) = self.sources.get(&entry.agent) {
+                entry.source.clone_from(source);
+            }
+            entry.maintenance = self.maintenance(&entry.agent);
+        }
+    }
+
+    /// Dasselbe für eine Antwort von `Onboarding`.
+    fn patch_onboarding(&self, status: &mut v1::OnboardingStatus) {
+        for entry in &mut status.agents {
+            if self.installed.contains(&entry.agent) {
+                entry.presence = v1::OnboardingPresence::Depot as i32;
+            }
+            entry.signed_in = self.signed.contains(&entry.agent);
+            entry.maintenance = self.maintenance(&entry.agent);
+        }
+    }
+}
+
+/// Der Name einer Stufe der Wire-Form.
+fn level_word(raw: i32) -> String {
+    humanitl_ipc::onboarding::level_of(raw).map_or_else(
+        || "unspecified".to_owned(),
+        |level| level.as_str().to_owned(),
+    )
+}
+
+/// `Agents` mit dem Stand des Fakes.
+pub async fn agents(
+    fake: &SetupFake,
+    inner: &FakeDaemon,
+    request: v1::AgentsRequest,
+) -> Result<v1::AgentsStatus, Diagnostic> {
+    let status_op = v1::AgentsRequest {
+        op: Some(v1::agents_request::Op::Status(
+            v1::agents_request::Status::default(),
+        )),
+    };
+    let mut status = inner.agents(status_op).await?;
+    let mut state = lock(fake);
+    match request.op {
+        Some(v1::agents_request::Op::Status(asked)) => {
+            state.calls.push(format!(
+                "agents.status check_versions={}",
+                asked.check_versions
+            ));
+            state.advance();
+        }
+        Some(v1::agents_request::Op::SetSource(set)) => {
+            state
+                .calls
+                .push(format!("agents.set_source {} {}", set.agent, set.source));
+            state.sources.insert(set.agent, set.source);
+        }
+        Some(v1::agents_request::Op::Install(wish)) => {
+            state.calls.push(format!("agents.install {}", wish.agent));
+            let attempt = state.attempts.entry(wish.agent.clone()).or_default();
+            *attempt += 1;
+            let fails = *attempt == 1 && state.tweaks.fail_first.contains(&wish.agent.as_str());
+            state.next += 1;
+            let run = Run {
+                sandbox: format!("maintenance-{}", state.next),
+                task: "install".to_owned(),
+                polls: 0,
+                fails,
+                state: "running".to_owned(),
+            };
+            state.runs.insert(wish.agent, run);
+        }
+        Some(v1::agents_request::Op::Login(wish)) => {
+            state.calls.push(format!("agents.login {}", wish.agent));
+            return Err(
+                Diagnostic::builder(codes::IPC_006, humanitl_core::Severity::Error)
+                    .why("the fake background service runs no sign-in".to_owned())
+                    .build(),
+            );
+        }
+        Some(other) => {
+            state.calls.push(format!("agents.other {other:?}"));
+            return Err(
+                Diagnostic::builder(codes::IPC_006, humanitl_core::Severity::Error)
+                    .why("the fake background service does not do this".to_owned())
+                    .build(),
+            );
+        }
+        None => {}
+    }
+    state.patch_agents(&mut status);
+    Ok(status)
+}
+
+/// `LlmKey` mit `agent`: merkt den Schlüssel und zählt den Agenten als
+/// angemeldet.
+pub fn llm_key(fake: &SetupFake, request: &v1::LlmKeyRequest) -> Option<v1::LlmKeyStatus> {
+    if request.agent.trim().is_empty() {
+        return None;
+    }
+    let mut state = lock(fake);
+    let agent = request.agent.trim().to_owned();
+    match &request.op {
+        Some(v1::llm_key_request::Op::Set(set)) => {
+            state.calls.push(format!("llm_key.set {agent}"));
+            state.keys.push((agent.clone(), set.key.clone()));
+            state.signed.insert(agent.clone());
+        }
+        _ => state.calls.push(format!("llm_key.other {agent}")),
+    }
+    Some(v1::LlmKeyStatus {
+        set: state.signed.contains(&agent),
+        key_ref: format!("keyring:humanitl/agent-{agent}"),
+        ..v1::LlmKeyStatus::default()
+    })
+}
+
+/// `Onboarding` des Fakes mit dem Stand von `setup`.
+pub async fn onboarding(
+    fake: &SetupFake,
+    inner: &FakeDaemon,
+    request: v1::OnboardingRequest,
+) -> Result<v1::OnboardingStatus, Diagnostic> {
+    let first = {
+        let mut state = lock(fake);
+        let first = !state.started && state.tweaks.finished;
+        state.started = true;
+        match &request.op {
+            Some(v1::onboarding_request::Op::Status(asked)) => {
+                state
+                    .calls
+                    .push(format!("onboarding.status {}", level_word(asked.level)));
+                state.advance();
+            }
+            Some(v1::onboarding_request::Op::Finish(asked)) => state
+                .calls
+                .push(format!("onboarding.finish {}", level_word(asked.level))),
+            Some(v1::onboarding_request::Op::Reset(_)) => {
+                state.calls.push("onboarding.reset".to_owned());
+            }
+            None => {}
+        }
+        first
+    };
+    if first {
+        inner
+            .onboarding(v1::OnboardingRequest {
+                op: Some(v1::onboarding_request::Op::Finish(
+                    v1::onboarding_request::Finish {
+                        level: v1::IsolationLevel::Namespaces as i32,
+                    },
+                )),
+            })
+            .await?;
+    }
+    let mut status = inner.onboarding(request).await?;
+    let state = lock(fake);
+    state.patch_onboarding(&mut status);
+    if let Some(list) = status.backends.as_mut() {
+        for backend in &mut list.backends {
+            if state
+                .tweaks
+                .unstartable
+                .iter()
+                .any(|level| *level as i32 == backend.isolation_level)
+            {
+                backend.available = false;
+                backend.selected = false;
+                backend.diagnostics = vec![v1::Diagnostic {
+                    code: "SANDBOX_045".to_owned(),
+                    why: "this stand-in computer has no KVM".to_owned(),
+                    ..v1::Diagnostic::default()
+                }];
+            }
+        }
+    }
+    drop(state);
+    Ok(status)
+}
+
+/// Der Dienst vor dem gRPC-Server: mit `refuse_onboarding` antwortet
+/// `Onboarding` mit `UNIMPLEMENTED`, wie ein Dienst, der die RPC nicht kennt;
+/// alles andere geht unverändert durch.
+#[derive(Clone)]
+pub struct Gate<S> {
+    /// Der Dienst.
+    pub inner: S,
+    /// Ob `Onboarding` fehlt.
+    pub refuse_onboarding: bool,
+}
+
+/// Der Pfad der RPC auf der Leitung.
+const ONBOARDING_PATH: &str = "/humanitl.v1.Humanitl/Onboarding";
+
+impl<S, B> tonic::codegen::Service<tonic::codegen::http::Request<B>> for Gate<S>
+where
+    S: tonic::codegen::Service<
+            tonic::codegen::http::Request<B>,
+            Response = tonic::codegen::http::Response<tonic::body::Body>,
+            Error = std::convert::Infallible,
+            Future = tonic::codegen::BoxFuture<
+                tonic::codegen::http::Response<tonic::body::Body>,
+                std::convert::Infallible,
+            >,
+        >,
+{
+    type Response = tonic::codegen::http::Response<tonic::body::Body>;
+    type Error = std::convert::Infallible;
+    type Future = tonic::codegen::BoxFuture<Self::Response, Self::Error>;
+
+    fn poll_ready(
+        &mut self,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: tonic::codegen::http::Request<B>) -> Self::Future {
+        if self.refuse_onboarding && request.uri().path() == ONBOARDING_PATH {
+            return Box::pin(async {
+                Ok(tonic::Status::unimplemented("Onboarding is not known here").into_http())
+            });
+        }
+        self.inner.call(request)
+    }
+}
+
+impl<S: tonic::server::NamedService> tonic::server::NamedService for Gate<S> {
+    const NAME: &'static str = S::NAME;
+}
