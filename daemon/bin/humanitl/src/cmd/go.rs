@@ -35,6 +35,12 @@
 //!    Änderungen eines beendeten Laufs fragt es vor dem nächsten Start ab
 //!    ([`rejoin()`]).
 //!
+//! 7. **Auf dem Weg bereit** (GitHub #242): Fehlt dem genannten Agenten
+//!    die Installation oder die Anmeldung, bietet eine Zeile an einem
+//!    Terminal beides an, bevor irgendetwas startet ([`on_the_way`]).
+//!    `humanitl claude` ist derselbe Befehl wie `humanitl go claude`
+//!    ([`crate::cli::parse`]).
+//!
 //! Der Befehl entscheidet nichts selbst (ADR-018): Ob die Kernel-Stufe geht,
 //! welcher Ordnermodus gilt und was die Projektwahl sagt, entscheidet der
 //! Daemon. Die Kennung des Agenten prüft `go` vor dem Verbinden gegen
@@ -61,6 +67,7 @@ use crate::cmd::{Context, EXIT_USER, Failure, status_diagnostic};
 use crate::splash::{self, Palette};
 
 pub(crate) mod first_start;
+mod on_the_way;
 mod rejoin;
 pub(crate) use first_start::{Next, first_start, signalled};
 pub(crate) use rejoin::{Here, rejoin};
@@ -91,6 +98,13 @@ pub async fn run(ctx: &Context, args: &GoArgs) -> Result<u8, Failure> {
     let program = args.agent.as_deref().map(agent_program).transpose()?;
     let (start_ctx, folder) = for_this_start(ctx, args)?;
     let ctx = &start_ctx;
+    // Fehlt dem genannten Agenten Installation oder Anmeldung, an einem
+    // Terminal die Frage danach, vor Ladeanimation und Start (GitHub #242).
+    if let Some(agent) = &args.agent
+        && let Some(code) = Box::pin(on_the_way::prepare(ctx, agent, &again(agent, args))).await?
+    {
+        return Ok(code);
+    }
     let run_args = RunArgs {
         cmd: command(program, &args.cmd),
         disposable: args.disposable,
@@ -119,6 +133,28 @@ pub async fn run(ctx: &Context, args: &GoArgs) -> Result<u8, Failure> {
         }
     }
     Ok(code)
+}
+
+/// Der Befehl für den nächsten Versuch nach einem Fehlschlag auf dem Weg
+/// (GitHub #242): `humanitl <agent>` mit den Schaltern dieses Aufrufs, die
+/// den Start bestimmen. `--dir` steht da, wie es getippt wurde.
+fn again(agent: &str, args: &GoArgs) -> String {
+    let mut words = vec!["humanitl".to_owned(), agent.to_owned()];
+    if let Some(dir) = &args.dir {
+        words.push("--dir".to_owned());
+        words.push(first_start::shell_word(dir.as_os_str().as_encoded_bytes()));
+    }
+    for (on, switch) in [
+        (args.disposable, "--disposable"),
+        (args.rw, "--rw"),
+        (args.ro, "--ro"),
+        (args.kernel, "--kernel"),
+    ] {
+        if on {
+            words.push(switch.to_owned());
+        }
+    }
+    words.join(" ")
 }
 
 /// Das Programm des Agenten `id`, wie sein Adapter es nennt.
@@ -429,6 +465,34 @@ mod tests {
             );
         }
         assert_eq!(agent_program("claude").expect("known"), "claude");
+    }
+
+    /// Der nächste Versuch nach einem Fehlschlag auf dem Weg behält die
+    /// Schalter, die den Start bestimmen (GitHub #242).
+    #[test]
+    fn the_retry_keeps_the_switches_of_the_start() {
+        let args = GoArgs {
+            agent: Some("pi".to_owned()),
+            dir: Some(PathBuf::from("my project")),
+            disposable: false,
+            rw: false,
+            ro: true,
+            kernel: true,
+            yes: true,
+            cmd: Vec::new(),
+        };
+        assert_eq!(
+            again("pi", &args),
+            "humanitl pi --dir 'my project' --ro --kernel"
+        );
+        let bare = GoArgs {
+            dir: None,
+            ro: false,
+            kernel: false,
+            disposable: true,
+            ..args
+        };
+        assert_eq!(again("pi", &bare), "humanitl pi --disposable");
     }
 
     #[test]

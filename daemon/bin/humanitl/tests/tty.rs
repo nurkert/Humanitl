@@ -2609,3 +2609,184 @@ fn bare_humanitl_offers_nothing_on_a_finished_machine_or_an_older_service() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// `humanitl <agent>`: installieren und anmelden auf dem Weg (GitHub #242)
+// ---------------------------------------------------------------------------
+
+/// Die Anfragen an `Onboarding`, `Agents` und `LlmKey`, die etwas schreiben
+/// oder einen Anbieter fragen lassen.
+#[cfg(target_os = "linux")]
+fn writes(fake: &common::SetupFake) -> Vec<String> {
+    common::setup_state(fake)
+        .calls
+        .iter()
+        .filter(|call| {
+            !call.starts_with("onboarding.status") && *call != "agents.status check_versions=false"
+        })
+        .cloned()
+        .collect()
+}
+
+/// Ein Rechner, dessen Einrichtung nie lief, und pi, das nirgends liegt:
+/// `humanitl pi` fragt einmal; vor dem Ja schreibt nichts und fragt nichts
+/// einen Anbieter. Ja installiert pi in Isolation, liest den Schlüssel
+/// verdeckt und speichert ihn, schließt die Einrichtung genau einmal mit der
+/// Stufe von heute ab, und erst dann startet die Sitzung und bekommt das
+/// Terminal.
+///
+/// Mutation proof: dropping the `finish` step in `on_the_way::carry_out`
+/// fails the finish assertion; dropping the sign-in step never shows the
+/// key prompt and the test times out on it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_agent_word_installs_signs_in_and_finishes_on_a_fresh_machine() {
+    let harness = Harness::new();
+    let (server, fake) = FakeServer::start_with_setup(&harness, common::SetupTweaks::default());
+    let pty = sized_pty();
+    let before = termios(&pty);
+    let mut child = humanitl_at(&harness, &pty, &["pi", "--yes"]);
+    wait_for_text(
+        &mut child,
+        &pty,
+        "pi is not set up yet. Install and sign in now? [Y/n]",
+    );
+    assert!(writes(&fake).is_empty(), "before yes: {:?}", writes(&fake));
+    pty.write(b"\r");
+    wait_for_text(&mut child, &pty, "access key (input hidden): ");
+    assert!(
+        server.starts().is_empty(),
+        "nothing starts before the sign-in"
+    );
+    pty.write(b"sk-stand-in-key-242\r");
+    wait_for_raw(&mut child, &pty);
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    assert_eq!(termios(&pty), before, "the terminal is as before");
+
+    let said = String::from_utf8_lossy(&pty.read()).into_owned();
+    assert!(!said.contains("sk-stand-in-key-242"), "the key was shown");
+    assert!(
+        said.contains("pi is installed in isolation, version 1.0.0-stand-in"),
+        "{said:?}"
+    );
+    // Die Stufe von heute ist die, an der `go` vor der Frage gemessen hat
+    // (`onboarding.status <stufe>`); auf einem Rechner ohne Kernel-Stufe
+    // `namespaces`.
+    let today = common::setup_state(&fake)
+        .calls
+        .iter()
+        .find_map(|call| {
+            call.strip_prefix("onboarding.status ")
+                .filter(|level| *level != "unspecified")
+                .map(ToOwned::to_owned)
+        })
+        .expect("measured at today's level");
+    assert_eq!(
+        writes(&fake),
+        [
+            "agents.set_source pi depot".to_owned(),
+            "agents.install pi".to_owned(),
+            "llm_key.set pi".to_owned(),
+            format!("onboarding.finish {today}"),
+        ],
+        "{said:?}"
+    );
+    assert_eq!(
+        common::setup_state(&fake).keys,
+        [("pi".to_owned(), "sk-stand-in-key-242".to_owned())]
+    );
+    let starts = server.starts();
+    assert_eq!(starts.len(), 1, "{starts:?}");
+}
+
+/// Ein eingerichteter Rechner, `OpenCode` nicht installiert: Ja installiert
+/// und startet; kein `finish`, keine Anmeldung (`OpenCode` fragt beim ersten
+/// Start selbst).
+///
+/// Mutation proof: offering `finish` regardless of `finished` sends
+/// `onboarding.finish` and fails the call list.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_agent_word_installs_and_starts_on_a_set_up_machine() {
+    let harness = Harness::new();
+    let (server, fake) = FakeServer::start_with_setup(
+        &harness,
+        common::SetupTweaks {
+            finished: true,
+            ..common::SetupTweaks::default()
+        },
+    );
+    let pty = sized_pty();
+    let mut child = humanitl_at(&harness, &pty, &["opencode", "--yes"]);
+    wait_for_text(
+        &mut child,
+        &pty,
+        "OpenCode is not installed yet. Install it now? [Y/n]",
+    );
+    pty.write(b"y\r");
+    wait_for_raw(&mut child, &pty);
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    assert_eq!(
+        writes(&fake),
+        [
+            "agents.set_source opencode depot",
+            "agents.install opencode"
+        ]
+    );
+    assert_eq!(server.starts().len(), 1);
+}
+
+/// Eine Installation, die scheitert: ihr Grund, der Befehl für den nächsten
+/// Versuch, Exit 1, kein Start und kein `finish`. Ein Nein lässt alles, wie
+/// es ist, und startet wie vorher.
+///
+/// Mutation proof: ignoring the failed run in `on_the_way::install` starts
+/// the session and fails the start count.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_install_on_the_way_starts_nothing_and_no_changes_nothing() {
+    let harness = Harness::new();
+    let (server, fake) = FakeServer::start_with_setup(
+        &harness,
+        common::SetupTweaks {
+            fail_first: vec!["opencode"],
+            finished: true,
+            ..common::SetupTweaks::default()
+        },
+    );
+    let pty = sized_pty();
+    let mut child = humanitl_at(&harness, &pty, &["opencode", "--yes"]);
+    wait_for_text(&mut child, &pty, "Install it now? [Y/n]");
+    pty.write(b"\r");
+    assert_eq!(wait_for_exit(&mut child, &pty), 1);
+    let said = String::from_utf8_lossy(&pty.read()).into_owned();
+    assert!(said.contains("failed on purpose"), "{said:?}");
+    assert!(said.contains("humanitl opencode"), "{said:?}");
+    assert!(server.starts().is_empty(), "{:?}", server.starts());
+    assert!(
+        writes(&fake)
+            .iter()
+            .all(|call| !call.starts_with("onboarding.finish")),
+        "{:?}",
+        writes(&fake)
+    );
+
+    // Nein: nichts geschrieben, der Start wie vorher.
+    let pty = sized_pty();
+    let mut child = humanitl_at(&harness, &pty, &["pi", "--yes"]);
+    wait_for_text(&mut child, &pty, "[Y/n]");
+    let written = writes(&fake).len();
+    pty.write(b"n\r");
+    wait_for_raw(&mut child, &pty);
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    assert_eq!(writes(&fake).len(), written, "{:?}", writes(&fake));
+    assert_eq!(server.starts().len(), 1);
+    let said = String::from_utf8_lossy(&pty.read()).into_owned();
+    assert!(
+        said.contains("later: humanitl agents install pi"),
+        "{said:?}"
+    );
+}

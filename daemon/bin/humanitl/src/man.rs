@@ -583,6 +583,11 @@ fn examples() -> Roff {
             "Start Claude Code in the current folder and land in its terminal.",
         ),
         (
+            "humanitl claude",
+            "The same as humanitl go claude; at a terminal, Claude Code is installed and \
+             signed in first when it is not yet, after one question.",
+        ),
+        (
             "humanitl run --ask terminal -- bash",
             "A shell in the sandbox; requests wait for a decision in this terminal.",
         ),

@@ -67,6 +67,13 @@ pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Die Zeile der Abkürzung `humanitl <agent>` in `humanitl --help`
+/// (GitHub #242): Name und Text wie bei einem Unterkommando.
+pub const AGENT_SHORTCUT_HELP: (&str, &str) = (
+    "<agent>",
+    "Same as humanitl go <agent>, such as humanitl claude",
+);
+
 /// Die letzte Zeile von `humanitl --help`: wo die lange Referenz steht.
 pub const MORE_HELP: &str = "More: man humanitl (without a man database: humanitl --man),\n      \
                              humanitl help <command>, humanitl config schema";
@@ -123,7 +130,16 @@ pub enum Cmd {
     /// Start an agent in a project folder and land in its terminal.
     ///
     /// When the agent ends, you choose which changes to keep. `humanitl go
-    /// claude` starts Claude Code in the current folder. A known project
+    /// claude` starts Claude Code in the current folder; `humanitl claude` is
+    /// the same command, with every switch of go, for every agent id that is
+    /// not also the name of a command. At a terminal, an agent that is not
+    /// installed or not signed in yet is offered first, with one question
+    /// ([Y/n]): yes installs it in isolation, runs its sign-in and, on a
+    /// computer that is not set up yet, finishes the setup with today's
+    /// isolation level; then the agent starts. When the agent misses nothing,
+    /// there is no question, and a computer that is not set up yet stays so
+    /// until `humanitl setup` finishes it. Without a terminal or with --json
+    /// nothing is offered or installed. A known project
     /// starts with the settings of this project. The first start in a new
     /// project shows one screen with the defaults of the start proposal:
     /// Enter starts with them, `a` customizes, Esc or q cancels (nothing is
@@ -2159,6 +2175,12 @@ fn root_help_template(cmd: &Command) -> StyledStr {
                 .map(ToString::to_string)
                 .unwrap_or_default();
             let _ = write!(text, "\n  {literal}{name:<width$}{literal:#}  {about}");
+            // Die Abkürzung `humanitl <agent>` steht als eine Zeile direkt
+            // unter `go` (GitHub #242); ein Unterkommando ist sie nicht.
+            if *name == "go" {
+                let (shortcut, about) = AGENT_SHORTCUT_HELP;
+                let _ = write!(text, "\n  {literal}{shortcut:<width$}{literal:#}  {about}");
+            }
         }
     }
     let _ = write!(
@@ -2180,6 +2202,72 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
+    let argv: Vec<OsString> = argv.into_iter().map(Into::into).collect();
+    match parse_exact(argv.clone()) {
+        Err(error) => agent_shortcut(&argv, &error).unwrap_or(Err(error)),
+        parsed => parsed,
+    }
+}
+
+/// `humanitl <agent> …` als `humanitl go <agent> …` (GitHub #242).
+///
+/// Nur, wenn `clap` das Wort als unbekanntes Unterkommando abgelehnt hat und
+/// es die Kennung eines eingebauten Adapters ist, derselben Liste, gegen die
+/// `go` prüft. Ein Unterkommando gewinnt so immer, ein Tippfehler eines
+/// Unterkommandos bleibt der Fehler von `clap`, und nur das eine Wort bekommt
+/// ein `go` davor: Der Rest der Zeile gilt wie unter `go`, die globalen
+/// Schalter davor eingeschlossen.
+///
+/// Das `go` kommt an die Stelle, an der `clap` das Unterkommando sucht: das
+/// erste Vorkommen des Wortes, vor dem nur vollständige globale Schalter
+/// stehen. Ein gleiches Wort davor ist der Wert eines Schalters
+/// (`--profile claude claude`) und bleibt es. Unter einer Gruppe
+/// (`humanitl sandbox pi`) gilt die Abkürzung nicht.
+fn agent_shortcut(
+    argv: &[OsString],
+    error: &clap::Error,
+) -> Option<Result<Invocation, clap::Error>> {
+    use clap::error::ErrorKind;
+
+    let word = unknown_subcommand(error)?;
+    humanitl_sandbox::agent::AdapterRegistry::builtin().get(&word)?;
+    let at = (1..argv.len()).find(|at| {
+        argv[*at] == *word
+            && parse_exact(argv[..*at].to_vec()).is_err_and(|before| {
+                matches!(
+                    before.kind(),
+                    ErrorKind::MissingSubcommand
+                        | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+                )
+            })
+    })?;
+    let mut with_go = argv.to_vec();
+    with_go.insert(at, OsString::from("go"));
+    match parse_exact(with_go) {
+        // Unter einer Gruppe (`humanitl agents claude`) ist `go` selbst
+        // unbekannt: Das Wort war ein Tippfehler eines Unterkommandos dieser
+        // Gruppe, und der Fehler bleibt der für das getippte Wort.
+        Err(failed) if unknown_subcommand(&failed).as_deref() == Some("go") => None,
+        parsed => Some(parsed),
+    }
+}
+
+/// Das Wort, das `clap` als unbekanntes Unterkommando abgelehnt hat.
+#[must_use]
+pub fn unknown_subcommand(error: &clap::Error) -> Option<String> {
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+
+    if error.kind() != ErrorKind::InvalidSubcommand {
+        return None;
+    }
+    match error.get(ContextKind::InvalidSubcommand)? {
+        ContextValue::String(word) => Some(word.clone()),
+        _ => None,
+    }
+}
+
+/// Liest die Kommandozeile genau so, wie sie dasteht.
+fn parse_exact(argv: Vec<OsString>) -> Result<Invocation, clap::Error> {
     let matches = command().try_get_matches_from(argv)?;
     let mut cli = Cli::from_arg_matches(&matches)?;
     if let Cmd::Setup(args) = &mut cli.cmd
@@ -2639,6 +2727,112 @@ mod tests {
                 .iter()
                 .any(|(key, value)| key == "experimental.h2_upstream" && value == "false")
         );
+    }
+
+    /// `humanitl <agent> …` liest sich genau wie `humanitl go <agent> …`,
+    /// mit allen Schaltern von `go` und globalen Schaltern davor und danach
+    /// (GitHub #242).
+    ///
+    /// Mutation proof: returning the original error from `parse` (no
+    /// shortcut) fails every pair with "unrecognized subcommand".
+    #[test]
+    fn an_agent_word_is_the_same_as_go_with_it() {
+        for agent in humanitl_sandbox::agent::AdapterRegistry::builtin().ids() {
+            for (short, long) in [
+                (
+                    vec!["humanitl", agent, "--dir", "X"],
+                    vec!["humanitl", "go", agent, "--dir", "X"],
+                ),
+                (
+                    vec!["humanitl", "--json", agent, "--disposable", "--kernel"],
+                    vec![
+                        "humanitl",
+                        "--json",
+                        "go",
+                        agent,
+                        "--disposable",
+                        "--kernel",
+                    ],
+                ),
+                (
+                    vec![
+                        "humanitl",
+                        "--profile",
+                        agent,
+                        agent,
+                        "--ro",
+                        "--",
+                        "--resume",
+                    ],
+                    vec![
+                        "humanitl",
+                        "--profile",
+                        agent,
+                        "go",
+                        agent,
+                        "--ro",
+                        "--",
+                        "--resume",
+                    ],
+                ),
+                (
+                    vec!["humanitl", agent, "--rw", "--ask", "ui", "--yes"],
+                    vec!["humanitl", "go", agent, "--rw", "--ask", "ui", "--yes"],
+                ),
+            ] {
+                let short =
+                    parse(short.clone()).unwrap_or_else(|error| panic!("{short:?}: {error}"));
+                let long = parse(long).expect("go parses");
+                assert!(matches!(short.cli.cmd, Cmd::Go(_)), "{short:?}");
+                assert_eq!(format!("{short:?}"), format!("{long:?}"));
+            }
+        }
+    }
+
+    /// Ein Unterkommando gewinnt, ein Tippfehler bleibt der Fehler von
+    /// `clap`, ein unbekanntes Wort ebenso, und ein Fehler hinter dem
+    /// Agentenwort ist der Fehler von `go` (GitHub #242).
+    #[test]
+    fn a_subcommand_wins_and_unknown_words_stay_errors() {
+        let ids = humanitl_sandbox::agent::AdapterRegistry::builtin().ids();
+        for (_, names) in COMMAND_GROUPS {
+            for name in *names {
+                assert!(!ids.contains(name), "{name} is a command and an agent id");
+            }
+        }
+        assert!(matches!(
+            parse(["humanitl", "setup"]).expect("setup").cli.cmd,
+            Cmd::Setup(_)
+        ));
+        for word in ["stup", "cluade", "frobnicate"] {
+            let error = parse(["humanitl", word]).expect_err(word);
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::InvalidSubcommand,
+                "{word}"
+            );
+            assert_eq!(super::unknown_subcommand(&error).as_deref(), Some(word));
+        }
+        // Unter einer Gruppe ist das Agentenwort ein unbekanntes
+        // Unterkommando dieser Gruppe, und der Fehler nennt es, nicht `go`.
+        for (group, word) in [("agents", "claude"), ("sandbox", "pi"), ("llm", "opencode")] {
+            let error = parse(["humanitl", group, word]).expect_err(word);
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::InvalidSubcommand,
+                "{group} {word}"
+            );
+            assert_eq!(
+                super::unknown_subcommand(&error).as_deref(),
+                Some(word),
+                "{group} {word}: {error}"
+            );
+        }
+        let error = parse(["humanitl", "claude", "--bogus"]).expect_err("--bogus");
+        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+        let error = parse(["humanitl", "claude", "--help"]).expect_err("help");
+        assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
+        assert!(error.to_string().contains("humanitl go"), "{error}");
     }
 
     #[test]

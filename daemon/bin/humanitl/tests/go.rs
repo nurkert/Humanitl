@@ -571,3 +571,69 @@ fn go_in_another_folder_gets_cli_005_with_the_way_to_the_running_session() {
     assert!(text.contains("humanitl sandbox attach"), "{text}");
     assert_eq!(server.stops(), 0, "nothing stopped the running session");
 }
+
+// ---------------------------------------------------------------------------
+// `humanitl <agent>` und das Angebot auf dem Weg (GitHub #242)
+// ---------------------------------------------------------------------------
+
+/// `humanitl claude --dir X` schickt denselben Start wie `humanitl go
+/// claude --dir X`, mit allen Schaltern von `go`.
+///
+/// Mutation proof: without the shortcut in `cli::parse` the first run ends
+/// with `CLI_004` and starts nothing; the length assertion fails.
+#[test]
+fn the_agent_word_alone_sends_the_start_of_go() {
+    let harness = Harness::new();
+    std::fs::create_dir_all(harness.path("work/project")).expect("a project folder");
+    let server = FakeServer::start(&harness);
+
+    let short = go(&harness, &["claude", "--dir", "project", "--ro", "--yes"]);
+    let long = go(
+        &harness,
+        &["go", "claude", "--dir", "project", "--ro", "--yes"],
+    );
+    let starts = server.starts();
+    assert_eq!(starts.len(), 2, "{}\n{}", stderr(&short), stderr(&long));
+    assert_eq!(code(&short), code(&long));
+    assert_eq!(starts[0], starts[1]);
+    assert_eq!(
+        override_of(&starts[0], "agent.adapter"),
+        Some("claude"),
+        "{:?}",
+        starts[0]
+    );
+}
+
+/// Ohne Terminal kein Angebot: kein `install`, kein `login`, kein
+/// Schlüssel, kein `finish`, nicht einmal die Frage nach dem Stand; Befund
+/// und Exit-Code wie `go`. Ein unbekanntes Wort bleibt `CLI_004` mit Exit 1.
+///
+/// Mutation proof: dropping the terminal check in `on_the_way::prepare`
+/// asks `Onboarding.status` first and fails the empty call log.
+#[test]
+fn without_a_terminal_nothing_is_offered_or_installed() {
+    let harness = Harness::new();
+    let (server, fake) = FakeServer::start_with_setup(&harness, common::SetupTweaks::default());
+
+    let short = go(&harness, &["pi", "--yes"]);
+    let long = go(&harness, &["go", "pi", "--yes"]);
+    let json = go(&harness, &["--json", "pi", "--yes"]);
+    assert_eq!(code(&short), code(&long), "{}", stderr(&short));
+    assert_eq!(code(&json), code(&long), "{}", stderr(&json));
+    assert_eq!(server.starts().len(), 3);
+    let calls = common::setup_state(&fake).calls.clone();
+    assert!(
+        calls.iter().all(|call| !call.starts_with("onboarding.")
+            && !call.starts_with("llm_key")
+            && (!call.starts_with("agents.") || call == "agents.status check_versions=false")),
+        "{calls:?}"
+    );
+
+    let unknown = go(&harness, &["frobnicate"]);
+    assert_eq!(code(&unknown), 1);
+    assert!(
+        stderr(&unknown).starts_with("error[CLI_004]: "),
+        "{}",
+        stderr(&unknown)
+    );
+}

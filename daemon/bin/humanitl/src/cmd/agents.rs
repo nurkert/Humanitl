@@ -220,7 +220,7 @@ fn refuse_before_agent_keys(minor: u32) -> Result<(), Diagnostic> {
 }
 
 /// Die Eingabe von `agents key set`.
-const AGENT_KEY: crate::cmd::llm::SecretPrompt = crate::cmd::llm::SecretPrompt {
+pub(crate) const AGENT_KEY: crate::cmd::llm::SecretPrompt = crate::cmd::llm::SecretPrompt {
     what: "access key",
     fix: "printf '%s' \"$KEY\" | humanitl agents key set AGENT",
 };
@@ -266,15 +266,7 @@ async fn key(ctx: &Context, cmd: &AgentKeyCmd) -> Result<u8, Failure> {
         .into_inner();
     crate::cmd::daemon::check_proto(&info)?;
     refuse_before_agent_keys(info.proto_minor).map_err(Failure::new)?;
-    let status = client
-        .llm_key(v1::LlmKeyRequest {
-            op: Some(op),
-            agent: agent.trim().to_owned(),
-            ..v1::LlmKeyRequest::default()
-        })
-        .await
-        .map_err(|status| Failure::new(status_diagnostic(&status, "LlmKey")))?
-        .into_inner();
+    let status = agent_key(&mut client, agent, op).await?;
     let store = crate::cmd::llm::store_name(status.store, &status.key_ref);
     if ctx.render.is_json() {
         ctx.render.value(&serde_json::json!({
@@ -308,6 +300,48 @@ async fn key(ctx: &Context, cmd: &AgentKeyCmd) -> Result<u8, Failure> {
         }
     }
     Ok(EXIT_OK)
+}
+
+/// `LlmKey` mit `agent`: der eigene Schlüssel eines Agenten. Die Minor des
+/// Dienstes prüft der Aufrufer vorher ([`AGENT_KEY_MINOR`]).
+///
+/// # Errors
+///
+/// Der Befund des Dienstes.
+pub(crate) async fn agent_key(
+    client: &mut humanitl_ipc::client::Client,
+    agent: &str,
+    op: v1::llm_key_request::Op,
+) -> Result<v1::LlmKeyStatus, Failure> {
+    client
+        .llm_key(v1::LlmKeyRequest {
+            op: Some(op),
+            agent: agent.trim().to_owned(),
+            ..v1::LlmKeyRequest::default()
+        })
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "LlmKey")))
+        .map(tonic::Response::into_inner)
+}
+
+/// Speichert `key` als eigenen Schlüssel von `agent`, wie `humanitl agents
+/// key set` und das Angebot von `go` (GitHub #242). Der Schlüssel wandert
+/// ohne Kopie in die Anfrage.
+///
+/// # Errors
+///
+/// Der Befund des Dienstes.
+pub(crate) async fn store_agent_key(
+    client: &mut humanitl_ipc::client::Client,
+    agent: &str,
+    key: String,
+) -> Result<v1::LlmKeyStatus, Failure> {
+    agent_key(
+        client,
+        agent,
+        v1::llm_key_request::Op::Set(v1::llm_key_request::Set { key }),
+    )
+    .await
 }
 
 /// Installation, Update, Anmeldung oder Konfigurationslauf.
