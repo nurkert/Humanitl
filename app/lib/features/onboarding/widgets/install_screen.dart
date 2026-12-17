@@ -38,7 +38,7 @@ class InstallScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
-    final VoidCallback? next = view.canLeaveInstall
+    final VoidCallback? next = view.canLeaveInstall && !view.busy
         ? callbacks.onContinue
         : null;
     final List<OnboardingAgent> chosen = view.chosenAgents;

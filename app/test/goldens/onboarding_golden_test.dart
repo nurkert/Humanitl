@@ -195,4 +195,15 @@ void main() {
     constraints: _large,
     builder: (GoldenVariant variant) => _screen(variant, ready),
   );
+  // GitHub #234: die neuen Zustände der Strecke in der App.
+  goldenVariants(
+    'onboarding_isolation_refused_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, isolationRefused),
+  );
+  goldenVariants(
+    'onboarding_install_polling_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, installPolling),
+  );
 }

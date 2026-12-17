@@ -7466,7 +7466,13 @@ mixin FakeOnboarding {
   };
 
   /// That the flow ran; null before and after a reset.
-  OnboardingFinished? onboardingFinished;
+  ///
+  /// The fake starts as a machine that ran the flow already (GitHub #234):
+  /// every test of the start window would otherwise meet the first-run flow
+  /// in its place. A test of the flow sets it to null.
+  OnboardingFinished? onboardingFinished = const OnboardingFinished(
+    at: '2026-12-01T09:00:00Z',
+  );
 
   /// Every operation asked for, in order, for tests.
   final List<OnboardingOp> onboardingCalls = <OnboardingOp>[];

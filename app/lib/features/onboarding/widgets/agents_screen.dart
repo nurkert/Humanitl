@@ -18,6 +18,7 @@ import '../../../l10n/l10n.dart';
 import '../onboarding_callbacks.dart';
 import '../onboarding_view.dart';
 import 'onboarding_frame.dart';
+import 'refusal_line.dart';
 
 /// The choice of the agents.
 class AgentsScreen extends StatelessWidget {
@@ -34,7 +35,8 @@ class AgentsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
-    final VoidCallback? next = callbacks.onContinue;
+    final VoidCallback? next = view.busy ? null : callbacks.onContinue;
+    final Diagnostic? refusal = view.refusal;
     return OnboardingFrame(
       step: OnboardingStep.agents,
       onPrimary: next,
@@ -57,6 +59,7 @@ class AgentsScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           OnboardingHeading(title: l10n.onboardingAgentsTitle),
+          if (refusal != null) OnboardingRefusalLine(refusal: refusal),
           for (final OnboardingAgent agent in view.agents) ...<Widget>[
             if (agent != view.agents.first) SizedBox(height: tokens.spacing.x2),
             _AgentRow(

@@ -26,6 +26,7 @@ final class OnboardingCallbacks {
     this.onOpenSignInPage,
     this.onOpenFolder,
     this.onCopyCommand,
+    this.onContinueWithout,
   });
 
   /// Welcome: "Set up".
@@ -68,4 +69,9 @@ final class OnboardingCallbacks {
 
   /// Ready: the command line was copied.
   final ValueChanged<String>? onCopyCommand;
+
+  /// Isolation: "Continue without setup", the way to the start window when
+  /// no level starts here or `finish` was refused (GitHub #234). Sends
+  /// nothing; the flow comes back at the next start of the app.
+  final VoidCallback? onContinueWithout;
 }

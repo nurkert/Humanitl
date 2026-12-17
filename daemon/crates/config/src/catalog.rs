@@ -229,6 +229,10 @@ pub const DEFS: &[Def] = &[
     Def::key("egress.proxy_auth_ref", "egress", Control::SecretRef),
     Def::key("egress.check", "egress", Control::Special),
     Def::key("daemon.version", "daemon", Control::Special),
+    // Den Erstlauf noch einmal zeigen (GitHub #234); `Onboarding(reset)`
+    // ändert keine Einstellung. Auf der Kommandozeile ist das
+    // `humanitl setup`, darum nur in der App.
+    Def::key("daemon.onboarding", "daemon", Control::Special).app(),
     Def::key("daemon.restart", "daemon", Control::Special).advanced(),
     Def::key("update.check", "daemon", Control::Switch),
     Def::key("daemon.config_file", "daemon", Control::Special).advanced(),

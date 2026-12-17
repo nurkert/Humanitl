@@ -54,9 +54,10 @@ OnboardingAgent onboardingAgentOf(OnboardingAgentState agent) {
         : OnboardingAgentSource.inIsolation,
     isolationUnavailable: _obstacleOf(agent),
     progress: progress.step,
-    progressLine: progress.step == OnboardingAgentProgress.installing
-        ? run?.progress ?? ''
-        : '',
+    // Die letzte Zeile eines laufenden Laufs, auch einer Anmeldung: Dort
+    // steht der Code einer Geräte-Anmeldung, wie der Hintergrunddienst ihn
+    // liefert (maskiert, wo er maskiert).
+    progressLine: run != null && run.running ? run.progress : '',
     signIn: progress.signIn,
     failure: progress.failure,
   );
@@ -108,6 +109,11 @@ _Progress _progressOf(OnboardingAgentState agent, AgentMaintenance? run) {
         step: OnboardingAgentProgress.signingIn,
         signIn: OnboardingSignIn(
           flow: agent.loginFlow,
+          // Bis der Hintergrunddienst den Code eigens nennt, steht er in der
+          // Ausgabe des Agenten, der Fortschrittszeile des Laufs.
+          deviceCode: agent.loginFlow == AgentLoginFlow.deviceCode
+              ? run.progress
+              : '',
           address:
               <AgentLoginUrl>[
                 for (final AgentLoginUrl url in run.loginUrls)

@@ -768,6 +768,9 @@ void main() {
     desktop.tray.send(TrayCommand.startWindow);
     await tester.pump();
     await tester.pump();
+    // Vor dem Startfenster liest das Tor (#234) einmal den Stand der
+    // Ersteinrichtung; bis die Antwort da ist, bleibt das Fenster leer.
+    await tester.pump();
 
     expect(container.read(sessionViewProvider), isNull);
     expect(desktop.window.reveals, 1);

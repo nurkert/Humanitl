@@ -302,7 +302,7 @@ void main() {
           maintenance: const AgentMaintenance(
             task: AgentRunTask.login,
             state: AgentRunState.running,
-            progress: 'never shown for a sign-in',
+            progress: 'Paste code here if prompted >',
             loginUrls: <AgentLoginUrl>[
               AgentLoginUrl(url: 'http://localhost:1/callback'),
               AgentLoginUrl(
@@ -321,7 +321,24 @@ void main() {
           address: 'https://sign-in.example.com/oauth/authorize',
         ),
       );
-      expect(row.progressLine, isEmpty);
+      // Seit #234 auch für eine Anmeldung: Dort steht etwa der Code einer
+      // Geräte-Anmeldung.
+      expect(row.progressLine, 'Paste code here if prompted >');
+    });
+
+    test('a device code comes from the line of the sign-in run', () {
+      final OnboardingAgent row = _row(
+        _with(
+          presence: AgentPresence.depot,
+          loginFlow: AgentLoginFlow.deviceCode,
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.login,
+            state: AgentRunState.running,
+            progress: 'Enter the code WXYZ-1234',
+          ),
+        ),
+      );
+      expect(row.signIn?.deviceCode, 'Enter the code WXYZ-1234');
     });
 
     test('failure of a failed run', () {
@@ -451,7 +468,8 @@ void main() {
     });
 
     test('the status provider reads the same answer', () async {
-      final FakeDaemonClient fake = FakeDaemonClient();
+      final FakeDaemonClient fake = FakeDaemonClient()
+        ..onboardingFinished = null;
       final ProviderContainer container = ProviderContainer(
         overrides: [daemonClientProvider.overrideWithValue(fake)],
       );

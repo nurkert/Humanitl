@@ -90,6 +90,12 @@ class ProjectRequestNotifier extends Notifier<ProjectRequest?> {
   /// session keeps running; nothing is saved until "Start" there.
   void changeChoice(String path) => _ask(path, change: true);
 
+  /// Opens the start window with the folder at [path] (GitHub #234): "Open
+  /// a folder" at the end of the first-run flow hands the folder chosen
+  /// there to the start window, which marks a known project and opens the
+  /// first-start screen for a new folder. Nothing starts here.
+  void open(String path) => _ask(path);
+
   /// Hands the request to the start window once: returns it and forgets
   /// it, so that a start window built again later does not preselect the
   /// same folder a second time.

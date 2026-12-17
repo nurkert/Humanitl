@@ -315,3 +315,31 @@ final Map<String, OnboardingView> goldenStates = <String, OnboardingView>{
   'install_ready': installAllReady,
   'ready': ready,
 };
+
+/// Screen 2 after a refused `finish` (GitHub #234): the reason in one calm
+/// line above the cards.
+final OnboardingView isolationRefused = OnboardingView(
+  step: OnboardingStep.isolation,
+  isolation: isolationLinux,
+  refusal: const Diagnostic(
+    code: 'SANDBOX_056',
+    severity: Severity.error,
+    why:
+        'the isolation level "Own kernel" does not start on this computer: '
+        '/dev/kvm is missing; nothing was written',
+  ),
+);
+
+/// Screen 4 while the flow reads the state (GitHub #234): one agent ready
+/// with its key, one installing with the line the background service
+/// reports and no share done, one whose sign-in was put off.
+final OnboardingView installPolling = _install(<OnboardingAgent>[
+  _ready('claude'),
+  agent(
+    'codex',
+    selected: true,
+    progress: OnboardingAgentProgress.installing,
+    progressLine: 'added 312 packages in 9s',
+  ),
+  agent('pi', selected: true, progress: OnboardingAgentProgress.signInLater),
+]);

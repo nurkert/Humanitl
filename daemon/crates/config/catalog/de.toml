@@ -158,6 +158,11 @@ title = "Version"
 help = "Der Hintergrunddienst, mit dem dieses Fenster verbunden ist."
 keywords = ["Version", "Daemon", "über", "Build", "Dienst"]
 
+[entries."daemon.onboarding"]
+title = "Einrichtung beim ersten Start"
+help = "Zeigt die Einrichtung des ersten Starts noch einmal. Ändert von sich aus keine Einstellung; die Isolationsstufe wird dort nur angehoben."
+keywords = ["Einrichtung", "Onboarding", "erster Start", "Willkommen", "noch einmal", "Assistent", "Agenten", "installieren"]
+
 [entries."daemon.restart"]
 title = "Neustart"
 help = "Startet den Hintergrunddienst dieses Benutzers neu. Während einer Sitzung des Agenten nie ohne Rückfrage."

@@ -32,6 +32,10 @@ abstract final class SettingIds {
   /// The path of `config.toml`, with Open and Copy path.
   static const String configFile = 'daemon.config_file';
 
+  /// "Run setup again" (GitHub #234): `Onboarding(reset)`, no key of the
+  /// file.
+  static const String onboarding = 'daemon.onboarding';
+
   /// The cards of the saved model servers (HUM-405); the table
   /// `llm.servers` of `config.toml` behind them.
   static const String llmServers = 'llm.servers';

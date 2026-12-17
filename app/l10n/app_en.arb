@@ -5534,5 +5534,13 @@
   "isolationCardHideDetails": "Hide details",
   "@isolationCardHideDetails": {"description": "The same button while the full sentence is shown (GitHub #232): folds it away again."},
   "shortcutControlActivate": "Choose a focused card or open its details",
-  "@shortcutControlActivate": {"description": "Keyboard shortcut label (GitHub #232): Enter or Space on a focused isolation level card chooses it, on its Details opens them."}
+  "@shortcutControlActivate": {"description": "Keyboard shortcut label (GitHub #232): Enter or Space on a focused isolation level card chooses it, on its Details opens them."},
+  "settingsOnboardingAgain": "Run setup again",
+  "@settingsOnboardingAgain": {"description": "Button of the settings row of the first-run setup (GitHub #234): shows the setup of the first start again. Changes no setting by itself."},
+  "settingsOnboardingAgainDone": "The setup shows in the start window.",
+  "@settingsOnboardingAgainDone": {"description": "Quiet line under the row after Run setup again was taken (GitHub #234): in the settings of a session the setup shows the next time the start window does."},
+  "onboardingIsolationNoneStarts": "No isolation level starts on this computer yet. The cards say what is missing.",
+  "@onboardingIsolationNoneStarts": {"description": "First-run flow (GitHub #234): isolation screen, calm line when no level can start here (no card can be chosen)."},
+  "onboardingContinueWithout": "Continue without setup",
+  "@onboardingContinueWithout": {"description": "First-run flow (GitHub #234): isolation screen, button that leads to the start window without finishing the setup, shown when no level starts or the finish was refused. The setup shows again at the next start of the app."}
 }

@@ -1,0 +1,206 @@
+/// One walk through the first-run flow (GitHub #234, O.4 in #86): the last
+/// answer of `Onboarding` and what the person chose on top of it.
+///
+/// The answer stays the truth: where an agent is, whether a run goes, how it
+/// ended and whether a sign-in is stored all come from [OnboardingSession.status].
+/// The session only adds what the background service cannot know: the
+/// screen, the level on the cards, the boxes "Use", the copy of each agent,
+/// the sign-ins put off and the keys stored in this flow. [OnboardingSession.view]
+/// lays the one over the other for the screens.
+library;
+
+import 'package:flutter/foundation.dart';
+
+import '../../core/domain/domain.dart';
+import 'onboarding_status_view.dart';
+import 'onboarding_view.dart';
+
+/// The state of one walk through the flow.
+@immutable
+final class OnboardingSession {
+  /// Creates the session.
+  const OnboardingSession({
+    required this.status,
+    this.step = OnboardingStep.welcome,
+    this.level,
+    this.uses = const <String, bool>{},
+    this.sources = const <String, OnboardingAgentSource>{},
+    this.later = const <String>{},
+    this.keyStored = const <String>{},
+    this.started = const <String>{},
+    this.retry = const <String>{},
+    this.failures = const <String, Diagnostic>{},
+    this.refusal,
+    this.busy = false,
+    this.finished = false,
+  });
+
+  /// The last answer of `Onboarding`.
+  final OnboardingStatus status;
+
+  /// The screen.
+  final OnboardingStep step;
+
+  /// The level the person chose on the cards; null keeps the one the
+  /// answer presets (`onboardingViewOf`).
+  final IsolationLevel? level;
+
+  /// The boxes "Use" the person changed, by agent id.
+  final Map<String, bool> uses;
+
+  /// The copies the person chose, by agent id.
+  final Map<String, OnboardingAgentSource> sources;
+
+  /// The agents whose sign-in the person put off.
+  final Set<String> later;
+
+  /// The agents whose API key `LlmKey` stored in this flow.
+  final Set<String> keyStored;
+
+  /// The runs this flow started, as `<task>:<agent>`, so that a run that
+  /// ended is not started a second time without "Try again".
+  final Set<String> started;
+
+  /// The agents whose failed run the person asked to try again; the next
+  /// run of each starts as soon as no other run goes.
+  final Set<String> retry;
+
+  /// What the background service refused for one agent in this flow: an
+  /// install or sign-in it did not start, a key it did not store. The row
+  /// shows it like a failed run.
+  final Map<String, Diagnostic> failures;
+
+  /// Why the background service refused the last step.
+  final Diagnostic? refusal;
+
+  /// True while a step waits for the background service.
+  final bool busy;
+
+  /// True once `finish` was taken: the flow then never sends it again.
+  final bool finished;
+
+  /// The level the flow goes on with: after `finish` the one the
+  /// background service took (it may be higher than the chosen one, never
+  /// lower), before it the chosen one, else the preset.
+  IsolationLevel? get chosenLevel =>
+      (finished ? status.finished?.level : null) ??
+      level ??
+      status.finished?.level ??
+      status.recommended;
+
+  /// A copy with the given parts replaced; [clearRefusal] drops the
+  /// refusal.
+  OnboardingSession copyWith({
+    OnboardingStatus? status,
+    OnboardingStep? step,
+    IsolationLevel? level,
+    Map<String, bool>? uses,
+    Map<String, OnboardingAgentSource>? sources,
+    Set<String>? later,
+    Set<String>? keyStored,
+    Set<String>? started,
+    Set<String>? retry,
+    Map<String, Diagnostic>? failures,
+    Diagnostic? refusal,
+    bool clearRefusal = false,
+    bool? busy,
+    bool? finished,
+  }) => OnboardingSession(
+    status: status ?? this.status,
+    step: step ?? this.step,
+    level: level ?? this.level,
+    uses: uses ?? this.uses,
+    sources: sources ?? this.sources,
+    later: later ?? this.later,
+    keyStored: keyStored ?? this.keyStored,
+    started: started ?? this.started,
+    retry: retry ?? this.retry,
+    failures: failures ?? this.failures,
+    refusal: clearRefusal ? null : (refusal ?? this.refusal),
+    busy: busy ?? this.busy,
+    finished: finished ?? this.finished,
+  );
+
+  /// What the screens draw: the answer as `onboardingViewOf` reads it, with
+  /// the choices of the person laid over it.
+  OnboardingView get view {
+    final OnboardingView base = onboardingViewOf(status, step: step);
+    return OnboardingView(
+      step: step,
+      isolation: OnboardingIsolation(
+        backends: base.isolation.backends,
+        recommended: base.isolation.recommended,
+        chosen: chosenLevel,
+      ),
+      agents: <OnboardingAgent>[
+        for (final OnboardingAgent agent in base.agents) _overlay(agent),
+      ],
+      refusal: refusal,
+      busy: busy,
+    );
+  }
+
+  OnboardingAgent _overlay(OnboardingAgent agent) {
+    final String id = agent.id;
+    final OnboardingAgentSource source = sources[id] ?? agent.source;
+    final bool selected = (uses[id] ?? agent.selected) && agent.choosable;
+    final bool onHost =
+        agent.presence == OnboardingAgentPresence.onThisComputer &&
+        (source == OnboardingAgentSource.onThisComputer ||
+            !agent.installableInIsolation);
+    final OnboardingAgentState? answer = status.agents
+        .where((OnboardingAgentState entry) => entry.agent == id)
+        .firstOrNull;
+    final AgentLoginFlow flow = answer?.loginFlow ?? AgentLoginFlow.unknown;
+    final bool loginRun = answer?.maintenance?.task == AgentRunTask.login;
+    // Das Programm auf diesem Rechner braucht hier nichts: Installation und
+    // Anmeldung geschehen dort. Ein gespeicherter Schlüssel ist die Anmeldung
+    // eines Agenten, der einen nimmt; „Später" stellt die Anmeldung zurück.
+    // Wer sich im Terminal anmeldet oder keine Form erklärt, tut das beim
+    // ersten Start: Installiert ist er bereit.
+    final Diagnostic? refused = failures[id];
+    final OnboardingAgentProgress progress = switch (agent.progress) {
+      _ when onHost => OnboardingAgentProgress.ready,
+      _ when refused != null => OnboardingAgentProgress.failed,
+      OnboardingAgentProgress.installed
+          when flow == AgentLoginFlow.terminalPrompt ||
+              flow == AgentLoginFlow.unknown =>
+        OnboardingAgentProgress.ready,
+      OnboardingAgentProgress.signingIn || OnboardingAgentProgress.installed
+          when keyStored.contains(id) =>
+        OnboardingAgentProgress.ready,
+      OnboardingAgentProgress.signingIn || OnboardingAgentProgress.installed
+          when later.contains(id) =>
+        OnboardingAgentProgress.signInLater,
+      // Eine zurückgestellte Anmeldung, deren Lauf danach endete, bleibt
+      // zurückgestellt: Sie ist kein Fehler dieses Gangs.
+      OnboardingAgentProgress.failed when later.contains(id) && loginRun =>
+        OnboardingAgentProgress.signInLater,
+      final OnboardingAgentProgress other => other,
+    };
+    return OnboardingAgent(
+      id: id,
+      name: agent.name,
+      presence: agent.presence,
+      about: agent.about,
+      selected: selected,
+      source: source,
+      isolationUnavailable: agent.isolationUnavailable,
+      progress: progress,
+      progressLine: agent.progressLine,
+      progressFraction: agent.progressFraction,
+      signIn: progress == OnboardingAgentProgress.signingIn
+          ? agent.signIn
+          : null,
+      failure: refused ?? agent.failure,
+    );
+  }
+}
+
+/// The value `Agents(set_source)` takes for [agent] as chosen.
+String agentSourceValue(OnboardingAgent agent) =>
+    agent.presence == OnboardingAgentPresence.onThisComputer &&
+        (agent.source == OnboardingAgentSource.onThisComputer ||
+            !agent.installableInIsolation)
+    ? AgentSource.host
+    : AgentSource.depot;
