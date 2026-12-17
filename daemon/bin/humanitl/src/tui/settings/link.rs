@@ -47,6 +47,8 @@ pub enum Request {
     GetInfo,
     /// `Update`; der Bildschirm liest nur den ersten Stand.
     Update(v1::UpdateRequest),
+    /// `Onboarding`: der erste Lauf von `humanitl setup` (GitHub #240).
+    Onboarding(v1::OnboardingRequest),
 }
 
 impl Request {
@@ -65,6 +67,7 @@ impl Request {
             Self::Agents(_) => "Agents",
             Self::GetInfo => "GetInfo",
             Self::Update(_) => "Update",
+            Self::Onboarding(_) => "Onboarding",
         }
     }
 }
@@ -110,6 +113,8 @@ pub enum Answer {
     Info(v1::Info),
     /// Der erste Stand von `Update`.
     Update(v1::UpdateStatus),
+    /// `Onboarding`: der Stand des ersten Laufs (GitHub #240).
+    Onboarding(v1::OnboardingStatus),
     /// `FlowEvent.config_changed` aus dem Strom: Ein anderer Client oder die
     /// Datei hat etwas geändert.
     Changed(v1::flow_event::ConfigChanged),

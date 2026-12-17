@@ -2289,3 +2289,323 @@ fn quiet_keeps_the_plain_status_lines() {
         "-q: {out:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// `humanitl setup` und das nackte `humanitl` (GitHub #240)
+// ---------------------------------------------------------------------------
+
+/// Startet `humanitl` mit diesen Argumenten an diesem Terminal, mit `TERM`
+/// und ohne `NO_COLOR`.
+#[cfg(target_os = "linux")]
+fn humanitl_at(harness: &Harness, pty: &Pty, args: &[&str]) -> Child {
+    harness
+        .command()
+        .args(args)
+        .env("TERM", "xterm-256color")
+        .env_remove("NO_COLOR")
+        .stdin(pty.stdio())
+        .stdout(pty.stdio())
+        .stderr(pty.stdio())
+        .spawn()
+        .expect("the binary starts")
+}
+
+/// Wartet, bis `ready` über den Stand des Fakes wahr ist; mit Frist.
+#[cfg(target_os = "linux")]
+fn wait_until(child: &mut Child, pty: &Pty, what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !ready() {
+        pty.drain();
+        if let Some(status) = child.try_wait().expect("the child can be polled") {
+            let said = String::from_utf8_lossy(&pty.read()).into_owned();
+            panic!("the command ended with {status:?} before {what}: {said:?}");
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let said = String::from_utf8_lossy(&pty.read()).into_owned();
+            panic!("{what} did not happen within {PATIENCE:?}: {said:?}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Wie oft eine Zeile im Protokoll des Fakes steht.
+#[cfg(target_os = "linux")]
+fn calls_of(fake: &common::SetupFake, call: &str) -> usize {
+    common::setup_state(fake)
+        .calls
+        .iter()
+        .filter(|seen| *seen == call)
+        .count()
+}
+
+/// Wie viele Stufen vor `namespaces` auf dem Schritt der Stufe stehen: eine,
+/// wenn die Liste des Fakes ein Backend der Kernel-Stufe kennt.
+#[cfg(target_os = "linux")]
+fn namespaces_row() -> usize {
+    let entries = humanitl_sandbox::list_backends_with(
+        &humanitl_config::SandboxRef::default(),
+        humanitl_sandbox::AUTO_BACKEND,
+        |_| None,
+    );
+    usize::from(
+        entries
+            .iter()
+            .any(|entry| entry.isolation == humanitl_sandbox::IsolationLevel::Kernel),
+    )
+}
+
+/// Vom Willkommen bis zum Schritt „Installieren" mit der Stufe
+/// `namespaces` und den Agenten an den Stellen `rows` der Registry
+/// (opencode 0, pi 1, claude 2).
+#[cfg(target_os = "linux")]
+fn walk_to_install(child: &mut Child, pty: &Pty, rows: &[usize]) {
+    // Der Bildschirm schreibt Wort für Wort; gewartet wird auf ein Wort.
+    wait_for_text(child, pty, "defaults");
+    pty.write(b"\r");
+    wait_for_text(child, pty, "ISOLATION");
+    for _ in 0..4 {
+        pty.write(b"\x1b[A");
+    }
+    for _ in 0..namespaces_row() {
+        pty.write(b"\x1b[B");
+    }
+    pty.write(b"\r");
+    wait_for_text(child, pty, "AGENTS");
+    let mut at = 0;
+    for &row in rows {
+        while at < row {
+            pty.write(b"\x1b[B");
+            at += 1;
+        }
+        pty.write(b" ");
+    }
+    pty.write(b"\r");
+    wait_for_text(child, pty, "INSTALL");
+}
+
+/// Die ganze Strecke an einem Terminal, angeboten vom nackten `humanitl`:
+/// Stufe `namespaces`, zwei Agenten. Pi installiert sich und meldet sich mit
+/// einem Schlüssel an; die erste Installation von Claude scheitert, „Try
+/// again" installiert sie, und ihre Anmeldung kommt „Later". `finish` kommt
+/// genau einmal, mit der gewählten Stufe; der Schlüssel erscheint nie im
+/// Terminal; keine Anfrage lässt den Dienst einen Anbieter fragen außer den
+/// beiden Installationen; das Terminal steht danach wie vorher.
+///
+/// Mutation proof: sending `Exit::Finish` with `plan::today` instead of the
+/// chosen level, or dropping the retry (`r` leaves the row failed, Finish
+/// waits), turns the test red on the finish line or the timeout.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_walks_every_step_with_two_agents() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        common::SetupTweaks {
+            fail_first: vec!["claude"],
+            ..common::SetupTweaks::default()
+        },
+    );
+    let pty = sized_pty();
+    let before = termios(&pty);
+    let mut child = humanitl_at(&harness, &pty, &[]);
+    wait_for_text(
+        &mut child,
+        &pty,
+        "Humanitl is not set up yet. Set it up now? [Y/n]",
+    );
+    pty.write(b"\r");
+    walk_to_install(&mut child, &pty, &[1, 2]);
+    assert_eq!(calls_of(&fake, "agents.set_source pi depot"), 1);
+    assert_eq!(calls_of(&fake, "agents.set_source claude depot"), 1);
+
+    // Pi ist fertig, bevor die Installation von Claude beginnt; deren
+    // erster Versuch scheitert.
+    // Der Grund des Fehlschlags des Fakes endet mit diesem Wort.
+    wait_for_text(&mut child, &pty, "purpose;");
+    assert_eq!(calls_of(&fake, "agents.install claude"), 1);
+    let from = pty.read().len();
+    pty.write(b"\r");
+    wait_for_after(&mut child, &pty, from, "Access");
+    pty.write(b"sk-stand-in-key-240\r");
+    wait_until(&mut child, &pty, "the key of pi", || {
+        !common::setup_state(&fake).keys.is_empty()
+    });
+
+    pty.write(b"\x1b[B");
+    pty.write(b"r");
+    wait_until(&mut child, &pty, "the second install of claude", || {
+        calls_of(&fake, "agents.install claude") == 2
+    });
+    let from = pty.read().len();
+    wait_for_after(&mut child, &pty, from, "paste");
+    pty.write(b"l");
+    pty.write(b"f");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    assert_eq!(termios(&pty), before, "the terminal is as before");
+
+    let said = String::from_utf8_lossy(&pty.read()).into_owned();
+    assert!(
+        said.contains("Humanitl is set up with the isolation level"),
+        "{said:?}"
+    );
+    assert!(!said.contains("sk-stand-in-key-240"), "the key was shown");
+    let state = common::setup_state(&fake);
+    assert_eq!(
+        state.keys,
+        [("pi".to_owned(), "sk-stand-in-key-240".to_owned())]
+    );
+    let finishes: Vec<&String> = state
+        .calls
+        .iter()
+        .filter(|call| call.starts_with("onboarding.finish"))
+        .collect();
+    assert_eq!(
+        finishes,
+        ["onboarding.finish namespaces"],
+        "{:?}",
+        state.calls
+    );
+    assert_eq!(
+        state
+            .calls
+            .iter()
+            .filter(|call| call.as_str() == "agents.install pi")
+            .count(),
+        1
+    );
+    let vendor: Vec<&String> = state
+        .calls
+        .iter()
+        .filter(|call| {
+            call.starts_with("agents.")
+                && !call.starts_with("agents.install")
+                && !call.starts_with("agents.set_source")
+                && call.as_str() != "agents.status check_versions=false"
+        })
+        .collect();
+    assert!(vendor.is_empty(), "{vendor:?}");
+}
+
+/// `Ctrl+C` während einer Installation: Exit 130, `finish` kam nicht, die
+/// letzte Zeile nennt `humanitl agents status`, und dort steht die
+/// Installation weiter als laufend.
+///
+/// Mutation proof: printing nothing in `ended` fails the line assertion;
+/// finishing on `Outcome::Interrupted` fails the finish count.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_ctrl_c_during_an_install_finishes_nothing() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        common::SetupTweaks {
+            endless: true,
+            ..common::SetupTweaks::default()
+        },
+    );
+    let pty = sized_pty();
+    let before = termios(&pty);
+    let mut child = humanitl_at(&harness, &pty, &["setup"]);
+    walk_to_install(&mut child, &pty, &[1]);
+    wait_until(&mut child, &pty, "the install of pi", || {
+        calls_of(&fake, "agents.install pi") == 1
+    });
+    pty.write(b"\x03");
+    assert_eq!(wait_for_exit(&mut child, &pty), 130);
+    assert_eq!(termios(&pty), before, "the terminal is as before");
+    let said = String::from_utf8_lossy(&pty.read()).into_owned();
+    assert!(said.contains("nothing was finished"), "{said:?}");
+    assert!(
+        said.contains(
+            "the install of pi keeps running in the background service: humanitl agents status pi"
+        ),
+        "{said:?}"
+    );
+    assert!(
+        common::setup_state(&fake)
+            .calls
+            .iter()
+            .all(|call| !call.starts_with("onboarding.finish")),
+        "{:?}",
+        common::setup_state(&fake).calls
+    );
+    let output = harness
+        .run_bounded(["agents", "status", "pi", "--json"], PATIENCE)
+        .expect("agents status ends");
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("agents status answers in JSON");
+    assert_eq!(
+        value["agents"][0]["maintenance"]["state"], "running",
+        "{value}"
+    );
+}
+
+/// Ein nacktes `humanitl` an einem Terminal eines Rechners, der noch nicht
+/// eingerichtet ist, bietet die Einrichtung an; „n" zeigt die Hilfe wie
+/// vorher, mit Exit 1.
+///
+/// Mutation proof: removing the `argv.len() == 1` branch in `main` prints
+/// the usage at once, and the wait for the offer times out.
+#[cfg(target_os = "linux")]
+#[test]
+fn bare_humanitl_offers_the_setup_on_an_unfinished_machine() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(&harness, common::SetupTweaks::default());
+    let pty = sized_pty();
+    let mut child = humanitl_at(&harness, &pty, &[]);
+    wait_for_text(
+        &mut child,
+        &pty,
+        "Humanitl is not set up yet. Set it up now? [Y/n]",
+    );
+    pty.write(b"n\r");
+    assert_eq!(wait_for_exit(&mut child, &pty), 1);
+    let said = String::from_utf8_lossy(&pty.read()).into_owned();
+    assert!(said.contains("CLI_004"), "the usage as before: {said:?}");
+    assert!(
+        common::setup_state(&fake)
+            .calls
+            .iter()
+            .all(|call| !call.starts_with("onboarding.finish")),
+        "no means nothing"
+    );
+}
+
+/// Ein nacktes `humanitl` an einem Terminal ohne Angebot: auf einem Rechner,
+/// der schon eingerichtet ist, und mit einem Dienst, der `Onboarding` nicht
+/// kennt (`UNIMPLEMENTED`). Beide Male die Hilfe und Exit 1, wie ohne
+/// Dienst.
+#[cfg(target_os = "linux")]
+#[test]
+fn bare_humanitl_offers_nothing_on_a_finished_machine_or_an_older_service() {
+    for tweaks in [
+        common::SetupTweaks {
+            finished: true,
+            ..common::SetupTweaks::default()
+        },
+        common::SetupTweaks {
+            unimplemented: true,
+            ..common::SetupTweaks::default()
+        },
+    ] {
+        let harness = Harness::new();
+        let (_server, fake) = FakeServer::start_with_setup(&harness, tweaks.clone());
+        let pty = sized_pty();
+        let mut child = humanitl_at(&harness, &pty, &[]);
+        assert_eq!(wait_for_exit(&mut child, &pty), 1, "{tweaks:?}");
+        let said = String::from_utf8_lossy(&pty.read()).into_owned();
+        assert!(said.contains("CLI_004"), "{tweaks:?}: {said:?}");
+        assert!(!said.contains("not set up"), "{tweaks:?}: {said:?}");
+        if tweaks.finished {
+            assert!(
+                common::setup_state(&fake)
+                    .calls
+                    .iter()
+                    .any(|call| call.starts_with("onboarding.status")),
+                "the offer asked the service"
+            );
+        }
+    }
+}

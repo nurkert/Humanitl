@@ -28,6 +28,9 @@ use serde_json::json;
 use crate::cli::{AgentKeyCmd, AgentsCmd};
 use crate::cmd::attach::{Ending, attach_sandbox, resolve_keys};
 use crate::cmd::{Context, EXIT_OK, Failure, from_proto, status_diagnostic};
+// `running`, solange der Lauf geht, und `done` nach der Übernahme
+// (`AgentMaintenance.state`); dieselben Wörter liest `humanitl setup`.
+use crate::tui::setup::plan::{DONE, RUNNING};
 
 /// Wie oft nach dem Ende des Laufs nach seinem Ergebnis gefragt wird.
 const OUTCOME_POLL: Duration = Duration::from_millis(250);
@@ -36,10 +39,6 @@ const OUTCOME_POLL: Duration = Duration::from_millis(250);
 /// und kopiert bis zu 2 GiB.
 const OUTCOME_WAIT: Duration = Duration::from_secs(600);
 
-/// `running`, solange der Lauf geht (`AgentMaintenance.state`).
-const RUNNING: &str = "running";
-/// `done` nach der Übernahme.
-const DONE: &str = "done";
 /// `confirm`: ein Konfigurationslauf wartet auf die Bestätigung (HUM-520).
 const CONFIRM: &str = "confirm";
 
@@ -384,23 +383,7 @@ async fn maintain(
     // Vor der Verbindung: Ein unlesbares Präfix soll nicht erst nach dem
     // Start des Laufs auffallen.
     let keys = resolve_keys(ctx, None)?;
-    let wish = v1::agents_request::Maintain {
-        agent: agent.to_owned(),
-        version: version.unwrap_or_default().to_owned(),
-    };
-    let op = match task {
-        Task::Install => v1::agents_request::Op::Install(wish),
-        Task::Update => v1::agents_request::Op::Update(wish),
-        Task::Login { .. } => v1::agents_request::Op::Login(wish),
-        Task::Config => v1::agents_request::Op::Config(wish),
-    };
-    let mut client = ctx.connect().await?;
-    let status = client
-        .agents(v1::AgentsRequest { op: Some(op) })
-        .await
-        .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?
-        .into_inner();
-    let started = maintenance_of(&status, agent)?;
+    let started = start(ctx, task, agent, version).await?;
     if started.state == RUNNING && !started.sandbox_id.is_empty() {
         let opener = match task {
             Task::Login { open: true } => Some(tokio::spawn(open_login_url(
@@ -421,6 +404,63 @@ async fn maintain(
         };
     }
     finish(ctx, task, agent, &started, yes).await
+}
+
+/// Startet den Lauf im Daemon und gibt seinen ersten Stand zurück.
+async fn start(
+    ctx: &Context,
+    task: Task,
+    agent: &str,
+    version: Option<&str>,
+) -> Result<v1::AgentMaintenance, Failure> {
+    let wish = v1::agents_request::Maintain {
+        agent: agent.to_owned(),
+        version: version.unwrap_or_default().to_owned(),
+    };
+    let op = match task {
+        Task::Install => v1::agents_request::Op::Install(wish),
+        Task::Update => v1::agents_request::Op::Update(wish),
+        Task::Login { .. } => v1::agents_request::Op::Login(wish),
+        Task::Config => v1::agents_request::Op::Config(wish),
+    };
+    let mut client = ctx.connect().await?;
+    let status = client
+        .agents(v1::AgentsRequest { op: Some(op) })
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?
+        .into_inner();
+    maintenance_of(&status, agent)
+}
+
+/// Die Anmeldung von `agent` für `humanitl setup` (GitHub #240): derselbe
+/// Lauf wie `humanitl agents login <agent> --yes`, an diesem Terminal, ohne
+/// Browser. Gefragt wurde schon im Bildschirm der Einrichtung.
+///
+/// # Errors
+///
+/// Wie `humanitl agents login`.
+pub(crate) async fn login_attended(ctx: &Context, agent: &str) -> Result<u8, Failure> {
+    maintain(ctx, Task::Login { open: false }, agent, None, true).await
+}
+
+/// Installiert `agent` in Isolation ohne Terminal für `humanitl setup
+/// --json` und ohne Terminal (GitHub #240): startet den Lauf und fragt alle
+/// `poll` nach seinem Ende, wie `humanitl agents install --json`.
+///
+/// # Errors
+///
+/// Der Befund des Daemons, wenn er den Lauf nicht startet oder kein
+/// Ergebnis nennt.
+pub(crate) async fn install_and_wait(
+    ctx: &Context,
+    agent: &str,
+    poll: Duration,
+) -> Result<v1::AgentMaintenance, Failure> {
+    let started = start(ctx, Task::Install, agent, None).await?;
+    if started.state == RUNNING && !started.sandbox_id.is_empty() {
+        return wait_for_outcome_every(ctx, agent, &started.sandbox_id, poll).await;
+    }
+    Ok(started)
 }
 
 /// Wie ein Lauf am Terminal ausging.
@@ -727,6 +767,16 @@ async fn wait_for_outcome(
     agent: &str,
     sandbox: &str,
 ) -> Result<v1::AgentMaintenance, Failure> {
+    wait_for_outcome_every(ctx, agent, sandbox, OUTCOME_POLL).await
+}
+
+/// [`wait_for_outcome`], alle `poll` eine Frage.
+async fn wait_for_outcome_every(
+    ctx: &Context,
+    agent: &str,
+    sandbox: &str,
+    poll: Duration,
+) -> Result<v1::AgentMaintenance, Failure> {
     let mut client = ctx.connect().await?;
     let deadline = Instant::now() + OUTCOME_WAIT;
     loop {
@@ -773,7 +823,7 @@ async fn wait_for_outcome(
                     .build(),
             ));
         }
-        tokio::time::sleep(OUTCOME_POLL).await;
+        tokio::time::sleep(poll).await;
     }
 }
 
@@ -821,7 +871,7 @@ fn report(ctx: &Context, agent: &str, outcome: &v1::AgentMaintenance) -> Result<
 }
 
 /// Die Zeile nach einem geglückten Lauf.
-fn outcome_line(agent: &str, outcome: &v1::AgentMaintenance) -> String {
+pub(crate) fn outcome_line(agent: &str, outcome: &v1::AgentMaintenance) -> String {
     if outcome.task == "login" {
         return format!(
             "{agent}: logged in; Humanitl keeps the checked credential file or the token of the \

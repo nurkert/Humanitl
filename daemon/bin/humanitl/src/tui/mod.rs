@@ -14,6 +14,7 @@
 //! - [`backend`]: das Backend von ratatui mit der Größe von `stdin`.
 //! - [`settings`]: der Bildschirm `humanitl settings` (GitHub #7).
 //! - [`first_start`]: der Erststart-Bildschirm von `humanitl go` (GitHub #9).
+//! - [`setup`]: der Bildschirm von `humanitl setup` (GitHub #240).
 //!
 //! Der Interceptor im Terminal der Sitzung (GitHub #12) steht in
 //! `prefix::interceptor`: Es gibt ihn nur über einem Agenten, und er
@@ -38,6 +39,7 @@ pub mod frame;
 pub mod guard;
 pub mod screen;
 pub mod settings;
+pub mod setup;
 pub mod signals;
 pub mod size;
 

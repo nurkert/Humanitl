@@ -111,7 +111,17 @@ fn main() -> ExitCode {
     let code = runtime.block_on(async {
         let invocation = match cli::parse(std::env::args_os()) {
             Ok(invocation) => invocation,
-            Err(error) => return Err(report_usage(&error)),
+            Err(error) => {
+                // `humanitl` ohne ein Wort danach: an einem Terminal eines
+                // Rechners, der noch nicht eingerichtet ist, das Angebot der
+                // Einrichtung (GitHub #240); sonst die Hilfe wie vorher.
+                if argv.len() == 1
+                    && let Some(code) = Box::pin(offer_setup()).await
+                {
+                    return Ok(code);
+                }
+                return Err(report_usage(&error));
+            }
         };
         // Auf dem Heap: Die Zukunft trägt die aufgelöste Konfiguration, und
         // seit den Schlüsseln und Optionen je Agent (GitHub #199) liegt sie
@@ -166,6 +176,19 @@ fn print_man_page(words: &[String]) -> ExitCode {
             ExitCode::from(EXIT_USER)
         }
     }
+}
+
+/// Das Angebot der Einrichtung für ein nacktes `humanitl`
+/// ([`cmd::setup::offer`]).
+async fn offer_setup() -> Option<u8> {
+    let ctx = Context::new(
+        Vec::new(),
+        None,
+        None,
+        ProfileMeaning::Session,
+        Renderer::new(false, 0, false),
+    );
+    cmd::setup::offer(&ctx).await
 }
 
 /// Der Befund, wenn nicht einmal die Laufzeit entsteht.
@@ -280,6 +303,7 @@ async fn run(ctx: &Context, command: Cmd) -> Result<u8, Failure> {
         Cmd::Projects { cmd } => cmd::projects::run(ctx, &cmd).await,
         Cmd::App(args) => cmd::app::run(ctx, &args).await,
         Cmd::Settings(args) => cmd::settings::run(ctx, &args).await,
+        Cmd::Setup(args) => cmd::setup::run(ctx, &args).await,
     }
 }
 

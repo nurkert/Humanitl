@@ -41,6 +41,7 @@ pub mod run;
 pub mod sandbox;
 pub mod sessions;
 pub mod settings;
+pub mod setup;
 pub mod unit;
 pub mod update;
 

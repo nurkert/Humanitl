@@ -1,0 +1,529 @@
+//! Tests des Bildschirms von `humanitl setup` gegen eine Gegenseite, die die
+//! Anfragen der Leitung aufzeichnet und beantwortet (GitHub #240). Ein
+//! echtes Terminal und ein echter Daemon kommen nie vor.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::BTreeMap;
+
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use humanitl_config::MinIsolation;
+use humanitl_core::diagnostics::codes;
+use humanitl_core::{Diagnostic, Severity};
+use humanitl_ipc::v1;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+
+use super::plan::{self, DEPOT, HOST};
+use super::{Exit, Progress, SetupScreen, Step};
+use crate::tui::frame::Theme;
+use crate::tui::screen::{Flow, Screen};
+use crate::tui::settings::link::{self, Answer, Far, Reply, Request};
+
+fn backend(level: MinIsolation, available: bool, selected: bool) -> v1::SandboxBackend {
+    v1::SandboxBackend {
+        name: level.as_str().to_owned(),
+        isolation_level: plan::wire(level),
+        available,
+        selected,
+        diagnostics: if available {
+            Vec::new()
+        } else {
+            vec![v1::Diagnostic {
+                code: "SANDBOX_045".to_owned(),
+                why: "this computer has no KVM".to_owned(),
+                ..v1::Diagnostic::default()
+            }]
+        },
+        runtimes: Vec::new(),
+    }
+}
+
+fn agent(
+    id: &str,
+    presence: v1::OnboardingPresence,
+    flow: v1::AgentLoginFlow,
+) -> v1::OnboardingAgent {
+    v1::OnboardingAgent {
+        agent: id.to_owned(),
+        display_name: id.to_owned(),
+        presence: presence as i32,
+        login_flow: flow as i32,
+        about: format!("{id} is a stand-in"),
+        ..v1::OnboardingAgent::default()
+    }
+}
+
+/// Zwei Stufen, die Kernel-Stufe startet nicht; drei Agenten: einer auf dem
+/// Rechner, zwei nirgends.
+fn status() -> v1::OnboardingStatus {
+    v1::OnboardingStatus {
+        backends: Some(v1::SandboxBackendList {
+            backends: vec![
+                backend(MinIsolation::Namespaces, true, true),
+                backend(MinIsolation::Kernel, false, false),
+            ],
+            min_isolation: plan::wire(MinIsolation::Policy),
+            auto_backend: "namespaces".to_owned(),
+        }),
+        recommended: plan::wire(MinIsolation::Namespaces),
+        agents: vec![
+            agent(
+                "host-agent",
+                v1::OnboardingPresence::Host,
+                v1::AgentLoginFlow::TerminalPrompt,
+            ),
+            agent(
+                "key-agent",
+                v1::OnboardingPresence::None,
+                v1::AgentLoginFlow::ApiKey,
+            ),
+            agent(
+                "code-agent",
+                v1::OnboardingPresence::None,
+                v1::AgentLoginFlow::PastedCode,
+            ),
+        ],
+        finished: None,
+    }
+}
+
+/// Die Gegenseite: zeichnet jede Anfrage auf; Installationen laufen, bis
+/// `finish_runs` sie beendet.
+struct Daemon {
+    far: Far,
+    calls: Vec<String>,
+    status: v1::OnboardingStatus,
+    runs: BTreeMap<String, String>,
+}
+
+impl Daemon {
+    fn new(far: Far) -> Self {
+        Self {
+            far,
+            calls: Vec::new(),
+            status: status(),
+            runs: BTreeMap::new(),
+        }
+    }
+
+    fn with_runs(&self) -> v1::OnboardingStatus {
+        let mut status = self.status.clone();
+        for entry in &mut status.agents {
+            if let Some(state) = self.runs.get(&entry.agent) {
+                entry.maintenance = Some(v1::AgentMaintenance {
+                    sandbox_id: format!("m-{}", entry.agent),
+                    task: "install".to_owned(),
+                    state: state.clone(),
+                    progress: "step 1".to_owned(),
+                    ..v1::AgentMaintenance::default()
+                });
+                if state == plan::DONE {
+                    entry.presence = v1::OnboardingPresence::Depot as i32;
+                }
+            }
+        }
+        status
+    }
+
+    /// Beantwortet alles, was ansteht.
+    fn serve(&mut self) {
+        while let Ok(call) = self.far.calls.try_recv() {
+            let result = match &call.request {
+                Request::Onboarding(asked) => {
+                    self.calls.push(match &asked.op {
+                        Some(v1::onboarding_request::Op::Status(_)) => {
+                            "onboarding.status".to_owned()
+                        }
+                        _ => "onboarding.other".to_owned(),
+                    });
+                    Ok(Answer::Onboarding(self.with_runs()))
+                }
+                Request::Agents(asked) => match &asked.op {
+                    Some(v1::agents_request::Op::SetSource(set)) => {
+                        self.calls
+                            .push(format!("set_source {} {}", set.agent, set.source));
+                        Ok(Answer::Agents(v1::AgentsStatus::default()))
+                    }
+                    Some(v1::agents_request::Op::Install(wish)) => {
+                        self.calls.push(format!("install {}", wish.agent));
+                        self.runs
+                            .insert(wish.agent.clone(), plan::RUNNING.to_owned());
+                        let mut answer = v1::AgentsStatus::default();
+                        answer.agents.push(v1::AgentDepot {
+                            agent: wish.agent.clone(),
+                            maintenance: self
+                                .with_runs()
+                                .agents
+                                .iter()
+                                .find(|entry| entry.agent == wish.agent)
+                                .and_then(|entry| entry.maintenance.clone()),
+                            ..v1::AgentDepot::default()
+                        });
+                        Ok(Answer::Agents(answer))
+                    }
+                    _ => Ok(Answer::Agents(v1::AgentsStatus::default())),
+                },
+                Request::LlmKey(asked) => {
+                    self.calls.push(format!("llm_key {}", asked.agent));
+                    Ok(Answer::Key(v1::LlmKeyStatus {
+                        set: true,
+                        ..v1::LlmKeyStatus::default()
+                    }))
+                }
+                _ => Ok(Answer::Written),
+            };
+            let _ = self.far.replies.send(Reply {
+                row: call.row,
+                result,
+            });
+        }
+    }
+
+    /// Beendet jeden laufenden Lauf mit `state`.
+    fn finish_runs(&mut self, state: &str) {
+        for run in self.runs.values_mut() {
+            if run == plan::RUNNING {
+                state.clone_into(run);
+            }
+        }
+    }
+}
+
+fn press(screen: &mut SetupScreen, code: KeyCode) -> Flow {
+    screen.on_event(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)))
+}
+
+/// Lässt Bildschirm und Gegenseite reden, bis nichts mehr kommt.
+fn settle(screen: &mut SetupScreen, daemon: &mut Daemon) {
+    for _ in 0..8 {
+        daemon.serve();
+        screen.changed();
+    }
+}
+
+fn screen() -> (SetupScreen, Daemon) {
+    let (link, far) = link::pair();
+    let current = BTreeMap::from([
+        ("host-agent".to_owned(), HOST.to_owned()),
+        ("key-agent".to_owned(), HOST.to_owned()),
+        ("code-agent".to_owned(), HOST.to_owned()),
+    ]);
+    (SetupScreen::new(link, status(), current), Daemon::new(far))
+}
+
+/// Zeichnet einmal, damit kein Schritt beim Zeichnen scheitert.
+fn draw(screen: &mut SetupScreen) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(80, 30)).unwrap();
+    terminal
+        .draw(|frame| screen.draw(frame, Theme::from_no_color(Some("1".as_ref()))))
+        .unwrap();
+    let buffer = terminal.backend().buffer().clone();
+    buffer
+        .content()
+        .chunks(80)
+        .map(|row| {
+            row.iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect::<String>()
+        })
+        .collect::<Vec<String>>()
+        .join("\n")
+}
+
+/// Bis zum Schritt „Installieren" mit dem Agenten vom Rechner und den
+/// beiden anderen, die Stufe die empfohlene.
+fn to_install(screen: &mut SetupScreen, daemon: &mut Daemon) {
+    press(screen, KeyCode::Enter);
+    assert_eq!(screen.step(), Step::Level);
+    assert!(draw(screen).contains("(recommended)"));
+    press(screen, KeyCode::Enter);
+    settle(screen, daemon);
+    assert_eq!(screen.step(), Step::Agents);
+    press(screen, KeyCode::Down);
+    press(screen, KeyCode::Char(' '));
+    press(screen, KeyCode::Down);
+    press(screen, KeyCode::Char(' '));
+    assert!(
+        daemon
+            .calls
+            .iter()
+            .all(|call| !call.starts_with("set_source")),
+        "nothing is written before Enter: {:?}",
+        daemon.calls
+    );
+    press(screen, KeyCode::Enter);
+    settle(screen, daemon);
+    assert_eq!(screen.step(), Step::Install);
+}
+
+/// Die ganze Strecke: Die Quelle wird nur für die zwei Agenten geschrieben,
+/// deren Quelle sich ändert; installiert wird einer nach dem anderen, der
+/// vom Rechner nicht; der Schlüssel geht an `LlmKey` mit dem Agenten; „Later"
+/// stellt die Anmeldung zurück; „Finish" nennt die gewählte Stufe.
+///
+/// Mutation proof: entering the install step without the `set_source`
+/// writes (or writing them before Enter) fails the first assertions on the
+/// call log.
+#[test]
+fn the_walk_writes_installs_and_finishes_with_the_chosen_level() {
+    let (mut screen, mut daemon) = screen();
+    to_install(&mut screen, &mut daemon);
+    assert_eq!(
+        daemon
+            .calls
+            .iter()
+            .filter(|call| call.starts_with("set_source"))
+            .collect::<Vec<_>>(),
+        ["set_source key-agent depot", "set_source code-agent depot"]
+    );
+    assert_eq!(
+        daemon
+            .calls
+            .iter()
+            .filter(|call| call.starts_with("install"))
+            .collect::<Vec<_>>(),
+        ["install key-agent"],
+        "one install at a time"
+    );
+    assert!(!screen.can_finish(), "an install runs");
+    assert_eq!(press(&mut screen, KeyCode::Char('f')), Flow::Continue);
+
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert!(
+        daemon.calls.contains(&"install code-agent".to_owned()),
+        "{:?}",
+        daemon.calls
+    );
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert_eq!(screen.running(), None);
+    let progress: Vec<(&str, &Progress)> = screen
+        .chosen()
+        .iter()
+        .map(|row| (row.agent.agent.as_str(), &row.progress))
+        .collect();
+    assert_eq!(
+        progress,
+        [
+            ("host-agent", &Progress::Ready),
+            ("key-agent", &Progress::SignIn),
+            ("code-agent", &Progress::SignIn),
+        ]
+    );
+
+    // Der Schlüssel: Enter, tippen, Enter.
+    press(&mut screen, KeyCode::Down);
+    press(&mut screen, KeyCode::Enter);
+    for character in "sk-1".chars() {
+        press(&mut screen, KeyCode::Char(character));
+    }
+    assert!(
+        !draw(&mut screen).contains("sk-1"),
+        "the key is never drawn"
+    );
+    press(&mut screen, KeyCode::Enter);
+    settle(&mut screen, &mut daemon);
+    assert!(daemon.calls.contains(&"llm_key key-agent".to_owned()));
+    // Der Code: „Later".
+    press(&mut screen, KeyCode::Down);
+    press(&mut screen, KeyCode::Char('l'));
+    assert!(screen.can_finish());
+    assert_eq!(press(&mut screen, KeyCode::Char('f')), Flow::Done);
+    assert_eq!(screen.take_exit(), Exit::Finish(MinIsolation::Namespaces));
+}
+
+/// Eine gescheiterte Installation: „Try again" installiert neu, „Skip this
+/// agent" lässt ihn aus, und „Finish" geht erst danach.
+#[test]
+fn a_failed_install_is_tried_again_or_skipped() {
+    let (mut screen, mut daemon) = screen();
+    to_install(&mut screen, &mut daemon);
+    let installs = |daemon: &Daemon, agent: &str| {
+        daemon
+            .calls
+            .iter()
+            .filter(|call| **call == format!("install {agent}"))
+            .count()
+    };
+    // Beide scheitern, einer nach dem anderen.
+    for _ in 0..2 {
+        daemon.finish_runs("failed");
+        screen.polled = None;
+        settle(&mut screen, &mut daemon);
+    }
+    let failed = |screen: &SetupScreen, agent: &str| {
+        screen
+            .rows()
+            .iter()
+            .find(|row| row.agent.agent == agent)
+            .unwrap()
+            .progress
+            .clone()
+    };
+    assert_eq!(failed(&screen, "key-agent"), Progress::Failed);
+    assert_eq!(failed(&screen, "code-agent"), Progress::Failed);
+    assert!(draw(&mut screen).contains("again"));
+    assert!(!screen.can_finish());
+    press(&mut screen, KeyCode::Down);
+    press(&mut screen, KeyCode::Char('r'));
+    settle(&mut screen, &mut daemon);
+    assert_eq!(installs(&daemon, "key-agent"), 2, "{:?}", daemon.calls);
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert_eq!(failed(&screen, "key-agent"), Progress::SignIn);
+    press(&mut screen, KeyCode::Down);
+    press(&mut screen, KeyCode::Char('s'));
+    assert_eq!(failed(&screen, "code-agent"), Progress::Skipped);
+    assert_eq!(
+        installs(&daemon, "code-agent"),
+        1,
+        "skipped, not installed again"
+    );
+    assert!(!screen.can_finish(), "the sign-in of key-agent is open");
+    press(&mut screen, KeyCode::Up);
+    press(&mut screen, KeyCode::Char('l'));
+    assert!(screen.can_finish(), "{:?}", screen.chosen());
+}
+
+/// „Überspringen" auf dem Willkommen: kein Schritt, keine Anfrage, nur
+/// [`Exit::Skip`]; der Befehl schickt `finish` mit der Stufe von heute.
+#[test]
+fn skip_asks_nothing() {
+    let (mut screen, mut daemon) = screen();
+    press(&mut screen, KeyCode::Right);
+    assert_eq!(press(&mut screen, KeyCode::Enter), Flow::Done);
+    assert_eq!(screen.take_exit(), Exit::Skip);
+    daemon.serve();
+    assert!(daemon.calls.is_empty(), "{:?}", daemon.calls);
+    assert_eq!(plan::today(screen.status()), MinIsolation::Namespaces);
+}
+
+/// Ein abgelehntes `finish` (`SANDBOX_056`): Der Schritt der Stufe steht mit
+/// dem Grund wieder da, und `Enter` dort schickt nur die neue Stufe, ohne
+/// eine Quelle oder Installation zu wiederholen.
+///
+/// Mutation proof: without `level_refusal.take()` in `choose_level` the
+/// screen measures again instead of finishing, and the exit assertion fails.
+#[test]
+fn a_refused_finish_shows_the_level_again() {
+    let (mut screen, mut daemon) = screen();
+    to_install(&mut screen, &mut daemon);
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    for row in ["key-agent", "code-agent"] {
+        let index = screen
+            .chosen()
+            .iter()
+            .position(|chosen| chosen.agent.agent == row)
+            .unwrap();
+        screen.cursor = index;
+        press(&mut screen, KeyCode::Char('l'));
+    }
+    assert_eq!(press(&mut screen, KeyCode::Char('f')), Flow::Done);
+    assert_eq!(screen.take_exit(), Exit::Finish(MinIsolation::Namespaces));
+    let before = daemon.calls.len();
+    screen.refused(
+        Diagnostic::builder(codes::SANDBOX_056, Severity::Error)
+            .why("the isolation level does not start here; nothing was written".to_owned())
+            .build(),
+    );
+    assert_eq!(screen.step(), Step::Level);
+    let shown = draw(&mut screen);
+    assert!(shown.contains("SANDBOX_056"), "{shown}");
+    assert!(shown.contains("Nothing was written"), "{shown}");
+    assert_eq!(press(&mut screen, KeyCode::Enter), Flow::Done);
+    assert_eq!(screen.take_exit(), Exit::Finish(MinIsolation::Namespaces));
+    daemon.serve();
+    assert_eq!(daemon.calls.len(), before, "{:?}", daemon.calls);
+}
+
+/// Eine Stufe, die nicht startet, steht mit ihrem Grund da und lässt sich
+/// nicht wählen.
+#[test]
+fn an_unavailable_level_is_not_chosen() {
+    let (mut screen, mut daemon) = screen();
+    press(&mut screen, KeyCode::Enter);
+    press(&mut screen, KeyCode::Up);
+    let shown = draw(&mut screen);
+    assert!(shown.contains("this computer has no KVM"), "{shown}");
+    assert_eq!(press(&mut screen, KeyCode::Enter), Flow::Continue);
+    settle(&mut screen, &mut daemon);
+    assert_eq!(screen.step(), Step::Level);
+    assert!(daemon.calls.is_empty(), "{:?}", daemon.calls);
+}
+
+/// Ein Code aus dem Browser verlässt den Bildschirm zur Anmeldung im
+/// Terminal ihres Laufs, aber erst, wenn keine Installation läuft.
+#[test]
+fn a_pasted_code_signs_in_after_the_installs() {
+    let (mut screen, mut daemon) = screen();
+    to_install(&mut screen, &mut daemon);
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert_eq!(screen.running(), Some("code-agent"));
+    let index = screen
+        .chosen()
+        .iter()
+        .position(|row| row.agent.agent == "code-agent")
+        .unwrap();
+    screen.cursor = index;
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert_eq!(press(&mut screen, KeyCode::Enter), Flow::Done);
+    assert_eq!(screen.take_exit(), Exit::Login("code-agent".to_owned()));
+    screen.signed_in("code-agent", Ok(()));
+    let row = screen
+        .rows()
+        .iter()
+        .find(|row| row.agent.agent == "code-agent")
+        .unwrap();
+    assert_eq!(row.progress, Progress::Ready);
+    assert_eq!(row.source, Some(DEPOT));
+}
+
+/// „Try again", während eine andere Installation läuft: Der Agent wartet,
+/// bis sie fertig ist; zwei Installationen laufen nie zugleich.
+///
+/// Mutation proof: without the `running` check in `next_install` the retry
+/// starts at once, and the count of installs of key-agent is 2 too early.
+#[test]
+fn a_retry_waits_for_the_running_install() {
+    let (mut screen, mut daemon) = screen();
+    to_install(&mut screen, &mut daemon);
+    daemon.finish_runs("failed");
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert_eq!(screen.running(), Some("code-agent"));
+    let installs = |daemon: &Daemon| {
+        daemon
+            .calls
+            .iter()
+            .filter(|call| *call == "install key-agent")
+            .count()
+    };
+    screen.cursor = screen
+        .chosen()
+        .iter()
+        .position(|row| row.agent.agent == "key-agent")
+        .unwrap();
+    press(&mut screen, KeyCode::Char('r'));
+    settle(&mut screen, &mut daemon);
+    assert_eq!(installs(&daemon), 1, "{:?}", daemon.calls);
+    assert_eq!(screen.running(), Some("code-agent"));
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert_eq!(installs(&daemon), 2, "{:?}", daemon.calls);
+    assert_eq!(screen.running(), Some("key-agent"));
+}

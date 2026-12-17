@@ -18,6 +18,7 @@ Inspect:
   projects   List, show and clean up known projects
   doctor     Check this machine: one line per precondition, with a fix
 Set up and maintain:
+  setup      Set up Humanitl: isolation level, agents, install and sign-in
   settings   Show and change every setting in a full-screen view
   config     Show, set and edit the configuration
   llm        Find, test and choose model servers and their keys

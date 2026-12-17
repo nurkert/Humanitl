@@ -32,8 +32,8 @@ use humanitl_sandbox::{LaunchInputs, SandboxProfile, SessionContext};
 mod common;
 
 use common::{
-    BIN, FakeServer, Harness, PATIENCE, code, image_data, profile_file, sandbox_required, stderr,
-    stdout,
+    BIN, FakeServer, Harness, PATIENCE, SETUP_VERSION, SetupTweaks, code, image_data, profile_file,
+    sandbox_required, setup_state, stderr, stdout,
 };
 
 /// `--help` ist kurz und nennt keine Konfigurations-Flags; Exit-Codes und
@@ -7640,4 +7640,201 @@ fn agents_status_json_carries_the_capabilities_of_the_rpc() {
         assert_eq!(caps["docs_url"], wire.docs_url.as_str(), "{id}");
         assert_eq!(caps["install_hint"], wire.install_hint.as_str(), "{id}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// `humanitl setup` ohne Terminal (GitHub #240)
+// ---------------------------------------------------------------------------
+
+/// `setup --json --level namespaces --agent claude` gegen den Fake: Der
+/// Platzhalter wird installiert, `finish` kommt genau einmal mit der Stufe,
+/// und stdout trägt genau ein Objekt; keine Frage auf stdout oder stderr,
+/// keine Anmeldung, keine Frage nach Versionen beim Anbieter.
+///
+/// Mutation proof: dropping the `install_all` call leaves `install` at
+/// "not needed" and no `agents.install claude` in the log; dropping the
+/// `finish` call leaves `finished` false.
+// Nur unter Linux: Die Stufe `namespaces` hat unter macOS kein Backend, dort
+// lehnt `setup` sie zu Recht ab, bevor etwas geschrieben ist.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_json_installs_finishes_and_prints_one_object() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(&harness, SetupTweaks::default());
+    let output = harness
+        .run_bounded(
+            [
+                "setup",
+                "--json",
+                "--level",
+                "namespaces",
+                "--agent",
+                "claude",
+            ],
+            PATIENCE,
+        )
+        .expect("setup ends");
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    assert_eq!(stderr(&output), "", "no prompt, no note");
+    let said = stdout(&output);
+    assert_eq!(said.lines().count(), 1, "one object: {said}");
+    let value: serde_json::Value = serde_json::from_str(said.trim()).expect("one JSON value");
+    assert_eq!(value["level"], "namespaces", "{value}");
+    assert_eq!(value["finished"], true, "{value}");
+    let agents = value["agents"].as_array().expect("agents");
+    assert_eq!(agents.len(), 1, "{value}");
+    assert_eq!(agents[0]["agent"], "claude");
+    assert_eq!(agents[0]["source"], "depot");
+    assert_eq!(agents[0]["install"], "done");
+    assert_eq!(agents[0]["version"], SETUP_VERSION);
+    assert_eq!(agents[0]["signed_in"], false);
+    assert_eq!(agents[0]["sign_in"], "humanitl agents login claude");
+    let calls = setup_state(&fake).calls.clone();
+    assert!(
+        calls.contains(&"agents.set_source claude depot".to_owned()),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&"agents.install claude".to_owned()),
+        "{calls:?}"
+    );
+    let finishes: Vec<&String> = calls
+        .iter()
+        .filter(|call| call.starts_with("onboarding.finish"))
+        .collect();
+    assert_eq!(finishes, ["onboarding.finish namespaces"], "{calls:?}");
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.starts_with("agents.login") && !call.contains("check_versions=true")),
+        "nothing that makes the service ask a vendor: {calls:?}"
+    );
+}
+
+/// Ohne `--agent` installiert `setup` nichts und nimmt die empfohlene
+/// Stufe; ein zweiter Lauf zeigt den Stand und ändert nichts, `--again`
+/// vergisst zuerst den Vermerk.
+#[test]
+fn setup_without_flags_takes_the_recommended_level_and_a_second_run_asks_again() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(&harness, SetupTweaks::default());
+    let output = harness
+        .run_bounded(["setup", "--json"], PATIENCE)
+        .expect("setup ends");
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let value: serde_json::Value =
+        serde_json::from_str(stdout(&output).trim()).expect("one JSON value");
+    assert_eq!(value["finished"], true, "{value}");
+    assert_eq!(value["agents"], serde_json::json!([]), "{value}");
+    let calls = setup_state(&fake).calls.clone();
+    assert!(
+        calls.iter().all(|call| !call.starts_with("agents.install")),
+        "{calls:?}"
+    );
+
+    let output = harness
+        .run_bounded(["setup", "--json"], PATIENCE)
+        .expect("setup ends");
+    assert_eq!(code(&output), 0);
+    let value: serde_json::Value =
+        serde_json::from_str(stdout(&output).trim()).expect("one JSON value");
+    assert_eq!(value["finished"], true, "{value}");
+    assert!(
+        value["at"].is_string(),
+        "the state of the first run: {value}"
+    );
+    let finishes = |calls: &[String]| {
+        calls
+            .iter()
+            .filter(|call| call.starts_with("onboarding.finish"))
+            .count()
+    };
+    assert_eq!(
+        finishes(&setup_state(&fake).calls),
+        1,
+        "a second run finishes nothing"
+    );
+
+    let output = harness
+        .run_bounded(["setup", "--json", "--again"], PATIENCE)
+        .expect("setup ends");
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let calls = setup_state(&fake).calls.clone();
+    let reset = calls
+        .iter()
+        .position(|call| call == "onboarding.reset")
+        .expect("--again resets first");
+    let last_finish = calls
+        .iter()
+        .rposition(|call| call.starts_with("onboarding.finish"))
+        .expect("and finishes");
+    assert!(reset < last_finish, "{calls:?}");
+    assert_eq!(finishes(&calls), 2, "{calls:?}");
+}
+
+/// Ein nacktes `humanitl` ohne Terminal: die Hilfe wie vorher, derselbe
+/// Exit-Code, und keine Frage an den Dienst, auch wenn er die Strecke noch
+/// nicht kennt.
+#[test]
+fn bare_humanitl_without_a_terminal_prints_the_usage_unchanged() {
+    let alone = Harness::new();
+    let before = alone
+        .run_bounded(std::iter::empty::<&str>(), PATIENCE)
+        .expect("humanitl ends");
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(&harness, SetupTweaks::default());
+    let output = harness
+        .run_bounded(std::iter::empty::<&str>(), PATIENCE)
+        .expect("humanitl ends");
+    assert_eq!(code(&output), code(&before));
+    assert_eq!(code(&output), 1);
+    assert_eq!(stdout(&output), stdout(&before));
+    assert_eq!(stderr(&output), stderr(&before));
+    assert!(
+        !stderr(&output).contains("not set up"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        setup_state(&fake).calls.is_empty(),
+        "{:?}",
+        setup_state(&fake).calls
+    );
+}
+
+/// `setup --level kernel` auf einem Rechner, auf dem die Kernel-Stufe nicht
+/// startet: `SANDBOX_056` mit dem Grund, und nichts geschrieben, nichts
+/// installiert, kein `finish`.
+///
+/// Mutation proof: without the `unstartable` check in `unattended` the
+/// source is written and the agent installed before `finish` refuses.
+#[test]
+fn setup_with_a_level_that_does_not_start_writes_nothing() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            unstartable: vec![humanitl_ipc::v1::IsolationLevel::Kernel],
+            ..SetupTweaks::default()
+        },
+    );
+    let output = harness
+        .run_bounded(
+            ["setup", "--json", "--level", "kernel", "--agent", "claude"],
+            PATIENCE,
+        )
+        .expect("setup ends");
+    assert_ne!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let said = format!("{}{}", stdout(&output), stderr(&output));
+    assert!(said.contains("SANDBOX_056"), "{said}");
+    assert!(said.contains("nothing was written"), "{said}");
+    let calls = setup_state(&fake).calls.clone();
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.starts_with("agents.set_source")
+                && !call.starts_with("agents.install")
+                && !call.starts_with("onboarding.finish")),
+        "{calls:?}"
+    );
 }
