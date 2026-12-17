@@ -187,8 +187,9 @@ final class OnboardingAgent {
   /// agent itself (GitHub #197, #198).
   final String about;
 
-  /// Whether the person chose to use it; preset only for an agent found on
-  /// this computer.
+  /// Whether the person chose to use it; preset for an agent found on this
+  /// computer or installed in isolation, and for one whose install or
+  /// sign-in this flow started (`onboardingViewOf`).
   final bool selected;
 
   /// Which copy the sessions start. Preset to the one on this computer for

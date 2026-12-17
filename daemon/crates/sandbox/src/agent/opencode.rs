@@ -487,6 +487,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
     },
     install_command: INSTALL_COMMAND,
     docs_url: DOCS_URL,
+    about: "An open-source coding agent that works with many model servers.",
     visible_env: VISIBLE_ENV,
     user_bin_dirs: &[USER_BIN_DIR],
     fullscreen_tui: true,

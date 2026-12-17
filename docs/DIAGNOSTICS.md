@@ -17,7 +17,7 @@ Entfernen eines Codes.
 | `daemon` | `DAEMON` | 001 | 019 | 001-004 Start, Erreichbarkeit, Version des Hintergrunddienstes, 005-008 die Nutzer-Unit von `daemon install` (HUM-044), 009 Abschied (HUM-142), 010 Nutzersitzung, 011 Binaries aus dem `AppImage`, 012 `journalctl` (HUM-070), 013 der von systemd übergebene Socket (HUM-053), 014 `daemon uninstall` (HUM-077) |
 | `ipc` | `IPC` | 001 | 009 | gRPC-Schnittstelle, Token, Aufrufe gegen den Zustand |
 | `config` | `CONFIG` | 001 | 029 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550) |
-| `sandbox` | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486) |
+| `sandbox` | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486), 056 Stufe der ersten Einrichtung startet hier nicht (GitHub #231) |
 | `proxy` | `PROXY` | 001 | 019 | Anfragen, Caps, Protokoll, 010-011 Grenzen der Verbindung (HUM-120), 012-019 Entscheidungs-Proxy hinter Humanitl (HUM-511) |
 | `tls` | `TLS` | 001 | 009 | CA, Zertifikate, Handschlag |
 | `llm` | `LLM` | 001 | 019 | LLM-Endpunkt und seine Antworten, 009 der Zugangsschlüssel (HUM-140), 010-011 Inferenz bei einem Anbieter außerhalb dieses Rechners (HUM-516, Bereich dafür bis 019 erweitert) |
@@ -821,6 +821,14 @@ Own kernel: vsock device silent
 **Auslöser.** The background service reaches the guest of the isolation level "Own kernel" only through the vsock device of the session. The guest had said on the door that it listens, a line that travels through the device's queues, and then a `CONNECT` of the background service to the guest's report port got no answer at all for ten seconds; a working device answers within milliseconds, with `OK` or a refusal. Version 0.3.0 of the vsock device program behaves like this after its event thread has ended (a request that reached it while the guest's driver was still setting up its queues; fixed in the upstream repository after 0.3.0); the process lives on and answers nothing. Without the report the guarantees are unproven, and the session does not start. A guest kernel that hangs right after its ready line looks the same from the host; the sentence names the stage and the time waited.
 
 **Fix.** No automatic fix: start the session again. If it repeats, install a vsock device program newer than 0.3.0, or point the setting of the isolation level "Own kernel" that names it at a build from the upstream repository that carries the fix, and report the sentence.
+
+#### SANDBOX_056
+
+Isolation level does not start on this computer
+
+**Auslöser.** The first-run setup was to be finished with an isolation level that no sandbox backend of this computer can start right now. Either no backend offers this level here (the kernel policy exists only on macOS), or every backend that does lacks something; the sentence names the level and, where there is one, what the backend lacks. Nothing was written: the lowest isolation level stays as it was, and the setup counts as not finished.
+
+**Fix.** `CopyCommand` with `humanitl doctor`, which names every requirement of the level on this computer; or choose a level the setup marks as available here.
 
 ### Bereich `proxy`
 
@@ -1825,6 +1833,14 @@ Version check of an agent failed
 **Auslöser.** Humanitl asked the vendor of an agent installed in isolation for its current version, at the same address the installation asks, and got none. The sentence names the address and what went wrong: no answer, a status other than 200, a redirect to a host the agent's recipe does not name, or an answer without a version Humanitl can read. Nothing was installed or changed; the installed version keeps working. With `agents.auto_update` on, the next check comes a day later.
 
 **Fix.** `CopyCommand` with `humanitl agents status --check` to ask again now.
+
+#### AGENT_023
+
+Agent cannot be installed in isolation here
+
+**Auslöser.** The setup shows this agent without the offer to install it in isolation. The sentence names the reason: the adapter of the agent has no recipe for installing it in isolation yet, the sandbox on macOS cannot give an install a working folder of its own yet, or the isolation level "Own kernel" cannot bind a copy installed in isolation yet and starts the agent from this computer. Nothing is wrong with the setup; the agent can still be used from this computer.
+
+**Fix.** `CopyCommand` with the command that installs the agent on this computer, where its adapter names one; otherwise install it as its vendor describes.
 
 ### Bereich `edit`
 

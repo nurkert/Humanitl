@@ -771,6 +771,10 @@ struct Inner {
     /// Der letzte Wartungslauf je Agent in diesem Daemon (HUM-563): läuft,
     /// fertig oder gescheitert, mit seinen Befunden. `Agents` nennt ihn.
     maintenance: Mutex<BTreeMap<String, v1::AgentMaintenance>>,
+    /// Das Ende der Ausgabe des letzten Laufs je Agent, der eines behält
+    /// (Installation und Update, GitHub #188); seine letzte Zeile ist der
+    /// Fortschritt eines laufenden (`AgentMaintenance.progress`, GitHub #231).
+    run_tails: Mutex<BTreeMap<String, Arc<Mutex<humanitl_sandbox::agent::depot::RunTail>>>>,
     /// The automatic update that holds the start slot now (GitHub #203); a
     /// person's start pre-empts it ([`Inner::preempt_automatic`]).
     automatic: Mutex<Option<maintenance::AutoUpdateRun>>,
@@ -992,6 +996,7 @@ impl SandboxService {
                     .depot_agents
                     .unwrap_or(humanitl_sandbox::agent::depot::known_agents()),
                 maintenance: Mutex::new(BTreeMap::new()),
+                run_tails: Mutex::new(BTreeMap::new()),
                 automatic: Mutex::new(None),
                 writeback_refusals: Arc::default(),
                 origins: RwLock::new(Arc::default()),

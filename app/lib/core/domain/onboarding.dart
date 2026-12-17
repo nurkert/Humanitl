@@ -1,0 +1,170 @@
+/// The state of the first-run flow as `Onboarding` answers it (GitHub #231),
+/// mirror of `OnboardingStatus`.
+///
+/// The app and `humanitl setup` read the same answer and decide nothing
+/// themselves (ADR-018): which level is recommended, where an agent is,
+/// why it cannot be installed in isolation and whether the flow ran all come
+/// from the background service.
+library;
+
+import 'package:flutter/foundation.dart';
+
+import 'agents.dart';
+import 'diagnostic.dart';
+import 'sandbox_backends.dart';
+
+/// Where the program of an agent is before the flow changes anything,
+/// mirror of `OnboardingPresence`.
+enum AgentPresence {
+  /// Neither on this computer nor installed in isolation.
+  none,
+
+  /// Found on this computer, the way a start looks for it.
+  host,
+
+  /// Installed in isolation; wins when the computer has it too.
+  depot,
+}
+
+/// Why an agent cannot be installed in isolation here, mirror of
+/// `OnboardingIsolationUnavailable`.
+enum IsolatedInstallObstacle {
+  /// Its adapter brings no recipe for an install in isolation.
+  noRecipe,
+
+  /// Installs in isolation do not exist on macOS yet.
+  macos,
+
+  /// The level "Own kernel" cannot bind a copy installed in isolation yet.
+  ownKernel,
+}
+
+/// One known agent as the flow sees it, mirror of `OnboardingAgent`.
+@immutable
+final class OnboardingAgentState {
+  /// Creates an entry.
+  const OnboardingAgentState({
+    required this.agent,
+    required this.displayName,
+    this.presence = AgentPresence.none,
+    this.about = '',
+    this.isolationUnavailable,
+    this.obstacle,
+    this.loginFlow = AgentLoginFlow.unknown,
+    this.signedIn = false,
+    this.maintenance,
+  });
+
+  /// The id as in `agents.<id>`.
+  final String agent;
+
+  /// The name to show, from the adapter.
+  final String displayName;
+
+  /// Where the program is.
+  final AgentPresence presence;
+
+  /// One English sentence about the agent, from its adapter; empty when it
+  /// has none. Shown as it comes.
+  final String about;
+
+  /// Why it cannot be installed in isolation here; null when it can.
+  final Diagnostic? isolationUnavailable;
+
+  /// Which case [isolationUnavailable] is; null when it can be installed or
+  /// the case is one this build does not know.
+  final IsolatedInstallObstacle? obstacle;
+
+  /// How it signs in.
+  final AgentLoginFlow loginFlow;
+
+  /// Whether a sign-in is stored.
+  final bool signedIn;
+
+  /// Its last maintenance run in this background service, with the progress
+  /// line while it goes.
+  final AgentMaintenance? maintenance;
+}
+
+/// That the flow ran, mirror of `OnboardingFinished`.
+@immutable
+final class OnboardingFinished {
+  /// Creates the note.
+  const OnboardingFinished({required this.at, this.level});
+
+  /// When, RFC 3339.
+  final String at;
+
+  /// The lowest isolation level that applied afterwards.
+  final IsolationLevel? level;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OnboardingFinished && other.at == at && other.level == level;
+
+  @override
+  int get hashCode => Object.hash(at, level);
+}
+
+/// The whole answer of `Onboarding`, mirror of `OnboardingStatus`.
+@immutable
+final class OnboardingStatus {
+  /// Creates the state. [agents] is copied.
+  OnboardingStatus({
+    required this.backends,
+    this.recommended,
+    List<OnboardingAgentState> agents = const <OnboardingAgentState>[],
+    this.finished,
+  }) : agents = List<OnboardingAgentState>.unmodifiable(agents);
+
+  /// The isolation levels of this computer, as `SandboxBackends` answers.
+  final SandboxBackendList backends;
+
+  /// The strongest level that starts here and lies below no minimum; null
+  /// when none does.
+  final IsolationLevel? recommended;
+
+  /// Every known agent, in the order of the background service.
+  final List<OnboardingAgentState> agents;
+
+  /// Null before the first run and after a reset.
+  final OnboardingFinished? finished;
+}
+
+/// What `Onboarding` is asked to do.
+enum OnboardingOpKind {
+  /// Read the state.
+  status,
+
+  /// Record that the flow ran, with a level.
+  finish,
+
+  /// Forget that it ran.
+  reset,
+}
+
+/// One request to `Onboarding`.
+@immutable
+final class OnboardingOp {
+  const OnboardingOp._(this.kind, [this.level]);
+
+  /// Reads the state; with [level], the agents are measured against that
+  /// level, the one the person looks at.
+  const OnboardingOp.status([IsolationLevel? level])
+    : this._(OnboardingOpKind.status, level);
+
+  /// Records that the flow ran with [level]. Raises the lowest isolation
+  /// level when [level] is stronger, never lowers it; a level that does not
+  /// start here is refused (`SANDBOX_056`).
+  const OnboardingOp.finish(IsolationLevel level)
+    : this._(OnboardingOpKind.finish, level);
+
+  /// Forgets that the flow ran. Changes no setting.
+  const OnboardingOp.reset() : this._(OnboardingOpKind.reset);
+
+  /// The operation.
+  final OnboardingOpKind kind;
+
+  /// The level of [OnboardingOpKind.status] or [OnboardingOpKind.finish].
+  final IsolationLevel? level;
+}

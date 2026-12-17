@@ -36,6 +36,7 @@ Eine RPC ohne CLI-Zeile und ohne Ausnahme bricht den CI-Job
 | `Humanitl.ListFlows` | `humanitl flows list` | `features/history/history_screen` |
 | `Humanitl.LlmKey` | `humanitl llm key remove`<br>`humanitl llm key set`<br>`humanitl llm key status` | `features/settings/widgets/servers/server_detail` |
 | `Humanitl.LlmServers` | `humanitl llm server add`<br>`humanitl llm server assign`<br>`humanitl llm server confirm`<br>`humanitl llm server edit`<br>`humanitl llm server ls`<br>`humanitl llm server rename`<br>`humanitl llm server rm`<br>`humanitl llm server unassign`<br>`humanitl llm server use` | `features/settings/categories/models_category` |
+| `Humanitl.Onboarding` | Ausnahme | fehlt |
 | `Humanitl.ProbeLlm` | `humanitl llm test` | `features/setup/widgets/llm_check` |
 | `Humanitl.Projects` | `humanitl app`<br>`humanitl go`<br>`humanitl projects clean`<br>`humanitl projects forget`<br>`humanitl projects ls`<br>`humanitl projects proposal`<br>`humanitl projects show`<br>`humanitl settings --project` | fehlt |
 | `Humanitl.Rules` | `humanitl rules add`<br>`humanitl rules disable`<br>`humanitl rules dry-run`<br>`humanitl rules enable`<br>`humanitl rules list`<br>`humanitl rules reload`<br>`humanitl rules remove`<br>`humanitl rules reorder`<br>`humanitl rules test`<br>`humanitl rules update` | `features/rules/rules_screen` |
@@ -51,9 +52,12 @@ Eine RPC ohne CLI-Zeile und ohne Ausnahme bricht den CI-Job
 
 - `Humanitl.Egress`
 - `Humanitl.GetSessionSummary`
+- `Humanitl.Onboarding`
 - `Humanitl.Projects`
 - `Humanitl.SandboxBackends`
 
 ## Ausnahmen
 
-Keine. Jede RPC hat ein Unterkommando.
+| RPC | Begründung |
+|---|---|
+| `Humanitl.Onboarding` | The first-run flow (GitHub #231) gets its terminal client with `humanitl setup` in O.5 of #86 and its app screens in O.4; until then the RPC has no client, and the agents and levels it reports stay reachable through `agents status` and `sandbox backends`. |

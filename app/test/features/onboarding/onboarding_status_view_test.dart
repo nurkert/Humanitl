@@ -1,0 +1,467 @@
+// Die Umwandlung der Antwort von `Onboarding` in die Ansicht der fünf
+// Bildschirme (GitHub #231): ein Test je Feld, und die Beispieldaten von #190
+// gehen als Antwort hin und als Ansicht zurück.
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ipc/client_providers.dart';
+import 'package:humanitl/core/ipc/daemon_client.dart';
+import 'package:humanitl/core/ipc/fake_daemon_client.dart';
+import 'package:humanitl/core/ipc/onboarding_provider.dart';
+import 'package:humanitl/features/onboarding/onboarding_provider.dart';
+import 'package:humanitl/features/onboarding/onboarding_status_view.dart';
+import 'package:humanitl/features/onboarding/onboarding_view.dart';
+
+import 'onboarding_examples.dart' as examples;
+
+const OnboardingAgentState _bare = OnboardingAgentState(
+  agent: 'claude',
+  displayName: 'Claude Code',
+);
+
+OnboardingAgent _row(OnboardingAgentState state) => onboardingAgentOf(state);
+
+OnboardingAgentState _with({
+  AgentPresence presence = AgentPresence.none,
+  IsolatedInstallObstacle? obstacle,
+  Diagnostic? isolationUnavailable,
+  AgentLoginFlow loginFlow = AgentLoginFlow.unknown,
+  bool signedIn = false,
+  AgentMaintenance? maintenance,
+}) => OnboardingAgentState(
+  agent: _bare.agent,
+  displayName: _bare.displayName,
+  about: 'The coding agent by Anthropic, for the terminal.',
+  presence: presence,
+  obstacle: obstacle,
+  isolationUnavailable: isolationUnavailable,
+  loginFlow: loginFlow,
+  signedIn: signedIn,
+  maintenance: maintenance,
+);
+
+const Diagnostic _obstacle = Diagnostic(
+  code: 'AGENT_023',
+  severity: Severity.info,
+  why: 'cannot be installed in isolation',
+);
+
+/// Die Antwort, aus der [view] entstünde: das Gegenstück der Umwandlung für
+/// alles, was der Hintergrunddienst sagt.
+OnboardingStatus _statusOf(OnboardingView view) => OnboardingStatus(
+  backends: view.isolation.backends,
+  recommended: view.isolation.recommended,
+  finished: view.isolation.chosen == view.isolation.recommended
+      ? null
+      : OnboardingFinished(at: 'x', level: view.isolation.chosen),
+  agents: <OnboardingAgentState>[
+    for (final OnboardingAgent agent in view.agents)
+      OnboardingAgentState(
+        agent: agent.id,
+        displayName: agent.name,
+        about: agent.about,
+        presence: switch (agent.presence) {
+          OnboardingAgentPresence.onThisComputer => AgentPresence.host,
+          OnboardingAgentPresence.installedInIsolation => AgentPresence.depot,
+          OnboardingAgentPresence.notInstalled => AgentPresence.none,
+        },
+        obstacle: switch (agent.isolationUnavailable) {
+          OnboardingIsolationUnavailable.noRecipe =>
+            IsolatedInstallObstacle.noRecipe,
+          OnboardingIsolationUnavailable.macos => IsolatedInstallObstacle.macos,
+          OnboardingIsolationUnavailable.ownKernel =>
+            IsolatedInstallObstacle.ownKernel,
+          null => null,
+        },
+        isolationUnavailable: agent.isolationUnavailable == null
+            ? null
+            : _obstacle,
+        loginFlow: agent.signIn?.flow ?? AgentLoginFlow.unknown,
+        signedIn: agent.progress == OnboardingAgentProgress.ready,
+        maintenance: switch (agent.progress) {
+          OnboardingAgentProgress.installing => AgentMaintenance(
+            task: AgentRunTask.install,
+            state: AgentRunState.running,
+            progress: agent.progressLine,
+          ),
+          OnboardingAgentProgress.signingIn
+              when agent.signIn?.flow != AgentLoginFlow.apiKey =>
+            AgentMaintenance(
+              task: AgentRunTask.login,
+              state: AgentRunState.running,
+              loginUrls: <AgentLoginUrl>[
+                AgentLoginUrl(url: agent.signIn!.address, openable: true),
+              ],
+            ),
+          OnboardingAgentProgress.signingIn ||
+          OnboardingAgentProgress.installed => const AgentMaintenance(
+            task: AgentRunTask.install,
+            state: AgentRunState.done,
+          ),
+          OnboardingAgentProgress.failed => AgentMaintenance(
+            task: AgentRunTask.install,
+            state: AgentRunState.failed,
+            diagnostics: <Diagnostic>[agent.failure!],
+          ),
+          _ => null,
+        },
+      ),
+  ],
+);
+
+/// Was der Hintergrunddienst an einer Zeile bestimmt. Nicht dabei: was der
+/// Mensch wählt (Auswahl, Quelle, "später anmelden"), der Anteil einer
+/// Installation, den kein Lauf meldet, und der Gerätecode, den die Antwort
+/// nicht trägt.
+Object _daemonPart(OnboardingAgent agent) => (
+  agent.id,
+  agent.name,
+  agent.about,
+  agent.presence,
+  agent.isolationUnavailable,
+  agent.progress == OnboardingAgentProgress.signInLater
+      ? OnboardingAgentProgress.installed
+      : agent.progress,
+  agent.progressLine,
+  agent.signIn?.flow,
+  agent.signIn?.address,
+  agent.failure,
+);
+
+void main() {
+  group('the isolation part', () {
+    final OnboardingStatus status = OnboardingStatus(
+      backends: examples.linuxWithoutKernel,
+      recommended: IsolationLevel.namespaces,
+    );
+
+    test('backends and recommendation come from the answer', () {
+      final OnboardingView view = onboardingViewOf(status);
+      expect(view.isolation.backends, examples.linuxWithoutKernel);
+      expect(view.isolation.recommended, IsolationLevel.namespaces);
+    });
+
+    test('the chosen level is the recommended one before the first run', () {
+      expect(
+        onboardingViewOf(status).isolation.chosen,
+        IsolationLevel.namespaces,
+      );
+    });
+
+    test('the chosen level is the one the last run set', () {
+      final OnboardingView view = onboardingViewOf(
+        OnboardingStatus(
+          backends: examples.linuxWithKernel,
+          recommended: IsolationLevel.kernel,
+          finished: const OnboardingFinished(
+            at: '2026-12-17T10:00:00Z',
+            level: IsolationLevel.namespaces,
+          ),
+        ),
+      );
+      expect(view.isolation.chosen, IsolationLevel.namespaces);
+      expect(view.isolation.recommended, IsolationLevel.kernel);
+    });
+
+    test('no level that starts gives none to recommend or choose', () {
+      final OnboardingView view = onboardingViewOf(
+        OnboardingStatus(backends: examples.linuxWithoutKernel),
+      );
+      expect(view.isolation.recommended, isNull);
+      expect(view.isolation.chosen, isNull);
+    });
+
+    test('the step is the welcome screen unless asked for another', () {
+      expect(onboardingViewOf(status).step, OnboardingStep.welcome);
+      expect(
+        onboardingViewOf(status, step: OnboardingStep.agents).step,
+        OnboardingStep.agents,
+      );
+    });
+
+    test('the agents keep the order of the answer', () {
+      final OnboardingView view = onboardingViewOf(
+        OnboardingStatus(
+          backends: examples.linuxWithoutKernel,
+          agents: const <OnboardingAgentState>[
+            OnboardingAgentState(agent: 'pi', displayName: 'pi'),
+            _bare,
+          ],
+        ),
+      );
+      expect(view.agents.map((OnboardingAgent a) => a.id), <String>[
+        'pi',
+        'claude',
+      ]);
+    });
+  });
+
+  group('one row per field', () {
+    test('id, name and the sentence about it', () {
+      final OnboardingAgent row = _row(_with());
+      expect(row.id, 'claude');
+      expect(row.name, 'Claude Code');
+      expect(row.about, 'The coding agent by Anthropic, for the terminal.');
+    });
+
+    test('presence', () {
+      expect(
+        _row(_with(presence: AgentPresence.host)).presence,
+        OnboardingAgentPresence.onThisComputer,
+      );
+      expect(
+        _row(_with(presence: AgentPresence.depot)).presence,
+        OnboardingAgentPresence.installedInIsolation,
+      );
+      expect(_row(_with()).presence, OnboardingAgentPresence.notInstalled);
+    });
+
+    test('selected: found, installed in isolation or started here', () {
+      expect(_row(_with(presence: AgentPresence.host)).selected, isTrue);
+      expect(_row(_with(presence: AgentPresence.depot)).selected, isTrue);
+      expect(_row(_with()).selected, isFalse);
+      expect(
+        _row(
+          _with(
+            maintenance: const AgentMaintenance(
+              task: AgentRunTask.install,
+              state: AgentRunState.running,
+            ),
+          ),
+        ).selected,
+        isTrue,
+      );
+    });
+
+    test('source: the computer only where it was found', () {
+      expect(
+        _row(_with(presence: AgentPresence.host)).source,
+        OnboardingAgentSource.onThisComputer,
+      );
+      expect(
+        _row(_with(presence: AgentPresence.depot)).source,
+        OnboardingAgentSource.inIsolation,
+      );
+      expect(_row(_with()).source, OnboardingAgentSource.inIsolation);
+    });
+
+    test('isolationUnavailable, every case and an unknown one', () {
+      for (final (
+            IsolatedInstallObstacle obstacle,
+            OnboardingIsolationUnavailable want,
+          )
+          in <(IsolatedInstallObstacle, OnboardingIsolationUnavailable)>[
+            (
+              IsolatedInstallObstacle.noRecipe,
+              OnboardingIsolationUnavailable.noRecipe,
+            ),
+            (
+              IsolatedInstallObstacle.macos,
+              OnboardingIsolationUnavailable.macos,
+            ),
+            (
+              IsolatedInstallObstacle.ownKernel,
+              OnboardingIsolationUnavailable.ownKernel,
+            ),
+          ]) {
+        expect(
+          _row(_with(obstacle: obstacle, isolationUnavailable: _obstacle))
+              .isolationUnavailable,
+          want,
+        );
+      }
+      expect(_row(_with()).isolationUnavailable, isNull);
+      // Ein Fall, den dieser Build nicht kennt, bietet keine Installation an.
+      expect(
+        _row(_with(isolationUnavailable: _obstacle)).isolationUnavailable,
+        OnboardingIsolationUnavailable.noRecipe,
+      );
+    });
+
+    test('progress and progressLine of a running install', () {
+      final OnboardingAgent row = _row(
+        _with(
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.update,
+            state: AgentRunState.running,
+            progress: 'Downloading 18 of 42 MB',
+          ),
+        ),
+      );
+      expect(row.progress, OnboardingAgentProgress.installing);
+      expect(row.progressLine, 'Downloading 18 of 42 MB');
+      expect(row.progressFraction, isNull);
+    });
+
+    test('signIn of a running sign-in takes the first openable address', () {
+      final OnboardingAgent row = _row(
+        _with(
+          presence: AgentPresence.depot,
+          loginFlow: AgentLoginFlow.pastedCode,
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.login,
+            state: AgentRunState.running,
+            progress: 'never shown for a sign-in',
+            loginUrls: <AgentLoginUrl>[
+              AgentLoginUrl(url: 'http://localhost:1/callback'),
+              AgentLoginUrl(
+                url: 'https://sign-in.example.com/oauth/authorize',
+                openable: true,
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(row.progress, OnboardingAgentProgress.signingIn);
+      expect(
+        row.signIn,
+        const OnboardingSignIn(
+          flow: AgentLoginFlow.pastedCode,
+          address: 'https://sign-in.example.com/oauth/authorize',
+        ),
+      );
+      expect(row.progressLine, isEmpty);
+    });
+
+    test('failure of a failed run', () {
+      const Diagnostic failed = Diagnostic(
+        code: 'AGENT_011',
+        severity: Severity.error,
+        why: 'the run ended with exit status 1',
+      );
+      final OnboardingAgent row = _row(
+        _with(
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.install,
+            state: AgentRunState.failed,
+            diagnostics: <Diagnostic>[failed],
+          ),
+        ),
+      );
+      expect(row.progress, OnboardingAgentProgress.failed);
+      expect(row.failure, failed);
+    });
+
+    test('a stored sign-in is ready', () {
+      expect(
+        _row(_with(presence: AgentPresence.depot, signedIn: true)).progress,
+        OnboardingAgentProgress.ready,
+      );
+    });
+
+    test('installed without a sign-in waits for it', () {
+      expect(
+        _row(
+          _with(
+            presence: AgentPresence.depot,
+            loginFlow: AgentLoginFlow.deviceCode,
+          ),
+        ).progress,
+        OnboardingAgentProgress.installed,
+      );
+      final OnboardingAgent key = _row(
+        _with(presence: AgentPresence.depot, loginFlow: AgentLoginFlow.apiKey),
+      );
+      expect(key.progress, OnboardingAgentProgress.signingIn);
+      expect(key.signIn, const OnboardingSignIn(flow: AgentLoginFlow.apiKey));
+    });
+
+    test('nothing to report waits', () {
+      final OnboardingAgent row = _row(_with(presence: AgentPresence.host));
+      expect(row.progress, OnboardingAgentProgress.waiting);
+      expect(row.signIn, isNull);
+      expect(row.failure, isNull);
+    });
+  });
+
+  test('the example data of #190 go there and back', () {
+    for (final MapEntry<String, OnboardingView> example
+        in examples.goldenStates.entries) {
+      final OnboardingView back = onboardingViewOf(
+        _statusOf(example.value),
+        step: example.value.step,
+      );
+      expect(back.step, example.value.step, reason: example.key);
+      expect(back.isolation, example.value.isolation, reason: example.key);
+      expect(
+        back.agents.map(_daemonPart).toList(),
+        example.value.agents.map(_daemonPart).toList(),
+        reason: example.key,
+      );
+    }
+  });
+
+  group('the provider', () {
+    Future<OnboardingView?> read(FakeDaemonClient fake) async {
+      final ProviderContainer container = ProviderContainer(
+        overrides: [daemonClientProvider.overrideWithValue(fake)],
+      );
+      addTearDown(container.dispose);
+      // Hält den Provider über das Laden hinaus am Leben (autoDispose).
+      container.listen(onboardingViewProvider, (_, _) {});
+      return container.read(onboardingViewProvider.future);
+    }
+
+    test('turns the answer of the fake into the view', () async {
+      final FakeDaemonClient fake = FakeDaemonClient()
+        ..onboardingOnHost = <String>{'claude'};
+      final OnboardingView? view = await read(fake);
+      expect(view, isNotNull);
+      expect(view!.isolation.recommended, IsolationLevel.kernel);
+      final OnboardingAgent claude = view.agents.first;
+      expect(claude.presence, OnboardingAgentPresence.onThisComputer);
+      expect(claude.selected, isTrue);
+      expect(claude.about, isNotEmpty);
+    });
+
+    test('a background service before 1.70 gives no state', () async {
+      final FakeDaemonClient fake = FakeDaemonClient()..onboardingKnown = false;
+      expect(await read(fake), isNull);
+    });
+
+    test('CONFIG_003 gives no state either, and no error', () async {
+      final FakeDaemonClient fake = FakeDaemonClient()
+        ..onboardingFailure = const Diagnostic(
+          code: 'CONFIG_003',
+          severity: Severity.error,
+          why: 'the request names no operation',
+        );
+      expect(await read(fake), isNull);
+    });
+
+    test('a background service without a sandbox gives no state', () async {
+      final FakeDaemonClient fake = FakeDaemonClient()
+        ..onboardingFailure = const Diagnostic(
+          code: 'IPC_006',
+          severity: Severity.error,
+          why: 'this background service runs no sandbox',
+        );
+      expect(await read(fake), isNull);
+    });
+
+    test('another refusal stays an error', () async {
+      final FakeDaemonClient fake = FakeDaemonClient()
+        ..onboardingFailure = const Diagnostic(
+          code: 'SANDBOX_056',
+          severity: Severity.error,
+          why: 'the isolation level does not start',
+        );
+      await expectLater(read(fake), throwsA(isA<DaemonException>()));
+    });
+
+    test('the status provider reads the same answer', () async {
+      final FakeDaemonClient fake = FakeDaemonClient();
+      final ProviderContainer container = ProviderContainer(
+        overrides: [daemonClientProvider.overrideWithValue(fake)],
+      );
+      addTearDown(container.dispose);
+      container.listen(onboardingStatusProvider, (_, _) {});
+      final OnboardingStatus? status = await container.read(
+        onboardingStatusProvider.future,
+      );
+      expect(status?.finished, isNull);
+      expect(fake.onboardingCalls.single.kind, OnboardingOpKind.status);
+    });
+  });
+}

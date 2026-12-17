@@ -40,6 +40,11 @@ pub struct AgentDescriptor {
     pub install_command: &'static str,
     /// Die Dokumentation des Agenten; steht in `docs` seiner Befunde.
     pub docs_url: &'static str,
+    /// Ein Satz auf Englisch, was der Agent ist; die Strecke des ersten
+    /// Laufs zeigt ihn unter dem Namen (GitHub #231). Übersetzt wird er
+    /// nicht: Der Hintergrunddienst hält keine übersetzten Texte, und der
+    /// Client zeigt den Satz, wie er kommt. Leer, wenn es keinen gibt.
+    pub about: &'static str,
     /// Die Variablen, die der Adapter setzt und deren Wert der Bildschirm
     /// der Sitzung zeigen darf: keine trägt ein Geheimnis. Namen, kein
     /// Präfix, damit ein künftiges `<AGENT>_API_KEY` nie von selbst sichtbar
@@ -352,6 +357,20 @@ mod tests {
                 adapter.depot_recipe().map(|recipe| recipe.login),
                 "{id}"
             );
+        }
+    }
+
+    /// GitHub #231: every built-in agent says in one English sentence what
+    /// it is, and the sentence does not repeat across agents.
+    #[test]
+    fn every_built_in_agent_has_one_sentence_about_it() {
+        let mut seen = std::collections::BTreeSet::new();
+        for descriptor in AdapterRegistry::builtin().descriptors() {
+            let about = descriptor.about;
+            assert!(!about.trim().is_empty(), "{}", descriptor.id());
+            assert!(about.ends_with('.'), "{}: {about}", descriptor.id());
+            assert!(about.is_ascii(), "{}: {about}", descriptor.id());
+            assert!(seen.insert(about), "{} repeats {about}", descriptor.id());
         }
     }
 

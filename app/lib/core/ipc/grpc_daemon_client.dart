@@ -755,6 +755,26 @@ class GrpcDaemonClient implements DaemonClient {
     return list.toDomain();
   }
 
+  @override
+  Future<OnboardingStatus?> onboarding(OnboardingOp op) async {
+    final CallOptions options = await _options(timeout: callTimeout);
+    try {
+      final pb.OnboardingStatus status = await _stub.onboarding(
+        op.toProto(),
+        options: options,
+      );
+      return status.toDomain();
+    } on GrpcError catch (error) {
+      // Ein Dienst vor 1.70 kennt den Aufruf nicht: kein Stand, kein Befund.
+      if (error.code == StatusCode.unimplemented) {
+        return null;
+      }
+      throw DaemonException(_translate(error));
+    } on IOException catch (error) {
+      throw DaemonException(_unreachable('$error'));
+    }
+  }
+
   Future<LlmKeyStatus> _llmKey(pb.LlmKeyRequest request) async {
     final pb.LlmKeyStatus status = await _unary(
       (CallOptions options) => _stub.llmKey(request, options: options),

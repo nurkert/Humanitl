@@ -1,0 +1,154 @@
+/// The answer of `Onboarding` as the view the five screens draw
+/// (GitHub #231, O.2 in #86).
+///
+/// A conversion and nothing more: every value comes from the background
+/// service, and what the person chooses afterwards (which agents, which
+/// copy, which level) the flow keeps in the view it builds from here (O.4).
+/// No provider, no request; [onboardingViewOf] is a pure function so that a
+/// test can hold every field.
+library;
+
+import '../../core/domain/domain.dart';
+import 'onboarding_view.dart';
+
+/// The view of [status] on [step].
+///
+/// The level is preset to the one the flow set last, before the first run
+/// to the recommended one. An agent is preset as chosen when it is on this
+/// computer or installed in isolation, or when this flow started an install
+/// or sign-in for it; its copy is preset to the one on this computer when
+/// that is where it was found.
+OnboardingView onboardingViewOf(
+  OnboardingStatus status, {
+  OnboardingStep step = OnboardingStep.welcome,
+}) => OnboardingView(
+  step: step,
+  isolation: OnboardingIsolation(
+    backends: status.backends,
+    recommended: status.recommended,
+    chosen: status.finished?.level ?? status.recommended,
+  ),
+  agents: <OnboardingAgent>[
+    for (final OnboardingAgentState agent in status.agents)
+      onboardingAgentOf(agent),
+  ],
+);
+
+/// One agent of the answer as the row the screens draw.
+OnboardingAgent onboardingAgentOf(OnboardingAgentState agent) {
+  final AgentMaintenance? run = agent.maintenance;
+  final OnboardingAgentPresence presence = switch (agent.presence) {
+    AgentPresence.host => OnboardingAgentPresence.onThisComputer,
+    AgentPresence.depot => OnboardingAgentPresence.installedInIsolation,
+    AgentPresence.none => OnboardingAgentPresence.notInstalled,
+  };
+  final _Progress progress = _progressOf(agent, run);
+  return OnboardingAgent(
+    id: agent.agent,
+    name: agent.displayName,
+    presence: presence,
+    about: agent.about,
+    selected: agent.presence != AgentPresence.none || run != null,
+    source: agent.presence == AgentPresence.host
+        ? OnboardingAgentSource.onThisComputer
+        : OnboardingAgentSource.inIsolation,
+    isolationUnavailable: _obstacleOf(agent),
+    progress: progress.step,
+    progressLine: progress.step == OnboardingAgentProgress.installing
+        ? run?.progress ?? ''
+        : '',
+    signIn: progress.signIn,
+    failure: progress.failure,
+  );
+}
+
+/// Why the agent cannot be installed in isolation. A finding of a case
+/// this build does not know still counts: the row then says it cannot be
+/// installed in isolation rather than offer an install that is refused.
+OnboardingIsolationUnavailable? _obstacleOf(
+  OnboardingAgentState agent,
+) => switch (agent.obstacle) {
+  IsolatedInstallObstacle.noRecipe => OnboardingIsolationUnavailable.noRecipe,
+  IsolatedInstallObstacle.macos => OnboardingIsolationUnavailable.macos,
+  IsolatedInstallObstacle.ownKernel => OnboardingIsolationUnavailable.ownKernel,
+  null =>
+    agent.isolationUnavailable == null
+        ? null
+        : OnboardingIsolationUnavailable.noRecipe,
+};
+
+/// How far an agent got, with the sign-in that waits and the failure.
+typedef _Progress = ({
+  OnboardingAgentProgress step,
+  OnboardingSignIn? signIn,
+  Diagnostic? failure,
+});
+
+/// The step of the install screen, from the last run, the sign-in and the
+/// place of the program:
+///
+/// - a running install or update is `installing`, a running sign-in
+///   `signingIn` with the first address the agent printed that may be
+///   opened;
+/// - a failed run is `failed` with its first finding;
+/// - a stored sign-in is `ready`;
+/// - an installed copy without a sign-in waits for it: `signingIn` for an
+///   agent that takes a key, since a key needs no run, otherwise
+///   `installed`;
+/// - everything else waits.
+_Progress _progressOf(OnboardingAgentState agent, AgentMaintenance? run) {
+  if (run != null && run.running) {
+    return switch (run.task) {
+      AgentRunTask.install || AgentRunTask.update => (
+        step: OnboardingAgentProgress.installing,
+        signIn: null,
+        failure: null,
+      ),
+      AgentRunTask.login => (
+        step: OnboardingAgentProgress.signingIn,
+        signIn: OnboardingSignIn(
+          flow: agent.loginFlow,
+          address:
+              <AgentLoginUrl>[
+                for (final AgentLoginUrl url in run.loginUrls)
+                  if (url.openable) url,
+              ].firstOrNull?.url ??
+              '',
+        ),
+        failure: null,
+      ),
+      _ => (step: OnboardingAgentProgress.waiting, signIn: null, failure: null),
+    };
+  }
+  if (run != null && run.state == AgentRunState.failed) {
+    return (
+      step: OnboardingAgentProgress.failed,
+      signIn: null,
+      failure: run.diagnostics.firstOrNull,
+    );
+  }
+  if (agent.signedIn) {
+    return (step: OnboardingAgentProgress.ready, signIn: null, failure: null);
+  }
+  final bool installed =
+      agent.presence == AgentPresence.depot ||
+      (run != null &&
+          run.state == AgentRunState.done &&
+          (run.task == AgentRunTask.install ||
+              run.task == AgentRunTask.update));
+  if (installed && agent.loginFlow == AgentLoginFlow.apiKey) {
+    return (
+      step: OnboardingAgentProgress.signingIn,
+      signIn: const OnboardingSignIn(flow: AgentLoginFlow.apiKey),
+      failure: null,
+    );
+  }
+  if (installed) {
+    return (
+      step: OnboardingAgentProgress.installed,
+      signIn: null,
+      failure: null,
+    );
+  }
+  return (step: OnboardingAgentProgress.waiting, signIn: null, failure: null);
+}

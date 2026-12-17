@@ -111,6 +111,9 @@ pub struct FakeDaemon {
     app_requests: crate::app_requests::AppRequests,
     /// Das Gedächtnis von `Sessions` (GitHub #144), wie im Daemon.
     status: crate::status::StatusService,
+    /// Der Vermerk des ersten Laufs (GitHub #231), im Speicher statt im
+    /// Datenverzeichnis: Der Fake schreibt keine Datei.
+    onboarding: std::sync::Mutex<Option<crate::onboarding::Finished>>,
 }
 
 impl FakeDaemon {
@@ -306,6 +309,7 @@ impl FakeDaemon {
             max_decompress_ratio: humanitl_config::Limits::default().max_decompress_ratio,
             app_requests: crate::app_requests::AppRequests::new(),
             status: crate::status::StatusService::new(),
+            onboarding: std::sync::Mutex::new(None),
         }
     }
 
@@ -972,15 +976,7 @@ impl DaemonApi for FakeDaemon {
         &self,
         _request: v1::SandboxBackendsRequest,
     ) -> Result<v1::SandboxBackendList, Diagnostic> {
-        let sandbox = humanitl_config::SandboxRef::default();
-        let entries =
-            humanitl_sandbox::list_backends_with(&sandbox, humanitl_sandbox::AUTO_BACKEND, |_| {
-                None
-            });
-        Ok(crate::convert::backend_list_to_proto(
-            &entries,
-            humanitl_sandbox::IsolationLevel::from(sandbox.min_isolation),
-        ))
+        Ok(fake_backend_list())
     }
 
     /// Der Entscheidungs-Proxy (HUM-511): Der Fake hat keinen und keinen
@@ -1028,23 +1024,7 @@ impl DaemonApi for FakeDaemon {
     /// setzen und Entfernen gehen an keine Datei (`IPC_006`).
     async fn agents(&self, request: v1::AgentsRequest) -> Result<v1::AgentsStatus, Diagnostic> {
         match request.op {
-            Some(v1::agents_request::Op::Status(_)) => {
-                let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
-                    "XDG_DATA_HOME",
-                    "/nonexistent-humanitl-fake",
-                )]));
-                // Kein Schlüsselbund: Der Fake fragt nie den des Menschen.
-                let keys = humanitl_sandbox::agent::depot::seal::CredentialKeys::new(
-                    humanitl_config::secret::KeyStore::for_paths(&paths).with_secret_tool(None),
-                );
-                Ok(crate::agents::status(
-                    &paths,
-                    &humanitl_config::Config::default(),
-                    &humanitl_config::agents::SourceLock::none(),
-                    None,
-                    &keys,
-                ))
-            }
+            Some(v1::agents_request::Op::Status(_)) => Ok(fake_agents_status(&fake_paths())),
             Some(_) => Err(Diagnostic::builder(codes::IPC_006, Severity::Error)
                 .why(
                     "the fake background service has no agents installed in isolation to change"
@@ -1055,6 +1035,79 @@ impl DaemonApi for FakeDaemon {
                 .why("the request names no operation".to_owned())
                 .build()),
         }
+    }
+
+    /// Der erste Lauf (GitHub #231), wie im echten Daemon
+    /// ([`crate::onboarding`]): an der Liste der Backends des Fakes, an den
+    /// Agenten ohne Depot und ohne Programm auf dem Rechner, mit der
+    /// Vorgabe als Untergrenze. `finish` lehnt eine Stufe, die nicht
+    /// startet, mit demselben Befund ab und hält den Vermerk im Speicher;
+    /// eine Einstellung schreibt der Fake nicht.
+    async fn onboarding(
+        &self,
+        request: v1::OnboardingRequest,
+    ) -> Result<v1::OnboardingStatus, Diagnostic> {
+        let paths = fake_paths();
+        let config = humanitl_config::Config::default();
+        let backends = fake_backend_list();
+        let agents = fake_agents_status(&paths);
+        let registry = humanitl_sandbox::AdapterRegistry::builtin();
+        let locks = humanitl_config::PolicyLocks::none();
+        let context = crate::onboarding::Context {
+            registry: &registry,
+            paths: &paths,
+            config: &config,
+            backends: &backends,
+            agents: &agents,
+            locks: &locks,
+            no_isolated_installs: cfg!(target_os = "macos"),
+        };
+        let mut record = self
+            .onboarding
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let level = match request.op {
+            Some(v1::onboarding_request::Op::Status(asked)) => {
+                crate::onboarding::level_of(asked.level)
+            }
+            Some(v1::onboarding_request::Op::Finish(finish)) => {
+                let level = crate::onboarding::level_of(finish.level).ok_or_else(|| {
+                    Diagnostic::builder(codes::CONFIG_003, Severity::Error)
+                        .why(
+                            "`finish` names no isolation level; it takes policy, namespaces or kernel"
+                                .to_owned(),
+                        )
+                        .build()
+                })?;
+                // Der Fake schreibt keine Einstellung; er vermerkt die Stufe,
+                // die der echte Dienst vermerkte.
+                let planned = crate::onboarding::plan(
+                    &backends,
+                    config.sandbox.min_isolation,
+                    &locks,
+                    level,
+                )?;
+                *record = Some(crate::onboarding::Finished {
+                    at: jiff::Timestamp::now().to_string(),
+                    level: planned.level,
+                });
+                None
+            }
+            Some(v1::onboarding_request::Op::Reset(_)) => {
+                *record = None;
+                None
+            }
+            None => {
+                return Err(Diagnostic::builder(codes::CONFIG_003, Severity::Error)
+                    .why("the request names no operation".to_owned())
+                    .build());
+            }
+        };
+        Ok(crate::onboarding::status_with(
+            &context,
+            level,
+            record.clone(),
+        ))
     }
 }
 
@@ -2204,4 +2257,40 @@ fn split_endpoint(endpoint: &str) -> (String, u32) {
         Some((host, port)) => (host.to_owned(), port.parse().unwrap_or(11434)),
         None => (rest.to_owned(), 11434),
     }
+}
+
+/// Die Pfade des Fakes: ein Datenverzeichnis, das es nicht gibt, und keine
+/// Umgebung, damit nichts vom Rechner des Menschen in eine Antwort kommt.
+fn fake_paths() -> humanitl_config::Paths {
+    humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+        "XDG_DATA_HOME",
+        "/nonexistent-humanitl-fake",
+    )]))
+}
+
+/// Die Backends des Fakes: ein System, auf dem alles installiert ist
+/// (siehe `sandbox_backends`).
+fn fake_backend_list() -> v1::SandboxBackendList {
+    let sandbox = humanitl_config::SandboxRef::default();
+    let entries =
+        humanitl_sandbox::list_backends_with(&sandbox, humanitl_sandbox::AUTO_BACKEND, |_| None);
+    crate::convert::backend_list_to_proto(
+        &entries,
+        humanitl_sandbox::IsolationLevel::from(sandbox.min_isolation),
+    )
+}
+
+/// Der Stand der Agenten des Fakes: kein Depot, keine Anmeldung.
+fn fake_agents_status(paths: &humanitl_config::Paths) -> v1::AgentsStatus {
+    // Kein Schlüsselbund: Der Fake fragt nie den des Menschen.
+    let keys = humanitl_sandbox::agent::depot::seal::CredentialKeys::new(
+        humanitl_config::secret::KeyStore::for_paths(paths).with_secret_tool(None),
+    );
+    crate::agents::status(
+        paths,
+        &humanitl_config::Config::default(),
+        &humanitl_config::agents::SourceLock::none(),
+        None,
+        &keys,
+    )
 }

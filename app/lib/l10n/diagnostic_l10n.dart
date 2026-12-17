@@ -216,6 +216,7 @@ abstract final class DiagnosticL10n {
   'AGENT_020' => (l10n.diagAGENT020Title, l10n.diagAGENT020Why),
   'AGENT_021' => (l10n.diagAGENT021Title, l10n.diagAGENT021Why),
   'AGENT_022' => (l10n.diagAGENT022Title, l10n.diagAGENT022Why),
+  'AGENT_023' => (l10n.diagAGENT023Title, l10n.diagAGENT023Why),
   'AUDIT_001' => (l10n.diagAUDIT001Title, l10n.diagAUDIT001Why),
   'AUDIT_002' => (l10n.diagAUDIT002Title, l10n.diagAUDIT002Why),
   'AUDIT_003' => (l10n.diagAUDIT003Title, l10n.diagAUDIT003Why),
@@ -422,6 +423,7 @@ abstract final class DiagnosticL10n {
   'SANDBOX_053' => (l10n.diagSANDBOX053Title, l10n.diagSANDBOX053Why),
   'SANDBOX_054' => (l10n.diagSANDBOX054Title, l10n.diagSANDBOX054Why),
   'SANDBOX_055' => (l10n.diagSANDBOX055Title, l10n.diagSANDBOX055Why),
+  'SANDBOX_056' => (l10n.diagSANDBOX056Title, l10n.diagSANDBOX056Why),
   'TERM_003' => (l10n.diagTERM003Title, l10n.diagTERM003Why),
   _ => null,
 };

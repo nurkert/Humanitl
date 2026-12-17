@@ -1,0 +1,784 @@
+//! Tests of the `Onboarding` RPC (GitHub #231): with stand-in programs on a
+//! stand-in `PATH`, stand-in backend lists and a depot filled by hand. No
+//! vendor program and no vendor script runs here.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::ffi::OsString;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::Path;
+
+use humanitl_config::agents::SourceLock;
+use humanitl_config::{LlmConfig, PolicyLocks};
+use humanitl_core::rule::Rule;
+use humanitl_sandbox::agent::depot::KnownAgent;
+use humanitl_sandbox::agent::depot::seal::CredentialKeys;
+use humanitl_sandbox::{
+    AgentContext, AgentDescriptor, PLATFORM_BACKEND_NAME, SandboxFile, VM_BACKEND,
+};
+
+use super::*;
+
+/// Paths in `dir`, with `bin` under it as the whole `PATH`.
+fn paths(dir: &Path) -> Paths {
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    Paths::new(humanitl_config::Env::from_pairs([
+        ("HOME", dir.display().to_string()),
+        ("XDG_CONFIG_HOME", dir.join("config").display().to_string()),
+        ("XDG_DATA_HOME", dir.join("data").display().to_string()),
+        ("XDG_RUNTIME_DIR", dir.join("run").display().to_string()),
+        ("PATH", dir.join("bin").display().to_string()),
+    ]))
+}
+
+/// Keys without any keyring: the person's keyring is never asked.
+fn no_keyring() -> CredentialKeys {
+    CredentialKeys::new(
+        humanitl_config::secret::KeyStore::for_paths(&Paths::new(
+            humanitl_config::Env::from_pairs([("XDG_DATA_HOME", "/nonexistent-onboarding-231")]),
+        ))
+        .with_secret_tool(None),
+    )
+}
+
+fn backend(
+    name: &str,
+    level: v1::IsolationLevel,
+    available: bool,
+    findings: &[&str],
+) -> v1::SandboxBackend {
+    v1::SandboxBackend {
+        name: name.to_owned(),
+        isolation_level: level as i32,
+        available,
+        selected: false,
+        diagnostics: findings
+            .iter()
+            .map(|code| v1::Diagnostic {
+                code: (*code).to_owned(),
+                why: format!("stand-in finding {code}"),
+                ..v1::Diagnostic::default()
+            })
+            .collect(),
+        runtimes: Vec::new(),
+    }
+}
+
+/// Linux on x86-64 with `sandbox.backend = auto`: the backend of the
+/// system is selected and the namespaces start; the kernel level is offered,
+/// and starts only with a usable `/dev/kvm`.
+fn linux(kvm: bool, minimum: v1::IsolationLevel) -> v1::SandboxBackendList {
+    let below = |level: v1::IsolationLevel| (level as i32) < (minimum as i32);
+    let namespaces = v1::IsolationLevel::Namespaces;
+    let floor: &[&str] = if below(namespaces) {
+        &["SANDBOX_035"]
+    } else {
+        &[]
+    };
+    let mut system = backend(PLATFORM_BACKEND_NAME, namespaces, !below(namespaces), floor);
+    system.selected = true;
+    v1::SandboxBackendList {
+        backends: vec![
+            system,
+            backend("container", namespaces, !below(namespaces), floor),
+            if kvm {
+                backend(VM_BACKEND, v1::IsolationLevel::Kernel, true, &[])
+            } else {
+                backend(
+                    VM_BACKEND,
+                    v1::IsolationLevel::Kernel,
+                    false,
+                    &["SANDBOX_045"],
+                )
+            },
+        ],
+        min_isolation: minimum as i32,
+        auto_backend: PLATFORM_BACKEND_NAME.to_owned(),
+    }
+}
+
+/// [`linux`] with `sandbox.backend` on the VM backend of the kernel level.
+fn linux_on_the_vm() -> v1::SandboxBackendList {
+    let mut list = linux(true, v1::IsolationLevel::Policy);
+    list.backends[0].selected = false;
+    list.backends[2].selected = true;
+    list
+}
+
+/// A copy of a native program of this system, executable, as `path`: a
+/// start takes it, unlike a script.
+fn native(path: &Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::copy("/bin/true", path)
+        .or_else(|_| std::fs::copy("/usr/bin/true", path))
+        .unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn config_with(paths: &Paths, text: &str) -> Config {
+    let file = paths.config_path();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, text).unwrap();
+    crate::agents::configured(paths).unwrap()
+}
+
+struct Fixture {
+    registry: AdapterRegistry,
+    paths: Paths,
+    config: Config,
+    backends: v1::SandboxBackendList,
+    agents: v1::AgentsStatus,
+    locks: PolicyLocks,
+    no_isolated_installs: bool,
+}
+
+impl Fixture {
+    fn new(paths: Paths, backends: v1::SandboxBackendList) -> Self {
+        let config = crate::agents::configured(&paths).unwrap();
+        Self::with(paths, config, backends)
+    }
+
+    fn with(paths: Paths, config: Config, backends: v1::SandboxBackendList) -> Self {
+        let agents =
+            crate::agents::status(&paths, &config, &SourceLock::none(), None, &no_keyring());
+        Self {
+            registry: AdapterRegistry::builtin(),
+            paths,
+            config,
+            backends,
+            agents,
+            locks: PolicyLocks::none(),
+            no_isolated_installs: false,
+        }
+    }
+
+    fn context(&self) -> Context<'_> {
+        Context {
+            registry: &self.registry,
+            paths: &self.paths,
+            config: &self.config,
+            backends: &self.backends,
+            agents: &self.agents,
+            locks: &self.locks,
+            no_isolated_installs: self.no_isolated_installs,
+        }
+    }
+
+    fn status(&self) -> v1::OnboardingStatus {
+        answer(
+            &self.context(),
+            Some(v1::onboarding_request::Op::Status(
+                v1::onboarding_request::Status::default(),
+            )),
+        )
+        .unwrap()
+    }
+
+    fn finish(&self, level: v1::IsolationLevel) -> Result<v1::OnboardingStatus, Diagnostic> {
+        answer(
+            &self.context(),
+            Some(v1::onboarding_request::Op::Finish(
+                v1::onboarding_request::Finish {
+                    level: level as i32,
+                },
+            )),
+        )
+    }
+}
+
+fn entry<'a>(status: &'a v1::OnboardingStatus, agent: &str) -> &'a v1::OnboardingAgent {
+    status
+        .agents
+        .iter()
+        .find(|entry| entry.agent == agent)
+        .unwrap()
+}
+
+/// Fills the depot of `agent` with one installed version, as an install
+/// leaves it.
+fn fill_depot(paths: &Paths, agent: &str) {
+    let depot = paths.agents_dir().join(agent);
+    let version = depot.join("program/2.1.0");
+    for dir in [
+        paths.agents_dir(),
+        depot.clone(),
+        depot.join("program"),
+        version.clone(),
+        depot.join("credentials"),
+    ] {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::fs::write(
+        version.join("manifest.json"),
+        r#"{"version":"2.1.0","signature":"verified"}"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        version.join("manifest.json"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("program/2.1.0", depot.join("current")).unwrap();
+}
+
+/// Acceptance criterion: on a machine without any agent every agent is
+/// `none`, `recommended` is the strongest level that starts, `finished` is
+/// empty, and every agent carries its adapter's sentence.
+#[test]
+fn a_machine_without_agents_shows_none_and_the_strongest_startable_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new(paths(dir.path()), linux(true, v1::IsolationLevel::Policy));
+    let status = fixture.status();
+    let ids: Vec<&str> = status.agents.iter().map(|a| a.agent.as_str()).collect();
+    assert_eq!(ids, AdapterRegistry::builtin().ids());
+    for agent in &status.agents {
+        assert_eq!(
+            agent.presence,
+            v1::OnboardingPresence::None as i32,
+            "{agent:?}"
+        );
+        assert!(!agent.about.is_empty(), "{agent:?}");
+        assert!(!agent.signed_in);
+        assert!(agent.maintenance.is_none());
+    }
+    assert_eq!(status.recommended, v1::IsolationLevel::Kernel as i32);
+    assert!(status.finished.is_none());
+    assert_eq!(status.backends.as_ref(), Some(&fixture.backends));
+    let registry = AdapterRegistry::builtin();
+    let claude = entry(&status, "claude");
+    assert_eq!(
+        claude.about,
+        registry.get("claude").unwrap().descriptor().about
+    );
+    assert_eq!(claude.login_flow, v1::AgentLoginFlow::PastedCode as i32);
+}
+
+/// Acceptance criterion: an agent on the host `PATH` is `host`, found by
+/// the search of a start: a script of the name, a file that is not
+/// executable and a program in a folder others can write to are not.
+#[test]
+fn an_agent_on_the_host_path_is_host() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = paths(dir.path());
+    native(&dir.path().join("bin/codex"));
+    crate::test_support::write_executable(&dir.path().join("bin/pi"), "#!/bin/sh\nexit 0\n");
+    std::fs::write(dir.path().join("bin/claude"), "not a program").unwrap();
+    let status = Fixture::new(first, linux(false, v1::IsolationLevel::Policy)).status();
+    assert_eq!(
+        entry(&status, "codex").presence,
+        v1::OnboardingPresence::Host as i32
+    );
+    for agent in ["pi", "claude"] {
+        assert_eq!(
+            entry(&status, agent).presence,
+            v1::OnboardingPresence::None as i32,
+            "{agent}"
+        );
+    }
+    // The same program in a folder every user can write to is passed over.
+    std::fs::set_permissions(
+        dir.path().join("bin"),
+        std::fs::Permissions::from_mode(0o777),
+    )
+    .unwrap();
+    let status = Fixture::new(paths(dir.path()), linux(false, v1::IsolationLevel::Policy)).status();
+    assert_eq!(
+        entry(&status, "codex").presence,
+        v1::OnboardingPresence::None as i32
+    );
+}
+
+/// The configured `agent.command` of an agent is the program a start runs,
+/// so it is the one searched for that agent, and only for it.
+#[test]
+fn the_configured_command_of_an_agent_is_searched() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let own = dir.path().join("tools/my-pi");
+    native(&own);
+    let text = format!(
+        "[agent]\nadapter = \"pi\"\ncommand = [\"{}\", \"--quiet\"]\n",
+        own.display()
+    );
+    let config = config_with(&paths, &text);
+    let status = Fixture::with(paths, config, linux(false, v1::IsolationLevel::Policy)).status();
+    assert_eq!(
+        entry(&status, "pi").presence,
+        v1::OnboardingPresence::Host as i32
+    );
+    assert_eq!(
+        entry(&status, "codex").presence,
+        v1::OnboardingPresence::None as i32
+    );
+}
+
+/// Acceptance criterion: an agent with a depot version is `depot`, also when
+/// the host has it too.
+#[test]
+fn an_agent_with_a_depot_version_is_depot() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill_depot(&paths, "pi");
+    crate::test_support::write_executable(&dir.path().join("bin/pi"), "#!/bin/sh\nexit 0\n");
+    let status = Fixture::new(paths, linux(false, v1::IsolationLevel::Policy)).status();
+    assert_eq!(
+        entry(&status, "pi").presence,
+        v1::OnboardingPresence::Depot as i32
+    );
+    assert_eq!(
+        entry(&status, "codex").presence,
+        v1::OnboardingPresence::None as i32
+    );
+}
+
+/// Acceptance criterion: the kernel level is offered, but `/dev/kvm` is not
+/// usable: it is never recommended, and namespaces are.
+#[test]
+fn a_kernel_level_that_cannot_start_is_never_recommended() {
+    let none = PolicyLocks::none();
+    let without = linux(false, v1::IsolationLevel::Policy);
+    assert_eq!(
+        recommended(&without, MinIsolation::Policy, &none),
+        Some(MinIsolation::Namespaces)
+    );
+    assert_eq!(
+        recommended(
+            &linux(true, v1::IsolationLevel::Policy),
+            MinIsolation::Policy,
+            &none
+        ),
+        Some(MinIsolation::Kernel)
+    );
+    // A minimum of "Own kernel" where it cannot start leaves nothing to
+    // recommend: never a level below the minimum, never one that does not
+    // start.
+    assert_eq!(
+        recommended(
+            &linux(false, v1::IsolationLevel::Kernel),
+            MinIsolation::Kernel,
+            &none
+        ),
+        None
+    );
+    // A backend still being checked or not admitted is no start either.
+    let mut checking = linux(true, v1::IsolationLevel::Policy);
+    checking.backends[2] = backend(
+        VM_BACKEND,
+        v1::IsolationLevel::Kernel,
+        false,
+        &["DOCTOR_012"],
+    );
+    assert_eq!(
+        recommended(&checking, MinIsolation::Policy, &none),
+        Some(MinIsolation::Namespaces)
+    );
+}
+
+/// Acceptance criterion: a minimum of a layer and a locked minimum. Under
+/// a minimum of namespaces the backends below it are still startable for
+/// the flow; under a company lock only the locked value is recommended.
+#[test]
+fn the_recommendation_respects_every_minimum_and_a_lock() {
+    let list = linux(true, v1::IsolationLevel::Namespaces);
+    assert_eq!(
+        recommended(&list, MinIsolation::Namespaces, &PolicyLocks::none()),
+        Some(MinIsolation::Kernel)
+    );
+    let locked =
+        PolicyLocks::none().with(MIN_ISOLATION_KEY, "namespaces", "/etc/humanitl/policy.toml");
+    assert_eq!(
+        recommended(&list, MinIsolation::Namespaces, &locked),
+        Some(MinIsolation::Namespaces)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let config = config_with(&paths, "[sandbox]\nmin_isolation = \"namespaces\"\n");
+    let mut fixture = Fixture::with(paths, config, list);
+    fixture.locks =
+        PolicyLocks::none().with(MIN_ISOLATION_KEY, "namespaces", "/etc/humanitl/policy.toml");
+    assert_eq!(
+        fixture.status().recommended,
+        v1::IsolationLevel::Namespaces as i32
+    );
+    // Raising the locked minimum is refused, and nothing is written.
+    let before = std::fs::read(fixture.paths.config_path()).unwrap();
+    let refused = fixture.finish(v1::IsolationLevel::Kernel).unwrap_err();
+    assert_eq!(refused.code.as_str(), "AGENT_010", "{refused:?}");
+    assert_eq!(std::fs::read(fixture.paths.config_path()).unwrap(), before);
+    assert!(record(&fixture.paths).is_none());
+}
+
+/// Acceptance criterion: `finish` with a weaker level than the effective
+/// minimum writes nothing to `config.toml`, and the record names the
+/// level that applies.
+///
+/// Mutation proof: without the early return for a level below the level
+/// of today in [`plan`] (`if false` for `if level < today`), the record
+/// names the weaker level and this fails.
+#[test]
+fn finish_with_a_weaker_level_writes_nothing_to_the_configuration() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let text = "# mine\n[sandbox]\nmin_isolation = \"kernel\"  # keep\n";
+    let config = config_with(&paths, text);
+    let fixture = Fixture::with(paths, config, linux(true, v1::IsolationLevel::Kernel));
+    let status = fixture.finish(v1::IsolationLevel::Namespaces).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(fixture.paths.config_path()).unwrap(),
+        text
+    );
+    let finished = status.finished.unwrap();
+    assert_eq!(finished.level, v1::IsolationLevel::Kernel as i32);
+    assert!(
+        finished.at.parse::<jiff::Timestamp>().is_ok(),
+        "{}",
+        finished.at
+    );
+    // The record lies in the data directory, never beside `config.toml`.
+    assert!(fixture.paths.onboarding_path().exists());
+    assert!(
+        !fixture
+            .paths
+            .config_path()
+            .with_file_name("onboarding.toml")
+            .exists()
+    );
+    // The kernel policy does not exist on Linux: refused, and the record of
+    // the run before stays as it was.
+    let refused = fixture.finish(v1::IsolationLevel::Policy).unwrap_err();
+    assert_eq!(refused.code.as_str(), "SANDBOX_056");
+    assert_eq!(
+        std::fs::read_to_string(fixture.paths.config_path()).unwrap(),
+        text
+    );
+}
+
+/// The level equal to the minimum: nothing written, the flow counts as run.
+#[test]
+fn finish_with_the_present_minimum_writes_nothing_either() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let text = "[sandbox]\nmin_isolation = \"namespaces\"\n";
+    let config = config_with(&paths, text);
+    let fixture = Fixture::with(paths, config, linux(true, v1::IsolationLevel::Namespaces));
+    let status = fixture.finish(v1::IsolationLevel::Namespaces).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(fixture.paths.config_path()).unwrap(),
+        text
+    );
+    assert_eq!(
+        status.finished.unwrap().level,
+        v1::IsolationLevel::Namespaces as i32
+    );
+}
+
+/// Acceptance criterion: `finish` with a stronger level raises
+/// `sandbox.min_isolation` in the user's `config.toml`, and a level the
+/// selected backend does not have sets `sandbox.backend` to one that has it,
+/// since `auto` never picks it and the raised minimum alone would stop
+/// every start (`SANDBOX_035`). The rest of the file stays.
+///
+/// The VM backend is a valid value of `sandbox.backend` only on Linux on
+/// x86-64; the write goes through the same check as `SetConfig`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn finish_with_a_stronger_level_raises_the_minimum_and_sets_its_backend() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let config = config_with(&paths, "# mine\n[hold]\nask_mode = \"ui\"\n");
+    let fixture = Fixture::with(paths, config, linux(true, v1::IsolationLevel::Policy));
+    // The VM backend is not selected; the kernel level is recommended
+    // because `finish` selects it.
+    assert_eq!(
+        fixture.status().recommended,
+        v1::IsolationLevel::Kernel as i32
+    );
+    fixture.finish(v1::IsolationLevel::Kernel).unwrap();
+    let written = std::fs::read_to_string(fixture.paths.config_path()).unwrap();
+    assert!(
+        written.starts_with("# mine\n[hold]\nask_mode = \"ui\"\n"),
+        "{written}"
+    );
+    let reread = crate::agents::configured(&fixture.paths).unwrap();
+    assert_eq!(reread.sandbox.min_isolation, MinIsolation::Kernel);
+    assert!(
+        written.contains(&format!("backend = \"{VM_BACKEND}\"")),
+        "{written}"
+    );
+    assert_eq!(record(&fixture.paths).unwrap().level, MinIsolation::Kernel);
+}
+
+/// A stronger level the selected backend has: only the minimum is written,
+/// the backend stays `auto`.
+#[test]
+fn finish_keeps_the_selected_backend_when_it_has_the_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let config = config_with(&paths, "[hold]\nask_mode = \"ui\"\n");
+    let fixture = Fixture::with(paths, config, linux(true, v1::IsolationLevel::Policy));
+    fixture.finish(v1::IsolationLevel::Namespaces).unwrap();
+    let written = std::fs::read_to_string(fixture.paths.config_path()).unwrap();
+    assert!(
+        written.contains("min_isolation = \"namespaces\""),
+        "{written}"
+    );
+    assert!(!written.contains("backend"), "{written}");
+}
+
+/// Never weaker, also for the backend: with the VM backend selected, a
+/// `finish` with namespaces writes no backend and no minimum, and the
+/// record names the level a start keeps.
+///
+/// Mutation proof: with `level < minimum` instead of `level < today` in
+/// [`plan`], the backend of the system is written back and this fails.
+#[test]
+fn finish_never_moves_the_backend_to_a_weaker_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let text = "# the backend of the kernel level is chosen elsewhere\n";
+    let config = config_with(&paths, text);
+    let fixture = Fixture::with(paths, config, linux_on_the_vm());
+    assert_eq!(
+        fixture.status().recommended,
+        v1::IsolationLevel::Kernel as i32
+    );
+    let status = fixture.finish(v1::IsolationLevel::Namespaces).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(fixture.paths.config_path()).unwrap(),
+        text
+    );
+    assert_eq!(
+        status.finished.unwrap().level,
+        v1::IsolationLevel::Kernel as i32
+    );
+}
+
+/// A company lock of `sandbox.backend`: only the level of the locked
+/// backend starts after `finish`, so it is the one recommended, and a
+/// stronger one is refused without a write.
+#[test]
+fn a_locked_backend_keeps_its_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let text = "[hold]\nask_mode = \"ui\"\n";
+    let config = config_with(&paths, text);
+    let mut fixture = Fixture::with(paths, config, linux(true, v1::IsolationLevel::Policy));
+    fixture.locks = PolicyLocks::none().with(BACKEND_KEY, "auto", "/etc/humanitl/policy.toml");
+    assert_eq!(
+        fixture.status().recommended,
+        v1::IsolationLevel::Namespaces as i32
+    );
+    let refused = fixture.finish(v1::IsolationLevel::Kernel).unwrap_err();
+    assert_eq!(refused.code.as_str(), "AGENT_010", "{refused:?}");
+    assert_eq!(
+        std::fs::read_to_string(fixture.paths.config_path()).unwrap(),
+        text
+    );
+    assert!(record(&fixture.paths).is_none());
+}
+
+/// Acceptance criterion: `finish` with a level that cannot start here
+/// refuses with a diagnostic and writes nothing, neither the setting nor
+/// the record.
+#[test]
+fn finish_with_a_level_that_cannot_start_refuses() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let text = "[hold]\nask_mode = \"ui\"\n";
+    let config = config_with(&paths, text);
+    let fixture = Fixture::with(paths, config, linux(false, v1::IsolationLevel::Policy));
+    let refused = fixture.finish(v1::IsolationLevel::Kernel).unwrap_err();
+    assert_eq!(refused.code.as_str(), "SANDBOX_056");
+    assert!(refused.why.contains("Own kernel"), "{}", refused.why);
+    assert!(
+        refused.why.contains("stand-in finding SANDBOX_045"),
+        "{}",
+        refused.why
+    );
+    assert!(refused.fix.is_some());
+    assert_eq!(
+        std::fs::read_to_string(fixture.paths.config_path()).unwrap(),
+        text
+    );
+    assert!(record(&fixture.paths).is_none());
+    let unnamed = fixture.finish(v1::IsolationLevel::Unspecified).unwrap_err();
+    assert_eq!(unnamed.code.as_str(), "CONFIG_003");
+}
+
+/// Acceptance criterion: `reset` forgets `finished` and leaves
+/// `config.toml` byte for byte as it was, after a `finish` that raised the
+/// minimum there.
+#[test]
+fn reset_forgets_the_run_and_changes_no_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let config = config_with(&paths, "[hold]\nask_mode = \"ui\"\n");
+    let fixture = Fixture::with(paths, config, linux(true, v1::IsolationLevel::Policy));
+    fixture.finish(v1::IsolationLevel::Namespaces).unwrap();
+    let before = std::fs::read(fixture.paths.config_path()).unwrap();
+    let status = answer(
+        &fixture.context(),
+        Some(v1::onboarding_request::Op::Reset(
+            v1::onboarding_request::Reset {},
+        )),
+    )
+    .unwrap();
+    assert!(status.finished.is_none());
+    assert!(!fixture.paths.onboarding_path().exists());
+    assert_eq!(std::fs::read(fixture.paths.config_path()).unwrap(), before);
+    // A second reset finds nothing to remove and is fine.
+    reset(&fixture.paths).unwrap();
+}
+
+/// The cases of `isolation_unavailable`: macOS for every agent with a
+/// recipe, "Own kernel" when measured at that level, and nothing otherwise.
+/// The reason comes with `AGENT_023`, and the fix is the install command of
+/// the adapter.
+#[test]
+fn the_isolation_obstacle_follows_system_and_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fixture = Fixture::new(paths(dir.path()), linux(true, v1::IsolationLevel::Policy));
+    // Recommended is the kernel level, so without a level asked for the
+    // agents are measured against it.
+    for agent in &fixture.status().agents {
+        assert_eq!(
+            agent.isolation_unavailable_reason,
+            v1::OnboardingIsolationUnavailable::OwnKernel as i32,
+            "{agent:?}"
+        );
+        let finding = agent.isolation_unavailable.as_ref().unwrap();
+        assert_eq!(finding.code, "AGENT_023");
+        assert!(finding.fix.is_some());
+    }
+    let at_namespaces = answer(
+        &fixture.context(),
+        Some(v1::onboarding_request::Op::Status(
+            v1::onboarding_request::Status {
+                level: v1::IsolationLevel::Namespaces as i32,
+            },
+        )),
+    )
+    .unwrap();
+    for agent in &at_namespaces.agents {
+        assert!(agent.isolation_unavailable.is_none(), "{agent:?}");
+        assert_eq!(agent.isolation_unavailable_reason, 0);
+    }
+    fixture.no_isolated_installs = true;
+    for agent in &fixture.status().agents {
+        assert_eq!(
+            agent.isolation_unavailable_reason,
+            v1::OnboardingIsolationUnavailable::Macos as i32,
+            "{agent:?}"
+        );
+    }
+}
+
+/// An adapter without a recipe: its reason is "no recipe", before macOS
+/// and the level.
+#[test]
+fn an_agent_without_a_recipe_cannot_be_installed_in_isolation() {
+    let capabilities = AgentCapabilities::of(&NoRecipe);
+    let (reason, finding) =
+        isolation_unavailable(&NoRecipe, &capabilities, true, Some(MinIsolation::Kernel)).unwrap();
+    assert_eq!(reason, v1::OnboardingIsolationUnavailable::NoRecipe);
+    assert!(finding.why.contains("No Recipe Agent"), "{}", finding.why);
+    assert_eq!(
+        finding.fix,
+        Some(FixAction::CopyCommand("install-no-recipe".to_owned()))
+    );
+}
+
+/// A maintenance run of this background service stands at its agent, with
+/// its progress line; nothing else is invented.
+#[test]
+fn a_running_install_stands_at_its_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fixture = Fixture::new(paths(dir.path()), linux(false, v1::IsolationLevel::Policy));
+    let run = v1::AgentMaintenance {
+        sandbox_id: "0190-standin".to_owned(),
+        task: "install".to_owned(),
+        state: "running".to_owned(),
+        progress: "Downloading 18 of 42 MB".to_owned(),
+        ..v1::AgentMaintenance::default()
+    };
+    let runs = std::collections::BTreeMap::from([("codex".to_owned(), run.clone())]);
+    crate::agents::with_maintenance(&mut fixture.agents, &runs);
+    let status = fixture.status();
+    assert_eq!(entry(&status, "codex").maintenance.as_ref(), Some(&run));
+    assert!(entry(&status, "claude").maintenance.is_none());
+}
+
+/// A record that cannot be read counts as none.
+#[test]
+fn an_unreadable_record_counts_as_not_finished() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let file = paths.onboarding_path();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "finished_at = [").unwrap();
+    assert!(record(&paths).is_none());
+    std::fs::write(&file, "finished_at = \"x\"\nlevel = \"strong\"\n").unwrap();
+    assert!(record(&paths).is_none());
+}
+
+fn level_name_round_trip(level: MinIsolation) -> Option<MinIsolation> {
+    level_of(level_to_proto(level) as i32)
+}
+
+#[test]
+fn levels_go_to_the_wire_and_back() {
+    for level in MinIsolation::ALL {
+        assert_eq!(level_name_round_trip(level), Some(level));
+    }
+    assert_eq!(level_of(0), None);
+    assert_eq!(level_of(99), None);
+}
+
+const NO_RECIPE: AgentDescriptor = AgentDescriptor {
+    known: KnownAgent {
+        id: "no-recipe-231",
+        display_name: "No Recipe Agent",
+        program: "no-recipe-agent",
+        host_installs: &[],
+        recipe: None,
+    },
+    install_command: "install-no-recipe",
+    docs_url: "https://example.test/no-recipe",
+    about: "A stand-in without a recipe.",
+    visible_env: &[],
+    user_bin_dirs: &[],
+    fullscreen_tui: false,
+    native_program: true,
+    launch_scripts: &[],
+    version_probe_env: &[],
+    system_config_dirs: &[],
+    options: &[],
+};
+
+/// An adapter that brings only its description, without a recipe.
+struct NoRecipe;
+
+impl AgentAdapter for NoRecipe {
+    fn descriptor(&self) -> &'static AgentDescriptor {
+        &NO_RECIPE
+    }
+    fn command(&self, _ctx: &AgentContext) -> Vec<OsString> {
+        vec![OsString::from(NO_RECIPE.program())]
+    }
+    fn env(&self, _ctx: &AgentContext) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    fn files(&self, _ctx: &AgentContext) -> Result<Vec<SandboxFile>, Diagnostic> {
+        Ok(Vec::new())
+    }
+    fn default_rules(&self) -> &'static str {
+        ""
+    }
+    fn llm_passthrough(&self, _llm: &LlmConfig) -> Vec<Rule> {
+        Vec::new()
+    }
+    fn preflight(&self, _ctx: &AgentContext) -> Vec<Diagnostic> {
+        Vec::new()
+    }
+}

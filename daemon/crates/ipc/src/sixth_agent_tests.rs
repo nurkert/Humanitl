@@ -36,6 +36,7 @@ const SIXTH: AgentDescriptor = AgentDescriptor {
     },
     install_command: "true",
     docs_url: "https://example.test/sixth",
+    about: "",
     visible_env: &[SIXTH_ENV],
     user_bin_dirs: &[],
     fullscreen_tui: true,
