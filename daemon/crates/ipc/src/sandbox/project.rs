@@ -123,19 +123,30 @@ impl Inner {
             }
             _ => None,
         };
-        let last_agent = match self.recorder.as_ref() {
-            Some(recorder) => recorder
-                .last_started_agent()
-                .await
-                .map_err(RecorderError::into_diagnostic)?,
-            None => None,
-        };
+        let last_agent = self.last_used_agent().await?;
         Ok(StartProject {
             identity,
             choice,
             last_agent,
             own_command: false,
         })
+    }
+
+    /// Der Agent des letzten Starts mit Agent auf diesem Rechner (GitHub
+    /// #200, #214); `None` ohne Aufzeichnung und vor dem ersten Start mit
+    /// Agent.
+    ///
+    /// # Errors
+    ///
+    /// Der Befund der Aufzeichnung, wenn das Register sich nicht lesen lässt.
+    pub(super) async fn last_used_agent(&self) -> Result<Option<String>, Diagnostic> {
+        match self.recorder.as_ref() {
+            Some(recorder) => recorder
+                .last_started_agent()
+                .await
+                .map_err(RecorderError::into_diagnostic),
+            None => Ok(None),
+        }
     }
 
     /// Ein Start an der Kennung eines Projekts (`Start.project_id`,
@@ -1357,6 +1368,199 @@ mod tests {
         assert_eq!(
             (agent.value.as_str(), agent.origin.as_str()),
             ("claude", "last_used")
+        );
+    }
+
+    /// Only Claude Code is installed, as in
+    /// `a_run_with_its_own_command_resolves_like_the_proposal_and_records_no_agent`.
+    fn only_claude_installed(fixture: &Fixture) {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let bin = fixture.home.path().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("claude"), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+    }
+
+    /// Registers a start in `dir` at `at` without going through a sandbox;
+    /// an empty `agent` is a start with its own command.
+    async fn started(fixture: &Fixture, dir: &std::path::Path, agent: &str, at: SystemTime) {
+        let identity = ProjectIdentity::of(dir).unwrap();
+        fixture
+            .recorder
+            .register_project_start(ProjectStart {
+                session: fixture.session,
+                path: identity.path_text(),
+                dev: identity.dev,
+                ino: identity.ino,
+                agent: agent.to_owned(),
+                at,
+            })
+            .await
+            .unwrap();
+    }
+
+    /// The agent the plan preview of `dir` names, through the stream as a
+    /// client asks for it: the agent of its cloud note.
+    async fn agent_of_plan(service: &SandboxService, dir: &std::path::Path) -> String {
+        let events: Vec<v1::SandboxEvent> = service
+            .stream(v1::SandboxRequest {
+                op: Some(v1::sandbox_request::Op::Plan(plan_for(dir))),
+            })
+            .collect()
+            .await;
+        events
+            .iter()
+            .find_map(|event| match &event.event {
+                Some(v1::sandbox_event::Event::Status(status)) => status
+                    .cloud_inference
+                    .as_ref()
+                    .map(|cloud| cloud.agent.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the plan names a cloud agent: {events:?}"))
+    }
+
+    /// The cloud note of the standalone check for `dir`, through the stream.
+    async fn cloud_check(service: &SandboxService, dir: &std::path::Path) -> v1::CloudInference {
+        let events: Vec<v1::SandboxEvent> = service
+            .stream(v1::SandboxRequest {
+                op: Some(v1::sandbox_request::Op::CheckCloudInference(
+                    v1::sandbox_request::Start {
+                        work_dir: dir.display().to_string(),
+                        ..v1::sandbox_request::Start::default()
+                    },
+                )),
+            })
+            .collect()
+            .await;
+        events
+            .iter()
+            .find_map(|event| match &event.event {
+                Some(v1::sandbox_event::Event::CloudInferenceCheck(check)) => {
+                    check.cloud_inference.clone()
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the check names a cloud agent: {events:?}"))
+    }
+
+    /// The agent the start in `dir` resolves, without a proposal.
+    async fn agent_of_start(service: &SandboxService, dir: &std::path::Path) -> String {
+        let inner = &service.inner;
+        let plan = plan_for(dir);
+        let work_dir = inner.remember(&plan).unwrap();
+        let project = inner.start_project(&plan).await.unwrap();
+        inner
+            .apply_session_with_choice(
+                &v1::sandbox_request::Start::default(),
+                work_dir,
+                project.choice.clone(),
+                project.last_agent.as_deref(),
+            )
+            .unwrap();
+        inner.config().agent.adapter.clone()
+    }
+
+    /// GitHub #214: a known folder without a saved choice (it ran its own
+    /// command once), only Claude Code installed, nothing configured. The
+    /// plan preview, the standalone cloud check and the start all name
+    /// Claude Code, not the first agent of the registry. After Codex
+    /// started in another folder, all three name Codex as last used, as the
+    /// start proposal does.
+    ///
+    /// Mutation proof: without `pick_default_agent` in
+    /// `Inner::plan_config_with` the plan names the first agent of the
+    /// registry, red at the first assertion. With `last_used: None` in
+    /// `Inner::plan_project_choice`, or with `None` instead of the last
+    /// used agent in the arm of `Op::CheckCloudInference`, plan or check
+    /// name Claude Code after the start of Codex, red as well.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plan_preview_cloud_check_and_start_name_the_same_default_agent() {
+        let fixture = Fixture::new();
+        only_claude_installed(&fixture);
+        humanitl_config::inference::acknowledge(&fixture.paths(), "claude", "api.anthropic.com")
+            .unwrap();
+        let service = fixture.live_service();
+        let now = SystemTime::now();
+        let dir = fixture.folder("known");
+        started(&fixture, &dir, "", now - std::time::Duration::from_secs(30)).await;
+        assert_eq!(fixture.recorder.last_started_agent().await.unwrap(), None);
+
+        assert_eq!(agent_of_plan(&service, &dir).await, "claude");
+        assert_eq!(cloud_check(&service, &dir).await.agent, "claude");
+        assert_eq!(agent_of_start(&service, &dir).await, "claude");
+
+        // Codex ran in another folder; the next start here takes it.
+        let other = fixture.folder("other");
+        started(
+            &fixture,
+            &other,
+            "codex",
+            now - std::time::Duration::from_secs(20),
+        )
+        .await;
+        let checked = cloud_check(&service, &dir).await;
+        assert_eq!(checked.agent, "codex");
+        humanitl_config::inference::acknowledge(&fixture.paths(), "codex", &checked.provider)
+            .unwrap();
+        assert_eq!(agent_of_plan(&service, &dir).await, "codex");
+        assert_eq!(agent_of_start(&service, &dir).await, "codex");
+    }
+
+    /// GitHub #214: Codex started in folder `a`, then a start with its own
+    /// command in folder `b`, whose project last ran pi. The next proposal
+    /// names Codex as last used, not pi: the own command moved the last
+    /// start of `b`, not its last agent start.
+    ///
+    /// Mutation proof: with `last_started_agent` ordered by `last_started`
+    /// again (in `humanitl_recorder::projects`), the proposal names pi, and
+    /// the test is red.
+    #[tokio::test]
+    async fn an_own_command_in_a_folder_of_pi_keeps_codex_as_last_used() {
+        let fixture = Fixture::new();
+        only_claude_installed(&fixture);
+        humanitl_config::inference::acknowledge(&fixture.paths(), "codex", "chatgpt.com").unwrap();
+        let service = fixture.live_service();
+        let inner = &service.inner;
+        let now = SystemTime::now();
+        let a = fixture.folder("a");
+        let b = fixture.folder("b");
+        started(&fixture, &b, "pi", now - std::time::Duration::from_secs(20)).await;
+        started(
+            &fixture,
+            &a,
+            "codex",
+            now - std::time::Duration::from_secs(10),
+        )
+        .await;
+
+        // `humanitl run -- make test` in `b`.
+        let plan = plan_for(&b);
+        let work_dir = inner.remember(&plan).unwrap();
+        let mut project = inner.start_project(&plan).await.unwrap();
+        project.own_command = true;
+        inner
+            .apply_session_with_choice(
+                &v1::sandbox_request::Start {
+                    command: vec!["make".to_owned(), "test".to_owned()],
+                    ..v1::sandbox_request::Start::default()
+                },
+                work_dir,
+                project.choice.clone(),
+                project.last_agent.as_deref(),
+            )
+            .unwrap();
+        inner
+            .record_project_start(&fixture.recorder, &project)
+            .await
+            .unwrap();
+
+        let agent = agent_proposed(&fixture, "c").await;
+        assert_eq!(
+            (agent.value.as_str(), agent.origin.as_str()),
+            ("codex", "last_used")
         );
     }
 }

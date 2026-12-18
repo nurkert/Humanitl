@@ -1295,7 +1295,7 @@ impl SandboxService {
                 tokio::spawn(async move {
                     let loaded = inner.plan_project_choice(&plan).await;
                     let _ = tokio::task::spawn_blocking(move || {
-                        let choice = loaded.as_ref().map(Option::as_ref);
+                        let choice = loaded.as_ref();
                         inner.snapshot_or_diagnostic_with(&plan, choice, &tx);
                     })
                     .await;
@@ -1337,17 +1337,26 @@ impl SandboxService {
             }
             // Die Konfiguration eines Starts auflösen, ohne etwas gelten zu
             // lassen (HUM-516): Dateien lesen, also auf einen eigenen Faden.
+            // Erst der zuletzt benutzte Agent wie beim Start (GitHub #214):
+            // Er liegt in der Aufzeichnung, die asynchron liest.
             Some(Op::CheckCloudInference(start)) => {
-                tokio::task::spawn_blocking(move || {
-                    let event = match inner.check_cloud_inference(&start) {
-                        Ok(cloud_inference) => v1::SandboxEvent {
-                            event: Some(v1::sandbox_event::Event::CloudInferenceCheck(
-                                v1::sandbox_event::CloudInferenceCheck { cloud_inference },
-                            )),
-                        },
-                        Err(diagnostic) => diagnostic_event(&diagnostic),
-                    };
-                    let _ = tx.blocking_send(event);
+                tokio::spawn(async move {
+                    let last_used = inner.last_used_agent().await;
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let checked = last_used.and_then(|last_used| {
+                            inner.check_cloud_inference(&start, last_used.as_deref())
+                        });
+                        let event = match checked {
+                            Ok(cloud_inference) => v1::SandboxEvent {
+                                event: Some(v1::sandbox_event::Event::CloudInferenceCheck(
+                                    v1::sandbox_event::CloudInferenceCheck { cloud_inference },
+                                )),
+                            },
+                            Err(diagnostic) => diagnostic_event(&diagnostic),
+                        };
+                        let _ = tx.blocking_send(event);
+                    })
+                    .await;
                 });
             }
             // Eine Datei im Datenverzeichnis schreiben (HUM-516).
@@ -1364,6 +1373,11 @@ impl SandboxService {
                     let _ = tx.send(event).await;
                 });
             }
+            // `Sandbox{status}` ohne laufende Sandbox: aufgelöst ohne
+            // zuletzt benutzten Agenten, ohne Ebene `agent.adapter` also mit
+            // dem ersten bereiten, anders als ein `Plan` mit Ordner (GitHub
+            // #214). Die Angleichung, samt gespeicherter Ordnerwahl in der
+            // Frage nach der Cloud-Inferenz, ist ein eigenes Issue.
             _ => {
                 tokio::task::spawn_blocking(move || {
                     inner.snapshot_or_diagnostic(&v1::sandbox_request::Plan::default(), &tx);
@@ -1480,7 +1494,7 @@ impl Inner {
         &self,
         plan: &v1::sandbox_request::Plan,
     ) -> Result<(humanitl_config::SandboxRef, String), Diagnostic> {
-        self.plan_sandbox_with(plan, ProfileRead::Tolerant, Ok(None))
+        self.plan_sandbox_with(plan, ProfileRead::Tolerant, Ok(&NO_PROJECT))
     }
 
     /// [`Inner::plan_sandbox`] mit der Wahl, was ein Sandbox-Profil heißt,
@@ -1631,7 +1645,7 @@ impl Inner {
     /// `CONFIG_003` for a backend the schema does not know or a path a
     /// session may not set), otherwise the start reports it itself.
     fn plan_config(&self, plan: &v1::sandbox_request::Plan) -> (Arc<Config>, Option<Diagnostic>) {
-        self.plan_config_with(plan, Ok(None))
+        self.plan_config_with(plan, Ok(&NO_PROJECT))
     }
 
     /// [`Inner::plan_config`] with the saved project choice of the plan's
@@ -1648,9 +1662,9 @@ impl Inner {
         if self.holds_session_config() {
             return (self.config(), None);
         }
-        let (choice, unloaded) = match choice {
-            Ok(choice) => (choice, None),
-            Err(refusal) => (None, Some(refusal.clone())),
+        let (choice, last_used, unloaded) = match choice {
+            Ok(project) => (project.choice.as_ref(), project.last_used.as_deref(), None),
+            Err(refusal) => (None, None, Some(refusal.clone())),
         };
         let project = self.plan_project(plan);
         let profile = non_empty(&plan.session_profile);
@@ -1674,7 +1688,12 @@ impl Inner {
             &overrides,
             choice,
         ) {
-            Ok(now) => (Arc::new(now.config), unloaded),
+            Ok(mut now) => {
+                // Der Agent, den der Start nähme (GitHub #214): Vorschau und
+                // Start nennen denselben.
+                self.pick_default_agent(&mut now, last_used);
+                (Arc::new(now.config), unloaded)
+            }
             Err(diagnostic) => {
                 tracing::debug!(
                     code = %diagnostic.code,
@@ -1864,7 +1883,7 @@ impl Inner {
         plan: &v1::sandbox_request::Plan,
         tx: &mpsc::Sender<v1::SandboxEvent>,
     ) {
-        self.snapshot_or_diagnostic_with(plan, Ok(None), tx);
+        self.snapshot_or_diagnostic_with(plan, Ok(&NO_PROJECT), tx);
     }
 
     /// [`Inner::snapshot_or_diagnostic`] mit der Projektwahl des Ordners
@@ -1891,9 +1910,11 @@ impl Inner {
     /// in `plan_config`: Er wählt hier nur Zeile und Projekt-Profil; geprüft
     /// wird er im Plan danach und beim Start.
     ///
-    /// `Ok(None)`, solange eine Sitzung ihre Konfiguration veröffentlicht hat
+    /// Keine Wahl, solange eine Sitzung ihre Konfiguration veröffentlicht hat
     /// (dann antwortet deren Konfiguration), ohne Register, Ordner oder
-    /// bekannten Ordner.
+    /// bekannten Ordner. Dazu der zuletzt benutzte Agent wie beim Start
+    /// (GitHub #214), außer ohne Register und solange eine Sitzung ihre
+    /// Konfiguration veröffentlicht hat.
     ///
     /// # Errors
     ///
@@ -1904,20 +1925,27 @@ impl Inner {
     async fn plan_project_choice(
         &self,
         plan: &v1::sandbox_request::Plan,
-    ) -> Result<Option<humanitl_config::ProjectChoice>, Diagnostic> {
+    ) -> Result<PlanProject, Diagnostic> {
         if self.recorder.is_none() || self.holds_session_config() {
-            return Ok(None);
+            return Ok(PlanProject::default());
         }
-        let Some(dir) = self
+        let dir = self
             .plan_project(plan)
             .or_else(|| self.resolver.stored_work_dir())
-        else {
-            return Ok(None);
-        };
-        if dir.as_os_str().is_empty() {
-            return Ok(None);
+            .filter(|dir| !dir.as_os_str().is_empty());
+        match dir {
+            Some(dir) => {
+                let project = self.project_in(&dir).await?;
+                Ok(PlanProject {
+                    choice: project.choice,
+                    last_used: project.last_agent,
+                })
+            }
+            None => Ok(PlanProject {
+                choice: None,
+                last_used: self.last_used_agent().await?,
+            }),
         }
-        Ok(self.project_in(&dir).await?.choice)
     }
 
     /// The events of a `Plan`, built until claim, publication and handle held
@@ -1935,7 +1963,7 @@ impl Inner {
         plan: &v1::sandbox_request::Plan,
         between: impl FnMut(),
     ) -> Vec<v1::SandboxEvent> {
-        self.consistent_plan_with(plan, Ok(None), between)
+        self.consistent_plan_with(plan, Ok(&NO_PROJECT), between)
     }
 
     /// [`Inner::consistent_plan`] mit der Projektwahl des Ordners (HUM-559).
@@ -1975,7 +2003,7 @@ impl Inner {
         build: impl FnMut(&Arc<Config>, Option<&Diagnostic>) -> T,
         discard: impl FnMut(T),
     ) -> T {
-        self.consistent_with(plan, Ok(None), build, discard)
+        self.consistent_with(plan, Ok(&NO_PROJECT), build, discard)
     }
 
     /// [`Inner::consistent`] with the project choice of the plan's folder
@@ -2140,10 +2168,10 @@ impl Inner {
             }
             let loaded = match request.plan.as_ref() {
                 Some(plan) => inner.plan_project_choice(plan).await,
-                None => Ok(None),
+                None => Ok(PlanProject::default()),
             };
             let _ = tokio::task::spawn_blocking(move || {
-                let choice = loaded.as_ref().map(Option::as_ref);
+                let choice = loaded.as_ref();
                 inner.image_pull(&request, choice, slot, &tx);
             })
             .await;
@@ -2161,7 +2189,7 @@ impl Inner {
         tokio::spawn(async move {
             let loaded = inner.plan_project_choice(&plan).await;
             let _ = tokio::task::spawn_blocking(move || {
-                let choice = loaded.as_ref().map(Option::as_ref);
+                let choice = loaded.as_ref();
                 inner.argv(&plan, choice, &tx);
             })
             .await;
@@ -2711,11 +2739,17 @@ impl Inner {
     /// wie [`Inner::apply_session`], ohne etwas gelten zu lassen oder zu
     /// merken. Der Ordner ist der der Anfrage, ungeprüft: Er wählt hier nur
     /// das Projekt-Profil; geprüft wird er beim Start.
+    ///
+    /// `last_used` ist der Agent des letzten Starts mit Agent auf diesem
+    /// Rechner ([`Inner::last_used_agent`]): Ohne Ebene, die `agent.adapter`
+    /// setzt, prüft die Frage den Agenten, den der Start nähme (GitHub
+    /// #214), nicht den ersten des Registers.
     fn check_cloud_inference(
         &self,
         start: &v1::sandbox_request::Start,
+        last_used: Option<&str>,
     ) -> Result<Option<v1::CloudInference>, Diagnostic> {
-        self.check_cloud_inference_with(start, None, None)
+        self.check_cloud_inference_with(start, None, last_used)
     }
 
     /// [`Inner::check_cloud_inference`] mit der Projektwahl des Starts, der
@@ -2755,12 +2789,7 @@ impl Inner {
         last_used: Option<&str>,
     ) -> Result<humanitl_config::Resolved, Diagnostic> {
         let mut resolved = self.resolver.resolve(request)?;
-        if self.resolver.is_live() {
-            use crate::projects::proposal::{agents, default_agent};
-            let facts = agents(&self.paths, &resolved.config, &self.source_lock);
-            let pick = default_agent::pick(&resolved, &facts, last_used);
-            default_agent::apply(&mut resolved, pick.as_ref());
-        }
+        self.pick_default_agent(&mut resolved, last_used);
         // Erst wenn der Agent feststeht: sein eigener Schlüssel vor
         // `llm.api_key_ref` (GitHub #199). Alles danach, Durchreiche,
         // Hinweis auf Cloud-Inferenz und Schlüssel, liest diese eine
@@ -2769,6 +2798,28 @@ impl Inner {
             resolved.diagnostics.push(notice);
         }
         Ok(resolved)
+    }
+
+    /// Setzt keine Ebene `agent.adapter`, den Agenten der Vorgabe ein, wie
+    /// der Startvorschlag ihn wählt ([`crate::projects::proposal::default_agent`]):
+    /// zuletzt benutzt, sonst der erste bereite. Start
+    /// ([`Inner::resolve_start`]), Vorschau ([`Inner::plan_config_with`])
+    /// und Frage nach der Cloud-Inferenz nehmen diese eine Stelle, damit sie
+    /// denselben Agenten nennen (GitHub #200, #214). Ein Resolver mit festem
+    /// Grundstand (Fake, Tests mit Konfiguration von Hand) bleibt, wie er
+    /// ist.
+    fn pick_default_agent(
+        &self,
+        resolved: &mut humanitl_config::Resolved,
+        last_used: Option<&str>,
+    ) {
+        use crate::projects::proposal::{agents, default_agent};
+        if !self.resolver.is_live() {
+            return;
+        }
+        let facts = agents(&self.paths, &resolved.config, &self.source_lock);
+        let pick = default_agent::pick(resolved, &facts, last_used);
+        default_agent::apply(resolved, pick.as_ref());
     }
 
     /// Der zweite Teil von [`Inner::apply_session`]: Regeln, Haltung und
@@ -6406,9 +6457,27 @@ fn session_request(
     })
 }
 
-/// Die gespeicherte Projektwahl eines `Plan` (HUM-559): geladen, keine, oder
-/// der Befund, an dem auch der Start scheiterte.
-type ChoiceLoad<'a> = Result<Option<&'a humanitl_config::ProjectChoice>, &'a Diagnostic>;
+/// Was ein `Plan` über das Projekt seines Ordners weiß, bevor er auflöst,
+/// wie der Start ([`project::StartProject`]).
+#[derive(Debug, Default)]
+struct PlanProject {
+    /// Die gespeicherte Projektwahl des Ordners (HUM-559).
+    choice: Option<humanitl_config::ProjectChoice>,
+    /// Der Agent des letzten Starts mit Agent auf diesem Rechner: Ohne
+    /// Ebene, die `agent.adapter` setzt, wählt der Plan ihn wie der Start
+    /// (GitHub #214, [`Inner::pick_default_agent`]).
+    last_used: Option<String>,
+}
+
+/// Ein Plan ohne Projekt: keine Wahl, kein zuletzt benutzter Agent.
+static NO_PROJECT: PlanProject = PlanProject {
+    choice: None,
+    last_used: None,
+};
+
+/// Das Projekt eines `Plan` (HUM-559, GitHub #214): geladen, oder der
+/// Befund, an dem auch der Start scheiterte.
+type ChoiceLoad<'a> = Result<&'a PlanProject, &'a Diagnostic>;
 
 fn plan_of(start: &v1::sandbox_request::Start) -> v1::sandbox_request::Plan {
     v1::sandbox_request::Plan {
@@ -10282,7 +10351,7 @@ mod tests {
         };
         let checked = service
             .inner
-            .check_cloud_inference(&start)
+            .check_cloud_inference(&start, None)
             .expect("the start resolves")
             .expect("the override leads outside");
         assert_eq!(checked.provider, "api.openai.com");
@@ -10290,7 +10359,7 @@ mod tests {
         assert!(
             service
                 .inner
-                .check_cloud_inference(&v1::sandbox_request::Start::default())
+                .check_cloud_inference(&v1::sandbox_request::Start::default(), None)
                 .expect("resolves")
                 .is_none(),
             "the saved endpoint alone stays local"
@@ -10364,7 +10433,7 @@ mod tests {
         }
         let checked = service
             .inner
-            .check_cloud_inference(&confirmed(&[]))
+            .check_cloud_inference(&confirmed(&[]), None)
             .expect_err("nothing to confirm under the lock");
         assert_eq!(checked.code, humanitl_core::diagnostics::codes::LLM_014);
         assert!(checked.why.contains("config.toml"), "{}", checked.why);

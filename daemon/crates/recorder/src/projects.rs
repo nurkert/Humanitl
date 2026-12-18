@@ -55,7 +55,8 @@ pub struct ProjectRow {
     pub first_seen: SystemTime,
     /// Der letzte Start.
     pub last_started: Option<SystemTime>,
-    /// Der Agent des letzten Starts.
+    /// Der Agent des letzten Starts mit Agent; ein Start mit eigenem Befehl
+    /// lässt ihn stehen.
     pub last_agent: Option<String>,
     /// Zahl der Starts.
     pub runs: u64,
@@ -83,8 +84,9 @@ pub struct ProjectStart {
     pub ino: u64,
     /// Der Agent-Adapter des Starts. Leer, wenn kein Agent lief (ein
     /// eigener Befehl, `humanitl run -- make test`): Dann bleibt der zuletzt
-    /// benutzte Agent des Projekts stehen, und ein neues Projekt hat keinen
-    /// (GitHub #200).
+    /// benutzte Agent des Projekts samt dem Zeitpunkt seines Starts
+    /// (`last_agent_started`) stehen, und ein neues Projekt hat keinen
+    /// (GitHub #200, #214).
     pub agent: String,
     /// Der Zeitpunkt des Starts.
     pub at: SystemTime,
@@ -250,10 +252,13 @@ pub(crate) fn all_rows(conn: &Connection) -> Result<Vec<ProjectRow>, RecorderErr
     )
 }
 
-/// Der Agent des jüngsten Starts auf diesem Rechner (GitHub #200): die
-/// Spalte `last_agent` der Zeile mit dem spätesten `last_started`, aktuell
-/// oder ersetzt, denn auch ein Start in einem ersetzten Ordner war ein
-/// Start. `None` vor dem ersten Start.
+/// Der Agent des jüngsten Starts mit Agent auf diesem Rechner (GitHub #200,
+/// #214): die Spalte `last_agent` der Zeile mit dem spätesten
+/// `last_agent_started`, aktuell oder ersetzt, denn auch ein Start in einem
+/// ersetzten Ordner war ein Start. Ein Start mit eigenem Befehl zählt nicht:
+/// Er rückt `last_started` vor, nicht `last_agent_started`, und machte sonst
+/// den älteren Agenten seines Ordners wieder zum zuletzt benutzten. `None`
+/// vor dem ersten Start mit Agent.
 ///
 /// # Errors
 ///
@@ -262,8 +267,8 @@ pub fn last_started_agent(conn: &Connection) -> Result<Option<String>, RecorderE
     Ok(select(
         conn,
         &format!(
-            "SELECT {COLUMNS} FROM projects WHERE last_started IS NOT NULL \
-             AND last_agent IS NOT NULL ORDER BY last_started DESC, id DESC LIMIT 1"
+            "SELECT {COLUMNS} FROM projects WHERE last_agent_started IS NOT NULL \
+             AND last_agent IS NOT NULL ORDER BY last_agent_started DESC, id DESC LIMIT 1"
         ),
         [],
     )?
@@ -451,6 +456,7 @@ fn register_inside(conn: &Connection, start: &ProjectStart) -> Result<Registered
             conn.execute(
                 "UPDATE projects SET dev = COALESCE(dev, ?2), ino = COALESCE(ino, ?3), \
                  last_started = ?4, last_agent = COALESCE(NULLIF(?5, ''), last_agent), \
+                 last_agent_started = CASE WHEN ?5 = '' THEN last_agent_started ELSE ?4 END, \
                  runs = runs + 1, version = version + 1 \
                  WHERE id = ?1",
                 rusqlite::params![
@@ -497,7 +503,9 @@ fn insert(conn: &Connection, start: &ProjectStart) -> Result<ProjectId, Recorder
     let id = ProjectId::new();
     conn.execute(
         "INSERT INTO projects (id, path, dev, ino, display_name, first_seen, last_started, \
-         last_agent, runs) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, NULLIF(?7, ''), 1)",
+         last_agent, last_agent_started, runs) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, NULLIF(?7, ''), \
+         CASE WHEN ?7 = '' THEN NULL ELSE ?6 END, 1)",
         rusqlite::params![
             id.to_string(),
             start.path,
