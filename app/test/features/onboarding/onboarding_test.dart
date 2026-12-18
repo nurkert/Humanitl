@@ -11,8 +11,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/features/onboarding/onboarding_flow.dart';
+import 'package:humanitl/features/onboarding/widgets/refusal_line.dart';
+import 'package:humanitl/l10n/l10n.dart';
 
 import '../../goldens/support/golden_variants.dart';
+import '../../l10n/register_codes.dart';
 import 'onboarding_examples.dart';
 
 /// What the callbacks saw.
@@ -722,6 +725,193 @@ void main() {
     ) async {
       await _pump(tester, agentsNoneFound, reducedMotion: true);
       expect(dotDuration(tester), Duration.zero);
+    });
+  });
+
+  // Die ruhigen Zeilen sprechen die Sprache der Oberfläche; der Satz des
+  // Daemons steht erst hinter „Details" (GitHub #238). Mutationsbeweis: in
+  // `OnboardingReasonText.of` `cause: text.why` durch `cause: own` ersetzt,
+  // und die deutsche Zeile trägt den englischen Satz, die Tests sind rot;
+  // `DetailsDisclosure` in `OnboardingReason` entfernt, und „Details" fehlt;
+  // die eigenen `shortcuts` von `DetailsDisclosure` geleert, und `Enter`
+  // ruft „continue".
+  group('reasons in the language of the interface', () {
+    final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
+    final String refusalSentence = isolationRefused.refusal!.why;
+
+    testWidgets('a refused finish in German shows only German until Details', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, isolationRefused, variant: GoldenVariant.darkDe);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('onboarding-refusal-title')))
+            .data,
+        de.diagSANDBOX056Title,
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('onboarding-refusal'))).data,
+        de.diagSANDBOX056Why,
+      );
+      expect(find.textContaining(refusalSentence), findsNothing);
+      expect(find.textContaining('SANDBOX_056'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('onboarding-refusal-details-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey<String>('onboarding-refusal-details')),
+            )
+            .data,
+        de.diagnosticUntranslated(refusalSentence),
+      );
+    });
+
+    testWidgets('a failed row in German shows only German until Details', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, installFailedRow, variant: GoldenVariant.darkDe);
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('onboarding-install-codex-cause-title')),
+            )
+            .data,
+        de.diagAGENT011Title,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('onboarding-install-codex-cause')),
+            )
+            .data,
+        de.diagAGENT011Why,
+      );
+      expect(find.textContaining(installFailed.why), findsNothing);
+
+      final Finder toggle = find.byKey(
+        const ValueKey<String>('onboarding-install-codex-cause-details-toggle'),
+      );
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(de.diagnosticUntranslated(installFailed.why)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('in English the daemon sentence also waits behind Details', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, installFailedRow);
+      expect(find.textContaining(installFailed.why), findsNothing);
+      final Finder toggle = find.byKey(
+        const ValueKey<String>('onboarding-install-codex-cause-details-toggle'),
+      );
+      await tester.ensureVisible(toggle);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(find.text(installFailed.why), findsOneWidget);
+    });
+
+    testWidgets('Enter on the Details of a refusal opens it, not Continue', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, isolationRefused);
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey<String>('onboarding-refusal-details-toggle'),
+            ),
+            matching: find.byType(GestureDetector),
+          ),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(calls.log, isEmpty);
+      expect(
+        find.byKey(const ValueKey<String>('onboarding-refusal-details')),
+        findsOneWidget,
+      );
+    });
+
+    test('every code of the register resolves without its code', () {
+      final AppLocalizations en = lookupAppLocalizations(const Locale('en'));
+      final List<String> codes = registerCodes();
+      expect(codes, isNotEmpty);
+      for (final AppLocalizations l10n in <AppLocalizations>[en, de]) {
+        for (final String code in codes) {
+          final OnboardingReasonText text = OnboardingReasonText.of(
+            Diagnostic(code: code, severity: Severity.error, why: 'raw'),
+            l10n,
+          );
+          expect(text.title, isNot(contains(code)), reason: code);
+          expect(
+            text.title,
+            isNot(l10n.onboardingReasonUnknownTitle),
+            reason: '$code has no ARB texts',
+          );
+          expect(text.cause, isNot('raw'), reason: code);
+          expect(
+            text.sentence,
+            l10n == en ? 'raw' : de.diagnosticUntranslated('raw'),
+            reason: code,
+          );
+        }
+      }
+    });
+
+    testWidgets('an unknown code shows only German until Details', (
+      WidgetTester tester,
+    ) async {
+      const Diagnostic unknown = Diagnostic(
+        code: 'NEWER_999',
+        severity: Severity.error,
+        title: 'Neuer Befund',
+        why: 'something newer broke',
+      );
+      await _pump(
+        tester,
+        OnboardingView(
+          step: OnboardingStep.isolation,
+          isolation: isolationLinux,
+          refusal: unknown,
+        ),
+        variant: GoldenVariant.darkDe,
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('onboarding-refusal-title')))
+            .data,
+        de.onboardingReasonUnknownTitle,
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('onboarding-refusal'))).data,
+        de.onboardingReasonUnknownWhy,
+      );
+      expect(find.textContaining('something newer broke'), findsNothing);
+      expect(find.textContaining('Neuer Befund'), findsNothing);
+      expect(find.textContaining('NEWER_999'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('onboarding-refusal-details-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey<String>('onboarding-refusal-details')),
+            )
+            .data,
+        de.diagnosticUntranslated('Neuer Befund: something newer broke'),
+      );
     });
   });
 }

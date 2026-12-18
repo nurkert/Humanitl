@@ -1,25 +1,15 @@
 // Übersetzung der Diagnosen anhand ihres Codes (HUM-052).
 
-import 'dart:io';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/features/setup/setup_text.dart';
 import 'package:humanitl/l10n/l10n.dart';
 
+import 'register_codes.dart';
+
 final AppLocalizations en = lookupAppLocalizations(const Locale('en'));
 final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
-
-/// The codes of the register, read where the daemon keeps them.
-List<String> registerCodes() =>
-    RegExp(r'^\s+([A-Z]+_\d{3}) =>', multiLine: true)
-        .allMatches(
-          File('../daemon/crates/core-types/src/diagnostics/codes.rs')
-              .readAsStringSync(),
-        )
-        .map((RegExpMatch m) => m.group(1)!)
-        .toList();
 
 void main() {
   test('diagnostic_fallback_to_daemon_text', () {
