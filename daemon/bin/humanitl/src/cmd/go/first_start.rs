@@ -257,7 +257,7 @@ fn line(proposal: &v1::StartProposal, work_dir: &Path) -> String {
 /// UTF-8) als `$'…'` mit `\xHH` für jedes Byte außerhalb von druckbarem
 /// ASCII. Gesäubert wird hier nichts: Das Wort ist der Pfad, den der Befehl
 /// braucht, nicht eine Anzeige davon.
-fn shell_word(bytes: &[u8]) -> String {
+pub(crate) fn shell_word(bytes: &[u8]) -> String {
     let bare = !bytes.is_empty()
         && bytes.iter().all(|byte| {
             byte.is_ascii_alphanumeric()
@@ -413,7 +413,7 @@ fn discard_events() {
 
 /// Verwirft, was im Terminal an Eingabe ansteht und noch niemand gelesen
 /// hat.
-fn flush_input() {
+pub(crate) fn flush_input() {
     let _ = rustix::termios::tcflush(
         rustix::stdio::stdin(),
         rustix::termios::QueueSelector::IFlush,

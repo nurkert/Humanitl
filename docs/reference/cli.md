@@ -136,6 +136,7 @@ Usage: humanitl [OPTIONS] <COMMAND>
 
 Start:
   go         Start an agent in a project folder and land in its terminal
+  <agent>    Same as humanitl go <agent>, such as humanitl claude
   run        Start a session here, or show what a profile resolves to
   app        Open the start window of the desktop app, with a folder preselected
   sandbox    Start, plan and check the sandbox
@@ -233,7 +234,7 @@ Options:
 ```text
 Start an agent in a project folder and land in its terminal.
 
-When the agent ends, you choose which changes to keep. `humanitl go claude` starts Claude Code in the current folder. A known project starts with the settings of this project. The first start in a new project shows one screen with the defaults of the start proposal: Enter starts with them, `a` customizes, Esc or q cancels (nothing is saved or started, exit 130); the choice is kept for the project, and the next start shows no screen. With --yes, --json or without a terminal there is no screen: one line on stderr names the defaults, they are saved, and the agent starts. The agent word and the switches hold for this start only and never change the stored settings of the project. This terminal is handed to the agent as soon as the session runs. While the session starts, a rotating fist is shown for at least one second (off with `terminal.splash = false`, without colour with `NO_COLOR`, never with --json or without a terminal). When the agent ends and changes wait in the working copy, the command lists them and asks whether to apply, discard or keep them for later.
+When the agent ends, you choose which changes to keep. `humanitl go claude` starts Claude Code in the current folder; `humanitl claude` is the same command, with every switch of go, for every agent id that is not also the name of a command. At a terminal, an agent that is not installed or not signed in yet is offered first, with one question ([Y/n]): yes installs it in isolation, runs its sign-in and, on a computer that is not set up yet, finishes the setup with today's isolation level; then the agent starts. When the agent misses nothing, there is no question, and a computer that is not set up yet stays so until `humanitl setup` finishes it. Without a terminal or with --json nothing is offered or installed. A known project starts with the settings of this project. The first start in a new project shows one screen with the defaults of the start proposal: Enter starts with them, `a` customizes, Esc or q cancels (nothing is saved or started, exit 130); the choice is kept for the project, and the next start shows no screen. With --yes, --json or without a terminal there is no screen: one line on stderr names the defaults, they are saved, and the agent starts. The agent word and the switches hold for this start only and never change the stored settings of the project. This terminal is handed to the agent as soon as the session runs. While the session starts, a rotating fist is shown for at least one second (off with `terminal.splash = false`, without colour with `NO_COLOR`, never with --json or without a terminal). When the agent ends and changes wait in the working copy, the command lists them and asks whether to apply, discard or keep them for later.
 
 Usage: humanitl go [OPTIONS] [AGENT] [-- <CMD>...]
 

@@ -33,6 +33,8 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.Agents", "agents source"),
     ("Humanitl.Agents", "agents status"),
     ("Humanitl.Agents", "agents update"),
+    // `go` installt einen fehlenden Agenten auf dem Weg (GitHub #242).
+    ("Humanitl.Agents", "go"),
     // Die erste Einrichtung schreibt Quellen und installiert (GitHub #240).
     ("Humanitl.Agents", "setup"),
     ("Humanitl.Audit", "audit export"),
@@ -63,6 +65,8 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.LlmKey", "llm key set"),
     ("Humanitl.LlmKey", "setup"),
     ("Humanitl.LlmKey", "llm key status"),
+    // `go` speichert den Schlüssel eines Agenten auf dem Weg (GitHub #242).
+    ("Humanitl.LlmKey", "go"),
     ("Humanitl.LlmServers", "llm server add"),
     ("Humanitl.LlmServers", "llm server assign"),
     ("Humanitl.LlmServers", "llm server confirm"),
@@ -76,6 +80,9 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.Onboarding", "setup"),
     ("Humanitl.Onboarding", "setup --again"),
     ("Humanitl.Onboarding", "setup --skip"),
+    // `go` fragt den Stand und schließt die Einrichtung auf dem Weg ab
+    // (GitHub #242).
+    ("Humanitl.Onboarding", "go"),
     ("Humanitl.ProbeLlm", "llm test"),
     // `humanitl app` gibt den Ordner an die verbundene App (HUM-539).
     ("Humanitl.Projects", "app"),

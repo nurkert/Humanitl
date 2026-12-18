@@ -4,6 +4,7 @@ Usage: humanitl [OPTIONS] <COMMAND>
 
 Start:
   go         Start an agent in a project folder and land in its terminal
+  <agent>    Same as humanitl go <agent>, such as humanitl claude
   run        Start a session here, or show what a profile resolves to
   app        Open the start window of the desktop app, with a folder preselected
   sandbox    Start, plan and check the sandbox

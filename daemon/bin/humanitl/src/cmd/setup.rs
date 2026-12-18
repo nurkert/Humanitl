@@ -57,11 +57,11 @@ const EXIT_CANCELLED: u8 = 130;
 const HANGUP_EXIT: u8 = 129;
 
 /// So oft fragt der Weg ohne Bildschirm nach dem Ende einer Installation.
-const POLL: Duration = screen::POLL;
+pub(crate) const POLL: Duration = screen::POLL;
 
 /// So lange darf das Angebot des nackten `humanitl` den Dienst fragen,
 /// bevor es die Hilfe zeigt wie vorher.
-const OFFER_WAIT: Duration = Duration::from_secs(3);
+pub(crate) const OFFER_WAIT: Duration = Duration::from_secs(3);
 
 /// Führt `humanitl setup` aus.
 ///
@@ -109,7 +109,7 @@ const fn walk_wanted(json: bool, terminal: bool, args: &SetupArgs) -> bool {
 }
 
 /// `CLI_004` für einen Dienst vor 1.70: Er kennt `Onboarding` nicht.
-async fn require_onboarding(client: &mut Client) -> Result<(), Failure> {
+pub(crate) async fn require_onboarding(client: &mut Client) -> Result<(), Failure> {
     let info = client
         .get_info(())
         .await
@@ -135,14 +135,14 @@ async fn require_onboarding(client: &mut Client) -> Result<(), Failure> {
 }
 
 /// `status`, gemessen an `level`.
-fn status_op(level: Option<MinIsolation>) -> v1::onboarding_request::Op {
+pub(crate) fn status_op(level: Option<MinIsolation>) -> v1::onboarding_request::Op {
     v1::onboarding_request::Op::Status(v1::onboarding_request::Status {
         level: level.map_or(0, plan::wire),
     })
 }
 
 /// Eine Anfrage an `Onboarding`.
-async fn onboarding(
+pub(crate) async fn onboarding(
     client: &mut Client,
     op: v1::onboarding_request::Op,
 ) -> Result<v1::OnboardingStatus, Failure> {
@@ -156,7 +156,7 @@ async fn onboarding(
 /// Die wirksame Quelle je Agent aus `Agents.status`, ohne Frage nach
 /// Versionen beim Anbieter. Ohne Antwort leer: Dann schreibt der Plan jede
 /// gewählte Quelle, die nicht `host` ist.
-async fn current_sources(client: &mut Client) -> BTreeMap<String, String> {
+pub(crate) async fn current_sources(client: &mut Client) -> BTreeMap<String, String> {
     let asked = client
         .agents(v1::AgentsRequest {
             op: Some(v1::agents_request::Op::Status(v1::agents_request::Status {
@@ -179,7 +179,7 @@ async fn current_sources(client: &mut Client) -> BTreeMap<String, String> {
 }
 
 /// Der Name einer Stufe der Wire-Form.
-fn level_name(raw: i32) -> String {
+pub(crate) fn level_name(raw: i32) -> String {
     level_of(raw).map_or_else(
         || "unknown".to_owned(),
         |level| level_words(level).name.to_owned(),
@@ -346,14 +346,14 @@ fn screen_status(screen: &SetupScreen) -> v1::OnboardingStatus {
 }
 
 /// `finish` mit `level`.
-fn finish_op(level: MinIsolation) -> v1::onboarding_request::Op {
+pub(crate) fn finish_op(level: MinIsolation) -> v1::onboarding_request::Op {
     v1::onboarding_request::Op::Finish(v1::onboarding_request::Finish {
         level: plan::wire(level),
     })
 }
 
 /// Ob die Anmeldung, die eben im Terminal lief, gespeichert ist.
-async fn signed_in_now(client: &mut Client, agent: &str) -> Result<(), Diagnostic> {
+pub(crate) async fn signed_in_now(client: &mut Client, agent: &str) -> Result<(), Diagnostic> {
     let status = onboarding(client, status_op(None))
         .await
         .map_err(|failure| failure.diagnostic)?;
@@ -369,7 +369,7 @@ async fn signed_in_now(client: &mut Client, agent: &str) -> Result<(), Diagnosti
 }
 
 /// `AGENT_009`: Die Anmeldung kam nicht zustande.
-fn not_signed_in(agent: &str) -> Diagnostic {
+pub(crate) fn not_signed_in(agent: &str) -> Diagnostic {
     Diagnostic::builder(codes::AGENT_009, Severity::Warning)
         .why(format!("{agent} is not signed in yet"))
         .fix(FixAction::CopyCommand(format!(
@@ -750,6 +750,32 @@ fn report(
 // Das Angebot des nackten `humanitl`
 // ---------------------------------------------------------------------------
 
+/// Stellt am Terminal eine Frage mit Vorgabe ja (`[Y/n]`) auf `stderr` und
+/// liest die Antwort von `stdin`, ohne einen Faden der Laufzeit zu
+/// blockieren: leer, `y` und `yes` sind ja. `None`, wenn keine Zeile kam.
+/// Geteilt vom Angebot des nackten `humanitl` und dem von `go` (GitHub #242).
+pub(crate) async fn ask_yes_no(question: &str) -> Option<bool> {
+    let mut stderr = std::io::stderr();
+    let _ = write!(stderr, "{question}");
+    let _ = stderr.flush();
+    let answer = tokio::task::spawn_blocking(|| {
+        let mut answer = String::new();
+        std::io::stdin()
+            .lock()
+            .read_line(&mut answer)
+            .ok()
+            .filter(|read| *read > 0)
+            .map(|_| answer)
+    })
+    .await
+    .ok()
+    .flatten()?;
+    Some(matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "" | "y" | "yes"
+    ))
+}
+
 /// `humanitl` ohne Argumente an einem Terminal eines Rechners, der noch
 /// nicht eingerichtet ist: eine Zeile bietet die Einrichtung an. `Some` mit
 /// dem Exit-Code, wenn sie lief; `None` überall sonst, und der Aufrufer
@@ -780,25 +806,7 @@ pub async fn offer(ctx: &Context) -> Option<u8> {
     .ok()
     .flatten();
     unfinished?;
-    let mut stderr = std::io::stderr();
-    let _ = write!(stderr, "Humanitl is not set up yet. Set it up now? [Y/n] ");
-    let _ = stderr.flush();
-    let answer = tokio::task::spawn_blocking(|| {
-        let mut answer = String::new();
-        std::io::stdin()
-            .lock()
-            .read_line(&mut answer)
-            .ok()
-            .filter(|read| *read > 0)
-            .map(|_| answer)
-    })
-    .await
-    .ok()
-    .flatten()?;
-    if !matches!(
-        answer.trim().to_ascii_lowercase().as_str(),
-        "" | "y" | "yes"
-    ) {
+    if !ask_yes_no("Humanitl is not set up yet. Set it up now? [Y/n] ").await? {
         return None;
     }
     Some(match Box::pin(run(ctx, &SetupArgs::default())).await {

@@ -120,7 +120,7 @@ fn main() -> ExitCode {
                 {
                     return Ok(code);
                 }
-                return Err(report_usage(&error));
+                return Err(report_usage(&error, &argv));
             }
         };
         // Auf dem Heap: Die Zukunft trägt die aufgelöste Konfiguration, und
@@ -206,7 +206,7 @@ fn runtime_diagnostic(error: &std::io::Error) -> Diagnostic {
 /// stdout; Exit 1, nicht die 2 von `clap`: die 2 gehört hier dem nicht
 /// erreichbaren Daemon (`backlog/CONVENTIONS.md` 3.8). Ob `--json` gesetzt war,
 /// muss aus den rohen Argumenten kommen, weil das Parsen gerade gescheitert ist.
-fn report_usage(error: &clap::Error) -> ExitCode {
+fn report_usage(error: &clap::Error, argv: &[std::ffi::OsString]) -> ExitCode {
     if matches!(
         error.kind(),
         ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
@@ -215,14 +215,20 @@ fn report_usage(error: &clap::Error) -> ExitCode {
         return ExitCode::from(EXIT_OK);
     }
     let json = std::env::args_os().any(|arg| arg == "--json");
-    Renderer::new(json, 0, false).diagnostic(&usage_diagnostic(error));
+    Renderer::new(json, 0, false).diagnostic(&usage_diagnostic(error, argv));
     ExitCode::from(EXIT_USER)
 }
 
 /// Der Parse-Fehler von `clap` als Diagnostic: die erste nicht leere Zeile
 /// der Meldung als Grund, `humanitl --help` als Abhilfe.
-fn usage_diagnostic(error: &clap::Error) -> Diagnostic {
-    let why = error
+///
+/// Ein unbekanntes erstes Wort, zu dem `clap` kein ähnliches Unterkommando
+/// kennt und das einer Kennung eines eingebauten Agenten nahe ist, bekommt
+/// den Hinweis auf die Liste der Agenten (GitHub #242): Code und Exit-Code
+/// bleiben die eines jeden Aufruffehlers, und jedes andere Wort behält die
+/// Abhilfe von heute.
+fn usage_diagnostic(error: &clap::Error, argv: &[std::ffi::OsString]) -> Diagnostic {
+    let mut why = error
         .to_string()
         .lines()
         .map(str::trim)
@@ -231,10 +237,92 @@ fn usage_diagnostic(error: &clap::Error) -> Diagnostic {
             || "the command line could not be read".to_owned(),
             |line| line.trim_start_matches("error: ").to_owned(),
         );
+    let mut fix = "humanitl --help";
+    if looks_like_an_agent(error, argv) {
+        why.push_str(
+            "; an agent starts with humanitl <agent>, and humanitl agents status lists the agents",
+        );
+        fix = "humanitl agents status";
+    }
     Diagnostic::builder(codes::CLI_004, Severity::Error)
         .why(why)
-        .fix(FixAction::CopyCommand("humanitl --help".to_owned()))
+        .fix(FixAction::CopyCommand(fix.to_owned()))
         .build()
+}
+
+/// Ob `clap` das erste Wort der Zeile als unbekanntes Unterkommando
+/// abgelehnt hat, ohne ein ähnliches zu kennen, und das Wort einer Kennung
+/// eines eingebauten Agenten nahe ist: höchstens zwei Zeichen Abstand (bei
+/// einer kurzen Kennung wie `pi` höchstens die Hälfte ihrer Länge), oder der
+/// Anfang einer Kennung.
+fn looks_like_an_agent(error: &clap::Error, argv: &[std::ffi::OsString]) -> bool {
+    use clap::error::ContextKind;
+
+    let Some(word) = cli::unknown_subcommand(error) else {
+        return false;
+    };
+    if error.get(ContextKind::SuggestedSubcommand).is_some()
+        || first_word(argv).is_none_or(|first| first != word)
+    {
+        return false;
+    }
+    let word = word.to_ascii_lowercase();
+    humanitl_sandbox::agent::AdapterRegistry::builtin()
+        .ids()
+        .iter()
+        .any(|id| {
+            (word.len() >= 2 && id.starts_with(word.as_str()))
+                || distance(&word, id) <= 2.min(id.len() / 2)
+        })
+}
+
+/// Der Abstand nach Levenshtein: Einfügen, Löschen, Ersetzen je eins.
+fn distance(left: &str, right: &str) -> usize {
+    let right: Vec<char> = right.chars().collect();
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (i, a) in left.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, b) in right.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1)
+                .min(row[j] + 1)
+                .min(diagonal + usize::from(a != *b));
+            diagonal = above;
+        }
+    }
+    row[right.len()]
+}
+
+/// Das erste Wort nach den globalen Schaltern: das, an dem `clap` das
+/// Unterkommando sucht. Jeder Schalter der obersten Ebene, der einen Wert
+/// nimmt, nimmt ohne `=` das Wort danach; welche das sind, sagt `clap`.
+fn first_word(argv: &[std::ffi::OsString]) -> Option<String> {
+    let command = cli::command();
+    let takes_value = |flag: &str| {
+        command.get_arguments().any(|arg| {
+            arg.get_action().takes_values()
+                && (flag.strip_prefix("--").is_some_and(|long| {
+                    arg.get_long() == Some(long)
+                        || arg
+                            .get_all_aliases()
+                            .is_some_and(|aliases| aliases.contains(&long))
+                }) || (flag.len() == 2
+                    && flag.starts_with('-')
+                    && arg.get_short().is_some_and(|short| flag.ends_with(short))))
+        })
+    };
+    let mut words = argv.iter().skip(1).map(|arg| arg.to_string_lossy());
+    while let Some(word) = words.next() {
+        if word.starts_with('-') {
+            if !word.contains('=') && takes_value(&word) {
+                words.next();
+            }
+            continue;
+        }
+        return Some(word.into_owned());
+    }
+    None
 }
 
 /// Führt das Unterkommando aus und macht aus seinem Ergebnis einen Exit-Code.
@@ -314,7 +402,52 @@ mod tests {
     use crate::cli::{Cmd, ConfigCmd};
     use crate::cmd::ProfileMeaning;
 
-    use super::profile_means;
+    use super::{profile_means, usage_diagnostic};
+
+    /// Die Abhilfe eines Aufruffehlers für `argv`.
+    fn fix_for(argv: &[&str]) -> String {
+        let error = crate::cli::parse(argv.iter().copied()).expect_err("an error");
+        let argv: Vec<std::ffi::OsString> = argv.iter().map(Into::into).collect();
+        let found = usage_diagnostic(&error, &argv);
+        assert_eq!(found.code, humanitl_core::diagnostics::codes::CLI_004);
+        match found.fix {
+            Some(humanitl_core::FixAction::CopyCommand(command)) => command,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Ein unbekanntes erstes Wort, das wie ein Agent aussieht, zeigt auf die
+    /// Liste der Agenten; ein Tippfehler eines Unterkommandos, ein Wort an
+    /// zweiter Stelle und ein Wort mit Großbuchstaben bleiben bei der Hilfe
+    /// (GitHub #242).
+    ///
+    /// Mutation proof: dropping the `first_word` check sends `sandbox bogus`
+    /// to the list of agents and fails the second assertion.
+    #[test]
+    fn an_unknown_word_that_looks_like_an_agent_points_at_the_agents() {
+        assert_eq!(fix_for(&["humanitl", "cluade"]), "humanitl agents status");
+        assert_eq!(fix_for(&["humanitl", "open"]), "humanitl agents status");
+        assert_eq!(
+            fix_for(&["humanitl", "--json", "cluade", "--dir", "x"]),
+            "humanitl agents status"
+        );
+        assert_eq!(
+            fix_for(&["humanitl", "--ask", "ui", "codx"]),
+            "humanitl agents status",
+            "the value of a global option is no command"
+        );
+        assert_eq!(fix_for(&["humanitl", "frobnicate"]), "humanitl --help");
+        assert_eq!(
+            fix_for(&["humanitl", "ls"]),
+            "humanitl --help",
+            "too far from pi"
+        );
+        assert_eq!(
+            fix_for(&["humanitl", "sandbox", "bogus"]),
+            "humanitl --help"
+        );
+        assert_eq!(fix_for(&["humanitl", "stup"]), "humanitl --help");
+    }
 
     /// Unter `humanitl sandbox` benennt `--profile` das Profil des
     /// Sandbox-Backends, sonst das Profil der Sitzung (`backlog/CONVENTIONS.md` 4.23).
