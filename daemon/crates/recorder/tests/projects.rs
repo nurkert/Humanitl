@@ -595,4 +595,98 @@ async fn the_last_started_agent_is_the_one_of_the_latest_start() {
         .await
         .unwrap();
     assert_eq!(again.project.last_agent.as_deref(), Some("codex"));
+    // `beta` hat jetzt den spätesten Start, aber der war ein eigener Befehl:
+    // Zuletzt benutzt bleibt pi aus `alpha` (GitHub #214).
+    assert_eq!(
+        recorder.last_started_agent().await.unwrap().as_deref(),
+        Some("pi")
+    );
+}
+
+/// Ein Start mit eigenem Befehl in einem Ordner, der zuletzt pi startete,
+/// macht pi nicht wieder zum zuletzt benutzten Agenten, wenn danach anderswo
+/// Codex lief (GitHub #214); ein neuer Ordner mit eigenem Befehl ebenso
+/// wenig. Der nächste Start mit Agent in diesem Ordner zählt wieder.
+///
+/// Mutationsbeweis: Sortierte `last_started_agent` wieder nach
+/// `last_started`, oder setzte `register_start` `last_agent_started` bei
+/// jedem Start, nennte es nach dem eigenen Befehl in `b` pi, und der Test
+/// wird rot.
+#[tokio::test]
+async fn an_own_command_does_not_bring_back_the_older_agent_of_its_folder() {
+    let data = data();
+    let recorder = open(&data);
+    let first = session(&recorder, at(0));
+    recorder
+        .register_project_start(start(first, "/home/u/b", 21, "pi", at(10)))
+        .await
+        .unwrap();
+    recorder
+        .register_project_start(start(first, "/home/u/a", 22, "codex", at(20)))
+        .await
+        .unwrap();
+    let own = recorder
+        .register_project_start(start(first, "/home/u/b", 21, "", at(30)))
+        .await
+        .unwrap();
+    assert_eq!(own.project.last_agent.as_deref(), Some("pi"));
+    assert_eq!(own.project.last_started, Some(at(30)));
+    assert_eq!(
+        recorder.last_started_agent().await.unwrap().as_deref(),
+        Some("codex")
+    );
+    recorder
+        .register_project_start(start(first, "/home/u/new", 23, "", at(40)))
+        .await
+        .unwrap();
+    assert_eq!(
+        recorder.last_started_agent().await.unwrap().as_deref(),
+        Some("codex")
+    );
+    recorder
+        .register_project_start(start(first, "/home/u/b", 21, "pi", at(50)))
+        .await
+        .unwrap();
+    assert_eq!(
+        recorder.last_started_agent().await.unwrap().as_deref(),
+        Some("pi")
+    );
+}
+
+/// Eine Datenbank im Stand von V13 behält ihren zuletzt benutzten Agenten
+/// (GitHub #214): Die Migration gibt jeder Zeile mit Agent ihr
+/// `last_started` als Zeitpunkt des letzten Starts mit Agent, eine Zeile
+/// ohne Agent bekommt keinen.
+///
+/// Mutationsbeweis: Ohne das `UPDATE` in `V14__last_agent_started.sql`
+/// nennte `last_started_agent` nach der Migration keinen Agenten, und der
+/// Test wird rot.
+#[tokio::test]
+async fn the_migration_keeps_the_last_used_agent() {
+    let data = data();
+    std::fs::create_dir_all(data.db.parent().unwrap()).unwrap();
+    {
+        let conn = rusqlite::Connection::open(&data.db).unwrap();
+        for migration in humanitl_recorder::MIGRATIONS.iter().take(13) {
+            conn.execute_batch(migration.sql).unwrap();
+        }
+        conn.execute_batch("PRAGMA user_version = 13;").unwrap();
+        for (path, started, agent) in [
+            ("/home/u/old", 10_i64, Some("claude")),
+            ("/home/u/newer", 20, Some("codex")),
+            ("/home/u/plain", 30, None),
+        ] {
+            conn.execute(
+                "INSERT INTO projects (id, path, display_name, first_seen, last_started, \
+                 last_agent, runs) VALUES (?1, ?2, 'x', ?3, ?3, ?4, 1)",
+                rusqlite::params![ProjectId::new().to_string(), path, started, agent],
+            )
+            .unwrap();
+        }
+    }
+    let recorder = open(&data);
+    assert_eq!(
+        recorder.last_started_agent().await.unwrap().as_deref(),
+        Some("codex")
+    );
 }

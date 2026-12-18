@@ -214,13 +214,22 @@ impl Inner {
 
     /// Die Momentaufnahme, wie `Sandbox{status}` sie beantwortet.
     fn plan_status(&self) -> v1::sandbox_event::Status {
-        self.consistent_plan_with(&v1::sandbox_request::Plan::default(), Ok(None), || {})
-            .into_iter()
-            .find_map(|event| match event.event {
-                Some(v1::sandbox_event::Event::Status(status)) => Some(status),
-                _ => None,
-            })
-            .unwrap_or_default()
+        // Ohne Projekt und ohne zuletzt benutzten Agenten (`NO_PROJECT`):
+        // Ohne Ebene `agent.adapter` nennt die Momentaufnahme den ersten
+        // bereiten Agenten, anders als ein `Plan` mit Ordner (GitHub #214).
+        // Die Angleichung, samt gespeicherter Ordnerwahl in der Frage nach
+        // der Cloud-Inferenz, ist ein eigenes Issue.
+        self.consistent_plan_with(
+            &v1::sandbox_request::Plan::default(),
+            Ok(&super::NO_PROJECT),
+            || {},
+        )
+        .into_iter()
+        .find_map(|event| match event.event {
+            Some(v1::sandbox_event::Event::Status(status)) => Some(status),
+            _ => None,
+        })
+        .unwrap_or_default()
     }
 
     /// Die Schicht der laufenden Arbeitskopie und eine, die auf den Menschen

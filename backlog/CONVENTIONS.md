@@ -4701,3 +4701,33 @@ keinen Schritt; dann steht `progress` da.
 
 **Terminal.** `humanitl setup` und jede andere Ausgabe am Terminal drucken
 weiter `progress`; den Schritt liest das Terminal nicht.
+
+### 4.69 Aus der Umsetzung von „Vorgabe des Agenten in Vorschau und Cloud-Frage" (#214, Folge von #200, 2026-12-18)
+
+**Kein neuer Minor, kein neuer Befundcode.** Die Leitung bleibt, wie sie
+ist; neu ist eine Spalte im Projektregister.
+
+**`projects.last_agent_started`** (Migration
+`V14__last_agent_started.sql`, Unix-Millisekunden UTC): der Zeitpunkt des
+letzten Starts mit Agent in diesem Projekt. `last_started` bleibt der
+letzte Start überhaupt, auch einer mit eigenem Befehl
+(`humanitl run -- make test`); `last_agent` und `last_agent_started`
+rücken nur bei einem Start mit Agent vor. Der zuletzt benutzte Agent auf
+diesem Rechner (`last_started_agent`) ist `last_agent` der Zeile mit dem
+spätesten `last_agent_started`, aktuell oder ersetzt. Bis #214 sortierte er
+nach `last_started`, und ein eigener Befehl in einem Ordner, der zuletzt pi
+startete, machte pi wieder zum zuletzt benutzten, obwohl danach anderswo
+Codex lief. Die Migration gibt jeder Zeile mit Agent ihr `last_started`;
+ob deren letzter Start ein eigener Befehl war, ist nicht mehr zu erfahren.
+
+**Eine Stelle für die Vorgabe des Agenten.** Start
+(`Inner::resolve_start`), Vorschau eines `Plan` (`Inner::plan_config_with`)
+und `SandboxRequest.check_cloud_inference` setzen den Agenten, wenn keine
+Ebene `agent.adapter` setzt, über `Inner::pick_default_agent`, also
+`default_agent::pick` mit dem zuletzt benutzten Agenten. Der Plan lädt ihn
+mit der Projektwahl seines Ordners (`plan_project_choice` liefert beides
+als `PlanProject`), die Frage nach der Cloud-Inferenz liest ihn vor der
+Auflösung aus dem Register (`Inner::last_used_agent`). Ein Register, das
+sich nicht lesen lässt, ist dort der Befund wie beim Start. Die
+gespeicherte Projektwahl lädt die Frage nach der Cloud-Inferenz weiterhin
+nicht; sie prüft den Start, wie die Anfrage ihn nennt.

@@ -116,6 +116,11 @@ pub static MIGRATIONS: &[Migration] = &[
         name: "projects",
         sql: include_str!("../migrations/V13__projects.sql"),
     },
+    Migration {
+        version: 14,
+        name: "last_agent_started",
+        sql: include_str!("../migrations/V14__last_agent_started.sql"),
+    },
 ];
 
 /// Der Stand, den eine frisch migrierte Datenbank hat.

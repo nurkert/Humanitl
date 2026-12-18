@@ -3,12 +3,13 @@
 //!
 //! Steht `agent.adapter` in keiner Ebene (weder in `config.toml`, wohin die
 //! Einrichtung die Wahl schreibt, noch in der Projektwahl, der Umgebung, der
-//! Kommandozeile oder einer Firmenvorgabe), nehmen der Startvorschlag und
-//! der Start selbst (`Inner::resolve_start` im Sandbox-Dienst) dieselbe
-//! Regel:
+//! Kommandozeile oder einer Firmenvorgabe), nehmen der Startvorschlag, der
+//! Start selbst, die Vorschau eines `Plan` und die Frage nach der
+//! Cloud-Inferenz (`Inner::pick_default_agent` im Sandbox-Dienst, GitHub
+//! #214) dieselbe Regel:
 //!
-//! 1. den Agenten des letzten Starts auf diesem Rechner, wenn sein Adapter
-//!    im Register steht;
+//! 1. den Agenten des letzten Starts mit Agent auf diesem Rechner, wenn sein
+//!    Adapter im Register steht;
 //! 2. sonst den ersten bereiten Agenten in der Reihenfolge des Registers:
 //!    auf diesem Rechner installiert, oder isoliert installiert und
 //!    angemeldet;
@@ -23,7 +24,10 @@
 //! ein bekannter Ordner ohne gespeicherte Wahl, ein Start über die
 //! Projekt-Kennung), bekommt beim Start denselben Agenten. Ein Start mit
 //! eigenem Befehl (`humanitl run -- make test`) trägt keinen Agenten ins
-//! Register ein und wird so nie zum zuletzt benutzten.
+//! Register ein und wird so nie zum zuletzt benutzten; er rückt auch nicht
+//! den älteren Agenten seines Ordners wieder nach vorn, denn gezählt wird
+//! der Zeitpunkt des letzten Starts mit Agent (`last_agent_started`,
+//! GitHub #214).
 //!
 //! Ein gesetztes `agent.command` hält die Vorgabe fest: Es ersetzt die
 //! Kommandozeile jedes Adapters, jeder Agent sähe also gleich installiert
