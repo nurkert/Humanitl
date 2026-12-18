@@ -312,6 +312,7 @@ async fn walk_screen(
             }
             Exit::Finish(level) => match onboarding(&mut finisher, finish_op(level)).await {
                 Ok(done) => {
+                    ask_agent_updates(&mut finisher, &done).await;
                     ready(ctx, &screen, &done);
                     break EXIT_OK;
                 }
@@ -420,6 +421,112 @@ fn ready(ctx: &Context, screen: &SetupScreen, done: &v1::OnboardingStatus) {
         "Humanitl is set up with the isolation level {level}. Start an agent in a project \
          folder: humanitl go {agent}"
     ));
+}
+
+// ---------------------------------------------------------------------------
+// Die Frage nach Updates der Agenten (GitHub #223)
+// ---------------------------------------------------------------------------
+
+/// Die Agenten, die die Frage nach Updates betrifft: jeder mit einer Kopie
+/// in Isolation nach `finish`, ob dieser Lauf ihn gewählt, ausgelassen oder
+/// vom Rechner gestartet hat. Genau diese Kopien prüft der Dienst in seinen
+/// Runden; das Programm auf dem Rechner hält Humanitl nie aktuell, und ein
+/// gescheiterter Lauf ohne Kopie steht nicht in der Liste.
+fn update_agents(done: &v1::OnboardingStatus) -> Vec<&v1::OnboardingAgent> {
+    done.agents
+        .iter()
+        .filter(|agent| agent.presence == v1::OnboardingPresence::Depot as i32)
+        .collect()
+}
+
+/// Die Frage mit allen Hosts, die die Prüfung jedes Agenten erreichen kann,
+/// und denen, die ein Update zwischen Sessions erreichen kann.
+fn updates_question(agents: &[&v1::OnboardingAgent]) -> String {
+    let hosts: String = agents
+        .iter()
+        .map(|agent| {
+            if agent.version_check_hosts.is_empty() {
+                format!(
+                    "  {}: never asked, its vendor names no version\n",
+                    agent.display_name
+                )
+            } else if agent.update_hosts.is_empty() {
+                format!(
+                    "  {}: a check contacts {}\n",
+                    agent.display_name,
+                    agent.version_check_hosts.join(", ")
+                )
+            } else {
+                format!(
+                    "  {}: a check contacts {}; an install between sessions contacts {}\n",
+                    agent.display_name,
+                    agent.version_check_hosts.join(", "),
+                    agent.update_hosts.join(", ")
+                )
+            }
+        })
+        .collect();
+    format!(
+        "Keep the agents installed in isolation up to date? Off sends no request on its own.\n\
+         {hosts}off (the default), notify (asks at most once a day) or install (between \
+         sessions) [o/n/i]: "
+    )
+}
+
+/// Der Wert von `agents.auto_update` zu einer Antwort; `None` für eine leere
+/// oder unbekannte Antwort, die den Wert lässt, wie er steht.
+pub(crate) fn updates_answer(answer: &str) -> Option<&'static str> {
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "o" | "off" => Some("off"),
+        "n" | "notify" => Some("notify"),
+        "i" | "install" => Some("install"),
+        _ => None,
+    }
+}
+
+/// Fragt nach dem Ende der Einrichtung einmal, ob der Dienst die Agenten in
+/// Isolation aktuell hält (GitHub #223), wie der Fertig-Bildschirm der App.
+/// Ohne Kopie in Isolation und bei einem Dienst vor 1.73 fragt sie nicht;
+/// unter einer Sperre der Firma nennt sie den gesperrten Wert. Eine leere
+/// Antwort lässt den Wert, wie er steht (`off` auf einem frischen Rechner);
+/// eine andere schreibt `agents.auto_update` mit `SetConfig`. Keine Anfrage
+/// an einen Anbieter geht dabei hinaus.
+async fn ask_agent_updates(client: &mut Client, done: &v1::OnboardingStatus) {
+    let Some(updates) = done.agent_updates.as_ref() else {
+        return;
+    };
+    let agents = update_agents(done);
+    if agents.is_empty() {
+        return;
+    }
+    if let Some(lock) = &updates.lock {
+        crate::render::to_stderr(format_args!(
+            "Agent updates: {}. Locked by your company: {}.\n",
+            updates.mode, lock.locked_by
+        ));
+        return;
+    }
+    let mut stderr = std::io::stderr();
+    let _ = write!(stderr, "{}", updates_question(&agents));
+    let _ = stderr.flush();
+    let Some(chosen) = read_line().await.as_deref().and_then(updates_answer) else {
+        return;
+    };
+    if chosen == updates.mode {
+        return;
+    }
+    let request = v1::SetConfigRequest {
+        key: humanitl_ipc::onboarding::AUTO_UPDATE_KEY.to_owned(),
+        value: chosen.to_owned(),
+        expected_server: String::new(),
+    };
+    match client.set_config(request).await {
+        Ok(_) => crate::render::to_stderr(format_args!("Agent updates: {chosen}.\n")),
+        Err(status) => crate::render::to_stderr(format_args!(
+            "{}",
+            crate::render::diagnostic_block(&status_diagnostic(&status, "SetConfig"))
+        )),
+    }
 }
 
 /// Der Agent des Satzes am Ende: der eingestellte, wenn er gewählt wurde,
@@ -760,7 +867,17 @@ pub(crate) async fn ask_yes_no(question: &str) -> Option<bool> {
     let mut stderr = std::io::stderr();
     let _ = write!(stderr, "{question}");
     let _ = stderr.flush();
-    let answer = tokio::task::spawn_blocking(|| {
+    let answer = read_line().await?;
+    Some(matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "" | "y" | "yes"
+    ))
+}
+
+/// Liest eine Zeile von `stdin`, ohne einen Faden der Laufzeit zu
+/// blockieren. `None`, wenn keine Zeile kam.
+async fn read_line() -> Option<String> {
+    tokio::task::spawn_blocking(|| {
         let mut answer = String::new();
         std::io::stdin()
             .lock()
@@ -771,11 +888,7 @@ pub(crate) async fn ask_yes_no(question: &str) -> Option<bool> {
     })
     .await
     .ok()
-    .flatten()?;
-    Some(matches!(
-        answer.trim().to_ascii_lowercase().as_str(),
-        "" | "y" | "yes"
-    ))
+    .flatten()
 }
 
 /// `humanitl` ohne Argumente an einem Terminal eines Rechners, der noch
@@ -881,5 +994,75 @@ mod tests {
             sign_in_command(&agent(v1::AgentLoginFlow::PastedCode, true)),
             None
         );
+    }
+
+    /// The answer to the question about agent updates (GitHub #223): an
+    /// empty or unknown answer keeps the value that stands.
+    #[test]
+    fn the_updates_answer_keeps_the_value_unless_one_is_named() {
+        assert_eq!(updates_answer(""), None);
+        assert_eq!(updates_answer("\n"), None);
+        assert_eq!(updates_answer("yes"), None);
+        assert_eq!(updates_answer("o"), Some("off"));
+        assert_eq!(updates_answer(" Notify\n"), Some("notify"));
+        assert_eq!(updates_answer("i"), Some("install"));
+        assert_eq!(updates_answer("install"), Some("install"));
+    }
+
+    /// The question names every host each agent's check may contact, the
+    /// hosts an install between sessions may contact, and an agent without
+    /// a check as never asked.
+    #[test]
+    fn the_updates_question_names_each_host() {
+        let with = v1::OnboardingAgent {
+            display_name: "Alpha".to_owned(),
+            version_check_hosts: vec![
+                "versions.example.org".to_owned(),
+                "downloads.example.org".to_owned(),
+            ],
+            update_hosts: vec!["downloads.example.org".to_owned()],
+            ..v1::OnboardingAgent::default()
+        };
+        let without = v1::OnboardingAgent {
+            display_name: "Beta".to_owned(),
+            ..v1::OnboardingAgent::default()
+        };
+        let text = updates_question(&[&with, &without]);
+        assert!(
+            text.contains(
+                "Alpha: a check contacts versions.example.org, downloads.example.org; \
+                 an install between sessions contacts downloads.example.org"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("Beta: never asked"), "{text}");
+        assert!(text.contains("[o/n/i]"), "{text}");
+    }
+
+    /// Every agent with a copy in isolation after `finish` is asked about
+    /// (GitHub #223), also one an earlier run installed and this run did not
+    /// choose; the program on this computer and a failed install without a
+    /// copy are not.
+    #[test]
+    fn every_copy_in_isolation_is_asked_about() {
+        let agent = |id: &str, presence: v1::OnboardingPresence| v1::OnboardingAgent {
+            agent: id.to_owned(),
+            presence: presence as i32,
+            ..v1::OnboardingAgent::default()
+        };
+        let done = v1::OnboardingStatus {
+            agents: vec![
+                agent("earlier", v1::OnboardingPresence::Depot),
+                agent("host", v1::OnboardingPresence::Host),
+                agent("failed", v1::OnboardingPresence::None),
+                agent("now", v1::OnboardingPresence::Depot),
+            ],
+            ..v1::OnboardingStatus::default()
+        };
+        let asked: Vec<&str> = update_agents(&done)
+            .iter()
+            .map(|agent| agent.agent.as_str())
+            .collect();
+        assert_eq!(asked, ["earlier", "now"]);
     }
 }

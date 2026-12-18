@@ -863,3 +863,92 @@ fn only_a_status_with_light_is_light() {
     assert!(!asks_light(Some(&finish)));
     assert!(!asks_light(None));
 }
+
+/// Each agent names every host its version check may contact (GitHub
+/// #223): first the host of the address its recipe declares, then each host
+/// a redirect may lead to, which are also the hosts of an update; nothing
+/// for an agent whose vendor names no version the service can read.
+#[test]
+fn each_agent_names_every_host_its_check_and_update_may_contact() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new(paths(dir.path()), linux(false, v1::IsolationLevel::Policy));
+    let status = fixture.status();
+    let registry = AdapterRegistry::builtin();
+    let claude = entry(&status, "claude");
+    assert_eq!(claude.version_check_hosts[0], "downloads.claude.ai");
+    let redirects = registry
+        .get("claude")
+        .unwrap()
+        .descriptor()
+        .known
+        .recipe
+        .unwrap()
+        .download_hosts();
+    assert!(!redirects.is_empty());
+    for host in &redirects {
+        assert!(
+            claude.version_check_hosts.iter().any(|named| named == host),
+            "a redirect may lead to {host}, and the question names it"
+        );
+    }
+    assert_eq!(claude.update_hosts, redirects);
+    let agy = entry(&status, "agy");
+    assert!(
+        agy.version_check_hosts.is_empty(),
+        "the Antigravity CLI names no version of its own and is never asked"
+    );
+    for agent in &status.agents {
+        let mut seen = std::collections::BTreeSet::new();
+        for host in agent.version_check_hosts.iter().chain(&agent.update_hosts) {
+            assert!(
+                !host.contains('/') && !host.contains(':'),
+                "{}: a host, not an address: {host}",
+                agent.agent
+            );
+        }
+        for host in &agent.version_check_hosts {
+            assert!(seen.insert(host), "{}: {host} twice", agent.agent);
+        }
+    }
+}
+
+/// The question about agent updates (GitHub #223): the default `off`, a
+/// value written in `config.toml`, and under a company lock the locked
+/// value with the lock. `finish` writes nothing of it.
+#[test]
+fn the_question_about_agent_updates_says_the_value_and_its_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let fresh = Fixture::new(paths.clone(), linux(false, v1::IsolationLevel::Policy));
+    let updates = fresh.status().agent_updates.unwrap();
+    assert_eq!(updates.mode, "off");
+    assert!(updates.lock.is_none());
+
+    let config = config_with(&paths, "[agents]\nauto_update = \"notify\"\n");
+    let mut written = Fixture::with(
+        paths.clone(),
+        config,
+        linux(false, v1::IsolationLevel::Policy),
+    );
+    assert_eq!(written.status().agent_updates.unwrap().mode, "notify");
+
+    written.locks = PolicyLocks::none().with(AUTO_UPDATE_KEY, "off", "/etc/humanitl/policy.toml");
+    let locked = written.status().agent_updates.unwrap();
+    assert_eq!(locked.mode, "off", "the locked value, not the written one");
+    let lock = locked.lock.unwrap();
+    assert_eq!(lock.locked_by, "/etc/humanitl/policy.toml");
+    assert!(lock.read_only);
+}
+
+/// `finish` never writes `agents.auto_update` (GitHub #223): the answer is
+/// written only by the person's choice through `SetConfig`.
+#[test]
+fn finish_leaves_the_agent_updates_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let fixture = Fixture::new(paths.clone(), linux(false, v1::IsolationLevel::Policy));
+    let done = fixture.finish(v1::IsolationLevel::Namespaces).unwrap();
+    assert_eq!(done.agent_updates.unwrap().mode, "off");
+    let written = std::fs::read_to_string(paths.config_path()).unwrap_or_default();
+    assert!(!written.contains("auto_update"), "{written}");
+}

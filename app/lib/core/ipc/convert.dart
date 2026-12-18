@@ -1832,6 +1832,23 @@ extension OnboardingAgentToDomain on pb.OnboardingAgent {
     loginFlow: _loginFlow(loginFlow),
     signedIn: signedIn,
     maintenance: hasMaintenance() ? maintenance.toDomain() : null,
+    versionCheckHosts: List<String>.unmodifiable(versionCheckHosts),
+    updateHosts: List<String>.unmodifiable(updateHosts),
+  );
+}
+
+/// `OnboardingAgentUpdates` to [OnboardingAgentUpdates] (GitHub #223). The
+/// value travels as it came: a lock names even a value this build does not
+/// know, and without a lock the flow then does not ask (`onboardingViewOf`).
+OnboardingAgentUpdates _agentUpdates(pb.OnboardingAgentUpdates updates) {
+  return OnboardingAgentUpdates(
+    mode: updates.mode,
+    lock: updates.hasLock()
+        ? SettingsLock(
+            lockedBy: updates.lock.lockedBy,
+            reason: updates.lock.reason,
+          )
+        : null,
   );
 }
 
@@ -1848,5 +1865,6 @@ extension OnboardingStatusToDomain on pb.OnboardingStatus {
             level: enumFromWire(IsolationLevel.values, finished.level.value),
           )
         : null,
+    agentUpdates: hasAgentUpdates() ? _agentUpdates(agentUpdates) : null,
   );
 }

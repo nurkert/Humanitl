@@ -148,14 +148,7 @@ impl AgentUpdates {
             Some(base) => base.join(agent.id).ok()?,
             None => Url::parse(latest.url).ok()?,
         };
-        let hosts = recipe
-            .install
-            .iter()
-            .flat_map(|install| install.hosts.iter())
-            .chain(recipe.vendor.iter().flat_map(|vendor| vendor.hosts.iter()))
-            .map(|host| host.host)
-            .collect();
-        Some((url, hosts))
+        Some((url, recipe.download_hosts()))
     }
 
     /// Asks every installed agent's vendor whose check is due (GitHub

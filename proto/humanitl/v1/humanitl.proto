@@ -4258,6 +4258,30 @@ message OnboardingAgent {
   // es keinen gab. Ein Client, der sich mitten in einer Installation neu
   // verbindet, sieht hier, wo sie steht.
   AgentMaintenance maintenance = 9;
+  // Die Hosts, die eine Frage nach der aktuellen Version dieses Agenten
+  // erreichen kann (GitHub #223, PROTO_MINOR 73): zuerst der Host der
+  // Adresse, die seine Installation ohne Version fragt, etwa
+  // `downloads.claude.ai`, dann jeder Host, zu dem der Dienst einer
+  // Weiterleitung folgt (die Hosts seiner Rezepte), jeder einmal. Leer, wenn
+  // der Anbieter keine Version nennt, die der Dienst lesen kann; dann fragt
+  // er nie.
+  repeated string version_check_hosts = 10;
+  // Die Hosts, die ein Update dieses Agenten in seinem Wartungslauf
+  // erreichen kann (GitHub #223): die Hosts des geprueften Rezepts, dann die
+  // des Installers des Anbieters, jeder einmal. Leer ohne Weg der
+  // Installation. Ein Client nennt sie fuer `agents.auto_update = install`.
+  repeated string update_hosts = 11;
+}
+
+// Die Frage der Strecke, ob der Dienst isoliert installierte Agenten
+// aktuell haelt (GitHub #223, PROTO_MINOR 73).
+message OnboardingAgentUpdates {
+  // Der wirksame Wert von `agents.auto_update`: `off` (die Vorgabe),
+  // `notify` oder `install`; unter einer Sperre der gesperrte Wert.
+  string mode = 1;
+  // Die Sperre einer Firmenvorgabe auf `agents.auto_update`; fehlt ohne.
+  // Ein Client stellt die Frage dann nicht und nennt den gesperrten Wert.
+  SettingLock lock = 2;
 }
 
 // Dass die Strecke lief.
@@ -4284,4 +4308,9 @@ message OnboardingStatus {
   repeated OnboardingAgent agents = 3;
   // Fehlt vor dem ersten Lauf und nach `reset`.
   OnboardingFinished finished = 4;
+  // Ob der Dienst isoliert installierte Agenten aktuell haelt (GitHub #223,
+  // PROTO_MINOR 73). Die Strecke fragt es einmal; geschrieben wird die
+  // Antwort mit `SetConfig` (`agents.auto_update`), nie von `finish`. Fehlt
+  // bei einem Daemon vor Minor 73.
+  OnboardingAgentUpdates agent_updates = 5;
 }

@@ -209,4 +209,8 @@ const List<String> goldenNames = <String>[
   'onboarding_install_polling_1000',
   // GitHub #229: der Fertig-Bildschirm mit einem ausgelassenen Agenten.
   'onboarding_ready_skipped_1000',
+  // GitHub #223: die Frage nach Updates der Agenten, frei und gesperrt.
+  'onboarding_ready_updates_1000',
+  'onboarding_ready_updates_1440',
+  'onboarding_ready_updates_locked_1000',
 ];

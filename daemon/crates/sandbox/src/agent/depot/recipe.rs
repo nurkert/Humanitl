@@ -860,6 +860,26 @@ impl DepotRecipe {
             )),
         }
     }
+
+    /// The hosts an install or an update of this agent may reach, and the
+    /// only ones a redirect of its version check may lead to (GitHub #203,
+    /// #223): those of the verified recipe, then those of the vendor's
+    /// installer, each once, in that order.
+    #[must_use]
+    pub fn download_hosts(&self) -> Vec<&'static str> {
+        let mut hosts: Vec<&'static str> = Vec::new();
+        for host in self
+            .install
+            .iter()
+            .flat_map(|install| install.hosts.iter())
+            .chain(self.vendor.iter().flat_map(|vendor| vendor.hosts.iter()))
+        {
+            if !hosts.contains(&host.host) {
+                hosts.push(host.host);
+            }
+        }
+        hosts
+    }
 }
 
 /// One agent `agents.<id>` knows.

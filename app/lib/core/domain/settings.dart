@@ -69,6 +69,12 @@ abstract final class FormKeys {
     llmCloud,
   ];
 
+  /// Whether the background service keeps agents installed in isolation up
+  /// to date (GitHub #203): `off` (the default), `notify` or `install`. The
+  /// first-run flow asks it once (GitHub #223). Not in [all]: the settings
+  /// sheet has no field of its own for it; its row comes from the catalog.
+  static const String agentsAutoUpdate = 'agents.auto_update';
+
   /// The cloud lock (GitHub #113): `allow` (the default) or `block`, local
   /// inference only. Over all levels the strictest value applies.
   static const String llmCloud = 'llm.cloud';

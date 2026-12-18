@@ -4532,3 +4532,69 @@ versuchen", eine Anmeldung, Wiederverbinden) liest die volle. Findet eine
 leichte Lesung keinen laufenden Lauf mehr, folgt sofort eine volle, und
 deren Antwort gilt; scheitert die volle, gilt die leichte. Kommen während einer Lesung mehrere Bitten um eine
 weitere, ist sie nur dann leicht, wenn alle vom Taktgeber kamen.
+
+### 4.66 Aus der Umsetzung der Frage nach Updates der Agenten in der ersten Einrichtung (#223, Folge von #203, 2026-12-18)
+
+**Minor 73.** Zwei additive Felder, kein neuer Befundcode.
+
+**`OnboardingStatus.agent_updates`** (Feld 5, `OnboardingAgentUpdates`):
+`mode` ist der wirksame Wert von `agents.auto_update` (`off`, `notify`,
+`install`), unter einer Sperre der Firma der gesperrte Wert; `lock` ist die
+Sperre als `SettingLock`, wie der Katalog sie nennt
+(`onboarding::agent_updates`, über `PolicyLocks::covering`). Je Agent
+überschriebene Werte (`agents.<id>.auto_update`) nennt die Frage nicht: Sie
+fragt den globalen Schlüssel, den auch die Zeile der Einstellungen schreibt.
+
+**`OnboardingAgent.version_check_hosts`** (Feld 10, `repeated string`):
+jeder Host, den die Prüfung der Version erreichen kann, zuerst der von
+`LatestVersion::url` (`LatestVersion::host`), dann jeder, zu dem der Dienst
+einer Weiterleitung folgt, also die Hosts der Rezepte
+(`DepotRecipe::download_hosts`, dieselbe Liste wie in
+`AgentUpdates::address`), jeder einmal; leer ohne Versionsquelle. Nur den
+ersten Host zu nennen wäre unehrlich gewesen, weil eine Weiterleitung die
+Anfrage zu einem anderen Host trägt. **`OnboardingAgent.update_hosts`**
+(Feld 11, `repeated string`): die Hosts, die ein Update im Wartungslauf
+erreichen kann, aus denselben Rezepten. Der Daemon leitet beide aus dem
+Deskriptor ab (`onboarding::version_check_hosts`,
+`onboarding::update_hosts`); weder Daemon noch App nennen dafür einen
+Agenten. Die App nennt die Hosts der Prüfung immer und die eines Updates,
+solange „Zwischen Sessions installieren" gewählt oder gesperrt ist; das
+Terminal nennt beide in einer Zeile je Agent.
+
+**Wo gefragt wird. Entschieden:** auf dem Fertig-Bildschirm, nach `finish`,
+nicht als eigener sechster Schritt. Erst die Antwort nach `finish` sagt,
+welche Agenten eine Kopie in Isolation haben, und die Frage braucht kein
+„Überspringen": Wer nichts wählt, behält den Wert, der steht (`off` auf
+einem frischen Rechner). Gefragt wird nach jedem Agenten mit Kopie in
+Isolation (`presence` `DEPOT`, in der App `installedInIsolation`), egal ob
+dieser Lauf ihn gewählt, ausgelassen oder vom Rechner gestartet hat, denn
+genau diese Kopien prüft `AgentUpdates::check` in seinen Runden
+(`OnboardingView.updateAgents`, im Terminal `update_agents`). Ein
+gescheiterter Lauf ohne Kopie steht nicht in der Liste; das Programm auf dem
+Rechner hält Humanitl nie aktuell. Ein Daemon vor Minor 73 sendet das Feld
+nicht, dann fragt die Strecke nicht.
+
+**Schreiben.** Eine Wahl schreibt sofort `SetConfig agents.auto_update`
+(derselbe Weg wie die Zeile der Einstellungen), nur wenn sie vom stehenden
+Wert abweicht; `finish` berührt den Schlüssel nie. Eine Ablehnung steht als
+ruhige Zeile unter der Frage, der Wert davor bleibt. Keine Wahl schickt eine
+Anfrage an einen Anbieter: Der Dienst fragt nur in seinen eigenen Runden
+(erste nach zehn Minuten, dann stündlich, je Agent höchstens einmal am Tag).
+Unter einer Sperre zeigt der Bildschirm statt der Frage eine Zeile mit dem
+gesperrten Wert und der Vorgabe, auch wenn dieser Build den Wert nicht
+kennt (dann roh); die Hosts nennt er dann nur, wenn der gesperrte Wert nicht
+`off` ist. Ohne Sperre fragt die Strecke nach einem unbekannten Wert nicht.
+Die letzte Zeile des Bildschirms sagt unter einer Sperre nicht mehr, dass
+sich alles in den Einstellungen ändern lässt, sondern nur der Rest
+(`onboardingReadySettingsLocked`).
+
+**App.** `FormKeys.agentsAutoUpdate` steht nicht in `FormKeys.all`: Der
+Einstellungsbogen hat kein eigenes Feld dafür, die Zeile kommt aus dem
+Katalog. Der Fake nimmt den Schlüssel trotzdem an (`off`, `notify`,
+`install`) und antwortet `agent_updates` aus seiner Konfiguration und
+`policyLocks`.
+
+**CLI.** `humanitl setup` stellt dieselbe Frage nach „Finish" als eine Zeile
+am Terminal (`[o/n/i]`, leer lässt den Wert) und schreibt mit `SetConfig`;
+unter einer Sperre nennt es den Wert. Der Weg ohne Bildschirm (`--level`,
+`--agent`) fragt nicht und lässt den Wert.

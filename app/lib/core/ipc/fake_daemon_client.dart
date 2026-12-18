@@ -1643,7 +1643,7 @@ class FakeDaemonClient
         'names none',
       );
     }
-    if (FormKeys.all.contains(key)) {
+    if (FormKeys.all.contains(key) || key == FormKeys.agentsAutoUpdate) {
       _setFormValue(key, value);
       configWrites.add((key, value));
       if (view && activeServer.isNotEmpty) {
@@ -2672,6 +2672,7 @@ class FakeDaemonClient
   /// The locks of a company policy this fake plays (HUM-534): the key and
   /// who locks it. A locked entry carries its lock in the catalog, and
   /// `SetConfig` on it is refused with `AGENT_010`, as by the daemon.
+  @override
   final Map<String, String> policyLocks = <String, String>{};
 
   /// The languages the catalog was asked in, in call order.
@@ -2935,6 +2936,8 @@ class FakeDaemonClient
       FormKeys.uiTheme: <String>['dark', 'light', 'system'],
       // The cloud lock (GitHub #113).
       FormKeys.llmCloud: FormKeys.llmCloudValues,
+      // Agent updates (GitHub #203, #223).
+      FormKeys.agentsAutoUpdate: <String>['off', 'notify', 'install'],
     };
     final Object? value;
     // The ids of the registry, as the daemon checks them (HUM-274).
@@ -7462,6 +7465,30 @@ mixin FakeOnboarding {
   /// The agents the answer lists (from [FakeAgents]).
   AgentsStatus get agentsStatus;
 
+  /// The configuration `SetConfig` wrote, for `agents.auto_update`
+  /// (GitHub #223).
+  ConfigValues get configValues;
+
+  /// The keys a company policy locks, with who locks them.
+  Map<String, String> get policyLocks;
+
+  /// The hosts each agent's version check may contact (GitHub #223), the
+  /// address asked first; an agent missing here names none.
+  Map<String, List<String>> onboardingVersionHosts = <String, List<String>>{
+    'claude': <String>['downloads.claude.ai'],
+    'codex': <String>['releases.openai.com', 'github.com'],
+    'opencode': <String>['api.github.com', 'github.com'],
+    'pi': <String>['registry.npmjs.org'],
+  };
+
+  /// The hosts an update of each agent may contact (GitHub #223).
+  Map<String, List<String>> onboardingUpdateHosts = <String, List<String>>{
+    'claude': <String>['downloads.claude.ai'],
+    'codex': <String>['github.com'],
+    'opencode': <String>['github.com'],
+    'pi': <String>['registry.npmjs.org'],
+  };
+
   /// Whether the fake knows `Onboarding`; false plays a background service
   /// before contract 1.70, and the call answers null.
   bool onboardingKnown = true;
@@ -7583,6 +7610,24 @@ mixin FakeOnboarding {
           _onboardingAgent(entry, level),
       ],
       finished: onboardingFinished,
+      agentUpdates: _onboardingAgentUpdates(),
+    );
+  }
+
+  /// `agents.auto_update` as the background service answers it: the
+  /// locked value under a lock, otherwise the written one, else `off`.
+  OnboardingAgentUpdates _onboardingAgentUpdates() {
+    const String key = FormKeys.agentsAutoUpdate;
+    final String? lockedBy = policyLocks[key];
+    final Object? written = configValues.at(key);
+    return OnboardingAgentUpdates(
+      mode: written is String ? written : 'off',
+      lock: lockedBy == null
+          ? null
+          : SettingsLock(
+              lockedBy: lockedBy,
+              reason: 'the company policy fixes this value',
+            ),
     );
   }
 
@@ -7684,6 +7729,9 @@ mixin FakeOnboarding {
       loginFlow: capabilities?.loginFlow ?? AgentLoginFlow.unknown,
       signedIn: entry.loggedIn,
       maintenance: entry.maintenance,
+      versionCheckHosts:
+          onboardingVersionHosts[entry.agent] ?? const <String>[],
+      updateHosts: onboardingUpdateHosts[entry.agent] ?? const <String>[],
     );
   }
 }
