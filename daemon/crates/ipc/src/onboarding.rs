@@ -36,8 +36,27 @@
 //!
 //! Nothing here asks a vendor for anything: no version check, no download.
 //! Every function iterates over the adapter registry; none names an agent.
+//!
+//! # The light form (GitHub #237)
+//!
+//! Measuring the levels starts short helper programs on the host for every
+//! sandbox backend. A client that polls once a second while an install
+//! goes asks with `OnboardingRequest.Status.light`; the service then takes
+//! the levels from [`LastLevels`], the last measurement, and reads only
+//! what a run changes fresh: the agents with their maintenance run, sign-in
+//! and presence, the configuration and the record. Every full answer
+//! (`status` without `light`, `finish`, `reset`) measures and replaces the
+//! kept levels. Without a kept measurement, after a restart of the service
+//! for example, the light form measures once and keeps it: an answer
+//! without levels would look like "no level starts here", and a client that
+//! reconnects in the middle of an install polls with the light form before
+//! it reads the full one. The levels of the light form can be older than a
+//! change of `sandbox.*` since the last full answer; the client reads the
+//! full form when it enters the screen and once after a run ended.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use humanitl_config::{Config, MinIsolation, Paths, PolicyLocks};
 use humanitl_core::diagnostics::codes::{
@@ -77,6 +96,69 @@ pub struct Context<'a> {
     pub locks: &'a PolicyLocks,
     /// Whether installs in isolation do not exist on this system (macOS).
     pub no_isolated_installs: bool,
+}
+
+/// The last measurement of the isolation levels, shared by every answer of
+/// one background service (GitHub #237, see the module documentation).
+#[derive(Debug, Clone, Default)]
+pub struct LastLevels {
+    inner: Arc<LastLevelsInner>,
+}
+
+#[derive(Debug, Default)]
+struct LastLevelsInner {
+    kept: Mutex<Option<v1::SandboxBackendList>>,
+    /// How often [`LastLevels::levels`] called its measurement.
+    measured: AtomicUsize,
+}
+
+impl LastLevels {
+    /// Nothing measured yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The levels of one answer. The full form (`light` false) calls
+    /// `measure` and keeps the result; the light form takes the kept
+    /// result and calls `measure` only when there is none yet. A failed
+    /// measurement keeps what was kept before.
+    ///
+    /// # Errors
+    ///
+    /// The finding of `measure`.
+    pub fn levels(
+        &self,
+        light: bool,
+        measure: impl FnOnce() -> Result<v1::SandboxBackendList, Diagnostic>,
+    ) -> Result<v1::SandboxBackendList, Diagnostic> {
+        if light && let Some(kept) = self.kept().clone() {
+            return Ok(kept);
+        }
+        self.inner.measured.fetch_add(1, Ordering::Relaxed);
+        let measured = measure()?;
+        *self.kept() = Some(measured.clone());
+        Ok(measured)
+    }
+
+    /// How many measurements [`Self::levels`] made so far.
+    #[must_use]
+    pub fn measurements(&self) -> usize {
+        self.inner.measured.load(Ordering::Relaxed)
+    }
+
+    fn kept(&self) -> std::sync::MutexGuard<'_, Option<v1::SandboxBackendList>> {
+        self.inner
+            .kept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Whether `op` asks for the light form of `status`.
+#[must_use]
+pub fn asks_light(op: Option<&v1::onboarding_request::Op>) -> bool {
+    matches!(op, Some(v1::onboarding_request::Op::Status(asked)) if asked.light)
 }
 
 /// Answers one request.

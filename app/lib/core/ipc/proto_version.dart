@@ -192,7 +192,11 @@ abstract final class ProtoVersion {
   /// Raised to 71 with the device code of a sign-in and its cancel: the
   /// first-run flow reads `AgentMaintenance.device_code`, and "Later" sends
   /// `AgentsRequest.cancel` (GitHub #236).
-  static const int minor = 71;
+  /// Raised to 72 with the light form of the first-run state: while a run
+  /// goes, the first-run flow polls `Onboarding` with
+  /// `OnboardingRequest.Status.light`, which measures no sandbox backend
+  /// (GitHub #237).
+  static const int minor = 72;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

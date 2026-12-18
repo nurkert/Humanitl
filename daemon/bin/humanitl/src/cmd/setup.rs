@@ -134,10 +134,12 @@ pub(crate) async fn require_onboarding(client: &mut Client) -> Result<(), Failur
     ))
 }
 
-/// `status`, gemessen an `level`.
+/// `status`, gemessen an `level`, in der vollen Form: Der Daemon misst die
+/// Stufen neu.
 pub(crate) fn status_op(level: Option<MinIsolation>) -> v1::onboarding_request::Op {
     v1::onboarding_request::Op::Status(v1::onboarding_request::Status {
         level: level.map_or(0, plan::wire),
+        light: false,
     })
 }
 

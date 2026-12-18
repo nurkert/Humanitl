@@ -95,6 +95,10 @@ struct Daemon {
     calls: Vec<String>,
     status: v1::OnboardingStatus,
     runs: BTreeMap<String, String>,
+    /// Der Zustand, mit dem ein Lauf in der Antwort auf `install` steht.
+    install_state: String,
+    /// Ob `install` abgelehnt wird.
+    refuse_install: bool,
 }
 
 impl Daemon {
@@ -104,6 +108,8 @@ impl Daemon {
             calls: Vec::new(),
             status: status(),
             runs: BTreeMap::new(),
+            install_state: plan::RUNNING.to_owned(),
+            refuse_install: false,
         }
     }
 
@@ -132,6 +138,9 @@ impl Daemon {
             let result = match &call.request {
                 Request::Onboarding(asked) => {
                     self.calls.push(match &asked.op {
+                        Some(v1::onboarding_request::Op::Status(asked)) if asked.light => {
+                            "onboarding.status light".to_owned()
+                        }
                         Some(v1::onboarding_request::Op::Status(_)) => {
                             "onboarding.status".to_owned()
                         }
@@ -147,8 +156,17 @@ impl Daemon {
                     }
                     Some(v1::agents_request::Op::Install(wish)) => {
                         self.calls.push(format!("install {}", wish.agent));
+                        if self.refuse_install {
+                            let _ = self.far.replies.send(Reply {
+                                row: call.row,
+                                result: Err(Diagnostic::builder(codes::AGENT_011, Severity::Error)
+                                    .why("refused".to_owned())
+                                    .build()),
+                            });
+                            continue;
+                        }
                         self.runs
-                            .insert(wish.agent.clone(), plan::RUNNING.to_owned());
+                            .insert(wish.agent.clone(), self.install_state.clone());
                         let mut answer = v1::AgentsStatus::default();
                         answer.agents.push(v1::AgentDepot {
                             agent: wish.agent.clone(),
@@ -526,4 +544,104 @@ fn a_retry_waits_for_the_running_install() {
     settle(&mut screen, &mut daemon);
     assert_eq!(installs(&daemon), 2, "{:?}", daemon.calls);
     assert_eq!(screen.running(), Some("key-agent"));
+}
+
+/// Während eine Installation läuft, fragt der Bildschirm in der leichten
+/// Form, die keine Backends sucht; die volle Form nur beim Messen an der
+/// Stufe und genau einmal, nachdem ein Lauf endete (GitHub #237).
+///
+/// Mutation proof: asking the polls with `light: false` fails the first
+/// assertion on the polls; dropping the full read after the end of a run
+/// fails the count of full reads.
+#[test]
+fn the_polls_are_light_and_a_full_read_follows_the_end_of_a_run() {
+    let (mut screen, mut daemon) = screen();
+    to_install(&mut screen, &mut daemon);
+    let full = |daemon: &Daemon| {
+        daemon
+            .calls
+            .iter()
+            .filter(|call| *call == "onboarding.status")
+            .count()
+    };
+    let light = |daemon: &Daemon| {
+        daemon
+            .calls
+            .iter()
+            .filter(|call| *call == "onboarding.status light")
+            .count()
+    };
+    let entered = full(&daemon);
+    assert_eq!(entered, 1, "the measure at the level: {:?}", daemon.calls);
+    for _ in 0..3 {
+        screen.polled = None;
+        settle(&mut screen, &mut daemon);
+    }
+    assert_eq!(light(&daemon), 3, "{:?}", daemon.calls);
+    assert_eq!(full(&daemon), entered, "no full read while the run goes");
+
+    // Der erste Lauf endet, der zweite beginnt: eine volle Lesung.
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert!(daemon.calls.contains(&"install code-agent".to_owned()));
+    assert_eq!(full(&daemon), entered + 1, "{:?}", daemon.calls);
+    // Der zweite endet: noch eine, danach fragt niemand mehr.
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert_eq!(screen.running(), None);
+    assert_eq!(full(&daemon), entered + 2, "{:?}", daemon.calls);
+    let asked = daemon.calls.len();
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    assert_eq!(daemon.calls.len(), asked, "no read without a run");
+}
+
+/// Endet ein Lauf schon in der Antwort auf `install`, fertig oder
+/// abgelehnt, folgt ebenso einmal die volle Form (GitHub #237), und sie
+/// erneuert auch die Stufen des Bildschirms.
+///
+/// Mutation proof: detecting the end of a run only in the answer to a poll
+/// (as before review round 1) counts one full read and fails; dropping the
+/// new `levels` in the `refresh` answer keeps the kernel level unavailable
+/// and fails the last assertion.
+#[test]
+fn a_run_that_ends_in_the_answer_to_install_gets_a_full_read_too() {
+    let full = |daemon: &Daemon| {
+        daemon
+            .calls
+            .iter()
+            .filter(|call| *call == "onboarding.status")
+            .count()
+    };
+    for refuse in [false, true] {
+        let (mut screen, mut daemon) = screen();
+        daemon.install_state = plan::DONE.to_owned();
+        daemon.refuse_install = refuse;
+        // Die volle Form nach dem Ende misst neu: Jetzt startet auch die
+        // Kernel-Stufe.
+        if let Some(list) = daemon.status.backends.as_mut() {
+            list.backends[1].available = true;
+        }
+        to_install(&mut screen, &mut daemon);
+        settle(&mut screen, &mut daemon);
+        assert_eq!(screen.running(), None, "refuse={refuse}");
+        assert_eq!(
+            daemon
+                .calls
+                .iter()
+                .filter(|call| call.starts_with("install"))
+                .count(),
+            2,
+            "refuse={refuse}: {:?}",
+            daemon.calls
+        );
+        // Das Messen an der Stufe, dann je beendetem Lauf eine.
+        assert_eq!(full(&daemon), 3, "refuse={refuse}: {:?}", daemon.calls);
+        assert!(
+            screen.levels.iter().all(|choice| choice.available),
+            "refuse={refuse}: the levels of the full read"
+        );
+    }
 }
