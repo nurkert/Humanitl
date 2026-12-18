@@ -22,6 +22,9 @@ import 'onboarding_examples.dart';
 class _Calls {
   final List<String> log = <String>[];
 
+  /// What a submitted sign-in completes with: handed over or not.
+  bool submitTaken = true;
+
   OnboardingCallbacks get callbacks => OnboardingCallbacks(
     onSetUp: () => log.add('setUp'),
     onSkip: () => log.add('skip'),
@@ -34,8 +37,11 @@ class _Calls {
     onRetry: (String agent) => log.add('retry:$agent'),
     onSkipAgent: (String agent) => log.add('skipAgent:$agent'),
     onSignInLater: (String agent) => log.add('later:$agent'),
-    onSubmitSignIn: (String agent, String value) =>
-        log.add('signIn:$agent:$value'),
+    onSubmitSignIn: (String agent, String value) async {
+      log.add('signIn:$agent:$value');
+      return submitTaken;
+    },
+    onSignInAgain: (String agent) => log.add('signInAgain:$agent'),
     onOpenSignInPage: (String agent) => log.add('open:$agent'),
     onOpenFolder: () => log.add('openFolder'),
     onCopyCommand: (String command) => log.add('copy:$command'),
@@ -633,6 +639,147 @@ void main() {
       await _pump(tester, installSignInDevice);
       expect(find.text('WDJB-MJHT'), findsOneWidget);
       expect(find.text('https://sign-in.example.com/device'), findsOneWidget);
+    });
+
+    // GitHub #264: Das Feld vergisst den Code erst, wenn er übergeben ist.
+    for (final bool taken in <bool>[true, false]) {
+      testWidgets('a code ${taken ? 'handed over' : 'not handed over'} '
+          '${taken ? 'leaves' : 'stays in'} the field', (
+        WidgetTester tester,
+      ) async {
+        final _Calls calls = await _pump(tester, installSignInCode)
+          ..submitTaken = taken;
+        final Finder input = find.byKey(
+          const Key('onboarding-install-claude-input'),
+        );
+        await tester.enterText(input, 'abc123');
+        await tester.tap(
+          find.byKey(const Key('onboarding-install-claude-submit')),
+        );
+        await tester.pumpAndSettle();
+        expect(calls.log, <String>['signIn:claude:abc123']);
+        expect(
+          tester
+              .widget<EditableText>(
+                find.descendant(of: input, matching: find.byType(EditableText)),
+              )
+              .controller
+              .text,
+          taken ? isEmpty : 'abc123',
+        );
+      });
+    }
+
+    testWidgets('a code being checked shows its line and no field', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, installChecking);
+      final AppLocalizations en = lookupAppLocalizations(const Locale('en'));
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('onboarding-install-claude-state')),
+            )
+            .data,
+        en.onboardingRowChecking,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('onboarding-install-claude-checking')),
+            )
+            .data,
+        en.onboardingSignInChecking('Claude Code'),
+      );
+      expect(
+        find.byKey(const Key('onboarding-install-claude-input')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('an ended sign-in says why and offers a new one', (
+      WidgetTester tester,
+    ) async {
+      final _Calls calls = await _pump(tester, installSignInEnded);
+      final AppLocalizations en = lookupAppLocalizations(const Locale('en'));
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(
+                const Key('onboarding-install-claude-ended-withoutLogin'),
+              ),
+            )
+            .data,
+        en.onboardingSignInEndedWithoutLogin('Claude Code'),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('onboarding-install-claude-sign-in-again')),
+          matching: find.text(en.onboardingRetry),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('onboarding-install-codex-sign-in-again')),
+          matching: find.text(en.onboardingSignInAgain),
+        ),
+        findsOneWidget,
+      );
+      for (final String key in <String>[
+        'onboarding-install-claude-sign-in-again',
+        'onboarding-install-codex-later',
+        'onboarding-install-codex-skip',
+      ]) {
+        await tester.ensureVisible(find.byKey(Key(key)));
+        await tester.tap(find.byKey(Key(key)));
+      }
+      expect(calls.log, <String>[
+        'signInAgain:claude',
+        'later:codex',
+        'skipAgent:codex',
+      ]);
+    });
+
+    testWidgets('while a step waits, Sign in again is off', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        OnboardingView(
+          step: installSignInEnded.step,
+          isolation: installSignInEnded.isolation,
+          agents: installSignInEnded.agents,
+          busy: true,
+        ),
+      );
+      expect(
+        tester
+            .widget<HButton>(
+              find.byKey(const Key('onboarding-install-claude-sign-in-again')),
+            )
+            .onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('a refused hand-over and a code not taken stand under it', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, installCodeNotTaken);
+      final AppLocalizations en = lookupAppLocalizations(const Locale('en'));
+      expect(
+        find.byKey(const Key('onboarding-install-claude-hand-over-cause')),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('onboarding-install-claude-not-taken')),
+            )
+            .data,
+        en.onboardingSignInNotTaken('Claude Code'),
+      );
     });
   });
 

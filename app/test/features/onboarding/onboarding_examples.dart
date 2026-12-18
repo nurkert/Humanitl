@@ -67,6 +67,8 @@ OnboardingAgent agent(
   AgentRunStep? progressStep,
   double? progressFraction,
   OnboardingSignIn? signIn,
+  OnboardingSignInEnd? signInEnd,
+  bool codeNotTaken = false,
   Diagnostic? failure,
   bool installed = false,
   bool skipped = false,
@@ -99,6 +101,8 @@ OnboardingAgent agent(
   progressStep: progressStep,
   progressFraction: progressFraction,
   signIn: signIn,
+  signInEnd: signInEnd,
+  codeNotTaken: codeNotTaken,
   failure: failure,
   installed: installed,
   skipped: skipped,
@@ -329,6 +333,8 @@ final Map<String, OnboardingView> goldenStates = <String, OnboardingView>{
   'ready_updates': readyUpdates,
   'ready_updates_locked': readyUpdatesLocked,
   'install_step': installCheckingFiles,
+  'install_checking': installChecking,
+  'install_sign_in_ended': installSignInEnded,
 };
 
 /// Screen 2 after a refused `finish` (GitHub #234): the reason in one calm
@@ -446,4 +452,59 @@ final OnboardingView installCheckingFiles = _install(<OnboardingAgent>[
     ),
   ),
   agent('pi', selected: true),
+]);
+
+/// Screen 4 after a pasted code went to the sign-in (GitHub #264): the row
+/// checks until the agent is signed in or its run ended.
+final OnboardingView installChecking = _install(<OnboardingAgent>[
+  agent(
+    'claude',
+    selected: true,
+    progress: OnboardingAgentProgress.checking,
+    installed: true,
+  ),
+  _ready('codex'),
+  agent('pi', selected: true),
+]);
+
+/// Screen 4 with two sign-ins that ended without a sign-in (GitHub #264):
+/// one after its code was handed over, with "Try again", one that had
+/// ended when the code was to be sent, with "Sign in again".
+final OnboardingView installSignInEnded = _install(<OnboardingAgent>[
+  agent(
+    'claude',
+    selected: true,
+    progress: OnboardingAgentProgress.signInEnded,
+    signInEnd: OnboardingSignInEnd.withoutLogin,
+    installed: true,
+  ),
+  agent(
+    'codex',
+    selected: true,
+    progress: OnboardingAgentProgress.signInEnded,
+    signInEnd: OnboardingSignInEnd.beforeCode,
+    installed: true,
+  ),
+  _ready('pi'),
+]);
+
+/// Screen 4 with an open sign-in whose agent did not take the code it was
+/// sent, and whose last hand-over was refused (GitHub #264).
+final OnboardingView installCodeNotTaken = _install(<OnboardingAgent>[
+  agent(
+    'claude',
+    selected: true,
+    progress: OnboardingAgentProgress.signingIn,
+    signIn: const OnboardingSignIn(
+      flow: AgentLoginFlow.pastedCode,
+      address: 'https://sign-in.example.com/oauth/authorize',
+    ),
+    codeNotTaken: true,
+    failure: const Diagnostic(
+      code: 'TERM_001',
+      severity: Severity.error,
+      why: 'this session already has a terminal client that writes',
+    ),
+  ),
+  _ready('codex'),
 ]);

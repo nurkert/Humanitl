@@ -16,6 +16,31 @@ import '../../core/domain/domain.dart';
 import 'onboarding_status_view.dart';
 import 'onboarding_view.dart';
 
+/// Where the hand-over of a pasted code stands for one agent (GitHub #264).
+enum OnboardingHandOver {
+  /// The code went to the running sign-in; the flow waits for the answer.
+  checking,
+
+  /// The sign-in still ran [signInCheckReads] polls after the hand-over
+  /// and nothing was stored: the agent did not take the code and asks
+  /// again.
+  notTaken,
+
+  /// The sign-in run had ended when the code was to be sent; nothing was
+  /// sent.
+  lost,
+}
+
+/// How many reads after the start of a new sign-in the row waits for the
+/// answer to show it running, before the run that ended shows again.
+const int signInStartReads = 5;
+
+/// How many polls of the state the flow waits after a hand-over, while the
+/// sign-in still runs, before it says the code was not taken. Only the
+/// polls count, which come once a second (`onboardingPollInterval`); a read
+/// in between for another cause does not shorten the wait.
+const int signInCheckReads = 20;
+
 /// The state of one walk through the flow.
 @immutable
 final class OnboardingSession {
@@ -32,6 +57,11 @@ final class OnboardingSession {
     this.retry = const <String>{},
     this.skipped = const <String>{},
     this.failures = const <String, Diagnostic>{},
+    this.handOvers = const <String, OnboardingHandOver>{},
+    this.checkReads = const <String, int>{},
+    this.handOverRefusals = const <String, Diagnostic>{},
+    this.relogin = const <String>{},
+    this.starting = const <String, int>{},
     this.refusal,
     this.busy = false,
     this.finished = false,
@@ -83,6 +113,31 @@ final class OnboardingSession {
   /// shows it like a failed run.
   final Map<String, Diagnostic> failures;
 
+  /// Where the hand-over of a pasted code stands, by agent (GitHub #264).
+  /// An entry stays until the person starts a new sign-in, so that the row
+  /// of a run that ended can say whether a code had reached it.
+  final Map<String, OnboardingHandOver> handOvers;
+
+  /// The reads since the hand-over of each agent in
+  /// [OnboardingHandOver.checking] while its sign-in still ran.
+  final Map<String, int> checkReads;
+
+  /// Why a pasted code could not be handed over to a sign-in that still
+  /// runs: a second writer, a callback the run does not take. The open
+  /// sign-in shows it under its field, which keeps the code.
+  final Map<String, Diagnostic> handOverRefusals;
+
+  /// The agents whose ended sign-in the person asked to start again
+  /// ("Sign in again", GitHub #264); the next read starts the new run, and
+  /// the row waits meanwhile.
+  final Set<String> relogin;
+
+  /// The agents of [relogin] whose new sign-in run was sent and not seen
+  /// running yet, with the reads since: the answer may still show the run
+  /// that ended, and the row waits until a read shows the new one or
+  /// [signInStartReads] reads have passed.
+  final Map<String, int> starting;
+
   /// Why the background service refused the last step.
   final Diagnostic? refusal;
 
@@ -126,6 +181,11 @@ final class OnboardingSession {
     Set<String>? retry,
     Set<String>? skipped,
     Map<String, Diagnostic>? failures,
+    Map<String, OnboardingHandOver>? handOvers,
+    Map<String, int>? checkReads,
+    Map<String, Diagnostic>? handOverRefusals,
+    Set<String>? relogin,
+    Map<String, int>? starting,
     Diagnostic? refusal,
     bool clearRefusal = false,
     bool? busy,
@@ -146,6 +206,11 @@ final class OnboardingSession {
     retry: retry ?? this.retry,
     skipped: skipped ?? this.skipped,
     failures: failures ?? this.failures,
+    handOvers: handOvers ?? this.handOvers,
+    checkReads: checkReads ?? this.checkReads,
+    handOverRefusals: handOverRefusals ?? this.handOverRefusals,
+    relogin: relogin ?? this.relogin,
+    starting: starting ?? this.starting,
     refusal: clearRefusal ? null : (refusal ?? this.refusal),
     busy: busy ?? this.busy,
     finished: finished ?? this.finished,
@@ -209,6 +274,22 @@ final class OnboardingSession {
     // Wer sich im Terminal anmeldet oder keine Form erklärt, tut das beim
     // ersten Start: Installiert ist er bereit.
     final Diagnostic? refused = failures[id];
+    final OnboardingHandOver? handOver = handOvers[id];
+    // Ein Anmeldelauf endete ohne gespeicherte Anmeldung, auch abgebrochen
+    // oder aus einem früheren Start der App (GitHub #264): Die Zeile sagt es
+    // und bietet einen neuen an, statt still auf „Installiert" stehen zu
+    // bleiben. Nach „Erneut anmelden" wartet sie, bis der neue Lauf da ist.
+    final AgentMaintenance? run = answer?.maintenance;
+    final bool signedIn = answer?.signedIn ?? false;
+    // Fand die Übergabe keinen Lauf mehr, endet die Anmeldung auch dann,
+    // wenn die Antwort gar keinen Lauf mehr nennt.
+    final bool loginEnded =
+        !signedIn &&
+        ((run != null &&
+                run.task == AgentRunTask.login &&
+                !run.running &&
+                run.state != AgentRunState.failed) ||
+            (handOver == OnboardingHandOver.lost && !(run?.running ?? false)));
     final OnboardingAgentProgress progress = switch (agent.progress) {
       _ when onHost => OnboardingAgentProgress.ready,
       _ when refused != null => OnboardingAgentProgress.failed,
@@ -230,6 +311,15 @@ final class OnboardingSession {
       // zurückgestellt: Sie ist kein Fehler dieses Gangs.
       OnboardingAgentProgress.failed when later.contains(id) && loginRun =>
         OnboardingAgentProgress.signInLater,
+      OnboardingAgentProgress.signingIn
+          when handOver == OnboardingHandOver.checking =>
+        OnboardingAgentProgress.checking,
+      OnboardingAgentProgress.installed
+          when loginEnded &&
+              (relogin.contains(id) || starting.containsKey(id)) =>
+        OnboardingAgentProgress.waiting,
+      OnboardingAgentProgress.installed when loginEnded =>
+        OnboardingAgentProgress.signInEnded,
       final OnboardingAgentProgress other => other,
     };
     return OnboardingAgent(
@@ -247,7 +337,25 @@ final class OnboardingSession {
       signIn: progress == OnboardingAgentProgress.signingIn
           ? agent.signIn
           : null,
-      failure: refused ?? agent.failure,
+      signInEnd: progress == OnboardingAgentProgress.signInEnded
+          ? switch (handOver) {
+              OnboardingHandOver.checking ||
+              OnboardingHandOver.notTaken => OnboardingSignInEnd.withoutLogin,
+              OnboardingHandOver.lost => OnboardingSignInEnd.beforeCode,
+              null when run?.state == AgentRunState.cancelled =>
+                OnboardingSignInEnd.cancelled,
+              null => OnboardingSignInEnd.expired,
+            }
+          : null,
+      codeNotTaken:
+          progress == OnboardingAgentProgress.signingIn &&
+          handOver == OnboardingHandOver.notTaken,
+      failure:
+          refused ??
+          (progress == OnboardingAgentProgress.signingIn
+              ? handOverRefusals[id]
+              : null) ??
+          agent.failure,
       installed: agent.installed,
       skipped: skip,
       versionCheckHosts: agent.versionCheckHosts,

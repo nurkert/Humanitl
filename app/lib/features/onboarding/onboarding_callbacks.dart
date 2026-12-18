@@ -24,6 +24,7 @@ final class OnboardingCallbacks {
     this.onSkipAgent,
     this.onSignInLater,
     this.onSubmitSignIn,
+    this.onSignInAgain,
     this.onOpenSignInPage,
     this.onOpenFolder,
     this.onCopyCommand,
@@ -63,8 +64,14 @@ final class OnboardingCallbacks {
   /// "Later" on an open sign-in.
   final ValueChanged<String>? onSignInLater;
 
-  /// A pasted code or an API key was submitted for an agent.
-  final void Function(String agent, String value)? onSubmitSignIn;
+  /// A pasted code or an API key was submitted for an agent; completes
+  /// with true when it was handed over, and only then may the field forget
+  /// it (GitHub #264).
+  final Future<bool> Function(String agent, String value)? onSubmitSignIn;
+
+  /// "Sign in again" or "Try again" on the row of a sign-in run that ended
+  /// without a sign-in (GitHub #264).
+  final ValueChanged<String>? onSignInAgain;
 
   /// The sign-in page of an agent is to be opened in the browser.
   final ValueChanged<String>? onOpenSignInPage;

@@ -2486,5 +2486,14 @@
   "onboardingReadySettingsLocked": "Die übrigen Einstellungen kannst du in den Einstellungen ändern; die Updates der Agenten hat deine Firma festgelegt.",
   "agentRunStepRunInstaller": "Installationsprogramm von {agent} läuft",
   "agentRunStepCheckFiles": "Dateien von {agent} werden geprüft",
-  "agentRunStepStoreVersion": "{agent} {version} wird in der isolierten Installation abgelegt"
+  "agentRunStepStoreVersion": "{agent} {version} wird in der isolierten Installation abgelegt",
+  "onboardingRowChecking": "Code wird geprüft…",
+  "onboardingRowSignInEnded": "Anmeldung beendet",
+  "onboardingSignInChecking": "Warte, bis {agent} die Anmeldung bestätigt.",
+  "onboardingSignInEndedExpired": "Die Anmeldung endete, bevor ein Code ankam. Starte eine neue; sie zeigt eine neue Anmeldeseite.",
+  "onboardingSignInEndedBeforeCode": "Die Anmeldung war schon beendet, dein Code wurde nicht abgeschickt. Starte eine neue und füge den Code von ihrer neuen Seite ein.",
+  "onboardingSignInEndedWithoutLogin": "{agent} hat den Code nicht angenommen, und die Anmeldung endete. Versuche es mit einem neuen Code.",
+  "onboardingSignInAgain": "Erneut anmelden",
+  "onboardingSignInNotTaken": "{agent} fragt noch nach einem Code. Prüfe, ob du den ganzen Code kopiert hast, und füge ihn erneut ein.",
+  "onboardingSignInEndedCancelled": "Die Anmeldung wurde abgebrochen. Starte eine neue, wenn du so weit bist."
 }

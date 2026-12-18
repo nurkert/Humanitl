@@ -221,4 +221,8 @@ const List<String> goldenNames = <String>[
   // Oberfläche, im vierten Bildschirm und an der Karte der Einstellungen.
   'onboarding_install_step_1000',
   'settings_agents_run_step',
+  // GitHub #264: der vierte Bildschirm, während ein Code geprüft wird, und
+  // mit Anmeldungen, die ohne Anmeldung endeten.
+  'onboarding_install_checking_1000',
+  'onboarding_install_sign_in_ended_1000',
 ];

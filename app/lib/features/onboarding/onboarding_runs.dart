@@ -83,7 +83,12 @@ OnboardingRun? nextRun(OnboardingSession session) {
   }
   for (final OnboardingAgent agent in chosen) {
     final OnboardingRun login = (agent: agent.id, kind: AgentsOpKind.login);
-    if (agent.progress == OnboardingAgentProgress.installed &&
+    // Nach „Erneut anmelden" (GitHub #264) wartet die Zeile eines beendeten
+    // Laufs; die neue Anmeldung startet wie die erste.
+    final bool again =
+        session.relogin.contains(agent.id) &&
+        agent.progress == OnboardingAgentProgress.waiting;
+    if ((agent.progress == OnboardingAgentProgress.installed || again) &&
         loginRunFlows.contains(loginFlowOf(session.status, agent.id)) &&
         !session.later.contains(agent.id) &&
         !session.started.contains(runKey(login))) {

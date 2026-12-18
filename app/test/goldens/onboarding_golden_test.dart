@@ -28,6 +28,8 @@ void _one(Object? _) {}
 
 void _two(Object? a, Object? b) {}
 
+Future<bool> _submit(String agent, String value) async => true;
+
 /// Every action wired to nothing, so that the buttons stand enabled.
 const OnboardingCallbacks _callbacks = OnboardingCallbacks(
   onSetUp: _none,
@@ -40,7 +42,8 @@ const OnboardingCallbacks _callbacks = OnboardingCallbacks(
   onRetry: _one,
   onSkipAgent: _one,
   onSignInLater: _one,
-  onSubmitSignIn: _two,
+  onSubmitSignIn: _submit,
+  onSignInAgain: _one,
   onOpenSignInPage: _one,
   onOpenFolder: _none,
   onCopyCommand: _one,
@@ -238,5 +241,17 @@ void main() {
     'onboarding_install_step_1000',
     constraints: _small,
     builder: (GoldenVariant variant) => _screen(variant, installCheckingFiles),
+  );
+  // GitHub #264: a code that is being checked, and sign-ins that ended
+  // without a sign-in, with the way to a new one.
+  goldenVariants(
+    'onboarding_install_checking_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, installChecking),
+  );
+  goldenVariants(
+    'onboarding_install_sign_in_ended_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, installSignInEnded),
   );
 }

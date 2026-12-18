@@ -90,6 +90,33 @@ enum OnboardingAgentProgress {
 
   /// The install or the sign-in failed; [OnboardingAgent.failure] says why.
   failed,
+
+  /// The code went to the running sign-in, and the flow waits for the
+  /// answer that the agent is signed in or that its run ended (GitHub #264).
+  checking,
+
+  /// The sign-in run this flow saw ended without a stored sign-in (GitHub
+  /// #264); [OnboardingAgent.signInEnd] says how.
+  signInEnded,
+}
+
+/// How a sign-in run ended without a stored sign-in (GitHub #264).
+enum OnboardingSignInEnd {
+  /// It ended before any code reached it, for example because it waited
+  /// too long.
+  expired,
+
+  /// It had ended when a pasted code was to be sent; the code was not
+  /// submitted.
+  beforeCode,
+
+  /// It was cancelled, by "Later" in an earlier start of the app or from
+  /// outside the flow, before a code reached it.
+  cancelled,
+
+  /// It ended after the code was handed over, without a sign-in: the agent
+  /// did not accept the code.
+  withoutLogin,
 }
 
 /// The isolation part of the flow: what the cards of screen 2 show.
@@ -171,6 +198,8 @@ final class OnboardingAgent {
     this.progressStep,
     this.progressFraction,
     this.signIn,
+    this.signInEnd,
+    this.codeNotTaken = false,
     this.failure,
     this.installed = false,
     this.skipped = false,
@@ -225,7 +254,17 @@ final class OnboardingAgent {
   /// [OnboardingAgentProgress.signingIn].
   final OnboardingSignIn? signIn;
 
-  /// Why the install or the sign-in failed.
+  /// How the sign-in run ended, while [progress] is
+  /// [OnboardingAgentProgress.signInEnded].
+  final OnboardingSignInEnd? signInEnd;
+
+  /// Whether the agent kept asking for a code after one was handed over
+  /// (GitHub #264): the open sign-in then says the code was not taken.
+  final bool codeNotTaken;
+
+  /// Why the install or the sign-in failed. While [progress] is
+  /// [OnboardingAgentProgress.signingIn], why the code could not be handed
+  /// over; the open sign-in shows it under its field.
   final Diagnostic? failure;
 
   /// Whether a copy in isolation is there: found there, installed by a run
@@ -282,6 +321,8 @@ final class OnboardingAgent {
       other.progressStep == progressStep &&
       other.progressFraction == progressFraction &&
       other.signIn == signIn &&
+      other.signInEnd == signInEnd &&
+      other.codeNotTaken == codeNotTaken &&
       other.failure == failure &&
       other.installed == installed &&
       other.skipped == skipped &&
@@ -302,6 +343,8 @@ final class OnboardingAgent {
     progressStep,
     progressFraction,
     signIn,
+    signInEnd,
+    codeNotTaken,
     failure,
     installed,
     skipped,
@@ -435,15 +478,17 @@ final class OnboardingView {
 
   /// Whether the install screen may go on: no agent was chosen, at least
   /// one is ready, or every chosen one was installed and its sign-in put
-  /// off. A skipped agent counts as not chosen, so skipping the last failed
-  /// row unlocks the screen when no other row is pending.
+  /// off or ended without a sign-in (GitHub #264). A skipped agent counts
+  /// as not chosen, so skipping the last failed row unlocks the screen when
+  /// no other row is pending.
   bool get canLeaveInstall {
     final List<OnboardingAgent> chosen = chosenAgents;
     return chosen.isEmpty ||
         ready.isNotEmpty ||
         (chosen.every(
           (OnboardingAgent a) =>
-              a.progress == OnboardingAgentProgress.signInLater,
+              a.progress == OnboardingAgentProgress.signInLater ||
+              a.progress == OnboardingAgentProgress.signInEnded,
         ));
   }
 
