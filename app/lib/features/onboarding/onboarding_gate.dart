@@ -114,6 +114,7 @@ class OnboardingHost extends ConsumerWidget {
           onUseAgent: flow.useAgent,
           onAgentSource: flow.agentSource,
           onRetry: flow.retry,
+          onSkipAgent: flow.skipAgent,
           onSignInLater: flow.later,
           onSubmitSignIn: (String agent, String value) =>
               unawaited(flow.submitSignIn(agent, value)),

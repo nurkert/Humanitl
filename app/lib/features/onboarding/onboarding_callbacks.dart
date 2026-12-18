@@ -21,6 +21,7 @@ final class OnboardingCallbacks {
     this.onUseAgent,
     this.onAgentSource,
     this.onRetry,
+    this.onSkipAgent,
     this.onSignInLater,
     this.onSubmitSignIn,
     this.onOpenSignInPage,
@@ -54,6 +55,9 @@ final class OnboardingCallbacks {
 
   /// "Try again" on a failed row.
   final ValueChanged<String>? onRetry;
+
+  /// "Skip this agent" on a failed row (GitHub #229).
+  final ValueChanged<String>? onSkipAgent;
 
   /// "Later" on an open sign-in.
   final ValueChanged<String>? onSignInLater;

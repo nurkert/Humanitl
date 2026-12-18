@@ -171,6 +171,8 @@ final class OnboardingAgent {
     this.progressFraction,
     this.signIn,
     this.failure,
+    this.installed = false,
+    this.skipped = false,
   });
 
   /// The adapter id, as `humanitl <id>` starts it.
@@ -216,6 +218,18 @@ final class OnboardingAgent {
   /// Why the install or the sign-in failed.
   final Diagnostic? failure;
 
+  /// Whether a copy in isolation is there: found there, installed by a run
+  /// that finished, or past its install to a sign-in run. A skipped agent
+  /// that is installed still needs its sign-in, not an install (GitHub
+  /// #229).
+  final bool installed;
+
+  /// Whether the person skipped it on the install screen after its install
+  /// or sign-in failed ("Skip this agent", GitHub #229). A skipped agent
+  /// left the selection of this run: it is never [selected], no run starts
+  /// for it, and the ready screen names it as not set up.
+  final bool skipped;
+
   /// Whether it can be installed in isolation on this system.
   bool get installableInIsolation => isolationUnavailable == null;
 
@@ -247,7 +261,9 @@ final class OnboardingAgent {
       other.progressLine == progressLine &&
       other.progressFraction == progressFraction &&
       other.signIn == signIn &&
-      other.failure == failure;
+      other.failure == failure &&
+      other.installed == installed &&
+      other.skipped == skipped;
 
   @override
   int get hashCode => Object.hash(
@@ -263,6 +279,8 @@ final class OnboardingAgent {
     progressFraction,
     signIn,
     failure,
+    installed,
+    skipped,
   );
 }
 
@@ -305,6 +323,20 @@ final class OnboardingView {
       if (agent.selected) agent,
   ];
 
+  /// The agents the person skipped on the install screen (GitHub #229).
+  List<OnboardingAgent> get skipped => <OnboardingAgent>[
+    for (final OnboardingAgent agent in agents)
+      if (agent.skipped) agent,
+  ];
+
+  /// The rows of the install screen: the chosen agents and the skipped
+  /// ones, in the order of [agents]. A skipped row stays in place and says
+  /// so, instead of disappearing under the pointer.
+  List<OnboardingAgent> get installRows => <OnboardingAgent>[
+    for (final OnboardingAgent agent in agents)
+      if (agent.selected || agent.skipped) agent,
+  ];
+
   /// Whether going on from the agents screen installs something.
   bool get installs => agents.any((OnboardingAgent a) => a.willInstall);
 
@@ -316,7 +348,8 @@ final class OnboardingView {
 
   /// Whether the install screen may go on: no agent was chosen, at least
   /// one is ready, or every chosen one was installed and its sign-in put
-  /// off.
+  /// off. A skipped agent counts as not chosen, so skipping the last failed
+  /// row unlocks the screen when no other row is pending.
   bool get canLeaveInstall {
     final List<OnboardingAgent> chosen = chosenAgents;
     return chosen.isEmpty ||

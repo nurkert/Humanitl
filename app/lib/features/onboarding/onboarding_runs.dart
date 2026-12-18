@@ -44,7 +44,9 @@ bool anyRunGoing(
 /// The installs go first, one after another in the order of the agents;
 /// the sign-ins follow. A sign-in waits for the person, and an install
 /// behind it would wait as long, since one run goes at a time. A failed
-/// row starts again only after "Try again", with the task that failed.
+/// row starts again only after "Try again", with the task that failed, and
+/// only once: the row stays in [OnboardingSession.retry] until a read after
+/// the start (GitHub #229).
 OnboardingRun? nextRun(OnboardingSession session) {
   if (session.step != OnboardingStep.install ||
       anyRunGoing(session.status, except: session.later)) {
@@ -52,16 +54,26 @@ OnboardingRun? nextRun(OnboardingSession session) {
   }
   final List<OnboardingAgent> chosen = session.view.chosenAgents;
   for (final OnboardingAgent agent in chosen) {
-    if (agent.progress == OnboardingAgentProgress.failed) {
-      if (session.retry.contains(agent.id) &&
-          !session.failures.containsKey(agent.id)) {
-        return (
-          agent: agent.id,
-          kind: runOf(session.status, agent.id)?.task == AgentRunTask.login
-              ? AgentsOpKind.login
-              : AgentsOpKind.install,
-        );
+    final AgentMaintenance? last = runOf(session.status, agent.id);
+    if (session.retry.contains(agent.id) &&
+        !session.failures.containsKey(agent.id) &&
+        last != null &&
+        !last.running &&
+        last.state == AgentRunState.failed) {
+      // „Erneut versuchen" zeigt die Zeile als wartend, bis eine Lesung
+      // nach dem Start den neuen Lauf bringt; gestartet wird er einmal.
+      final OnboardingRun again = (
+        agent: agent.id,
+        kind: last.task == AgentRunTask.login
+            ? AgentsOpKind.login
+            : AgentsOpKind.install,
+      );
+      if (!session.started.contains(runKey(again))) {
+        return again;
       }
+      continue;
+    }
+    if (agent.progress == OnboardingAgentProgress.failed) {
       continue;
     }
     final OnboardingRun install = (agent: agent.id, kind: AgentsOpKind.install);

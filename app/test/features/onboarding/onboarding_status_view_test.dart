@@ -360,6 +360,34 @@ void main() {
       expect(row.failure, failed);
     });
 
+    test('installed: a copy in isolation, a done install, a sign-in run', () {
+      // GitHub #229: ein ausgelassener Agent braucht danach die Anmeldung,
+      // nicht die Installation, wenn er schon installiert ist.
+      const AgentMaintenance failedInstall = AgentMaintenance(
+        task: AgentRunTask.install,
+        state: AgentRunState.failed,
+      );
+      const AgentMaintenance failedLogin = AgentMaintenance(
+        task: AgentRunTask.login,
+        state: AgentRunState.failed,
+      );
+      expect(_row(_with()).installed, isFalse);
+      expect(_row(_with(maintenance: failedInstall)).installed, isFalse);
+      expect(_row(_with(maintenance: failedLogin)).installed, isTrue);
+      expect(_row(_with(presence: AgentPresence.depot)).installed, isTrue);
+      expect(
+        _row(
+          _with(
+            maintenance: const AgentMaintenance(
+              task: AgentRunTask.install,
+              state: AgentRunState.done,
+            ),
+          ),
+        ).installed,
+        isTrue,
+      );
+    });
+
     test('a stored sign-in is ready', () {
       expect(
         _row(_with(presence: AgentPresence.depot, signedIn: true)).progress,

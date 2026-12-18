@@ -2464,5 +2464,9 @@
   "settingsOnboardingAgain": "Einrichtung erneut ausführen",
   "settingsOnboardingAgainDone": "Die Einrichtung erscheint im Startfenster.",
   "onboardingIsolationNoneStarts": "Auf diesem Rechner startet noch keine Isolationsstufe. Die Karten sagen, was fehlt.",
-  "onboardingContinueWithout": "Ohne Einrichtung weiter"
+  "onboardingContinueWithout": "Ohne Einrichtung weiter",
+  "onboardingSkipAgent": "Diesen Agenten auslassen",
+  "onboardingRowSkipped": "Ausgelassen",
+  "onboardingReadySkipped": "{agent} ist nicht eingerichtet. Einrichten kannst du ihn später in den Einstellungen oder mit {command}.",
+  "onboardingReadySkippedSignIn": "{agent} ist nicht angemeldet. Anmelden kannst du ihn später in den Einstellungen oder mit {command}."
 }

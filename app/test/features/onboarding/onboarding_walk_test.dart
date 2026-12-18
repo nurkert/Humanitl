@@ -367,6 +367,143 @@ void main() {
     expect(_statusReads(fake), done);
   });
 
+  testWidgets('the only chosen agent fails, skip it, Continue goes on', (
+    WidgetTester tester,
+  ) async {
+    // GitHub #229: ohne „Skip this agent" bliebe der Bildschirm zu, und der
+    // einzige Weg hinaus wäre „Zurück".
+    final FakeDaemonClient fake = _fresh();
+    await _pump(tester, fake);
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-beta-use'));
+    await _tap(tester, _primary);
+    fake.finishAgentRun(
+      'beta',
+      failure: const Diagnostic(
+        code: 'AGENT_009',
+        severity: Severity.error,
+        why: 'the download of Beta broke off',
+      ),
+    );
+    await _poll(tester);
+    expect(tester.widget<HButton>(_primary).enabled, isFalse);
+
+    await _tap(tester, _key('onboarding-install-beta-skip'));
+    expect(
+      tester.widget<Text>(_key('onboarding-install-beta-state')).data,
+      'Skipped',
+    );
+    expect(_key('onboarding-install-beta-retry'), findsNothing);
+    expect(tester.widget<HButton>(_primary).enabled, isTrue);
+    // Ausgelassen startet nichts mehr für ihn.
+    await _poll(tester);
+    expect(
+      _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+      <String>['install:beta'],
+    );
+
+    await _tap(tester, _primary);
+    expect(
+      fake.onboardingCalls
+          .where((OnboardingOp op) => op.kind == OnboardingOpKind.finish)
+          .single
+          .level,
+      IsolationLevel.namespaces,
+    );
+    expect(
+      tester.widget<Text>(_key('onboarding-ready-skipped-beta')).data,
+      'Beta is not set up. Set it up later in Settings or with '
+      'humanitl agents install beta.',
+    );
+    expect(_key('onboarding-ready-command'), findsNothing);
+  });
+
+  testWidgets('after Try again the row waits: no Skip, no second run', (
+    WidgetTester tester,
+  ) async {
+    // GitHub #229, Review: bis die nächste Lesung den neuen Lauf bringt,
+    // stand die Zeile noch als gescheitert da, mit „Skip this agent" und
+    // einem zweiten „Try again".
+    final FakeDaemonClient fake = _fresh();
+    await _pump(tester, fake);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(_welcome),
+    );
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-beta-use'));
+    await _tap(tester, _primary);
+    fake.finishAgentRun(
+      'beta',
+      failure: const Diagnostic(
+        code: 'AGENT_009',
+        severity: Severity.error,
+        why: 'the download of Beta broke off',
+      ),
+    );
+    await _poll(tester);
+    await _tap(tester, _key('onboarding-install-beta-retry'));
+    // Der neue Lauf ist gesendet, gelesen ist er noch nicht.
+    expect(
+      _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+      <String>['install:beta', 'install:beta'],
+    );
+    expect(_key('onboarding-install-beta-skip'), findsNothing);
+    expect(_key('onboarding-install-beta-retry'), findsNothing);
+    expect(
+      tester.widget<Text>(_key('onboarding-install-beta-state')).data,
+      'Waiting',
+    );
+    container.read(onboardingControllerProvider.notifier).skipAgent('beta');
+    await tester.pump();
+    expect(container.read(onboardingControllerProvider)!.skipped, isEmpty);
+
+    await _poll(tester);
+    expect(
+      tester.widget<Text>(_key('onboarding-install-beta-state')).data,
+      'Installing…',
+    );
+    await _poll(tester);
+    expect(
+      _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+      <String>['install:beta', 'install:beta'],
+    );
+  });
+
+  testWidgets('ticking Use again takes a skipped agent back', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    await _pump(tester, fake);
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-beta-use'));
+    await _tap(tester, _primary);
+    fake.finishAgentRun(
+      'beta',
+      failure: const Diagnostic(
+        code: 'AGENT_009',
+        severity: Severity.error,
+        why: 'the download of Beta broke off',
+      ),
+    );
+    await _poll(tester);
+    await _tap(tester, _key('onboarding-install-beta-skip'));
+    await _tap(tester, _key('onboarding-back'));
+    expect(
+      tester.widget<HCheckbox>(_key('onboarding-agent-beta-use')).value,
+      isFalse,
+    );
+    await _tap(tester, _key('onboarding-agent-beta-use'));
+    await _tap(tester, _primary);
+    await _poll(tester);
+    // Zurück in der Auswahl: die Zeile steht wieder als gescheitert da.
+    expect(
+      tester.widget<Text>(_key('onboarding-install-beta-state')).data,
+      'Failed',
+    );
+    expect(_key('onboarding-install-beta-retry'), findsOneWidget);
+    expect(tester.widget<HButton>(_primary).enabled, isFalse);
+  });
+
   testWidgets('Skip finishes with the level of today and changes nothing', (
     WidgetTester tester,
   ) async {

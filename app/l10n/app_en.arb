@@ -5542,5 +5542,13 @@
   "onboardingIsolationNoneStarts": "No isolation level starts on this computer yet. The cards say what is missing.",
   "@onboardingIsolationNoneStarts": {"description": "First-run flow (GitHub #234): isolation screen, calm line when no level can start here (no card can be chosen)."},
   "onboardingContinueWithout": "Continue without setup",
-  "@onboardingContinueWithout": {"description": "First-run flow (GitHub #234): isolation screen, button that leads to the start window without finishing the setup, shown when no level starts or the finish was refused. The setup shows again at the next start of the app."}
+  "@onboardingContinueWithout": {"description": "First-run flow (GitHub #234): isolation screen, button that leads to the start window without finishing the setup, shown when no level starts or the finish was refused. The setup shows again at the next start of the app."},
+  "onboardingSkipAgent": "Skip this agent",
+  "@onboardingSkipAgent": {"description": "First-run flow (GitHub #229): install screen, quiet button of a failed row next to Try again; takes the agent out of the selection of this run so the flow can go on. Same words as the terminal setup."},
+  "onboardingRowSkipped": "Skipped",
+  "@onboardingRowSkipped": {"description": "First-run flow (GitHub #229): install screen, state of an agent whose failed row the person skipped; it is not set up in this run."},
+  "onboardingReadySkipped": "{agent} is not set up. Set it up later in Settings or with {command}.",
+  "@onboardingReadySkipped": {"description": "First-run flow (GitHub #229): ready screen, one line per agent skipped on the install screen, with the two ways to set it up later.", "placeholders": {"agent": {"type": "String", "example": "Codex"}, "command": {"type": "String", "example": "humanitl agents install codex"}}},
+  "onboardingReadySkippedSignIn": "{agent} is not signed in. Sign in later in Settings or with {command}.",
+  "@onboardingReadySkippedSignIn": {"description": "First-run flow (GitHub #229): ready screen, one line per agent skipped on the install screen after its sign-in failed (it is installed), with the two ways to sign it in later.", "placeholders": {"agent": {"type": "String", "example": "Codex"}, "command": {"type": "String", "example": "humanitl agents login codex"}}}
 }

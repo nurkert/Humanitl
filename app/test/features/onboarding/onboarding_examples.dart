@@ -67,6 +67,8 @@ OnboardingAgent agent(
   double? progressFraction,
   OnboardingSignIn? signIn,
   Diagnostic? failure,
+  bool installed = false,
+  bool skipped = false,
 }) => OnboardingAgent(
   id: id,
   name: switch (id) {
@@ -94,6 +96,8 @@ OnboardingAgent agent(
   progressFraction: progressFraction,
   signIn: signIn,
   failure: failure,
+  installed: installed,
+  skipped: skipped,
 );
 
 OnboardingView _view(
@@ -343,3 +347,20 @@ final OnboardingView installPolling = _install(<OnboardingAgent>[
   ),
   agent('pi', selected: true, progress: OnboardingAgentProgress.signInLater),
 ]);
+
+/// The ready screen after the person skipped a failed agent (GitHub #229):
+/// one agent ready, one named as not set up with the ways to set it up
+/// later.
+final OnboardingView readySkipped = _view(
+  OnboardingStep.ready,
+  <OnboardingAgent>[
+    _ready('claude'),
+    agent(
+      'codex',
+      progress: OnboardingAgentProgress.failed,
+      failure: installFailed,
+      skipped: true,
+    ),
+    agent('opencode'),
+  ],
+);

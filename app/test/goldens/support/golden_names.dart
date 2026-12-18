@@ -207,4 +207,6 @@ const List<String> goldenNames = <String>[
   // die Strecke den Zustand liest.
   'onboarding_isolation_refused_1000',
   'onboarding_install_polling_1000',
+  // GitHub #229: der Fertig-Bildschirm mit einem ausgelassenen Agenten.
+  'onboarding_ready_skipped_1000',
 ];
