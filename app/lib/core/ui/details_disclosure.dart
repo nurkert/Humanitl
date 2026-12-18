@@ -16,16 +16,17 @@ import '../shortcuts/shortcut_catalog.dart';
 import '../../l10n/l10n.dart';
 import 'ui.dart';
 
-/// [lines] under a quiet "Details" that opens in place.
+/// [lines] and [more] under a quiet "Details" that opens in place.
 ///
-/// Closed, the lines are not built at all, so neither the eye nor a screen
-/// reader meets them before the person asks for them. The toggle carries the
-/// key `<keyPrefix>-details-toggle`, the opened text `<keyPrefix>-details`.
+/// Closed, neither is built at all, so neither the eye nor a screen reader
+/// meets them before the person asks for them. The toggle carries the key
+/// `<keyPrefix>-details-toggle`, the opened text `<keyPrefix>-details`.
 class DetailsDisclosure extends StatefulWidget {
   /// Creates the toggle for [lines].
   const DetailsDisclosure({
     required this.keyPrefix,
     required this.lines,
+    this.more,
     super.key,
   });
 
@@ -36,6 +37,10 @@ class DetailsDisclosure extends StatefulWidget {
   /// the hint that it is untranslated where the interface speaks another
   /// language.
   final List<String> lines;
+
+  /// What opens under [lines] beyond text, such as code, documentation and
+  /// a fix of the finding (the failure card of the start window, #248).
+  final Widget? more;
 
   @override
   State<DetailsDisclosure> createState() => _DetailsDisclosureState();
@@ -114,7 +119,7 @@ class _DetailsDisclosureState extends State<DetailsDisclosure> {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         toggle,
-        if (_open)
+        if (_open && widget.lines.isNotEmpty)
           Padding(
             padding: EdgeInsets.only(bottom: tokens.spacing.x1),
             child: Text(
@@ -122,6 +127,11 @@ class _DetailsDisclosureState extends State<DetailsDisclosure> {
               key: ValueKey<String>('${widget.keyPrefix}-details'),
               style: tokens.typography.ui12.tinted(tokens.colors.fg2),
             ),
+          ),
+        if (_open && widget.more != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x1),
+            child: widget.more,
           ),
       ],
     );
