@@ -24,6 +24,7 @@ import 'package:flutter/widgets.dart';
 import '../domain/domain.dart';
 import '../shortcuts/shortcut_catalog.dart';
 import '../../l10n/l10n.dart';
+import 'details_disclosure.dart';
 import 'fix_control.dart';
 import 'ui.dart';
 
@@ -801,113 +802,10 @@ class _CardState extends State<_Card> {
                 copyKey: ValueKey<String>('$prefix-fix'),
               ),
             ),
-          if (details.isNotEmpty) _Details(prefix: prefix, lines: details),
+          if (details.isNotEmpty)
+            DetailsDisclosure(keyPrefix: prefix, lines: details),
         ],
       ),
-    );
-  }
-}
-
-/// The daemon's full sentence under a quiet "Details" that opens in place.
-/// Closed, the sentence is not built at all, so neither the eye nor a screen
-/// reader meets it before the person asks for it.
-class _Details extends StatefulWidget {
-  const _Details({required this.prefix, required this.lines});
-
-  /// The start of the keys of the card.
-  final String prefix;
-
-  /// What opens: the cause, and the daemon's sentence where the cause is a
-  /// translation of it.
-  final List<String> lines;
-
-  @override
-  State<_Details> createState() => _DetailsState();
-}
-
-class _DetailsState extends State<_Details> {
-  bool _open = false;
-  bool _focused = false;
-
-  void _toggle() => setState(() => _open = !_open);
-
-  @override
-  Widget build(BuildContext context) {
-    final HTokens tokens = HTheme.of(context);
-    final AppLocalizations l10n = context.l10n;
-    final String label = _open
-        ? l10n.isolationCardHideDetails
-        : l10n.isolationCardDetails;
-    // Ein Wort mit Winkel, kein Knopf: Es steht auf der Kante des Grundes
-    // und ist leiser als der Fix darüber. Ein Fokusstopp ist es trotzdem,
-    // `Enter` und `Leertaste` klappen es auf (`docs/UX.md` 5.1).
-    final Widget toggle = Semantics(
-      key: ValueKey<String>('${widget.prefix}-details-toggle'),
-      button: true,
-      focusable: true,
-      expanded: _open,
-      label: label,
-      onTap: _toggle,
-      excludeSemantics: true,
-      child: FocusableActionDetector(
-        mouseCursor: SystemMouseCursors.click,
-        // Vor der Bindung des Rahmens, der `Enter` sonst an „Weiter" gibt.
-        shortcuts: _activateShortcuts,
-        onShowFocusHighlight: (bool on) => setState(() => _focused = on),
-        actions: <Type, Action<Intent>>{
-          ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) {
-              _toggle();
-              return null;
-            },
-          ),
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _toggle,
-          child: HFocusRing.inline(
-            visible: _focused,
-            radius: tokens.radii.control,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: HSize.hitMin),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    label,
-                    style: tokens.typography.ui12.tinted(tokens.colors.fg2),
-                  ),
-                  SizedBox(width: tokens.spacing.x1),
-                  RotatedBox(
-                    quarterTurns: _open ? 1 : 0,
-                    child: HGlyphIcon(
-                      HGlyph.chevronRight,
-                      size: 12,
-                      color: tokens.colors.fg2,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        toggle,
-        if (_open)
-          Padding(
-            padding: EdgeInsets.only(bottom: tokens.spacing.x1),
-            child: Text(
-              widget.lines.join('\n'),
-              key: ValueKey<String>('${widget.prefix}-details'),
-              style: tokens.typography.ui12.tinted(tokens.colors.fg2),
-            ),
-          ),
-      ],
     );
   }
 }
@@ -982,7 +880,7 @@ class _RadioMark extends StatelessWidget {
   }
 }
 
-/// `Enter` and `Space` on a focused card or "Details", from the catalogue.
+/// `Enter` and `Space` on a focused card, from the catalogue.
 final Map<ShortcutActivator, Intent> _activateShortcuts =
     AppShortcut.bind<Intent>(<AppShortcut, Intent>{
       AppShortcut.controlActivate: const ActivateIntent(),

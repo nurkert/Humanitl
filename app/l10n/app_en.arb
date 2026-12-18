@@ -5552,5 +5552,9 @@
   "onboardingReadySkippedSignIn": "{agent} is not signed in. Sign in later in Settings or with {command}.",
   "@onboardingReadySkippedSignIn": {"description": "First-run flow (GitHub #229): ready screen, one line per agent skipped on the install screen after its sign-in failed (it is installed), with the two ways to sign it in later.", "placeholders": {"agent": {"type": "String", "example": "Codex"}, "command": {"type": "String", "example": "humanitl agents login codex"}}},
   "settingsAgentsCancelled": "Cancelled; nothing was taken over.",
-  "@settingsAgentsCancelled": {"description": "Section Agents (GitHub #236): result line after a person cancelled a running install, update, sign-in or configuration run; the isolated installation stays as it was."}
+  "@settingsAgentsCancelled": {"description": "Section Agents (GitHub #236): result line after a person cancelled a running install, update, sign-in or configuration run; the isolated installation stays as it was."},
+  "onboardingReasonUnknownTitle": "This step did not work",
+  "@onboardingReasonUnknownTitle": {"description": "First-run flow (GitHub #238): title of a refused step or a failed install whose finding this version of the app does not know yet; the background service's own words wait behind Details."},
+  "onboardingReasonUnknownWhy": "This version of Humanitl does not know the message of the background service yet. Details show it as it came.",
+  "@onboardingReasonUnknownWhy": {"description": "First-run flow (GitHub #238): cause line under onboardingReasonUnknownTitle; points to Details, which hold the unknown message as it came."}
 }

@@ -23,11 +23,14 @@ import 'package:humanitl/core/ui/agents/login_url_opener.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/core/ui/work_dir_picker.dart';
 import 'package:humanitl/features/onboarding/onboarding_controller.dart';
+import 'package:humanitl/l10n/l10n.dart';
 
 import '../../harness/app_harness.dart';
 import '../../harness/settings_harness.dart';
 
 Finder _key(String key) => find.byKey(ValueKey<String>(key));
+
+final AppLocalizations _en = lookupAppLocalizations(const Locale('en'));
 
 final Finder _welcome = _key('onboarding-welcome-lead');
 final Finder _primary = _key('onboarding-primary');
@@ -245,8 +248,16 @@ void main() {
       ),
     );
     await _poll(tester);
+    // Der übersetzte Grund steht in der Zeile, der Satz des Daemons erst
+    // hinter „Details" (GitHub #238).
     expect(
       tester.widget<Text>(_key('onboarding-install-beta-cause')).data,
+      _en.diagAGENT009Why,
+    );
+    expect(find.text('the download of Beta broke off'), findsNothing);
+    await _tap(tester, _key('onboarding-install-beta-cause-details-toggle'));
+    expect(
+      tester.widget<Text>(_key('onboarding-install-beta-cause-details')).data,
       'the download of Beta broke off',
     );
     // Ein gescheiterter Lauf startet nicht von selbst neu.
@@ -563,7 +574,16 @@ void main() {
     await _tap(tester, _primary);
     expect(_key('onboarding-isolation-cards'), findsOneWidget);
     expect(
+      tester.widget<Text>(_key('onboarding-refusal-title')).data,
+      _en.diagSANDBOX056Title,
+    );
+    expect(
       tester.widget<Text>(_key('onboarding-refusal')).data,
+      _en.diagSANDBOX056Why,
+    );
+    await _tap(tester, _key('onboarding-refusal-details-toggle'));
+    expect(
+      tester.widget<Text>(_key('onboarding-refusal-details')).data,
       'the isolation level "Namespaces" does not start on this computer',
     );
     expect(fake.onboardingFinished, isNull);

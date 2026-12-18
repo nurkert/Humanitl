@@ -24,6 +24,7 @@ import '../../../l10n/l10n.dart';
 import '../onboarding_callbacks.dart';
 import '../onboarding_view.dart';
 import 'onboarding_frame.dart';
+import 'refusal_line.dart';
 
 /// The installs and sign-ins of the chosen agents.
 class InstallScreen extends StatelessWidget {
@@ -331,8 +332,9 @@ class _Installing extends StatelessWidget {
   }
 }
 
-/// The cause of a failed install or sign-in in one line, "Try again" and
-/// the quieter "Skip this agent".
+/// The cause of a failed install or sign-in in the person's language, the
+/// daemon's sentence behind "Details" (#238), "Try again" and the quieter
+/// "Skip this agent".
 class _Failure extends StatelessWidget {
   const _Failure({
     required this.prefix,
@@ -351,37 +353,36 @@ class _Failure extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final Diagnostic? failure = this.failure;
-    // Der Satz des Hintergrunddienstes nennt, was genau scheiterte; der
-    // übersetzte allgemeine Grund steht nur, wo er fehlt (wie #189).
-    final String cause = failure == null
-        ? ''
-        : failure.why.isNotEmpty
-        ? failure.why
-        : DiagnosticL10n.resolve(failure, l10n).why;
-    return Wrap(
-      spacing: tokens.spacing.x3,
-      runSpacing: tokens.spacing.x2,
-      crossAxisAlignment: WrapCrossAlignment.center,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        if (cause.isNotEmpty)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              cause,
-              key: ValueKey<String>('$prefix-cause'),
-              style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+        if (failure != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x2),
+            child: OnboardingReason(
+              diagnostic: failure,
+              keyName: '$prefix-cause',
+              style: tokens.typography.ui12,
             ),
           ),
-        HButton(
-          key: ValueKey<String>('$prefix-retry'),
-          onPressed: onRetry,
-          child: Text(l10n.onboardingRetry),
-        ),
-        HButton(
-          key: ValueKey<String>('$prefix-skip'),
-          variant: HButtonVariant.ghost,
-          onPressed: onSkip,
-          child: Text(l10n.onboardingSkipAgent),
+        Wrap(
+          spacing: tokens.spacing.x3,
+          runSpacing: tokens.spacing.x2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            HButton(
+              key: ValueKey<String>('$prefix-retry'),
+              onPressed: onRetry,
+              child: Text(l10n.onboardingRetry),
+            ),
+            HButton(
+              key: ValueKey<String>('$prefix-skip'),
+              variant: HButtonVariant.ghost,
+              onPressed: onSkip,
+              child: Text(l10n.onboardingSkipAgent),
+            ),
+          ],
         ),
       ],
     );

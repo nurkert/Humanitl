@@ -2469,5 +2469,7 @@
   "onboardingRowSkipped": "Ausgelassen",
   "onboardingReadySkipped": "{agent} ist nicht eingerichtet. Einrichten kannst du ihn später in den Einstellungen oder mit {command}.",
   "onboardingReadySkippedSignIn": "{agent} ist nicht angemeldet. Anmelden kannst du ihn später in den Einstellungen oder mit {command}.",
-  "settingsAgentsCancelled": "Abgebrochen; nichts wurde übernommen."
+  "settingsAgentsCancelled": "Abgebrochen; nichts wurde übernommen.",
+  "onboardingReasonUnknownTitle": "Dieser Schritt hat nicht geklappt",
+  "onboardingReasonUnknownWhy": "Diese Fassung von Humanitl kennt die Meldung des Hintergrunddienstes noch nicht. Details zeigen sie so, wie sie kam."
 }
