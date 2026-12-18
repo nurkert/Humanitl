@@ -379,6 +379,7 @@ mod tests {
                 agent("codex", v1::OnboardingPresence::Depot, true),
             ],
             finished: None,
+            agent_updates: None,
         }
     }
 

@@ -32,6 +32,14 @@ OnboardingView onboardingViewOf(
     for (final OnboardingAgentState agent in status.agents)
       onboardingAgentOf(agent),
   ],
+  // Ohne Sperre fragt die Strecke nur nach einem Wert, den sie kennt; eine
+  // Sperre nennt sie auch mit einem unbekannten Wert.
+  updates: switch (status.agentUpdates) {
+    final OnboardingAgentUpdates updates
+        when updates.locked || AgentUpdatesMode.parse(updates.mode) != null =>
+      OnboardingUpdates(value: updates.mode, lockedBy: updates.lock?.lockedBy),
+    _ => null,
+  },
 );
 
 /// One agent of the answer as the row the screens draw.
@@ -69,6 +77,8 @@ OnboardingAgent onboardingAgentOf(OnboardingAgentState agent) {
     signIn: progress.signIn,
     failure: progress.failure,
     installed: installed,
+    versionCheckHosts: agent.versionCheckHosts,
+    updateHosts: agent.updateHosts,
   );
 }
 

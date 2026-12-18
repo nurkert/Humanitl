@@ -69,6 +69,8 @@ OnboardingAgent agent(
   Diagnostic? failure,
   bool installed = false,
   bool skipped = false,
+  List<String> versionCheckHosts = const <String>[],
+  List<String> updateHosts = const <String>[],
 }) => OnboardingAgent(
   id: id,
   name: switch (id) {
@@ -98,16 +100,20 @@ OnboardingAgent agent(
   failure: failure,
   installed: installed,
   skipped: skipped,
+  versionCheckHosts: versionCheckHosts,
+  updateHosts: updateHosts,
 );
 
 OnboardingView _view(
   OnboardingStep step,
   List<OnboardingAgent> agents, {
   OnboardingIsolation? isolation,
+  OnboardingUpdates? updates,
 }) => OnboardingView(
   step: step,
   isolation: isolation ?? isolationLinux,
   agents: agents,
+  updates: updates,
 );
 
 /// Screen 1.
@@ -318,6 +324,8 @@ final Map<String, OnboardingView> goldenStates = <String, OnboardingView>{
   'install_sign_in_key': installSignInKey,
   'install_ready': installAllReady,
   'ready': ready,
+  'ready_updates': readyUpdates,
+  'ready_updates_locked': readyUpdatesLocked,
 };
 
 /// Screen 2 after a refused `finish` (GitHub #234): the reason in one calm
@@ -363,4 +371,58 @@ final OnboardingView readySkipped = _view(
     ),
     agent('opencode'),
   ],
+);
+
+/// The agents of the ready screen with the question about agent updates
+/// (GitHub #223): one set up in isolation in this run, one used from this
+/// computer, which the question does not concern, and one installed in
+/// isolation by an earlier run and not chosen now, which the update rounds
+/// still walk.
+final List<OnboardingAgent> _updateAgents = <OnboardingAgent>[
+  agent(
+    'claude',
+    presence: OnboardingAgentPresence.installedInIsolation,
+    selected: true,
+    progress: OnboardingAgentProgress.ready,
+    installed: true,
+    versionCheckHosts: const <String>['downloads.claude.ai'],
+    updateHosts: const <String>['downloads.claude.ai'],
+  ),
+  agent(
+    'codex',
+    presence: OnboardingAgentPresence.onThisComputer,
+    selected: true,
+    source: OnboardingAgentSource.onThisComputer,
+    progress: OnboardingAgentProgress.ready,
+    versionCheckHosts: const <String>['releases.openai.com', 'github.com'],
+    updateHosts: const <String>['github.com'],
+  ),
+  agent(
+    'opencode',
+    presence: OnboardingAgentPresence.installedInIsolation,
+    progress: OnboardingAgentProgress.installed,
+    installed: true,
+    versionCheckHosts: const <String>['api.github.com', 'github.com'],
+    updateHosts: const <String>['github.com'],
+  ),
+];
+
+/// The ready screen asking about agent updates (GitHub #223), with the
+/// default answer off.
+final OnboardingView readyUpdates = _view(
+  OnboardingStep.ready,
+  _updateAgents,
+  updates: const OnboardingUpdates(value: 'off'),
+);
+
+/// The ready screen under a company lock of `agents.auto_update`
+/// (GitHub #223): no question, one line with the locked value, and the
+/// hosts of the check and of an update, since the locked value installs.
+final OnboardingView readyUpdatesLocked = _view(
+  OnboardingStep.ready,
+  _updateAgents,
+  updates: const OnboardingUpdates(
+    value: 'install',
+    lockedBy: '/etc/humanitl/policy.toml',
+  ),
 );

@@ -28,6 +28,7 @@ final class OnboardingCallbacks {
     this.onOpenFolder,
     this.onCopyCommand,
     this.onContinueWithout,
+    this.onChooseUpdates,
   });
 
   /// Welcome: "Set up".
@@ -78,4 +79,8 @@ final class OnboardingCallbacks {
   /// no level starts here or `finish` was refused (GitHub #234). Sends
   /// nothing; the flow comes back at the next start of the app.
   final VoidCallback? onContinueWithout;
+
+  /// Ready: a value of the question about agent updates was chosen
+  /// (GitHub #223).
+  final ValueChanged<AgentUpdatesMode>? onChooseUpdates;
 }

@@ -44,6 +44,7 @@ const OnboardingCallbacks _callbacks = OnboardingCallbacks(
   onOpenSignInPage: _one,
   onOpenFolder: _none,
   onCopyCommand: _one,
+  onChooseUpdates: _one,
 );
 
 Widget _screen(GoldenVariant variant, OnboardingView view) => goldenFrame(
@@ -214,5 +215,22 @@ void main() {
     'onboarding_ready_skipped_1000',
     constraints: _small,
     builder: (GoldenVariant variant) => _screen(variant, readySkipped),
+  );
+  // GitHub #223: die Frage nach Updates der Agenten auf dem
+  // Fertig-Bildschirm, frei und unter einer Sperre der Firma.
+  goldenVariants(
+    'onboarding_ready_updates_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, readyUpdates),
+  );
+  goldenVariants(
+    'onboarding_ready_updates_1440',
+    constraints: _large,
+    builder: (GoldenVariant variant) => _screen(variant, readyUpdates),
+  );
+  goldenVariants(
+    'onboarding_ready_updates_locked_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, readyUpdatesLocked),
   );
 }

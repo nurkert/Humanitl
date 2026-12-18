@@ -16,7 +16,13 @@
 //!   the host, for the configured `agent.command` where it names the agent), the one sentence of its
 //!   adapter descriptor, why it cannot be installed in isolation here
 //!   ([`isolation_unavailable`]), its sign-in form, whether a sign-in is
-//!   stored, and its last maintenance run with the progress line.
+//!   stored, its last maintenance run with the progress line, the hosts
+//!   its version check may contact ([`version_check_hosts`]) and those an
+//!   update may contact ([`update_hosts`], GitHub #223).
+//! - **Whether the service keeps agents up to date** ([`agent_updates`],
+//!   GitHub #223): the effective `agents.auto_update` and a company lock of
+//!   it. The flow asks the question once and writes the answer with
+//!   `SetConfig`; [`finish`] never touches it.
 //! - **Whether the flow ran**, from a small record in the data directory of
 //!   the background service ([`humanitl_config::Paths::onboarding_path`]),
 //!   never in `config.toml`, so a company policy file does not have to know
@@ -231,7 +237,74 @@ pub fn status_with(
             at: done.at,
             level: level_to_proto(done.level) as i32,
         }),
+        agent_updates: Some(agent_updates(context.config, context.locks)),
     }
+}
+
+/// The key the question about agent updates writes (GitHub #223).
+pub const AUTO_UPDATE_KEY: &str = "agents.auto_update";
+
+/// The question about agent updates (GitHub #223): the effective
+/// `agents.auto_update`, under a company lock the locked value with the
+/// lock. A client asks only without a lock; the answer goes through
+/// `SetConfig`, which refuses a locked key on its own.
+#[must_use]
+pub fn agent_updates(config: &Config, locks: &PolicyLocks) -> v1::OnboardingAgentUpdates {
+    let locked = locks.covering(AUTO_UPDATE_KEY);
+    v1::OnboardingAgentUpdates {
+        mode: locked.map_or_else(
+            || config.agents.auto_update.as_str().to_owned(),
+            |(_, locked)| locked.value.clone(),
+        ),
+        lock: locked.map(|(_, locked)| v1::SettingLock {
+            locked_by: humanitl_core::block::sanitize_note(&locked.by),
+            read_only: true,
+            reason: humanitl_core::block::sanitize_note(&format!(
+                "the company policy fixes this to {}",
+                locked.value
+            )),
+        }),
+    }
+}
+
+/// The hosts a version check of `adapter` may contact (GitHub #223): the
+/// host of the address its recipe declares, then every host a redirect may
+/// lead to ([`humanitl_sandbox::agent::depot::DepotRecipe::download_hosts`]),
+/// each once. Empty when the vendor names no version the service can read,
+/// and then the service never asks.
+#[must_use]
+pub fn version_check_hosts(adapter: &dyn AgentAdapter) -> Vec<String> {
+    let Some(recipe) = adapter.descriptor().known.recipe else {
+        return Vec::new();
+    };
+    let Some(latest) = recipe.latest else {
+        return Vec::new();
+    };
+    let mut hosts = vec![latest.host().to_owned()];
+    for host in recipe.download_hosts() {
+        if !hosts.iter().any(|known| known == host) {
+            hosts.push(host.to_owned());
+        }
+    }
+    hosts
+}
+
+/// The hosts an update of `adapter` may contact in its maintenance run
+/// (GitHub #223): those of its install recipes, each once.
+#[must_use]
+pub fn update_hosts(adapter: &dyn AgentAdapter) -> Vec<String> {
+    adapter
+        .descriptor()
+        .known
+        .recipe
+        .map(|recipe| {
+            recipe
+                .download_hosts()
+                .into_iter()
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The strongest level a start takes after [`finish`] with it: one
@@ -543,6 +616,8 @@ fn agent(
         login_flow: crate::agents::capabilities_to_proto(&capabilities).login_flow,
         signed_in: depot.is_some_and(|entry| entry.logged_in),
         maintenance: depot.and_then(|entry| entry.maintenance.clone()),
+        version_check_hosts: version_check_hosts(adapter),
+        update_hosts: update_hosts(adapter),
     }
 }
 

@@ -8,7 +8,12 @@
 /// it: `Agents(install)` and `Agents(login)` start only on the install
 /// screen, after "Install and continue". `finish` is sent once, at the end,
 /// with the chosen level, or by "Skip" with the level a start has today, so
-/// the flow never lowers a setting.
+/// the flow never lowers a setting. The question about agent updates on the
+/// ready screen (GitHub #223) writes `agents.auto_update` with `SetConfig`
+/// only when the person picks another value; nobody choosing keeps the
+/// value that stands, `off` on a fresh machine, and choosing sends no
+/// request to a vendor: the background service asks only in its own rounds,
+/// at most once a day.
 ///
 /// While a run goes, the state is read again at most once a second, and
 /// only while the install screen shows and the connection stands; a
@@ -206,6 +211,37 @@ class OnboardingController extends Notifier<OnboardingSession?> {
         }
       case OnboardingStep.ready:
         break;
+    }
+  }
+
+  /// The question about agent updates on the ready screen (GitHub #223):
+  /// writes [mode] to `agents.auto_update` with `SetConfig`, the same write
+  /// as the row in Settings. Nothing is sent when the value already stands,
+  /// while a write goes, or under a company lock; a refusal stands under
+  /// the question, and the value before stays.
+  Future<void> chooseUpdates(AgentUpdatesMode mode) async {
+    final OnboardingSession? now = state;
+    final OnboardingUpdates? updates = now?.view.updates;
+    if (now == null ||
+        updates == null ||
+        updates.locked ||
+        updates.writing ||
+        updates.mode == mode) {
+      return;
+    }
+    state = now.copyWith(updatesWriting: true, clearUpdatesRefusal: true);
+    try {
+      requireLive(ref);
+      await _client.setConfig(FormKeys.agentsAutoUpdate, mode.wire);
+      _update(
+        (OnboardingSession s) =>
+            s.copyWith(updates: mode, updatesWriting: false),
+      );
+    } on DaemonException catch (error) {
+      _update(
+        (OnboardingSession s) =>
+            s.copyWith(updatesWriting: false, updatesRefusal: error.diagnostic),
+      );
     }
   }
 

@@ -2442,6 +2442,10 @@ fn setup_walks_every_step_with_two_agents() {
     wait_for_after(&mut child, &pty, from, "paste");
     pty.write(b"l");
     pty.write(b"f");
+    // GitHub #223: einmal die Frage nach Updates der Agenten in Isolation,
+    // mit dem Host jeder Prüfung; „i" schreibt `install` mit `SetConfig`.
+    wait_for_text(&mut child, &pty, "[o/n/i]");
+    pty.write(b"i\r");
     assert_eq!(wait_for_exit(&mut child, &pty), 0);
     assert_eq!(termios(&pty), before, "the terminal is as before");
 
@@ -2449,6 +2453,16 @@ fn setup_walks_every_step_with_two_agents() {
     assert!(
         said.contains("Humanitl is set up with the isolation level"),
         "{said:?}"
+    );
+    assert!(
+        said.contains("a check contacts registry.npmjs.org"),
+        "{said:?}"
+    );
+    assert!(said.contains("Agent updates: install."), "{said:?}");
+    assert_eq!(
+        calls_of(&fake, "config.set agents.auto_update install"),
+        1,
+        "the answer went to SetConfig"
     );
     assert!(!said.contains("sk-stand-in-key-240"), "the key was shown");
     let state = common::setup_state(&fake);

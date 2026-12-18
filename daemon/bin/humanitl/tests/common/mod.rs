@@ -1260,6 +1260,13 @@ impl DaemonApi for SilentExport {
         &self,
         request: v1::SetConfigRequest,
     ) -> Result<v1::ConfigSnapshot, Diagnostic> {
+        // GitHub #223: `humanitl setup` schreibt die Antwort auf die Frage
+        // nach Updates der Agenten; der Fake von `setup` hält es fest.
+        if let Some(fake) = &self.setup {
+            setup::lock(fake)
+                .calls
+                .push(format!("config.set {} {}", request.key, request.value));
+        }
         self.inner.set_config(request).await
     }
     async fn doctor(&self) -> v1::DoctorReport {

@@ -85,6 +85,7 @@ fn status() -> v1::OnboardingStatus {
             ),
         ],
         finished: None,
+        agent_updates: None,
     }
 }
 

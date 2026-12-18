@@ -173,6 +173,8 @@ final class OnboardingAgent {
     this.failure,
     this.installed = false,
     this.skipped = false,
+    this.versionCheckHosts = const <String>[],
+    this.updateHosts = const <String>[],
   });
 
   /// The adapter id, as `humanitl <id>` starts it.
@@ -230,6 +232,16 @@ final class OnboardingAgent {
   /// for it, and the ready screen names it as not set up.
   final bool skipped;
 
+  /// The hosts a version check of it may contact (GitHub #223), as the
+  /// background service names them: the address asked first, then every
+  /// host a redirect may lead to. Empty when its vendor names no version
+  /// and it is never asked.
+  final List<String> versionCheckHosts;
+
+  /// The hosts an update of it may contact in its maintenance run
+  /// (GitHub #223), for "Install between sessions".
+  final List<String> updateHosts;
+
   /// Whether it can be installed in isolation on this system.
   bool get installableInIsolation => isolationUnavailable == null;
 
@@ -263,7 +275,9 @@ final class OnboardingAgent {
       other.signIn == signIn &&
       other.failure == failure &&
       other.installed == installed &&
-      other.skipped == skipped;
+      other.skipped == skipped &&
+      listEquals(other.versionCheckHosts, versionCheckHosts) &&
+      listEquals(other.updateHosts, updateHosts);
 
   @override
   int get hashCode => Object.hash(
@@ -281,7 +295,55 @@ final class OnboardingAgent {
     failure,
     installed,
     skipped,
+    Object.hashAll(versionCheckHosts),
+    Object.hashAll(updateHosts),
   );
+}
+
+/// The question of the ready screen whether Humanitl keeps the agents
+/// installed in isolation up to date (GitHub #223): the value that stands,
+/// and whether a company policy fixes it.
+@immutable
+final class OnboardingUpdates {
+  /// Creates the question.
+  const OnboardingUpdates({
+    required this.value,
+    this.lockedBy,
+    this.writing = false,
+    this.refusal,
+  });
+
+  /// The value of `agents.auto_update` that stands, as the background
+  /// service sends it, or the one the person chose in this flow. Under a
+  /// lock it may be one this build does not know.
+  final String value;
+
+  /// [value] as a choice; null for one this build does not know.
+  AgentUpdatesMode? get mode => AgentUpdatesMode.parse(value);
+
+  /// The company policy that fixes the value; null when the person may
+  /// choose. Under a lock the screen does not ask and names the value.
+  final String? lockedBy;
+
+  /// True while a choice is being written.
+  final bool writing;
+
+  /// Why the background service refused the last choice.
+  final Diagnostic? refusal;
+
+  /// Whether a company policy fixes the value.
+  bool get locked => lockedBy != null;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OnboardingUpdates &&
+      other.value == value &&
+      other.lockedBy == lockedBy &&
+      other.writing == writing &&
+      other.refusal == refusal;
+
+  @override
+  int get hashCode => Object.hash(value, lockedBy, writing, refusal);
 }
 
 /// Everything the first-run flow shows.
@@ -295,6 +357,7 @@ final class OnboardingView {
     List<OnboardingAgent> agents = const <OnboardingAgent>[],
     this.refusal,
     this.busy = false,
+    this.updates,
   }) : agents = List<OnboardingAgent>.unmodifiable(agents);
 
   /// The screen to show.
@@ -316,6 +379,20 @@ final class OnboardingView {
   /// True while the flow waits for the background service after a step;
   /// the primary action of the screen is off meanwhile.
   final bool busy;
+
+  /// The question about agent updates (GitHub #223); null when the
+  /// background service does not answer it (before contract 1.73).
+  final OnboardingUpdates? updates;
+
+  /// The agents the question about updates concerns: every agent with a
+  /// copy installed in isolation, as the background service answers after
+  /// `finish`, whether or not this run chose, skipped or started it. These
+  /// are exactly the agents the background service's update rounds walk;
+  /// the program on this computer is never updated by Humanitl.
+  List<OnboardingAgent> get updateAgents => <OnboardingAgent>[
+    for (final OnboardingAgent agent in agents)
+      if (agent.presence == OnboardingAgentPresence.installedInIsolation) agent,
+  ];
 
   /// The agents the person chose.
   List<OnboardingAgent> get chosenAgents => <OnboardingAgent>[
@@ -367,9 +444,16 @@ final class OnboardingView {
       other.isolation == isolation &&
       listEquals(other.agents, agents) &&
       other.refusal == refusal &&
-      other.busy == busy;
+      other.busy == busy &&
+      other.updates == updates;
 
   @override
-  int get hashCode =>
-      Object.hash(step, isolation, Object.hashAll(agents), refusal, busy);
+  int get hashCode => Object.hash(
+    step,
+    isolation,
+    Object.hashAll(agents),
+    refusal,
+    busy,
+    updates,
+  );
 }

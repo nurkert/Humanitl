@@ -5,6 +5,15 @@
 /// `humanitl agents install <agent>`; one that is installed and failed its
 /// sign-in stands as not signed in, with `humanitl agents login <agent>`
 /// (GitHub #229).
+///
+/// When any agent has a copy installed in isolation, the screen asks once
+/// whether Humanitl keeps such copies up to date (GitHub #223,
+/// [AgentUpdatesQuestion]). It asks here, after `finish`, because only the
+/// answer after `finish` says which copies are installed in isolation, in
+/// this run or an earlier one, whatever this run chose or skipped; those
+/// are the copies the background service's update rounds walk, and the
+/// screen names the hosts their checks and updates may contact. The answer
+/// needs no step of its own: nobody choosing keeps the value that stands.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -16,6 +25,7 @@ import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../onboarding_callbacks.dart';
 import '../onboarding_view.dart';
+import 'agent_updates_question.dart';
 import 'onboarding_frame.dart';
 
 /// The command line that installs [agent] later, as a skipped agent names
@@ -61,6 +71,8 @@ class ReadyScreen extends StatelessWidget {
     final String? command = ready.isEmpty
         ? null
         : '${commandLineProgram()} ${ready.first.id}';
+    final OnboardingUpdates? updates = view.updates;
+    final List<OnboardingAgent> updateAgents = view.updateAgents;
     return OnboardingFrame(
       step: OnboardingStep.ready,
       onPrimary: callbacks.onOpenFolder,
@@ -97,6 +109,14 @@ class ReadyScreen extends StatelessWidget {
               ),
             ),
           if (view.skipped.isNotEmpty) SizedBox(height: tokens.spacing.x2),
+          if (updates != null && updateAgents.isNotEmpty) ...<Widget>[
+            AgentUpdatesQuestion(
+              updates: updates,
+              agents: updateAgents,
+              onChoose: callbacks.onChooseUpdates,
+            ),
+            SizedBox(height: tokens.spacing.x5),
+          ],
           if (command != null) ...<Widget>[
             Text(
               l10n.onboardingReadyTerminal,
@@ -142,7 +162,10 @@ class ReadyScreen extends StatelessWidget {
             SizedBox(height: tokens.spacing.x5),
           ],
           Text(
-            l10n.onboardingReadySettings,
+            // Unter einer Sperre lässt sich nicht „alles davon" ändern.
+            updates != null && updates.locked && updateAgents.isNotEmpty
+                ? l10n.onboardingReadySettingsLocked
+                : l10n.onboardingReadySettings,
             key: const Key('onboarding-ready-settings'),
             style: tokens.typography.ui12.tinted(tokens.colors.fg2),
           ),

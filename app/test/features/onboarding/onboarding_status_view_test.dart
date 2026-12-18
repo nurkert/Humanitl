@@ -55,6 +55,16 @@ OnboardingStatus _statusOf(OnboardingView view) => OnboardingStatus(
   finished: view.isolation.chosen == view.isolation.recommended
       ? null
       : OnboardingFinished(at: 'x', level: view.isolation.chosen),
+  agentUpdates: switch (view.updates) {
+    final OnboardingUpdates updates => OnboardingAgentUpdates(
+      mode: updates.value,
+      lock: switch (updates.lockedBy) {
+        final String by => SettingsLock(lockedBy: by),
+        null => null,
+      },
+    ),
+    null => null,
+  },
   agents: <OnboardingAgentState>[
     for (final OnboardingAgent agent in view.agents)
       OnboardingAgentState(
@@ -79,6 +89,8 @@ OnboardingStatus _statusOf(OnboardingView view) => OnboardingStatus(
             : _obstacle,
         loginFlow: agent.signIn?.flow ?? AgentLoginFlow.unknown,
         signedIn: agent.progress == OnboardingAgentProgress.ready,
+        versionCheckHosts: agent.versionCheckHosts,
+        updateHosts: agent.updateHosts,
         maintenance: switch (agent.progress) {
           OnboardingAgentProgress.installing => AgentMaintenance(
             task: AgentRunTask.install,
@@ -131,6 +143,8 @@ Object _daemonPart(OnboardingAgent agent) => (
   agent.signIn?.address,
   agent.signIn?.deviceCode,
   agent.failure,
+  agent.versionCheckHosts.join(' '),
+  agent.updateHosts.join(' '),
 );
 
 void main() {
@@ -504,6 +518,7 @@ void main() {
       );
       expect(back.step, example.value.step, reason: example.key);
       expect(back.isolation, example.value.isolation, reason: example.key);
+      expect(back.updates, example.value.updates, reason: example.key);
       expect(
         back.agents.map(_daemonPart).toList(),
         example.value.agents.map(_daemonPart).toList(),

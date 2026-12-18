@@ -196,7 +196,11 @@ abstract final class ProtoVersion {
   /// goes, the first-run flow polls `Onboarding` with
   /// `OnboardingRequest.Status.light`, which measures no sandbox backend
   /// (GitHub #237).
-  static const int minor = 72;
+  /// Raised to 73 with the question about agent updates: the first-run
+  /// flow reads `OnboardingStatus.agent_updates` and
+  /// `OnboardingAgent.version_check_host` and writes the answer with
+  /// `SetConfig` (`agents.auto_update`, GitHub #223).
+  static const int minor = 73;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

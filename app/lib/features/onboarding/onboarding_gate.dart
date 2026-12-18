@@ -124,6 +124,8 @@ class OnboardingHost extends ConsumerWidget {
           onCopyCommand: (String command) =>
               unawaited(Clipboard.setData(ClipboardData(text: command))),
           onContinueWithout: flow.continueWithout,
+          onChooseUpdates: (AgentUpdatesMode mode) =>
+              unawaited(flow.chooseUpdates(mode)),
         ),
       ),
     );

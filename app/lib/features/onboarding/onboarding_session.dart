@@ -35,6 +35,9 @@ final class OnboardingSession {
     this.refusal,
     this.busy = false,
     this.finished = false,
+    this.updates,
+    this.updatesWriting = false,
+    this.updatesRefusal,
   });
 
   /// The last answer of `Onboarding`.
@@ -89,6 +92,17 @@ final class OnboardingSession {
   /// True once `finish` was taken: the flow then never sends it again.
   final bool finished;
 
+  /// The value of `agents.auto_update` the person chose on the ready
+  /// screen and the background service took (GitHub #223); null while the
+  /// answer's value stands.
+  final AgentUpdatesMode? updates;
+
+  /// True while that choice is being written.
+  final bool updatesWriting;
+
+  /// Why the background service refused the last choice.
+  final Diagnostic? updatesRefusal;
+
   /// The level the flow goes on with: after `finish` the one the
   /// background service took (it may be higher than the chosen one, never
   /// lower), before it the chosen one, else the preset.
@@ -116,6 +130,10 @@ final class OnboardingSession {
     bool clearRefusal = false,
     bool? busy,
     bool? finished,
+    AgentUpdatesMode? updates,
+    bool? updatesWriting,
+    Diagnostic? updatesRefusal,
+    bool clearUpdatesRefusal = false,
   }) => OnboardingSession(
     status: status ?? this.status,
     step: step ?? this.step,
@@ -131,6 +149,11 @@ final class OnboardingSession {
     refusal: clearRefusal ? null : (refusal ?? this.refusal),
     busy: busy ?? this.busy,
     finished: finished ?? this.finished,
+    updates: updates ?? this.updates,
+    updatesWriting: updatesWriting ?? this.updatesWriting,
+    updatesRefusal: clearUpdatesRefusal
+        ? null
+        : (updatesRefusal ?? this.updatesRefusal),
   );
 
   /// What the screens draw: the answer as `onboardingViewOf` reads it, with
@@ -149,6 +172,17 @@ final class OnboardingSession {
       ],
       refusal: refusal,
       busy: busy,
+      updates: switch (base.updates) {
+        final OnboardingUpdates answer => OnboardingUpdates(
+          // Unter einer Sperre gilt der gesperrte Wert der Antwort, nie
+          // eine Wahl dieses Gangs.
+          value: answer.locked ? answer.value : (updates?.wire ?? answer.value),
+          lockedBy: answer.lockedBy,
+          writing: updatesWriting,
+          refusal: updatesRefusal,
+        ),
+        null => null,
+      },
     );
   }
 
@@ -215,6 +249,8 @@ final class OnboardingSession {
       failure: refused ?? agent.failure,
       installed: agent.installed,
       skipped: skip,
+      versionCheckHosts: agent.versionCheckHosts,
+      updateHosts: agent.updateHosts,
     );
   }
 }

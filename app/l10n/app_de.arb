@@ -2471,5 +2471,19 @@
   "onboardingReadySkippedSignIn": "{agent} ist nicht angemeldet. Anmelden kannst du ihn später in den Einstellungen oder mit {command}.",
   "settingsAgentsCancelled": "Abgebrochen; nichts wurde übernommen.",
   "onboardingReasonUnknownTitle": "Dieser Schritt hat nicht geklappt",
-  "onboardingReasonUnknownWhy": "Diese Fassung von Humanitl kennt die Meldung des Hintergrunddienstes noch nicht. Details zeigen sie so, wie sie kam."
+  "onboardingReasonUnknownWhy": "Diese Fassung von Humanitl kennt die Meldung des Hintergrunddienstes noch nicht. Details zeigen sie so, wie sie kam.",
+  "onboardingUpdatesTitle": "Updates der Agenten",
+  "onboardingUpdatesLead": "Humanitl kann beim Anbieter jedes in Isolation installierten Agenten nach einer neueren Version fragen. Aus schickt keine Anfrage von sich aus.",
+  "onboardingUpdatesOff": "Aus",
+  "onboardingUpdatesNotify": "Hinweisen",
+  "onboardingUpdatesInstall": "Zwischen Sessions installieren",
+  "onboardingUpdatesOffHelp": "Keine Anfrage geht von sich aus hinaus. Prüfen kannst du jederzeit von Hand in den Einstellungen.",
+  "onboardingUpdatesNotifyHelp": "Fragt jeden Anbieter höchstens einmal am Tag, nur nach der Versionsnummer, und weist dich auf eine neuere hin.",
+  "onboardingUpdatesInstallHelp": "Fragt ebenso und installiert eine neuere Version nur, solange keine Session läuft. Die Version davor bleibt für den Weg zurück.",
+  "onboardingUpdatesHosts": "Eine Prüfung fragt:",
+  "onboardingUpdatesHost": "{agent}: {host}",
+  "onboardingUpdatesNoHost": "{agent}: wird nie gefragt, der Anbieter nennt keine Version",
+  "onboardingUpdatesLocked": "Deine Firma hat das auf „{value}“ festgelegt ({policy}).",
+  "onboardingUpdatesInstallHosts": "Ein Update zwischen Sessions fragt:",
+  "onboardingReadySettingsLocked": "Die übrigen Einstellungen kannst du in den Einstellungen ändern; die Updates der Agenten hat deine Firma festgelegt."
 }
