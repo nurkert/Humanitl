@@ -251,21 +251,60 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     if (now == null) {
       return;
     }
-    state = now.copyWith(
+    // Steht dahinter ein Anmeldelauf, der ohne Anmeldung endete, beginnt
+    // „Erneut versuchen" eine neue Anmeldung (GitHub #264).
+    final AgentMaintenance? last = runOf(now.status, agent);
+    final bool endedLogin =
+        last != null &&
+        last.task == AgentRunTask.login &&
+        !last.running &&
+        last.state != AgentRunState.failed;
+    state = _freshSignIn(now, agent).copyWith(
       failures: <String, Diagnostic>{...now.failures}..remove(agent),
       started: <String>{
         for (final String key in now.started)
           if (!key.endsWith(':$agent')) key,
       },
       retry: <String>{...now.retry, agent},
+      relogin: endedLogin ? <String>{...now.relogin, agent} : null,
     );
     unawaited(_tick());
   }
 
+  /// "Sign in again" or "Try again" on the row of a sign-in run that ended
+  /// without a sign-in (GitHub #264): the next read starts a new sign-in
+  /// run with `Agents(login)`, as after the install.
+  void signInAgain(String agent) {
+    final OnboardingSession? now = state;
+    if (now == null || now.busy) {
+      return;
+    }
+    state = _freshSignIn(now, agent).copyWith(
+      failures: <String, Diagnostic>{...now.failures}..remove(agent),
+      started: <String>{...now.started}
+        ..remove(runKey((agent: agent, kind: AgentsOpKind.login))),
+      relogin: <String>{...now.relogin, agent},
+      skipped: <String>{...now.skipped}..remove(agent),
+    );
+    unawaited(_tick());
+  }
+
+  /// [now] without what the flow knew about the last sign-in of [agent]:
+  /// the run it saw, the hand-over of a code and its refusal.
+  static OnboardingSession _freshSignIn(OnboardingSession now, String agent) =>
+      now.copyWith(
+        handOvers: <String, OnboardingHandOver>{...now.handOvers}
+          ..remove(agent),
+        checkReads: <String, int>{...now.checkReads}..remove(agent),
+        handOverRefusals: <String, Diagnostic>{...now.handOverRefusals}
+          ..remove(agent),
+      );
+
   /// "Skip this agent" on the failed row of [agent] (GitHub #229): the
   /// agent leaves the selection of this run, no run starts for it, and the
-  /// ready screen names it as not set up. Only a failed row can be
-  /// skipped; nothing is sent to the background service.
+  /// ready screen names it as not set up. Only a failed row and the row of
+  /// a sign-in that ended (GitHub #264) can be skipped; nothing is sent to
+  /// the background service.
   void skipAgent(String agent) {
     final OnboardingSession? now = state;
     final OnboardingAgent? row = now?.view.agents
@@ -279,7 +318,8 @@ class OnboardingController extends Notifier<OnboardingSession?> {
         now.retry.contains(agent) ||
         row == null ||
         !row.selected ||
-        row.progress != OnboardingAgentProgress.failed) {
+        (row.progress != OnboardingAgentProgress.failed &&
+            row.progress != OnboardingAgentProgress.signInEnded)) {
       return;
     }
     state = now.copyWith(skipped: <String>{...now.skipped, agent});
@@ -316,38 +356,91 @@ class OnboardingController extends Notifier<OnboardingSession?> {
 
   /// A pasted code or an API key for [agent]: a key goes to `LlmKey` with
   /// the agent (#199), a code into the running sign-in, as the callback the
-  /// run waits for or as a line in its terminal (#191).
-  Future<void> submitSignIn(String agent, String value) async {
+  /// run waits for or as a line in its terminal (#191). True when the value
+  /// was handed over; only then may the field forget it (GitHub #264).
+  ///
+  /// A code is never dropped without a word: a sign-in run that ended
+  /// shows its row as ended with "Sign in again", a refused hand-over
+  /// stands under the field. After the hand-over the row checks until the
+  /// answer says signed in or the run ended.
+  Future<bool> submitSignIn(String agent, String value) async {
     final OnboardingSession? now = state;
-    final OnboardingAgent? row = now?.view.agents
-        .where((OnboardingAgent a) => a.id == agent)
-        .firstOrNull;
-    final OnboardingSignIn? signIn = row?.signIn;
-    if (now == null || signIn == null || value.trim().isEmpty) {
-      return;
+    if (now == null || value.trim().isEmpty) {
+      return false;
+    }
+    if (loginFlowOf(now.status, agent) == AgentLoginFlow.apiKey) {
+      return _storeKey(now, agent, value.trim());
+    }
+    final AgentMaintenance? run = runOf(now.status, agent);
+    if (run == null || !run.running || run.task != AgentRunTask.login) {
+      _lost(agent);
+      return false;
     }
     try {
       requireLive(ref);
-      if (signIn.flow == AgentLoginFlow.apiKey) {
-        await _client.setAgentKey(agent, value.trim());
-        _update(
-          (OnboardingSession s) =>
-              s.copyWith(keyStored: <String>{...s.keyStored, agent}),
-        );
-        return;
-      }
-      final AgentMaintenance? run = runOf(now.status, agent);
-      if (run == null || !run.running) {
-        return;
-      }
       if (run.callbackPaste) {
         await _client.agents(AgentsOp.deliverCallback(agent, value.trim()));
       } else {
         await typeIntoRun(_client, run.sandboxId, value);
       }
     } on DaemonException catch (error) {
-      // Ohne Verbindung ist nichts gescheitert: Die Zeile bleibt offen, und
-      // nach dem Wiederverbinden liest der Gang den Stand neu.
+      final Diagnostic finding = error.diagnostic;
+      if (finding.code == DiagnosticCodes.terminalUnavailable) {
+        // Das Terminal des Laufs antwortet nicht: Meist ist der Lauf
+        // vorbei, und die nächste Lesung zeigt ihn als beendet. Läuft er
+        // doch noch, steht der Grund unter dem Feld (unten).
+        _lost(agent);
+      }
+      if (!connectionLost(finding)) {
+        // Ohne Verbindung ist nichts gescheitert: Die Zeile bleibt offen,
+        // und nach dem Wiederverbinden liest der Gang den Stand neu. Jede
+        // andere Ablehnung steht unter dem Feld, das den Code behält.
+        _update(
+          (OnboardingSession s) => s.copyWith(
+            handOverRefusals: <String, Diagnostic>{
+              ...s.handOverRefusals,
+              agent: finding,
+            },
+          ),
+        );
+      }
+      return false;
+    }
+    _update(
+      (OnboardingSession s) => s.copyWith(
+        handOvers: <String, OnboardingHandOver>{
+          ...s.handOvers,
+          agent: OnboardingHandOver.checking,
+        },
+        checkReads: <String, int>{...s.checkReads, agent: 0},
+        handOverRefusals: <String, Diagnostic>{...s.handOverRefusals}
+          ..remove(agent),
+      ),
+    );
+    if (ref.mounted) {
+      unawaited(_tick());
+    }
+    return true;
+  }
+
+  /// Stores the API key of [agent] with `LlmKey` (#199). A refusal stands
+  /// at its row like a failed run.
+  Future<bool> _storeKey(
+    OnboardingSession now,
+    String agent,
+    String key,
+  ) async {
+    final OnboardingSignIn? signIn = now.view.agents
+        .where((OnboardingAgent a) => a.id == agent)
+        .firstOrNull
+        ?.signIn;
+    if (signIn == null) {
+      return false;
+    }
+    try {
+      requireLive(ref);
+      await _client.setAgentKey(agent, key);
+    } on DaemonException catch (error) {
       if (!connectionLost(error.diagnostic)) {
         _update(
           (OnboardingSession s) => s.copyWith(
@@ -358,8 +451,26 @@ class OnboardingController extends Notifier<OnboardingSession?> {
           ),
         );
       }
-      return;
+      return false;
     }
+    _update(
+      (OnboardingSession s) =>
+          s.copyWith(keyStored: <String>{...s.keyStored, agent}),
+    );
+    return true;
+  }
+
+  /// The sign-in run of [agent] had ended when a code was to be sent: the
+  /// row says so once the read shows the ended run, and offers a new one.
+  void _lost(String agent) {
+    _update(
+      (OnboardingSession s) => s.copyWith(
+        handOvers: <String, OnboardingHandOver>{
+          ...s.handOvers,
+          agent: OnboardingHandOver.lost,
+        },
+      ),
+    );
     if (ref.mounted) {
       unawaited(_tick());
     }
@@ -562,10 +673,13 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     if (status == null || now == null || now.step != OnboardingStep.install) {
       return;
     }
-    final OnboardingSession read = now.copyWith(
-      status: status,
-      failures: _stillFailed(now.failures, status),
-      retry: _stillToRetry(now.retry, now.started, status),
+    final OnboardingSession read = _checked(
+      polled: light,
+      now.copyWith(
+        status: status,
+        failures: _stillFailed(now.failures, status),
+        retry: _stillToRetry(now.retry, now.started, status),
+      ),
     );
     state = read;
     final OnboardingRun? run = nextRun(read);
@@ -576,6 +690,56 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     if (anyRunGoing(status, except: read.later)) {
       _schedule();
     }
+  }
+
+  /// [session] after a read (GitHub #264): a refused hand-over is gone once
+  /// its run is, and a code still being checked counts one more poll
+  /// ([polled]) while its run goes; after [signInCheckReads] such polls the
+  /// code was not taken. A new
+  /// sign-in in `starting` waits until a read shows it running, or until
+  /// [signInStartReads] reads have passed.
+  static OnboardingSession _checked(
+    OnboardingSession session, {
+    required bool polled,
+  }) {
+    final OnboardingStatus status = session.status;
+    bool running(String agent) {
+      final AgentMaintenance? run = runOf(status, agent);
+      return run != null && run.running && run.task == AgentRunTask.login;
+    }
+
+    final Map<String, int> reads = <String, int>{
+      for (final MapEntry<String, int> entry in session.checkReads.entries)
+        if (session.handOvers[entry.key] == OnboardingHandOver.checking)
+          entry.key: running(entry.key) && polled
+              ? entry.value + 1
+              : entry.value,
+    };
+    return session.copyWith(
+      // Erst eine Lesung, die den neuen Lauf zeigt, beendet das Warten,
+      // höchstens nach [signInStartReads] Lesungen.
+      starting: <String, int>{
+        for (final MapEntry<String, int> entry in session.starting.entries)
+          if (!running(entry.key) && entry.value + 1 < signInStartReads)
+            entry.key: entry.value + 1,
+      },
+      handOverRefusals: <String, Diagnostic>{
+        for (final MapEntry<String, Diagnostic> entry
+            in session.handOverRefusals.entries)
+          if (running(entry.key)) entry.key: entry.value,
+      },
+      handOvers: <String, OnboardingHandOver>{
+        for (final MapEntry<String, OnboardingHandOver> entry
+            in session.handOvers.entries)
+          entry.key:
+              entry.value == OnboardingHandOver.checking &&
+                  (reads[entry.key] ?? 0) >= signInCheckReads &&
+                  running(entry.key)
+              ? OnboardingHandOver.notTaken
+              : entry.value,
+      },
+      checkReads: reads,
+    );
   }
 
   /// The refusals of this flow the answer has not overtaken: a refusal
@@ -630,6 +794,18 @@ class OnboardingController extends Notifier<OnboardingSession?> {
         AgentsOpKind.login => AgentsOp.login(run.agent),
         _ => AgentsOp.install(run.agent),
       });
+      if (run.kind == AgentsOpKind.login) {
+        // Bis zur nächsten Lesung zeigt die Antwort noch den beendeten
+        // Lauf; die Zeile wartet so lange (GitHub #264).
+        _update(
+          (OnboardingSession s) => s.copyWith(
+            relogin: <String>{...s.relogin}..remove(run.agent),
+            starting: s.relogin.contains(run.agent)
+                ? <String, int>{...s.starting, run.agent: 0}
+                : null,
+          ),
+        );
+      }
     } on DaemonException catch (error) {
       final Diagnostic finding = error.diagnostic;
       if (connectionLost(finding) || finding.code == _secondStartRefused) {

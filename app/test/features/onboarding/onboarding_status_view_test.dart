@@ -547,6 +547,13 @@ void main() {
   test('the example data of #190 go there and back', () {
     for (final MapEntry<String, OnboardingView> example
         in examples.goldenStates.entries) {
+      // Das Prüfen eines Codes und das Ende einer Anmeldung legt erst die
+      // Sitzung über die Antwort (GitHub #264); die Antwort allein kennt sie
+      // nicht.
+      if (example.key == 'install_checking' ||
+          example.key == 'install_sign_in_ended') {
+        continue;
+      }
       final OnboardingView back = onboardingViewOf(
         _statusOf(example.value),
         step: example.value.step,
