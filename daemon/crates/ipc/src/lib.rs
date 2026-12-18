@@ -53,7 +53,11 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
-/// `71` seit Code und Abbruch einer Anmeldung (GitHub #236):
+/// `72` seit der leichten Form des Stands der ersten Einrichtung (GitHub
+/// #237): `OnboardingRequest.Status.light` misst die Backends nicht neu und
+/// nimmt Stufen und Empfehlung aus der letzten Messung dieses Daemons; ein
+/// Client fragt so, solange ein Lauf geht.
+/// `71` war Code und Abbruch einer Anmeldung (GitHub #236):
 /// `AgentMaintenance.device_code` nennt den einmaligen Code einer laufenden
 /// Anmeldung mit Gerätecode samt der Adresse davor, und
 /// `AgentsRequest.cancel` bricht den laufenden Wartungslauf eines Agenten
@@ -399,7 +403,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 71;
+pub const PROTO_MINOR: u32 = 72;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).

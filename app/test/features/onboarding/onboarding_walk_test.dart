@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/connection.dart';
+import 'package:humanitl/core/ipc/daemon_client.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/ui/agents/login_url_opener.dart';
 import 'package:humanitl/core/ui/ui.dart';
@@ -650,6 +651,88 @@ void main() {
     );
   });
 
+  // Die Lesungen während eines Laufs nehmen die leichte Form, die keine
+  // Backends sucht; die volle Form beim Messen an der Stufe, beim Betreten
+  // des vierten Bildschirms und genau einmal, nachdem ein Lauf endete
+  // (GitHub #237).
+  //
+  // Mutation proof: polling with `OnboardingOp.status` instead of
+  // `OnboardingOp.poll` fails the count of light reads; dropping the full
+  // read after a light read without a running run fails the count of full
+  // reads after the end of the run.
+  testWidgets('the polls are light, a full read follows the end of a run', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh();
+    await _pump(tester, fake);
+    Iterable<OnboardingOp> reads({required bool light}) =>
+        fake.onboardingCalls.where(
+          (OnboardingOp op) =>
+              op.kind == OnboardingOpKind.status && op.light == light,
+        );
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-alpha-use'));
+    final int fullBefore = reads(light: false).length;
+    await _tap(tester, _primary);
+    // Das Betreten des vierten Bildschirms liest die volle Form.
+    expect(reads(light: false).length, fullBefore + 1);
+    expect(reads(light: true), isEmpty);
+    await _poll(tester);
+    await _poll(tester);
+    await _poll(tester);
+    expect(reads(light: true).length, 3);
+    expect(reads(light: false).length, fullBefore + 1);
+    expect(
+      reads(light: true).map((OnboardingOp op) => op.level),
+      everyElement(IsolationLevel.namespaces),
+    );
+
+    fake.finishAgentRun('alpha');
+    await _poll(tester);
+    // Die leichte Lesung sieht das Ende, die volle folgt sofort.
+    expect(reads(light: true).length, 4);
+    expect(reads(light: false).length, fullBefore + 2);
+    expect(
+      tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
+      isNot('Installing…'),
+    );
+    final int done = fake.onboardingCalls.length;
+    await tester.pump(const Duration(seconds: 5));
+    expect(fake.onboardingCalls.length, done, reason: 'no read without a run');
+  });
+
+  // Scheitert die volle Lesung nach dem Ende eines Laufs, gilt die leichte
+  // Antwort: Der nächste Lauf startet trotzdem (GitHub #237, Review).
+  //
+  // Mutation proof: returning on a refusal of the full read (dropping the
+  // light answer) never starts the install of beta and fails.
+  testWidgets('a refused full read after a run keeps the light answer', (
+    WidgetTester tester,
+  ) async {
+    final _FullRefusedFake fake = _FullRefusedFake()
+      ..onboardingFinished = null
+      ..agentsStatus = _twoAgents();
+    await _pump(tester, fake);
+    await _toAgents(tester, IsolationLevel.namespaces);
+    await _tap(tester, _key('onboarding-agent-alpha-use'));
+    await _tap(tester, _key('onboarding-agent-beta-use'));
+    await _tap(tester, _primary);
+    await _poll(tester);
+    expect(_outgoing(fake).map((AgentsOp op) => op.agent), <String>['alpha']);
+    fake.refuseFull = true;
+    fake.finishAgentRun('alpha');
+    await _poll(tester);
+    expect(fake.refusedFull, 1);
+    expect(
+      _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
+      <String>['install:alpha', 'install:beta'],
+    );
+    expect(
+      tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
+      isNot('Installing…'),
+    );
+  });
+
   group('review round 1', () {
     testWidgets('no level starts: a calm line and a way to the start window', (
       WidgetTester tester,
@@ -949,5 +1032,27 @@ class _HeldFake extends FakeDaemonClient {
     } finally {
       _open--;
     }
+  }
+}
+
+/// A fake that refuses every full read of `Onboarding(status)` while
+/// [refuseFull] is set, and counts the refusals.
+class _FullRefusedFake extends FakeDaemonClient {
+  bool refuseFull = false;
+  int refusedFull = 0;
+
+  @override
+  Future<OnboardingStatus?> onboarding(OnboardingOp op) async {
+    if (refuseFull && op.kind == OnboardingOpKind.status && !op.light) {
+      refusedFull++;
+      throw const DaemonException(
+        Diagnostic(
+          code: 'IPC_001',
+          severity: Severity.error,
+          why: 'the full read broke off',
+        ),
+      );
+    }
+    return super.onboarding(op);
   }
 }

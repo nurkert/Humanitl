@@ -12,7 +12,11 @@
 ///
 /// While a run goes, the state is read again at most once a second, and
 /// only while the install screen shows and the connection stands; a
-/// reconnect picks the running run up from the answer ([resume]).
+/// reconnect picks the running run up from the answer ([resume]). These
+/// reads use the light form ([OnboardingOp.poll], GitHub #237), which
+/// searches no sandbox backend; the full form is read when the install
+/// screen shows and once after a run ended, so the kept levels hide no
+/// change.
 library;
 
 import 'dart:async';
@@ -76,6 +80,10 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   /// read after it, so that two reads never start the same run twice.
   bool _ticking = false;
   bool _tickAgain = false;
+
+  /// Whether the one more read of [_tickAgain] may be light: only when
+  /// every call that asked for it was a poll.
+  bool _againLight = true;
 
   @override
   OnboardingSession? build() {
@@ -459,24 +467,31 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   /// again in [onboardingPollInterval] while one goes. Stops on another
   /// screen, without a connection and on a refusal of the read. A call
   /// while a read goes asks for one more read after it instead of a second
-  /// one beside it.
-  Future<void> _tick() async {
+  /// one beside it. [light] is the poll of [_schedule]: the light form;
+  /// every other read is the full one.
+  Future<void> _tick({bool light = false}) async {
     if (_ticking) {
+      _againLight = _tickAgain ? _againLight && light : light;
       _tickAgain = true;
       return;
     }
     _ticking = true;
     try {
+      bool read = light;
       do {
         _tickAgain = false;
-        await _readOnce();
+        _againLight = true;
+        await _readOnce(light: read);
+        read = _againLight;
       } while (_tickAgain && ref.mounted);
     } finally {
       _ticking = false;
     }
   }
 
-  Future<void> _readOnce() async {
+  /// One read; a light one that finds no run going any more reads the
+  /// full form at once, since a run ended or never began.
+  Future<void> _readOnce({required bool light}) async {
     _stop();
     final OnboardingSession? before = state;
     if (before == null ||
@@ -484,13 +499,25 @@ class OnboardingController extends Notifier<OnboardingSession?> {
         !ref.read(linkLiveProvider)) {
       return;
     }
-    final OnboardingStatus? status;
+    OnboardingStatus? status;
     try {
       status = await _client.onboarding(
-        OnboardingOp.status(before.chosenLevel),
+        light
+            ? OnboardingOp.poll(before.chosenLevel)
+            : OnboardingOp.status(before.chosenLevel),
       );
     } on DaemonException {
       return;
+    }
+    if (light && status != null && !anyRunGoing(status) && ref.mounted) {
+      try {
+        status =
+            await _client.onboarding(OnboardingOp.status(before.chosenLevel)) ??
+            status;
+      } on DaemonException {
+        // Die leichte Antwort gilt dann: Sie trägt die Agenten und ihre
+        // Läufe so frisch wie die volle, nur die Stufen sind gemerkt.
+      }
     }
     if (!ref.mounted) {
       return;
@@ -591,7 +618,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
 
   void _schedule() {
     _poll?.cancel();
-    _poll = Timer(onboardingPollInterval, () => unawaited(_tick()));
+    _poll = Timer(onboardingPollInterval, () => unawaited(_tick(light: true)));
   }
 
   void _stop() {

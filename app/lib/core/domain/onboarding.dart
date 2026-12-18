@@ -146,12 +146,22 @@ enum OnboardingOpKind {
 /// One request to `Onboarding`.
 @immutable
 final class OnboardingOp {
-  const OnboardingOp._(this.kind, [this.level]);
+  const OnboardingOp._(this.kind, [this.level, this.light = false]);
 
   /// Reads the state; with [level], the agents are measured against that
-  /// level, the one the person looks at.
+  /// level, the one the person looks at. The background service measures
+  /// the isolation levels again.
   const OnboardingOp.status([IsolationLevel? level])
     : this._(OnboardingOpKind.status, level);
+
+  /// Reads the state in the light form for polling while a run goes
+  /// (GitHub #237): the agents and their runs as fresh as with
+  /// [OnboardingOp.status], the levels and the recommended one from the
+  /// last measurement of the background service, so no sandbox backend is
+  /// searched again. A background service before contract 1.72 answers
+  /// the full form.
+  const OnboardingOp.poll([IsolationLevel? level])
+    : this._(OnboardingOpKind.status, level, true);
 
   /// Records that the flow ran with [level]. Raises the lowest isolation
   /// level when [level] is stronger, never lowers it; a level that does not
@@ -167,4 +177,8 @@ final class OnboardingOp {
 
   /// The level of [OnboardingOpKind.status] or [OnboardingOpKind.finish].
   final IsolationLevel? level;
+
+  /// Whether [OnboardingOpKind.status] asks for the light form
+  /// ([OnboardingOp.poll]).
+  final bool light;
 }

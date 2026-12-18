@@ -656,6 +656,7 @@ fn the_isolation_obstacle_follows_system_and_level() {
         Some(v1::onboarding_request::Op::Status(
             v1::onboarding_request::Status {
                 level: v1::IsolationLevel::Namespaces as i32,
+                light: false,
             },
         )),
     )
@@ -781,4 +782,84 @@ impl AgentAdapter for NoRecipe {
     fn preflight(&self, _ctx: &AgentContext) -> Vec<Diagnostic> {
         Vec::new()
     }
+}
+
+/// The light form takes the kept levels (GitHub #237): a counter in the
+/// measurement counts one measurement for the full answer and none for the
+/// light answers after it; the first light answer without a kept
+/// measurement measures once; a full answer always measures and replaces
+/// the kept levels; a failed measurement keeps the levels before it.
+///
+/// Mutation proof: making `levels` ignore `light` counts 3 after the two
+/// light answers and fails; dropping the `kept` store makes the light
+/// answer after the first one measure again and fails.
+#[test]
+fn the_light_form_measures_no_backend_after_a_full_one() {
+    let levels = LastLevels::new();
+    let counted = std::cell::Cell::new(0_usize);
+    let measure = |list: v1::SandboxBackendList| {
+        let counted = &counted;
+        move || {
+            counted.set(counted.get() + 1);
+            Ok(list)
+        }
+    };
+    let first = linux(false, v1::IsolationLevel::Policy);
+    assert_eq!(levels.levels(false, measure(first.clone())).unwrap(), first);
+    assert_eq!(counted.get(), 1);
+    for _ in 0..2 {
+        let later = linux(true, v1::IsolationLevel::Policy);
+        assert_eq!(levels.levels(true, measure(later)).unwrap(), first);
+    }
+    assert_eq!(counted.get(), 1, "a light status measures none");
+    assert_eq!(levels.measurements(), 1);
+
+    let second = linux(true, v1::IsolationLevel::Namespaces);
+    assert_eq!(
+        levels.levels(false, measure(second.clone())).unwrap(),
+        second
+    );
+    assert_eq!(counted.get(), 2, "a full status measures again");
+    let failed = levels.levels(false, || Err(refused("the measurement broke off")));
+    assert!(failed.is_err());
+    assert_eq!(
+        levels.levels(true, measure(first)).unwrap(),
+        second,
+        "a failed measurement keeps the levels before it"
+    );
+
+    let fresh = LastLevels::new();
+    let counted_fresh = std::cell::Cell::new(0_usize);
+    for _ in 0..2 {
+        let list = second.clone();
+        let answered = fresh
+            .levels(true, || {
+                counted_fresh.set(counted_fresh.get() + 1);
+                Ok(list)
+            })
+            .unwrap();
+        assert_eq!(answered, second);
+    }
+    assert_eq!(
+        counted_fresh.get(),
+        1,
+        "without a kept measurement the light form measures once"
+    );
+}
+
+/// Only `status` with `light` asks for the light form.
+#[test]
+fn only_a_status_with_light_is_light() {
+    let light = v1::onboarding_request::Op::Status(v1::onboarding_request::Status {
+        level: 0,
+        light: true,
+    });
+    assert!(asks_light(Some(&light)));
+    let full = v1::onboarding_request::Op::Status(v1::onboarding_request::Status::default());
+    assert!(!asks_light(Some(&full)));
+    let finish = v1::onboarding_request::Op::Finish(v1::onboarding_request::Finish {
+        level: v1::IsolationLevel::Policy as i32,
+    });
+    assert!(!asks_light(Some(&finish)));
+    assert!(!asks_light(None));
 }

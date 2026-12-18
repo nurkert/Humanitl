@@ -162,6 +162,10 @@ pub struct IpcServer {
     /// ein Ergebnis gilt kurz, und eine Suche, die über die Frist des
     /// Aufrufers hinaus läuft, endet im Hintergrund für die nächste Antwort.
     searches: humanitl_sandbox::BackendSearches,
+    /// Die letzte Messung der Stufen für `Onboarding` (GitHub #237): Die
+    /// leichte Form, mit der ein Client während eines Laufs nachfragt, nimmt
+    /// sie, statt die Backends neu zu suchen.
+    onboarding_levels: crate::onboarding::LastLevels,
     bodies: BodyIndex,
     /// Wo der Zugangsschlüssel des Modells liegt (HUM-140). `None` heißt:
     /// der Speicher der Pfade dieses Dienstes ([`KeyStore::for_paths`]);
@@ -431,6 +435,7 @@ impl IpcServer {
                 load_diagnostics: Vec::new(),
             },
             searches: humanitl_sandbox::BackendSearches::new(),
+            onboarding_levels: crate::onboarding::LastLevels::new(),
             bodies: BodyIndex::new(),
             keys: None,
             intercept: None,
@@ -3119,7 +3124,9 @@ impl v1::humanitl_server::Humanitl for IpcServer {
     /// Der erste Lauf (GitHub #231, [`crate::onboarding`]): Stand, Ende,
     /// zurücksetzen. Die Stufen wie `SandboxBackends` ohne Plan, die Agenten
     /// wie `Agents.status` samt den Wartungsläufen dieses Dienstes. Fragt
-    /// keinen Anbieter und startet nichts außer der Suche der Backends.
+    /// keinen Anbieter und startet nichts außer der Suche der Backends; die
+    /// leichte Form (`Status.light`, GitHub #237) nimmt die Stufen aus der
+    /// letzten Messung und startet auch die nicht.
     async fn onboarding(
         &self,
         request: Request<v1::OnboardingRequest>,
@@ -3127,6 +3134,8 @@ impl v1::humanitl_server::Humanitl for IpcServer {
         let deadline = crate::deadline::search_deadline(request.metadata(), Instant::now());
         let op = request.into_inner().op;
         let finishing = matches!(op, Some(v1::onboarding_request::Op::Finish(_)));
+        let light = crate::onboarding::asks_light(op.as_ref());
+        let levels = self.onboarding_levels.clone();
         let paths = self.doctor.paths.clone();
         let service = self.sandbox.clone();
         let searches = self.searches.clone();
@@ -3143,11 +3152,13 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             let registry = humanitl_sandbox::AdapterRegistry::builtin();
             // Stufen, Konfiguration und Agenten, wie sie jetzt auf der Platte
             // stehen; nach `finish` noch einmal, damit die Antwort die
-            // gehobene Untergrenze schon zeigt.
-            let measure = || {
+            // gehobene Untergrenze schon zeigt. Die leichte Form nimmt die
+            // Stufen der letzten Messung.
+            let measure = |light: bool| {
                 let config = crate::agents::configured(&paths)?;
-                let backends =
-                    backends_without_plan(&paths, service.as_ref(), &searches, deadline)?;
+                let backends = levels.levels(light, || {
+                    backends_without_plan(&paths, service.as_ref(), &searches, deadline)
+                })?;
                 let mut agents =
                     crate::agents::status(&paths, &config, &lock, in_use.as_deref(), &keys);
                 crate::agents::with_maintenance(&mut agents, &runs);
@@ -3167,13 +3178,13 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                 };
                 crate::onboarding::answer(&context, op)
             };
-            let measured = measure()?;
+            let measured = measure(light)?;
             let before = (measured.0.sandbox.min_isolation, measured.0.sandbox.backend);
             let status = answer(&measured, op)?;
             if !finishing {
                 return Ok::<_, Diagnostic>((status, Vec::new()));
             }
-            let after = measure()?;
+            let after = measure(false)?;
             let mut changed = Vec::new();
             if after.0.sandbox.backend != before.1 {
                 changed.push(crate::onboarding::BACKEND_KEY);
@@ -4654,6 +4665,76 @@ mod tests {
             .await
             .expect("the list answers without a sandbox")
             .into_inner()
+    }
+
+    /// `Onboarding.status` in der vollen (`light` falsch) oder leichten Form.
+    #[cfg(target_os = "linux")]
+    async fn onboarding_status(server: &IpcServer, light: bool) -> v1::OnboardingStatus {
+        server
+            .onboarding(Request::new(v1::OnboardingRequest {
+                op: Some(v1::onboarding_request::Op::Status(
+                    v1::onboarding_request::Status { level: 0, light },
+                )),
+            }))
+            .await
+            .expect("the state answers without a sandbox")
+            .into_inner()
+    }
+
+    /// Die leichte Form misst kein Backend (GitHub #237): Nach der vollen
+    /// Form zählt der Zähler der Messung genau eine, auch nach zwei leichten
+    /// Antworten, und die tragen dieselben Stufen samt Empfehlung und
+    /// dieselben Agenten. Ohne Messung misst die leichte Form einmal und
+    /// hält sie fest; jede volle Form misst neu.
+    ///
+    /// Mutation proof: dropping the `light` branch in
+    /// `onboarding::LastLevels::levels` (every answer measures) turns the
+    /// count after the light answers into 3 and fails.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn the_light_onboarding_status_measures_no_backend() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let bin = home.path().join("bin");
+        std::fs::create_dir_all(&bin).expect("bin");
+        let env = humanitl_config::Env::from_pairs([
+            ("HOME", home.path().display().to_string()),
+            (
+                "XDG_CONFIG_HOME",
+                home.path().join("config").display().to_string(),
+            ),
+            ("PATH", bin.display().to_string()),
+            (
+                "XDG_RUNTIME_DIR",
+                home.path().join("run").display().to_string(),
+            ),
+        ]);
+        let paths = humanitl_config::Paths::new(env);
+        let queue = queue();
+        let service = server(&queue).with_paths(paths.clone());
+
+        let full = onboarding_status(&service, false).await;
+        assert_eq!(service.onboarding_levels.measurements(), 1);
+        assert!(!full.agents.is_empty(), "{full:?}");
+        for _ in 0..2 {
+            let light = onboarding_status(&service, true).await;
+            assert_eq!(light.backends, full.backends);
+            assert_eq!(light.recommended, full.recommended);
+            assert_eq!(light.agents, full.agents);
+        }
+        assert_eq!(
+            service.onboarding_levels.measurements(),
+            1,
+            "a light status measures none"
+        );
+        onboarding_status(&service, false).await;
+        assert_eq!(service.onboarding_levels.measurements(), 2);
+
+        // Ein Dienst ohne Messung: Die erste leichte Antwort misst einmal.
+        let fresh = server(&queue).with_paths(paths);
+        let first = onboarding_status(&fresh, true).await;
+        assert!(first.backends.is_some());
+        onboarding_status(&fresh, true).await;
+        assert_eq!(fresh.onboarding_levels.measurements(), 1);
     }
 
     #[cfg(target_os = "linux")]

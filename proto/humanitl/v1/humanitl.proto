@@ -4167,6 +4167,15 @@ message OnboardingRequest {
     // die der Mensch gerade ansieht. `UNSPECIFIED` misst an der Stufe, die
     // `finished` setzte, vor dem ersten Lauf an `recommended`.
     IsolationLevel level = 1;
+    // Die leichte Form fuer das Nachfragen, waehrend ein Lauf geht
+    // (GitHub #237): Sie misst die Backends nicht neu, `backends` und
+    // `recommended` kommen aus der letzten Messung dieses Daemons; die
+    // Agenten samt Wartungslauf, Anmeldung und Ort und `finished` sind
+    // frisch wie in der vollen Form. Gab es noch keine Messung, misst sie
+    // einmal und haelt das Ergebnis fest. Ein Client liest die volle Form
+    // beim Betreten des Bildschirms und einmal, nachdem ein Lauf endete.
+    // Ein Daemon vor 1.72 kennt das Feld nicht und misst jedes Mal.
+    bool light = 2;
   }
   // Festhalten, dass die Strecke lief, mit der gewaehlten Stufe.
   message Finish {

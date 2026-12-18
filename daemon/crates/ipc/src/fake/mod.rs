@@ -1045,7 +1045,9 @@ impl DaemonApi for FakeDaemon {
     /// Agenten ohne Depot und ohne Programm auf dem Rechner, mit der
     /// Vorgabe als Untergrenze. `finish` lehnt eine Stufe, die nicht
     /// startet, mit demselben Befund ab und hält den Vermerk im Speicher;
-    /// eine Einstellung schreibt der Fake nicht.
+    /// eine Einstellung schreibt der Fake nicht. Er misst nichts, also
+    /// antwortet die leichte Form (`Status.light`, GitHub #237) wie die
+    /// volle.
     async fn onboarding(
         &self,
         request: v1::OnboardingRequest,

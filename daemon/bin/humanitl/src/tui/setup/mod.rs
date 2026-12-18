@@ -27,7 +27,10 @@
 //! Er entscheidet nichts, was der Daemon beantwortet (ADR-018): Stufen,
 //! Empfehlung, gefundene Agenten und ob eine Installation in Isolation geht,
 //! kommen aus `Onboarding.status`. Er fragt `status` nur, solange eine
-//! Installation läuft, und höchstens einmal je Sekunde ([`POLL`]). Er
+//! Installation läuft, und höchstens einmal je Sekunde ([`POLL`]), in der
+//! leichten Form, die keine Backends neu sucht (GitHub #237); endet der
+//! Lauf, fragt er einmal die volle Form, damit keine Änderung hinter den
+//! gemerkten Stufen verborgen bleibt. Er
 //! schickt keine Anfrage, die den Daemon einen Anbieter fragen ließe, außer
 //! `install` und, über den Befehl, `login`, beide erst nach der Wahl des
 //! Menschen.
@@ -73,6 +76,7 @@ pub const POLL: Duration = Duration::from_secs(1);
 /// Die Zeilenkennungen der Anfragen.
 const MEASURE: &str = "measure";
 const POLLED: &str = "poll";
+const REFRESHED: &str = "refresh";
 const SOURCE: &str = "source:";
 const INSTALL: &str = "install:";
 const KEY: &str = "key:";
@@ -362,14 +366,16 @@ impl SetupScreen {
         });
     }
 
-    /// `Onboarding.status`, gemessen an der gewählten Stufe.
-    fn ask_status(&self, row: &str) {
+    /// `Onboarding.status`, gemessen an der gewählten Stufe; `light` ist die
+    /// leichte Form des Nachfragens während eines Laufs (GitHub #237).
+    fn ask_status(&self, row: &str, light: bool) {
         self.send(
             row.to_owned(),
             Request::Onboarding(v1::OnboardingRequest {
                 op: Some(v1::onboarding_request::Op::Status(
                     v1::onboarding_request::Status {
                         level: self.level.map_or(0, plan::wire),
+                        light,
                     },
                 )),
             }),
@@ -391,7 +397,7 @@ impl SetupScreen {
             return Flow::Done;
         }
         self.measuring = true;
-        self.ask_status(MEASURE);
+        self.ask_status(MEASURE, false);
         Flow::Continue
     }
 
@@ -564,11 +570,22 @@ impl SetupScreen {
         }
         self.polled = Some(now);
         self.polling = true;
-        self.ask_status(POLLED);
+        self.ask_status(POLLED, true);
     }
 
-    /// Nimmt eine Antwort.
+    /// Nimmt eine Antwort. Endet dabei ein Lauf, gleich ob die Antwort auf
+    /// eine Frage nach dem Stand oder schon die auf `install` es zeigt,
+    /// fragt der Bildschirm einmal die volle Form (GitHub #237).
     fn take_reply(&mut self, reply: Reply) {
+        let before = self.running.clone();
+        self.take_one(reply);
+        if before.is_some() && self.running != before {
+            self.ask_status(REFRESHED, false);
+        }
+    }
+
+    /// Nimmt eine Antwort, ohne auf das Ende eines Laufs zu achten.
+    fn take_one(&mut self, reply: Reply) {
         let row = reply.row.unwrap_or_default();
         match (row.as_str(), reply.result) {
             (MEASURE, Ok(Answer::Onboarding(status))) => {
@@ -597,6 +614,15 @@ impl SetupScreen {
                 self.take_run(run.as_ref());
             }
             (POLLED, _) => self.polling = false,
+            (REFRESHED, Ok(Answer::Onboarding(status))) => {
+                self.status = status;
+                self.refresh_rows();
+                // Die volle Form hat die Stufen neu gemessen; der Schritt der
+                // Stufe zeigt sie nach einer Ablehnung von `finish` wieder.
+                self.levels = plan::levels(&self.status);
+                self.level_cursor = self.level_cursor.min(self.levels.len().saturating_sub(1));
+            }
+            (REFRESHED, _) => {}
             (row, result) => {
                 if let Some(agent) = row.strip_prefix(SOURCE) {
                     self.source_written(agent, result);

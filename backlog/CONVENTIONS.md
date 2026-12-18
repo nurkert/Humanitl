@@ -4489,3 +4489,46 @@ Gerätecode zeigt `deviceCode.code`, die Adresse des Codes, wenn sie sich
 öffnen lässt, sonst die erste offene URL des Laufs. „Später" ruft `cancel`
 für einen laufenden Anmeldelauf; eine Ablehnung (älterer Dienst, keine
 Verbindung) ändert nichts, die Zeile bleibt zurückgestellt.
+
+### 4.65 Aus der Umsetzung der leichten Form des Stands der ersten Einrichtung (#237, Folge von #234, 2026-12-18)
+
+**Minor 72.** Ein additives Feld, kein neuer Befundcode.
+
+**`OnboardingRequest.Status.light`** (Feld 2, `bool`): die leichte Form von
+`Onboarding.status` für das Nachfragen, solange ein Lauf geht. Sie sucht
+kein Sandbox-Backend: `backends` und `recommended` kommen aus der letzten
+Messung dieses Daemons (`onboarding::LastLevels`, ein Feld des `IpcServer`,
+geteilt von allen Antworten). Frisch wie in der vollen Form liest sie alles,
+was ein Lauf ändert: die Agenten samt Ort, Anmeldung und Wartungslauf,
+`config.toml` und den Vermerk `finished`. Jede volle Antwort (`status` ohne
+`light`, `finish`, `reset`) misst neu und ersetzt die gemerkten Stufen; eine
+gescheiterte Messung lässt die vorige stehen. **Entschieden:** Ohne gemerkte
+Messung, etwa nach einem Neustart des Daemons, misst die leichte Form einmal
+und merkt sie sich. Eine Antwort ohne Stufen sähe aus wie „hier startet keine
+Stufe", und ein Client, der sich mitten in einer Installation neu verbindet,
+fragt in der leichten Form, bevor er die volle liest. Die Stufen der leichten
+Form können älter sein als eine Änderung an `sandbox.*` seit der letzten
+vollen Antwort; deshalb liest jeder Client die volle Form beim Betreten des
+Bildschirms und einmal, nachdem ein Lauf endete. Ein Daemon vor Minor 72
+kennt das Feld nicht und misst jedes Mal; kein Client braucht deshalb eine
+Versionsschranke. Der Fake misst nichts und antwortet beide Formen gleich.
+
+**Zähler.** `LastLevels::measurements` zählt die Messungen; der Test
+`server::tests::the_light_onboarding_status_measures_no_backend` zählt nach
+einer vollen und zwei leichten Antworten genau eine.
+
+**CLI.** `setup::status_op` ist die volle Form (Eintritt, Messen an der
+Stufe, `go`). Der Bildschirm von `humanitl setup` fragt während einer
+Installation einmal je Sekunde in der leichten Form (Zeile `poll`) und,
+sobald ein Lauf endet, einmal in der vollen (Zeile `refresh`). Das Ende
+erkennt `take_reply` an jeder Antwort, nach der ein anderer oder kein Lauf
+mehr läuft, auch an der Antwort auf `install` (fertig oder abgelehnt). Die
+Antwort `refresh` erneuert Zeilen und Stufen des Bildschirms.
+
+**App.** `OnboardingOp.poll([level])` ist die leichte Form
+(`OnboardingOp.light`). Der Taktgeber des vierten Bildschirms
+(`_schedule`) liest mit ihr; jede andere Lesung (Betreten, „Erneut
+versuchen", eine Anmeldung, Wiederverbinden) liest die volle. Findet eine
+leichte Lesung keinen laufenden Lauf mehr, folgt sofort eine volle, und
+deren Antwort gilt; scheitert die volle, gilt die leichte. Kommen während einer Lesung mehrere Bitten um eine
+weitere, ist sie nur dann leicht, wenn alle vom Taktgeber kamen.

@@ -1800,7 +1800,7 @@ extension OnboardingOpToProto on OnboardingOp {
     };
     switch (kind) {
       case OnboardingOpKind.status:
-        request.status = pb.OnboardingRequest_Status(level: wire);
+        request.status = pb.OnboardingRequest_Status(level: wire, light: light);
       case OnboardingOpKind.finish:
         request.finish = pb.OnboardingRequest_Finish(level: wire);
       case OnboardingOpKind.reset:
