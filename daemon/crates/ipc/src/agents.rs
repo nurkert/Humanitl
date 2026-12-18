@@ -91,7 +91,8 @@ fn answer_op(
             let agent = known(&set.agent)?;
             let source = AgentSource::parse(&set.source).ok_or_else(|| {
                 refused(&format!(
-                    "{:?} is no agent source; it takes `host` or `depot` (installed in isolation)",
+                    "{:?} is no agent source; it takes `host` (on this computer) or `depot` \
+                     (installed in isolation)",
                     set.source
                 ))
             })?;

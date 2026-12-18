@@ -6065,10 +6065,10 @@ mixin FakeSandboxBackends {
     code: 'SANDBOX_045',
     severity: Severity.blocking,
     why:
-        'the kernel level needs /dev/kvm readable and writable for this user, '
-        'and it is not (Permission denied (os error 13)); after joining the '
-        'group kvm, log in again; nothing starts, and no other backend takes '
-        'over.',
+        'the isolation level "Own kernel" needs /dev/kvm readable and writable '
+        'for this user, and it is not (Permission denied (os error 13)); after '
+        'joining the group kvm, log in again; nothing starts, and no other '
+        'backend takes over',
     fix: FixAction.copyCommand(command: 'sudo usermod -aG kvm "\$USER"'),
   );
 

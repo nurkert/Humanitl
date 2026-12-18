@@ -37,7 +37,7 @@ pub const LLM_SERVER: &str = "llm_server";
 pub const PROFILE: &str = "profile";
 
 /// Wegwerf-Schicht über dem Ordner.
-pub const DISPOSABLE: &str = "disposable";
+pub const DISPOSABLE: &str = "disposable"; // terms: keep: the wire value of the folder mode
 /// Direkt in den Ordner, schreibend.
 pub const READ_WRITE: &str = "rw";
 /// Direkt, nur lesend.
@@ -339,10 +339,7 @@ fn field(
         .map(|(path, locked)| v1::SettingLock {
             locked_by: sanitize_note(&locked.by),
             read_only: true,
-            reason: sanitize_note(&format!(
-                "the company policy fixes {path} to {}",
-                locked.value
-            )),
+            reason: sanitize_note(&format!("your company fixes {path} to {}", locked.value)),
         });
     v1::ProposalField {
         id: id.to_owned(),
@@ -548,7 +545,7 @@ fn source_field(inputs: &Inputs<'_>) -> v1::ProposalField {
             locked_by: sanitize_note(by),
             read_only: true,
             reason: sanitize_note(&format!(
-                "the company policy fixes {key} to {}",
+                "your company fixes {key} to {}",
                 humanitl_config::agents::Locked::SOURCE.as_str()
             )),
         });

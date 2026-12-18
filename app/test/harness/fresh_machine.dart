@@ -14,8 +14,8 @@ Diagnostic _missing(String program) => Diagnostic(
   code: 'AGENT_001',
   severity: Severity.blocking,
   why:
-      '$program is not on this computer: neither in the PATH of the daemon '
-      'nor in the program folders of the user',
+      '$program is not on this computer: neither in the PATH of the '
+      'background service nor in the program folders of the user',
 );
 
 /// `AGENT_008` für OpenCode, mit dem Weg, den der Dienst vorschlägt.
@@ -23,9 +23,10 @@ const Diagnostic freshAgent008 = Diagnostic(
   code: 'AGENT_008',
   severity: Severity.blocking,
   why:
-      'the source of opencode is the depot, and the depot does not exist '
-      '(/home/dev/.local/share/humanitl/agents/opencode); nothing of the host '
-      'is started instead',
+      'the source of opencode is the copy installed in isolation, and the '
+      'isolated installation does not exist '
+      '(/home/dev/.local/share/humanitl/agents/opencode); nothing on this '
+      'computer is started instead',
   fix: FixAction.copyCommand(command: 'humanitl agents install opencode'),
 );
 
@@ -54,12 +55,12 @@ StartProposal freshProposal({
   path: freshPath,
   displayName: 'shop',
   defaultsLine: source == AgentSource.depot
-      ? 'Defaults: OpenCode installed in isolation · disposable folder · '
-            'shared kernel · ask in the app · no saved model server · '
-            'profile default'
-      : 'Defaults: OpenCode on this computer · disposable folder · shared '
-            'kernel · ask in the app · no saved model server · profile '
-            'default',
+      ? 'Defaults: OpenCode installed in isolation · Working copy · '
+            'Namespaces (shared kernel) · ask in the app · no saved model '
+            'server · profile default'
+      : 'Defaults: OpenCode on this computer · Working copy · Namespaces '
+            '(shared kernel) · ask in the app · no saved model server · '
+            'profile default',
   diagnostics: <Diagnostic>[
     if (source == AgentSource.depot) freshAgent008 else _missing('opencode'),
   ],
@@ -96,9 +97,9 @@ StartProposal freshProposal({
       ),
     ]),
     _field('folder_mode', 'disposable', <ProposalOption>[
-      _option('disposable', 'disposable folder'),
-      _option('rw', 'folder read-write'),
-      _option('ro', 'folder read-only'),
+      _option('disposable', 'Working copy'),
+      _option('rw', 'Direct into the project folder'),
+      _option('ro', 'Read only'),
     ]),
     // Je Stufe eine Option mit ihrem Namen als Wert (GitHub #156); die
     // Kernel-Richtlinie gibt es unter Linux nicht.

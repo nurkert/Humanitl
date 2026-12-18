@@ -503,8 +503,9 @@ impl SourceLock {
         if source != Locked::SOURCE {
             return Err(Diagnostic::builder(AGENT_010, Severity::Error)
                 .why(format!(
-                    "the company lock {by} fixes an agent source to {}; a policy may only fix \
-                     it to the isolated installation, so this lock is refused",
+                    "the company lock {by} fixes an agent source to `{}`, the source on this \
+                     computer; a lock may only fix it to the isolated installation, so this lock \
+                     is refused",
                     source.as_str()
                 ))
                 .build());
@@ -645,7 +646,7 @@ pub fn refuse_locked_write(
     if lock.is_empty() || value.map(str::trim) != Some(AgentSource::Host.as_str()) {
         return Ok(());
     }
-    let what = format!("setting {path} to host");
+    let what = format!("setting {path} to `host`, the source on this computer,");
     if path == "agents.source" {
         let first = lock
             .all

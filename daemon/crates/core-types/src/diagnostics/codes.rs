@@ -1947,8 +1947,8 @@ registry! {
     /// refuses a write of any key a company policy fixes to one value, through
     /// `SetConfig` or `humanitl config set` (HUM-534).
     AGENT_010 => "agent", "Agent source fixed by a company lock", "#agent_010",
-        "A company lock fixes the source of this agent to the isolated installation. Starting it from the host and setting its source back to `host` are refused, on every way: a start, `humanitl agents source`, `humanitl config set`, the settings of the app and `ChangeSetting`. A policy may only name the isolated installation; one that names the host is refused itself. The same code refuses a write of any other setting a company lock fixes to one value, through `SetConfig` or `humanitl config set`; such a setting is read only in every client, and the sentence names the key and the policy.",
-        "None. The policy decides; ask whoever manages it.";
+        "A company lock fixes the source of this agent to the isolated installation. Starting the program on this computer and setting its source back to `host` (on this computer) are refused, on every way: a start, `humanitl agents source`, `humanitl config set`, the settings of the app and `ChangeSetting`. A lock may only name the isolated installation; one that names the source on this computer is refused itself. The same code refuses a write of any other setting a company lock fixes to one value, through `SetConfig` or `humanitl config set`; such a setting is read only in every client, and the sentence names the key and the lock.",
+        "None. Your company decides; ask whoever manages its settings.";
     /// The depot of the agent cannot be used: a directory or file of it is
     /// owned by another user, writable by others, a symbolic link leads out of
     /// the depot, a version directory holds something else than regular files,

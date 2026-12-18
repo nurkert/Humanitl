@@ -175,15 +175,14 @@ exclude = []
 # an agent program it is "on this computer" (docs/GLOSSARY.md, "Concepts").
 # `words` makes it an old word on this surface alone. The identifier `host`
 # (`agents.<id>.source = "host"`) is compared and matched in the code and
-# stays. `table = false`: the other texts of the proposal (the reasons of a
-# lock still say "company policy") are not swept yet, so only `words` counts.
+# stays. Since #208 the whole replacement table counts here as well, beside
+# `words`.
 [surfaces.proposal]
 status = "enforced"
 language = "en"
 kind = "rust"
 include = ["daemon/crates/ipc/src/projects/proposal.rs", "daemon/crates/ipc/src/projects/proposal/**/*.rs"]
 exclude = []
-table = false
 
 [surfaces.proposal.words]
 host = { new = "on this computer", reason = "the source of an agent program, not the host of a decision target" }

@@ -459,7 +459,7 @@ void main() {
       ..agentsRefusals[AgentsOpKind.setSource] = const Diagnostic(
         code: 'AGENT_010',
         severity: Severity.error,
-        why: 'a company policy fixes the source',
+        why: 'your company fixes the source',
       );
     await _pump(tester, client);
     await _tap(tester, 'start-agent-setup-$_id');
@@ -648,7 +648,7 @@ void main() {
                 Diagnostic(
                   code: 'SANDBOX_045',
                   severity: Severity.blocking,
-                  why: 'the kernel level needs /dev/kvm',
+                  why: 'the isolation level "Own kernel" needs /dev/kvm',
                 ),
               ],
             ),

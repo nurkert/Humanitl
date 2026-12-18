@@ -1893,7 +1893,7 @@
   "diagAGENT009Title": "Isoliert installierter Agent nicht angemeldet",
   "diagAGENT009Why": "Dieser Agent ist isoliert installiert, aber für ihn ist keine Anmeldung gespeichert. Der Agent startet und fragt nach einer Anmeldung.",
   "diagAGENT010Title": "Quelle des Agenten von deiner Firma festgelegt",
-  "diagAGENT010Why": "Deine Firma hat die Quelle dieses Agenten auf isoliert installiert gesperrt. Ein Start vom Rechner und das Zurückstellen der Quelle werden abgelehnt.",
+  "diagAGENT010Why": "Deine Firma hat die Quelle dieses Agenten auf isoliert installiert gesperrt. Ein Start des Programms auf diesem Rechner und das Zurückstellen der Quelle werden abgelehnt.",
   "diagAGENT013Title": "Isolierte Installation der Agenten unbrauchbar",
   "diagAGENT013Why": "Die isolierte Installation der Agenten hat eine Prüfung nicht bestanden: Ein Eintrag gehört einem anderen Nutzer, andere dürfen hineinschreiben, ein Verweis führt hinaus, oder seine Konfiguration ist zu groß für die Kopie in die Session.",
   "diagAGENT015Title": "Agent oder Sandbox ohne isolierte Installation",

@@ -290,8 +290,9 @@ mixin FakeStartProposal on FakeProjects {
               if (proposalMissingAgents.contains(id))
                 _blocking(
                   'AGENT_001',
-                  '$id is neither on PATH on the host nor in the agent '
-                      'depot',
+                  '$id is not on this computer: neither in the PATH of the '
+                      'background service nor in the program folders of the '
+                      'user',
                 ),
             ],
           ),
@@ -378,8 +379,11 @@ mixin FakeStartProposal on FakeProjects {
             if (!proposalKernelAvailable)
               _blocking(
                 'SANDBOX_045',
-                'the kernel level needs /dev/kvm, and this system has '
-                    'none',
+                'the isolation level "Own kernel" needs /dev/kvm for '
+                    'hardware virtualization, and there is none: '
+                    'virtualization is off in the firmware, or the module of '
+                    'the processor is not loaded; nothing starts, and no '
+                    'other backend takes over',
               ),
           ],
         ),
@@ -488,7 +492,7 @@ mixin FakeStartProposal on FakeProjects {
           ? null
           : SettingsLock(
               lockedBy: lockedBy,
-              reason: 'the company policy fixes ${keys.first} to $fallback',
+              reason: 'your company fixes ${keys.first} to $fallback',
             ),
       options: <ProposalOption>[
         for (final (
@@ -517,7 +521,7 @@ mixin FakeStartProposal on FakeProjects {
       if (lockedBy != null && value != fallback && pairs.isNotEmpty)
         _blocking(
           'CONFIG_003',
-          'the company policy $lockedBy fixes ${pairs.first.key} to '
+          'the company lock $lockedBy fixes ${pairs.first.key} to '
               '$fallback; this option is not available',
         ),
     ];
@@ -548,7 +552,7 @@ mixin FakeStartProposal on FakeProjects {
                 reasons: <Diagnostic>[
                   _blocking(
                     'AGENT_009',
-                    '$value is not installed in the agent depot',
+                    '$value is not installed in isolation',
                   ),
                 ],
               ),
@@ -575,12 +579,13 @@ mixin FakeStartProposal on FakeProjects {
       if (lockedBy != null)
         _blocking(
           'AGENT_010',
-          'the company policy $lockedBy fixes the source of the agent '
-              '$agentId to the depot; the source on this computer is refused',
+          'the company lock $lockedBy fixes the source of the agent '
+              '$agentId to the isolated installation; the source on this '
+              'computer is refused',
         ),
     ];
     final List<Diagnostic> depotReasons = <Diagnostic>[
-      _blocking('AGENT_013', '$agentId is not installed in the agent depot'),
+      _blocking('AGENT_013', '$agentId is not installed in isolation'),
     ];
     ProposalOption option(
       String source,
@@ -609,7 +614,7 @@ mixin FakeStartProposal on FakeProjects {
           ? null
           : SettingsLock(
               lockedBy: lockedBy,
-              reason: 'the company policy fixes $key to depot',
+              reason: 'your company fixes $key to depot',
             ),
       options: <ProposalOption>[
         option('host', 'on this computer', hostReasons),
