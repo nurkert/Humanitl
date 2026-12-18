@@ -217,4 +217,8 @@ const List<String> goldenNames = <String>[
   // geöffnetem „Details".
   'start_agent_setup_failure_card',
   'start_agent_setup_failure_card_details',
+  // GitHub #247: der Schritt eines laufenden Laufs in der Sprache der
+  // Oberfläche, im vierten Bildschirm und an der Karte der Einstellungen.
+  'onboarding_install_step_1000',
+  'settings_agents_run_step',
 ];

@@ -5580,5 +5580,11 @@
   "onboardingUpdatesInstallHosts": "An update between sessions contacts:",
   "@onboardingUpdatesInstallHosts": {"description": "First-run flow (GitHub #223): line over the list of the hosts an update may download from, shown while Install between sessions is chosen or locked."},
   "onboardingReadySettingsLocked": "Change the other settings in Settings; your company fixed the agent updates.",
-  "@onboardingReadySettingsLocked": {"description": "First-run flow (GitHub #223): ready screen, the last line instead of onboardingReadySettings when a company policy locks agents.auto_update."}
+  "@onboardingReadySettingsLocked": {"description": "First-run flow (GitHub #223): ready screen, the last line instead of onboardingReadySettings when a company policy locks agents.auto_update."},
+  "agentRunStepRunInstaller": "Running the installer of {agent}",
+  "@agentRunStepRunInstaller": {"description": "Progress of a running install or update (GitHub #247), step run_installer: the vendor's installer runs in its sandbox. Shown on screen 4 of the first-run flow and in the agent run panel of Settings.", "placeholders": {"agent": {"type": "String", "example": "pi"}}},
+  "agentRunStepCheckFiles": "Checking the files of {agent}",
+  "@agentRunStepCheckFiles": {"description": "Progress of a running install or update (GitHub #247), step check_files: the background service checks what the run left (result, signature or checksums, the program tree).", "placeholders": {"agent": {"type": "String", "example": "pi"}}},
+  "agentRunStepStoreVersion": "Storing {agent} {version} in the isolated installation",
+  "@agentRunStepStoreVersion": {"description": "Progress of a running install or update (GitHub #247), step store_version: the background service stores the checked version and switches to it.", "placeholders": {"agent": {"type": "String", "example": "pi"}, "version": {"type": "String", "example": "0.9.1"}}}
 }

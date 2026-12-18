@@ -233,4 +233,10 @@ void main() {
     constraints: _small,
     builder: (GoldenVariant variant) => _screen(variant, readyUpdatesLocked),
   );
+  // GitHub #247: the step of a running install in the interface language.
+  goldenVariants(
+    'onboarding_install_step_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, installCheckingFiles),
+  );
 }

@@ -310,6 +310,41 @@ void main() {
       expect(row.progress, OnboardingAgentProgress.installing);
       expect(row.progressLine, 'Downloading 18 of 42 MB');
       expect(row.progressFraction, isNull);
+      expect(row.progressStep, isNull);
+    });
+
+    // GitHub #247: the step of a running run comes to the row; a finished
+    // run leaves none.
+    test('progressStep of a running install, none after it', () {
+      const AgentRunStep step = AgentRunStep(
+        key: 'check_files',
+        values: <String, String>{'agent': 'pi'},
+      );
+      expect(
+        _row(
+          _with(
+            maintenance: const AgentMaintenance(
+              task: AgentRunTask.install,
+              state: AgentRunState.running,
+              progress: 'Checking the files of pi',
+              step: step,
+            ),
+          ),
+        ).progressStep,
+        step,
+      );
+      expect(
+        _row(
+          _with(
+            maintenance: const AgentMaintenance(
+              task: AgentRunTask.install,
+              state: AgentRunState.done,
+              step: step,
+            ),
+          ),
+        ).progressStep,
+        isNull,
+      );
     });
 
     test('signIn of a running sign-in takes the first openable address', () {

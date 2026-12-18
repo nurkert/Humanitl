@@ -19,7 +19,9 @@
 //!   the version pinned (HUM-519).
 //! - [`host_programs`]: the programs of the host an install run needs,
 //!   looked up before the run starts (`AGENT_021`, GitHub #188);
-//!   [`run_output`] keeps the end of a failed run's output for `AGENT_011`.
+//!   [`run_output`] keeps the end of a failed run's output for `AGENT_011`;
+//!   [`run_step`] names the step a running install or update is at
+//!   (GitHub #247).
 //! - [`adopt`]: the takeover of a run's result: tree checks, manifest,
 //!   `program/<version>/` and the switch of `current`, with a journal.
 //! - [`verify`]: the vendor's signature, checked by the daemon with the
@@ -54,6 +56,7 @@ pub mod login_url;
 pub mod maintenance;
 pub mod recipe;
 pub mod run_output;
+pub mod run_step;
 pub mod scratch;
 pub mod seal;
 pub mod sign_in;
@@ -82,6 +85,7 @@ pub use self::recipe::{
     VendorVersion, known_agents, known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};
+pub use self::run_step::RunStep;
 pub use self::scratch::Scratch;
 pub use self::store::{Depot, Installed, Manifest, Reservation};
 use crate::agent::AGENT_PROGRAM_DIR;

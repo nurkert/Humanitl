@@ -53,7 +53,11 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
-/// `73` seit der Frage nach Updates der Agenten in der ersten Einrichtung
+/// `74` seit dem Schritt eines laufenden Installations- oder Updatelaufs
+/// (GitHub #247): `AgentMaintenance.step` nennt ihn als Schlüssel mit Werten
+/// neben der englischen Zeile in `progress`, damit ein Client ihn in seiner
+/// Sprache zeigt.
+/// `73` war die Frage nach Updates der Agenten in der ersten Einrichtung
 /// (GitHub #223): `OnboardingStatus.agent_updates` nennt den wirksamen Wert
 /// von `agents.auto_update` und seine Sperre, `OnboardingAgent.version_check_hosts`
 /// je Agent die Hosts, die die Frage nach seiner Version erreichen kann, und
@@ -408,7 +412,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 73;
+pub const PROTO_MINOR: u32 = 74;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).

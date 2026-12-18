@@ -64,6 +64,7 @@ OnboardingAgent agent(
   OnboardingIsolationUnavailable? unavailable,
   OnboardingAgentProgress progress = OnboardingAgentProgress.waiting,
   String progressLine = '',
+  AgentRunStep? progressStep,
   double? progressFraction,
   OnboardingSignIn? signIn,
   Diagnostic? failure,
@@ -95,6 +96,7 @@ OnboardingAgent agent(
   isolationUnavailable: unavailable,
   progress: progress,
   progressLine: progressLine,
+  progressStep: progressStep,
   progressFraction: progressFraction,
   signIn: signIn,
   failure: failure,
@@ -326,6 +328,7 @@ final Map<String, OnboardingView> goldenStates = <String, OnboardingView>{
   'ready': ready,
   'ready_updates': readyUpdates,
   'ready_updates_locked': readyUpdatesLocked,
+  'install_step': installCheckingFiles,
 };
 
 /// Screen 2 after a refused `finish` (GitHub #234): the reason in one calm
@@ -426,3 +429,21 @@ final OnboardingView readyUpdatesLocked = _view(
     lockedBy: '/etc/humanitl/policy.toml',
   ),
 );
+
+/// Screen 4 while the background service checks the files of a finished
+/// install (GitHub #247): the step comes as a key with values next to the
+/// English line, and the row shows it in the interface language.
+final OnboardingView installCheckingFiles = _install(<OnboardingAgent>[
+  _ready('claude'),
+  agent(
+    'codex',
+    selected: true,
+    progress: OnboardingAgentProgress.installing,
+    progressLine: 'Checking the files of Codex',
+    progressStep: const AgentRunStep(
+      key: 'check_files',
+      values: <String, String>{'agent': 'Codex'},
+    ),
+  ),
+  agent('pi', selected: true),
+]);

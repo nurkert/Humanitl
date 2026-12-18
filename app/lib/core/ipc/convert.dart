@@ -1339,6 +1339,15 @@ extension AgentMaintenanceToDomain on pb.AgentMaintenance {
                 : null,
           )
         : null,
+    step: hasStep() && step.key.isNotEmpty
+        ? AgentRunStep(
+            key: step.key,
+            values: Map<String, String>.unmodifiable(<String, String>{
+              for (final pb.AgentRunStepValue value in step.values)
+                value.name: value.value,
+            }),
+          )
+        : null,
   );
 }
 

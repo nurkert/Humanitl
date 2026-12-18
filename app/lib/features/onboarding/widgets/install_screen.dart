@@ -18,6 +18,7 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ui/agents/agent_run_step.dart';
 import '../../../core/ui/secret_field.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
@@ -321,12 +322,13 @@ class _Installing extends StatelessWidget {
               ),
             ),
           ),
-        if (agent.progressLine.isNotEmpty)
-          Text(
-            agent.progressLine,
-            key: ValueKey<String>('$prefix-line'),
-            style: tokens.typography.mono11.tinted(tokens.colors.fg2),
-          ),
+        // Ein bekannter Schritt in der Sprache der Oberfläche, sonst die
+        // englische Zeile des Hintergrunddiensts wie bisher (GitHub #247).
+        AgentRunProgressLine(
+          step: agent.progressStep,
+          english: agent.progressLine,
+          textKey: ValueKey<String>('$prefix-line'),
+        ),
       ],
     );
   }

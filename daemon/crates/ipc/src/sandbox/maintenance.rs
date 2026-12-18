@@ -67,7 +67,7 @@ use humanitl_sandbox::agent::depot::maintenance::{
 };
 use humanitl_sandbox::agent::depot::{
     Committed, DepotSession, KnownAgent, Maintenance, MaintenanceRequest, MaintenanceRun,
-    MaintenanceTask, ReservedAgent, RunEnd, RunTail,
+    MaintenanceTask, ReservedAgent, RunEnd, RunStep, RunTail,
 };
 use humanitl_sandbox::{LaunchOptions, MountPolicy, OutputChunk, SandboxProfile, SessionContext};
 use tokio::sync::mpsc;
@@ -227,11 +227,15 @@ impl SandboxService {
     /// Der letzte Wartungslauf je Agent in diesem Daemon; ein laufender
     /// trägt seine letzte Zeile als Fortschritt (GitHub #231) und eine
     /// laufende Anmeldung ihren Gerätecode (GitHub #236), beide bereinigt
-    /// und mit jedem Geheimnis maskiert, das der Daemon kennt.
+    /// und mit jedem Geheimnis maskiert, das der Daemon kennt. Eine laufende
+    /// Installation oder ein laufendes Update nennt dazu seinen Schritt
+    /// (GitHub #247); die Zeile ist dann die des Schritts
+    /// ([`RunStep::line`]).
     #[must_use]
     pub fn maintenance_runs(&self) -> std::collections::BTreeMap<String, v1::AgentMaintenance> {
         let mut runs = lock(&self.inner.maintenance).clone();
         let tails = lock(&self.inner.run_tails).clone();
+        let steps = lock(&self.inner.run_steps).clone();
         let masks = self
             .inner
             .recorder
@@ -247,8 +251,12 @@ impl SandboxService {
             if let Some(code) = run.device_code.as_mut() {
                 mask_device_code(code, &masks);
             }
-            if let Some(tail) = tails.get(agent) {
-                run.progress = lock(tail).last_line(&masks).unwrap_or_default();
+            let line = tails.get(agent).map(|tail| lock(tail).last_line(&masks));
+            if let Some(step) = steps.get(agent) {
+                run.progress = step.line(line.flatten());
+                run.step = Some(step_to_proto(step));
+            } else if let Some(line) = line {
+                run.progress = line.unwrap_or_default();
             }
         }
         runs
@@ -269,6 +277,21 @@ impl SandboxService {
     /// kennt.
     pub async fn cancel_maintenance(&self, agent: &str) -> Result<(), Diagnostic> {
         Arc::clone(&self.inner).cancel_maintenance(agent).await
+    }
+}
+
+/// Der Schritt eines Laufs, wie der Vertrag ihn nennt (GitHub #247).
+fn step_to_proto(step: &RunStep) -> v1::AgentRunStep {
+    v1::AgentRunStep {
+        key: step.key().to_owned(),
+        values: step
+            .values()
+            .into_iter()
+            .map(|(name, value)| v1::AgentRunStepValue {
+                name: name.to_owned(),
+                value: value.to_owned(),
+            })
+            .collect(),
     }
 }
 
@@ -641,6 +664,33 @@ pub(super) struct Staged {
 }
 
 impl Inner {
+    /// Der erste Schritt eines Laufs (GitHub #247): `run_installer` für
+    /// Installation und Update; ein Lauf ohne Schritte (Anmeldung,
+    /// Konfiguration) lässt keinen Schritt eines früheren stehen.
+    fn remember_first_step(&self, agent: &str, job: &Job) {
+        let mut steps = lock(&self.run_steps);
+        match job {
+            Job::Install(run) => {
+                steps.insert(agent.to_owned(), RunStep::run_installer(run.agent()));
+            }
+            Job::Agent(_) => {
+                steps.remove(agent);
+            }
+        }
+    }
+
+    /// Was die Übernahme eines Laufs von `agent` mit jedem ihrer Schritte
+    /// tut (GitHub #247): Er steht ab da im Status, bis der nächste kommt.
+    fn step_reporter(
+        self: &Arc<Self>,
+        agent: &'static str,
+    ) -> impl FnMut(RunStep) + Send + 'static {
+        let inner = Arc::clone(self);
+        move |step| {
+            lock(&inner.run_steps).insert(agent.to_owned(), step);
+        }
+    }
+
     /// Its end is also the progress of the run while it goes (GitHub #231);
     /// a run that keeps none leaves no progress of an earlier one.
     fn remember_progress(&self, agent: &str, kept: &KeptOutput) {
@@ -715,6 +765,7 @@ impl Inner {
         // (GitHub #188); a login's and a configuration's never does.
         let (launch_tx, kept) = keep_run_output(staged.job.output_tail(), launch_tx);
         self.remember_progress(entry.id, &kept);
+        self.remember_first_step(entry.id, &staged.job);
         // A sign-in that ends in a token (GitHub #191): its catcher reads
         // first, so every later reader sees the token masked.
         let (launch_tx, caught) = self.catch_sign_in(&staged, launch_tx)?;
@@ -1066,10 +1117,14 @@ impl Inner {
             .map(humanitl_recorder::Recorder::masks)
             .unwrap_or_default();
         let end = kept.run_end(code, failed, &masks);
-        let committed = tokio::task::spawn_blocking(move || run.commit(&end))
-            .await
-            .map_err(|error| joined_failed(&error))
-            .and_then(|result| result);
+        // Each step of the takeover stands in the status before it begins
+        // (GitHub #247).
+        let mut report = self.step_reporter(agent);
+        let committed =
+            tokio::task::spawn_blocking(move || run.commit_reporting(&end, &mut report))
+                .await
+                .map_err(|error| joined_failed(&error))
+                .and_then(|result| result);
         match committed {
             Ok(committed) => {
                 let task = outcome.task.clone();
@@ -1597,6 +1652,108 @@ mod tests {
             }
             inner.drop_stale_cancel(agent);
             assert!(lock(&inner.run_phases).is_empty());
+        }
+
+        /// GitHub #247: Eine laufende Installation nennt ihren Schritt mit
+        /// Schlüssel und Werten neben der englischen Zeile. Solange das
+        /// Installationsprogramm läuft, ist die Zeile seine letzte; in der
+        /// Übernahme ist sie der Satz des Schritts. Ein Lauf ohne Schritt
+        /// (Anmeldung) behält die Zeile wie bisher und nennt keinen, ein
+        /// beendeter nennt keinen, und eine Anmeldung nimmt den Schritt
+        /// eines früheren Laufs heraus.
+        ///
+        /// Der Schritt der Übernahme kommt über `step_reporter`, denselben
+        /// Melder, den `accompany_run` an `commit_reporting` gibt. Dass
+        /// `accompany_run` ihn wirklich übergibt, prüft dieser Test nicht
+        /// (dafür bräuchte er einen ganzen Lauf in einer Sandbox); dass
+        /// `commit_reporting` meldet, prüft
+        /// `the_takeover_reports_its_steps` in der Sandbox-Crate.
+        ///
+        /// Mutationsbeweis: Setzt `maintenance_runs` `step` nicht, schreibt
+        /// `step_reporter` nichts in `run_steps`, oder nimmt
+        /// `remember_first_step` für eine Anmeldung nichts heraus, ist der
+        /// Test rot.
+        #[test]
+        fn a_running_install_names_its_step() {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().canonicalize().unwrap();
+            let service = bare_service(&home);
+            let inner = &service.inner;
+            let agent = known_agents()
+                .iter()
+                .find(|agent| {
+                    agent.recipe.is_some_and(|recipe| {
+                        recipe.login_run.is_some()
+                            && recipe.credential_format.is_some()
+                            && recipe.credential_file.is_some()
+                    })
+                })
+                .expect("a known agent logs in in isolation");
+            let id = agent.id;
+            let name = agent.display_name;
+            let mut tail = RunTail::new();
+            tail.push(b"Downloading 18 of 42 MB\n");
+            lock(&inner.run_tails).insert(id.to_owned(), Arc::new(Mutex::new(tail)));
+            lock(&inner.maintenance).insert(
+                id.to_owned(),
+                v1::AgentMaintenance {
+                    sandbox_id: "s7".to_owned(),
+                    task: "install".to_owned(),
+                    state: STATE_RUNNING.to_owned(),
+                    ..v1::AgentMaintenance::default()
+                },
+            );
+            lock(&inner.run_steps).insert(id.to_owned(), RunStep::run_installer(agent));
+            let run = service.maintenance_runs().remove(id).unwrap();
+            assert_eq!(run.progress, "Downloading 18 of 42 MB");
+            let step = run.step.expect("a running install names its step");
+            assert_eq!(step.key, "run_installer");
+            assert_eq!(
+                step.values,
+                vec![v1::AgentRunStepValue {
+                    name: "agent".to_owned(),
+                    value: name.to_owned(),
+                }]
+            );
+
+            // The takeover: its own sentence, not the installer's last line,
+            // reported through the same reporter the takeover gets.
+            let mut report = inner.step_reporter(id);
+            report(RunStep::StoreVersion {
+                agent: name.to_owned(),
+                version: "1.2.3".to_owned(),
+            });
+            let run = service.maintenance_runs().remove(id).unwrap();
+            assert_eq!(
+                run.progress,
+                format!("Storing {name} 1.2.3 in the isolated installation")
+            );
+            let step = run.step.unwrap();
+            assert_eq!(step.key, "store_version");
+            assert_eq!(step.values.len(), 2);
+
+            // A finished run names no step.
+            if let Some(run) = lock(&inner.maintenance).get_mut(id) {
+                STATE_DONE.clone_into(&mut run.state);
+            }
+            assert_eq!(service.maintenance_runs()[id].step, None);
+
+            // A sign-in takes the step of the install out.
+            let paths = paths_in(&home);
+            installed_by_hand(&paths, agent);
+            let login = account::prepare(
+                &paths,
+                agent,
+                MaintenanceTask::Login,
+                SessionId::new(),
+                None,
+            )
+            .unwrap_or_else(|found| panic!("{found:?}"));
+            inner.remember_first_step(id, &Job::Agent(Box::new(login)));
+            lock(&inner.maintenance).insert(id.to_owned(), running_login("s8"));
+            let run = service.maintenance_runs().remove(id).unwrap();
+            assert_eq!(run.step, None);
+            assert_eq!(run.progress, "Downloading 18 of 42 MB");
         }
 
         /// Review von GitHub #236: Ein Code, den der Agent ausgibt, bevor
