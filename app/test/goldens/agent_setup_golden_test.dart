@@ -10,10 +10,16 @@
 // den vier Varianten aus
 // `support/golden_variants.dart`.
 //
+// Dazu die Fehlkarte einer gescheiterten Installation allein (GitHub #248):
+// Titel und Grund in der Sprache der Oberfläche, geschlossen und mit
+// geöffnetem „Details", hinter dem der Satz des Hintergrunddienstes, Code,
+// Dokumentation und Fix stehen.
+//
 // Erneuern mit `make goldens-update`.
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/misc.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/client_providers.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
@@ -21,6 +27,7 @@ import 'package:humanitl/core/time/now.dart';
 import 'package:humanitl/features/start/providers/agent_setup.dart';
 import 'package:humanitl/features/start/setup/setup_steps.dart';
 import 'package:humanitl/features/start/start_screen.dart';
+import 'package:humanitl/features/start/widgets/setup/install_failure.dart';
 
 import '../harness/fixed_now.dart';
 import 'support/golden_variants.dart';
@@ -156,6 +163,48 @@ const Diagnostic _llm012 = Diagnostic(
   why: 'no model server is set for OpenCode',
 );
 
+/// The failure card of an install whose checksum did not match (#248).
+Widget _failureCard(GoldenVariant variant) => goldenFrame(
+  variant: variant,
+  background: variant.tokens.colors.bg0,
+  padding: const EdgeInsets.all(20),
+  child: Align(
+    alignment: Alignment.topLeft,
+    child: SizedBox(
+      width: 560,
+      child: InstallFailure(
+        agent: 'opencode',
+        agentName: 'OpenCode',
+        run: const AgentMaintenance(
+          task: AgentRunTask.install,
+          state: AgentRunState.failed,
+          diagnostics: <Diagnostic>[
+            Diagnostic(
+              code: 'AGENT_011',
+              severity: Severity.error,
+              why:
+                  'the checksum of opencode-linux-x64.tar.gz did not match '
+                  '(exit status 1)',
+              docsUrl: 'https://humanitl.de/docs/agents#install',
+              fix: FixAction.copyCommand(command: 'humanitl doctor'),
+            ),
+          ],
+        ),
+        onRetry: () {},
+      ),
+    ),
+  ),
+);
+
+/// Die Karte mit geöffnetem „Details".
+Future<void> _openDetails(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.byKey(const ValueKey<String>('agent-setup-failure-details-toggle')),
+  );
+  await tester.pumpAndSettle();
+}
+
 void main() {
   goldenVariants(
     'start_agent_setup_inference_1000',
@@ -229,5 +278,20 @@ void main() {
     constraints: const BoxConstraints.tightFor(width: 1400, height: 800),
     builder: (GoldenVariant variant) =>
         _window(variant, depot: _opencode(), step: SetupStepId.update),
+  );
+
+  // Die Höhen tragen das Deutsche im CI-Modus, der Text als Blöcke malt und
+  // dabei mehr Zeilen braucht als echte Schrift.
+  goldenVariants(
+    'start_agent_setup_failure_card',
+    constraints: const BoxConstraints.tightFor(width: 600, height: 340),
+    builder: _failureCard,
+  );
+
+  goldenVariants(
+    'start_agent_setup_failure_card_details',
+    constraints: const BoxConstraints.tightFor(width: 600, height: 480),
+    pumpBeforeTest: _openDetails,
+    builder: _failureCard,
   );
 }

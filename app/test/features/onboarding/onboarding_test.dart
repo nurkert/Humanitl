@@ -9,9 +9,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ui/diagnostic_reason_text.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/features/onboarding/onboarding_flow.dart';
-import 'package:humanitl/features/onboarding/widgets/refusal_line.dart';
 import 'package:humanitl/l10n/l10n.dart';
 
 import '../../goldens/support/golden_variants.dart';
@@ -730,7 +730,7 @@ void main() {
 
   // Die ruhigen Zeilen sprechen die Sprache der Oberfläche; der Satz des
   // Daemons steht erst hinter „Details" (GitHub #238). Mutationsbeweis: in
-  // `OnboardingReasonText.of` `cause: text.why` durch `cause: own` ersetzt,
+  // `DiagnosticReasonText.of` `cause: text.why` durch `cause: own` ersetzt,
   // und die deutsche Zeile trägt den englischen Satz, die Tests sind rot;
   // `DetailsDisclosure` in `OnboardingReason` entfernt, und „Details" fehlt;
   // die eigenen `shortcuts` von `DetailsDisclosure` geleert, und `Enter`
@@ -848,7 +848,7 @@ void main() {
       expect(codes, isNotEmpty);
       for (final AppLocalizations l10n in <AppLocalizations>[en, de]) {
         for (final String code in codes) {
-          final OnboardingReasonText text = OnboardingReasonText.of(
+          final DiagnosticReasonText text = DiagnosticReasonText.of(
             Diagnostic(code: code, severity: Severity.error, why: 'raw'),
             l10n,
           );

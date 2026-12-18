@@ -198,7 +198,11 @@ void main() {
       reason: 'neither AGENT_008 nor AGENT_011 stands as a second card',
     );
     expect(find.byKey(const Key('agent-setup-failure-cause')), findsOneWidget);
-    expect(find.text('the checksum did not match'), findsOneWidget);
+    expect(
+      find.text('the checksum did not match'),
+      findsNothing,
+      reason: 'the service sentence waits behind Details (#248)',
+    );
     expect(find.text('Nothing was taken over.'), findsOneWidget);
     expect(find.byKey(const Key('agent-setup-retry')), findsOneWidget);
     expect(
@@ -221,8 +225,9 @@ void main() {
         w.fix is FixActionCopyCommand &&
         (w.fix! as FixActionCopyCommand).command == failedAction;
     expect(find.byWidgetPredicate(repeatsFailedAction), findsNothing);
-    await _tap(tester, 'agent-setup-failure-details');
+    await _tap(tester, 'agent-setup-failure-details-toggle');
     expect(find.byKey(const Key('agent-setup-failure-detail')), findsOne);
+    expect(find.text('the checksum did not match'), findsOneWidget);
     expect(find.byWidgetPredicate(repeatsFailedAction), findsNothing);
     expect(find.text('Copy command'), findsNothing);
 

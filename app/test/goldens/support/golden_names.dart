@@ -213,4 +213,8 @@ const List<String> goldenNames = <String>[
   'onboarding_ready_updates_1000',
   'onboarding_ready_updates_1440',
   'onboarding_ready_updates_locked_1000',
+  // GitHub #248: die Fehlkarte der geführten Einrichtung, geschlossen und mit
+  // geöffnetem „Details".
+  'start_agent_setup_failure_card',
+  'start_agent_setup_failure_card_details',
 ];

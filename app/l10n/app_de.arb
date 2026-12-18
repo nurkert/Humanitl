@@ -2324,8 +2324,6 @@
   "agentSetupFailedInstall": "Installation von {agent} fehlgeschlagen",
   "agentSetupFailedLogin": "Anmeldung bei {agent} fehlgeschlagen",
   "agentSetupRetry": "Erneut versuchen",
-  "agentSetupShowDetails": "Details anzeigen",
-  "agentSetupHideDetails": "Details ausblenden",
   "firstStartIntroNoAgent": "Erster Start in diesem Ordner.",
   "firstStartAgentNotInstalled": "{agent} ist noch nicht installiert.",
   "startUpdateCheck": "Nach Updates suchen",

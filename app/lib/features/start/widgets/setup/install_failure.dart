@@ -1,19 +1,22 @@
 /// The one card of a failed install or sign-in in the guided agent setup
 /// (#189).
 ///
-/// What failed, the cause as the background service names it (its own
-/// sentence, which carries exit status and last output), and that
-/// nothing was taken over; then "Try again" as the one primary action and
-/// "Show details" for code, documentation and a fix of the daemon. A fix
-/// that only repeats the action that just failed (`humanitl agents install
-/// opencode` after a failed install) is not offered: it would lead back
-/// into the same failure.
+/// What failed, the title and cause of the finding in the language of the
+/// interface (#248, as the first-run flow since #238), and that nothing was
+/// taken over; then the quiet "Details" of [DetailsDisclosure] with the
+/// background service's own sentence, which carries exit status and last
+/// output, and code, documentation and a fix of the daemon; and "Try again"
+/// as the one action. A fix that only repeats the action that just failed
+/// (`humanitl agents install opencode` after a failed install) is not
+/// offered: it would lead back into the same failure.
 library;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../../core/domain/domain.dart';
 import '../../../../core/ui/agents/agent_inset.dart';
+import '../../../../core/ui/details_disclosure.dart';
+import '../../../../core/ui/diagnostic_reason_text.dart';
 import '../../../../core/ui/fix_control.dart';
 import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
@@ -60,8 +63,6 @@ class InstallFailure extends StatefulWidget {
 }
 
 class _InstallFailureState extends State<InstallFailure> {
-  bool _details = false;
-
   /// "Try again" takes the focus when the card appears, so Enter retries.
   final FocusNode _retry = FocusNode(debugLabel: 'agent-setup-retry');
 
@@ -89,19 +90,16 @@ class _InstallFailureState extends State<InstallFailure> {
     final Diagnostic? finding = run.diagnostics.isEmpty
         ? null
         : run.diagnostics.first;
-    final DiagnosticText? text = finding == null
+    // Vorn steht der Befund in der Sprache der Oberfläche; der Satz des
+    // Hintergrunddienstes nennt zwar Exit-Status und letzte Ausgabe, ist
+    // aber Englisch und steht deshalb erst hinter „Details" (#248).
+    final DiagnosticReasonText? text = finding == null
         ? null
-        : DiagnosticL10n.resolve(finding, l10n);
+        : DiagnosticReasonText.of(finding, l10n);
+    final String? sentence = text?.sentence;
     final String failed = failedRunCommand(run.task, widget.agent);
     final FixAction? fix = finding?.fix;
     final bool offerFix = fix != null && !repeatsCommand(fix, failed);
-    final String? docs = finding?.docsUrl;
-    // Der Grund steht, wie der Hintergrunddienst ihn sagt: Nur sein Satz
-    // nennt Exit-Status und letzte Ausgabe des Laufs; der übersetzte
-    // allgemeine Satz wiederholte bloß, dass nichts übernommen wurde.
-    final String cause = finding == null
-        ? ''
-        : (finding.why.isNotEmpty ? finding.why : text!.why);
     return AgentInset(
       key: const Key('agent-setup-failure'),
       child: Column(
@@ -137,13 +135,21 @@ class _InstallFailureState extends State<InstallFailure> {
               ),
             ],
           ),
-          if (cause.isNotEmpty) ...<Widget>[
+          if (text != null) ...<Widget>[
             SizedBox(height: tokens.spacing.x2),
             Text(
-              cause,
-              key: const Key('agent-setup-failure-cause'),
-              style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+              text.title,
+              key: const Key('agent-setup-failure-reason'),
+              style: tokens.typography.ui12.medium.tinted(tokens.colors.fg1),
             ),
+            if (text.cause.isNotEmpty) ...<Widget>[
+              SizedBox(height: tokens.spacing.x1),
+              Text(
+                text.cause,
+                key: const Key('agent-setup-failure-cause'),
+                style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+              ),
+            ],
           ],
           SizedBox(height: tokens.spacing.x2),
           Text(
@@ -151,30 +157,18 @@ class _InstallFailureState extends State<InstallFailure> {
             key: const Key('agent-setup-failure-kept'),
             style: tokens.typography.ui12.tinted(tokens.colors.fg2),
           ),
-          if (_details && finding != null) ...<Widget>[
-            SizedBox(height: tokens.spacing.x3),
-            const HHairline(),
-            SizedBox(height: tokens.spacing.x3),
-            _Details(
-              finding: finding,
-              title: text!.title,
-              docs: docs,
-              fix: offerFix ? fix : null,
+          if (finding != null) ...<Widget>[
+            SizedBox(height: tokens.spacing.x1),
+            // Ein „Details" für alles, was nicht übersetzt ist: der Satz
+            // des Dienstes, Code, Dokumentation und Fix.
+            DetailsDisclosure(
+              keyPrefix: 'agent-setup-failure',
+              lines: <String>[?sentence],
+              more: _Details(finding: finding, fix: offerFix ? fix : null),
             ),
           ],
           AgentInsetActions(
             children: <Widget>[
-              if (finding != null)
-                HButton(
-                  key: const Key('agent-setup-failure-details'),
-                  variant: HButtonVariant.ghost,
-                  onPressed: () => setState(() => _details = !_details),
-                  child: Text(
-                    _details
-                        ? l10n.agentSetupHideDetails
-                        : l10n.agentSetupShowDetails,
-                  ),
-                ),
               HButton(
                 key: const Key('agent-setup-retry'),
                 variant: HButtonVariant.primary,
@@ -190,44 +184,25 @@ class _InstallFailureState extends State<InstallFailure> {
   }
 }
 
-/// Code, title, documentation and a fix that does not repeat the run.
+/// Code, documentation and a fix that does not repeat the run; the title
+/// stands in the card already.
 class _Details extends StatelessWidget {
-  const _Details({
-    required this.finding,
-    required this.title,
-    required this.docs,
-    required this.fix,
-  });
+  const _Details({required this.finding, required this.fix});
 
   final Diagnostic finding;
-  final String title;
-  final String? docs;
   final FixAction? fix;
 
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
-    final String? docs = this.docs;
+    final String? docs = finding.docsUrl;
     return Column(
       key: const Key('agent-setup-failure-detail'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: <Widget>[
-            Text(
-              finding.code,
-              style: tokens.typography.mono11.tinted(tokens.colors.fg2),
-            ),
-            SizedBox(width: tokens.spacing.x2),
-            Expanded(
-              child: Text(
-                title,
-                style: tokens.typography.ui12.tinted(tokens.colors.fg1),
-              ),
-            ),
-          ],
+        Text(
+          finding.code,
+          style: tokens.typography.mono11.tinted(tokens.colors.fg2),
         ),
         if (docs != null && docs.isNotEmpty) ...<Widget>[
           SizedBox(height: tokens.spacing.x1),
