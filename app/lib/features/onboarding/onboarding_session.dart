@@ -242,6 +242,7 @@ final class OnboardingSession {
       isolationUnavailable: agent.isolationUnavailable,
       progress: progress,
       progressLine: agent.progressLine,
+      progressStep: agent.progressStep,
       progressFraction: agent.progressFraction,
       signIn: progress == OnboardingAgentProgress.signingIn
           ? agent.signIn

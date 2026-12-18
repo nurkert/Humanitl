@@ -3260,6 +3260,34 @@ message AgentMaintenance {
   // (GitHub #236, PROTO_MINOR 71), sobald der Agent ihn ausgab; fehlt
   // davor, nach dem Ende des Laufs und fuer jede andere Anmeldung.
   AgentDeviceCode device_code = 11;
+  // Der Schritt eines laufenden Installations- oder Updatelaufs als
+  // Schluessel mit Werten (GitHub #247, PROTO_MINOR 74), neben der
+  // englischen Zeile in `progress`: Ein Client setzt den Satz in seiner
+  // Sprache zusammen und zeigt `progress` nur fuer einen Schluessel, den er
+  // nicht kennt; das Terminal druckt `progress`. Fehlt, wenn der Lauf nicht
+  // mehr geht, und fuer Anmeldung und Konfiguration.
+  AgentRunStep step = 12;
+}
+
+// Ein Schritt eines laufenden Installations- oder Updatelaufs (GitHub #247).
+message AgentRunStep {
+  // Der Schluessel des Schritts: `run_installer` (das Installationsprogramm
+  // laeuft; `progress` ist dann seine letzte Zeile, sobald es eine gab),
+  // `check_files` (der Dienst prueft, was der Lauf ablegte) oder
+  // `store_version` (der Dienst legt die Version ab und schaltet auf sie
+  // um). Ein spaeterer Dienst kann weitere nennen.
+  string key = 1;
+  // Die Werte des Satzes mit dem Namen ihres Platzhalters, etwa `agent`
+  // (der Name zur Anzeige) und `version`.
+  repeated AgentRunStepValue values = 2;
+}
+
+// Ein Wert eines Schritts (GitHub #247).
+message AgentRunStepValue {
+  // Der Name des Platzhalters, etwa `agent`.
+  string name = 1;
+  // Der Wert.
+  string value = 2;
 }
 
 // Der Stand eines Agenten im Depot.

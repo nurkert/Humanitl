@@ -465,6 +465,40 @@ fn an_unsigned_recipe_records_unsigned() {
     assert!(committed.manifest.signed_by.is_empty());
 }
 
+/// GitHub #247: Die Übernahme meldet jeden ihrer Schritte, bevor er beginnt,
+/// mit dem Namen des Agenten und der Version, die sie ablegt. Ein Lauf, der
+/// scheiterte, meldet keinen: Er wird nicht übernommen.
+#[test]
+fn the_takeover_reports_its_steps() {
+    let fixture = Fixture::new();
+    let run = fixture.run(&UNSIGNED, MaintenanceTask::Install, None);
+    let release = fixture.release("2.0.0", None);
+    let ok = fixture.execute(&run, &release);
+    let mut steps = Vec::new();
+    run.commit_reporting_at(ok, "t", &mut |step| steps.push(step))
+        .unwrap();
+    let name = UNSIGNED.display_name.to_owned();
+    assert_eq!(
+        steps,
+        vec![
+            RunStep::CheckFiles {
+                agent: name.clone()
+            },
+            RunStep::StoreVersion {
+                agent: name,
+                version: "2.0.0".to_owned()
+            },
+        ]
+    );
+
+    let failed_run = fixture.run(&UNSIGNED, MaintenanceTask::Update, Some("2.0.1"));
+    let mut none = Vec::new();
+    failed_run
+        .commit_reporting_at(false, "t", &mut |step| none.push(step))
+        .unwrap_err();
+    assert!(none.is_empty(), "{none:?}");
+}
+
 /// A takeover that fails leaves everything under `agents/` byte for byte as
 /// it was (modes and lock files included), with an installed version beside
 /// it.

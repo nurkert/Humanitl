@@ -200,7 +200,10 @@ abstract final class ProtoVersion {
   /// flow reads `OnboardingStatus.agent_updates` and
   /// `OnboardingAgent.version_check_host` and writes the answer with
   /// `SetConfig` (`agents.auto_update`, GitHub #223).
-  static const int minor = 73;
+  /// Raised to 74 with the step of a running install or update: the
+  /// first-run flow and the agent run panel read `AgentMaintenance.step`
+  /// and show a known step in the interface language (GitHub #247).
+  static const int minor = 74;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

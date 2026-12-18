@@ -20,6 +20,7 @@ import '../../../l10n/l10n.dart';
 import 'login_url_opener.dart';
 import 'agent_config_files.dart';
 import 'agent_inset.dart';
+import 'agent_run_step.dart';
 
 /// The run [run] of [entry].
 class AgentRunPanel extends ConsumerStatefulWidget {
@@ -126,6 +127,23 @@ class _AgentRunPanelState extends ConsumerState<AgentRunPanel> {
               },
               onOpenSession: widget.onOpenSession,
             ),
+            // GitHub #247: the step of a running install or update in the
+            // interface language, the background service's English line for
+            // a step this build does not know.
+            if ((run.task == AgentRunTask.install ||
+                    run.task == AgentRunTask.update) &&
+                (run.step != null || run.progress.isNotEmpty))
+              Padding(
+                padding: EdgeInsets.only(
+                  left: 14 + tokens.spacing.x2,
+                  top: tokens.spacing.x1,
+                ),
+                child: AgentRunProgressLine(
+                  step: run.step,
+                  english: run.progress,
+                  textKey: ValueKey<String>('agent-run-progress-$agent'),
+                ),
+              ),
             if (run.loginUrls.isNotEmpty) ..._urls(tokens, l10n, run),
             if (run.callbackPaste) ..._callbackField(tokens, l10n),
           ],

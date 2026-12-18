@@ -4639,3 +4639,65 @@ Programm läuft, und zählt dessen Blicke in `TIMERS`. Ohne Namensraum prüft
 der Test nur Namen und sagt das; mit gesetztem `CI` scheitert er dann. Er
 läuft im Job `rust-test` (`cargo test --workspace`), der
 `kernel.apparmor_restrict_unprivileged_userns` vorher auf 0 setzt.
+
+### 4.68 Aus der Umsetzung der Fortschrittszeilen in der Sprache der App (#247, Folge von #238, 2026-12-18)
+
+**Minor 74.** Ein additives Feld mit zwei Nachrichten, kein neuer
+Befundcode.
+
+**`AgentMaintenance.step`** (Feld 12, `AgentRunStep`): der Schritt eines
+laufenden Installations- oder Updatelaufs als `key` mit `values`
+(`repeated AgentRunStepValue`, je `name` und `value`), neben der englischen
+Zeile `progress`. Er fehlt, sobald der Lauf nicht mehr geht, und für
+Anmeldung und Konfiguration. Die Schlüssel heute: `run_installer` (das
+Installationsprogramm läuft in seiner Sandbox, Wert `agent`), `check_files`
+(der Dienst prüft Ergebnis, Signatur oder Prüfsummen und Baum, Wert
+`agent`) und `store_version` (er legt die Version ab und schaltet auf sie
+um, Werte `agent` und `version`). `agent` ist der Name zur Anzeige aus dem
+Deskriptor, nie die Ausgabe des Laufs; `version` ist die geprüfte Version
+(`version_name_ok`).
+
+**Eine Quelle.** Jeder Schritt ist eine Variante von
+`humanitl_sandbox::agent::depot::RunStep`; Schlüssel (`key`), Werte
+(`values`) und englischer Satz (`english`) kommen aus demselben `match`.
+Die englische Zeile ist im Schritt `run_installer` die letzte abgeschlossene
+Zeile des Installationsprogramms, sobald es eine gab (wie seit #231), sonst
+und in jedem anderen Schritt der Satz des Schritts (`RunStep::line`).
+**Entschieden:** Die Zeile des Anbieters bleibt im Terminal, die App zeigt
+für einen bekannten Schritt nur den eigenen Satz. Die Ausgabe eines
+Anbieters ist fremder Text in fremder Sprache; sie zu übersetzen ist
+unmöglich, sie neben dem deutschen Satz zu zeigen hieße, dass die Zeile
+doch Englisch trägt.
+
+**Wo gemeldet wird.** Der Dienst setzt `run_installer` beim Start eines
+Laufs (`Inner::remember_first_step`; ein Lauf ohne Schritte nimmt einen
+alten heraus), und `MaintenanceRun::commit_reporting` meldet jeden Schritt
+der Übernahme, bevor er beginnt: `check_files` vor dem Lesen des Ergebnisses,
+`store_version` vor dem Ablegen oder dem Umschalten auf eine behaltene
+Version. Eine Version, die schon gilt, meldet kein `store_version`. Ein Lauf,
+der scheiterte, meldet keinen Schritt der Übernahme.
+
+**Ein Schritt ohne Schlüssel fällt auf.** Der Test
+`run_step::tests::every_step_has_a_key_and_both_texts` geht über ein
+Beispiel je Variante (ein erschöpfendes `match` ohne `_` hält die Liste
+vollständig) und verlangt einen eigenen Schlüssel aus Kleinbuchstaben und
+`_`, einen englischen Satz mit jedem Wert und je eine Zeile
+`agentRunStep<Schlüssel in CamelCase>` in `app_en.arb` und `app_de.arb`
+mit genau den Platzhaltern der Werte. Auf der Seite der App verlangt
+`test/core/ui/agent_run_step_test.dart` für jede solche Zeile einen Zweig in
+`agentRunStepText`.
+
+**App.** `agentRunStepText` (`core/ui/agents/agent_run_step.dart`) setzt
+einen bekannten Schlüssel aus ARB zusammen; ein unbekannter Schlüssel und
+ein Schritt ohne die Werte seines Satzes geben `null`, und
+`AgentRunProgressLine` zeigt dann `progress` wie bisher, in Festbreite, weil
+er die Ausgabe eines Programms sein kann; einen bekannten Schritt zeigt sie
+in der Schrift der Oberfläche. Der vierte Bildschirm der ersten Einrichtung
+trägt den Schritt als `OnboardingAgent.progressStep` (nur solange der Lauf
+geht), die Karte eines Agenten in den Einstellungen zeigt die Zeile unter
+der Zustandszeile eines laufenden Installations- oder Updatelaufs
+(Schlüssel `agent-run-progress-<agent>`). Ein Dienst vor Minor 74 sendet
+keinen Schritt; dann steht `progress` da.
+
+**Terminal.** `humanitl setup` und jede andere Ausgabe am Terminal drucken
+weiter `progress`; den Schritt liest das Terminal nicht.

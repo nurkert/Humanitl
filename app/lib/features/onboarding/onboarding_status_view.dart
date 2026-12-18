@@ -74,6 +74,9 @@ OnboardingAgent onboardingAgentOf(OnboardingAgentState agent) {
     // steht der Code einer Geräte-Anmeldung, wie der Hintergrunddienst ihn
     // liefert (maskiert, wo er maskiert).
     progressLine: run != null && run.running ? run.progress : '',
+    // Der Schritt daneben, den die Zeile in der Sprache der Oberfläche
+    // zeigt (GitHub #247).
+    progressStep: run != null && run.running ? run.step : null,
     signIn: progress.signIn,
     failure: progress.failure,
     installed: installed,

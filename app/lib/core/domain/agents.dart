@@ -489,6 +489,44 @@ final class AgentDeviceCode {
   final AgentLoginUrl? address;
 }
 
+/// The step a running install or update is at, mirror of `AgentRunStep`
+/// (GitHub #247): a key and its named values. The app renders a key it knows
+/// in the interface language and shows [AgentMaintenance.progress] for any
+/// other.
+final class AgentRunStep {
+  /// Creates a step.
+  const AgentRunStep({
+    required this.key,
+    this.values = const <String, String>{},
+  });
+
+  /// The key, for example `check_files`.
+  final String key;
+
+  /// The values by the name of their placeholder, for example `agent`.
+  final Map<String, String> values;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AgentRunStep &&
+      other.key == key &&
+      other.values.length == values.length &&
+      values.entries.every(
+        (MapEntry<String, String> entry) =>
+            other.values[entry.key] == entry.value,
+      );
+
+  @override
+  int get hashCode => Object.hash(
+    key,
+    Object.hashAllUnordered(
+      values.entries.map(
+        (MapEntry<String, String> entry) => Object.hash(entry.key, entry.value),
+      ),
+    ),
+  );
+}
+
 /// A changed file of a configuration run, or a file of `config/`, mirror of
 /// `AgentConfigChange`.
 final class AgentConfigChange {
@@ -532,6 +570,7 @@ final class AgentMaintenance {
     this.configChanges = const <AgentConfigChange>[],
     this.progress = '',
     this.deviceCode,
+    this.step,
   });
 
   /// The sandbox of the run; empty when no run was needed.
@@ -571,6 +610,11 @@ final class AgentMaintenance {
   /// null before the agent printed it, after the run and for every other
   /// run.
   final AgentDeviceCode? deviceCode;
+
+  /// The step of a running install or update next to [progress]
+  /// (GitHub #247); null for any other run and from a background service
+  /// before protocol 1.74.
+  final AgentRunStep? step;
 
   /// Whether the run goes on.
   bool get running => state == AgentRunState.running;

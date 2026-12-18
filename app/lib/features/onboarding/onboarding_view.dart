@@ -168,6 +168,7 @@ final class OnboardingAgent {
     this.isolationUnavailable,
     this.progress = OnboardingAgentProgress.waiting,
     this.progressLine = '',
+    this.progressStep,
     this.progressFraction,
     this.signIn,
     this.failure,
@@ -206,8 +207,15 @@ final class OnboardingAgent {
   /// How far it got on the install screen.
   final OnboardingAgentProgress progress;
 
-  /// The current step of a running install, as the install reports it.
+  /// The current step of a running install, as the install reports it:
+  /// the English line of the background service, which the row shows only
+  /// when [progressStep] is null or names a step this build does not know.
   final String progressLine;
+
+  /// The step of a running install or update as a key with values
+  /// (GitHub #247), which the row renders in the interface language; null
+  /// when the background service names none.
+  final AgentRunStep? progressStep;
 
   /// How much of a running install is done, from 0 to 1; null when the
   /// install does not say.
@@ -271,6 +279,7 @@ final class OnboardingAgent {
       other.isolationUnavailable == isolationUnavailable &&
       other.progress == progress &&
       other.progressLine == progressLine &&
+      other.progressStep == progressStep &&
       other.progressFraction == progressFraction &&
       other.signIn == signIn &&
       other.failure == failure &&
@@ -290,6 +299,7 @@ final class OnboardingAgent {
     isolationUnavailable,
     progress,
     progressLine,
+    progressStep,
     progressFraction,
     signIn,
     failure,

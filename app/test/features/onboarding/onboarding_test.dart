@@ -914,4 +914,58 @@ void main() {
       );
     });
   });
+
+  // Der Schritt eines laufenden Laufs spricht die Sprache der Oberfläche
+  // (GitHub #247); einen Schlüssel, den dieser Build nicht kennt, zeigt die
+  // Zeile als englischen Satz des Hintergrunddiensts wie bisher.
+  // Mutationsbeweis: zeigt `AgentRunProgressLine` immer `english`, trägt
+  // die deutsche Zeile den englischen Satz, und der erste Test ist rot.
+  group('the step of a running install', () {
+    final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
+
+    testWidgets('a known step in German shows only German', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, installCheckingFiles, variant: GoldenVariant.darkDe);
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('onboarding-install-codex-line')),
+            )
+            .data,
+        de.agentRunStepCheckFiles('Codex'),
+      );
+      expect(find.textContaining('Checking the files'), findsNothing);
+    });
+
+    testWidgets('an unknown step shows the English line', (
+      WidgetTester tester,
+    ) async {
+      final OnboardingView view = OnboardingView(
+        step: OnboardingStep.install,
+        isolation: isolationLinux,
+        agents: <OnboardingAgent>[
+          agent(
+            'codex',
+            selected: true,
+            progress: OnboardingAgentProgress.installing,
+            progressLine: 'Asking the mirror of Codex',
+            progressStep: const AgentRunStep(
+              key: 'ask_mirror',
+              values: <String, String>{'agent': 'Codex'},
+            ),
+          ),
+        ],
+      );
+      await _pump(tester, view, variant: GoldenVariant.darkDe);
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('onboarding-install-codex-line')),
+            )
+            .data,
+        'Asking the mirror of Codex',
+      );
+    });
+  });
 }

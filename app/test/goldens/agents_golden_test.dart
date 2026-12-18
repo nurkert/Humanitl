@@ -89,6 +89,29 @@ AgentDepot loggingIn() => FakeAgents.fakeAgent(
   ),
 );
 
+/// Ein Update, das läuft (GitHub #247): Der Dienst legt die geprüfte
+/// Version ab, und die Karte nennt den Schritt in der Sprache der
+/// Oberfläche.
+AgentDepot updatingWithStep() => FakeAgents.fakeAgent(
+  'claude',
+  'Claude Code',
+  depotSupported: true,
+  source: AgentSource.depot,
+  version: '2.1.0',
+  loggedIn: true,
+  sizeBytes: 187400000,
+  maintenance: const AgentMaintenance(
+    sandboxId: 'maint-claude-update',
+    task: AgentRunTask.update,
+    state: AgentRunState.running,
+    progress: 'Storing Claude Code 2.2.0 in the isolated installation',
+    step: AgentRunStep(
+      key: 'store_version',
+      values: <String, String>{'agent': 'Claude Code', 'version': '2.2.0'},
+    ),
+  ),
+);
+
 /// Ein Konfigurationslauf, der auf Übernehmen oder Verwerfen wartet.
 AgentDepot configWaiting() => FakeAgents.fakeAgent(
   'claude',
@@ -398,5 +421,14 @@ void main() {
     constraints: const BoxConstraints.tightFor(width: 900, height: 1500),
     builder: (GoldenVariant variant) =>
         cards(variant, <AgentDepot>[loggingIn(), configWaiting()]),
+  );
+
+  // GitHub #247: the step of a running update in the interface language
+  // under the state line of the run.
+  goldenVariants(
+    'settings_agents_run_step',
+    constraints: const BoxConstraints.tightFor(width: 900, height: 560),
+    builder: (GoldenVariant variant) =>
+        cards(variant, <AgentDepot>[updatingWithStep()]),
   );
 }

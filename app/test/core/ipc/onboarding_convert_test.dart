@@ -56,6 +56,12 @@ void main() {
             task: 'install',
             state: 'running',
             progress: 'Downloading 6 of 42 MB',
+            step: pb.AgentRunStep(
+              key: 'run_installer',
+              values: <pb.AgentRunStepValue>[
+                pb.AgentRunStepValue(name: 'agent', value: 'Sixth Agent'),
+              ],
+            ),
           ),
         ),
       ],
@@ -86,6 +92,14 @@ void main() {
     expect(agent.signedIn, isTrue);
     expect(agent.maintenance?.running, isTrue);
     expect(agent.maintenance?.progress, 'Downloading 6 of 42 MB');
+    // GitHub #247: the step comes over the wire next to the English line.
+    expect(
+      agent.maintenance?.step,
+      const AgentRunStep(
+        key: 'run_installer',
+        values: <String, String>{'agent': 'Sixth Agent'},
+      ),
+    );
   });
 
   test('an answer without a note, a recommendation or a known presence', () {

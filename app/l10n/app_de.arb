@@ -2483,5 +2483,8 @@
   "onboardingUpdatesNoHost": "{agent}: wird nie gefragt, der Anbieter nennt keine Version",
   "onboardingUpdatesLocked": "Deine Firma hat das auf „{value}“ festgelegt ({policy}).",
   "onboardingUpdatesInstallHosts": "Ein Update zwischen Sessions fragt:",
-  "onboardingReadySettingsLocked": "Die übrigen Einstellungen kannst du in den Einstellungen ändern; die Updates der Agenten hat deine Firma festgelegt."
+  "onboardingReadySettingsLocked": "Die übrigen Einstellungen kannst du in den Einstellungen ändern; die Updates der Agenten hat deine Firma festgelegt.",
+  "agentRunStepRunInstaller": "Installationsprogramm von {agent} läuft",
+  "agentRunStepCheckFiles": "Dateien von {agent} werden geprüft",
+  "agentRunStepStoreVersion": "{agent} {version} wird in der isolierten Installation abgelegt"
 }

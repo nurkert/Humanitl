@@ -56,6 +56,7 @@ use super::recipe::{
     VendorSource, VendorVersion,
 };
 use super::run_output::RunEnd;
+use super::run_step::RunStep;
 use super::store::{Depot, MANIFEST_FILE, Manifest, Reservation, version_name_ok};
 use super::verify;
 use crate::os_release::PackageManager;
@@ -677,13 +678,41 @@ impl MaintenanceRun {
     ///
     /// `AGENT_011` with the step that failed; the depot is then unchanged.
     pub fn commit(self, end: &RunEnd) -> Result<Committed, Diagnostic> {
-        self.commit_at(end.clone(), &now())
+        self.commit_reporting(end, &mut |_| {})
     }
 
+    /// Wie [`MaintenanceRun::commit`]; `report` erfährt jeden Schritt der
+    /// Übernahme, bevor er beginnt (GitHub #247): erst
+    /// [`RunStep::CheckFiles`], dann [`RunStep::StoreVersion`], wenn eine
+    /// neue Version abgelegt oder auf eine behaltene umgeschaltet wird.
+    ///
+    /// # Errors
+    ///
+    /// Wie [`MaintenanceRun::commit`].
+    pub fn commit_reporting(
+        self,
+        end: &RunEnd,
+        report: &mut dyn FnMut(RunStep),
+    ) -> Result<Committed, Diagnostic> {
+        self.commit_reporting_at(end.clone(), &now(), report)
+    }
+
+    /// [`MaintenanceRun::commit`] zu einer festen Zeit, ohne Schritte; für
+    /// Tests.
+    #[cfg(test)]
     pub(crate) fn commit_at(
+        self,
+        end: impl Into<RunEnd>,
+        at: &str,
+    ) -> Result<Committed, Diagnostic> {
+        self.commit_reporting_at(end, at, &mut |_| {})
+    }
+
+    fn commit_reporting_at(
         mut self,
         end: impl Into<RunEnd>,
         at: &str,
+        report: &mut dyn FnMut(RunStep),
     ) -> Result<Committed, Diagnostic> {
         let agent = self.agent.id;
         let end = end.into();
@@ -705,6 +734,10 @@ impl MaintenanceRun {
             }
             return Err(found);
         }
+        let name = self.agent.display_name;
+        report(RunStep::CheckFiles {
+            agent: name.to_owned(),
+        });
         let result = self.read_result()?;
         let depot = self.depot.clone();
         // The signature first: the version of a signed install is the one
@@ -745,6 +778,10 @@ impl MaintenanceRun {
                 manifest,
             });
         }
+        report(RunStep::StoreVersion {
+            agent: name.to_owned(),
+            version: version.clone(),
+        });
         let manifest = if std::fs::symlink_metadata(depot.program_dir().join(&version)).is_ok() {
             // Back to a version the depot still holds, checked at its own
             // install: the download is discarded.
