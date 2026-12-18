@@ -140,12 +140,13 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     }
   }
 
-  /// The box "Use" of [agent].
+  /// The box "Use" of [agent]; it also takes back a skip of the agent.
   void useAgent(String agent, bool use) {
     final OnboardingSession? now = state;
     if (now != null && !now.busy) {
       state = now.copyWith(
         uses: <String, bool>{...now.uses, agent: use},
+        skipped: <String>{...now.skipped}..remove(agent),
         clearRefusal: true,
       );
     }
@@ -215,6 +216,29 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       retry: <String>{...now.retry, agent},
     );
     unawaited(_tick());
+  }
+
+  /// "Skip this agent" on the failed row of [agent] (GitHub #229): the
+  /// agent leaves the selection of this run, no run starts for it, and the
+  /// ready screen names it as not set up. Only a failed row can be
+  /// skipped; nothing is sent to the background service.
+  void skipAgent(String agent) {
+    final OnboardingSession? now = state;
+    final OnboardingAgent? row = now?.view.agents
+        .where((OnboardingAgent a) => a.id == agent)
+        .firstOrNull;
+    // Nach „Erneut versuchen" wird der neue Lauf gerade gestartet: kein
+    // Auslassen, sonst liefe für einen ausgelassenen Agenten eine
+    // Installation.
+    if (now == null ||
+        now.busy ||
+        now.retry.contains(agent) ||
+        row == null ||
+        !row.selected ||
+        row.progress != OnboardingAgentProgress.failed) {
+      return;
+    }
+    state = now.copyWith(skipped: <String>{...now.skipped, agent});
   }
 
   /// "Later" on the open sign-in of [agent].
@@ -458,6 +482,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     final OnboardingSession read = now.copyWith(
       status: status,
       failures: _stillFailed(now.failures, status),
+      retry: _stillToRetry(now.retry, now.started, status),
     );
     state = read;
     final OnboardingRun? run = nextRun(read);
@@ -480,6 +505,25 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       if (!_overtaken(status, entry.key)) entry.key: entry.value,
   };
 
+  /// The agents of "Try again" whose new run was not sent yet: the answer
+  /// still shows the failed run, and no run of the agent is in `started`.
+  /// [retry] clears the runs of its agent from `started`, so a run there is
+  /// the new one, and this read came after its start, since the reads and
+  /// the starts go one after another ([_tick]). Any other "Try again" (a
+  /// refusal without a failed run) is done with the first read.
+  static Set<String> _stillToRetry(
+    Set<String> retry,
+    Set<String> started,
+    OnboardingStatus status,
+  ) => <String>{
+    for (final String agent in retry)
+      if (runOf(status, agent) case final AgentMaintenance last
+          when !last.running &&
+              last.state == AgentRunState.failed &&
+              !started.any((String key) => key.endsWith(':$agent')))
+        agent,
+  };
+
   static bool _overtaken(OnboardingStatus status, String agent) {
     final OnboardingAgentState? answer = status.agents
         .where((OnboardingAgentState entry) => entry.agent == agent)
@@ -494,10 +538,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   Future<void> _start(OnboardingRun run) async {
     final String key = runKey(run);
     _update(
-      (OnboardingSession s) => s.copyWith(
-        started: <String>{...s.started, key},
-        retry: <String>{...s.retry}..remove(run.agent),
-      ),
+      (OnboardingSession s) => s.copyWith(started: <String>{...s.started, key}),
     );
     bool wait = true;
     try {

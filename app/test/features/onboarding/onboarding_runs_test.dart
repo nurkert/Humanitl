@@ -196,4 +196,42 @@ void main() {
     );
     expect(nextRun(session), (agent: 'gamma', kind: AgentsOpKind.login));
   });
+
+  test('a skipped agent leaves the selection and unlocks Continue', () {
+    // GitHub #229: eine Auswahl, deren einziger Agent scheiterte.
+    final List<OnboardingAgentState> agents = <OnboardingAgentState>[
+      _agent('a', run: _failed),
+      _agent('b', run: _running),
+    ];
+    final OnboardingSession failed = OnboardingSession(
+      status: OnboardingStatus(
+        backends: _backends,
+        recommended: IsolationLevel.namespaces,
+        agents: agents.sublist(0, 1),
+      ),
+      step: OnboardingStep.install,
+      uses: const <String, bool>{'a': true},
+      retry: const <String>{'a'},
+    );
+    expect(failed.view.canLeaveInstall, isFalse);
+    final OnboardingSession skipped = failed.copyWith(skipped: <String>{'a'});
+    final OnboardingAgent row = skipped.view.agents.single;
+    expect(row.skipped, isTrue);
+    expect(row.selected, isFalse);
+    expect(skipped.view.chosenAgents, isEmpty);
+    expect(skipped.view.installRows.map((OnboardingAgent a) => a.id), <String>[
+      'a',
+    ]);
+    expect(skipped.view.skipped.map((OnboardingAgent a) => a.id), <String>[
+      'a',
+    ]);
+    expect(skipped.view.canLeaveInstall, isTrue);
+    // Auch ein offenes „Erneut versuchen" startet für ihn nichts mehr.
+    expect(nextRun(skipped), isNull);
+
+    // Läuft ein anderer gewählter Agent noch, bleibt der Bildschirm zu.
+    final OnboardingSession other = _session(agents)
+        .copyWith(skipped: <String>{'a'});
+    expect(other.view.canLeaveInstall, isFalse);
+  });
 }

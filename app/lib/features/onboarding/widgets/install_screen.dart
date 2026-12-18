@@ -6,8 +6,10 @@
 /// its row, in the form the agent declares: a code pasted from the browser,
 /// a device code with the address to open, or an API key; "Later" puts it
 /// off for that agent. A failed row says the cause in one line and offers
-/// "Try again"; the other rows go on. "Continue" is enabled as soon as one
-/// agent is ready, every sign-in was put off, or no agent was chosen.
+/// "Try again" and, quieter, "Skip this agent" (GitHub #229): a skipped
+/// agent leaves the selection of this run, and its row stays and says so.
+/// The other rows go on. "Continue" is enabled as soon as one agent is
+/// ready, every sign-in was put off, or no agent is chosen any more.
 ///
 /// The failed row is the only place of the flow that shows a failure, and
 /// it shows the cause sentence, never a code or a severity.
@@ -41,7 +43,7 @@ class InstallScreen extends StatelessWidget {
     final VoidCallback? next = view.canLeaveInstall && !view.busy
         ? callbacks.onContinue
         : null;
-    final List<OnboardingAgent> chosen = view.chosenAgents;
+    final List<OnboardingAgent> rows = view.installRows;
     return OnboardingFrame(
       step: OnboardingStep.install,
       onPrimary: next,
@@ -72,8 +74,8 @@ class InstallScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                for (final OnboardingAgent agent in chosen) ...<Widget>[
-                  if (agent != chosen.first) const HHairline(),
+                for (final OnboardingAgent agent in rows) ...<Widget>[
+                  if (agent != rows.first) const HHairline(),
                   _ProgressRow(
                     key: ValueKey<String>('onboarding-install-${agent.id}'),
                     agent: agent,
@@ -89,7 +91,7 @@ class InstallScreen extends StatelessWidget {
   }
 }
 
-/// One chosen agent and how far it got.
+/// One chosen or skipped agent and how far it got.
 class _ProgressRow extends StatelessWidget {
   const _ProgressRow({required this.agent, required this.callbacks, super.key});
 
@@ -102,9 +104,12 @@ class _ProgressRow extends StatelessWidget {
     final AppLocalizations l10n = context.l10n;
     final String prefix = 'onboarding-install-${agent.id}';
     final OnboardingAgentProgress progress = agent.progress;
-    final bool failed = progress == OnboardingAgentProgress.failed;
+    final bool skipped = agent.skipped;
+    final bool failed = !skipped && progress == OnboardingAgentProgress.failed;
     final OnboardingSignIn? signIn =
-        progress == OnboardingAgentProgress.signingIn ? agent.signIn : null;
+        !skipped && progress == OnboardingAgentProgress.signingIn
+        ? agent.signIn
+        : null;
     final Diagnostic? failure = failed ? agent.failure : null;
     return Padding(
       padding: EdgeInsets.symmetric(
@@ -119,7 +124,7 @@ class _ProgressRow extends StatelessWidget {
             children: <Widget>[
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: _StateMark(progress: progress),
+                child: _StateMark(progress: progress, skipped: skipped),
               ),
               SizedBox(width: tokens.spacing.x3),
               Expanded(
@@ -137,7 +142,7 @@ class _ProgressRow extends StatelessWidget {
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 200),
                 child: Text(
-                  _word(l10n, progress),
+                  skipped ? l10n.onboardingRowSkipped : _word(l10n, progress),
                   key: ValueKey<String>('$prefix-state'),
                   textAlign: TextAlign.end,
                   style: tokens.typography.ui12.tinted(
@@ -147,7 +152,7 @@ class _ProgressRow extends StatelessWidget {
               ),
             ],
           ),
-          if (progress == OnboardingAgentProgress.installing)
+          if (!skipped && progress == OnboardingAgentProgress.installing)
             _Indented(
               child: _Installing(prefix: prefix, agent: agent),
             ),
@@ -159,6 +164,9 @@ class _ProgressRow extends StatelessWidget {
                 onRetry: callbacks.onRetry == null
                     ? null
                     : () => callbacks.onRetry!(agent.id),
+                onSkip: callbacks.onSkipAgent == null
+                    ? null
+                    : () => callbacks.onSkipAgent!(agent.id),
               ),
             ),
           if (signIn != null)
@@ -211,13 +219,20 @@ class _Indented extends StatelessWidget {
 
 /// The small mark in front of a row.
 class _StateMark extends StatelessWidget {
-  const _StateMark({required this.progress});
+  const _StateMark({required this.progress, required this.skipped});
 
   final OnboardingAgentProgress progress;
+
+  /// A skipped row shows the ring of a row that waits, never the warning
+  /// of its failure: the person chose to leave it.
+  final bool skipped;
 
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
+    if (skipped) {
+      return _Dot(filled: false, color: tokens.colors.lineStrong);
+    }
     return switch (progress) {
       OnboardingAgentProgress.ready => HGlyphIcon(
         HGlyph.check,
@@ -316,17 +331,20 @@ class _Installing extends StatelessWidget {
   }
 }
 
-/// The cause of a failed install or sign-in in one line, and "Try again".
+/// The cause of a failed install or sign-in in one line, "Try again" and
+/// the quieter "Skip this agent".
 class _Failure extends StatelessWidget {
   const _Failure({
     required this.prefix,
     required this.failure,
     required this.onRetry,
+    required this.onSkip,
   });
 
   final String prefix;
   final Diagnostic? failure;
   final VoidCallback? onRetry;
+  final VoidCallback? onSkip;
 
   @override
   Widget build(BuildContext context) {
@@ -358,6 +376,12 @@ class _Failure extends StatelessWidget {
           key: ValueKey<String>('$prefix-retry'),
           onPressed: onRetry,
           child: Text(l10n.onboardingRetry),
+        ),
+        HButton(
+          key: ValueKey<String>('$prefix-skip'),
+          variant: HButtonVariant.ghost,
+          onPressed: onSkip,
+          child: Text(l10n.onboardingSkipAgent),
         ),
       ],
     );

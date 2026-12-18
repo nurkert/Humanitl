@@ -5,7 +5,8 @@
 /// ended and whether a sign-in is stored all come from [OnboardingSession.status].
 /// The session only adds what the background service cannot know: the
 /// screen, the level on the cards, the boxes "Use", the copy of each agent,
-/// the sign-ins put off and the keys stored in this flow. [OnboardingSession.view]
+/// the sign-ins put off, the agents skipped and the keys stored in this
+/// flow. [OnboardingSession.view]
 /// lays the one over the other for the screens.
 library;
 
@@ -29,6 +30,7 @@ final class OnboardingSession {
     this.keyStored = const <String>{},
     this.started = const <String>{},
     this.retry = const <String>{},
+    this.skipped = const <String>{},
     this.failures = const <String, Diagnostic>{},
     this.refusal,
     this.busy = false,
@@ -62,8 +64,16 @@ final class OnboardingSession {
   final Set<String> started;
 
   /// The agents whose failed run the person asked to try again; the next
-  /// run of each starts as soon as no other run goes.
+  /// run of each starts as soon as no other run goes. An agent stays here
+  /// until the first read after that start, and its row shows as waiting
+  /// meanwhile, never as failed: no second "Try again" and no "Skip this
+  /// agent" while the new run is being started (GitHub #229).
   final Set<String> retry;
+
+  /// The agents whose failed row the person skipped ("Skip this agent",
+  /// GitHub #229): they left the selection of this run. Ticking the box
+  /// "Use" again takes an agent back.
+  final Set<String> skipped;
 
   /// What the background service refused for one agent in this flow: an
   /// install or sign-in it did not start, a key it did not store. The row
@@ -100,6 +110,7 @@ final class OnboardingSession {
     Set<String>? keyStored,
     Set<String>? started,
     Set<String>? retry,
+    Set<String>? skipped,
     Map<String, Diagnostic>? failures,
     Diagnostic? refusal,
     bool clearRefusal = false,
@@ -115,6 +126,7 @@ final class OnboardingSession {
     keyStored: keyStored ?? this.keyStored,
     started: started ?? this.started,
     retry: retry ?? this.retry,
+    skipped: skipped ?? this.skipped,
     failures: failures ?? this.failures,
     refusal: clearRefusal ? null : (refusal ?? this.refusal),
     busy: busy ?? this.busy,
@@ -143,7 +155,11 @@ final class OnboardingSession {
   OnboardingAgent _overlay(OnboardingAgent agent) {
     final String id = agent.id;
     final OnboardingAgentSource source = sources[id] ?? agent.source;
-    final bool selected = (uses[id] ?? agent.selected) && agent.choosable;
+    // Ein ausgelassener Agent ist nicht mehr gewählt, gleich was die
+    // Antwort voreinstellt; erst das Häkchen „Use" nimmt ihn zurück.
+    final bool skip = skipped.contains(id);
+    final bool selected =
+        !skip && (uses[id] ?? agent.selected) && agent.choosable;
     final bool onHost =
         agent.presence == OnboardingAgentPresence.onThisComputer &&
         (source == OnboardingAgentSource.onThisComputer ||
@@ -162,6 +178,10 @@ final class OnboardingSession {
     final OnboardingAgentProgress progress = switch (agent.progress) {
       _ when onHost => OnboardingAgentProgress.ready,
       _ when refused != null => OnboardingAgentProgress.failed,
+      // Der alte Lauf steht noch als gescheitert in der Antwort, der neue
+      // wird gerade gestartet.
+      OnboardingAgentProgress.failed when retry.contains(id) =>
+        OnboardingAgentProgress.waiting,
       OnboardingAgentProgress.installed
           when flow == AgentLoginFlow.terminalPrompt ||
               flow == AgentLoginFlow.unknown =>
@@ -193,6 +213,8 @@ final class OnboardingSession {
           ? agent.signIn
           : null,
       failure: refused ?? agent.failure,
+      installed: agent.installed,
+      skipped: skip,
     );
   }
 }

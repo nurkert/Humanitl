@@ -29,6 +29,7 @@ class _Calls {
     onAgentSource: (String agent, OnboardingAgentSource source) =>
         log.add('source:$agent:${source.name}'),
     onRetry: (String agent) => log.add('retry:$agent'),
+    onSkipAgent: (String agent) => log.add('skipAgent:$agent'),
     onSignInLater: (String agent) => log.add('later:$agent'),
     onSubmitSignIn: (String agent, String value) =>
         log.add('signIn:$agent:$value'),
@@ -546,7 +547,7 @@ void main() {
       expect(() => view.agents.add(agent('codex')), throwsUnsupportedError);
     });
 
-    testWidgets('a failed row shows its cause and Try again, nothing else', (
+    testWidgets('a failed row shows its cause, Try again and Skip this agent', (
       WidgetTester tester,
     ) async {
       final _Calls calls = await _pump(tester, installFailedRow);
@@ -556,7 +557,54 @@ void main() {
       );
       expect(find.textContaining('AGENT_011'), findsNothing);
       await tester.tap(find.byKey(const Key('onboarding-install-codex-retry')));
-      expect(calls.log, <String>['retry:codex']);
+      await tester.tap(find.byKey(const Key('onboarding-install-codex-skip')));
+      expect(calls.log, <String>['retry:codex', 'skipAgent:codex']);
+      expect(find.text('Skip this agent'), findsOneWidget);
+      // Die anderen Zeilen bieten weder das eine noch das andere.
+      expect(find.byKey(const Key('onboarding-install-pi-skip')), findsNothing);
+    });
+
+    testWidgets('a skipped row stays, says so and offers nothing', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        OnboardingView(
+          step: OnboardingStep.install,
+          isolation: isolationLinux,
+          agents: <OnboardingAgent>[
+            agent(
+              'codex',
+              progress: OnboardingAgentProgress.failed,
+              failure: installFailed,
+              skipped: true,
+            ),
+          ],
+        ),
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const Key('onboarding-install-codex-state')),
+            )
+            .data,
+        'Skipped',
+      );
+      expect(
+        find.byKey(const Key('onboarding-install-codex-retry')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const Key('onboarding-install-codex-skip')),
+        findsNothing,
+      );
+      // Kein Agent ist mehr gewählt: Continue geht.
+      expect(
+        tester
+            .widget<HButton>(find.byKey(const Key('onboarding-primary')))
+            .enabled,
+        isTrue,
+      );
     });
 
     testWidgets('a pasted code is sent, Later puts the sign-in off', (
@@ -591,6 +639,53 @@ void main() {
     final _Calls calls = await _pump(tester, ready);
     await tester.tap(find.byKey(const Key('onboarding-ready-copy')));
     expect(calls.log, <String>['copy:humanitl claude']);
+  });
+
+  testWidgets('ready names a skipped agent with the ways to set it up', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, readySkipped);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('onboarding-ready-skipped-codex')))
+          .data,
+      'Codex is not set up. Set it up later in Settings or with '
+      'humanitl agents install codex.',
+    );
+    expect(find.textContaining('Ready: Claude Code.'), findsOneWidget);
+    expect(
+      find.byKey(const Key('onboarding-ready-skipped-claude')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('ready names the sign-in of a skipped agent that is installed', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      OnboardingView(
+        step: OnboardingStep.ready,
+        isolation: isolationLinux,
+        agents: <OnboardingAgent>[
+          agent(
+            'codex',
+            progress: OnboardingAgentProgress.failed,
+            failure: installFailed,
+            installed: true,
+            skipped: true,
+          ),
+        ],
+      ),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('onboarding-ready-skipped-codex')))
+          .data,
+      'Codex is not signed in. Sign in later in Settings or with '
+      'humanitl agents login codex.',
+    );
+    expect(find.textContaining('agents install'), findsNothing);
   });
 
   testWidgets('ready without a level leaves the level out', (

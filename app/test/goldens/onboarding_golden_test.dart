@@ -3,7 +3,8 @@
 // unter Linux ohne und mit dem eigenen Kernel und auf einem Mac, Bildschirm 3
 // ohne gefundenen Agenten, mit einem gefundenen (und einem angehakten, damit
 // das Bild zeigt, was eine Installation sagt) und auf einem Mac, Bildschirm 4
-// mitten in der Installation, mit einer gescheiterten Zeile, mit offener
+// mitten in der Installation, mit einer gescheiterten Zeile (mit „Try
+// again" und „Skip this agent", GitHub #229), mit offener
 // Anmeldung in jeder ihrer drei Formen und mit allen bereit. Je bei 1000×700
 // und 1440×900, in den vier Varianten aus `support/golden_variants.dart`.
 // Die Werte stehen in `features/onboarding/onboarding_examples.dart`, die
@@ -37,6 +38,7 @@ const OnboardingCallbacks _callbacks = OnboardingCallbacks(
   onUseAgent: _two,
   onAgentSource: _two,
   onRetry: _one,
+  onSkipAgent: _one,
   onSignInLater: _one,
   onSubmitSignIn: _two,
   onOpenSignInPage: _one,
@@ -205,5 +207,12 @@ void main() {
     'onboarding_install_polling_1000',
     constraints: _small,
     builder: (GoldenVariant variant) => _screen(variant, installPolling),
+  );
+  // GitHub #229: der Fertig-Bildschirm nennt einen ausgelassenen Agenten
+  // als nicht eingerichtet.
+  goldenVariants(
+    'onboarding_ready_skipped_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, readySkipped),
   );
 }

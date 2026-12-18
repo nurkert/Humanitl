@@ -43,6 +43,14 @@ OnboardingAgent onboardingAgentOf(OnboardingAgentState agent) {
     AgentPresence.none => OnboardingAgentPresence.notInstalled,
   };
   final _Progress progress = _progressOf(agent, run);
+  // Ein Lauf der Anmeldung setzt eine Installation voraus.
+  final bool installed =
+      agent.presence == AgentPresence.depot ||
+      (run != null &&
+          ((run.state == AgentRunState.done &&
+                  (run.task == AgentRunTask.install ||
+                      run.task == AgentRunTask.update)) ||
+              run.task == AgentRunTask.login));
   return OnboardingAgent(
     id: agent.agent,
     name: agent.displayName,
@@ -60,6 +68,7 @@ OnboardingAgent onboardingAgentOf(OnboardingAgentState agent) {
     progressLine: run != null && run.running ? run.progress : '',
     signIn: progress.signIn,
     failure: progress.failure,
+    installed: installed,
   );
 }
 

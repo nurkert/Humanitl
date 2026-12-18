@@ -1,6 +1,10 @@
 /// Screen 5 of the first-run flow (GitHub #190): what was set, and the two
 /// ways to start: "Open a folder", the primary action, and the command line
-/// `humanitl <agent>` to copy.
+/// `humanitl <agent>` to copy. An agent skipped on the install screen
+/// stands as not set up, with the two ways to set it up later: Settings or
+/// `humanitl agents install <agent>`; one that is installed and failed its
+/// sign-in stands as not signed in, with `humanitl agents login <agent>`
+/// (GitHub #229).
 library;
 
 import 'package:flutter/widgets.dart';
@@ -13,6 +17,16 @@ import '../../../l10n/l10n.dart';
 import '../onboarding_callbacks.dart';
 import '../onboarding_view.dart';
 import 'onboarding_frame.dart';
+
+/// The command line that installs [agent] later, as a skipped agent names
+/// it (CLI parity, ADR-018).
+String installCommandOf(String agent) =>
+    '${commandLineProgram()} agents install $agent';
+
+/// The command line that signs [agent] in later, as a skipped agent that
+/// is installed names it.
+String signInCommandOf(String agent) =>
+    '${commandLineProgram()} agents login $agent';
 
 /// The end of the flow.
 class ReadyScreen extends StatelessWidget {
@@ -65,6 +79,24 @@ class ReadyScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           OnboardingHeading(title: l10n.onboardingReadyTitle, lead: summary),
+          for (final OnboardingAgent agent in view.skipped)
+            Padding(
+              padding: EdgeInsets.only(bottom: tokens.spacing.x3),
+              child: Text(
+                agent.installed
+                    ? l10n.onboardingReadySkippedSignIn(
+                        agent.name,
+                        signInCommandOf(agent.id),
+                      )
+                    : l10n.onboardingReadySkipped(
+                        agent.name,
+                        installCommandOf(agent.id),
+                      ),
+                key: ValueKey<String>('onboarding-ready-skipped-${agent.id}'),
+                style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+              ),
+            ),
+          if (view.skipped.isNotEmpty) SizedBox(height: tokens.spacing.x2),
           if (command != null) ...<Widget>[
             Text(
               l10n.onboardingReadyTerminal,
