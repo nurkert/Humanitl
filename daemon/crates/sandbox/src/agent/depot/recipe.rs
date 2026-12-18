@@ -178,6 +178,31 @@ pub struct LoginRecipe {
     /// service takes it from the run's output and keeps it in the keyring;
     /// no file goes back. `None` for a login that leaves a credential file.
     pub token: Option<TokenSignIn>,
+    /// Where a device flow prints its one-time code (GitHub #236,
+    /// [`DeviceCodeForm`]): the background service reads it from the run's
+    /// output and names it in the run's state, so a client shows it beside
+    /// the address. `None` for a login without such a code.
+    pub device_code: Option<DeviceCodeForm>,
+}
+
+/// Where a device flow prints its one-time code (GitHub #236), as data.
+///
+/// The code is the first word on the first line after the line that holds
+/// [`DeviceCodeForm::after`], when that word has only letters, digits and
+/// `-`, and between [`DeviceCodeForm::min_len`] and
+/// [`DeviceCodeForm::max_len`] characters. Anything else is no code, and
+/// the run's state names none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceCodeForm {
+    /// The words of the line before the code, compared without regard to
+    /// case: `one-time code`.
+    pub after: &'static str,
+    /// The fewest characters a code has.
+    pub min_len: usize,
+    /// The most characters a code has.
+    pub max_len: usize,
+    /// Where the vendor prints it, with the date it was read.
+    pub evidence: &'static str,
 }
 
 /// A sign-in whose result is one secret string the agent prints in the
@@ -939,6 +964,7 @@ pub const CLAUDE_SIGN_IN: LoginRecipe = LoginRecipe {
     named: None,
     device_flow_setting: None,
     token: Some(CLAUDE_SETUP_TOKEN),
+    device_code: None,
 };
 
 /// Claude Code from the depot (HUM-518). Sources:
@@ -1077,6 +1103,7 @@ pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
         named: None,
         device_flow_setting: None,
         token: None,
+        device_code: None,
     }),
     // No configuration run, so nothing to highlight.
     command_keys: &[],
@@ -1673,6 +1700,17 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
              https://learn.chatgpt.com/docs/auth",
         ),
         token: None,
+        // `device_code_prompt` prints "2. Enter this one-time code (expires in
+        // 15 minutes)" and the code alone on the next line, coloured.
+        device_code: Some(DeviceCodeForm {
+            after: "one-time code",
+            min_len: 4,
+            max_len: 32,
+            evidence: concat!(
+                "https://github.com/openai/codex/blob/a0a30c40e8dbcc44af52e2df64dcce64368d4422/",
+                "codex-rs/login/src/device_code_auth.rs (device_code_prompt), read 2026-12-18"
+            ),
+        }),
     }),
     // learn.chatgpt.com/docs/config-file/config-reference (2026-11-20): keys
     // of `config.toml` that run a command (`notify`, `mcp_servers.<id>.
@@ -2605,6 +2643,26 @@ mod tests {
                     "{}",
                     agent.id
                 );
+            }
+            // GitHub #236: a device flow names where its code stands, and
+            // only a device flow does.
+            let device_code = recipe.login_run.and_then(|login| login.device_code);
+            if recipe.login_run.is_some() {
+                assert_eq!(
+                    device_code.is_some(),
+                    recipe.login == LoginFlow::DeviceCode,
+                    "{}: device code form",
+                    agent.id
+                );
+            }
+            if let Some(form) = device_code {
+                assert!(!form.after.trim().is_empty(), "{}", agent.id);
+                assert!(
+                    form.min_len >= 4 && form.min_len <= form.max_len && form.max_len <= 64,
+                    "{}",
+                    agent.id
+                );
+                assert!(form.evidence.starts_with("https://"), "{}", agent.id);
             }
         }
     }

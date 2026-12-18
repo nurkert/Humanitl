@@ -93,6 +93,9 @@ OnboardingStatus _statusOf(OnboardingView view) => OnboardingStatus(
               loginUrls: <AgentLoginUrl>[
                 AgentLoginUrl(url: agent.signIn!.address, openable: true),
               ],
+              deviceCode: agent.signIn!.deviceCode.isEmpty
+                  ? null
+                  : AgentDeviceCode(code: agent.signIn!.deviceCode),
             ),
           OnboardingAgentProgress.signingIn ||
           OnboardingAgentProgress.installed => const AgentMaintenance(
@@ -111,9 +114,9 @@ OnboardingStatus _statusOf(OnboardingView view) => OnboardingStatus(
 );
 
 /// Was der Hintergrunddienst an einer Zeile bestimmt. Nicht dabei: was der
-/// Mensch wählt (Auswahl, Quelle, "später anmelden"), der Anteil einer
-/// Installation, den kein Lauf meldet, und der Gerätecode, den die Antwort
-/// nicht trägt.
+/// Mensch wählt (Auswahl, Quelle, "später anmelden") und der Anteil einer
+/// Installation, den kein Lauf meldet. Den Gerätecode trägt die Antwort
+/// seit GitHub #236.
 Object _daemonPart(OnboardingAgent agent) => (
   agent.id,
   agent.name,
@@ -126,6 +129,7 @@ Object _daemonPart(OnboardingAgent agent) => (
   agent.progressLine,
   agent.signIn?.flow,
   agent.signIn?.address,
+  agent.signIn?.deviceCode,
   agent.failure,
 );
 
@@ -326,8 +330,60 @@ void main() {
       expect(row.progressLine, 'Paste code here if prompted >');
     });
 
-    test('a device code comes from the line of the sign-in run', () {
+    // GitHub #236: Den Code nennt der Hintergrunddienst eigens, samt der
+    // Adresse davor; die Fortschrittszeile ist es nicht mehr.
+    test('a device code and its address come from the run', () {
       final OnboardingAgent row = _row(
+        _with(
+          presence: AgentPresence.depot,
+          loginFlow: AgentLoginFlow.deviceCode,
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.login,
+            state: AgentRunState.running,
+            progress: 'Enter the code',
+            loginUrls: <AgentLoginUrl>[
+              AgentLoginUrl(
+                url: 'https://first.example.com/other',
+                openable: true,
+              ),
+            ],
+            deviceCode: AgentDeviceCode(
+              code: 'WXYZ-1234',
+              address: AgentLoginUrl(
+                url: 'https://sign-in.example.com/device',
+                openable: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        row.signIn,
+        const OnboardingSignIn(
+          flow: AgentLoginFlow.deviceCode,
+          address: 'https://sign-in.example.com/device',
+          deviceCode: 'WXYZ-1234',
+        ),
+      );
+    });
+
+    test('without a code from the run the row shows none', () {
+      final OnboardingAgent row = _row(
+        _with(
+          presence: AgentPresence.depot,
+          loginFlow: AgentLoginFlow.deviceCode,
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.login,
+            state: AgentRunState.running,
+            progress: 'Enter the code WXYZ-1234',
+            deviceCode: AgentDeviceCode(
+              code: 'WXYZ-1234',
+              address: AgentLoginUrl(url: 'https://shown.example.com/only'),
+            ),
+          ),
+        ),
+      );
+      final OnboardingAgent before = _row(
         _with(
           presence: AgentPresence.depot,
           loginFlow: AgentLoginFlow.deviceCode,
@@ -338,7 +394,26 @@ void main() {
           ),
         ),
       );
-      expect(row.signIn?.deviceCode, 'Enter the code WXYZ-1234');
+      expect(before.signIn?.deviceCode, '');
+      // An address that may not be opened is never offered.
+      expect(row.signIn?.address, '');
+      expect(row.signIn?.deviceCode, 'WXYZ-1234');
+    });
+
+    test('a cancelled sign-in waits for the next one', () {
+      final OnboardingAgent row = _row(
+        _with(
+          presence: AgentPresence.depot,
+          loginFlow: AgentLoginFlow.deviceCode,
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.login,
+            state: AgentRunState.cancelled,
+          ),
+        ),
+      );
+      expect(row.progress, OnboardingAgentProgress.installed);
+      expect(row.failure, isNull);
+      expect(row.signIn, isNull);
     });
 
     test('failure of a failed run', () {

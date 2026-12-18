@@ -1,4 +1,4 @@
-//! `humanitl agents status|source|remove|install|update|login|logout|callback|config`
+//! `humanitl agents status|source|remove|install|update|login|logout|cancel|callback|config`
 //! (HUM-518, HUM-563, HUM-520, ADR-0023).
 //!
 //! Ein gRPC-Aufruf je Befehl und sonst nichts (ADR-018): welche Quelle gilt,
@@ -41,6 +41,9 @@ const OUTCOME_WAIT: Duration = Duration::from_secs(600);
 
 /// `confirm`: ein Konfigurationslauf wartet auf die Bestätigung (HUM-520).
 const CONFIRM: &str = "confirm";
+
+/// `cancelled`: ein Mensch hat den Lauf abgebrochen (GitHub #236).
+const CANCELLED: &str = "cancelled";
 
 /// Führt `humanitl agents <cmd>` aus.
 ///
@@ -86,6 +89,7 @@ pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
         }
         AgentsCmd::Callback { agent, url } => return callback(ctx, agent, url).await,
         AgentsCmd::Logout { agent } => return logout(ctx, agent).await,
+        AgentsCmd::Cancel { agent } => return cancel(ctx, agent).await,
         AgentsCmd::Key { cmd } => return key(ctx, cmd).await,
         AgentsCmd::Config {
             agent,
@@ -151,27 +155,13 @@ pub const LOGOUT_MINOR: u32 = 69;
 /// kennt die Operation nicht.
 async fn logout(ctx: &Context, agent: &str) -> Result<u8, Failure> {
     let mut client = ctx.connect().await?;
-    let info = client
-        .get_info(())
-        .await
-        .map_err(|status| Failure::new(status_diagnostic(&status, "GetInfo")))?
-        .into_inner();
-    crate::cmd::daemon::check_proto(&info)?;
-    if info.proto_minor < LOGOUT_MINOR {
-        return Err(Failure::new(
-            Diagnostic::builder(codes::CLI_004, Severity::Error)
-                .why(format!(
-                    "the background service speaks contract 1.{}, and removing a sign-in needs \
-                     1.{LOGOUT_MINOR}; nothing was removed. Restart the background service after \
-                     the update",
-                    info.proto_minor
-                ))
-                .fix(FixAction::CopyCommand(
-                    humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
-                ))
-                .build(),
-        ));
-    }
+    need_minor(
+        &mut client,
+        LOGOUT_MINOR,
+        "removing a sign-in",
+        "nothing was removed",
+    )
+    .await?;
     let status = client
         .agents(v1::AgentsRequest {
             op: Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
@@ -193,6 +183,103 @@ async fn logout(ctx: &Context, agent: &str) -> Result<u8, Failure> {
     }
     print(ctx, &shown, None);
     Ok(EXIT_OK)
+}
+
+/// Lehnt einen Dienst ab, dessen Vertrag älter ist als `minor`: Er kennt
+/// die Operation nicht, die `doing` nennt. `nothing` sagt, was dann gilt.
+async fn need_minor(
+    client: &mut humanitl_ipc::client::Client,
+    minor: u32,
+    doing: &str,
+    nothing: &str,
+) -> Result<(), Failure> {
+    let info = client
+        .get_info(())
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "GetInfo")))?
+        .into_inner();
+    crate::cmd::daemon::check_proto(&info)?;
+    if info.proto_minor >= minor {
+        return Ok(());
+    }
+    Err(Failure::new(
+        Diagnostic::builder(codes::CLI_004, Severity::Error)
+            .why(format!(
+                "the background service speaks contract 1.{}, and {doing} needs 1.{minor}; \
+                 {nothing}. Restart the background service after the update",
+                info.proto_minor
+            ))
+            .fix(FixAction::CopyCommand(
+                humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
+            ))
+            .build(),
+    ))
+}
+
+/// Die erste Minor des Vertrags, die `AgentsRequest.cancel` kennt
+/// (GitHub #236).
+pub const CANCEL_MINOR: u32 = 71;
+
+/// `humanitl agents cancel <agent>` (GitHub #236): bricht den laufenden
+/// Wartungslauf eines Agenten ab. Seine Sandbox endet, nichts wird
+/// übernommen; ohne laufenden Lauf ändert sich nichts, und der Befehl endet
+/// ohne Befund. Nur gegen einen Dienst ab 1.71.
+async fn cancel(ctx: &Context, agent: &str) -> Result<u8, Failure> {
+    let agent = agent.trim();
+    let mut client = ctx.connect().await?;
+    need_minor(
+        &mut client,
+        CANCEL_MINOR,
+        "cancelling a run",
+        "nothing was cancelled",
+    )
+    .await?;
+    let status = client
+        .agents(v1::AgentsRequest {
+            op: Some(v1::agents_request::Op::Cancel(v1::agents_request::Agent {
+                agent: agent.to_owned(),
+            })),
+        })
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?
+        .into_inner();
+    let run = status
+        .agents
+        .iter()
+        .find(|entry| entry.agent == agent)
+        .and_then(|entry| entry.maintenance.as_ref());
+    let state = run.map_or("", |run| run.state.as_str());
+    if ctx.render.is_json() {
+        ctx.render.value(&json!({
+            "agent": agent,
+            "task": run.map_or("", |run| run.task.as_str()),
+            "state": state,
+        }));
+    } else {
+        ctx.render.line(&cancel_line(agent, run));
+    }
+    Ok(EXIT_OK)
+}
+
+/// Die Zeile nach `humanitl agents cancel` (GitHub #236).
+fn cancel_line(agent: &str, run: Option<&v1::AgentMaintenance>) -> String {
+    match run {
+        Some(run) if run.state == CANCELLED => format!(
+            "{agent}: the {} run was cancelled; nothing was taken over, and its isolated \
+             installation stays as it was",
+            run.task
+        ),
+        Some(run) if run.state == RUNNING => format!(
+            "{agent}: the {} run is still ending; humanitl agents status {agent} shows when it \
+             has",
+            run.task
+        ),
+        Some(run) if !run.state.is_empty() => format!(
+            "{agent}: the {} run had ended already ({}); nothing was cancelled",
+            run.task, run.state
+        ),
+        _ => format!("{agent}: no run goes; nothing was cancelled"),
+    }
 }
 
 /// Die erste Minor des Vertrags, die `LlmKeyRequest.agent` kennt
@@ -877,6 +964,14 @@ fn report(ctx: &Context, agent: &str, outcome: &v1::AgentMaintenance) -> Result<
             })).collect::<Vec<_>>(),
         }));
     }
+    // A person cancelled the run (GitHub #236): no failure, nothing taken
+    // over.
+    if outcome.state == CANCELLED {
+        if !ctx.render.is_json() {
+            ctx.render.line(&cancel_line(agent, Some(outcome)));
+        }
+        return Ok(EXIT_OK);
+    }
     let mut found: Vec<Diagnostic> = outcome.diagnostics.iter().filter_map(from_proto).collect();
     if outcome.state == DONE {
         if !ctx.render.is_json() {
@@ -1310,6 +1405,14 @@ fn maintenance_json(run: &v1::AgentMaintenance) -> serde_json::Value {
             "openable": url.openable,
         })).collect::<Vec<_>>(),
         "callback_paste": run.callback_paste,
+        // GitHub #236: the one-time code of a running sign-in.
+        "device_code": run.device_code.as_ref().map(|code| json!({
+            "code": code.code,
+            "address": code.address.as_ref().map(|url| json!({
+                "url": url.url,
+                "openable": url.openable,
+            })),
+        })),
         "diagnostics": run.diagnostics.iter().map(|found| json!({
             "code": found.code,
             "why": found.why,
@@ -1325,7 +1428,21 @@ fn maintenance_line(run: &v1::AgentMaintenance) -> String {
         format!("sandbox {}", run.sandbox_id)
     };
     let what = match run.state.as_str() {
-        RUNNING => "running".to_owned(),
+        // GitHub #236: a sign-in by device code names its code while it runs.
+        RUNNING => match &run.device_code {
+            Some(code) => match &code.address {
+                Some(address) => format!(
+                    "running, one-time code {} to enter at {}",
+                    crate::render::plain(&code.code),
+                    crate::render::plain(&address.url)
+                ),
+                None => format!(
+                    "running, one-time code {}",
+                    crate::render::plain(&code.code)
+                ),
+            },
+            None => "running".to_owned(),
+        },
         DONE if run.version.is_empty() => "done".to_owned(),
         DONE => format!("done, version {}", run.version),
         CONFIRM => "waiting for your confirmation".to_owned(),
@@ -1544,6 +1661,31 @@ mod tests {
         );
     }
 
+    /// GitHub #236: the line after a cancel says what happened, and a cancel
+    /// without a run is no failure.
+    #[test]
+    fn the_cancel_line_follows_the_state() {
+        let run = |state: &str| v1::AgentMaintenance {
+            task: "login".to_owned(),
+            state: state.to_owned(),
+            ..v1::AgentMaintenance::default()
+        };
+        assert_eq!(
+            cancel_line("x", Some(&run(CANCELLED))),
+            "x: the login run was cancelled; nothing was taken over, and its isolated \
+             installation stays as it was"
+        );
+        assert!(cancel_line("x", Some(&run(RUNNING))).contains("still ending"));
+        assert_eq!(
+            cancel_line("x", Some(&run(DONE))),
+            "x: the login run had ended already (done); nothing was cancelled"
+        );
+        assert_eq!(
+            cancel_line("x", None),
+            "x: no run goes; nothing was cancelled"
+        );
+    }
+
     #[test]
     fn the_outcome_line_says_what_changed() {
         let run = |version: &str, previous: &str| v1::AgentMaintenance {
@@ -1578,6 +1720,20 @@ mod tests {
             maintenance_line(&run),
             "  last install: running (sandbox s1)"
         );
+        run.device_code = Some(v1::AgentDeviceCode {
+            code: "QRST-7890".to_owned(),
+            address: Some(v1::AgentLoginUrl {
+                url: "https://login.example.invalid/device".to_owned(),
+                openable: true,
+            }),
+        });
+        assert_eq!(
+            maintenance_line(&run),
+            "  last install: running, one-time code QRST-7890 to enter at \
+             https://login.example.invalid/device (sandbox s1)"
+        );
+        assert_eq!(maintenance_json(&run)["device_code"]["code"], "QRST-7890");
+        run.device_code = None;
         run.state = DONE.to_owned();
         run.version = "2.1.89".to_owned();
         assert_eq!(

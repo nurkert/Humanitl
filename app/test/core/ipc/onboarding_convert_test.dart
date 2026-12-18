@@ -117,4 +117,38 @@ void main() {
     expect(finish.finish.level, pb.IsolationLevel.ISOLATION_LEVEL_NAMESPACES);
     expect(const OnboardingOp.reset().toProto().hasReset(), isTrue);
   });
+
+  // GitHub #236: the code of a running sign-in and the cancel of a run.
+  test('a device code comes over the wire, and a cancel goes out', () {
+    final AgentMaintenance run = pb.AgentMaintenance(
+      task: 'login',
+      state: 'running',
+      deviceCode: pb.AgentDeviceCode(
+        code: 'WXYZ-1234',
+        address: pb.AgentLoginUrl(
+          url: 'https://sign-in.example.com/device',
+          openable: true,
+        ),
+      ),
+    ).toDomain();
+    expect(run.deviceCode?.code, 'WXYZ-1234');
+    expect(run.deviceCode?.address?.url, 'https://sign-in.example.com/device');
+    expect(run.deviceCode?.address?.openable, isTrue);
+    final AgentMaintenance bare = pb.AgentMaintenance(
+      task: 'login',
+      state: 'running',
+      deviceCode: pb.AgentDeviceCode(code: 'WXYZ-1234'),
+    ).toDomain();
+    expect(bare.deviceCode?.address, isNull);
+    expect(
+      pb.AgentMaintenance(
+        task: 'login',
+        state: 'running',
+      ).toDomain().deviceCode,
+      isNull,
+    );
+    final pb.AgentsRequest cancel = const AgentsOp.cancel('sixth').toProto();
+    expect(cancel.hasCancel(), isTrue);
+    expect(cancel.cancel.agent, 'sixth');
+  });
 }

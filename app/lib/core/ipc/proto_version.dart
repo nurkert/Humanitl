@@ -189,7 +189,10 @@ abstract final class ProtoVersion {
   /// setup reads `AgentDepot.sign_in` (GitHub #191).
   /// Raised to 70 with `Onboarding`, the state of the first-run flow, and
   /// `AgentMaintenance.progress` (GitHub #231).
-  static const int minor = 70;
+  /// Raised to 71 with the device code of a sign-in and its cancel: the
+  /// first-run flow reads `AgentMaintenance.device_code`, and "Later" sends
+  /// `AgentsRequest.cancel` (GitHub #236).
+  static const int minor = 71;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

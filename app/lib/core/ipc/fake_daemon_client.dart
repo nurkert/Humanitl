@@ -6684,6 +6684,22 @@ mixin FakeAgents {
       case AgentsOpKind.status:
       case AgentsOpKind.setEncryption:
         break;
+      case AgentsOpKind.cancel:
+        // GitHub #236: a running run ends as `cancelled`; without one
+        // nothing changes, and no finding comes.
+        final AgentMaintenance? run = entry.maintenance;
+        if (run != null && run.running) {
+          _put(
+            _copy(
+              entry,
+              maintenance: AgentMaintenance(
+                sandboxId: run.sandboxId,
+                task: run.task,
+                state: AgentRunState.cancelled,
+              ),
+            ),
+          );
+        }
       case AgentsOpKind.setSource:
         if (op.value == AgentSource.host && entry.locked) {
           throw DaemonException(

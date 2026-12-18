@@ -3162,7 +3162,29 @@ message AgentsRequest {
     // startet ohne sie; eine laufende behaelt, was sie hat. Ein Daemon vor
     // Minor 69 antwortet mit `CONFIG_003`.
     Agent logout = 13;
+    // Den laufenden Wartungslauf dieses Agenten abbrechen (GitHub #236,
+    // PROTO_MINOR 71): seine Sandbox endet, nichts wird uebernommen, das
+    // Depot bleibt Byte fuer Byte, wie es war, und der Lauf steht danach auf
+    // `cancelled`. Ohne laufenden Lauf dieses Agenten, auch beim zweiten
+    // Mal, aendert er nichts und antwortet ohne Befund; den Lauf eines
+    // anderen Agenten beruehrt er nie. Ein Daemon vor Minor 71 antwortet
+    // mit `CONFIG_003`.
+    Agent cancel = 14;
   }
+}
+
+// Der einmalige Code einer Anmeldung mit Geraetecode (GitHub #236,
+// PROTO_MINOR 71), wie der Agent ihn ausgab und sein Adapter ihn findet.
+// Er gilt nur, solange der Lauf geht, und steht in keinem Befund und in
+// keiner Log-Zeile.
+message AgentDeviceCode {
+  // Der Code, bereinigt und mit jedem Geheimnis maskiert, das der Daemon
+  // kennt.
+  string code = 1;
+  // Die letzte URL, die der Agent vor dem Code ausgab, die Adresse, an der
+  // der Mensch ihn eingibt; fehlt, wenn es keine gab. Ein Client oeffnet sie
+  // nur mit `openable` und nur nach Klick oder Bestaetigung.
+  AgentLoginUrl address = 2;
 }
 
 // Eine URL aus der Ausgabe eines Anmeldelaufs (HUM-520).
@@ -3203,7 +3225,9 @@ message AgentMaintenance {
   // `running`, solange der Lauf geht; `done` nach der Uebernahme;
   // `failed`, wenn nichts uebernommen wurde; `confirm`, wenn ein
   // Konfigurationslauf auf die Bestaetigung wartet (HUM-520); `discarded`,
-  // wenn der Mensch ihn verworfen hat (HUM-521). Nach einem Neustart des
+  // wenn der Mensch ihn verworfen hat (HUM-521); `cancelled`, wenn der
+  // Mensch den Lauf abgebrochen hat (`AgentsRequest.cancel`, GitHub #236):
+  // nichts uebernommen, kein Befund. Nach einem Neustart des
   // Daemons nennt `confirm` eine Konfiguration, die noch auf der Platte
   // wartet, ohne Sandbox.
   string state = 3;
@@ -3232,6 +3256,10 @@ message AgentMaintenance {
   // mehr geht, noch nichts schrieb, und fuer Anmeldung und Konfiguration,
   // deren Ausgabe nie behalten wird.
   string progress = 10;
+  // Der einmalige Code einer laufenden Anmeldung mit Geraetecode
+  // (GitHub #236, PROTO_MINOR 71), sobald der Agent ihn ausgab; fehlt
+  // davor, nach dem Ende des Laufs und fuer jede andere Anmeldung.
+  AgentDeviceCode device_code = 11;
 }
 
 // Der Stand eines Agenten im Depot.

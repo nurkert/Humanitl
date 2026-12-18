@@ -28,6 +28,7 @@
 
 /// Paare aus RPC-Name (`Service.Methode`) und Unterkommando samt Schalter.
 pub static PARITY: &[(&str, &str)] = &[
+    ("Humanitl.Agents", "agents cancel"),
     ("Humanitl.Agents", "agents install"),
     ("Humanitl.Agents", "agents remove"),
     ("Humanitl.Agents", "agents source"),

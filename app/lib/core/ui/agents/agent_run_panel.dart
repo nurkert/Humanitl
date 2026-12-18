@@ -183,7 +183,8 @@ class _AgentRunPanelState extends ConsumerState<AgentRunPanel> {
       _ => Row(
         key: ValueKey<String>('agent-run-$agent'),
         children: <Widget>[
-          if (run.state == AgentRunState.discarded)
+          if (run.state == AgentRunState.discarded ||
+              run.state == AgentRunState.cancelled)
             HGlyphIcon(HGlyph.close, size: 12, color: tokens.colors.fg1)
           else
             HGlyphIcon(HGlyph.check, size: 12, color: tokens.stateText.allowed),
@@ -277,6 +278,9 @@ class _AgentRunPanelState extends ConsumerState<AgentRunPanel> {
       switch (run.task) {
         _ when run.state == AgentRunState.discarded =>
           l10n.settingsAgentsDoneDiscard,
+        // GitHub #236: a person cancelled the run; nothing was taken over.
+        _ when run.state == AgentRunState.cancelled =>
+          l10n.settingsAgentsCancelled,
         AgentRunTask.login => l10n.settingsAgentsDoneLogin,
         AgentRunTask.config => l10n.settingsAgentsDoneConfig,
         AgentRunTask.install => l10n.settingsAgentsDoneInstall(run.version),

@@ -107,6 +107,7 @@ step, is described in [`docs/cli.md`](../cli.md); which RPC each subcommand serv
 - [`humanitl agents login`](#humanitl-agents-login) Log an agent installed in isolation in
 - [`humanitl agents callback`](#humanitl-agents-callback) Pass the login callback URL from the browser to the agent
 - [`humanitl agents logout`](#humanitl-agents-logout) Remove an agent's stored sign-in
+- [`humanitl agents cancel`](#humanitl-agents-cancel) Cancel the running install, update
 - [`humanitl agents config`](#humanitl-agents-config) Change an agent's configuration
 - [`humanitl projects`](#humanitl-projects) List, show and clean up known projects
 - [`humanitl projects ls`](#humanitl-projects-ls) List the known projects, the latest start first
@@ -3193,6 +3194,7 @@ Commands:
   login     Log an agent installed in isolation in
   callback  Pass the login callback URL from the browser to the agent
   logout    Remove an agent's stored sign-in
+  cancel    Cancel the running install, update
   config    Change an agent's configuration
   help      Print this message or the help of the given subcommand(s)
 
@@ -3603,6 +3605,37 @@ Options:
 Remove an agent's stored sign-in: the token of a subscription sign-in from the keyring and the credential file of its isolated installation. The next session starts without it; a running one keeps what it has
 
 Usage: humanitl agents logout [OPTIONS] <AGENT>
+
+Arguments:
+  <AGENT>
+          The agent, such as `claude`
+
+Options:
+      --json
+          Machine-readable output, one JSON value
+
+      --config <PATH>
+          Read this config file instead of the usual one
+
+  -v, --verbose...
+          Explain what is happening; repeat for more
+
+  -q, --quiet
+          Only the result, no notes
+
+      --profile <NAME>
+          Use this profile (or that sandbox profile)
+
+  -h, --help
+          Print help (see a summary with '-h')
+```
+
+## humanitl agents cancel
+
+```text
+Cancel the running install, update, sign-in or configuration run of an agent: its sandbox ends and nothing is taken over; the isolated installation stays as it was. Without a running run nothing changes
+
+Usage: humanitl agents cancel [OPTIONS] <AGENT>
 
 Arguments:
   <AGENT>

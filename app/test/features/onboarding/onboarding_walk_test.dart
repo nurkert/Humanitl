@@ -784,7 +784,14 @@ void main() {
       );
       await _tap(tester, _key('onboarding-install-beta-later'));
       await _poll(tester);
-      // Der Lauf von Beta geht noch; Gamma wartet trotzdem nicht auf ihn.
+      // „Später" bricht den Lauf von Beta ab (GitHub #236); Gamma wartet
+      // nicht auf ihn.
+      expect(
+        fake.agentsCalls
+            .where((AgentsOp op) => op.kind == AgentsOpKind.cancel)
+            .map((AgentsOp op) => op.agent),
+        <String>['beta'],
+      );
       expect(
         _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
         <String>['login:beta', 'login:gamma'],
@@ -794,7 +801,7 @@ void main() {
       expect(tester.widget<HButton>(_primary).onPressed, isNotNull);
     });
 
-    testWidgets('a device code shows the line of the sign-in run', (
+    testWidgets('a device code shows in its row, and Later cancels the run', (
       WidgetTester tester,
     ) async {
       final FakeDaemonClient fake = FakeDaemonClient()
@@ -834,7 +841,13 @@ void main() {
               sandboxId: delta.maintenance!.sandboxId,
               task: AgentRunTask.login,
               state: AgentRunState.running,
-              progress: 'Enter the code WXYZ-1234',
+              deviceCode: const AgentDeviceCode(
+                code: 'WXYZ-1234',
+                address: AgentLoginUrl(
+                  url: 'https://sign-in.example.com/device',
+                  openable: true,
+                ),
+              ),
             ),
           ),
         ],
@@ -842,8 +855,32 @@ void main() {
       await _poll(tester);
       expect(
         tester.widget<Text>(_key('onboarding-install-delta-device-code')).data,
-        'Enter the code WXYZ-1234',
+        'WXYZ-1234',
       );
+
+      // GitHub #236: „Später" bricht den laufenden Lauf im Hintergrunddienst
+      // ab; die Zeile bleibt zurückgestellt, und kein Befund steht an ihr.
+      await _tap(tester, _key('onboarding-install-delta-later'));
+      expect(
+        fake.agentsCalls
+            .where((AgentsOp op) => op.kind == AgentsOpKind.cancel)
+            .map((AgentsOp op) => op.agent),
+        <String>['delta'],
+      );
+      expect(
+        fake.agentsStatus.of('delta')?.maintenance?.state,
+        AgentRunState.cancelled,
+      );
+      await _poll(tester);
+      expect(
+        tester.widget<Text>(_key('onboarding-install-delta-state')).data,
+        'Sign-in put off',
+      );
+      expect(_key('onboarding-install-delta-device-code'), findsNothing);
+      expect(_key('onboarding-install-delta-cause'), findsNothing);
+      expect(tester.widget<HButton>(_primary).onPressed, isNotNull);
+      // Ein zweites „Später" gibt es nicht: Die Zeile hat keinen Lauf mehr.
+      expect(_key('onboarding-install-delta-later'), findsNothing);
     });
 
     testWidgets('Try again while a read goes: one read at a time, one run', (

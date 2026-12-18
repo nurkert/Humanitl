@@ -76,10 +76,10 @@ pub use self::maintenance::{
     Committed, DepotMaintenance, Maintenance, MaintenanceRequest, MaintenanceRun, MaintenanceTask,
 };
 pub use self::recipe::{
-    ChecksumList, DepotRecipe, HostPlatform, HostProgram, InstallAnchor, InstallHost, InstallPath,
-    InstallRecipe, KnownAgent, LatestVersion, LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest,
-    SignedManifest, TokenSignIn, VendorInstaller, VendorSource, VendorVersion, known_agents,
-    known_agents_of,
+    ChecksumList, DepotRecipe, DeviceCodeForm, HostPlatform, HostProgram, InstallAnchor,
+    InstallHost, InstallPath, InstallRecipe, KnownAgent, LatestVersion, LoginCallback, LoginFlow,
+    LoginRecipe, ReleaseDigest, SignedManifest, TokenSignIn, VendorInstaller, VendorSource,
+    VendorVersion, known_agents, known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};
 pub use self::scratch::Scratch;

@@ -775,6 +775,12 @@ struct Inner {
     /// (Installation und Update, GitHub #188); seine letzte Zeile ist der
     /// Fortschritt eines laufenden (`AgentMaintenance.progress`, GitHub #231).
     run_tails: Mutex<BTreeMap<String, Arc<Mutex<humanitl_sandbox::agent::depot::RunTail>>>>,
+    /// Where the running maintenance run of each agent stands between its
+    /// sandbox and its takeover (GitHub #236): cancelled by a person, or
+    /// being taken over. Changed only under the lock of
+    /// [`Inner::maintenance`], taken first, so a cancel and the start of a
+    /// takeover never cross. A new run of the agent clears it.
+    run_phases: Mutex<BTreeMap<String, maintenance::RunPhase>>,
     /// The automatic update that holds the start slot now (GitHub #203); a
     /// person's start pre-empts it ([`Inner::preempt_automatic`]).
     automatic: Mutex<Option<maintenance::AutoUpdateRun>>,
@@ -997,6 +1003,7 @@ impl SandboxService {
                     .unwrap_or(humanitl_sandbox::agent::depot::known_agents()),
                 maintenance: Mutex::new(BTreeMap::new()),
                 run_tails: Mutex::new(BTreeMap::new()),
+                run_phases: Mutex::new(BTreeMap::new()),
                 automatic: Mutex::new(None),
                 writeback_refusals: Arc::default(),
                 origins: RwLock::new(Arc::default()),

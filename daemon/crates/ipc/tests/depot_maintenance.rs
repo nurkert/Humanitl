@@ -561,6 +561,7 @@ static STAND_IN_LOGIN: [KnownAgent; 1] = [KnownAgent {
             }),
             device_flow_setting: None,
             token: None,
+            device_code: None,
         }),
         latest: None,
         command_keys: &["hooks", "mcpServers"],
@@ -2011,6 +2012,7 @@ static STAND_IN_SIGN_IN: [KnownAgent; 1] = [KnownAgent {
             named: None,
             device_flow_setting: None,
             token: Some(humanitl_sandbox::agent::depot::recipe::CLAUDE_SETUP_TOKEN),
+            device_code: None,
         }),
         latest: None,
         command_keys: &["hooks", "mcpServers"],
@@ -2253,5 +2255,192 @@ async fn claude_code_signs_in_with_a_subscription_and_the_token_reaches_only_its
     assert!(
         !output.contains("token: in CLAUDE_CODE_OAUTH_TOKEN"),
         "{output}"
+    );
+}
+
+// ---- Gerätecode und Abbruch einer Anmeldung (GitHub #236) ----
+
+/// Der Code, den der Stellvertreter als einmaligen Code ausgibt.
+const DEVICE_CODE: &str = "QRST-7890";
+
+/// Das Programm des Stellvertreters für eine Anmeldung mit Gerätecode: Es
+/// gibt Adresse und Code in der Form des Anbieters aus, farbig, legt eine
+/// Zugangsdatei an, die nach einer Übernahme im Depot stünde, und wartet
+/// dann auf die Bestätigung, die nie kommt.
+const DEVICE_PROGRAM: &str = r#"#!/bin/sh
+dir=$CLAUDE_CONFIG_DIR
+if [ "${1:-}" = auth ]; then
+    printf '\n1. Open this link in your browser and sign in to your account\n'
+    printf '   \033[94mhttps://login.standin.test/device\033[0m\n'
+    printf '\n2. Enter this one-time code \033[90m(expires in 15 minutes)\033[0m\n'
+    printf '   \033[94mQRST-7890\033[0m\n\n'
+    printf '%s' '{"token":"t1","expires":100,"account":"acc-1"}' > "$dir/.credentials.json"
+    sleep 60
+    exit 0
+fi
+echo "not a login"
+"#;
+
+/// Der Stellvertreter mit Anmeldung per Gerätecode, dazu ein zweiter Agent
+/// ohne Rezept, dessen Abbruch den Lauf des ersten nie berührt.
+static STAND_IN_DEVICE: [KnownAgent; 2] = [
+    KnownAgent {
+        id: "claude",
+        display_name: "Claude Code (stand-in)",
+        program: "claude",
+        host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
+        recipe: Some(DepotRecipe {
+            login: LoginFlow::DeviceCode,
+            login_run: Some(LoginRecipe {
+                args: &["auth", "login"],
+                hosts: &[InstallHost {
+                    host: "login.standin.test",
+                    evidence: "the stand-in of this test",
+                }],
+                callback: None,
+                named: None,
+                device_flow_setting: None,
+                token: None,
+                device_code: Some(humanitl_sandbox::agent::depot::DeviceCodeForm {
+                    after: "one-time code",
+                    min_len: 4,
+                    max_len: 32,
+                    evidence: "the stand-in of this test",
+                }),
+            }),
+            ..STAND_IN_LOGIN[0].recipe.unwrap()
+        }),
+    },
+    KnownAgent {
+        id: "codex",
+        display_name: "Codex (stand-in)",
+        program: "codex",
+        host_installs: &["/usr/bin/codex", "/usr/local/bin/codex"],
+        recipe: None,
+    },
+];
+
+/// Jede Datei und jeder Ordner unter `root`, mit Inhalt und Rechten, als
+/// Vergleich eines Depots vorher und nachher.
+fn tree(root: &Path) -> BTreeMap<String, (u32, Vec<u8>)> {
+    let mut found = BTreeMap::new();
+    let mut open = vec![root.to_path_buf()];
+    while let Some(dir) = open.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let meta = std::fs::symlink_metadata(&path).unwrap();
+            let name = path.strip_prefix(root).unwrap().display().to_string();
+            let bytes = if meta.is_file() {
+                std::fs::read(&path).unwrap()
+            } else if meta.file_type().is_symlink() {
+                std::fs::read_link(&path)
+                    .unwrap()
+                    .display()
+                    .to_string()
+                    .into_bytes()
+            } else {
+                open.push(path.clone());
+                Vec::new()
+            };
+            found.insert(name, (meta.permissions().mode(), bytes));
+        }
+    }
+    found
+}
+
+/// Akzeptanzkriterien 1 und 2 (GitHub #236): Eine Anmeldung, die einen
+/// Gerätecode ausgibt, nennt Code und Adresse im Status, nie im Log. Der
+/// Abbruch eines anderen Agenten berührt sie nicht; ihr eigener Abbruch
+/// beendet die Sandbox, übernimmt nichts, lässt das Depot Byte für Byte, wie
+/// es war, und steht als `cancelled` ohne Befund da. Ein zweiter Abbruch
+/// ändert nichts und antwortet ohne Befund.
+///
+/// Mutationsbeweise: Ohne die Prüfung des Abbruchs in
+/// `Inner::accompany_run` steht der Lauf nach dem Ende seiner Sandbox auf
+/// `failed`, und der Test ist rot. Ohne das Lesen des Codes in
+/// `Inner::read_login_urls` erscheint kein Code, und der Test ist rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_code_shows_in_the_status_and_a_cancel_takes_nothing_over() {
+    let fixture = Fixture::new();
+    if !usable(&fixture.paths) {
+        return;
+    }
+    let _ = log_lines();
+    let depot = install_by_hand_with(&fixture.paths, DEVICE_PROGRAM);
+    let before = tree(depot.root());
+    let service = fixture.service_with(&STAND_IN_DEVICE);
+
+    let started = service
+        .maintain("claude", MaintenanceTask::Login, None)
+        .await
+        .unwrap_or_else(|found| panic!("the login starts: {found:?}"));
+    assert_eq!(started.state, "running");
+
+    // 1. The code and the address before it, in the status.
+    let mut shown = None;
+    for _ in 0..300 {
+        let run = service.maintenance_runs().get("claude").cloned().unwrap();
+        assert_eq!(run.state, "running", "{run:?}");
+        if run.device_code.is_some() {
+            shown = run.device_code;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let shown = shown.expect("the device code shows within 30 s");
+    assert_eq!(shown.code, DEVICE_CODE);
+    let address = shown.address.expect("the address before the code");
+    assert_eq!(address.url, "https://login.standin.test/device");
+    assert!(address.openable);
+
+    // 2. A cancel of another agent leaves the run alone.
+    service
+        .cancel_maintenance("codex")
+        .await
+        .expect("a cancel without a run is calm");
+    let run = service.maintenance_runs().get("claude").cloned().unwrap();
+    assert_eq!(run.state, "running", "{run:?}");
+    assert!(!service.maintenance_runs().contains_key("codex"));
+
+    // 3. Its own cancel ends it; nothing is taken over.
+    service
+        .cancel_maintenance("claude")
+        .await
+        .expect("the run is cancelled");
+    let run = service.maintenance_runs().get("claude").cloned().unwrap();
+    assert_eq!(run.state, "cancelled", "{run:?}");
+    assert_eq!(run.task, "login");
+    assert!(run.diagnostics.is_empty(), "{run:?}");
+    assert!(run.device_code.is_none(), "{run:?}");
+    for _ in 0..300 {
+        if service.can_start() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        service.can_start(),
+        "the cancelled run released the sandbox"
+    );
+    assert_eq!(tree(depot.root()), before, "the depot is unchanged");
+    assert!(listing(&depot.credentials_dir()).is_empty());
+
+    // 4. A second cancel is a calm no-op.
+    service
+        .cancel_maintenance("claude")
+        .await
+        .expect("a second cancel is calm");
+    let again = service.maintenance_runs().get("claude").cloned().unwrap();
+    assert_eq!(again, run);
+
+    // The code stands in no log line.
+    let logged = log_lines();
+    assert!(logged.contains("cancelled"), "{logged}");
+    assert!(
+        !logged.contains(DEVICE_CODE),
+        "the code in the log: {logged}"
     );
 }

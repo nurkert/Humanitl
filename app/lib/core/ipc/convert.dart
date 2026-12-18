@@ -1286,6 +1286,8 @@ extension AgentsOpToProto on AgentsOp {
         request.setEncryption = pb.AgentsRequest_SetEncryption(
           enabled: enabled,
         );
+      case AgentsOpKind.cancel:
+        request.cancel = named();
     }
     return request;
   }
@@ -1326,6 +1328,17 @@ extension AgentMaintenanceToDomain on pb.AgentMaintenance {
       configChanges.map((pb.AgentConfigChange c) => c.toDomain()),
     ),
     progress: progress,
+    deviceCode: hasDeviceCode() && deviceCode.code.isNotEmpty
+        ? AgentDeviceCode(
+            code: deviceCode.code,
+            address: deviceCode.hasAddress()
+                ? AgentLoginUrl(
+                    url: deviceCode.address.url,
+                    openable: deviceCode.address.openable,
+                  )
+                : null,
+          )
+        : null,
   );
 }
 

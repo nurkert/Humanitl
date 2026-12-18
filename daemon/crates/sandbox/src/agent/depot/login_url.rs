@@ -15,11 +15,16 @@
 //!   (every Linux backend); under Seatbelt the sandbox shares the host's
 //!   loopback and the profile admits only the session's two ports, so only
 //!   the device flow works there ([`callback_offered`]).
+//! - **A device code** (GitHub #236). Where the adapter says where a device
+//!   flow prints its one-time code ([`DeviceCodeForm`]), the daemon reads it
+//!   from the same output ([`device_code`]) and names it in the run's state
+//!   with the address printed before it, so a client shows both without the
+//!   terminal. It stands in no finding and in no log line.
 
 use humanitl_core::diagnostics::codes::AGENT_014;
 use humanitl_core::{Diagnostic, Severity};
 
-use super::recipe::{LoginCallback, LoginRecipe};
+use super::recipe::{DeviceCodeForm, LoginCallback, LoginRecipe};
 
 /// The longest URL the daemon reads from the output or takes pasted.
 pub const URL_CAP: usize = 4096;
@@ -65,6 +70,55 @@ pub fn login_urls(text: &str, login: &LoginRecipe) -> Vec<LoginUrl> {
         rest = &tail[end.max(4)..];
     }
     found
+}
+
+/// The one-time code of a device flow, with the address to enter it at
+/// (GitHub #236).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceCode {
+    /// The code, as printed.
+    pub code: String,
+    /// The last URL printed before the code; `None` when there was none.
+    pub address: Option<LoginUrl>,
+}
+
+/// The one-time code a device flow printed in `text`, as the adapter's
+/// [`LoginRecipe::device_code`] describes it: the first word on the first
+/// line after the last line that holds [`DeviceCodeForm::after`]. `None`
+/// for a login without such a form, before the code is printed, while its
+/// line is still being written, and for a word that is no code.
+#[must_use]
+pub fn device_code(text: &str, login: &LoginRecipe) -> Option<DeviceCode> {
+    let form = login.device_code?;
+    let plain = strip_escapes(text);
+    let wanted = form.after.to_lowercase();
+    let lines: Vec<&str> = plain.split(['\n', '\r']).collect();
+    // The last piece is a line still being written: a code there may be cut.
+    let finished = lines.len().saturating_sub(1);
+    let marker = lines[..finished]
+        .iter()
+        .rposition(|line| line.to_lowercase().contains(&wanted))?;
+    let code = lines[marker + 1..finished]
+        .iter()
+        .find_map(|line| line.split_whitespace().next())?;
+    if !code_like(code, &form) {
+        return None;
+    }
+    let before: String = lines[..=marker].join("\n");
+    let address = login_urls(&before, login).pop();
+    Some(DeviceCode {
+        code: code.to_owned(),
+        address,
+    })
+}
+
+/// Whether `word` is a code of `form`: letters, digits and `-`, at least
+/// one letter or digit, of the length the form allows.
+fn code_like(word: &str, form: &DeviceCodeForm) -> bool {
+    let count = word.chars().count();
+    (form.min_len..=form.max_len).contains(&count)
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        && word.chars().any(|c| c.is_ascii_alphanumeric())
 }
 
 /// Whether `url` may be opened on the host: HTTPS, one of the login hosts
@@ -227,6 +281,23 @@ mod tests {
     use super::*;
     use crate::agent::depot::InstallHost;
 
+    const DEVICE_CODE: DeviceCodeForm = DeviceCodeForm {
+        after: "one-time code",
+        min_len: 4,
+        max_len: 32,
+        evidence: "https://example.invalid/ (stand-in)",
+    };
+
+    /// The prompt of a device flow as Codex prints it
+    /// (`device_code_prompt`), coloured, with a code of the stand-in.
+    const DEVICE_PROMPT: &str = "\nWelcome to Codex [v\u{1b}[90m0.1.0\u{1b}[0m]\n\
+        \nFollow these steps to sign in with ChatGPT using device code authorization:\n\
+        \n1. Open this link in your browser and sign in to your account\n   \
+        \u{1b}[94mhttps://login.example.invalid/codex/device\u{1b}[0m\n\
+        \n2. Enter this one-time code \u{1b}[90m(expires in 15 minutes)\u{1b}[0m\n   \
+        \u{1b}[94mWXYZ-1234\u{1b}[0m\n\
+        \n\u{1b}[90mContinue only if you started this login.\u{1b}[0m\n";
+
     const LOGIN: LoginRecipe = LoginRecipe {
         args: &["login"],
         hosts: &[InstallHost {
@@ -240,6 +311,7 @@ mod tests {
         named: None,
         device_flow_setting: Some("Device code login"),
         token: None,
+        device_code: Some(DEVICE_CODE),
     };
 
     #[test]
@@ -300,6 +372,63 @@ mod tests {
             "a".repeat(URL_CAP)
         );
         assert!(check_callback(&long, &callback).is_err());
+    }
+
+    /// GitHub #236: the code and the address before it come out of a
+    /// prompt in the vendor's form, escapes and all.
+    ///
+    /// Mutation proof: taking the marker's own line instead of the next one
+    /// yields `2.`, which is no code, and the test is red; taking the first
+    /// URL of the whole text instead of the last one before the marker
+    /// changes nothing here, but `the_address_is_the_last_url_before_the_code`
+    /// is red.
+    #[test]
+    fn the_device_code_and_its_address_come_out_of_the_prompt() {
+        let found = device_code(DEVICE_PROMPT, &LOGIN).expect("a code");
+        assert_eq!(found.code, "WXYZ-1234");
+        assert_eq!(
+            found.address,
+            Some(LoginUrl {
+                url: "https://login.example.invalid/codex/device".to_owned(),
+                openable: true,
+            })
+        );
+    }
+
+    #[test]
+    fn the_address_is_the_last_url_before_the_code() {
+        let text = "see https://evil.example.invalid/x\nopen https://login.example.invalid/d\n\
+                    one-time code:\nABCD-EFGH\nthen https://other.example.invalid/\n";
+        let found = device_code(text, &LOGIN).expect("a code");
+        assert_eq!(found.code, "ABCD-EFGH");
+        assert_eq!(
+            found.address.map(|url| url.url).as_deref(),
+            Some("https://login.example.invalid/d")
+        );
+    }
+
+    /// No code before its line is finished, none without the form, none for
+    /// a word that is no code.
+    #[test]
+    fn no_code_until_one_stands_there() {
+        let cut = DEVICE_PROMPT.split("WXYZ").next().unwrap();
+        assert_eq!(device_code(cut, &LOGIN), None);
+        assert_eq!(device_code(&format!("{cut}WXYZ-12"), &LOGIN), None);
+        let without = LoginRecipe {
+            device_code: None,
+            ..LOGIN
+        };
+        assert_eq!(device_code(DEVICE_PROMPT, &without), None);
+        for word in ["abc", "---", "ab$cd", &"A".repeat(33)] {
+            let text = format!("Enter this one-time code\n  {word}\n");
+            assert_eq!(device_code(&text, &LOGIN), None, "{word}");
+        }
+        assert_eq!(
+            device_code("Enter the One-Time Code\nQ7RT-55\n", &LOGIN)
+                .map(|c| c.code)
+                .as_deref(),
+            Some("Q7RT-55")
+        );
     }
 
     /// Under Seatbelt the sandbox shares the host's loopback: no field to
