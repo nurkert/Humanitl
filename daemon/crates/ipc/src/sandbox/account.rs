@@ -62,6 +62,16 @@ pub(super) type Refusals = Arc<Mutex<BTreeMap<String, Diagnostic>>>;
 /// Die URLs, die ein Anmeldelauf bisher ausgab.
 pub(super) type LoginUrls = Arc<Mutex<Vec<v1::AgentLoginUrl>>>;
 
+/// Der Gerätecode, den ein Anmeldelauf bisher ausgab (GitHub #236), auch
+/// bevor sein Eintrag steht.
+pub(super) type DeviceCodeSlot = Arc<Mutex<Option<v1::AgentDeviceCode>>>;
+
+/// Was der Leser einer Anmeldung sammelt: ihre URLs und ihren Gerätecode.
+pub(super) struct LoginReading {
+    pub(super) urls: LoginUrls,
+    pub(super) device_code: DeviceCodeSlot,
+}
+
 /// Was eine Anmeldung mit Token ausgab (GitHub #191): gesetzt vom Leser,
 /// sobald die Ausgabe zu Ende ist, bevor er seinen Sender fallen lässt.
 pub(super) type CaughtSlot = Arc<Mutex<Option<Caught>>>;
@@ -95,6 +105,18 @@ impl SandboxService {
     /// Entscheidung ein Vorschlag auf der Platte lag. Siehe `decide_slot`.
     pub fn config_decided(&self, agent: &str, accepted: bool, waited: bool) {
         decide_slot(&mut lock(&self.inner.maintenance), agent, accepted, waited);
+    }
+}
+
+/// Der Gerätecode einer Anmeldung, wie der Status ihn nennt (GitHub #236);
+/// bereinigt und maskiert wird er beim Lesen des Status.
+fn device_code_to_proto(found: login_url::DeviceCode) -> v1::AgentDeviceCode {
+    v1::AgentDeviceCode {
+        code: found.code,
+        address: found.address.map(|url| v1::AgentLoginUrl {
+            url: url.url,
+            openable: url.openable,
+        }),
     }
 }
 
@@ -219,10 +241,12 @@ impl Inner {
         self: &Arc<Self>,
         login: LoginRecipe,
         forward: std::sync::mpsc::Sender<OutputChunk>,
-    ) -> (std::sync::mpsc::Sender<OutputChunk>, LoginUrls) {
+    ) -> (std::sync::mpsc::Sender<OutputChunk>, LoginReading) {
         let (tx, rx) = std::sync::mpsc::channel::<OutputChunk>();
         let urls: LoginUrls = Arc::new(Mutex::new(Vec::new()));
         let found = Arc::clone(&urls);
+        let device_code: DeviceCodeSlot = Arc::new(Mutex::new(None));
+        let code_found = Arc::clone(&device_code);
         let inner = Arc::clone(self);
         let agent_of_run = |runs: &BTreeMap<String, v1::AgentMaintenance>| {
             runs.iter()
@@ -260,12 +284,22 @@ impl Inner {
                         }
                     }
                     let snapshot = lock(&found).clone();
+                    // The one-time code of a device flow (GitHub #236), once
+                    // printed; a later code replaces it, and none that fell
+                    // out of the window takes it away. Never logged.
+                    let code = login_url::device_code(&text, &login).map(device_code_to_proto);
+                    if code.is_some() {
+                        lock(&code_found).clone_from(&code);
+                    }
                     {
                         let mut runs = lock(&inner.maintenance);
                         if let Some(agent) = agent_of_run(&runs)
                             && let Some(run) = runs.get_mut(&agent)
                         {
                             run.login_urls = snapshot;
+                            if code.is_some() {
+                                run.device_code = code;
+                            }
                         }
                     }
                     if forward.send(chunk).is_err() {
@@ -275,7 +309,7 @@ impl Inner {
                 }
             });
         drop(spawned);
-        (tx, urls)
+        (tx, LoginReading { urls, device_code })
     }
 
     /// Der Fänger des Tokens einer Anmeldung, die in einem endet
@@ -328,7 +362,7 @@ impl Inner {
         output: std::sync::mpsc::Sender<OutputChunk>,
     ) -> (
         std::sync::mpsc::Sender<OutputChunk>,
-        Option<LoginUrls>,
+        Option<LoginReading>,
         bool,
     ) {
         let Job::Agent(run) = &staged.job else {
@@ -339,8 +373,8 @@ impl Inner {
         };
         let paste =
             login_url::callback_offered(Some(login), staged.prepared.backend.own_loopback());
-        let (tx, urls) = self.read_login_urls(*login, output);
-        (tx, Some(urls), paste)
+        let (tx, reading) = self.read_login_urls(*login, output);
+        (tx, Some(reading), paste)
     }
 
     /// Übernimmt das Ergebnis einer Anmeldung oder eines Konfigurationslaufs.

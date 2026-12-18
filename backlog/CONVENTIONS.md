@@ -4441,3 +4441,51 @@ Strecke dann nicht und nichts Rotes. Die Kommandozeile bekommt den Aufruf mit
 **App.** `onboardingViewOf` (`features/onboarding/onboarding_status_view.dart`)
 wandelt nur um; `onboardingViewProvider` liefert die Ansicht, `null` ohne
 Stand. Verdrahtet wird in O.4.
+
+### 4.64 Aus der Umsetzung von Gerätecode und Abbruch einer Anmeldung (#236, Folge von #234, 2026-12-18)
+
+**Minor 71.** Zwei additive Teile am Agent-Depot, kein neuer Befundcode.
+
+**`AgentMaintenance.device_code`** (`AgentDeviceCode { code, address }`,
+`address` ein `AgentLoginUrl`): der einmalige Code einer laufenden Anmeldung
+mit Gerätecode. Wo er steht, sagt nur der Adapter:
+`LoginRecipe.device_code: Option<DeviceCodeForm>` mit `after` (die Wörter
+der Zeile davor, ohne Rücksicht auf Groß- und Kleinschreibung), `min_len`,
+`max_len` und `evidence`. Gesetzt genau für `LoginFlow::DeviceCode`
+(Invariante in `every_registered_agent_keeps_the_invariants`). Gelesen wird
+er in `login_url::device_code`: das erste Wort der ersten abgeschlossenen
+Zeile nach der letzten Zeile mit `after`, nur Buchstaben, Ziffern und `-`;
+die Adresse ist die letzte URL davor. Der Leser der URLs
+(`Inner::read_login_urls`) trägt ihn in den laufenden Lauf ein;
+`SandboxService::maintenance_runs` bereinigt und maskiert ihn beim Lesen wie
+jede Ausgabe eines Laufs (`mask_device_code`) und nennt ihn nur, solange der
+Lauf `running` ist. Er steht in keinem Befund und in keiner Log-Zeile.
+
+**`AgentsRequest.cancel`** (Feld 14, `Agent`): bricht den laufenden
+Wartungslauf eines Agenten ab (`SandboxService::cancel_maintenance`). Der
+Dienst merkt sich den Abbruch je Agent (`Inner::cancelled`), beendet die
+Sandbox nur, wenn sie die dieses Laufs ist, und wartet höchstens 30 s
+(`CANCEL_WAIT`) auf das Ende. `Inner::accompany_run` prüft den Vermerk nach
+dem Ende der Sandbox vor jeder Übernahme: Der Lauf geht samt Arbeitsordner,
+nichts wird übernommen, und der Eintrag steht auf
+`AgentMaintenance.state = "cancelled"` ohne Befund. Ein neuer Lauf des
+Agenten löscht einen alten Vermerk. Ohne laufenden Lauf dieses Agenten,
+auch beim zweiten Abbruch und in einem Dienst ohne Sandbox, ändert sich
+nichts, und die Antwort ist der Stand ohne Befund; ein unbekannter Agent
+ist `AGENT_015`. Den Lauf eines anderen Agenten berührt der Abbruch nie.
+Ein Dienst vor Minor 71 antwortet mit `CONFIG_003`.
+
+**CLI.** `humanitl agents cancel <agent>` (Paritätszeile `agents cancel`),
+nur gegen 1.71 (`CANCEL_MINOR`, sonst `CLI_004`), Exit 0 auch ohne Lauf. Ein
+Terminal, das an einem abgebrochenen Lauf hängt, sagt es in einer Zeile und
+endet mit 0. `humanitl agents status` nennt den Code eines laufenden Laufs
+in der Zeile des Laufs und in `--json` unter `maintenance.device_code`.
+`humanitl setup` und `go` melden an, indem sie das Terminal des Laufs
+zeigen; dort steht der Code, wie der Agent ihn ausgab, ohne eigene Zeile.
+
+**App.** `AgentMaintenance.deviceCode` (`AgentDeviceCode`),
+`AgentRunState.cancelled`, `AgentsOp.cancel`. Die Zeile einer Anmeldung mit
+Gerätecode zeigt `deviceCode.code`, die Adresse des Codes, wenn sie sich
+öffnen lässt, sonst die erste offene URL des Laufs. „Später" ruft `cancel`
+für einen laufenden Anmeldelauf; eine Ablehnung (älterer Dienst, keine
+Verbindung) ändert nichts, die Zeile bleibt zurückgestellt.

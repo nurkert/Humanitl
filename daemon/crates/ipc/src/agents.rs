@@ -20,6 +20,9 @@
 //!   nothing, and only then writes `agents.encrypt_credentials`; without a
 //!   keyring that answers it refuses with `AGENT_020`. Every answer carries
 //!   the state of the encryption ([`encryption`]).
+//! - `cancel` (GitHub #236) ends the running maintenance run of one agent
+//!   in the sandbox service; nothing is taken over, and without a running
+//!   run it changes nothing.
 //! - `install` and `update` (HUM-563) are a maintenance session of the
 //!   sandbox service (`crate::sandbox`); the server hands them there and
 //!   answers with the state once the run stands. Every answer carries the
@@ -139,11 +142,12 @@ fn answer_op(
             | v1::agents_request::Op::Update(_)
             | v1::agents_request::Op::Login(_)
             | v1::agents_request::Op::Config(_)
-            | v1::agents_request::Op::DeliverCallback(_),
+            | v1::agents_request::Op::DeliverCallback(_)
+            | v1::agents_request::Op::Cancel(_),
         ) => {
             return Err(refused(
-                "install, update, login, configuration and a callback run in a maintenance run of \
-                 the background service, not here",
+                "install, update, login, configuration, a callback and a cancel run in a \
+                 maintenance run of the background service, not here",
             ));
         }
         // HUM-520: the confirmation of a configuration run, or its discard.
@@ -721,6 +725,18 @@ pub fn maintenance_of(
 pub fn wanted_version(version: &str) -> Option<String> {
     let version = version.trim();
     (!version.is_empty()).then(|| version.to_owned())
+}
+
+/// `AGENT_015`: `agent` is no agent of the isolated installation; the
+/// answer of a cancel for an unknown agent (GitHub #236).
+#[must_use]
+pub fn not_an_isolated_agent(agent: &str) -> Diagnostic {
+    Diagnostic::builder(AGENT_015, Severity::Error)
+        .why(format!(
+            "{:?} is no agent of the isolated installation",
+            agent.trim()
+        ))
+        .build()
 }
 
 /// `IPC_006`: a daemon without a sandbox service runs no maintenance.

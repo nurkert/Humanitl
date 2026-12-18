@@ -458,6 +458,27 @@ void main() {
     expect(find.text('Configuration taken over.'), findsNothing);
   }, variant: _desktops);
 
+  // GitHub #236: a cancelled sign-in is no sign-in.
+  testWidgets('a cancelled sign-in says that nothing was taken over', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = _with(
+      _installed(
+        maintenance: const AgentMaintenance(
+          sandboxId: 'maint-claude-login',
+          task: AgentRunTask.login,
+          state: AgentRunState.cancelled,
+        ),
+      ),
+    );
+    await _open(tester, client);
+    expect(find.text('Cancelled; nothing was taken over.'), findsOneWidget);
+    expect(
+      find.text('Login stored in the isolated installation.'),
+      findsNothing,
+    );
+  }, variant: _desktops);
+
   testWidgets('a login offers Open in browser only for a login host; a URL '
       'of another host opens nothing', (WidgetTester tester) async {
     final FakeDaemonClient client = _with(_installed())

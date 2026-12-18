@@ -1024,7 +1024,10 @@ impl DaemonApi for FakeDaemon {
     /// setzen und Entfernen gehen an keine Datei (`IPC_006`).
     async fn agents(&self, request: v1::AgentsRequest) -> Result<v1::AgentsStatus, Diagnostic> {
         match request.op {
-            Some(v1::agents_request::Op::Status(_)) => Ok(fake_agents_status(&fake_paths())),
+            // No run goes here, so a cancel changes nothing (GitHub #236).
+            Some(v1::agents_request::Op::Status(_) | v1::agents_request::Op::Cancel(_)) => {
+                Ok(fake_agents_status(&fake_paths()))
+            }
             Some(_) => Err(Diagnostic::builder(codes::IPC_006, Severity::Error)
                 .why(
                     "the fake background service has no agents installed in isolation to change"

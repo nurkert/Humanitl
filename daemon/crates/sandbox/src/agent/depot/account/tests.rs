@@ -62,6 +62,7 @@ const LOGIN: LoginRecipe = LoginRecipe {
     }),
     device_flow_setting: Some("Enable device code login"),
     token: None,
+    device_code: None,
 };
 
 const RECIPE: DepotRecipe = DepotRecipe {

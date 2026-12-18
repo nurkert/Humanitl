@@ -5550,5 +5550,7 @@
   "onboardingReadySkipped": "{agent} is not set up. Set it up later in Settings or with {command}.",
   "@onboardingReadySkipped": {"description": "First-run flow (GitHub #229): ready screen, one line per agent skipped on the install screen, with the two ways to set it up later.", "placeholders": {"agent": {"type": "String", "example": "Codex"}, "command": {"type": "String", "example": "humanitl agents install codex"}}},
   "onboardingReadySkippedSignIn": "{agent} is not signed in. Sign in later in Settings or with {command}.",
-  "@onboardingReadySkippedSignIn": {"description": "First-run flow (GitHub #229): ready screen, one line per agent skipped on the install screen after its sign-in failed (it is installed), with the two ways to sign it in later.", "placeholders": {"agent": {"type": "String", "example": "Codex"}, "command": {"type": "String", "example": "humanitl agents login codex"}}}
+  "@onboardingReadySkippedSignIn": {"description": "First-run flow (GitHub #229): ready screen, one line per agent skipped on the install screen after its sign-in failed (it is installed), with the two ways to sign it in later.", "placeholders": {"agent": {"type": "String", "example": "Codex"}, "command": {"type": "String", "example": "humanitl agents login codex"}}},
+  "settingsAgentsCancelled": "Cancelled; nothing was taken over.",
+  "@settingsAgentsCancelled": {"description": "Section Agents (GitHub #236): result line after a person cancelled a running install, update, sign-in or configuration run; the isolated installation stays as it was."}
 }

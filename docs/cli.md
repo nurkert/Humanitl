@@ -2321,6 +2321,15 @@ sign-in from the keyring and the credential file of its isolated installation. T
 starts without it; a running one keeps what it has. It needs a background service of contract 1.69
 or later (`CLI_004` otherwise).
 
+`humanitl agents cancel AGENT` cancels the running install, update, sign-in or configuration run of
+an agent: its sandbox ends, nothing is taken over, and the isolated installation stays as it was.
+Without a running maintenance run of that agent, a second cancel included, nothing changes and the
+command ends without a finding; a maintenance run of another agent is never touched. A terminal that
+shows the cancelled maintenance run says so and ends with status 0. While a sign-in by device code
+goes, `humanitl agents status` and the first-run flow of the app show the one-time code and the
+address to enter it at; the terminal of that sign-in shows them as the agent printed them. It needs a background service of contract 1.71 or
+later (`CLI_004` otherwise).
+
 `humanitl config set agents.encrypt_credentials true` encrypts the credential files of the agents installed in isolation
 (HUM-523): the background service seals every stored login with a key that lies only in the system keyring and
 decrypts it only into the copy of each session. Without a keyring that answers the setting is

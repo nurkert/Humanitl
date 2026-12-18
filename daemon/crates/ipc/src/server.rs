@@ -702,6 +702,51 @@ impl IpcServer {
         self
     }
 
+    /// What `Agents` hands into a running maintenance run: a pasted
+    /// callback (HUM-520) and a cancel (GitHub #236). Either becomes a read
+    /// of the state afterwards; every other operation stays as it is.
+    async fn hand_to_running_run(
+        &self,
+        op: Option<v1::agents_request::Op>,
+    ) -> Result<Option<v1::agents_request::Op>, Status> {
+        let after = || {
+            Some(v1::agents_request::Op::Status(
+                v1::agents_request::Status::default(),
+            ))
+        };
+        match op {
+            Some(v1::agents_request::Op::DeliverCallback(callback)) => {
+                let sandbox = self
+                    .sandbox
+                    .as_ref()
+                    .ok_or_else(|| diagnostic_to_status(&crate::agents::no_sandbox_service()))?;
+                sandbox
+                    .deliver_callback(&callback.agent, &callback.url)
+                    .await
+                    .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
+                Ok(after())
+            }
+            Some(v1::agents_request::Op::Cancel(wish)) => {
+                if let Some(sandbox) = self.sandbox.as_ref() {
+                    sandbox
+                        .cancel_maintenance(&wish.agent)
+                        .await
+                        .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
+                } else if humanitl_sandbox::agent::depot::recipe::known(wish.agent.trim()).is_none()
+                {
+                    // The same answer as with a sandbox service.
+                    return Err(diagnostic_to_status(&crate::agents::not_an_isolated_agent(
+                        &wish.agent,
+                    )));
+                }
+                // Without a sandbox service no run goes, so there is
+                // nothing to cancel.
+                Ok(after())
+            }
+            other => Ok(other),
+        }
+    }
+
     /// Versionsprüfung und automatische Updates dieses Dienstes
     /// (GitHub #203), über demselben Stapel wie die eigene Update-Prüfung.
     fn agent_updates(&self) -> crate::agent_updates::AgentUpdates {
@@ -2976,23 +3021,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             }
             None => op,
         };
-        // A pasted callback goes into the running login (HUM-520).
-        let op = match op {
-            Some(v1::agents_request::Op::DeliverCallback(callback)) => {
-                let sandbox = self
-                    .sandbox
-                    .as_ref()
-                    .ok_or_else(|| diagnostic_to_status(&crate::agents::no_sandbox_service()))?;
-                sandbox
-                    .deliver_callback(&callback.agent, &callback.url)
-                    .await
-                    .map_err(|diagnostic| diagnostic_to_status(&diagnostic))?;
-                Some(v1::agents_request::Op::Status(
-                    v1::agents_request::Status::default(),
-                ))
-            }
-            other => other,
-        };
+        let op = self.hand_to_running_run(op).await?;
         // Auf Wunsch eines Menschen jeden Anbieter nach seiner aktuellen
         // Version fragen (GitHub #203), auch mit `agents.auto_update = "off"`.
         let updates = self.agent_updates();

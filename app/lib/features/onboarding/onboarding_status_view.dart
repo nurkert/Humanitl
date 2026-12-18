@@ -94,6 +94,20 @@ typedef _Progress = ({
   Diagnostic? failure,
 });
 
+/// The address a running sign-in shows: the one the device code names when
+/// it may be opened, otherwise the first address of the run that may.
+String _signInAddress(AgentMaintenance run) {
+  final AgentLoginUrl? beforeCode = run.deviceCode?.address;
+  if (beforeCode != null && beforeCode.openable) {
+    return beforeCode.url;
+  }
+  return <AgentLoginUrl>[
+        for (final AgentLoginUrl url in run.loginUrls)
+          if (url.openable) url,
+      ].firstOrNull?.url ??
+      '';
+}
+
 /// The step of the install screen, from the last run, the sign-in and the
 /// place of the program:
 ///
@@ -118,17 +132,12 @@ _Progress _progressOf(OnboardingAgentState agent, AgentMaintenance? run) {
         step: OnboardingAgentProgress.signingIn,
         signIn: OnboardingSignIn(
           flow: agent.loginFlow,
-          // Bis der Hintergrunddienst den Code eigens nennt, steht er in der
-          // Ausgabe des Agenten, der Fortschrittszeile des Laufs.
+          // Den Code nennt der Hintergrunddienst eigens (GitHub #236), samt
+          // der Adresse, die der Agent davor ausgab.
           deviceCode: agent.loginFlow == AgentLoginFlow.deviceCode
-              ? run.progress
+              ? run.deviceCode?.code ?? ''
               : '',
-          address:
-              <AgentLoginUrl>[
-                for (final AgentLoginUrl url in run.loginUrls)
-                  if (url.openable) url,
-              ].firstOrNull?.url ??
-              '',
+          address: _signInAddress(run),
         ),
         failure: null,
       ),

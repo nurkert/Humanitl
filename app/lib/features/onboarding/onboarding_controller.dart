@@ -241,12 +241,32 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     state = now.copyWith(skipped: <String>{...now.skipped, agent});
   }
 
-  /// "Later" on the open sign-in of [agent].
+  /// "Later" on the open sign-in of [agent]: the row stands as put off,
+  /// and the running sign-in is cancelled in the background service
+  /// (GitHub #236), so it holds the agent and the next start no longer.
   void later(String agent) {
     final OnboardingSession? now = state;
     if (now != null) {
       state = now.copyWith(later: <String>{...now.later, agent});
-      unawaited(_tick());
+      unawaited(_cancelSignIn(agent, runOf(now.status, agent)));
+    }
+  }
+
+  /// Cancels the sign-in [run] of [agent] when it still goes, then reads
+  /// the state again. A refusal changes nothing in the flow: the row stays
+  /// put off, a background service before contract 1.71 knows no cancel,
+  /// and the run then ends on its own.
+  Future<void> _cancelSignIn(String agent, AgentMaintenance? run) async {
+    if (run != null && run.running && run.task == AgentRunTask.login) {
+      try {
+        requireLive(ref);
+        await _client.agents(AgentsOp.cancel(agent));
+      } on DaemonException {
+        // Siehe oben: Die Zeile bleibt zurückgestellt.
+      }
+    }
+    if (ref.mounted) {
+      await _tick();
     }
   }
 

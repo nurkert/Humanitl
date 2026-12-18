@@ -87,6 +87,10 @@ pub const STATE_DONE: &str = "done";
 pub const STATE_FAILED: &str = "failed";
 /// `confirm`: ein Konfigurationslauf wartet auf die Bestätigung (HUM-520).
 pub const STATE_CONFIRM: &str = "confirm";
+/// `cancelled`: ein Mensch hat den laufenden Lauf abgebrochen (GitHub #236);
+/// nichts wurde übernommen, das Depot ist wie vorher, und kein Befund steht
+/// an ihm.
+pub const STATE_CANCELLED: &str = "cancelled";
 /// `deferred`: ein automatisches Update wich dem Start eines Menschen
 /// (GitHub #203); nichts wurde übernommen, die nächste Runde versucht es
 /// wieder. Nur die Antwort an den Aufrufer, nie ein Eintrag des Status.
@@ -95,6 +99,48 @@ pub const STATE_DEFERRED: &str = "deferred";
 /// Wie lange ein Start auf das Ende eines abgebrochenen automatischen
 /// Updates wartet (GitHub #203).
 const PREEMPT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Wo ein laufender Wartungslauf zwischen Sandbox und Übernahme steht
+/// (GitHub #236). Geändert nur unter dem Schloss von `Inner::maintenance`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RunPhase {
+    /// Ein Mensch hat abgebrochen; die Übernahme übernimmt nichts.
+    Cancelled,
+    /// Die Übernahme hat begonnen; ein Abbruch kommt zu spät.
+    TakingOver,
+}
+
+/// Was ein Abbruch unter dem Schloss vorfand (GitHub #236).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CancelClaim {
+    /// Kein laufender Lauf dieses Agenten.
+    NothingRuns,
+    /// Die Übernahme hat schon begonnen; der Lauf endet mit ihrem Ergebnis.
+    TooLate,
+    /// Der Abbruch gilt; die Sandbox mit dieser Kennung endet.
+    Claimed(String),
+}
+
+/// Nimmt die Phase der Übernahme eines Laufs wieder heraus, sobald ihr
+/// Ergebnis steht (GitHub #236).
+struct TakeoverPhase {
+    inner: Arc<Inner>,
+    agent: &'static str,
+}
+
+impl Drop for TakeoverPhase {
+    fn drop(&mut self) {
+        let _runs = lock(&self.inner.maintenance);
+        let mut phases = lock(&self.inner.run_phases);
+        if phases.get(self.agent) == Some(&RunPhase::TakingOver) {
+            phases.remove(self.agent);
+        }
+    }
+}
+
+/// Wie lange ein Abbruch auf das Ende des Laufs wartet, bevor er antwortet
+/// (GitHub #236): Danach nennt die Antwort `cancelled` statt `running`.
+const CANCEL_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Das automatische Update, das gerade den Anspruch auf den Start hält
 /// (GitHub #203).
@@ -179,15 +225,13 @@ impl SandboxService {
     }
 
     /// Der letzte Wartungslauf je Agent in diesem Daemon; ein laufender
-    /// trägt seine letzte Zeile als Fortschritt (GitHub #231), bereinigt und
-    /// mit jedem Geheimnis maskiert, das der Daemon kennt.
+    /// trägt seine letzte Zeile als Fortschritt (GitHub #231) und eine
+    /// laufende Anmeldung ihren Gerätecode (GitHub #236), beide bereinigt
+    /// und mit jedem Geheimnis maskiert, das der Daemon kennt.
     #[must_use]
     pub fn maintenance_runs(&self) -> std::collections::BTreeMap<String, v1::AgentMaintenance> {
         let mut runs = lock(&self.inner.maintenance).clone();
         let tails = lock(&self.inner.run_tails).clone();
-        if tails.is_empty() {
-            return runs;
-        }
         let masks = self
             .inner
             .recorder
@@ -196,13 +240,50 @@ impl SandboxService {
             .unwrap_or_default();
         for (agent, run) in &mut runs {
             if run.state != STATE_RUNNING {
+                // A code is good only while its run goes.
+                run.device_code = None;
                 continue;
+            }
+            if let Some(code) = run.device_code.as_mut() {
+                mask_device_code(code, &masks);
             }
             if let Some(tail) = tails.get(agent) {
                 run.progress = lock(tail).last_line(&masks).unwrap_or_default();
             }
         }
         runs
+    }
+
+    /// Bricht den laufenden Wartungslauf von `agent` ab (GitHub #236): Seine
+    /// Sandbox endet, nichts wird übernommen, und der Lauf steht danach auf
+    /// `cancelled`. Die Antwort kommt, sobald der Lauf nicht mehr geht,
+    /// höchstens nach 30 s.
+    ///
+    /// Ohne laufenden Lauf dieses Agenten, auch beim zweiten Abbruch,
+    /// ändert sich nichts, und die Antwort ist `Ok`: Ein Abbruch, der zu spät
+    /// kommt, ist kein Fehler. Den Lauf eines anderen Agenten berührt er nie.
+    ///
+    /// # Errors
+    ///
+    /// `AGENT_015` für einen Agenten, den die isolierte Installation nicht
+    /// kennt.
+    pub async fn cancel_maintenance(&self, agent: &str) -> Result<(), Diagnostic> {
+        Arc::clone(&self.inner).cancel_maintenance(agent).await
+    }
+}
+
+/// Bereinigt und maskiert den Gerätecode einer Anmeldung (GitHub #236) wie
+/// jede Ausgabe eines Laufs: ohne Steuerzeichen, jedes bekannte Geheimnis
+/// maskiert, im Code wie in seiner Adresse.
+fn mask_device_code(code: &mut v1::AgentDeviceCode, masks: &SecretMasks) {
+    let clean = |text: &str| {
+        masks
+            .apply(&humanitl_core::sanitize_text(text))
+            .into_owned()
+    };
+    code.code = clean(&code.code);
+    if let Some(address) = code.address.as_mut() {
+        address.url = clean(&address.url);
     }
 }
 
@@ -423,6 +504,126 @@ impl Inner {
     }
 }
 
+impl Inner {
+    /// Siehe [`SandboxService::cancel_maintenance`].
+    async fn cancel_maintenance(self: Arc<Self>, agent: &str) -> Result<(), Diagnostic> {
+        let agent = agent.trim();
+        let entry = self
+            .depot_agents
+            .iter()
+            .find(|known| known.id == agent)
+            .ok_or_else(|| crate::agents::not_an_isolated_agent(agent))?;
+        match self.claim_cancel(entry.id) {
+            // Nothing goes: a second cancel, or one after the end.
+            CancelClaim::NothingRuns => return Ok(()),
+            // The takeover began first: its result stands, and the answer
+            // is the state after it.
+            CancelClaim::TooLate => {}
+            CancelClaim::Claimed(sandbox) => {
+                tracing::info!(
+                    session = %self.session,
+                    agent = entry.id,
+                    "a person cancels a maintenance run of the agent depot"
+                );
+                self.end_run_sandbox(&sandbox).await;
+            }
+        }
+        let until = tokio::time::Instant::now() + CANCEL_WAIT;
+        while tokio::time::Instant::now() < until
+            && lock(&self.maintenance)
+                .get(entry.id)
+                .is_some_and(|run| run.state == STATE_RUNNING)
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        self.drop_stale_cancel(entry.id);
+        Ok(())
+    }
+
+    /// Ein Abbruch gilt nur dem Lauf, für den er kam (GitHub #236): Ein
+    /// neuer Lauf beginnt ohne Phase.
+    fn forget_run_phase(&self, agent: &str) {
+        let _runs = lock(&self.maintenance);
+        lock(&self.run_phases).remove(agent);
+    }
+
+    /// Trägt den laufenden Lauf ein, mit allem, was sein Leser schon fand:
+    /// URLs (HUM-520) und einen Gerätecode, der vor dem Eintrag kam
+    /// (GitHub #236).
+    fn enter_running(
+        &self,
+        agent: &str,
+        outcome: &v1::AgentMaintenance,
+        reading: Option<&super::account::LoginReading>,
+    ) {
+        let mut runs = lock(&self.maintenance);
+        let mut entry_now = outcome.clone();
+        if let Some(reading) = reading {
+            entry_now.login_urls.clone_from(&lock(&reading.urls));
+            entry_now
+                .device_code
+                .clone_from(&lock(&reading.device_code));
+        }
+        runs.insert(agent.to_owned(), entry_now);
+    }
+
+    /// Der Abbruch unter dem Schloss der Läufe (GitHub #236): Er gilt nur
+    /// für einen laufenden Lauf, dessen Übernahme noch nicht begann.
+    fn claim_cancel(&self, agent: &str) -> CancelClaim {
+        let runs = lock(&self.maintenance);
+        let Some(run) = runs.get(agent).filter(|run| run.state == STATE_RUNNING) else {
+            return CancelClaim::NothingRuns;
+        };
+        let mut phases = lock(&self.run_phases);
+        if phases.get(agent) == Some(&RunPhase::TakingOver) {
+            return CancelClaim::TooLate;
+        }
+        phases.insert(agent.to_owned(), RunPhase::Cancelled);
+        CancelClaim::Claimed(run.sandbox_id.clone())
+    }
+
+    /// Beendet genau die Sandbox `sandbox`, wenn sie noch läuft; eine
+    /// andere berührt der Abbruch nie (GitHub #236).
+    async fn end_run_sandbox(&self, sandbox: &str) {
+        let Some(handle) = self
+            .running_handle()
+            .filter(|handle| handle.id.to_string() == sandbox)
+        else {
+            return;
+        };
+        let ending = Arc::clone(&handle);
+        let ended = tokio::task::spawn_blocking(move || super::farewell(&ending)).await;
+        if let Err(error) = ended {
+            tracing::warn!(%error, "the end of a cancelled maintenance run did not come back");
+        }
+        let mut running = lock(&self.running);
+        if running
+            .as_ref()
+            .is_some_and(|running| Arc::ptr_eq(&running.handle, &handle))
+        {
+            *running = None;
+            drop(running);
+            self.bump_generation();
+        }
+    }
+
+    /// Ein Abbruch, den keine Übernahme las, etwa weil der Lauf nicht binnen
+    /// [`CANCEL_WAIT`] endete, bleibt nicht liegen (GitHub #236).
+    fn drop_stale_cancel(&self, agent: &str) {
+        let runs = lock(&self.maintenance);
+        if runs
+            .get(agent)
+            .is_some_and(|run| run.state == STATE_RUNNING)
+        {
+            return;
+        }
+        let mut phases = lock(&self.run_phases);
+        if phases.get(agent) == Some(&RunPhase::Cancelled) {
+            phases.remove(agent);
+        }
+    }
+}
+
 /// Wo ein Lauf mit dieser Sitzung die Programme seines Skripts sucht
 /// (GitHub #188): im Profil der Sitzung, und nur, wenn ihr Backend sie aus
 /// den Systemordnern des Rechners startet.
@@ -479,6 +680,7 @@ impl Inner {
                 already_running(&self.running_facts())
             });
         };
+        self.forget_run_phase(entry.id);
         // Ein automatisches Update meldet sich mit dem Anspruch an: Ab hier
         // darf ein Start es abbrechen (GitHub #203).
         let guard = self.register_automatic(entry.id, automatic.as_ref());
@@ -508,7 +710,7 @@ impl Inner {
         let (output_tx, output_rx) = std::sync::mpsc::channel();
         // A login's output passes the reader of its URLs on the way
         // (HUM-520).
-        let (launch_tx, urls, callback_paste) = self.login_output(&staged, output_tx);
+        let (launch_tx, reading, callback_paste) = self.login_output(&staged, output_tx);
         // An install's or update's output passes the keeper of its end
         // (GitHub #188); a login's and a configuration's never does.
         let (launch_tx, kept) = keep_run_output(staged.job.output_tail(), launch_tx);
@@ -544,14 +746,7 @@ impl Inner {
             callback_paste,
             ..v1::AgentMaintenance::default()
         };
-        {
-            let mut runs = lock(&self.maintenance);
-            let mut entry_now = outcome.clone();
-            if let Some(urls) = &urls {
-                entry_now.login_urls.clone_from(&lock(urls));
-            }
-            runs.insert(entry.id.to_owned(), entry_now);
-        }
+        self.enter_running(entry.id, &outcome, reading.as_ref());
         tracing::info!(
             session = %self.session,
             sandbox = %launched.sandbox,
@@ -775,6 +970,35 @@ impl Inner {
         }
     }
 
+    /// Der Übergang nach dem Ende der Sandbox (GitHub #236), unter dem
+    /// Schloss der Läufe in einem Schritt: Hat ein Mensch abgebrochen, steht
+    /// der Lauf danach auf `cancelled`, ohne Befund und ohne Version, und
+    /// `true` kommt zurück. Sonst beginnt die Übernahme: Ab hier kommt jeder
+    /// Abbruch zu spät, und kein Vermerk bleibt liegen.
+    fn ended_by_cancel(&self, agent: &str, outcome: &v1::AgentMaintenance) -> bool {
+        let mut runs = lock(&self.maintenance);
+        let mut phases = lock(&self.run_phases);
+        if phases.insert(agent.to_owned(), RunPhase::TakingOver) != Some(RunPhase::Cancelled) {
+            return false;
+        }
+        phases.remove(agent);
+        drop(phases);
+        tracing::info!(
+            session = %self.session,
+            agent,
+            task = %outcome.task,
+            "a maintenance run of the agent depot was cancelled; nothing was taken over"
+        );
+        let cancelled = v1::AgentMaintenance {
+            sandbox_id: outcome.sandbox_id.clone(),
+            task: outcome.task.clone(),
+            state: STATE_CANCELLED.to_owned(),
+            ..v1::AgentMaintenance::default()
+        };
+        runs.insert(agent.to_owned(), cancelled);
+        true
+    }
+
     /// Begleitet den Lauf bis zum Ende und übernimmt dann sein Ergebnis.
     async fn accompany_run(
         self: Arc<Self>,
@@ -785,27 +1009,8 @@ impl Inner {
         kept: KeptOutput,
         caught: Option<super::account::CaughtSlot>,
     ) {
-        let (tx, mut rx) = mpsc::channel::<v1::SandboxEvent>(EVENT_BUFFER);
-        let collector = tokio::spawn(async move {
-            let mut code = None;
-            let mut found = Vec::new();
-            let mut failed = false;
-            while let Some(event) = rx.recv().await {
-                match event.event {
-                    Some(v1::sandbox_event::Event::Exit(exit)) => code = Some(exit.code),
-                    Some(v1::sandbox_event::Event::Diagnostic(diagnostic)) => {
-                        found.push(diagnostic);
-                    }
-                    Some(v1::sandbox_event::Event::Status(status))
-                        if status.state == v1::SandboxState::Failed as i32 =>
-                    {
-                        failed = true;
-                    }
-                    _ => {}
-                }
-            }
-            (code, found, failed)
-        });
+        let (tx, rx) = mpsc::channel::<v1::SandboxEvent>(EVENT_BUFFER);
+        let collector = tokio::spawn(run_end_of(rx));
         self.attend(
             &v1::sandbox_request::Plan::default(),
             None,
@@ -817,6 +1022,14 @@ impl Inner {
         drop(tx);
         let (code, mut found, failed) = collector.await.unwrap_or((None, Vec::new(), true));
         self.unwind_rules(&staged);
+        // Cancelled (GitHub #236): nothing taken over, its folder goes with `staged`.
+        if self.ended_by_cancel(staged.job.agent().id, &outcome) {
+            return;
+        }
+        let _phase = TakeoverPhase {
+            inner: Arc::clone(&self),
+            agent: staged.job.agent().id,
+        };
         // Green guarantees and status 0, or nothing is taken over.
         let succeeded = code == Some(0) && !failed;
         // An automatic update a start broke off (GitHub #203): nothing is
@@ -888,6 +1101,31 @@ impl Inner {
         }
         lock(&self.maintenance).insert(agent.to_owned(), outcome);
     }
+}
+
+/// Wie ein Lauf endete, aus seinen Ereignissen: der Exit-Status, die Befunde
+/// und ob die Sandbox scheiterte.
+async fn run_end_of(
+    mut rx: mpsc::Receiver<v1::SandboxEvent>,
+) -> (Option<i32>, Vec<v1::Diagnostic>, bool) {
+    let mut code = None;
+    let mut found = Vec::new();
+    let mut failed = false;
+    while let Some(event) = rx.recv().await {
+        match event.event {
+            Some(v1::sandbox_event::Event::Exit(exit)) => code = Some(exit.code),
+            Some(v1::sandbox_event::Event::Diagnostic(diagnostic)) => {
+                found.push(diagnostic);
+            }
+            Some(v1::sandbox_event::Event::Status(status))
+                if status.state == v1::SandboxState::Failed as i32 =>
+            {
+                failed = true;
+            }
+            _ => {}
+        }
+    }
+    (code, found, failed)
 }
 
 /// Was eine Sitzung eines Laufs braucht.
@@ -993,6 +1231,31 @@ mod tests {
             kept.run_end(Some(0), false, &SecretMasks::default())
                 .succeeded()
         );
+    }
+
+    /// GitHub #236: Der Gerätecode einer Anmeldung wird wie jede Ausgabe
+    /// eines Laufs bereinigt und maskiert, im Code wie in seiner Adresse.
+    ///
+    /// Mutationsbeweis: Lässt `mask_device_code` die Masken weg, steht das
+    /// Geheimnis im Code, und der Test ist rot.
+    #[test]
+    fn a_device_code_is_cleaned_and_masked() {
+        let masks = SecretMasks::default();
+        masks.add("sekret-236-value");
+        let mut code = v1::AgentDeviceCode {
+            code: "AB\u{202e}CD-sekret-236-value".to_owned(),
+            address: Some(v1::AgentLoginUrl {
+                url: "https://login.example.invalid/d?k=sekret-236-value".to_owned(),
+                openable: true,
+            }),
+        };
+        mask_device_code(&mut code, &masks);
+        assert!(!code.code.contains("sekret-236-value"), "{code:?}");
+        assert!(!code.code.contains('\u{202e}'), "{code:?}");
+        assert!(code.code.starts_with("ABCD-"), "{code:?}");
+        let address = code.address.unwrap();
+        assert!(!address.url.contains("sekret-236-value"), "{address:?}");
+        assert!(address.openable);
     }
 
     /// Was eine vorbereitete Sitzung oder ein Depot auf der Platte braucht.
@@ -1243,6 +1506,147 @@ mod tests {
             assert_eq!(value("PATH"), Some("/usr/local/bin:/usr/bin:/bin"));
             // The variables of the run itself do arrive.
             assert_eq!(value("HOME"), Some(MAINTENANCE_HOME_DST));
+        }
+
+        /// A service without ports, for the state of its runs.
+        fn bare_service(home: &std::path::Path) -> SandboxService {
+            SandboxService::new(
+                SessionResolver::for_config(paths_in(home), Config::default()),
+                SessionId::new(),
+                SandboxPorts::none(),
+            )
+        }
+
+        fn running_login(sandbox: &str) -> v1::AgentMaintenance {
+            v1::AgentMaintenance {
+                sandbox_id: sandbox.to_owned(),
+                task: "login".to_owned(),
+                state: STATE_RUNNING.to_owned(),
+                ..v1::AgentMaintenance::default()
+            }
+        }
+
+        /// Review von GitHub #236: Abbruch und Beginn der Übernahme
+        /// entscheiden sich unter einem Schloss. Beginnt die Übernahme
+        /// zuerst, kommt der Abbruch zu spät, beansprucht nichts und lässt
+        /// keinen Vermerk liegen; kommt der Abbruch zuerst, endet der Lauf als
+        /// `cancelled`, und ein zweiter Abbruch findet nichts mehr.
+        ///
+        /// Mutationsbeweis: Prüft `claim_cancel` die Phase `TakingOver` nicht,
+        /// oder setzt `ended_by_cancel` sie nicht, beansprucht der späte
+        /// Abbruch den Lauf, und der Test ist rot.
+        #[test]
+        fn a_cancel_and_the_takeover_never_cross() {
+            let dir = tempfile::tempdir().unwrap();
+            let service = bare_service(&dir.path().canonicalize().unwrap());
+            let inner = &service.inner;
+            let agent = known_agents()[0].id;
+
+            // The takeover first: the cancel is too late.
+            let run = running_login("s1");
+            lock(&inner.maintenance).insert(agent.to_owned(), run.clone());
+            assert!(!inner.ended_by_cancel(agent, &run));
+            assert_eq!(inner.claim_cancel(agent), CancelClaim::TooLate);
+            assert_eq!(
+                lock(&inner.run_phases).get(agent),
+                Some(&RunPhase::TakingOver)
+            );
+            drop(TakeoverPhase {
+                inner: Arc::clone(inner),
+                agent,
+            });
+            assert!(lock(&inner.run_phases).is_empty());
+
+            // The cancel first: the run ends cancelled, nothing is left.
+            let run = running_login("s2");
+            lock(&inner.maintenance).insert(agent.to_owned(), run.clone());
+            assert_eq!(
+                inner.claim_cancel(agent),
+                CancelClaim::Claimed("s2".to_owned())
+            );
+            assert!(inner.ended_by_cancel(agent, &run));
+            let ended = lock(&inner.maintenance).get(agent).cloned().unwrap();
+            assert_eq!(ended.state, STATE_CANCELLED);
+            assert_eq!(ended.sandbox_id, "s2");
+            assert!(ended.diagnostics.is_empty());
+            assert!(lock(&inner.run_phases).is_empty());
+            assert_eq!(inner.claim_cancel(agent), CancelClaim::NothingRuns);
+        }
+
+        /// Review von GitHub #236: Ein Abbruch, den keine Übernahme las,
+        /// bleibt nicht liegen, sobald der Lauf nicht mehr geht; solange er
+        /// geht, bleibt er.
+        ///
+        /// Mutationsbeweis: Ohne `drop_stale_cancel` bleibt der Vermerk, und
+        /// der Test ist rot.
+        #[test]
+        fn a_cancel_nobody_read_is_not_left_behind() {
+            let dir = tempfile::tempdir().unwrap();
+            let service = bare_service(&dir.path().canonicalize().unwrap());
+            let inner = &service.inner;
+            let agent = known_agents()[0].id;
+            lock(&inner.maintenance).insert(agent.to_owned(), running_login("s3"));
+            assert!(matches!(inner.claim_cancel(agent), CancelClaim::Claimed(_)));
+            inner.drop_stale_cancel(agent);
+            assert_eq!(
+                lock(&inner.run_phases).get(agent),
+                Some(&RunPhase::Cancelled)
+            );
+            if let Some(run) = lock(&inner.maintenance).get_mut(agent) {
+                STATE_FAILED.clone_into(&mut run.state);
+            }
+            inner.drop_stale_cancel(agent);
+            assert!(lock(&inner.run_phases).is_empty());
+        }
+
+        /// Review von GitHub #236: Ein Code, den der Agent ausgibt, bevor
+        /// der Eintrag seines Laufs steht, geht nicht verloren; der Leser
+        /// hält ihn, und der Eintrag übernimmt ihn.
+        ///
+        /// Mutationsbeweis: Schreibt der Leser den Code nur in den Eintrag,
+        /// bleibt der Platz leer, und der Test ist rot.
+        #[test]
+        fn a_device_code_before_the_entry_is_kept() {
+            const LOGIN: humanitl_sandbox::agent::depot::LoginRecipe =
+                humanitl_sandbox::agent::depot::LoginRecipe {
+                    args: &["login"],
+                    hosts: &[humanitl_sandbox::agent::depot::InstallHost {
+                        host: "login.example.invalid",
+                        evidence: "https://example.invalid/ (stand-in)",
+                    }],
+                    callback: None,
+                    named: None,
+                    device_flow_setting: None,
+                    token: None,
+                    device_code: Some(humanitl_sandbox::agent::depot::DeviceCodeForm {
+                        after: "one-time code",
+                        min_len: 4,
+                        max_len: 32,
+                        evidence: "https://example.invalid/ (stand-in)",
+                    }),
+                };
+            let dir = tempfile::tempdir().unwrap();
+            let service = bare_service(&dir.path().canonicalize().unwrap());
+            let (forward, terminal) = std::sync::mpsc::channel();
+            let (tx, reading) = service.inner.read_login_urls(LOGIN, forward);
+            tx.send(chunk(
+                b"Open https://login.example.invalid/device\nEnter this one-time code\n  QRST-7890\n",
+            ))
+            .unwrap();
+            // The reader forwards a piece only after it read it.
+            terminal
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the piece passes the reader");
+            assert!(lock(&service.inner.maintenance).is_empty());
+            let code = lock(&reading.device_code)
+                .clone()
+                .expect("the code is kept");
+            assert_eq!(code.code, "QRST-7890");
+            assert_eq!(
+                code.address.map(|url| url.url).as_deref(),
+                Some("https://login.example.invalid/device")
+            );
+            drop(tx);
         }
     }
 }

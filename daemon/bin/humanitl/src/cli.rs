@@ -611,6 +611,13 @@ pub enum AgentsCmd {
         /// The agent, such as `claude`.
         agent: String,
     },
+    /// Cancel the running install, update, sign-in or configuration run of
+    /// an agent: its sandbox ends and nothing is taken over; the isolated
+    /// installation stays as it was. Without a running run nothing changes.
+    Cancel {
+        /// The agent, such as `claude`.
+        agent: String,
+    },
     /// Change an agent's configuration: the agent runs on a writable copy of
     /// its configuration without a project; afterwards the changed files are
     /// listed, keys that run commands highlighted, and taken over only after

@@ -34,6 +34,10 @@ abstract final class AgentRunState {
 
   /// The person discarded a configuration run (HUM-521).
   static const String discarded = 'discarded';
+
+  /// The person cancelled the run (GitHub #236): nothing was taken over,
+  /// and no finding stands at it.
+  static const String cancelled = 'cancelled';
 }
 
 /// The tasks of a maintenance run (`AgentMaintenance.task`).
@@ -90,6 +94,10 @@ enum AgentsOpKind {
   /// `agents.encrypt_credentials` (HUM-523): [AgentsOp.value] is `true` or
   /// `false`.
   setEncryption,
+
+  /// Cancel the running maintenance run of one agent (GitHub #236); without
+  /// one nothing changes.
+  cancel,
 }
 
 /// One request to `Agents`: the operation, the agent, and the one value
@@ -152,6 +160,10 @@ final class AgentsOp {
   /// Deliver the pasted [url] into the running login of [agent].
   const AgentsOp.deliverCallback(String agent, String url)
     : this._(AgentsOpKind.deliverCallback, agent: agent, value: url);
+
+  /// Cancel the running maintenance run of [agent] (GitHub #236).
+  const AgentsOp.cancel(String agent)
+    : this._(AgentsOpKind.cancel, agent: agent);
 
   /// Switch the encryption of the credential files on or off (HUM-523).
   const AgentsOp.setEncryption({required bool enabled})
@@ -462,6 +474,21 @@ final class AgentLoginUrl {
   final bool openable;
 }
 
+/// The one-time code of a running sign-in by device code (GitHub #236),
+/// mirror of `AgentDeviceCode`: cleaned and masked by the background
+/// service, good only while the run goes.
+final class AgentDeviceCode {
+  /// Creates a code.
+  const AgentDeviceCode({required this.code, this.address});
+
+  /// The code, as the agent printed it.
+  final String code;
+
+  /// The last address the agent printed before the code, where the person
+  /// enters it; null when there was none.
+  final AgentLoginUrl? address;
+}
+
 /// A changed file of a configuration run, or a file of `config/`, mirror of
 /// `AgentConfigChange`.
 final class AgentConfigChange {
@@ -504,6 +531,7 @@ final class AgentMaintenance {
     this.callbackPaste = false,
     this.configChanges = const <AgentConfigChange>[],
     this.progress = '',
+    this.deviceCode,
   });
 
   /// The sandbox of the run; empty when no run was needed.
@@ -538,6 +566,11 @@ final class AgentMaintenance {
   /// secrets masked by the background service (GitHub #231); empty when the
   /// run does not go on, printed nothing yet, or keeps no output.
   final String progress;
+
+  /// The one-time code of a running sign-in by device code (GitHub #236);
+  /// null before the agent printed it, after the run and for every other
+  /// run.
+  final AgentDeviceCode? deviceCode;
 
   /// Whether the run goes on.
   bool get running => state == AgentRunState.running;
