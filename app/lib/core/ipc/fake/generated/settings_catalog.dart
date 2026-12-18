@@ -216,6 +216,29 @@ const String fakeSettingsCatalogJson = r'''
         "title": "Wer nutzt welchen Server"
       },
       {
+        "category": "models",
+        "choices": [],
+        "client": "app",
+        "control": "switch",
+        "details": "Aus ist die Vorgabe: Von sich aus schickt Humanitl keine Anfrage, also spricht die Einrichtung den gespeicherten Modellserver nur an, wenn du Ansprechen oder Erneut prüfen klickst. Eingeschaltet fragt die Einrichtung den gespeicherten Server einmal nach seiner Modellliste, wenn sie öffnet und der Server für das, was sie zeigt, noch nicht gemessen ist: höchstens zwei GET-Anfragen an den Server aus llm.endpoint, der hinterlegte Schlüssel nur an dessen Ursprung. Ein Profil in einem Repository kann den Schalter nicht einschalten.",
+        "help": "Aus, bis du es einschaltest. Dann spricht die Einrichtung den gespeicherten Modellserver beim Öffnen von selbst an; aus wartet sie auf deinen Klick.",
+        "id": "llm.check_on_setup",
+        "inProjectChoice": false,
+        "isKey": true,
+        "keywords": [
+          "ansprechen",
+          "Probe",
+          "prüfen",
+          "Einrichtung",
+          "Modellserver",
+          "automatisch"
+        ],
+        "nextSession": false,
+        "order": 6,
+        "tier": "basic",
+        "title": "Modellserver prüfen, wenn die Einrichtung öffnet"
+      },
+      {
         "category": "agent",
         "choices": [
           {
@@ -1160,6 +1183,29 @@ const String fakeSettingsCatalogJson = r'''
         "order": 5,
         "tier": "advanced",
         "title": "Who uses which server"
+      },
+      {
+        "category": "models",
+        "choices": [],
+        "client": "app",
+        "control": "switch",
+        "details": "Off by default: Humanitl sends no request of its own, so Setup contacts the saved model server only when you click Contact it or Check again. Switched on, Setup asks the saved server for its model list once when it opens and the server was not yet measured for what it shows: at most two GET requests to the server in llm.endpoint, with the stored key only to that server's origin. A profile in a repository cannot switch it on.",
+        "help": "Off unless you switch it on. Then Setup contacts the saved model server by itself when it opens; off, it waits for your click.",
+        "id": "llm.check_on_setup",
+        "inProjectChoice": false,
+        "isKey": true,
+        "keywords": [
+          "contact",
+          "probe",
+          "check",
+          "setup",
+          "model server",
+          "automatic"
+        ],
+        "nextSession": false,
+        "order": 6,
+        "tier": "basic",
+        "title": "Check the model server when Setup opens"
       },
       {
         "category": "agent",

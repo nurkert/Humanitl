@@ -139,6 +139,9 @@ pub struct LlmConfig {
     // (`crate::load`); ein Projekt kann die Sperre nur einschalten.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "allowed"))]
     pub cloud: LlmCloud,
+    /// Ob die Einrichtung der App den gespeicherten Modellserver von sich aus anspricht, sobald sie sich öffnet und der Server für das, was sie zeigt, noch nicht gemessen ist: höchstens zwei `GET` der Modellliste an den Server aus `llm.endpoint`, mit dem hinterlegten Schlüssel nur an dessen Ursprung. Aus ist die Vorgabe (GitHub #206): Dann geht die Einrichtung erst auf einen Klick zum Server („Ansprechen", „Erneut prüfen"). Das Profil im Repository kann den Schlüssel nicht setzen.
+    #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"))]
+    pub check_on_setup: bool,
     /// Der Server, den die Auflösung gewählt hat, und woher die Wahl kommt
     /// (HUM-400). Kein Schlüssel der Datei: Das Laden setzt ihn nach dem
     /// Mischen aller Ebenen ([`crate::servers::ServerChoice`]).
@@ -158,6 +161,7 @@ impl Default for LlmConfig {
             active: None,
             server: None,
             cloud: LlmCloud::Allow,
+            check_on_setup: false,
             choice: None,
         }
     }

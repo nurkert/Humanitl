@@ -1898,20 +1898,30 @@ eingeschaltet hat (GitHub #204). Die Tabelle nennt jede Anfrage, die der Hinterg
 Kommandozeile oder die App stellt, ohne dass ein Mensch in diesem Augenblick darum bittet, mit
 ihrem Schalter. Jeder Schalter ist in einer frischen Installation aus; der Test `own_requests` im
 Konfigurations-Crate hält Tabelle und Vorgaben zusammen, und der End-to-End-Test
-`no_request_on_its_own` lässt einen frischen Hintergrunddienst gegen einen aufzeichnenden
-Stellvertreter des Netzes laufen und scheitert am ersten Namen, den er auflöst. Dieser Test sieht
-Namensauflösungen über den Resolver von Humanitl in einem festen Fenster von wenigen Sekunden;
-eine Verbindung zu einer IP-Adresse ohne Namen sieht er nicht.
+`no_request_on_its_own` lässt einen frischen Hintergrunddienst in einem eigenen Netz-Namensraum
+laufen, in dem es nur Loopback gibt (GitHub #206). Er scheitert am ersten Paket, das der Dienst oder
+ein Programm, das er startet, an eine Adresse außerhalb von Loopback schickt, mit Namen oder als
+IP-Adresse, am ersten Namen, den er über den Resolver von Humanitl oder als Paket an Port 53 an
+ihm vorbei auflöst, und wenn einer der eigenen Zeitgeber des Dienstes keinen vollen Durchlauf
+gemacht hat; ein Testbau lässt diese Zeitgeber in einem verkürzten Takt laufen, ein Release-Bau
+nie, und der Test übergibt dem Dienst seinen Socket wie systemd, damit auch die Zeitgeber laufen,
+die es nur dann gibt. Der Namensraum trennt nur das Netz: Ein Weg über einen lokalen Unix-Socket
+zu einem Dienst des Rechners, etwa einem Cache für Namen oder D-Bus, ist kein Paket auf Loopback
+und liegt außerhalb dessen, was der Test sieht; der Test startet den Dienst ohne die Adressen von
+Session- und System-Bus. Wo das System keinen Namensraum ohne Privileg erlaubt (macOS, ein Linux,
+das es verbietet), sieht der Test nur Namensauflösungen und sagt das; unter CI scheitert er
+stattdessen.
 
 | Anfrage | Wer sie stellt | Host | Wann | Was sie sendet | Schalter | Vorgabe vor #204 | Vorgabe jetzt |
 |---|---|---|---|---|---|---|---|
 | Update-Prüfung | der Hintergrunddienst, wenn die App (beim Start, danach stündlich) oder `humanitl settings` ihn nach dem Stand der Updates fragt | `api.github.com`, `github.com` und der Speicher von GitHub, auf den ein Download umgeleitet wird (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | höchstens einmal am Tag | `GET` des letzten Releases, seines Manifests und der Signatur, mit `Accept` und `User-Agent: Humanitl/<Version>`; GitHub erfährt die Adresse und die installierte Version | `update.check` | an | aus |
 | Versionsprüfung isoliert installierter Agenten, mit `install` auch ihr Update | der Hintergrunddienst, der einmal in der Stunde nachsieht, ob eine Prüfung fällig ist (GitHub #203) | je installiertem Agenten die Adresse, die sein Rezept nach der aktuellen Version fragt: `downloads.claude.ai` (Claude Code), `releases.openai.com` (Codex), `api.github.com` (OpenCode), `registry.npmjs.org` (pi); die Antigravity-CLI wird nie gefragt. Einer Umleitung folgt er nur zu einem Host des Rezepts dieses Agenten. Mit `install` erreicht der Wartungslauf des Updates die Hosts der Installation dieses Agenten, wie `humanitl agents update` | höchstens einmal am Tag je installiertem Agenten; ein Update nur, solange keine Session läuft | `GET` dieser Adresse mit `Accept` und `User-Agent: Humanitl/<Version>`, sonst nichts; der Anbieter erfährt die Adresse, die Version von Humanitl und dass dieser Agent installiert ist, nicht die installierte Version des Agenten. Aus der Antwort wird nur die Version gelesen, nichts geladen oder ausgeführt. Mit `install` lädt das Update wie ein Update von Hand | `agents.auto_update` (je Agent `agents.<id>.auto_update`) | gab es nicht | aus |
-| Kontakt zum gespeicherten Modellserver | der Hintergrunddienst (`ProbeLlm`), wenn die App die Einrichtung zeigt und der gespeicherte Server für das, was der Schritt zeigt, noch nicht gemessen ist | der Modellserver, den der Mensch gespeichert hat (`llm.endpoint`, der aktive Eintrag von `llm.servers`) | einmal je Wechsel von Server, Schlüssel oder Konfiguration, solange die Einrichtung offen ist | höchstens zwei `GET`-Anfragen nach der Liste der Modelle, den hinterlegten Schlüssel nur an den Origin dieses Servers | `llm.endpoint` | leer, kein Kontakt | leer, kein Kontakt |
+| Kontakt zum gespeicherten Modellserver | der Hintergrunddienst (`ProbeLlm`), wenn die App die Einrichtung zeigt, der Schalter an ist und der gespeicherte Server für das, was der Schritt zeigt, noch nicht gemessen ist; mit dem Schalter aus nur auf einen Klick (GitHub #206) | der Modellserver, den der Mensch gespeichert hat (`llm.endpoint`, der aktive Eintrag von `llm.servers`) | einmal je Wechsel von Server, Schlüssel oder Konfiguration, solange die Einrichtung offen ist | höchstens zwei `GET`-Anfragen nach der Liste der Modelle, den hinterlegten Schlüssel nur an den Origin dieses Servers | `llm.check_on_setup` | an, sobald ein Server gespeichert war | aus |
 
 Nicht in der Tabelle, weil ein Mensch in diesem Augenblick darum bittet: `humanitl update check`
 und „Jetzt prüfen", das Installieren eines Updates, die Probe eines Modellservers
-(`humanitl llm test`, die Prüfung in den Einstellungen), die Suche nach Modellservern
+(`humanitl llm test`, die Prüfung in den Einstellungen, „Ansprechen" und „Erneut prüfen" in der
+Einrichtung), die Suche nach Modellservern
 (`humanitl llm discover`), die Prüfung eines Entscheidungs-Proxys (`egress.check`), das
 Installieren oder Aktualisieren eines Agenten (`humanitl agents install`, `update`), die Frage an
 die Anbieter der Agenten nach ihrer aktuellen Version (`humanitl agents status --check`, „Nach
@@ -2358,6 +2368,7 @@ der Durchleitung oder am manipulationserkennbaren Protokoll bekommt hier eine Ze
 | 0.1.x | OpenCode installiert sich aus seinem GitHub-Release isoliert, geprüft gegen den SHA-256, den GitHub für ein unveränderliches Release nennt; ein Release, das nicht unveränderlich ist, wird abgelehnt. Der Anker ist der Digest von GitHub, keine Signatur und keine Liste des Anbieters (ADR-0023, Nachtrag 2026-11-27, #110, [Isoliert installierte Agenten](#isoliert-installierte-agenten-hum-518-adr-0023)). Seine Anmeldungen (`auth.json`) liegen in seinem Datenverzeichnis, also ist die Kopie der isolierten Installation sein `XDG_DATA_HOME` und die Zugangsdatei `opencode/auth.json`; der Wächter liest sie über jedes Verzeichnis auf dem Weg mit `O_NOFOLLOW`. Ihr Format ist eine Zuordnung von Providern, jeder ein Eintrag der Art `oauth`, `api` oder `wellknown` mit genau den Schlüsseln dieser Art; nur der Anmeldelauf `humanitl agents login opencode` speichert die erste Datei oder fügt einen Provider hinzu, und die Rückschrift einer Session muss genau die gespeicherten Provider enthalten (sonst `AGENT_012`). |
 | 0.1.x | Die Sperre der Cloud-Inferenz `llm.cloud = "block"`: Ein Start, dessen Inferenz diesen Rechner oder das eigene Netz verließe, wird mit `LLM_014` abgelehnt, gleich was bestätigt ist; keine Durchreiche zu einem Host, der nicht lokal ist; kein Modellserver außerhalb lässt sich anlegen oder wählen; es gilt der strengste Wert aller Ebenen, so dass kein Projekt, Profil und keine Session ein `block` einer anderen Ebene ausschaltet (GitHub #113, [Abschnitt 5.1](#sperre-der-cloud-inferenz-github-113), K-02). |
 | 0.1.x | Keine Anfrage geht von sich aus hinaus: Die Update-Prüfung (`update.check`) ist als Vorgabe aus, ein ausdrückliches `true` in der `config.toml` bleibt, eine unlesbare Konfiguration zählt als aus; jede Anfrage, die Humanitl stellt, ohne dass ein Mensch darum bittet, steht mit ihrem Schalter unter „Anfragen, die Humanitl von sich aus stellt", und ein End-to-End-Test lässt einen frischen Hintergrunddienst gegen einen aufzeichnenden Namensdienst laufen (GitHub #204). |
+| 0.1.x | Die Einrichtung spricht einen gespeicherten Modellserver nur mit `llm.check_on_setup` von selbst an, als Vorgabe aus; sonst auf einen Klick. Der End-to-End-Test eines frischen Hintergrunddienstes sieht jede Verbindung, nicht nur Namensauflösungen: Er lässt den Dienst in einem Netz-Namensraum laufen, in dem es nur Loopback gibt, zählt jedes Paket an eine Adresse außerhalb und wartet, bis jeder eigene Zeitgeber des Dienstes einen vollen Durchlauf gemacht hat (GitHub #206). |
 | 0.1.x | Ein Schlüssel je Agent (`agents.<id>.api_key_ref`, GitHub #199): Eine Session eines Agenten, der mit seinem eigenen Anbieter spricht, bekommt seinen eigenen Schlüssel vor `llm.api_key_ref`, und der Modellserver fällt für diese Session weg, sodass der Schlüssel nur an diesen Anbieter geht; gesetzt nur über `LlmKey` (stdin, nie `argv`), in `config.toml` nur als Verweis, nie in einer Antwort, einem Log oder der Session eines anderen Agenten. `agent.pi.web_access` heißt jetzt `agents.pi.options.web_access`, der alte Name wird weiter gelesen, beide für Profile im Repository gesperrt. |
 
 ## 12. macOS: Seatbelt statt bubblewrap

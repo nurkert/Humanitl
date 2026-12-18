@@ -89,6 +89,10 @@ pub const FORM_KEYS: &[&str] = &[
     // (GitHub #203): `off`, `notify` or `install`. Closed to project
     // profiles; here only the human writes.
     "agents.auto_update",
+    // Whether Setup contacts the saved model server by itself when it opens
+    // (GitHub #206); off waits for a click. Closed to project profiles; here
+    // only the human writes.
+    "llm.check_on_setup",
 ];
 
 /// The key of the agent choice in the form (HUM-274).

@@ -63,8 +63,25 @@ const String home = 'http://192.168.1.50:11434';
 /// Der zweite gespeicherte Server.
 const String lab = 'http://192.168.1.77:11434';
 
+/// Schaltet in [client] `llm.check_on_setup` ein: Das Setup spricht den
+/// gespeicherten Server dann beim Öffnen von selbst an (HUM-287). Ohne den
+/// Schalter wartet es auf einen Klick (GitHub #206); die Tests hier gelten
+/// der Regel, nach der es das von selbst tut.
+void checkOnSetup(FakeDaemonClient client) {
+  final Map<String, Object?> llm = switch (client.configValues.values['llm']) {
+    final Map<String, Object?> group => Map<String, Object?>.of(group),
+    _ => <String, Object?>{},
+  };
+  llm['check_on_setup'] = true;
+  client.configValues = ConfigValues(
+    values: <String, Object?>{...client.configValues.values, 'llm': llm},
+    origins: client.configValues.origins,
+    configPath: client.configValues.configPath,
+  );
+}
+
 /// Speichert in [client] zwei Server, `home` aktiv und mit Schlüssel, so wie
-/// die Einstellungen sie schreiben (HUM-289).
+/// die Einstellungen sie schreiben (HUM-289), mit `llm.check_on_setup` an.
 T withServers<T extends FakeDaemonClient>(T client, {String endpoint = home}) {
   client.savedServers = <SavedServer>[
     SavedServer(
@@ -80,6 +97,7 @@ T withServers<T extends FakeDaemonClient>(T client, {String endpoint = home}) {
     ),
   ];
   unawaited(client.activateLlmServer('home'));
+  checkOnSetup(client);
   client.llmKey = const LlmKeyStatus(
     set: true,
     store: LlmKeyStore.secretService,
@@ -120,7 +138,7 @@ DoctorReport setDoctor() => DoctorReport(
 );
 
 /// Ein Rechner, auf dem alles eingerichtet ist: Der Server ist gespeichert,
-/// und das Setup spricht ihn beim Öffnen selbst an.
+/// und das Setup spricht ihn beim Öffnen selbst an (`llm.check_on_setup`).
 FakeDaemonClient everythingSet() =>
     withServers(FakeDaemonClient()..doctorReport = setDoctor());
 

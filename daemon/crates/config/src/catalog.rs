@@ -192,6 +192,10 @@ pub const DEFS: &[Def] = &[
     Def::key("llm.models", "models", Control::Text).next(),
     Def::key("llm.api_key_ref", "models", Control::SecretRef).next(),
     Def::key("llm.server", "models", Control::Special),
+    // Ob die Einrichtung der App den gespeicherten Server beim Öffnen von
+    // sich aus anspricht (GitHub #206); die Vorgabe aus wartet auf einen
+    // Klick. Nur die App liest ihn, darum nur in der App.
+    Def::key("llm.check_on_setup", "models", Control::Switch).app(),
     Def::key(AGENT_ADAPTER_ENTRY, "agent", Control::Choice)
         .next()
         .with_choices(AGENT_ADAPTERS),

@@ -79,6 +79,12 @@ abstract final class FormKeys {
   /// inference only. Over all levels the strictest value applies.
   static const String llmCloud = 'llm.cloud';
 
+  /// Whether Setup contacts the saved model server by itself when it opens
+  /// (GitHub #206). Default false: then only a click contacts it. Not in
+  /// [all]: the settings sheet has no field of its own for it; its row comes
+  /// from the catalog.
+  static const String llmCheckOnSetup = 'llm.check_on_setup';
+
   /// The values of [llmCloud], in the order the form shows them.
   static const List<String> llmCloudValues = <String>['allow', 'block'];
 
@@ -230,6 +236,13 @@ final class ConfigValues {
   /// `update.check`, default false (HUM-382; off since GitHub #204: no
   /// request leaves on its own).
   bool get updateCheck => switch (at(FormKeys.updateCheck)) {
+    final bool on => on,
+    _ => false,
+  };
+
+  /// `llm.check_on_setup`, default false (GitHub #206): Setup contacts the
+  /// saved model server by itself only with this switch on.
+  bool get llmCheckOnSetup => switch (at(FormKeys.llmCheckOnSetup)) {
     final bool on => on,
     _ => false,
   };

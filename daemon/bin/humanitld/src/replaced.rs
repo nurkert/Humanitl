@@ -102,6 +102,7 @@ pub async fn retire_when_replaced(
     let mut announced = false;
     loop {
         tokio::time::sleep(poll).await;
+        crate::pace::fired("replaced");
         if !replaced() {
             continue;
         }

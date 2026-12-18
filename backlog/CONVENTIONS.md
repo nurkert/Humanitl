@@ -4598,3 +4598,44 @@ Katalog. Der Fake nimmt den Schlüssel trotzdem an (`off`, `notify`,
 am Terminal (`[o/n/i]`, leer lässt den Wert) und schreibt mit `SetConfig`;
 unter einer Sperre nennt es den Wert. Der Weg ohne Bildschirm (`--level`,
 `--agent`) fragt nicht und lässt den Wert.
+
+### 4.67 Aus der Umsetzung von „keine eigene Anfrage, Teil 2" (#206, Folge von #204, 2026-12-18)
+
+**Neuer Schlüssel `llm.check_on_setup`** (bool, Vorgabe `false`, Stufe
+`basic`, `x-project-scope = denied`, Kategorie `models`, Steuerung
+`Switch`, nur in der App (`client = app`, die Einstellungen am Terminal
+zeigen ihn nicht), in `config_rpc::FORM_KEYS`): Ob die Einrichtung der App den
+gespeicherten Modellserver beim Öffnen von selbst anspricht (die Regel aus
+HUM-287). Aus wartet sie auf einen Klick („Contact it", „Check again");
+der Schalter ersetzt `llm.endpoint` als Schalter dieser Zeile in der
+Tabelle „Requests Humanitl makes on its own" (`docs/SECURITY.md`) und in
+`INVENTORY` von `tests/own_requests.rs`. Gelesen nur in der App
+(`ConfigValues.llmCheckOnSetup`, `SetupHost._contactNow`); der Daemon liest
+ihn nicht. Wie `FormKeys.agentsAutoUpdate` steht `FormKeys.llmCheckOnSetup`
+nicht in `FormKeys.all`: Die Zeile kommt aus dem Katalog, der Fake nimmt den
+Schlüssel trotzdem an.
+
+**Takt der eigenen Zeitgeber** (`humanitld`, `pace.rs`): Jeder Zeitgeber,
+den der Dienst ohne Anfrage startet (Runde der Agent-Updates, täglicher
+Aufräumlauf, Wächter über ein ersetztes Programm), nimmt seine Spanne aus
+`pace::current().of(..)` und schreibt bei jedem Auslösen eine Zeile
+`own timer fired` mit dem `tracing`-Ziel `humanitl::timer` auf Stufe `debug`
+und dem Feld `timer` (`agent_updates`, `purge`, `replaced`). Nur ein Bau mit
+`debug_assertions` liest `HUMANITL_TEST_PACE` (ein Teiler größer als 1, jede
+Spanne höchstens bis `FLOOR` = 10 ms verkürzt); ein Release-Bau läuft immer im
+echten Takt. `IpcServer::agent_update_loop` nimmt deshalb erste Runde und
+Abstand als Argumente. Ein neuer eigener Zeitgeber folgt demselben Muster,
+sonst sieht ihn der End-to-End-Test `no_request_on_its_own` nicht.
+
+**Der Test im Namensraum.** `no_request_on_its_own` startet den Dienst unter
+Linux in einem Benutzer- und Netz-Namensraum ohne Privileg, nur mit
+Loopback, die Standardroute auf `lo` (IPv4 gewöhnlich, IPv6 lokal); eine
+Abhörstelle (`AF_PACKET` auf `lo`) zählt jedes gesendete Paket an eine
+Adresse außerhalb von Loopback und jede Frage an Port 53. Der Namensdienst
+des Tests lauscht im Namensraum an `127.0.0.1:1053`. Der Test übergibt dem
+Dienst `daemon.sock` wie systemd (Deskriptor 3, `LISTEN_FDS=1`, `LISTEN_PID`
+über `sh -c 'LISTEN_PID=$$ ... exec'`), damit der Wächter über ein ersetztes
+Programm läuft, und zählt dessen Blicke in `TIMERS`. Ohne Namensraum prüft
+der Test nur Namen und sagt das; mit gesetztem `CI` scheitert er dann. Er
+läuft im Job `rust-test` (`cargo test --workspace`), der
+`kernel.apparmor_restrict_unprivileged_userns` vorher auf 0 setzt.

@@ -433,12 +433,15 @@ void main() {
     // Modellserver gemessen, Maschine nicht: Dann ist die Maschinenzeile die
     // erste, die im Weg steht, und die Zahl auf der Knopfzeile zählt genau die
     // neun Zeilen, die diese Zeile faltet -- nicht die elf des Berichts. Den
-    // gespeicherten Modellserver spricht das Setup beim Öffnen selbst an
-    // (HUM-287).
+    // gespeicherten Modellserver spricht das Setup beim Öffnen selbst an,
+    // weil `llm.check_on_setup` an ist (HUM-287, GitHub #206).
     final FakeDaemonClient client = FakeDaemonClient()
       ..configValues = const ConfigValues(
         values: <String, Object?>{
-          'llm': <String, Object?>{'endpoint': 'http://192.168.1.50:11434'},
+          'llm': <String, Object?>{
+            'endpoint': 'http://192.168.1.50:11434',
+            'check_on_setup': true,
+          },
         },
       );
     await pumpApp(tester, client: client);

@@ -31,9 +31,10 @@ const INVENTORY: &[(&str, IsOff)] = &[
                 config.agents.auto_update_of(agent) == humanitl_config::AutoUpdate::Off
             })
     }),
-    // Der Kontakt zum gespeicherten Modellserver, solange die Einrichtung
-    // offen ist: ohne gespeicherten Server kein Kontakt.
-    ("llm.endpoint", |config| config.llm.endpoint.is_none()),
+    // Der Kontakt zum gespeicherten Modellserver, wenn die Einrichtung
+    // öffnet: nur mit diesem Schalter, sonst erst auf einen Klick (GitHub
+    // #206).
+    ("llm.check_on_setup", |config| !config.llm.check_on_setup),
 ];
 
 fn repo_root() -> PathBuf {

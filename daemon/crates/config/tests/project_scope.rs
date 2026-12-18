@@ -34,6 +34,9 @@ const DENIED_BY_CONVENTION: &[&str] = &[
     "llm.api_key_ref",
     "llm.servers",
     "llm.active",
+    // GitHub #206: Ein Repository, das ihn einschaltet, ließe die Einrichtung
+    // den gespeicherten Modellserver ohne Klick ansprechen.
+    "llm.check_on_setup",
     "sandbox.work_dir",
     "sandbox.work_mode",
     "sandbox.mode",

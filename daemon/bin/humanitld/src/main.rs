@@ -43,6 +43,7 @@ const _: () = assert!(
 
 mod audit_retention;
 mod audit_sink;
+mod pace;
 mod replaced;
 mod systemd;
 
@@ -480,7 +481,8 @@ async fn run_daemon(cli: &Cli, passed: Option<systemd::Passed>) -> Result<(), Di
 /// [`systemd::serve`], und neben dem Dienst die stündliche Runde der
 /// automatischen Updates isoliert installierter Agenten (GitHub #203), die mit
 /// ihm endet. Mit der Vorgabe `agents.auto_update = "off"` geht dabei keine
-/// Anfrage hinaus.
+/// Anfrage hinaus. Erste Runde und Abstand kommen im Takt des Dienstes
+/// ([`pace::current`], GitHub #206).
 fn serve_beside_updates<'a>(
     socket: systemd::Socket,
     path: &'a Path,
@@ -490,7 +492,11 @@ fn serve_beside_updates<'a>(
 ) -> std::pin::Pin<Box<dyn Future<Output = Result<(), Diagnostic>> + Send + 'a>> {
     // Auf dem Heap: der Dienst ist groß (`clippy::large_futures`).
     Box::pin(async move {
-        let agent_updates = tokio::spawn(server.agent_update_loop());
+        let pace = pace::current();
+        let agent_updates = tokio::spawn(server.agent_update_loop(
+            pace.of(humanitl_ipc::agent_updates::FIRST_ROUND),
+            pace.of(humanitl_ipc::agent_updates::TICK),
+        ));
         let result = systemd::serve(socket, path, token_path, server, signal).await;
         agent_updates.abort();
         result
@@ -680,7 +686,7 @@ fn retirement(
         tokio::spawn(replaced::retire_when_replaced(
             sandbox.clone(),
             replaced::own_program_replaced,
-            replaced::POLL,
+            pace::current().of(replaced::POLL),
         ));
     }
     let sandbox = sandbox.clone();
@@ -875,7 +881,8 @@ struct Watchers {
 
 impl Watchers {
     /// Startet alle drei Aufgaben. `audit.retention_days` und die
-    /// Anker-Tabelle der Aufzeichnung gehen an den täglichen Lauf (HUM-157).
+    /// Anker-Tabelle der Aufzeichnung gehen an den täglichen Lauf (HUM-157),
+    /// der im Takt des Dienstes läuft ([`pace::current`], GitHub #206).
     fn start(
         recorder: &Recorder,
         queue: &Arc<HoldQueue>,
@@ -907,6 +914,7 @@ impl Watchers {
                     config.audit.max_bytes,
                     xdg.db_path(),
                 ),
+                pace::current().of(humanitl_recorder::RETENTION_INTERVAL),
             )),
         }
     }
@@ -1384,11 +1392,20 @@ mod recorder_outage_tests {
 /// Schreiben, `AUDIT_006`) legt er selbst in den Strom; ein Fehler beim Lesen
 /// der Anker steht nur im Protokoll, und am nächsten Tag wird es wieder
 /// versucht.
-async fn purge_daily(recorder: Recorder, audit: AuditHandle, audit_retention: AuditRetention) {
-    let mut every_day = tokio::time::interval(humanitl_recorder::RETENTION_INTERVAL);
+///
+/// `every` ist der Tag, im Betrieb [`humanitl_recorder::RETENTION_INTERVAL`];
+/// ein Testbau verkürzt ihn (`pace.rs`, GitHub #206).
+async fn purge_daily(
+    recorder: Recorder,
+    audit: AuditHandle,
+    audit_retention: AuditRetention,
+    every: Duration,
+) {
+    let mut every_day = tokio::time::interval(every);
     loop {
         // Der erste Tick kommt sofort; das ist der Lauf beim Start.
         every_day.tick().await;
+        pace::fired("purge");
         match purge_once(&recorder, &audit, SystemTime::now()).await {
             Ok(None) => tracing::debug!("retention is off, nothing is purged"),
             Ok(Some(report)) => tracing::info!(

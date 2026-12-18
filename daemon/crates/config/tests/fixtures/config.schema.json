@@ -1139,6 +1139,7 @@
       "default": {
         "active": null,
         "api_key_ref": null,
+        "check_on_setup": false,
         "cloud": "allow",
         "endpoint": null,
         "models": [],
@@ -1170,6 +1171,13 @@
           ],
           "x-project-scope": "denied",
           "x-tier": "advanced"
+        },
+        "check_on_setup": {
+          "default": false,
+          "description": "Ob die Einrichtung der App den gespeicherten Modellserver von sich aus anspricht, sobald sie sich öffnet und der Server für das, was sie zeigt, noch nicht gemessen ist: höchstens zwei `GET` der Modellliste an den Server aus `llm.endpoint`, mit dem hinterlegten Schlüssel nur an dessen Ursprung. Aus ist die Vorgabe (GitHub #206): Dann geht die Einrichtung erst auf einen Klick zum Server („Ansprechen\", „Erneut prüfen\"). Das Profil im Repository kann den Schlüssel nicht setzen.",
+          "type": "boolean",
+          "x-project-scope": "denied",
+          "x-tier": "basic"
         },
         "cloud": {
           "default": "allow",

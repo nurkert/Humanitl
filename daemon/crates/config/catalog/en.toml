@@ -51,6 +51,12 @@ title = "Who uses which server"
 help = "A project or a profile can use another saved server than the default. A change applies to the next session."
 keywords = ["assign", "project", "profile", "uses", "assignment"]
 
+[entries."llm.check_on_setup"]
+title = "Check the model server when Setup opens"
+help = "Off unless you switch it on. Then Setup contacts the saved model server by itself when it opens; off, it waits for your click."
+details = "Off by default: Humanitl sends no request of its own, so Setup contacts the saved model server only when you click Contact it or Check again. Switched on, Setup asks the saved server for its model list once when it opens and the server was not yet measured for what it shows: at most two GET requests to the server in llm.endpoint, with the stored key only to that server's origin. A profile in a repository cannot switch it on."
+keywords = ["contact", "probe", "check", "setup", "model server", "automatic"]
+
 [entries."agent.adapter"]
 title = "Coding agent"
 help = "The agent a new session starts in the sandbox."
