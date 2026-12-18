@@ -18,8 +18,8 @@ import '../../harness/app_harness.dart';
 /// Öffnet den Setup-Abschnitt der Shell.
 ///
 /// Die Konfiguration des Fakes nennt keinen Endpunkt; mit einem gespeicherten
-/// spräche das Setup ihn beim Öffnen von selbst an (HUM-287). Diese Tests
-/// prüfen das Feld und den Knopf.
+/// und `llm.check_on_setup` spräche das Setup ihn beim Öffnen von selbst an
+/// (HUM-287, GitHub #206). Diese Tests prüfen das Feld und den Knopf.
 Future<void> openSetup(WidgetTester tester, FakeDaemonClient client) async {
   await pumpApp(tester, client: client);
   await pressCtrl(tester, LogicalKeyboardKey.digit6);
@@ -47,9 +47,55 @@ Future<void> search(WidgetTester tester) async {
 }
 
 void main() {
-  // Seit HUM-287 (Entscheidung des Owners, 2026-10-24) spricht das Setup beim
-  // Öffnen den gespeicherten Modellserver einmal an, mit derselben Probe wie
-  // „Contact it". Sonst nichts: keine Suche im Netz, keine andere Adresse.
+  // Seit GitHub #206 geht von selbst nichts hinaus: Mit gespeichertem,
+  // ungemessenem Server sendet das Setup beim Öffnen nichts, auch nicht nach
+  // einer Weile, bis jemand „Contact it" klickt. Erst der Klick spricht den
+  // gespeicherten Server an, mit derselben Probe wie vorher.
+  testWidgets('opening_the_setup_with_a_saved_server_sends_nothing_until_the_'
+      'click', (WidgetTester tester) async {
+    const String saved = 'http://192.168.1.50:11434';
+    final FakeDaemonClient client = FakeDaemonClient()
+      ..configValues = const ConfigValues(
+        values: <String, Object?>{
+          'llm': <String, Object?>{'endpoint': saved},
+        },
+      );
+    await openSetup(tester, client);
+    for (int i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(client.probedEndpoints, isEmpty);
+    expect(client.discoverCalls, isEmpty);
+
+    // Die Zeit allein spricht niemanden an.
+    await tester.pump(const Duration(seconds: 10));
+    expect(client.probedEndpoints, isEmpty);
+
+    // Das Feld zeigt den gespeicherten Server; der Klick spricht ihn an.
+    await openSetupStep(tester, 'llm');
+    expect(
+      tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byKey(const Key('setup-llm-endpoint')),
+              matching: find.byType(EditableText),
+            ),
+          )
+          .controller
+          .text,
+      saved,
+    );
+    await tester.tap(find.byKey(const Key('setup-llm-probe')));
+    await tester.pump();
+    await tester.pump();
+    expect(client.probedEndpoints, <String>[saved]);
+    expect(client.discoverCalls, isEmpty);
+  });
+
+  // Mit dem Schalter „Check the model server when Setup opens"
+  // (`llm.check_on_setup`, GitHub #206) spricht das Setup beim Öffnen den
+  // gespeicherten Modellserver einmal an, mit derselben Probe wie „Contact
+  // it" (HUM-287). Sonst nichts: keine Suche im Netz, keine andere Adresse.
   testWidgets('opening_the_setup_contacts_only_the_saved_model_server', (
     WidgetTester tester,
   ) async {
@@ -57,7 +103,7 @@ void main() {
     final FakeDaemonClient client = FakeDaemonClient()
       ..configValues = const ConfigValues(
         values: <String, Object?>{
-          'llm': <String, Object?>{'endpoint': saved},
+          'llm': <String, Object?>{'endpoint': saved, 'check_on_setup': true},
         },
       );
     await openSetup(tester, client);

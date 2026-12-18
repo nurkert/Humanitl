@@ -7,8 +7,9 @@
 /// **without** passing the queue (`BACKLOG.md` 4.2). `Doctor()` takes no
 /// argument in which a client could ask for a connection, so its `llm` line
 /// always arrives as `DOCTOR_013`, "not contacted". A connection happens on the
-/// button of the field and on `Enter` in it, and in one more place: when Setup
-/// opens, the host contacts the endpoint saved in the configuration once
+/// button of the field and on `Enter` in it, and in one more place: with
+/// `llm.check_on_setup` switched on (off by default, GitHub #206), the host
+/// contacts the endpoint saved in the configuration once when Setup opens
 /// (`SetupHost`, HUM-287), and nothing while none is saved. Never while
 /// somebody types, because the name would be in DNS before anybody had decided
 /// on it.

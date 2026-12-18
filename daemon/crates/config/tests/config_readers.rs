@@ -178,6 +178,9 @@ const REGISTER: &[(&str, &str)] = &[
     // flachen Schlüssel darunter (`servers::project`, HUM-289).
     ("llm.active", "effective"),
     ("llm.api_key_ref", "effective"),
+    // Gelesen in der Oberfläche: `SetupHost` spricht den gespeicherten
+    // Modellserver nur mit diesem Schalter von selbst an (GitHub #206).
+    ("llm.check_on_setup", "effective"),
     // Gelesen vom Tor des Starts (`humanitl_ipc::cloud::gate`), von der
     // Durchreiche (`inference::session_passthrough`), von `LlmServers` und
     // vom Doctor (GitHub #113).

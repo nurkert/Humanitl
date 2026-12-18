@@ -788,24 +788,37 @@ impl IpcServer {
         .await
     }
 
-    /// Die Aufgabe, die [`IpcServer::agent_update_tick`] zehn Minuten nach
-    /// dem Start ([`crate::agent_updates::FIRST_ROUND`]) und danach jede
-    /// Stunde ([`crate::agent_updates::TICK`]) ausführt, bis
-    /// der Daemon endet. Der Daemon startet sie neben dem Dienst.
-    pub fn agent_update_loop(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+    /// Die Aufgabe, die [`IpcServer::agent_update_tick`] `first` nach dem
+    /// Start und danach alle `every` ausführt, bis der Daemon endet. Im
+    /// Betrieb sind das zehn Minuten ([`crate::agent_updates::FIRST_ROUND`])
+    /// und eine Stunde ([`crate::agent_updates::TICK`]); nur ein Testbau des
+    /// Daemons verkürzt beide (GitHub #206). Der Daemon startet sie neben dem
+    /// Dienst. Jede Runde schreibt eine Zeile `own timer fired` mit dem Ziel
+    /// `humanitl::timer` auf Stufe `debug`, an der der End-to-End-Test
+    /// `no_request_on_its_own` die Runden zählt.
+    pub fn agent_update_loop(
+        &self,
+        first: Duration,
+        every: Duration,
+    ) -> impl std::future::Future<Output = ()> + Send + 'static {
         let updates = self.agent_updates();
         let paths = self.doctor.paths.clone();
         let sandbox = self.sandbox.clone();
         let runner = self.agent_updates.runner.clone();
         async move {
             // The first round only after a while (GitHub #203, review).
-            let mut every = tokio::time::interval_at(
-                tokio::time::Instant::now() + crate::agent_updates::FIRST_ROUND,
-                crate::agent_updates::TICK,
-            );
-            every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut rounds = tokio::time::interval_at(tokio::time::Instant::now() + first, every);
+            rounds.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
-                every.tick().await;
+                rounds.tick().await;
+                // Ziel und Text wie `pace::fired` in `humanitld`
+                // (`bin/humanitld/src/pace.rs`, `LOG_TARGET`); der Test
+                // `no_request_on_its_own` zählt genau diese Zeile.
+                tracing::debug!(
+                    target: "humanitl::timer",
+                    timer = "agent_updates",
+                    "own timer fired"
+                );
                 let _tried = agent_update_round(
                     updates.clone(),
                     paths.clone(),

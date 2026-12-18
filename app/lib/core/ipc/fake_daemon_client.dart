@@ -1643,7 +1643,9 @@ class FakeDaemonClient
         'names none',
       );
     }
-    if (FormKeys.all.contains(key) || key == FormKeys.agentsAutoUpdate) {
+    if (FormKeys.all.contains(key) ||
+        key == FormKeys.agentsAutoUpdate ||
+        key == FormKeys.llmCheckOnSetup) {
       _setFormValue(key, value);
       configWrites.add((key, value));
       if (view && activeServer.isNotEmpty) {
@@ -2964,7 +2966,8 @@ class FakeDaemonClient
       value = seconds;
     } else if (key == FormKeys.uiNotifications ||
         key == FormKeys.tlsTrustSystemStore ||
-        key == FormKeys.updateCheck) {
+        key == FormKeys.updateCheck ||
+        key == FormKeys.llmCheckOnSetup) {
       if (text != 'true' && text != 'false') {
         refuse('$key takes true or false, and $text is none');
       }

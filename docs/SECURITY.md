@@ -1998,20 +1998,28 @@ Humanitl sends no request to a host outside this machine unless a person switche
 #204). The table lists every request the background service, the command line or the app makes
 without a person asking for it in that moment, with its switch. Each switch is off on a fresh
 installation; the test `own_requests` in the configuration crate holds this table and the defaults
-together, and the end-to-end test `no_request_on_its_own` runs a fresh background service against a
-recording stand-in for the network and fails on the first name it looks up. That test sees name
-lookups through Humanitl's resolver within a fixed window of a few seconds; a connection to a
-literal address is not observed.
+together, and the end-to-end test `no_request_on_its_own` runs a fresh background service in a
+network namespace of its own that holds only loopback (GitHub #206). It fails on the first packet the
+service, or a program it starts, sends to an address outside loopback, by name or as a literal
+address, on the first name it looks up through Humanitl's resolver or as a packet to port 53 past
+it, and when one of the service's own timers has not run through a full cycle; a test build runs
+those timers in a shortened pace, a release build never does, and the test hands the service its
+socket the way systemd does, so the timers that only run then run too. The namespace separates the
+network only: a way over a local Unix socket to a service of the machine, such as a name cache or
+D-Bus, is no packet on loopback and stays outside what the test observes; the test starts the
+service without the addresses of the session and system bus. Where the system allows no
+unprivileged namespace (macOS, a Linux that forbids it), the test observes name lookups only and
+says so; in CI it fails instead.
 
 | Request | Sent by | Host | When | What it sends | Switch | Default before #204 | Default now |
 |---|---|---|---|---|---|---|---|
 | Update check | the background service, when the app (at start, then every hour) or `humanitl settings` asks it for the update status | `api.github.com`, `github.com`, and the GitHub storage a download is redirected to (`objects.githubusercontent.com`, `release-assets.githubusercontent.com`) | at most once a day | `GET` of the latest release, its manifest and the signature, with `Accept` and `User-Agent: Humanitl/<version>`; GitHub learns the address and the installed version | `update.check` | on | off |
 | Version check of agents installed in isolation, and with `install` their update | the background service, which looks once an hour whether a check is due (GitHub #203) | per installed agent the address its recipe asks for the current version: `downloads.claude.ai` (Claude Code), `releases.openai.com` (Codex), `api.github.com` (OpenCode), `registry.npmjs.org` (pi); the Antigravity CLI is never asked. A redirect is followed only to a host of that agent's recipe. With `install` the maintenance run of the update reaches the hosts of that agent's install, as `humanitl agents update` does | at most once a day per installed agent; an update only while no session runs | `GET` of that address with `Accept` and `User-Agent: Humanitl/<version>`, nothing else; the vendor learns the address, the Humanitl version and that this agent is installed, not the installed agent version. Only the version is read from the answer, nothing is downloaded or run. With `install` the update downloads as a manual update does | `agents.auto_update` (per agent `agents.<id>.auto_update`) | did not exist | off |
-| Contact of the saved model server | the background service (`ProbeLlm`), when the app shows Setup and the saved server was not yet measured for what the step shows | the model server the person saved (`llm.endpoint`, the active entry of `llm.servers`) | once per change of server, key or configuration while Setup is open | at most two `GET` requests for the model list, with the stored key only to that server's origin | `llm.endpoint` | empty, no contact | empty, no contact |
+| Contact of the saved model server | the background service (`ProbeLlm`), when the app shows Setup, the switch is on and the saved server was not yet measured for what the step shows; with the switch off only on a click (GitHub #206) | the model server the person saved (`llm.endpoint`, the active entry of `llm.servers`) | once per change of server, key or configuration while Setup is open | at most two `GET` requests for the model list, with the stored key only to that server's origin | `llm.check_on_setup` | on as soon as a server was saved | off |
 
 Not in the table, because a person asks for them in that moment: `humanitl update check` and "Check
 now", installing an update, the probe of a model server (`humanitl llm test`, the check in the
-settings), the search for model servers (`humanitl llm discover`), the check of a decision proxy
+settings, "Contact it" and "Check again" in Setup), the search for model servers (`humanitl llm discover`), the check of a decision proxy
 (`egress.check`), installing or updating an agent (`humanitl agents install`, `update`), asking
 the agents' vendors for their current version (`humanitl agents status --check`, "Check for updates"
 in the section Agents and in the guided setup), and
@@ -2472,6 +2480,7 @@ passthrough or the tamper-evident log gets a line here and in the change history
 | 0.1.x | OpenCode installs in isolation from its GitHub release, checked against GitHub's SHA-256 of an immutable release; a release that is not immutable is refused. The anchor is GitHub's digest, not a vendor's signature or list (ADR-0023 amendment 2026-11-27, #110, [agents installed in isolation](#agents-installed-in-isolation-hum-518-adr-0023)). Its logins (`auth.json`) lie under its data directory, so the isolated installation's copy is its `XDG_DATA_HOME` and the credential file `opencode/auth.json`; the guard reads it through every directory on the way with `O_NOFOLLOW`. Its format is a map of providers, each an entry of kind `oauth`, `api` or `wellknown` with exactly that kind's keys; only the login run `humanitl agents login opencode` stores the first file or adds a provider, and a session's write-back must hold exactly the stored providers (`AGENT_012` otherwise). |
 | 0.1.x | The cloud lock `llm.cloud = "block"`: a start whose inference would leave this machine or network is refused with `LLM_014`, whatever was confirmed; no passthrough to a host that is not local; no model server outside can be added or chosen; the strictest value of all levels applies, so no project, profile or session switches off a `block` another level set (GitHub #113, [section 5.1](#cloud-lock-github-113), K-02). |
 | 0.1.x | No request leaves on its own: the update check (`update.check`) is off by default, an explicit `true` in `config.toml` keeps it, an unreadable configuration counts as off; every request Humanitl makes without a person asking is listed with its switch under "Requests Humanitl makes on its own", and an end-to-end test runs a fresh background service against a recording nameserver (GitHub #204). |
+| 0.1.x | Setup contacts a saved model server by itself only with `llm.check_on_setup`, off by default; otherwise on a click. The end-to-end test of a fresh background service sees every connection, not only name lookups: it runs the service in a network namespace that holds only loopback, counts every packet to an address outside, and waits until each of the service's own timers has run through a full cycle (GitHub #206). |
 | 0.1.x | A key per agent (`agents.<id>.api_key_ref`, GitHub #199): a session of an agent that speaks to its own provider gets its own key before `llm.api_key_ref`, and the model server drops out of that session, so the key goes only to that provider; set only through `LlmKey` (stdin, never `argv`), referenced in `config.toml`, never in an answer, a log or another agent's session. `agent.pi.web_access` is now `agents.pi.options.web_access`, the old name still read, both closed to profiles in the repository. |
 
 ## 12. macOS: Seatbelt instead of bubblewrap

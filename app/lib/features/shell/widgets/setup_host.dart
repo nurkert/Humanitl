@@ -32,17 +32,20 @@ import '../providers/setup_state.dart';
 
 /// The setup screen with everything it needs.
 ///
-/// # The one contact it makes by itself
+/// # The one contact it may make by itself
 ///
-/// When Setup opens, the host asks the daemon once to contact the model
-/// server saved in the configuration (HUM-287, owner decision 2026-10-24):
-/// the same `ProbeLlm` as "Contact it", with the stored key, which the daemon
-/// sends only to the origin of `llm.endpoint` (HUM-288). Nothing else goes
-/// out: no search of the network, no other address, and nothing at all while
-/// no endpoint is saved. It asks again on "Check again" and when the saved
-/// endpoint changes -- after a settings change or a switch of the saved
-/// server -- and never on a timer. That is what lets a machine on which
-/// everything is set show "Ready" without a click.
+/// Setup contacts the model server saved in the configuration on a click:
+/// "Contact it" next to the field, or "Check again". By itself it does so
+/// only when the person switched on `llm.check_on_setup` ("Check the model
+/// server when Setup opens", off by default, GitHub #206): nothing leaves on
+/// its own (GitHub #204). With the switch on, the host asks the daemon once
+/// when Setup opens (HUM-287): the same `ProbeLlm` as "Contact it", with the
+/// stored key, which the daemon sends only to the origin of `llm.endpoint`
+/// (HUM-288). Nothing else goes out: no search of the network, no other
+/// address, and nothing at all while no endpoint is saved. It asks again when
+/// the saved endpoint changes -- after a settings change or a switch of the
+/// saved server -- and never on a timer. That is what lets a machine on
+/// which everything is set show "Ready" without a click.
 class SetupHost extends ConsumerStatefulWidget {
   /// Creates the host.
   const SetupHost({super.key});
@@ -152,12 +155,14 @@ class _SetupHostState extends ConsumerState<SetupHost> {
     });
   }
 
-  /// The rule of the one contact Setup makes by itself (HUM-287).
+  /// The rule of the one contact Setup may make by itself (HUM-287, GitHub
+  /// #206).
   ///
   /// Setup is open and the daemon answers, an endpoint is saved, the field
   /// shows it and not an address somebody typed, and nothing is measured or
   /// being measured for exactly what the step shows. Then the saved endpoint
-  /// is contacted, once; "Check again" ([forced]) contacts it even over a
+  /// is contacted, once, but only with `llm.check_on_setup` on; "Check
+  /// again" ([forced]) is a click and contacts it in any case, even over a
   /// result. A typed address is never contacted by itself. A probe still
   /// running for something else is overtaken: only the latest request sets
   /// the result (`SetupLlmProbe`).
@@ -176,6 +181,12 @@ class _SetupHostState extends ConsumerState<SetupHost> {
     }
     final String saved = ref.read(setupLlmSavedProvider);
     if (saved.isEmpty || ref.read(setupLlmTypedProvider) != null) {
+      return;
+    }
+    // Von selbst nur mit dem Schalter (GitHub #206); sonst erst auf einen
+    // Klick. Ein Wert, der fehlt, zählt als aus.
+    if (!forced &&
+        !(ref.read(configProvider).value?.llmCheckOnSetup ?? false)) {
       return;
     }
     // Gemessen oder in Messung ist genau das, was der Schritt zeigt: nichts

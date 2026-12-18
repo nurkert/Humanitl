@@ -46,6 +46,12 @@ title = "Wer nutzt welchen Server"
 help = "Ein Projekt oder ein Profil kann einen anderen gespeicherten Server nutzen als den Standard. Eine Änderung gilt ab der nächsten Sitzung."
 keywords = ["zuordnen", "Projekt", "Profil", "nutzt", "Zuordnung"]
 
+[entries."llm.check_on_setup"]
+title = "Modellserver prüfen, wenn die Einrichtung öffnet"
+help = "Aus, bis du es einschaltest. Dann spricht die Einrichtung den gespeicherten Modellserver beim Öffnen von selbst an; aus wartet sie auf deinen Klick."
+details = "Aus ist die Vorgabe: Von sich aus schickt Humanitl keine Anfrage, also spricht die Einrichtung den gespeicherten Modellserver nur an, wenn du Ansprechen oder Erneut prüfen klickst. Eingeschaltet fragt die Einrichtung den gespeicherten Server einmal nach seiner Modellliste, wenn sie öffnet und der Server für das, was sie zeigt, noch nicht gemessen ist: höchstens zwei GET-Anfragen an den Server aus llm.endpoint, der hinterlegte Schlüssel nur an dessen Ursprung. Ein Profil in einem Repository kann den Schalter nicht einschalten."
+keywords = ["ansprechen", "Probe", "prüfen", "Einrichtung", "Modellserver", "automatisch"]
+
 [entries."agent.adapter"]
 title = "Coding-Agent"
 help = "Der Agent, den eine neue Sitzung in der Sandbox startet."
