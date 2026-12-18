@@ -75,9 +75,9 @@ fn field(
 /// stellen kann.
 fn proposal(agent: &str, folder: &str) -> v1::StartProposal {
     let (mode, work_mode, folder_label) = match folder {
-        "direct" => ("direct", "rw", "direct"),
-        "read_only" => ("direct", "ro", "read-only"),
-        _ => ("disposable", "rw", "disposable"),
+        "direct" => ("direct", "rw", "Direct into the project folder"),
+        "read_only" => ("direct", "ro", "Read only"),
+        _ => ("disposable", "rw", "Working copy"),
     };
     v1::StartProposal {
         path: PATH.to_owned(),
@@ -116,8 +116,8 @@ fn proposal(agent: &str, folder: &str) -> v1::StartProposal {
             pair("hold.ask_mode", "ui"),
         ],
         defaults_line: format!(
-            "Defaults: agent {agent}, folder {folder_label}, isolation shared (policy), questions \
-             in the app"
+            "Defaults: {agent} on this computer · {folder_label} · Namespaces (shared kernel) · \
+             ask in the app"
         ),
         ..v1::StartProposal::default()
     }
@@ -138,7 +138,7 @@ fn agent_options() -> Vec<v1::ProposalOption> {
         v1::AgentSourceOption {
             source: "depot".to_owned(),
             available: false,
-            reasons: vec![found("AGENT_008", "the agent depot has no OpenCode")],
+            reasons: vec![found("AGENT_008", "OpenCode is not installed in isolation")],
             selected: false,
         },
     ];
@@ -148,7 +148,7 @@ fn agent_options() -> Vec<v1::ProposalOption> {
         unavailable(
             option("codex", "Codex", &[("agent.adapter", "codex")]),
             "AGENT_008",
-            "codex is neither on the host nor in the agent depot",
+            "codex is neither on this computer nor installed in isolation",
         ),
     ]
 }
@@ -158,17 +158,17 @@ fn folder_options() -> Vec<v1::ProposalOption> {
     vec![
         option(
             "disposable",
-            "Disposable",
+            "Working copy",
             &[("sandbox.mode", "disposable"), ("sandbox.work_mode", "rw")],
         ),
         option(
             "direct",
-            "Direct",
+            "Direct into the project folder",
             &[("sandbox.mode", "direct"), ("sandbox.work_mode", "rw")],
         ),
         option(
             "read_only",
-            "Read-only",
+            "Read only",
             &[("sandbox.mode", "direct"), ("sandbox.work_mode", "ro")],
         ),
     ]
@@ -179,16 +179,16 @@ fn locked_isolation() -> v1::ProposalField {
     let mut isolation = field(
         "isolation",
         &["sandbox.min_isolation"],
-        "shared",
+        "namespaces",
         vec![
             option(
-                "shared",
-                "Shared kernel",
-                &[("sandbox.min_isolation", "shared")],
+                "namespaces",
+                "Namespaces (shared kernel)",
+                &[("sandbox.min_isolation", "namespaces")],
             ),
             option(
                 "kernel",
-                "Kernel level",
+                "Own kernel",
                 &[("sandbox.min_isolation", "kernel")],
             ),
         ],
@@ -303,8 +303,8 @@ fn enter_starts_with_the_defaults_of_the_proposal() {
             " /home/u/shop",
             "",
             " DEFAULTS",
-            " agent opencode, folder disposable, isolation shared (policy), questions in",
-            " the app",
+            " opencode on this computer · Working copy · Namespaces (shared kernel) · ask",
+            " in the app",
             "",
         ]
     );
@@ -343,10 +343,10 @@ fn customize_shows_every_field_with_reasons_and_locks() {
     assert_eq!(agent, " Agent         [OpenCode]  Claude Code  ×Codex");
     for expected in [
         "               Program on this computer",
-        "               Installed in isolation: the agent depot has no OpenCode",
-        "               × Codex: codex is neither on the host nor in the agent depot",
-        " Folder        [Disposable]  Direct   Read-only",
-        " Isolation     Shared kernel (locked)",
+        "               Installed in isolation: OpenCode is not installed in isolation",
+        "               × Codex: codex is neither on this computer nor installed in isolation",
+        " Folder        [Working copy]  Direct into the project folder   Read only",
+        " Isolation     Namespaces (shared kernel) (locked)",
         "               Locked by your company: /etc/humanitl/policy.toml. Your company sets the",
         " Questions     [In the app] ×In this terminal",
         "               × In this terminal: humanitl go hands this terminal to the agent",
@@ -357,7 +357,7 @@ fn customize_shows_every_field_with_reasons_and_locks() {
         );
     }
     assert!(
-        !text.contains("Kernel level"),
+        !text.contains("Own kernel"),
         "a locked field shows only its value: {text}"
     );
 }
@@ -739,7 +739,7 @@ fn a_locked_source_is_read_only_with_the_policy() {
     shown.fields[1].lock = Some(v1::SettingLock {
         locked_by: "/etc/humanitl/policy.toml".to_owned(),
         read_only: true,
-        reason: "the company policy fixes agents.claude.source to depot".to_owned(),
+        reason: "your company fixes agents.claude.source to depot".to_owned(),
     });
     let mut screen = FirstStartScreen::new(link, PATH.to_owned(), shown, Vec::new());
     press(&mut screen, KeyCode::Char('a'));

@@ -543,8 +543,8 @@ impl Depot {
     fn not_installed(&self, what: &str) -> Diagnostic {
         Diagnostic::builder(AGENT_008, Severity::Blocking)
             .why(format!(
-                "the source of {} is the copy installed in isolation, and {what} ({}); nothing of the host is started \
-                 instead",
+                "the source of {} is the copy installed in isolation, and {what} ({}); nothing on this computer is \
+                 started instead",
                 self.agent,
                 self.root.display()
             ))

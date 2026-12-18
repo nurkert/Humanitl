@@ -536,7 +536,7 @@ void main() {
         .data!;
     expect(note('host'), 'Program on this computer');
     expect(note('depot'), startsWith('Installed in isolation: '));
-    expect(note('depot'), contains('not installed in the agent depot'));
+    expect(note('depot'), contains('is not installed in isolation'));
   });
 
   testWidgets('the source is a field of its own: host and agent depot '
@@ -572,7 +572,7 @@ void main() {
         matching: find.byType(Text),
       ),
     );
-    expect(reason.data, contains('not installed in the agent depot'));
+    expect(reason.data, contains('is not installed in isolation'));
     expect(find.byKey(const Key('first-start-source-host')), findsNothing);
     expect(find.byKey(const Key('first-start-source-depot')), findsNothing);
     // Die Zeile der Vorgaben nennt die Quelle beim Agenten, nicht doppelt.

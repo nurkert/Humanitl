@@ -1734,9 +1734,9 @@ Agent installed in isolation not logged in
 
 Agent source fixed by a company lock
 
-**Auslöser.** A company lock fixes the source of this agent to the isolated installation. Starting it from the host and setting its source back to `host` are refused, on every way: a start, `humanitl agents source`, `humanitl config set`, the settings of the app and `ChangeSetting`. A policy may only name the isolated installation; one that names the host is refused itself. The same code refuses a write of any other setting a company lock fixes to one value, through `SetConfig` or `humanitl config set`; such a setting is read only in every client, and the sentence names the key and the policy.
+**Auslöser.** A company lock fixes the source of this agent to the isolated installation. Starting the program on this computer and setting its source back to `host` (on this computer) are refused, on every way: a start, `humanitl agents source`, `humanitl config set`, the settings of the app and `ChangeSetting`. A lock may only name the isolated installation; one that names the source on this computer is refused itself. The same code refuses a write of any other setting a company lock fixes to one value, through `SetConfig` or `humanitl config set`; such a setting is read only in every client, and the sentence names the key and the lock.
 
-**Fix.** None. The policy decides; ask whoever manages it.
+**Fix.** None. Your company decides; ask whoever manages its settings.
 
 #### AGENT_013
 

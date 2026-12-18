@@ -430,7 +430,7 @@ fn no_recipe(agent: &KnownAgent) -> Diagnostic {
     Diagnostic::builder(AGENT_015, Severity::Blocking)
         .why(format!(
             "the source of {} is the copy installed in isolation, and its adapter brings no recipe for the isolated installation yet; \
-             nothing of the host is started instead",
+             nothing on this computer is started instead",
             agent.display_name
         ))
         .fix(FixAction::CopyCommand(format!(
