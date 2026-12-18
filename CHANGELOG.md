@@ -17,6 +17,95 @@ section here and list their commits instead.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-18
+
+A fresh machine now gets a first-run flow: choose an isolation level, pick
+the agents, install them in isolation and sign them in, in the app or with
+`humanitl setup` in the terminal. Every agent is described once by the
+background service, which tells the app what each agent can do, and
+`humanitl claude` (or any other agent's id) starts it and gets it ready on
+the way. Agents installed in isolation can be kept up to date between
+sessions, off by default. The protocol moves from minor 64 to 74 and new
+settings arrive, so this is a minor version.
+
+### Added
+
+- A first-run flow in five screens: welcome, isolation level, agents,
+  install and sign-in, ready. A fresh machine opens it instead of the start
+  window; the agents are installed one after another and signed in in place
+  (pasted code, device code or access key; a browser only on a click), and
+  "Skip" keeps today's level (#190, #231, #232, #234).
+- `humanitl setup` walks the same flow in the terminal, with `--json`,
+  `--level`, `--agent`, `--source`, `--skip` and `--again` for scripts; a
+  bare `humanitl` on a machine that is not set up offers it (#240).
+- `humanitl <agent>`, such as `humanitl claude`, is the same command as
+  `humanitl go <agent>` and offers to install and sign in the agent first
+  when it is not ready (#242).
+- The isolation level is chosen from three cards (kernel policy, namespaces
+  with a shared kernel, own kernel), each with one sentence on what it
+  protects; a level below the minimum or one this machine cannot start is
+  shown with its reason, never offered (#156).
+- An access key per agent for agents that talk to their own provider
+  (`agents.<id>.api_key_ref`, `humanitl agents key set <agent>`); that
+  session gets its own key and no model server (#199).
+- Claude Code signs in with a Claude subscription inside its isolated
+  installation (`humanitl agents login claude`); the token is masked in
+  every output and kept by the background service (#191).
+- The vendor's own install script as a second way to install an agent in
+  isolation; it runs only inside the maintenance sandbox, and only its own
+  home is taken over (#202).
+- Updates for agents installed in isolation: `agents.auto_update` is `off`
+  (the default), `notify` or `install`. The first-run flow asks once and
+  names every host a version check or an install may contact (#203, #223).
+- A sign-in by device code shows its code and address while it runs, and a
+  running install or sign-in can be cancelled (`humanitl agents cancel`)
+  (#236).
+- A failed agent in the first-run flow can be skipped; the ready screen
+  says how to set it up later (#229).
+
+### Changed
+
+- The default agent is the one you chose, else the one you started last,
+  else the only one installed; the start proposal says which rule applied
+  (#200).
+- The app learns every agent and its capabilities from the background
+  service instead of a list of its own (#197, #198).
+- While an install runs, the first-run flow reads its state without starting
+  the helper programs of the sandbox backends every second (#237).
+- Failure and refusal lines of the first-run flow and of the start window's
+  agent setup, and the progress of an install or update, are shown in the
+  interface language; the background service's own English sentence stands
+  behind "Details" (#238, #247, #248).
+- The Setup page contacts a saved model server only when you click "Contact
+  it" or "Check again". `llm.check_on_setup = true` restores the check when
+  the page opens (#206).
+- The start proposal, `AGENT_008`, `AGENT_010` and `AGENT_015` use the
+  glossary's words (#208).
+
+### Security
+
+- A test now runs the background service in a network namespace with
+  loopback only and counts every packet and name query that would leave,
+  over a full cycle of every own timer; with the default configuration
+  nothing may leave (#206).
+- Website build dependencies: `css-what` 8.1.0 and `semver` 7.8.6; nothing
+  that ships in a Humanitl package contains them (#212, #254).
+
+### Upgrade notes
+
+- Restart the background service after upgrading:
+  `systemctl --user restart humanitld.service`, `humanitl daemon install`
+  for archive and AppImage installs, or `humanitl daemon restart` after
+  replacing the macOS app. An app or `humanitl` of 0.9.0 talking to an
+  older service falls back to the start window and skips the first-run
+  flow.
+- A machine that was set up before 0.9.0 shows the first-run flow until it
+  is finished or skipped. "Skip" keeps the isolation level a start has today
+  and lowers no setting; where `sandbox.min_isolation` lay below the level
+  of the selected backend, it is raised to that level.
+- If you relied on the Setup page checking your model server when it
+  opens, set `llm.check_on_setup = true`.
+
 ## [0.8.0] - 2026-12-12
 
 A first start on a new machine no longer ends in error banners: an agent
