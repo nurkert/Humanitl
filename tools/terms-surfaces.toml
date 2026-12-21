@@ -21,6 +21,9 @@
 #   `include_keys` and `exclude_keys` choose the message keys of a surface;
 #   the table `keep` names, per key, the one old word that stays (`word`) and
 #   why (`reason`), since a JSON value cannot carry the marker `terms: keep`.
+# - `toml`: the string values of a TOML data file, not its keys (#284). The
+#   globs `include_keys` and `exclude_keys` choose the values by the dotted
+#   path of their key, as for ARB (`entries.*.keywords`).
 # - `markdown`: every line outside fenced code blocks; on an English surface
 #   also outside `<!-- lang: de -->` blocks. On the German surface, `blocks`
 #   (globs, minus `blocks_exclude`) names the English pages whose
@@ -202,3 +205,26 @@ language = "en"
 kind = "rust"
 include = ["daemon/crates/ipc/src/config_rpc.rs", "daemon/crates/ipc/src/onboarding.rs"]
 exclude = []
+
+# The texts of the settings catalog (#284): the names of the categories, the
+# title, help and details of each entry and the labels of the choices, which
+# the app and the settings TUI show as they come. The search keywords
+# (`entries.*.keywords`) are left out on purpose: a person who still searches
+# for an old word ("daemon", "disposable", "Wegwerf") should find the row
+# under its new name, so the old words stay there as synonyms. They are never
+# shown as text.
+[surfaces.catalog-en]
+status = "enforced"
+language = "en"
+kind = "toml"
+include = ["daemon/crates/config/catalog/en.toml"]
+exclude = []
+exclude_keys = ["entries.*.keywords"]
+
+[surfaces.catalog-de]
+status = "enforced"
+language = "de"
+kind = "toml"
+include = ["daemon/crates/config/catalog/de.toml"]
+exclude = []
+exclude_keys = ["entries.*.keywords"]
