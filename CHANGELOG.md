@@ -19,6 +19,13 @@ section here and list their commits instead.
 
 ### Fixed
 
+- The session token file appears complete or not at all. The background
+  service wrote it in two steps, so the app started together with the
+  service, or `humanitl` right after a socket-activated start, could read an
+  empty file and fail with `DAEMON_001` although the service was fine. The
+  token now goes into a temporary file in the same directory (`0600`, created
+  exclusively) and is renamed into place; temporary files left by a crash are
+  removed on the next start (#286).
 - Installing OpenCode in isolation works with OpenCode 2, the current
   upstream release; before, every install without `--version` ended with
   `no OpenCode 1 version`. A version Humanitl does not support yet now says
