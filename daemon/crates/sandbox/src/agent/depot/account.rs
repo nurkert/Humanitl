@@ -37,8 +37,11 @@ use humanitl_core::{Diagnostic, FixAction, HostName, Scheme, Severity};
 use serde_json::Value;
 
 use super::credential::{self, Origin, Refused, TakeBack, Taken};
+use super::credential_export;
 use super::maintenance::{self, MaintenanceTask};
-use super::recipe::{DepotRecipe, KnownAgent, LoginFlow, LoginRecipe, TokenSignIn};
+use super::recipe::{
+    CredentialExport, DepotRecipe, KnownAgent, LoginFlow, LoginRecipe, TokenSignIn,
+};
 use super::scratch::{self, SCRATCH_CAP_BYTES, Scratch};
 use super::seal::CredentialKeys;
 use super::sign_in::{self, Caught, KeptNote};
@@ -461,13 +464,35 @@ impl AgentRun {
     }
 
     /// The command: the depot program, with the login words for a login.
+    /// A login whose installed version exports its credentials (GitHub
+    /// #266, [`CredentialExport`]) starts behind the recipe's launcher:
+    /// `/bin/sh -c <launcher> <program name> <program> <login words>`.
     #[must_use]
     pub fn command(&self) -> Vec<OsString> {
-        let mut command = vec![self.mount().program_dst().into_os_string()];
+        let program = self.mount().program_dst().into_os_string();
+        let mut command = match self.export() {
+            Some(export) => vec![
+                OsString::from("/bin/sh"),
+                OsString::from("-c"),
+                OsString::from(export.launcher),
+                OsString::from(self.recipe.program),
+                program,
+            ],
+            None => vec![program],
+        };
         if let Some(login) = self.login() {
             command.extend(login.args.iter().map(OsString::from));
         }
         command
+    }
+
+    /// The export of this login run (GitHub #266): the recipe's, when the
+    /// installed version keeps its credentials outside the credential file.
+    #[must_use]
+    pub fn export(&self) -> Option<&'static CredentialExport> {
+        self.login()
+            .and_then(|login| login.export)
+            .filter(|export| export.applies_to(&self.installed.version))
     }
 
     /// The variables of the run besides the mount's: `HOME`.
@@ -582,6 +607,10 @@ impl AgentRun {
             restored: None,
         };
         if !succeeded {
+            // An export a failed run left goes at once, not with the copy.
+            if let Some(export) = self.export() {
+                credential_export::discard(self.copy.path(), export);
+            }
             return Err(failed(
                 "the login ended with an error; its output in the terminal names the cause"
                     .to_owned(),
@@ -594,6 +623,12 @@ impl AgentRun {
                 "the adapter declares no credential format".to_owned(),
             ));
         };
+        // An agent that keeps its logins elsewhere left an export: it
+        // becomes the credential file of the copy, which the guard below
+        // judges like any login's (GitHub #266).
+        if let Some(export) = self.export() {
+            credential_export::take_over(self.copy.path(), export, file).map_err(&failed)?;
+        }
         // Everything is checked before anything is written: named fields
         // out of their form leave the stored login as it was.
         let named = self.recipe.login_run.and_then(|login| login.named);

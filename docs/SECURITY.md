@@ -233,7 +233,16 @@ are maintenance runs of the same kind that start the program installed in isolat
 program directory read-only, a writable copy of `config/` and the credential file as the agent's
 configuration directory, its own writable directory as `HOME`, no project. The guard admits the
 mount of an isolated installation in a maintenance run only for the agent the background service marked for it, and only with that
-program as the command. A login reaches only the adapter's login hosts without a hold, as rules of
+program as the command. The one exception is the login of OpenCode 2 (#266), which keeps its logins in a
+database instead of the credential file: there the command may be a fixed launcher of Humanitl in front of
+the program, admitted only as the recipe's own constant, with the program's name, the program and exactly the
+login words, so only for a login run. After the login the launcher writes OpenCode's export of its
+credentials into the copy, as a new file of mode `0600` that nothing may already occupy, never through
+the terminal, and removes it if the export fails. The background service reads it once, without following
+a link, only as a private file with one link and at most 1 MiB, deletes it before judging it, and
+converts it into `auth.json`, which the guard checks like any credential file; an entry the file cannot
+carry keeps the stored entry of its provider or fails the login (`AGENT_014`). Still only the
+credential file goes back. A login reaches only the adapter's login hosts without a hold, as rules of
 this maintenance run; afterwards only the credential file goes back, through the guard of the write-back
 ([section 5.7](#57-the-credential-file-of-an-agent-installed-in-isolation)), and, where the adapter names them, single
 keys of another file that the background service reads, checks against their declared form (at most 64 KiB

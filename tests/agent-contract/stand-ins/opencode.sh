@@ -1,9 +1,11 @@
 #!/bin/sh
 # Der Stellvertreter für OpenCode im Vertragstest jedes Agenten (GitHub
 # #201). Er hat die Form des echten Programms dort, wo Humanitl es anfasst:
-# `--version`, die Anmeldung `auth login`, die im Terminal nach Anbieter und
-# Schlüssel fragt und `opencode/auth.json` in der Form von OpenCode unter
-# `XDG_DATA_HOME` schreibt, `OPENCODE_DISABLE_AUTOUPDATE`, das Briefing als
+# `--version` (eine Fassung ab 2), die Anmeldung `auth login`, die im
+# Terminal nach Anbieter und Schlüssel fragt und sie wie OpenCode 2 in der
+# eigenen Ablage unter `XDG_DATA_HOME` hält, `auth export`, das sie als
+# JSON-Array von OpenCode 2 ausgibt (Humanitl macht daraus
+# `opencode/auth.json`, #266), `OPENCODE_DISABLE_AUTOUPDATE`, das Briefing als
 # `AGENTS.md` im Konfigurationsordner und der Schlüssel des Modellservers als
 # Datei, die die Konfiguration des Adapters nennt.
 #
@@ -32,10 +34,19 @@ auth)
         IFS= read -r provider
         printf 'Enter your API key > '
         IFS= read -r key
+        # Wie OpenCode 2 (#266): Die Anmeldung landet in der eigenen
+        # Ablage, nicht in `auth.json`; erst der Export gibt sie heraus.
         mkdir -p "$XDG_DATA_HOME/opencode"
-        printf '{"%s":{"type":"api","key":"%s"}}' "$provider" "$key" > "$XDG_DATA_HOME/opencode/auth.json"
-        chmod 0600 "$XDG_DATA_HOME/opencode/auth.json"
+        umask 077
+        printf '%s\n%s\n' "$provider" "$key" > "$XDG_DATA_HOME/opencode/contract-store"
         echo "Login successful"
+        exit 0
+    fi
+    if [ "${2:-}" = export ]; then
+        # `opencode auth export` von OpenCode 2: ein JSON-Array von
+        # `Credential.Entry` auf der Standardausgabe.
+        { IFS= read -r provider; IFS= read -r key; } < "$XDG_DATA_HOME/opencode/contract-store" || exit 1
+        printf '[{"id":"cred_contract","integrationID":"%s","label":"API key","active":true,"value":{"type":"key","key":"%s"}}]\n' "$provider" "$key"
         exit 0
     fi
     ;;

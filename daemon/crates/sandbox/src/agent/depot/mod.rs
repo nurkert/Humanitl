@@ -31,6 +31,8 @@
 //! - [`credential`]: the guard of the one file a session writes back, the
 //!   credential file, checked against the adapter's format (HUM-520);
 //!   [`writeback`] watches it in a running session.
+//! - [`credential_export`]: an agent's export of its credentials after a
+//!   login turned into its credential file (GitHub #266).
 //! - [`account`]: login and configuration as maintenance runs of the depot
 //!   program (HUM-520); [`login_url`] reads the URLs a login prints and
 //!   checks a pasted callback.
@@ -50,6 +52,7 @@ pub mod account;
 pub mod adopt;
 pub(crate) mod checksums;
 pub mod credential;
+pub mod credential_export;
 pub mod guard;
 pub mod host_programs;
 pub mod login_url;
@@ -79,10 +82,10 @@ pub use self::maintenance::{
     Committed, DepotMaintenance, Maintenance, MaintenanceRequest, MaintenanceRun, MaintenanceTask,
 };
 pub use self::recipe::{
-    ChecksumList, DepotRecipe, DeviceCodeForm, HostPlatform, HostProgram, InstallAnchor,
-    InstallHost, InstallPath, InstallRecipe, KnownAgent, LatestVersion, LoginCallback, LoginFlow,
-    LoginRecipe, ReleaseDigest, SignedManifest, TokenSignIn, VendorInstaller, VendorSource,
-    VendorVersion, known_agents, known_agents_of,
+    ChecksumList, CredentialExport, DepotRecipe, DeviceCodeForm, ExportForm, HostPlatform,
+    HostProgram, InstallAnchor, InstallHost, InstallPath, InstallRecipe, KnownAgent, LatestVersion,
+    LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest, SignedManifest, TokenSignIn,
+    VendorInstaller, VendorSource, VendorVersion, known_agents, known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};
 pub use self::run_step::RunStep;

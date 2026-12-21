@@ -107,12 +107,15 @@ impl GitHub {
 
     fn release(&self, tag: &str, immutable: bool, prerelease: bool) {
         let version = tag.trim_start_matches('v');
+        let program = format!("#!/bin/sh\necho opencode {version}\n");
+        self.release_of(tag, &program, immutable, prerelease);
+    }
+
+    /// Publishes `tag` with `program` as the `opencode` at the top of its
+    /// archive.
+    fn release_of(&self, tag: &str, program: &str, immutable: bool, prerelease: bool) {
         let build = self.dir.join(format!("build-{tag}"));
-        write(
-            &build.join("opencode"),
-            format!("#!/bin/sh\necho opencode {version}\n").as_bytes(),
-            0o755,
-        );
+        write(&build.join("opencode"), program.as_bytes(), 0o755);
         let download = self.dir.join("download").join(tag);
         std::fs::create_dir_all(&download).unwrap();
         let made = std::process::Command::new("tar")
@@ -167,6 +170,11 @@ impl GitHub {
 
     /// Runs the script of `run` as the sandbox would, with this stand-in.
     fn execute(&self, run: &MaintenanceRun) -> bool {
+        self.execute_output(run).status.success()
+    }
+
+    /// Like [`Self::execute`], with the run's own output.
+    fn execute_output(&self, run: &MaintenanceRun) -> std::process::Output {
         std::process::Command::new("/bin/sh")
             .arg("-c")
             .arg(run.script())
@@ -174,9 +182,8 @@ impl GitHub {
             .envs(run.env_for(run.home()))
             .env("PATH", &self.tools)
             .env("VENDOR", &self.dir)
-            .status()
+            .output()
             .unwrap()
-            .success()
     }
 }
 
@@ -197,8 +204,8 @@ fn prepared(
 
 /// Acceptance 2 with a stand-in GitHub: `agents install opencode --version`
 /// installs the pinned release into a test depot, without reading the
-/// release list; `agents update opencode` then takes the newest `OpenCode` 1
-/// release of the list, never an `OpenCode` 2. The run reaches only the three
+/// release list; `agents update opencode` then takes the latest release,
+/// never a prerelease. The run reaches only the three
 /// hosts of the recipe, and nothing of the host's home is touched (the
 /// fixture's `HOME` and data directory are temporary).
 ///
@@ -261,33 +268,191 @@ fn the_opencode_recipe_installs_a_pinned_release_from_github() {
     );
 }
 
-/// Once the latest release is `OpenCode` 2, a run without a version is
-/// refused before it downloads anything; a pinned `OpenCode` 1 still
-/// installs.
+/// GitHub #266: the latest release is `OpenCode` 2, as upstream's 2.6.4 is
+/// since 2026-12, and a run without a version installs it; a pinned
+/// `OpenCode` 1 still installs as well.
 ///
-/// Mutation proof: without the `case` that refuses a version from 2 on, the
-/// run downloads `v2.0.0`, and the first assertion turns red.
+/// Mutation proof: the old pattern `1.[0-9]*.[0-9]*` in place of
+/// `[12].[0-9]*.[0-9]*` refuses 2.6.4, and the first `assert` turns red.
 #[test]
-fn an_opencode_2_as_latest_release_is_refused_without_a_version() {
+fn an_opencode_2_as_latest_release_installs_without_a_version() {
     let fixture = Fixture::new();
     let github = GitHub::new(&fixture);
     github.publish("v1.19.6", true);
-    github.publish("v2.0.0", true);
+    github.publish("v2.6.4", true);
     let run = prepared(&fixture, MaintenanceTask::Install, None);
-    assert!(!github.execute(&run), "{}", github.requests());
+    let output = github.execute_output(&run);
     assert!(
-        !github.requests().contains("download"),
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(run.commit_at(true, "t").unwrap().version, "2.6.4");
+    assert!(
+        github
+            .requests()
+            .contains("/releases/download/v2.6.4/opencode-linux-x64-baseline.tar.gz"),
         "{}",
         github.requests()
+    );
+    let installed = fixture.depot(opencode()).installed().unwrap();
+    assert_eq!(
+        installed.manifest.files.keys().collect::<Vec<_>>(),
+        ["opencode"],
+        "the 2.x archive keeps the one program at its top"
     );
 
     let fixture = Fixture::new();
     let github = GitHub::new(&fixture);
     github.publish("v1.19.6", true);
-    github.publish("v2.0.0", true);
+    github.publish("v2.6.4", true);
     let run = prepared(&fixture, MaintenanceTask::Install, Some("1.19.6"));
     let ok = github.execute(&run);
     assert_eq!(run.commit_at(ok, "t").unwrap().version, "1.19.6");
+}
+
+/// A latest release from `OpenCode` 3 on is refused before anything is
+/// downloaded, and the finding says which version the run found and which
+/// range Humanitl installs, in plain words, and suggests no command: the
+/// same install would fail the same way.
+///
+/// Mutation proofs: the pattern `[0-9]*.[0-9]*.[0-9]*` in place of
+/// `[12].[0-9]*.[0-9]*` installs 3.0.0, and the first `assert` turns red;
+/// without the check of [`UNSUPPORTED_MARK`] the finding suggests
+/// `humanitl agents install opencode`, and the assert on `fix` turns red.
+#[test]
+fn an_opencode_3_as_latest_release_is_refused_and_named() {
+    let fixture = Fixture::new();
+    let github = GitHub::new(&fixture);
+    github.publish("v2.6.4", true);
+    github.publish("v3.0.0", true);
+    let run = prepared(&fixture, MaintenanceTask::Install, None);
+    let output = github.execute_output(&run);
+    assert!(!output.status.success(), "{}", github.requests());
+    assert!(
+        !github.requests().contains("download"),
+        "{}",
+        github.requests()
+    );
+    let mut tail = crate::agent::depot::RunTail::new();
+    tail.push(&output.stdout);
+    tail.push(&output.stderr);
+    let end = crate::agent::depot::RunEnd::new(
+        output.status.code(),
+        false,
+        Some(&tail),
+        &humanitl_core::SecretMasks::default(),
+    );
+    let found = run.commit_at(end, "t").unwrap_err();
+    assert_eq!(found.code, humanitl_core::diagnostics::codes::AGENT_011);
+    assert!(
+        found.why.contains(
+            "humanitl: OpenCode 3.0.0 is not supported. Humanitl installs OpenCode 1.x and \
+             2.x; choose one of those with --version, or update Humanitl."
+        ),
+        "{}",
+        found.why
+    );
+    assert_eq!(found.fix, None, "no command that fails the same way");
+    assert!(
+        crate::agent::depot::recipe::OPENCODE_INSTALL
+            .script
+            .contains(&format!("\"$HOME/{UNSUPPORTED_MARK}\"")),
+        "the recipe leaves the mark the daemon looks for"
+    );
+
+    // Any other failed run still suggests running the install again.
+    let fixture = Fixture::new();
+    let github = GitHub::new(&fixture);
+    github.publish("v2.6.4", true);
+    let run = prepared(&fixture, MaintenanceTask::Install, None);
+    let found = run.commit_at(false, "t").unwrap_err();
+    assert!(found.fix.is_some(), "{found:?}");
+}
+
+/// GitHub #266, acceptance 3: the adapter's start on the shared loopback
+/// (HUM-365) with the program a 2.x release installed into the depot. The
+/// stand-in answers `--version` as `OpenCode` 2.2.5 was measured to
+/// (`opencode v2.6.4`), logs its arguments and serves nothing itself; a
+/// listener of the test stands in for its server. The launcher starts the
+/// server on the session's port with a password and the surface with
+/// `--server` on that port.
+///
+/// Mutation proof: dropping the pattern `v[2-9].*` from the launcher's
+/// `case` makes it `exec` the program directly, no `serve` line is logged,
+/// and the `assert_eq!` turns red.
+#[test]
+fn the_shared_loopback_start_runs_an_opencode_2_from_the_depot() {
+    use std::io::{Read as _, Write as _};
+
+    use crate::agent::AgentAdapter as _;
+
+    let fixture = Fixture::new();
+    let github = GitHub::new(&fixture);
+    let log = fixture.base.path().join("opencode-calls");
+    let served = fixture.base.path().join("opencode-served");
+    let program = format!(
+        "#!/bin/sh\n\
+         if [ \"$1\" = --version ]; then echo 'opencode v2.6.4'; exit 0; fi\n\
+         if [ \"$1\" = serve ]; then\n\
+         \x20   [ -n \"$OPENCODE_SERVER_PASSWORD\" ] && echo password >> '{log}'\n\
+         \x20   echo \"$*\" >> '{log}'; : > '{served}'; exec sleep 30\n\
+         fi\n\
+         echo \"$*\" >> '{log}'\n",
+        log = log.display(),
+        served = served.display()
+    );
+    github.release_of("v2.6.4", &program, true, false);
+    let run = prepared(&fixture, MaintenanceTask::Install, Some("2.6.4"));
+    let ok = github.execute(&run);
+    assert_eq!(run.commit_at(ok, "t").unwrap().version, "2.6.4");
+    let installed = fixture.depot(opencode()).installed().unwrap();
+    let binary = installed.dir.join("opencode");
+
+    // The session's own server, as `opencode serve` would answer it: only
+    // once the stand-in logged its `serve` line, so the order in the log is
+    // the launcher's, not a race; a connection before that is dropped
+    // unanswered, and the launcher polls again. Bounded by a deadline.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut answered = 0;
+        while answered < 4 && std::time::Instant::now() < deadline {
+            match listener.accept() {
+                Ok((mut stream, _)) if served.exists() => {
+                    stream.set_nonblocking(false).unwrap();
+                    let mut request = [0_u8; 1024];
+                    let _ = stream.read(&mut request);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                    answered += 1;
+                }
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            }
+        }
+    });
+
+    let command = crate::agent::OpenCodeAdapter::new()
+        .on_shared_loopback(vec![binary.into_os_string(), "--continue".into()]);
+    let status = std::process::Command::new(&command[0])
+        .args(&command[1..])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HUMANITL_AGENT_PORT", port.to_string())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        calls.lines().collect::<Vec<_>>(),
+        [
+            "password".to_owned(),
+            format!("serve --hostname 127.0.0.1 --port {port}"),
+            format!("--server http://127.0.0.1:{port} --continue"),
+        ]
+    );
 }
 
 /// A release that is not immutable never reaches `tar`, and the daemon's
@@ -373,15 +538,15 @@ fn opencode_metadata_of_another_release_is_refused() {
     assert_failed_at(&run.commit_at(true, "t").unwrap_err(), "pin");
 }
 
-/// `OpenCode` 2 is another program (the vendor's installer refuses it), and a
-/// version with a character outside a version name could climb in a URL:
+/// A version from `OpenCode` 3 on is not checked against the adapter yet, and
+/// a version with a character outside a version name could climb in a URL:
 /// both end the run before any download.
 ///
 /// Mutation proof: the pattern `[0-9]*.[0-9]*.[0-9]*` instead of
-/// `1.[0-9]*.[0-9]*` turns the first case red.
+/// `[12].[0-9]*.[0-9]*` turns the first case red.
 #[test]
-fn an_opencode_version_that_is_no_opencode_1_ends_the_run() {
-    for version in ["2.0.0", "1.19.6/../1.19.5", "1.19 6"] {
+fn an_opencode_version_outside_1_and_2_ends_the_run() {
+    for version in ["3.0.0", "0.9.1", "1.19.6/../1.19.5", "1.19 6"] {
         let fixture = Fixture::new();
         let github = GitHub::new(&fixture);
         github.publish("v1.19.6", true);

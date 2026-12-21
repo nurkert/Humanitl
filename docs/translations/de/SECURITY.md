@@ -256,7 +256,17 @@ sind Wartungsläufe derselben Art, die statt eines Rezepts das isoliert installi
 Programmordner nur lesbar, eine schreibbare Kopie von `config/` und der Zugangsdatei als
 Konfigurationsordner des Agenten, der eigene Arbeitsordner als `HOME`, kein Projekt. Der Wächter
 lässt in einem Wartungslauf eine Einhängung der isolierten Installation nur für den Agenten zu, den der Hintergrunddienst dafür
-gekennzeichnet hat, und nur mit genau diesem Programm als Kommando. Eine Anmeldung erreicht ohne
+gekennzeichnet hat, und nur mit genau diesem Programm als Kommando. Die einzige Ausnahme ist die
+Anmeldung von OpenCode 2 (#266), das seine Anmeldungen in einer Datenbank statt in der Zugangsdatei
+hält: Dort darf vor dem Programm ein fester Starter von Humanitl stehen, zugelassen nur als die eigene
+Konstante des Rezepts, mit dem Namen des Programms, dem Programm und genau den Anmeldewörtern, also nur
+für einen Anmeldelauf. Nach der Anmeldung schreibt der Starter den Export der Zugänge von OpenCode in
+die Kopie, als neue Datei mit Modus `0600`, deren Platz nichts schon belegen darf, nie über das
+Terminal, und entfernt sie, wenn der Export scheitert. Der Hintergrunddienst liest sie einmal, ohne
+einem Link zu folgen, nur als private Datei mit einem Link und höchstens 1 MiB, löscht sie, bevor er
+sie beurteilt, und wandelt sie in `auth.json` um, das der Wächter wie jede Zugangsdatei prüft; ein
+Eintrag, den die Datei nicht tragen kann, behält den gespeicherten Eintrag seines Providers oder lässt
+die Anmeldung scheitern (`AGENT_014`). Zurück geht weiterhin nur die Zugangsdatei. Eine Anmeldung erreicht ohne
 Halt nur die Anmeldehosts des Adapters, als Regeln dieses Anmeldelaufs; danach geht nur die Zugangsdatei
 zurück, über den Wächter der Rückschrift ([Abschnitt 5.7](#57-die-zugangsdatei-eines-isoliert-installierten-agenten)), und,
 wo der Adapter sie nennt, einzelne Schlüssel einer anderen Datei, die der Hintergrunddienst selbst ausliest,

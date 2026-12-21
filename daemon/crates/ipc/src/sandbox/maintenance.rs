@@ -1781,6 +1781,7 @@ mod tests {
                         max_len: 32,
                         evidence: "https://example.invalid/ (stand-in)",
                     }),
+                    export: None,
                 };
             let dir = tempfile::tempdir().unwrap();
             let service = bare_service(&dir.path().canonicalize().unwrap());

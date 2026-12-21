@@ -432,6 +432,9 @@ fn the_version_is_the_first_version_word_of_the_answer() {
         ("2.1.90 (Claude Code)\n", Some("2.1.90")),
         ("tool version v3.1.4 (stand-in)", Some("3.1.4")),
         ("opencode 1.19.6", Some("1.19.6")),
+        // GitHub #266: OpenCode 2 answers with a `v` in front (measured with
+        // 2.2.5 in HUM-365).
+        ("opencode v2.6.4\n", Some("2.6.4")),
         (
             "agy: 1.5.13-5999302598852608",
             Some("1.5.13-5999302598852608"),

@@ -710,32 +710,48 @@ pub(crate) mod tests {
     /// installs: version `1.0.0` with one program that writes `marker` next to
     /// the depot when it ever runs on the host.
     pub(crate) fn filled(base: &Path, agent: &str, program: &str) -> Depot {
+        filled_version(base, agent, program, "1.0.0")
+    }
+
+    /// [`filled`] with `version` installed instead of `1.0.0`.
+    pub(crate) fn filled_version(base: &Path, agent: &str, program: &str, version: &str) -> Depot {
         let agents = base.join("agents");
         private_dir(&agents);
         let depot = Depot::at(agents.join(agent), agent, uid());
-        let version = depot.program_dir().join("1.0.0");
         for dir in [
             depot.root().to_path_buf(),
             depot.program_dir(),
-            version.clone(),
             depot.config_dir(),
             depot.credentials_dir(),
         ] {
             private_dir(&dir);
         }
+        std::fs::write(depot.config_dir().join("settings.json"), b"{}\n").unwrap();
+        std::fs::set_permissions(
+            depot.config_dir().join("settings.json"),
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+        installed_version(base, &depot, program, version);
+        depot
+    }
+
+    /// Places `version` with its program and manifest into `depot` and
+    /// points `current` at it, as an update would (GitHub #266: an update
+    /// from `OpenCode` 1 to 2).
+    pub(crate) fn installed_version(base: &Path, depot: &Depot, program: &str, version: &str) {
+        let dir = depot.program_dir().join(version);
+        private_dir(&dir);
         let marker = base.join("marker");
         let script = format!(
             "#!/bin/sh\ntouch {}\necho depot-program \"$@\"\n",
             marker.display()
         );
-        std::fs::write(version.join(program), script).unwrap();
-        std::fs::set_permissions(
-            version.join(program),
-            std::fs::Permissions::from_mode(0o700),
-        )
-        .unwrap();
+        std::fs::write(dir.join(program), script).unwrap();
+        std::fs::set_permissions(dir.join(program), std::fs::Permissions::from_mode(0o700))
+            .unwrap();
         let manifest = Manifest {
-            version: "1.0.0".to_owned(),
+            version: version.to_owned(),
             source: "https://example.invalid/".to_owned(),
             files: std::collections::BTreeMap::new(),
             signature: "unsigned".to_owned(),
@@ -744,23 +760,18 @@ pub(crate) mod tests {
             anchor: String::new(),
         };
         std::fs::write(
-            version.join(MANIFEST_FILE),
+            dir.join(MANIFEST_FILE),
             serde_json::to_string(&manifest).unwrap(),
         )
         .unwrap();
         std::fs::set_permissions(
-            version.join(MANIFEST_FILE),
+            dir.join(MANIFEST_FILE),
             std::fs::Permissions::from_mode(0o600),
         )
         .unwrap();
-        std::fs::write(depot.config_dir().join("settings.json"), b"{}\n").unwrap();
-        std::fs::set_permissions(
-            depot.config_dir().join("settings.json"),
-            std::fs::Permissions::from_mode(0o600),
-        )
-        .unwrap();
-        std::os::unix::fs::symlink("program/1.0.0", depot.root().join(CURRENT_LINK)).unwrap();
-        depot
+        let link = depot.root().join(CURRENT_LINK);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(format!("program/{version}"), link).unwrap();
     }
 
     #[test]

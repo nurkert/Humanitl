@@ -317,9 +317,10 @@ and installing in isolation is only what you choose.
   carries only the program, and each session writes its settings afresh.
 - **OpenCode.** `humanitl agents install opencode [--version V]` takes the release archive
   (`opencode-<target>.tar.gz`, on macOS `.zip`) from `github.com/anomalyco/opencode/releases`
-  and keeps the one program `opencode` from its top (#110). Only OpenCode 1 is installed, as the
-  vendor's own installer does; without `--version` the maintenance run takes the newest `v1.x.y` of the release
-  list. On x86_64 it takes the `baseline` build, which runs on every x86_64 CPU. The check is
+  and keeps the one program `opencode` from its top (#110). OpenCode 1.x and 2.x are installed;
+  without `--version` the maintenance run takes the latest release, never a prerelease. A version
+  from 3 on ends the maintenance run before any download, with a message that names the version and the
+  supported range; pin a 1.x or 2.x release with `--version` then (#266). On x86_64 it takes the `baseline` build, which runs on every x86_64 CPU. The check is
   GitHub's digest of an immutable release, a weaker anchor than a signature or a vendor's list
   ([What installing in isolation protects](#what-installing-in-isolation-protects)). OpenCode keeps its logins in `auth.json`
   under its data directory, so the isolated installation's copy is its `XDG_DATA_HOME` and the credential file is
@@ -334,7 +335,18 @@ and installing in isolation is only what you choose.
   through a login run") and the stored logins stay as they were. Add the provider with `humanitl
   agents login opencode` instead. The guard checks `auth.json` against OpenCode's schema: each
   entry a provider with `type` `oauth`, `api` or `wellknown` and exactly that kind's keys; any
-  other kind or key is refused. **No configuration run:** `humanitl agents config opencode`
+  other kind or key is refused. **OpenCode 2** (#266) keeps its logins in its database
+  `opencode.db`, not in `auth.json`, and reads `auth.json` only once, when it creates a new
+  database. So a login run of version 2 or later runs `opencode auth login`, then `opencode auth
+  export` with its output into a file of the copy (mode `0600`, never shown in the terminal);
+  Humanitl reads that file once, removes it, and writes `auth.json` in the form above, which the
+  guard checks as usual. Of several credentials for one provider the active one is kept, so a
+  second login with a new key replaces the stored one. A credential `auth.json` cannot carry (one
+  managed outside OpenCode, an OAuth login with a sign-in method or metadata of its own) keeps the
+  stored entry of its provider unchanged when there is one; otherwise it fails the login with
+  `AGENT_014` that names the provider, and nothing is stored. Each session starts with
+  a fresh database, which imports the stored `auth.json`. A token OpenCode 2 refreshes or a provider
+  it adds inside a session stays in that session's database and is not written back. **No configuration run:** `humanitl agents config opencode`
   answers `AGENT_015`, because the copy is OpenCode's data directory (sessions, logs, the model
   catalog's cache), not its configuration. Sources, read 2026-11-27: the vendor's
   `install` and `packages/core/src/global.ts`, `packages/opencode/src/auth/index.ts`,

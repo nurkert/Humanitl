@@ -80,6 +80,11 @@ pub const VERSION_OUTPUT: &str = "version-output";
 /// The mark the run's `sudo` leaves in the work directory (GitHub #202).
 pub const SUDO_MARK: &str = "sudo-asked";
 
+/// The mark a recipe leaves in the work directory when the vendor's version
+/// is one Humanitl does not install (GitHub #266): the finding then
+/// suggests no command, since the same install would fail the same way.
+pub const UNSUPPORTED_MARK: &str = "unsupported-version";
+
 /// The variables of the recipe's contract.
 pub const ENV_VERSION: &str = "HUMANITL_DEPOT_VERSION";
 /// The vendor's name of the platform.
@@ -726,6 +731,9 @@ impl MaintenanceRun {
                      has: it runs without any privilege, and an install that needs one cannot be \
                      taken over",
                 );
+                found_fix = false;
+            }
+            if std::fs::symlink_metadata(self.work.join(UNSUPPORTED_MARK)).is_ok() {
                 found_fix = false;
             }
             let mut found = failed(agent, Step::Run, &cause);

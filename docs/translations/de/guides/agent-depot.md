@@ -343,9 +343,11 @@ wählst.
   und jede Session schreibt ihre Einstellungen neu.
 - **OpenCode.** `humanitl agents install opencode [--version V]` übernimmt das Release-Archiv
   (`opencode-<ziel>.tar.gz`, unter macOS `.zip`) von `github.com/anomalyco/opencode/releases` und
-  behält das eine Programm `opencode` von dessen oberster Ebene (#110). Installiert wird nur
-  OpenCode 1, wie es der Installer des Herstellers tut; ohne `--version` nimmt der Wartungslauf das neueste
-  `v1.x.y` der Release-Liste. Unter x86_64 nimmt er den Build `baseline`, der auf jeder
+  behält das eine Programm `opencode` von dessen oberster Ebene (#110). Installiert werden
+  OpenCode 1.x und 2.x; ohne `--version` nimmt der Wartungslauf das neueste Release, nie eine
+  Vorabversion. Eine Fassung ab 3 beendet den Wartungslauf vor jedem Download mit einer Meldung, die die
+  Fassung und den unterstützten Bereich nennt; dann mit `--version` ein Release 1.x oder 2.x
+  wählen (#266). Unter x86_64 nimmt er den Build `baseline`, der auf jeder
   x86_64-CPU läuft. Geprüft wird gegen den Digest, den GitHub für ein unveränderliches Release
   nennt, einen schwächeren Anker als Signatur oder Liste des Herstellers. OpenCode hält seine
   Anmeldungen in `auth.json` in seinem Datenverzeichnis, also ist die Kopie der isolierten Installation sein
@@ -362,7 +364,19 @@ wählst.
   run"), die gespeicherten Anmeldungen bleiben, wie sie waren. Füge den Provider stattdessen mit
   `humanitl agents login opencode` hinzu. Der Wächter prüft `auth.json` gegen das Schema von
   OpenCode: jeder Eintrag ein Provider mit `type` `oauth`, `api` oder `wellknown` und genau den
-  Schlüsseln dieser Art; jede andere Art und jeder andere Schlüssel wird abgelehnt. **Kein
+  Schlüsseln dieser Art; jede andere Art und jeder andere Schlüssel wird abgelehnt. **OpenCode 2**
+  (#266) hält seine Anmeldungen in seiner Datenbank `opencode.db`, nicht in `auth.json`, und liest
+  `auth.json` nur einmal, wenn es eine neue Datenbank anlegt. Ein Anmeldelauf ab Version 2 startet
+  deshalb `opencode auth login` und danach `opencode auth export` mit der Ausgabe in eine Datei der
+  Kopie (Modus `0600`, nie im Terminal sichtbar); Humanitl liest diese Datei einmal, entfernt sie
+  und schreibt `auth.json` in der Form oben, die der Wächter wie gewohnt prüft. Von mehreren
+  Zugängen zu einem Provider bleibt der aktive, also ersetzt eine zweite Anmeldung mit neuem
+  Schlüssel den gespeicherten. Ein Zugang, den `auth.json` nicht tragen kann (einer, den OpenCode
+  nicht selbst verwaltet, eine OAuth-Anmeldung mit eigener Anmeldemethode oder eigenen Metadaten),
+  behält den gespeicherten Eintrag seines Providers unverändert, wenn es einen gibt; sonst lässt er
+  die Anmeldung mit `AGENT_014` scheitern, das den Provider nennt, und gespeichert wird nichts. Jede Session beginnt mit einer frischen Datenbank, die das gespeicherte `auth.json`
+  übernimmt. Ein Token, das OpenCode 2 in einer Session auffrischt, und ein Provider, den es dort
+  hinzufügt, bleiben in der Datenbank dieser Session und gehen nicht zurück. **Kein
   Konfigurationslauf:** `humanitl agents config opencode` antwortet mit `AGENT_015`, weil die
   Kopie das Datenverzeichnis von OpenCode ist (Sessions, Logs, der Cache des Modellkatalogs), nicht
   seine Konfiguration. Quellen, gelesen am
