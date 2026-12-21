@@ -102,7 +102,7 @@ fn fake_catalog() -> v1::SettingsCatalog {
     mode.choices = choices(&[
         ("auto", "Automatic"),
         ("direct", "Direct"),
-        ("disposable", "Disposable"),
+        ("disposable", "Working copy"),
     ]);
     mode.in_project_choice = true;
     set_origin(&mut mode, &humanitl_config::Origin::Global);
@@ -607,7 +607,7 @@ fn the_list_shows_categories_in_catalog_order_with_origin_and_value() {
         [
             " humanitl · Settings                                        Mine (all projects)",
             " Agent           │› Project folder         Default             /home/u/p",
-            " Sandbox         │  Where the agent writes Mine (all projects) Disposable",
+            " Sandbox         │  Where the agent writes Mine (all projects) Working copy",
             " Network         │",
             " Interface       │",
             " Decision proxy  │",
@@ -864,7 +864,7 @@ fn the_project_layer_reads_and_writes_the_project_choice() {
     assert!(lines[0].ends_with("project /p/a"));
     let row = line_with(&lines, "Where the agent writes");
     assert!(
-        row.contains("This project") && row.ends_with("Disposable"),
+        row.contains("This project") && row.ends_with("Working copy"),
         "{row}"
     );
 

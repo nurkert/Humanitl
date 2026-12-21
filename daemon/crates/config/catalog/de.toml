@@ -83,9 +83,9 @@ keywords = ["Ordner", "Verzeichnis", "Projekt", "Arbeitsordner", "Pfad"]
 
 [entries."sandbox.mode"]
 title = "Wohin der Agent schreibt"
-help = "Wegwerf lässt den Projektordner unberührt, bis du die Änderungen übernimmst."
-details = "Wegwerf lässt den Projektordner unberührt, bis du die Änderungen übernimmst. Automatisch läuft als Wegwerf-Sandbox, wo dieses System es kann, sonst direkt."
-keywords = ["Wegwerf", "direkt", "automatisch", "Kopie", "übernehmen", "Änderungen", "schreiben"]
+help = "Eine Arbeitskopie lässt den Projektordner unberührt, bis du die Änderungen übernimmst."
+details = "Eine Arbeitskopie lässt den Projektordner unberührt, bis du die Änderungen übernimmst. Automatisch nimmt eine Arbeitskopie, wo dieses System es kann, und schreibt sonst direkt."
+keywords = ["Arbeitskopie", "Wegwerf", "direkt", "automatisch", "Kopie", "übernehmen", "Änderungen", "schreiben"]
 
 [entries."sandbox.backend"]
 title = "Sandbox-Backend"
@@ -188,7 +188,7 @@ keywords = ["config.toml", "Datei", "bearbeiten", "Pfad", "TOML", "erweitert"]
 [choices."sandbox.mode"]
 auto = "Automatisch"
 direct = "Direkt"
-disposable = "Wegwerf"
+disposable = "Arbeitskopie"
 
 [choices."hold.ask_mode"]
 ui = "In der App"

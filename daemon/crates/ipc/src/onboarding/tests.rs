@@ -938,6 +938,8 @@ fn the_question_about_agent_updates_says_the_value_and_its_lock() {
     let lock = locked.lock.unwrap();
     assert_eq!(lock.locked_by, "/etc/humanitl/policy.toml");
     assert!(lock.read_only);
+    // The reason speaks the glossary, as the start proposal does (#258).
+    assert_eq!(lock.reason, "your company fixes this to off");
 }
 
 /// `finish` never writes `agents.auto_update` (GitHub #223): the answer is

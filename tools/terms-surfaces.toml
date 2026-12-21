@@ -190,3 +190,15 @@ host = { new = "on this computer", reason = "the source of an agent program, not
 # (`"{} from the {}"`, "OpenCode from the host"); a bare `{}` is no named
 # placeholder, so the old pattern counts as an old phrase here.
 "from the {}" = { new = "on this computer", reason = "the defaults line named the source by its value `host`" }
+
+# Every user-visible literal of these two files, among them the reasons of a
+# company lock that the service sends with a setting (#258):
+# the lock of a row of the settings catalog (`SettingLock.reason` of
+# `GetConfig`) and of the question about agent updates in the first start.
+# They speak as the start proposal does ("your company fixes …").
+[surfaces.lock-reasons]
+status = "enforced"
+language = "en"
+kind = "rust"
+include = ["daemon/crates/ipc/src/config_rpc.rs", "daemon/crates/ipc/src/onboarding.rs"]
+exclude = []

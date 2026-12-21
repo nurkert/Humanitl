@@ -857,9 +857,9 @@ fn lock_of(id: &str, scope: &CatalogScope) -> Option<v1::SettingLock> {
         };
     if let Some((path, locked)) = watched.iter().find_map(|key| scope.policy.covering(key)) {
         let reason = if path == id {
-            format!("the company policy fixes this to {}", locked.value)
+            format!("your company fixes this to {}", locked.value)
         } else {
-            format!("the company policy fixes {path}, which this setting writes")
+            format!("your company fixes {path}, which this setting writes")
         };
         return Some(v1::SettingLock {
             locked_by: humanitl_core::block::sanitize_note(&locked.by),
