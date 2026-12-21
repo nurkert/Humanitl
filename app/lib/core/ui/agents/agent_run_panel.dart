@@ -4,7 +4,8 @@
 /// terminal of the session like for any session. During a login: the URLs
 /// the agent printed, with "Open in browser" only where the daemon marks one
 /// openable (a login host of the adapter), and the field for the callback
-/// URL only where the daemon says the adapter needs it. After a
+/// URL only where the daemon says the adapter needs it; once the agent
+/// rejected a pasted code, the reason and the next step (GitHub #268). After a
 /// configuration run: the changed files and Accept or Discard. After the
 /// end: one line, or the findings of a failed run.
 library;
@@ -21,6 +22,7 @@ import 'login_url_opener.dart';
 import 'agent_config_files.dart';
 import 'agent_inset.dart';
 import 'agent_run_step.dart';
+import 'agent_sign_in_rejection.dart';
 
 /// The run [run] of [entry].
 class AgentRunPanel extends ConsumerStatefulWidget {
@@ -146,6 +148,23 @@ class _AgentRunPanelState extends ConsumerState<AgentRunPanel> {
               ),
             if (run.loginUrls.isNotEmpty) ..._urls(tokens, l10n, run),
             if (run.callbackPaste) ..._callbackField(tokens, l10n),
+            // GitHub #268: the agent rejected a pasted code; reason and next
+            // step, never its line. The line stays until the run ends or a
+            // later rejection replaces it: The code goes into the terminal
+            // of the session, not through this panel, so the panel sees no
+            // hand-over after which the rejection would belong to an older
+            // code. The first-run flow hands the code over itself and
+            // compares the run's count instead.
+            if (run.task == AgentRunTask.login)
+              if (run.signInRejection case final AgentSignInRejection rejected)
+                Padding(
+                  padding: EdgeInsets.only(top: tokens.spacing.x3),
+                  child: AgentSignInRejectionLine(
+                    rejection: rejected,
+                    agent: widget.entry.displayName,
+                    textKey: ValueKey<String>('agent-run-rejected-$agent'),
+                  ),
+                ),
           ],
         ),
       ),

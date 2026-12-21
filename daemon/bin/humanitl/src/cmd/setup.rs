@@ -335,7 +335,16 @@ async fn walk_screen(
                         crate::render::diagnostic_block(found)
                     ));
                 }
+                let failed = result.is_err();
                 screen.signed_in(&agent, result);
+                // GitHub #268: The line about a rejected code went out
+                // between the screens and is gone with the terminal of the
+                // run; the row of the agent says it again.
+                if failed
+                    && let Some(rejection) = crate::cmd::agents::ended_rejection(ctx, &agent).await
+                {
+                    screen.sign_in_rejected(&agent, rejection);
+                }
             }
         }
     };

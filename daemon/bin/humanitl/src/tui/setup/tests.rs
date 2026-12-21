@@ -511,6 +511,75 @@ fn a_pasted_code_signs_in_after_the_installs() {
     assert_eq!(row.source, Some(DEPOT));
 }
 
+/// GitHub #268: Lehnte der Agent den eingefügten Code ab, nennt die Zeile
+/// nach der Rückkehr den Grund und den Weg weiter statt der allgemeinen
+/// Ablehnung; eine neue Anmeldung nimmt die Zeile wieder weg.
+///
+/// Mutation proof: without the line in the view, or without
+/// `sign_in_rejected` storing it, the drawn screen lacks the reason and the
+/// test is red; without clearing it in `sign_in` it is still there after
+/// Enter.
+#[test]
+fn a_rejected_code_is_said_in_the_row_after_the_sign_in() {
+    let (mut screen, mut daemon) = screen();
+    to_install(&mut screen, &mut daemon);
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    daemon.finish_runs(plan::DONE);
+    screen.polled = None;
+    settle(&mut screen, &mut daemon);
+    screen.cursor = screen
+        .chosen()
+        .iter()
+        .position(|row| row.agent.agent == "code-agent")
+        .unwrap();
+    assert_eq!(press(&mut screen, KeyCode::Enter), Flow::Done);
+    assert_eq!(screen.take_exit(), Exit::Login("code-agent".to_owned()));
+    screen.signed_in(
+        "code-agent",
+        Err(Diagnostic::builder(codes::AGENT_009, Severity::Warning)
+            .why("code-agent is not signed in yet")
+            .build()),
+    );
+    screen.sign_in_rejected(
+        "code-agent",
+        v1::AgentSignInRejection {
+            reason: "not_accepted".to_owned(),
+            next: "new_sign_in".to_owned(),
+            count: 1,
+        },
+    );
+    let shown = draw(&mut screen);
+    assert!(
+        shown.contains("The agent did not accept the pasted code"),
+        "{shown}"
+    );
+    assert!(shown.contains("copy the whole new code"), "{shown}");
+    assert!(!shown.contains("not signed in yet"), "{shown}");
+    // A new sign-in starts without the old line.
+    assert_eq!(press(&mut screen, KeyCode::Enter), Flow::Done);
+    assert_eq!(screen.take_exit(), Exit::Login("code-agent".to_owned()));
+    let row = screen
+        .rows()
+        .iter()
+        .find(|row| row.agent.agent == "code-agent")
+        .unwrap();
+    assert_eq!(row.rejection, None);
+    // A row that is not waiting for its sign-in takes none.
+    screen.signed_in("code-agent", Ok(()));
+    screen.sign_in_rejected(
+        "code-agent",
+        v1::AgentSignInRejection {
+            reason: "incomplete".to_owned(),
+            next: "paste_again".to_owned(),
+            count: 2,
+        },
+    );
+    let shown = draw(&mut screen);
+    assert!(!shown.contains("pasted code"), "{shown}");
+}
+
 /// „Try again", während eine andere Installation läuft: Der Agent wartet,
 /// bis sie fertig ist; zwei Installationen laufen nie zugleich.
 ///

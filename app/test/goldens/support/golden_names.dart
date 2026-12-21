@@ -225,4 +225,7 @@ const List<String> goldenNames = <String>[
   // mit Anmeldungen, die ohne Anmeldung endeten.
   'onboarding_install_checking_1000',
   'onboarding_install_sign_in_ended_1000',
+  // GitHub #268: der vierte Bildschirm mit einem Code, den der Agent
+  // ablehnte, mit Grund und nächstem Schritt.
+  'onboarding_install_code_rejected_1000',
 ];

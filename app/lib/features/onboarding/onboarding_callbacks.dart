@@ -65,12 +65,13 @@ final class OnboardingCallbacks {
   final ValueChanged<String>? onSignInLater;
 
   /// A pasted code or an API key was submitted for an agent; completes
-  /// with true when it was handed over, and only then may the field forget
-  /// it (GitHub #264).
+  /// with true when it was handed over (GitHub #264). The field keeps the
+  /// value either way, for a correction after a rejection (GitHub #268).
   final Future<bool> Function(String agent, String value)? onSubmitSignIn;
 
   /// "Sign in again" or "Try again" on the row of a sign-in run that ended
-  /// without a sign-in (GitHub #264).
+  /// without a sign-in (GitHub #264), and "Sign in again" on an open
+  /// sign-in whose code the agent did not accept (GitHub #268).
   final ValueChanged<String>? onSignInAgain;
 
   /// The sign-in page of an agent is to be opened in the browser.

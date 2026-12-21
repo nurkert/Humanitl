@@ -200,6 +200,7 @@ final class OnboardingAgent {
     this.signIn,
     this.signInEnd,
     this.codeNotTaken = false,
+    this.rejection,
     this.failure,
     this.installed = false,
     this.skipped = false,
@@ -251,7 +252,9 @@ final class OnboardingAgent {
   final double? progressFraction;
 
   /// The sign-in that waits for the person, while [progress] is
-  /// [OnboardingAgentProgress.signingIn].
+  /// [OnboardingAgentProgress.signingIn], and the one whose code is being
+  /// checked, while [progress] is [OnboardingAgentProgress.checking]: its
+  /// field then stays, hidden, with the code (GitHub #268).
   final OnboardingSignIn? signIn;
 
   /// How the sign-in run ended, while [progress] is
@@ -261,6 +264,12 @@ final class OnboardingAgent {
   /// Whether the agent kept asking for a code after one was handed over
   /// (GitHub #264): the open sign-in then says the code was not taken.
   final bool codeNotTaken;
+
+  /// How the agent rejected the code handed over (GitHub #268), while
+  /// [progress] is [OnboardingAgentProgress.signingIn]: the open sign-in
+  /// names the reason and offers the next step, the field for a corrected
+  /// code or a new sign-in.
+  final AgentSignInRejection? rejection;
 
   /// Why the install or the sign-in failed. While [progress] is
   /// [OnboardingAgentProgress.signingIn], why the code could not be handed
@@ -323,6 +332,7 @@ final class OnboardingAgent {
       other.signIn == signIn &&
       other.signInEnd == signInEnd &&
       other.codeNotTaken == codeNotTaken &&
+      other.rejection == rejection &&
       other.failure == failure &&
       other.installed == installed &&
       other.skipped == skipped &&
@@ -345,6 +355,7 @@ final class OnboardingAgent {
     signIn,
     signInEnd,
     codeNotTaken,
+    rejection,
     failure,
     installed,
     skipped,

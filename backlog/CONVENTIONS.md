@@ -4731,3 +4731,87 @@ Auflösung aus dem Register (`Inner::last_used_agent`). Ein Register, das
 sich nicht lesen lässt, ist dort der Befund wie beim Start. Die
 gespeicherte Projektwahl lädt die Frage nach der Cloud-Inferenz weiterhin
 nicht; sie prüft den Start, wie die Anfrage ihn nennt.
+
+### 4.70 Aus der Umsetzung der abgelehnten Codes einer Anmeldung (#268, Folge von #264, 2026-12-21)
+
+**Erklärt im Adapter.** `LoginRecipe.rejections` nennt je Agent die Zeilen,
+mit denen er einen eingefügten Code ablehnt (`SignInRejection`: ein Stück
+der Zeile, Grund, nächster Schritt, Beleg mit Version und Datum), so wie
+`hosts` die Anmeldehosts nennt. Claude Code hat zwei, in der VM mit 2.1.352
+und 2.1.353 gemessen: „doesn't look like the full code" (`incomplete`,
+`paste_again`; die Eingabe bleibt offen) und „code wasn't accepted"
+(`not_accepted`, `new_sign_in`; die Eingabe wartet auf Enter). Ohne
+Erklärung erkennt der Dienst nichts; unbekannte Ausgabe bleibt verborgen.
+
+**Erkannt im Leser der Anmeldung.** `login_url::RejectionScan` liest jedes
+Stück der Ausgabe ganz, zusammen mit dem Ende der Stücke davor (höchstens
+4 KiB), und kürzt erst danach; so geht weder eine Zeile verloren, die über
+zwei Stücke reicht, noch ein Treffer vorn in einem Stück über 4 KiB. Gelesen
+wird ohne
+Escape-Folgen, ohne Leerraum, ohne Unterschied der Groß- und
+Kleinschreibung und mit typografischem Apostroph als `'`. Eine gefundene
+Ablehnung ist verbraucht: Erst eine neue Zeile des Agenten zählt wieder.
+Der Leser sieht die Ausgabe nach dem Fänger eines Tokens, also maskiert.
+
+**Vertrag (Minor 75).** `AgentMaintenance.sign_in_rejection` mit
+`AgentSignInRejection { reason, next, count }`: `reason` ist `incomplete`
+oder `not_accepted`, `next` ist `paste_again` oder `new_sign_in`, `count`
+zählt die Ablehnungen des Laufs ab 1. Weder die Zeile noch der Code gehen
+in den Stand, in kein Log und in keinen Befund. Die Ablehnung bleibt nach
+dem Ende eines gescheiterten und eines abgebrochenen Laufs stehen und fehlt
+nach einer gelungenen Anmeldung. Ein Client nimmt einen unbekannten Grund
+als „nicht genommen" und einen unbekannten Schritt als `new_sign_in`, denn
+ein neuer Lauf nimmt immer einen Code.
+
+**Erste Einrichtung.** Unmittelbar vor der Übergabe liest der Gang den Lauf
+leicht neu (`OnboardingOp.poll`) und merkt sich dessen Zähler
+(`OnboardingSession.rejectionCounts`), damit eine Ablehnung des vorigen
+Codes, die die letzte Lesung noch nicht kannte, nicht diesem gilt; scheitert
+die Lesung, gilt der Zähler der letzten. Steigt der Zähler danach, ist das
+die Antwort auf diesen Code (`OnboardingHandOver.rejected`), sofort und
+nicht erst nach der Frist von #264, auch wenn der Lauf vor der nächsten
+Lesung schon endete. Läuft er noch, steht die Zeile wieder als offene
+Anmeldung mit Grund und Schritt in der Sprache der Oberfläche
+(`agentSignInRejected*`); ist er vorbei, nennt die beendete oder
+gescheiterte Zeile denselben Grund (Schlüssel `…-rejected`), mit einer
+neuen Anmeldung als Schritt, denn in den beendeten Lauf geht kein Code
+mehr. Bei `paste_again` bleibt das Feld mit dem
+abgelehnten Code zur Berichtigung, und der berichtigte geht in denselben
+Lauf. Bei `new_sign_in` gibt es kein Feld, das in eine Eingabe schriebe, die
+nur noch auf Enter wartet, sondern „Erneut anmelden" und „Später":
+„Erneut anmelden" bricht den Lauf ab (`Agents(cancel)`) und startet einen
+neuen mit neuer Seite. Entschieden gegen Enter: Die Meldung verlangt einen
+neuen Code („Sign in again to get a new code"), der alte Code gehört zur
+Seite des alten Laufs, und nach Enter war der Lauf in der Messung zu Ende;
+ein neuer Lauf ist der Weg, der unabhängig davon trägt, was Enter in einer
+Version tut. Scheitert der Abbruch, steht die Zeile wieder mit der
+Ablehnung und dem Befund darunter, nie wartend ohne Weg; ein Fehler ohne
+Befund gibt die Knöpfe ebenso frei (`finally`).
+
+**Das Feld behält den Code.** Seit #268 vergisst das Feld einen übergebenen
+Code nicht mehr; während der Prüfung bleibt die offene Anmeldung verborgen
+im Baum (`Visibility` mit `maintainState`), damit Feld und Code bleiben. Es
+geht erst mit der offenen Anmeldung, also wenn der Agent angemeldet ist oder
+die Zeile die Anmeldung verlässt.
+
+**Einstellungen und Terminal.** Die Karte eines Agenten zeigt Grund und
+Schritt unter einer laufenden Anmeldung (Schlüssel
+`agent-run-rejected-<agent>`), bis der Lauf endet oder eine spätere
+Ablehnung sie ersetzt. Anders als die erste Einrichtung blendet sie sie nach
+einem berichtigten Code nicht aus: Der Code geht dort durch das Terminal der
+Sitzung, nicht durch die Karte, die Karte sieht also keine Übergabe, nach
+der die Ablehnung einem älteren Code gälte. `humanitl agents status` nennt
+sie in der Zeile des Laufs und als `sign_in_rejection` in `--json`. Endet
+eine Anmeldung nach einer Ablehnung, gescheitert oder abgebrochen, sagt
+`humanitl agents login` nach den Zeilen des Agenten in einer eigenen Zeile
+den Grund mit dem Befehl für eine neue. `humanitl setup` zeigt das
+Terminal des Laufs auf eigenem Bildschirm, dessen Zeilen beim Zurückkehren
+verschwinden; deshalb liest es danach den beendeten Lauf und setzt Grund und
+Weg (Enter für eine neue Anmeldung, den ganzen neuen Code kopieren) in die
+Zeile des Agenten, statt der allgemeinen Ablehnung `AGENT_009`. Eine neue
+Anmeldung nimmt die Zeile wieder weg.
+
+**Exit-Code eines Abbruchs.** Ein Terminal an einer abgebrochenen Anmeldung
+endet weiter mit 0, auch nach einer Ablehnung: So legt es 4.64 (#236) fest
+und `docs/cli.md` beschreibt es; geändert wird das nur mit einem eigenen
+Issue.

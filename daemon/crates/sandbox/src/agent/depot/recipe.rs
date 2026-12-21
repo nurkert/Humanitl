@@ -189,6 +189,77 @@ pub struct LoginRecipe {
     /// the export into the credential file. `None` for a login that writes
     /// the credential file itself.
     pub export: Option<&'static CredentialExport>,
+    /// The lines with which the agent rejects a pasted code (GitHub #268,
+    /// [`SignInRejection`]): the background service recognises them in the
+    /// run's output and names the reason in the run's state, never the
+    /// line itself. Empty for a login without a pasted code, and for one
+    /// whose rejections are not measured.
+    pub rejections: &'static [SignInRejection],
+}
+
+/// A line with which an agent rejects a pasted sign-in code (GitHub #268),
+/// as data.
+///
+/// The background service looks for [`SignInRejection::words`] in the
+/// sign-in run's output, without regard to case and with a typographic
+/// apostrophe read as `'`. Only the reason and what the person does next go
+/// into the run's state; the line, and with it anything the agent echoed,
+/// stays in the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignInRejection {
+    /// A piece of the line that only this rejection prints:
+    /// `code wasn't accepted`.
+    pub words: &'static str,
+    /// Why the agent rejected the code.
+    pub reason: RejectionReason,
+    /// What puts the agent back into a state that takes a code.
+    pub next: RejectionNext,
+    /// Where the line was read, with the version and the date.
+    pub evidence: &'static str,
+}
+
+/// Why an agent rejected a pasted code (GitHub #268).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RejectionReason {
+    /// The code is cut short: a part of it is missing.
+    Incomplete,
+    /// The code is whole, and the vendor did not accept it: wrong, expired,
+    /// already used, or from an earlier sign-in.
+    NotAccepted,
+}
+
+impl RejectionReason {
+    /// The word in the contract (`AgentSignInRejection.reason`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Incomplete => "incomplete",
+            Self::NotAccepted => "not_accepted",
+        }
+    }
+}
+
+/// What puts the agent back into a state that takes a code after a
+/// rejection (GitHub #268).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RejectionNext {
+    /// The run still asks for the code: a corrected one goes into the same
+    /// run.
+    PasteAgain,
+    /// The run no longer takes a code from this sign-in page: a new sign-in
+    /// run brings a new page and a new code.
+    NewSignIn,
+}
+
+impl RejectionNext {
+    /// The word in the contract (`AgentSignInRejection.next`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PasteAgain => "paste_again",
+            Self::NewSignIn => "new_sign_in",
+        }
+    }
 }
 
 /// An export of the agent's credentials after its login (GitHub #266).
@@ -1047,7 +1118,37 @@ pub const CLAUDE_SIGN_IN: LoginRecipe = LoginRecipe {
     token: Some(CLAUDE_SETUP_TOKEN),
     device_code: None,
     export: None,
+    rejections: CLAUDE_REJECTIONS,
 };
+
+/// The two lines with which `claude setup-token` rejects a pasted code
+/// (GitHub #268), measured in a VM with Claude Code 2.1.352 and 2.1.353.
+///
+/// - A code without the part after `#` stays at the prompt: "✘ That
+///   doesn't look like the full code. Copy all of it, including the # in
+///   the middle." The prompt is empty again and takes the next code.
+/// - A whole code the vendor refuses ends the prompt: "✘ OAuth error: That
+///   code wasn't accepted. It may be incomplete, expired, already used, or
+///   from an earlier sign-in attempt. Sign in again to get a new code.
+///   Press Enter to retry". The code belongs to the sign-in page of this
+///   run, which no longer takes one; after Enter the run had ended in the
+///   measurement, so a new run with a new page is the way on.
+pub const CLAUDE_REJECTIONS: &[SignInRejection] = &[
+    SignInRejection {
+        words: "look like the full code",
+        reason: RejectionReason::Incomplete,
+        next: RejectionNext::PasteAgain,
+        evidence: "claude setup-token of Claude Code 2.1.352 in a VM, a code cut before its \
+                   `#`, read 2026-12-18",
+    },
+    SignInRejection {
+        words: "code wasn't accepted",
+        reason: RejectionReason::NotAccepted,
+        next: RejectionNext::NewSignIn,
+        evidence: "claude setup-token of Claude Code 2.1.352 and 2.1.353 in a VM, a whole \
+                   code of an earlier page, read 2026-12-18 and 2026-12-21",
+    },
+];
 
 /// Claude Code from the depot (HUM-518). Sources:
 /// code.claude.com/docs/en/setup and /settings, 2026-11-16.
@@ -1187,6 +1288,7 @@ pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
         token: None,
         device_code: None,
         export: Some(&OPENCODE_EXPORT),
+        rejections: &[],
     }),
     // No configuration run, so nothing to highlight.
     command_keys: &[],
@@ -1878,6 +1980,7 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
             ),
         }),
         export: None,
+        rejections: &[],
     }),
     // learn.chatgpt.com/docs/config-file/config-reference (2026-11-20): keys
     // of `config.toml` that run a command (`notify`, `mcp_servers.<id>.

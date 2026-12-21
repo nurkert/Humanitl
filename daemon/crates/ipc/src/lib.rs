@@ -53,7 +53,11 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
-/// `74` seit dem Schritt eines laufenden Installations- oder Updatelaufs
+/// `75` seit der Ablehnung eines eingefügten Codes (GitHub #268):
+/// `AgentMaintenance.sign_in_rejection` nennt Grund, nächsten Schritt und
+/// Zähler, sobald der Agent eine Zeile ausgab, die sein Adapter als
+/// Ablehnung erklärt, nie die Zeile oder den Code.
+/// `74` war der Schritt eines laufenden Installations- oder Updatelaufs
 /// (GitHub #247): `AgentMaintenance.step` nennt ihn als Schlüssel mit Werten
 /// neben der englischen Zeile in `progress`, damit ein Client ihn in seiner
 /// Sprache zeigt.
@@ -412,7 +416,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 74;
+pub const PROTO_MINOR: u32 = 75;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).

@@ -20,11 +20,16 @@
 //!   from the same output ([`device_code`]) and names it in the run's state
 //!   with the address printed before it, so a client shows both without the
 //!   terminal. It stands in no finding and in no log line.
+//! - **A rejected code** (GitHub #268). Where the adapter declares the lines
+//!   with which the agent rejects a pasted code ([`SignInRejection`]), the
+//!   daemon recognises them in the same output ([`RejectionScan`]) and names
+//!   only the reason and the next step in the run's state. The line itself,
+//!   and with it anything the agent echoed, stays in the terminal.
 
 use humanitl_core::diagnostics::codes::AGENT_014;
 use humanitl_core::{Diagnostic, Severity};
 
-use super::recipe::{DeviceCodeForm, LoginCallback, LoginRecipe};
+use super::recipe::{DeviceCodeForm, LoginCallback, LoginRecipe, SignInRejection};
 
 /// The longest URL the daemon reads from the output or takes pasted.
 pub const URL_CAP: usize = 4096;
@@ -237,6 +242,86 @@ pub fn delivery_command(inside: &str) -> Vec<String> {
     .collect()
 }
 
+/// How much output [`RejectionScan`] keeps between two pieces: enough for
+/// a line of a rejection that arrives in several pieces, with its escape
+/// sequences.
+pub const REJECTION_TAIL: usize = 4096;
+
+/// Reads the rejections of a pasted code from a sign-in run's output while
+/// it passes (GitHub #268), as the adapter declares them
+/// ([`LoginRecipe::rejections`]).
+///
+/// Each piece of output is read once, together with the end of the pieces
+/// before it, so that a line split across pieces is found. A rejection
+/// found is used up: the text up to it is dropped, and the same line is
+/// found again only when the agent prints it again. That is how a client
+/// tells a new rejection from one it already showed (the run's count).
+///
+/// Words are compared without regard to case, without white space and
+/// with a typographic apostrophe read as `'`: a terminal interface that
+/// moves the cursor instead of printing a space, or that wraps the line,
+/// still matches. Unknown output matches nothing.
+#[derive(Debug, Default)]
+pub struct RejectionScan {
+    tail: String,
+}
+
+impl RejectionScan {
+    /// A scan with nothing read yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reads `piece`; answers the rejection whose line ended in it, the
+    /// last one when several did, and `None` otherwise or when `login`
+    /// declares none.
+    pub fn feed(&mut self, piece: &str, login: &LoginRecipe) -> Option<&'static SignInRejection> {
+        if login.rejections.is_empty() {
+            return None;
+        }
+        // Erst lesen, dann kürzen: Der Rest davor und das ganze neue Stück
+        // werden zusammen gelesen, sodass weder eine Zeile, die über zwei
+        // Stücke reicht, noch ein Treffer vorn in einem langen Stück beim
+        // Kürzen verloren geht.
+        self.tail.push_str(piece);
+        let plain = squeezed(&strip_escapes(&self.tail));
+        let found = login
+            .rejections
+            .iter()
+            .filter_map(|rejection| {
+                plain
+                    .rfind(&squeezed(rejection.words))
+                    .map(|at| (at, rejection))
+            })
+            .max_by_key(|(at, _)| *at)
+            .map(|(_, rejection)| rejection);
+        if found.is_some() {
+            self.tail.clear();
+        } else if self.tail.len() > REJECTION_TAIL {
+            let mut cut = self.tail.len() - REJECTION_TAIL;
+            while !self.tail.is_char_boundary(cut) {
+                cut += 1;
+            }
+            self.tail.drain(..cut);
+        }
+        found
+    }
+}
+
+/// `text` in the form [`RejectionScan`] compares: lower case, without white
+/// space, a typographic apostrophe as `'`.
+fn squeezed(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| match c {
+            '\u{2018}' | '\u{2019}' => '\'',
+            other => other,
+        })
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// `text` without the terminal's escape sequences (CSI, OSC and two-byte
 /// ones).
 fn strip_escapes(text: &str) -> String {
@@ -280,6 +365,7 @@ mod tests {
 
     use super::*;
     use crate::agent::depot::InstallHost;
+    use crate::agent::depot::recipe::{CLAUDE_SIGN_IN, RejectionNext, RejectionReason};
 
     const DEVICE_CODE: DeviceCodeForm = DeviceCodeForm {
         after: "one-time code",
@@ -313,6 +399,7 @@ mod tests {
         token: None,
         device_code: Some(DEVICE_CODE),
         export: None,
+        rejections: &[],
     };
 
     #[test]
@@ -445,5 +532,166 @@ mod tests {
         };
         assert!(!callback_offered(Some(&without), true));
         assert!(!callback_offered(None, true));
+    }
+
+    /// The prompt of `claude setup-token` before any code, as measured in
+    /// the VM (GitHub #268), with the colours of a terminal interface.
+    const CLAUDE_PROMPT: &str = "\u{1b}[1mWelcome to Claude Code\u{1b}[22m v2.1.352\r\n\
+        This will guide you through long-lived (1-year) auth token setup for your Claude \
+        account.\r\n Browser didn't open? Use the URL below to sign in (c to copy)\r\n\
+        https://claude.ai/oauth/authorize?code=true&state=abc\r\n Paste code here if \
+        prompted\r\n > ";
+
+    /// What a scan of `pieces`, one after another, answers for each.
+    fn scanned(pieces: &[&str]) -> Vec<Option<(RejectionReason, RejectionNext)>> {
+        let mut scan = RejectionScan::new();
+        pieces
+            .iter()
+            .map(|piece| {
+                scan.feed(piece, &CLAUDE_SIGN_IN)
+                    .map(|found| (found.reason, found.next))
+            })
+            .collect()
+    }
+
+    /// GitHub #268: a code cut before its `#` stays at the prompt, which
+    /// takes a corrected code.
+    ///
+    /// Mutation proof: without the words of this case in
+    /// `CLAUDE_REJECTIONS` the scan answers `None`, and the test is red.
+    #[test]
+    fn claude_s_incomplete_code_is_recognised() {
+        let line = "\r\n \u{1b}[31m\u{2718} That doesn't look like the full code.\u{1b}[39m\r\n   \
+                    Copy all of it, including the # in the middle.\r\n";
+        assert_eq!(
+            scanned(&[CLAUDE_PROMPT, line]),
+            vec![
+                None,
+                Some((RejectionReason::Incomplete, RejectionNext::PasteAgain))
+            ]
+        );
+    }
+
+    /// GitHub #268: a whole code the vendor refuses ends the prompt; a new
+    /// sign-in brings a new page. The line wraps in the middle of a word and
+    /// arrives in pieces.
+    ///
+    /// Mutation proof: without the words of this case in
+    /// `CLAUDE_REJECTIONS`, or with the tail dropped after each piece, the
+    /// scan answers `None`, and the test is red.
+    #[test]
+    fn claude_s_not_accepted_code_is_recognised() {
+        let found = scanned(&[
+            CLAUDE_PROMPT,
+            "\r\n \u{1b}[31m\u{2718} OAuth error: That code was",
+            "n't accepted. It may be incomplete, expired, already used, or from an earlier \
+             sign-in attem\r\npt. Sign in again to get a new code.\u{1b}[39m\r\n",
+            " Press Enter to retry\r\n",
+        ]);
+        assert_eq!(
+            found,
+            vec![
+                None,
+                None,
+                Some((RejectionReason::NotAccepted, RejectionNext::NewSignIn)),
+                None
+            ]
+        );
+    }
+
+    /// A terminal interface that moves the cursor instead of printing a
+    /// space, upper case and a typographic apostrophe still match.
+    ///
+    /// Mutation proof: comparing with white space, or without folding the
+    /// apostrophe, answers `None`, and the test is red.
+    #[test]
+    fn spacing_case_and_apostrophe_do_not_matter() {
+        assert_eq!(
+            scanned(&["THAT\u{1b}[1CCODE\u{1b}[1CWASN\u{2019}T\u{1b}[1CACCEPTED"]),
+            vec![Some((
+                RejectionReason::NotAccepted,
+                RejectionNext::NewSignIn
+            ))]
+        );
+    }
+
+    /// A rejection is used up once found: the next piece without one
+    /// answers `None`, and a second rejection is a second answer, which is
+    /// how a client counts a new one.
+    ///
+    /// Mutation proof: keeping the tail after a rejection answers it again
+    /// for the plain piece after it, and the test is red.
+    #[test]
+    fn a_rejection_is_used_up_once_found() {
+        let line = "That doesn't look like the full code.\r\n";
+        assert_eq!(
+            scanned(&[line, " > ", line]),
+            vec![
+                Some((RejectionReason::Incomplete, RejectionNext::PasteAgain)),
+                None,
+                Some((RejectionReason::Incomplete, RejectionNext::PasteAgain)),
+            ]
+        );
+        // Of two lines in one piece, the later one counts.
+        assert_eq!(
+            scanned(&["That doesn't look like the full code. That code wasn't accepted."]),
+            vec![Some((
+                RejectionReason::NotAccepted,
+                RejectionNext::NewSignIn
+            ))]
+        );
+    }
+
+    /// A rejection split across two reads is found even when the second
+    /// read carries more than [`REJECTION_TAIL`] bytes after it, and a
+    /// single read over that size finds a rejection in its front half.
+    /// Trimming before reading drops the front of the line in the first
+    /// case and the match itself in the second, and the test is red.
+    #[test]
+    fn trimming_the_tail_loses_no_rejection() {
+        let noise = "x".repeat(REJECTION_TAIL + 904);
+        let second = format!("n't accepted. Please try again.\r\n{noise}");
+        assert_eq!(
+            scanned(&[
+                CLAUDE_PROMPT,
+                "\u{2718} OAuth error: That code was",
+                &second
+            ]),
+            vec![
+                None,
+                None,
+                Some((RejectionReason::NotAccepted, RejectionNext::NewSignIn))
+            ]
+        );
+        let single = format!("That doesn't look like the full code.\r\n{noise}");
+        assert_eq!(
+            scanned(&[&single]),
+            vec![Some((
+                RejectionReason::Incomplete,
+                RejectionNext::PasteAgain
+            ))]
+        );
+        // Long output without a rejection still keeps only the tail.
+        let mut scan = RejectionScan::new();
+        assert!(scan.feed(&noise, &CLAUDE_SIGN_IN).is_none());
+        assert_eq!(scan.tail.len(), REJECTION_TAIL);
+    }
+
+    /// Unknown output matches nothing: the prompt, the address, an echoed
+    /// code, an error line of another kind, and any output of a login that
+    /// declares no rejections.
+    #[test]
+    fn unknown_output_matches_nothing() {
+        assert_eq!(
+            scanned(&[
+                CLAUDE_PROMPT,
+                "****************************FgHjKl\r\n",
+                "\u{2718} Network error: could not reach the server\r\n",
+                "the code was accepted\r\n",
+            ]),
+            vec![None, None, None, None]
+        );
+        let mut scan = RejectionScan::new();
+        assert_eq!(scan.feed("That code wasn't accepted.", &LOGIN), None);
     }
 }

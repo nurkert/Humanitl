@@ -84,8 +84,9 @@ pub use self::maintenance::{
 pub use self::recipe::{
     ChecksumList, CredentialExport, DepotRecipe, DeviceCodeForm, ExportForm, HostPlatform,
     HostProgram, InstallAnchor, InstallHost, InstallPath, InstallRecipe, KnownAgent, LatestVersion,
-    LoginCallback, LoginFlow, LoginRecipe, ReleaseDigest, SignedManifest, TokenSignIn,
-    VendorInstaller, VendorSource, VendorVersion, known_agents, known_agents_of,
+    LoginCallback, LoginFlow, LoginRecipe, RejectionNext, RejectionReason, ReleaseDigest,
+    SignInRejection, SignedManifest, TokenSignIn, VendorInstaller, VendorSource, VendorVersion,
+    known_agents, known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};
 pub use self::run_step::RunStep;

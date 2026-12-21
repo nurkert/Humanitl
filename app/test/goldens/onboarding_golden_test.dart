@@ -254,4 +254,11 @@ void main() {
     constraints: _small,
     builder: (GoldenVariant variant) => _screen(variant, installSignInEnded),
   );
+  // GitHub #268: a code the agent rejected, with the reason and the next
+  // step: the field for a correction, or a new sign-in.
+  goldenVariants(
+    'onboarding_install_code_rejected_1000',
+    constraints: _small,
+    builder: (GoldenVariant variant) => _screen(variant, installCodeRejected),
+  );
 }

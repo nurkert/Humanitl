@@ -29,6 +29,11 @@ enum OnboardingHandOver {
   /// The sign-in run had ended when the code was to be sent; nothing was
   /// sent.
   lost,
+
+  /// The agent rejected the code (GitHub #268): the run's rejection counted
+  /// up after the hand-over, and the open sign-in names its reason with the
+  /// next step.
+  rejected,
 }
 
 /// How many reads after the start of a new sign-in the row waits for the
@@ -59,6 +64,7 @@ final class OnboardingSession {
     this.failures = const <String, Diagnostic>{},
     this.handOvers = const <String, OnboardingHandOver>{},
     this.checkReads = const <String, int>{},
+    this.rejectionCounts = const <String, int>{},
     this.handOverRefusals = const <String, Diagnostic>{},
     this.relogin = const <String>{},
     this.starting = const <String, int>{},
@@ -122,6 +128,11 @@ final class OnboardingSession {
   /// [OnboardingHandOver.checking] while its sign-in still ran.
   final Map<String, int> checkReads;
 
+  /// The count of the run's rejections at the last hand-over of each agent
+  /// (GitHub #268): a higher count in a later answer is a rejection of the
+  /// code handed over.
+  final Map<String, int> rejectionCounts;
+
   /// Why a pasted code could not be handed over to a sign-in that still
   /// runs: a second writer, a callback the run does not take. The open
   /// sign-in shows it under its field, which keeps the code.
@@ -183,6 +194,7 @@ final class OnboardingSession {
     Map<String, Diagnostic>? failures,
     Map<String, OnboardingHandOver>? handOvers,
     Map<String, int>? checkReads,
+    Map<String, int>? rejectionCounts,
     Map<String, Diagnostic>? handOverRefusals,
     Set<String>? relogin,
     Map<String, int>? starting,
@@ -208,6 +220,7 @@ final class OnboardingSession {
     failures: failures ?? this.failures,
     handOvers: handOvers ?? this.handOvers,
     checkReads: checkReads ?? this.checkReads,
+    rejectionCounts: rejectionCounts ?? this.rejectionCounts,
     handOverRefusals: handOverRefusals ?? this.handOverRefusals,
     relogin: relogin ?? this.relogin,
     starting: starting ?? this.starting,
@@ -293,6 +306,10 @@ final class OnboardingSession {
     final OnboardingAgentProgress progress = switch (agent.progress) {
       _ when onHost => OnboardingAgentProgress.ready,
       _ when refused != null => OnboardingAgentProgress.failed,
+      // „Erneut anmelden" bei laufendem Lauf (GitHub #268): Der alte Lauf
+      // wird gerade abgebrochen, die Zeile wartet auf den neuen.
+      OnboardingAgentProgress.signingIn when relogin.contains(id) =>
+        OnboardingAgentProgress.waiting,
       // Der alte Lauf steht noch als gescheitert in der Antwort, der neue
       // wird gerade gestartet.
       OnboardingAgentProgress.failed when retry.contains(id) =>
@@ -334,13 +351,18 @@ final class OnboardingSession {
       progressLine: agent.progressLine,
       progressStep: agent.progressStep,
       progressFraction: agent.progressFraction,
-      signIn: progress == OnboardingAgentProgress.signingIn
+      // Auch während der Prüfung: Das Feld bleibt so erhalten und behält
+      // den Code für eine Berichtigung (GitHub #268).
+      signIn:
+          progress == OnboardingAgentProgress.signingIn ||
+              progress == OnboardingAgentProgress.checking
           ? agent.signIn
           : null,
       signInEnd: progress == OnboardingAgentProgress.signInEnded
           ? switch (handOver) {
               OnboardingHandOver.checking ||
-              OnboardingHandOver.notTaken => OnboardingSignInEnd.withoutLogin,
+              OnboardingHandOver.notTaken ||
+              OnboardingHandOver.rejected => OnboardingSignInEnd.withoutLogin,
               OnboardingHandOver.lost => OnboardingSignInEnd.beforeCode,
               null when run?.state == AgentRunState.cancelled =>
                 OnboardingSignInEnd.cancelled,
@@ -350,6 +372,16 @@ final class OnboardingSession {
       codeNotTaken:
           progress == OnboardingAgentProgress.signingIn &&
           handOver == OnboardingHandOver.notTaken,
+      rejection: handOver != OnboardingHandOver.rejected
+          ? null
+          : switch (progress) {
+              OnboardingAgentProgress.signingIn => run?.signInRejection,
+              // Der Lauf ist vorbei (GitHub #268): Der Grund bleibt, der Weg
+              // weiter ist immer eine neue Anmeldung.
+              OnboardingAgentProgress.signInEnded ||
+              OnboardingAgentProgress.failed => _ended(run?.signInRejection),
+              _ => null,
+            },
       failure:
           refused ??
           (progress == OnboardingAgentProgress.signingIn
@@ -363,6 +395,17 @@ final class OnboardingSession {
     );
   }
 }
+
+/// [rejection] of a sign-in run that ended (GitHub #268): the same reason,
+/// and a new sign-in as the way on, since no code reaches the run any more.
+AgentSignInRejection? _ended(AgentSignInRejection? rejection) =>
+    rejection == null
+    ? null
+    : AgentSignInRejection(
+        reason: rejection.reason,
+        next: AgentRejectionNext.newSignIn,
+        count: rejection.count,
+      );
 
 /// The value `Agents(set_source)` takes for [agent] as chosen.
 String agentSourceValue(OnboardingAgent agent) =>

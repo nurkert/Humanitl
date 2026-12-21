@@ -3267,6 +3267,30 @@ message AgentMaintenance {
   // nicht kennt; das Terminal druckt `progress`. Fehlt, wenn der Lauf nicht
   // mehr geht, und fuer Anmeldung und Konfiguration.
   AgentRunStep step = 12;
+  // Die letzte Ablehnung eines eingefuegten Codes in einem Anmeldelauf
+  // (GitHub #268, PROTO_MINOR 75), sobald der Agent eine Zeile ausgab, die
+  // sein Adapter als Ablehnung erklaert; fehlt davor, nach einer
+  // gelungenen Anmeldung und fuer jeden anderen Lauf. Nennt nur Grund,
+  // naechsten Schritt und Zaehler, nie die Zeile und nie den Code.
+  AgentSignInRejection sign_in_rejection = 13;
+}
+
+// Wie ein Agent einen eingefuegten Code ablehnte (GitHub #268).
+message AgentSignInRejection {
+  // Der Grund: `incomplete` (der Code ist unvollstaendig) oder
+  // `not_accepted` (der Anbieter nahm den ganzen Code nicht: falsch,
+  // abgelaufen, schon benutzt oder von einer frueheren Anmeldung). Ein
+  // spaeterer Dienst kann weitere nennen.
+  string reason = 1;
+  // Was den Agenten wieder einen Code nehmen laesst: `paste_again` (der Lauf
+  // fragt weiter, ein berichtigter Code geht in denselben Lauf) oder
+  // `new_sign_in` (der Lauf nimmt keinen Code dieser Seite mehr; ein neuer
+  // Anmeldelauf bringt eine neue Seite). Ein spaeterer Dienst kann weitere
+  // nennen.
+  string next = 2;
+  // Wie viele Ablehnungen der Lauf bisher ausgab, ab 1. Ein Client erkennt
+  // daran eine neue Ablehnung nach seiner Uebergabe eines Codes.
+  uint32 count = 3;
 }
 
 // Ein Schritt eines laufenden Installations- oder Updatelaufs (GitHub #247).

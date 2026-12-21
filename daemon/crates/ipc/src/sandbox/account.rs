@@ -30,11 +30,11 @@ use humanitl_core::diagnostics::codes;
 use humanitl_core::{Diagnostic, FixAction, SandboxNotice, Severity};
 use humanitl_sandbox::agent::depot::account::{self, AgentRun, ConfigChange};
 use humanitl_sandbox::agent::depot::credential::{Refused, Taken};
-use humanitl_sandbox::agent::depot::login_url;
+use humanitl_sandbox::agent::depot::login_url::{self, RejectionScan};
 use humanitl_sandbox::agent::depot::sign_in::{Caught, KeptNote, TokenCatcher};
 use humanitl_sandbox::agent::depot::writeback::{Outcome, Writeback};
 use humanitl_sandbox::agent::depot::{
-    Depot, KnownAgent, LoginRecipe, MaintenanceTask, TokenSignIn,
+    Depot, KnownAgent, LoginRecipe, MaintenanceTask, SignInRejection, TokenSignIn,
 };
 use humanitl_sandbox::{OutputChunk, SandboxHandle};
 
@@ -66,10 +66,16 @@ pub(super) type LoginUrls = Arc<Mutex<Vec<v1::AgentLoginUrl>>>;
 /// bevor sein Eintrag steht.
 pub(super) type DeviceCodeSlot = Arc<Mutex<Option<v1::AgentDeviceCode>>>;
 
-/// Was der Leser einer Anmeldung sammelt: ihre URLs und ihren Gerätecode.
+/// Die letzte Ablehnung eines eingefügten Codes in einem Anmeldelauf
+/// (GitHub #268), auch bevor sein Eintrag steht.
+pub(super) type RejectionSlot = Arc<Mutex<Option<v1::AgentSignInRejection>>>;
+
+/// Was der Leser einer Anmeldung sammelt: ihre URLs, ihren Gerätecode und
+/// die letzte Ablehnung eines Codes.
 pub(super) struct LoginReading {
     pub(super) urls: LoginUrls,
     pub(super) device_code: DeviceCodeSlot,
+    pub(super) rejection: RejectionSlot,
 }
 
 /// Was eine Anmeldung mit Token ausgab (GitHub #191): gesetzt vom Leser,
@@ -118,6 +124,24 @@ fn device_code_to_proto(found: login_url::DeviceCode) -> v1::AgentDeviceCode {
             openable: url.openable,
         }),
     }
+}
+
+/// Hält eine Ablehnung fest, die der Leser einer Anmeldung fand (GitHub
+/// #268): Grund und nächsten Schritt aus der Erklärung des Adapters, und
+/// den Zähler um eins höher als bei der Ablehnung davor.
+fn counted(slot: &RejectionSlot, found: &SignInRejection) -> v1::AgentSignInRejection {
+    let mut last = lock(slot);
+    let count = last
+        .as_ref()
+        .map_or(0, |before| before.count)
+        .saturating_add(1);
+    let now = v1::AgentSignInRejection {
+        reason: found.reason.as_str().to_owned(),
+        next: found.next.as_str().to_owned(),
+        count,
+    };
+    *last = Some(now.clone());
+    now
 }
 
 /// Der Eintrag eines Agenten nach Übernehmen oder Verwerfen (HUM-521): ein
@@ -239,14 +263,18 @@ impl Inner {
     /// URLs; der Leser trägt sie auch in den laufenden Lauf ein.
     pub(super) fn read_login_urls(
         self: &Arc<Self>,
-        login: LoginRecipe,
+        login: &LoginRecipe,
         forward: std::sync::mpsc::Sender<OutputChunk>,
     ) -> (std::sync::mpsc::Sender<OutputChunk>, LoginReading) {
+        // Der Faden braucht eine eigene Kopie der Erklärung.
+        let login = *login;
         let (tx, rx) = std::sync::mpsc::channel::<OutputChunk>();
         let urls: LoginUrls = Arc::new(Mutex::new(Vec::new()));
         let found = Arc::clone(&urls);
         let device_code: DeviceCodeSlot = Arc::new(Mutex::new(None));
         let code_found = Arc::clone(&device_code);
+        let rejection: RejectionSlot = Arc::new(Mutex::new(None));
+        let rejection_found = Arc::clone(&rejection);
         let inner = Arc::clone(self);
         let agent_of_run = |runs: &BTreeMap<String, v1::AgentMaintenance>| {
             runs.iter()
@@ -259,8 +287,16 @@ impl Inner {
             .name("login-urls".to_owned())
             .spawn(move || {
                 let mut text = String::new();
+                let mut scan = RejectionScan::new();
                 for chunk in rx {
-                    text.push_str(&String::from_utf8_lossy(&chunk.bytes));
+                    let piece = String::from_utf8_lossy(&chunk.bytes);
+                    // A line with which the agent rejected a pasted code
+                    // (GitHub #268): only its reason and the count go on,
+                    // never the line or the code.
+                    let rejected = scan
+                        .feed(&piece, &login)
+                        .map(|found| counted(&rejection_found, found));
+                    text.push_str(&piece);
                     if text.len() > LOGIN_TEXT_CAP {
                         let mut cut = text.len() - LOGIN_TEXT_CAP;
                         while !text.is_char_boundary(cut) {
@@ -300,6 +336,9 @@ impl Inner {
                             if code.is_some() {
                                 run.device_code = code;
                             }
+                            if rejected.is_some() {
+                                run.sign_in_rejection = rejected;
+                            }
                         }
                     }
                     if forward.send(chunk).is_err() {
@@ -309,7 +348,14 @@ impl Inner {
                 }
             });
         drop(spawned);
-        (tx, LoginReading { urls, device_code })
+        (
+            tx,
+            LoginReading {
+                urls,
+                device_code,
+                rejection,
+            },
+        )
     }
 
     /// Der Fänger des Tokens einer Anmeldung, die in einem endet
@@ -373,7 +419,7 @@ impl Inner {
         };
         let paste =
             login_url::callback_offered(Some(login), staged.prepared.backend.own_loopback());
-        let (tx, reading) = self.read_login_urls(*login, output);
+        let (tx, reading) = self.read_login_urls(login, output);
         (tx, Some(reading), paste)
     }
 
@@ -393,6 +439,9 @@ impl Inner {
         if let Some(current) = lock(&self.maintenance).get(agent) {
             outcome.login_urls.clone_from(&current.login_urls);
             outcome.callback_paste = false;
+            outcome
+                .sign_in_rejection
+                .clone_from(&current.sign_in_rejection);
         }
         let store = self.keys.clone();
         let result = tokio::task::spawn_blocking(move || {
@@ -466,6 +515,11 @@ impl Inner {
                     outcome.diagnostics = found;
                 }
             },
+        }
+        // A sign-in that went through has no rejection left to show
+        // (GitHub #268).
+        if outcome.state == STATE_DONE {
+            outcome.sign_in_rejection = None;
         }
         outcome
     }

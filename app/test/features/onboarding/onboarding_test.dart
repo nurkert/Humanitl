@@ -641,12 +641,11 @@ void main() {
       expect(find.text('https://sign-in.example.com/device'), findsOneWidget);
     });
 
-    // GitHub #264: Das Feld vergisst den Code erst, wenn er übergeben ist.
+    // GitHub #268: Das Feld behält den Code, übergeben oder nicht: Lehnt
+    // der Agent ihn ab, steht er dort zur Berichtigung.
     for (final bool taken in <bool>[true, false]) {
       testWidgets('a code ${taken ? 'handed over' : 'not handed over'} '
-          '${taken ? 'leaves' : 'stays in'} the field', (
-        WidgetTester tester,
-      ) async {
+          'stays in the field', (WidgetTester tester) async {
         final _Calls calls = await _pump(tester, installSignInCode)
           ..submitTaken = taken;
         final Finder input = find.byKey(
@@ -665,7 +664,7 @@ void main() {
               )
               .controller
               .text,
-          taken ? isEmpty : 'abc123',
+          'abc123',
         );
       });
     }

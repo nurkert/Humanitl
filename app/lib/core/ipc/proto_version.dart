@@ -203,7 +203,10 @@ abstract final class ProtoVersion {
   /// Raised to 74 with the step of a running install or update: the
   /// first-run flow and the agent run panel read `AgentMaintenance.step`
   /// and show a known step in the interface language (GitHub #247).
-  static const int minor = 74;
+  /// Raised to 75 with the rejection of a pasted code: the first-run flow
+  /// and the agent run panel read `AgentMaintenance.sign_in_rejection` and
+  /// name the reason with a working next step (GitHub #268).
+  static const int minor = 75;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

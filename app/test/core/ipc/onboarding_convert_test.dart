@@ -165,4 +165,57 @@ void main() {
     expect(cancel.hasCancel(), isTrue);
     expect(cancel.cancel.agent, 'sixth');
   });
+
+  // GitHub #268: the rejection of a pasted code, reason and next step only.
+  test(
+    'a rejected code comes over the wire as reason, next step and count',
+    () {
+      AgentSignInRejection? of(pb.AgentSignInRejection? wire) =>
+          pb.AgentMaintenance(
+            task: 'login',
+            state: 'running',
+            signInRejection: wire,
+          ).toDomain().signInRejection;
+      expect(
+        of(
+          pb.AgentSignInRejection(
+            reason: 'incomplete',
+            next: 'paste_again',
+            count: 1,
+          ),
+        ),
+        const AgentSignInRejection(
+          reason: AgentRejectionReason.incomplete,
+          next: AgentRejectionNext.pasteAgain,
+          count: 1,
+        ),
+      );
+      expect(
+        of(
+          pb.AgentSignInRejection(
+            reason: 'not_accepted',
+            next: 'new_sign_in',
+            count: 3,
+          ),
+        ),
+        const AgentSignInRejection(
+          reason: AgentRejectionReason.notAccepted,
+          next: AgentRejectionNext.newSignIn,
+          count: 3,
+        ),
+      );
+      // A later reason or step this build does not know: a new sign-in,
+      // which always takes a code.
+      expect(
+        of(pb.AgentSignInRejection(reason: 'locked', next: 'wait', count: 2)),
+        const AgentSignInRejection(
+          reason: AgentRejectionReason.unknown,
+          next: AgentRejectionNext.newSignIn,
+          count: 2,
+        ),
+      );
+      expect(of(null), isNull);
+      expect(of(pb.AgentSignInRejection()), isNull);
+    },
+  );
 }
