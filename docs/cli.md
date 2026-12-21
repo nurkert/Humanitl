@@ -2330,6 +2330,13 @@ goes, `humanitl agents status` and the first-run flow of the app show the one-ti
 address to enter it at; the terminal of that sign-in shows them as the agent printed them. It needs a background service of contract 1.71 or
 later (`CLI_004` otherwise).
 
+When the agent rejects a pasted sign-in code, `humanitl agents status` names the reason and the next
+step in the line of the maintenance run and under `maintenance.sign_in_rejection` in `--json`, never the code or
+the agent's own line. A sign-in that ends after such a rejection, failed or cancelled, ends with one
+more line after the agent's own: the reason and the command for a new sign-in. `humanitl setup`
+shows the same in the row of the agent once its screen returns. It needs a background service of
+contract 1.75 or later.
+
 `humanitl config set agents.encrypt_credentials true` encrypts the credential files of the agents installed in isolation
 (HUM-523): the background service seals every stored login with a key that lies only in the system keyring and
 decrypts it only into the copy of each session. Without a keyring that answers the setting is

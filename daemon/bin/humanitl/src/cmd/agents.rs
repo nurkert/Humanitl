@@ -603,7 +603,7 @@ async fn attended(
 ) -> Result<Attended, Failure> {
     if !ctx.render.is_json() {
         match attach_or_outcome(ctx, agent, &started.sandbox_id, keys).await? {
-            Attached::Ended(outcome) => return Ok(Attended::Ended(Box::new(outcome))),
+            Attached::Ended(outcome) => return Ok(Attended::Ended(outcome)),
             Attached::Terminal(Ending::Stream(_)) => {}
             Attached::Terminal(Ending::Detached) => {
                 ctx.render.note(&format!(
@@ -822,7 +822,7 @@ fn open_on_host(url: &str) {
 /// Wie das Anhängen ausging: am Terminal, oder der Lauf war schon vorbei.
 enum Attached {
     Terminal(Ending),
-    Ended(v1::AgentMaintenance),
+    Ended(Box<v1::AgentMaintenance>),
 }
 
 /// Hängt sich an das Terminal des Laufs. Scheitert das, fragt die CLI genau
@@ -841,7 +841,7 @@ async fn attach_or_outcome(
         Ok(ending) => Ok(Attached::Terminal(ending)),
         Err(failure) => match last_run(ctx, agent).await {
             Ok(run) if run.sandbox_id == sandbox && run.state != RUNNING => {
-                Ok(Attached::Ended(run))
+                Ok(Attached::Ended(Box::new(run)))
             }
             _ => Err(failure),
         },
@@ -861,6 +861,21 @@ async fn last_run(ctx: &Context, agent: &str) -> Result<v1::AgentMaintenance, Fa
         .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?
         .into_inner();
     maintenance_of(&status, agent)
+}
+
+/// Warum der eingefügte Code der letzten Anmeldung von `agent` abgewiesen
+/// wurde, wenn diese Anmeldung vorbei ist (GitHub #268); `None` ohne
+/// Antwort des Dienstes, für einen laufenden Lauf und für einen Lauf ohne
+/// Ablehnung.
+pub(crate) async fn ended_rejection(
+    ctx: &Context,
+    agent: &str,
+) -> Option<v1::AgentSignInRejection> {
+    let run = last_run(ctx, agent).await.ok()?;
+    if run.task != "login" || run.state == RUNNING {
+        return None;
+    }
+    run.sign_in_rejection
 }
 
 /// Der Lauf von `agent` aus einer Antwort.
@@ -958,6 +973,7 @@ fn report(ctx: &Context, agent: &str, outcome: &v1::AgentMaintenance) -> Result<
             "state": outcome.state,
             "version": outcome.version,
             "previous": outcome.previous,
+            "sign_in_rejection": outcome.sign_in_rejection.as_ref().map(rejection_json),
             "diagnostics": outcome.diagnostics.iter().map(|found| json!({
                 "code": found.code,
                 "why": found.why,
@@ -968,7 +984,9 @@ fn report(ctx: &Context, agent: &str, outcome: &v1::AgentMaintenance) -> Result<
     // over.
     if outcome.state == CANCELLED {
         if !ctx.render.is_json() {
-            ctx.render.line(&cancel_line(agent, Some(outcome)));
+            for line in cancelled_lines(agent, outcome) {
+                ctx.render.line(&line);
+            }
         }
         return Ok(EXIT_OK);
     }
@@ -992,11 +1010,41 @@ fn report(ctx: &Context, agent: &str, outcome: &v1::AgentMaintenance) -> Result<
         found.remove(0)
     };
     if !ctx.render.is_json() {
+        // GitHub #268: the sign-in ended after the agent rejected a pasted
+        // code; the way on is a new sign-in.
+        if let Some(rejection) = &outcome.sign_in_rejection {
+            ctx.render.line(&rejection_end_line(agent, rejection));
+        }
         for diagnostic in &found {
             ctx.render.diagnostic(diagnostic);
         }
     }
     Err(Failure::new(first))
+}
+
+/// Die Zeilen eines Terminals, dessen Lauf abgebrochen wurde (GitHub #236),
+/// und für eine Anmeldung, in der der Agent den eingefügten Code abwies,
+/// dazu warum und der Befehl für eine neue (GitHub #268).
+fn cancelled_lines(agent: &str, outcome: &v1::AgentMaintenance) -> Vec<String> {
+    let mut lines = vec![cancel_line(agent, Some(outcome))];
+    if let Some(rejection) = &outcome.sign_in_rejection {
+        lines.push(rejection_end_line(agent, rejection));
+    }
+    lines
+}
+
+/// Die Zeile nach einer Anmeldung, die nach einer Ablehnung des Codes
+/// endete (GitHub #268), mit dem Befehl für eine neue.
+fn rejection_end_line(agent: &str, rejection: &v1::AgentSignInRejection) -> String {
+    let why = match rejection.reason.as_str() {
+        "incomplete" => "the agent said the code was incomplete",
+        "not_accepted" => "the agent did not accept the code",
+        _ => "the agent did not take the code",
+    };
+    format!(
+        "{agent}: {why}, and the sign-in ended; start a new one and copy the whole new code: \
+         humanitl agents login {agent}"
+    )
 }
 
 /// Die Zeile nach einem geglückten Lauf.
@@ -1405,6 +1453,8 @@ fn maintenance_json(run: &v1::AgentMaintenance) -> serde_json::Value {
             "openable": url.openable,
         })).collect::<Vec<_>>(),
         "callback_paste": run.callback_paste,
+        // GitHub #268: the last rejection of a pasted code, never the line.
+        "sign_in_rejection": run.sign_in_rejection.as_ref().map(rejection_json),
         // GitHub #236: the one-time code of a running sign-in.
         "device_code": run.device_code.as_ref().map(|code| json!({
             "code": code.code,
@@ -1417,6 +1467,15 @@ fn maintenance_json(run: &v1::AgentMaintenance) -> serde_json::Value {
             "code": found.code,
             "why": found.why,
         })).collect::<Vec<_>>(),
+    })
+}
+
+/// Die Ablehnung eines eingefügten Codes als JSON (GitHub #268).
+fn rejection_json(rejection: &v1::AgentSignInRejection) -> serde_json::Value {
+    json!({
+        "reason": rejection.reason,
+        "next": rejection.next,
+        "count": rejection.count,
     })
 }
 
@@ -1441,14 +1500,38 @@ fn maintenance_line(run: &v1::AgentMaintenance) -> String {
                     crate::render::plain(&code.code)
                 ),
             },
-            None => "running".to_owned(),
+            // GitHub #268: the agent rejected a pasted code.
+            None => match &run.sign_in_rejection {
+                Some(rejection) => format!("running, {}", rejection_words(rejection)),
+                None => "running".to_owned(),
+            },
         },
         DONE if run.version.is_empty() => "done".to_owned(),
         DONE => format!("done, version {}", run.version),
         CONFIRM => "waiting for your confirmation".to_owned(),
-        other => other.to_owned(),
+        other => match &run.sign_in_rejection {
+            Some(rejection) => format!("{other}, {}", rejection_words(rejection)),
+            None => other.to_owned(),
+        },
     };
     format!("  last {}: {what} ({sandbox})", run.task)
+}
+
+/// Die Ablehnung eines eingefügten Codes in Worten (GitHub #268): Grund und
+/// nächster Schritt aus dem Stand des Laufs, nie die Zeile des Agenten und
+/// nie der Code. Ein Grund oder Schritt, den diese CLI nicht kennt, heißt
+/// allgemein.
+fn rejection_words(rejection: &v1::AgentSignInRejection) -> String {
+    let why = match rejection.reason.as_str() {
+        "incomplete" => "the agent says the code is incomplete",
+        "not_accepted" => "the agent did not accept the code",
+        _ => "the agent did not take the code",
+    };
+    let next = match rejection.next.as_str() {
+        "paste_again" => "copy the whole code and paste it again",
+        _ => "start a new sign-in and copy the whole new code",
+    };
+    format!("{why}; {next}")
 }
 
 /// Die Zeile zur Verschlüsselung der Zugangsdateien (HUM-523), so wie das
@@ -1734,6 +1817,44 @@ mod tests {
         );
         assert_eq!(maintenance_json(&run)["device_code"]["code"], "QRST-7890");
         run.device_code = None;
+        // GitHub #268: a rejected code in words, the next step with it.
+        run.sign_in_rejection = Some(v1::AgentSignInRejection {
+            reason: "incomplete".to_owned(),
+            next: "paste_again".to_owned(),
+            count: 1,
+        });
+        assert_eq!(
+            maintenance_line(&run),
+            "  last install: running, the agent says the code is incomplete; copy the whole \
+             code and paste it again (sandbox s1)"
+        );
+        assert_eq!(
+            maintenance_json(&run)["sign_in_rejection"]["reason"],
+            "incomplete"
+        );
+        let rejection = run.sign_in_rejection.take().unwrap();
+        assert_eq!(
+            rejection_end_line("claude", &rejection),
+            "claude: the agent said the code was incomplete, and the sign-in ended; start a \
+             new one and copy the whole new code: humanitl agents login claude"
+        );
+        // A cancelled sign-in after a rejection says both (GitHub #268).
+        let mut cancelled = v1::AgentMaintenance {
+            task: "login".to_owned(),
+            state: CANCELLED.to_owned(),
+            ..v1::AgentMaintenance::default()
+        };
+        assert_eq!(cancelled_lines("claude", &cancelled).len(), 1);
+        cancelled.sign_in_rejection = Some(rejection.clone());
+        assert_eq!(
+            cancelled_lines("claude", &cancelled),
+            vec![
+                "claude: the login run was cancelled; nothing was taken over, and its isolated \
+                 installation stays as it was"
+                    .to_owned(),
+                rejection_end_line("claude", &rejection),
+            ]
+        );
         run.state = DONE.to_owned();
         run.version = "2.1.89".to_owned();
         assert_eq!(

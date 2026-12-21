@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ipc/daemon_client.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/ui/agents/login_url_opener.dart';
 import 'package:humanitl/core/ui/ui.dart';
@@ -65,6 +66,78 @@ class _SignInFake extends FakeDaemonClient {
 
   /// Ends the terminal at once: the run is gone.
   bool gone = false;
+
+  /// Answers `Agents(cancel)` with this finding instead of cancelling.
+  Diagnostic? refuseCancel;
+
+  /// Fails `Agents(cancel)` with an error that is no finding.
+  bool breakCancel = false;
+
+  @override
+  Future<AgentsStatus> agents(AgentsOp op) async {
+    final Diagnostic? refused = refuseCancel;
+    if (op.kind == AgentsOpKind.cancel && refused != null) {
+      throw DaemonException(refused);
+    }
+    if (op.kind == AgentsOpKind.cancel && breakCancel) {
+      throw StateError('the line broke');
+    }
+    return super.agents(op);
+  }
+
+  /// The sign-in run of Beta rejected a code and ended as [state] at once
+  /// (GitHub #268), before the flow read it running again.
+  void rejectAndEnd(String state) {
+    final AgentMaintenance run = agentsStatus.of('beta')!.maintenance!;
+    agentsStatus = AgentsStatus(
+      agents: <AgentDepot>[
+        _beta(
+          maintenance: AgentMaintenance(
+            sandboxId: run.sandboxId,
+            task: AgentRunTask.login,
+            state: state,
+            diagnostics: state == AgentRunState.failed
+                ? const <Diagnostic>[
+                    Diagnostic(
+                      code: 'AGENT_009',
+                      severity: Severity.error,
+                      why: 'beta is not signed in',
+                    ),
+                  ]
+                : const <Diagnostic>[],
+            signInRejection: const AgentSignInRejection(
+              reason: AgentRejectionReason.incomplete,
+              next: AgentRejectionNext.pasteAgain,
+              count: 1,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The running sign-in of Beta rejected a code (GitHub #268): its
+  /// rejection count is [count] now.
+  void reject(AgentRejectionReason reason, AgentRejectionNext next, int count) {
+    final AgentMaintenance run = agentsStatus.of('beta')!.maintenance!;
+    agentsStatus = AgentsStatus(
+      agents: <AgentDepot>[
+        _beta(
+          maintenance: AgentMaintenance(
+            sandboxId: run.sandboxId,
+            task: run.task,
+            state: run.state,
+            loginUrls: run.loginUrls,
+            signInRejection: AgentSignInRejection(
+              reason: reason,
+              next: next,
+              count: count,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Stream<TerminalFrame> terminal(Stream<TerminalCommand> input) {
@@ -473,5 +546,232 @@ void main() {
     expect(_logins(fake), hasLength(2));
     await _poll(tester);
     expect(_state(tester), _en.onboardingRowSigningIn);
+  });
+
+  // GitHub #268: the agent rejected the code handed over.
+  group('a rejected code', () {
+    String rejected(WidgetTester tester) =>
+        tester.widget<Text>(_key('onboarding-install-beta-rejected')).data!;
+
+    testWidgets('incomplete: the reason, the code stays, a corrected one '
+        'goes into the same run', (WidgetTester tester) async {
+      final _SignInFake fake = _fake();
+      await _toSignIn(tester, fake);
+      const String cut = 'Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4zAb7dEf0hIj3kLm6nOp9q';
+      await _paste(tester, cut);
+      expect(_state(tester), _en.onboardingRowChecking);
+
+      fake.reject(
+        AgentRejectionReason.incomplete,
+        AgentRejectionNext.pasteAgain,
+        1,
+      );
+      await _poll(tester);
+      expect(_state(tester), _en.onboardingRowSigningIn);
+      expect(
+        rejected(tester),
+        '${_en.agentSignInRejectedIncomplete} '
+        '${_en.agentSignInRejectedPasteAgain}',
+      );
+      // The field kept the code for a correction, and nothing the agent
+      // printed stands on the screen.
+      expect(_fieldText(tester), cut);
+      expect(find.textContaining('look like'), findsNothing);
+      expect(_key('onboarding-install-beta-not-taken'), findsNothing);
+      expect(_logins(fake), hasLength(1));
+
+      // The corrected code goes into the same run.
+      await _paste(tester, _longCode);
+      expect(fake.keys, <String>[cut, '\r', _longCode, '\r']);
+      expect(_state(tester), _en.onboardingRowChecking);
+      // The old rejection does not count for the new code.
+      await _poll(tester);
+      expect(_state(tester), _en.onboardingRowChecking);
+
+      fake.finishAgentRun('beta');
+      await _poll(tester);
+      expect(_state(tester), _en.onboardingRowReady);
+      expect(_logins(fake), hasLength(1));
+    });
+
+    testWidgets('not accepted: no field, Sign in again cancels the run and '
+        'starts a new one', (WidgetTester tester) async {
+      final _SignInFake fake = _fake();
+      await _toSignIn(tester, fake);
+      await _paste(tester, _longCode);
+      fake.reject(
+        AgentRejectionReason.notAccepted,
+        AgentRejectionNext.newSignIn,
+        1,
+      );
+      await _poll(tester);
+      expect(_state(tester), _en.onboardingRowSigningIn);
+      expect(
+        rejected(tester),
+        '${_en.agentSignInRejectedNotAccepted} '
+        '${_en.agentSignInRejectedNewSignIn}',
+      );
+      // No field that would type into a run that takes no code any more,
+      // no code on the screen, and a way on: a new sign-in or Later.
+      expect(_input, findsNothing);
+      expect(find.textContaining(_longCode), findsNothing);
+      expect(_key('onboarding-install-beta-later'), findsOneWidget);
+      // No dead end after a while either.
+      for (int i = 0; i < signInCheckReads + 2; i++) {
+        await _poll(tester);
+      }
+      expect(_key('onboarding-install-beta-not-taken'), findsNothing);
+      expect(_key('onboarding-install-beta-sign-in-again'), findsOneWidget);
+
+      await _tap(tester, _key('onboarding-install-beta-sign-in-again'));
+      expect(
+        fake.agentsCalls.where((AgentsOp op) => op.kind == AgentsOpKind.cancel),
+        hasLength(1),
+      );
+      expect(_logins(fake), hasLength(2));
+      await _poll(tester);
+      expect(_state(tester), _en.onboardingRowSigningIn);
+      expect(_key('onboarding-install-beta-rejected'), findsNothing);
+      expect(_input, findsOneWidget);
+    });
+
+    testWidgets('a refused cancel puts the row back with the finding', (
+      WidgetTester tester,
+    ) async {
+      final _SignInFake fake = _fake()
+        ..refuseCancel = const Diagnostic(
+          code: 'AGENT_015',
+          severity: Severity.error,
+          why: 'the isolated installation knows no agent beta',
+        );
+      await _toSignIn(tester, fake);
+      await _paste(tester, _longCode);
+      fake.reject(
+        AgentRejectionReason.notAccepted,
+        AgentRejectionNext.newSignIn,
+        1,
+      );
+      await _poll(tester);
+      await _tap(tester, _key('onboarding-install-beta-sign-in-again'));
+      expect(_logins(fake), hasLength(1));
+      expect(_state(tester), _en.onboardingRowSigningIn);
+      expect(_key('onboarding-install-beta-rejected'), findsOneWidget);
+      expect(_key('onboarding-install-beta-hand-over-cause'), findsOneWidget);
+      expect(_key('onboarding-install-beta-sign-in-again'), findsOneWidget);
+      expect(_key('onboarding-install-beta-later'), findsOneWidget);
+    });
+
+    testWidgets('a rejection from before the hand-over is not this code\'s', (
+      WidgetTester tester,
+    ) async {
+      final _SignInFake fake = _fake();
+      await _toSignIn(tester, fake);
+      fake.reject(
+        AgentRejectionReason.incomplete,
+        AgentRejectionNext.pasteAgain,
+        1,
+      );
+      await _poll(tester);
+      // Without a hand-over of this flow, no rejection line.
+      expect(_key('onboarding-install-beta-rejected'), findsNothing);
+      await _paste(tester, _longCode);
+      await _poll(tester);
+      expect(_state(tester), _en.onboardingRowChecking);
+      fake.reject(
+        AgentRejectionReason.incomplete,
+        AgentRejectionNext.pasteAgain,
+        2,
+      );
+      await _poll(tester);
+      expect(_state(tester), _en.onboardingRowSigningIn);
+      expect(_key('onboarding-install-beta-rejected'), findsOneWidget);
+    });
+
+    // Mutation proof: without the fresh read before the hand-over, the
+    // base is the count of the stale answer (0), the earlier rejection
+    // counts for this code, and the row shows it instead of checking.
+    testWidgets('a rejection the flow had not read yet is not this code\'s', (
+      WidgetTester tester,
+    ) async {
+      final _SignInFake fake = _fake();
+      await _toSignIn(tester, fake);
+      // The rejection of an earlier code, not read by the flow yet.
+      fake.reject(
+        AgentRejectionReason.incomplete,
+        AgentRejectionNext.pasteAgain,
+        1,
+      );
+      await _paste(tester, _longCode);
+      await _poll(tester);
+      expect(_state(tester), _en.onboardingRowChecking);
+      expect(_key('onboarding-install-beta-rejected'), findsNothing);
+    });
+
+    // Mutation proof: with `run.running` back in `rejectedSince`, a run
+    // that printed the rejection and ended before the next read shows the
+    // ended row without the reason, and both tests are red.
+    for (final (String state, String row) in <(String, String)>[
+      (AgentRunState.done, 'ended'),
+      (AgentRunState.failed, 'failed'),
+    ]) {
+      testWidgets('a run that rejects the code and ends at once keeps the '
+          'reason in the $row row', (WidgetTester tester) async {
+        final _SignInFake fake = _fake();
+        await _toSignIn(tester, fake);
+        await _paste(tester, _longCode);
+        expect(_state(tester), _en.onboardingRowChecking);
+        fake.rejectAndEnd(state);
+        await _poll(tester);
+        expect(_input, findsNothing);
+        // The run is over: the reason stays, the way on is a new sign-in,
+        // never pasting into the run that is gone.
+        expect(
+          rejected(tester),
+          '${_en.agentSignInRejectedIncomplete} '
+          '${_en.agentSignInRejectedNewSignIn}',
+        );
+        expect(
+          _key(
+            state == AgentRunState.done
+                ? 'onboarding-install-beta-sign-in-again'
+                : 'onboarding-install-beta-retry',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining(_longCode), findsNothing);
+      });
+    }
+
+    // Mutation proof: without the `finally` that clears `busy`, an error
+    // of the cancel that is no finding leaves the buttons locked, and the
+    // test is red.
+    testWidgets('an error of the cancel that is no finding never locks the '
+        'row', (WidgetTester tester) async {
+      final _SignInFake fake = _fake()..breakCancel = true;
+      await _toSignIn(tester, fake);
+      await _paste(tester, _longCode);
+      fake.reject(
+        AgentRejectionReason.notAccepted,
+        AgentRejectionNext.newSignIn,
+        1,
+      );
+      await _poll(tester);
+      final Finder again = _key('onboarding-install-beta-sign-in-again');
+      await tester.ensureVisible(again);
+      await tester.pumpAndSettle();
+      // The error leaves the restart, which runs unawaited; caught here so
+      // that it is the one this test expects.
+      Object? broke;
+      await runZonedGuarded(
+        () => tester.tap(again),
+        (Object error, StackTrace _) => broke = error,
+      );
+      await tester.pumpAndSettle();
+      expect(broke, isA<StateError>());
+      expect(_logins(fake), hasLength(1));
+      expect(_state(tester), _en.onboardingRowSigningIn);
+      expect(_key('onboarding-install-beta-rejected'), findsOneWidget);
+      expect(tester.widget<HButton>(again).onPressed, isNotNull);
+    });
   });
 }

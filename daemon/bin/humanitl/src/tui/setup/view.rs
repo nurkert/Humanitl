@@ -375,7 +375,11 @@ fn install(screen: &SetupScreen, body: &mut Body, theme: Theme) {
             }
             Progress::SignIn => {
                 body.text(&sign_in_hint(row), theme.hint(), MARGIN + 4);
-                refusal(row, body, theme);
+                if let Some(rejection) = &row.rejection {
+                    body.text(&rejection_text(rejection), theme.key(), MARGIN + 4);
+                } else {
+                    refusal(row, body, theme);
+                }
             }
             Progress::Typing => {
                 let dots = "•".repeat(screen.secret.chars().count());
@@ -446,6 +450,18 @@ fn sign_in_hint(row: &Row) -> String {
         _ => "Enter: sign in; the sign-in page is printed, paste the code it shows   l: Later"
             .to_owned(),
     }
+}
+
+/// Warum die letzte Anmeldung endete, nachdem der Agent den eingefügten
+/// Code abwies, und was jetzt hilft (GitHub #268). Der Lauf ist vorbei,
+/// also ist der Weg immer eine neue Anmeldung mit dem ganzen neuen Code.
+fn rejection_text(rejection: &humanitl_ipc::v1::AgentSignInRejection) -> String {
+    let why = match rejection.reason.as_str() {
+        "incomplete" => "The agent said the pasted code was incomplete",
+        "not_accepted" => "The agent did not accept the pasted code",
+        _ => "The agent did not take the pasted code",
+    };
+    format!("{why}, and the sign-in ended. Enter starts a new one; copy the whole new code.")
 }
 
 /// Was der Daemon zu einer Zeile abgelehnt hat.

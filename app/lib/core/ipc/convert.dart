@@ -1348,6 +1348,15 @@ extension AgentMaintenanceToDomain on pb.AgentMaintenance {
             }),
           )
         : null,
+    // GitHub #268: reason and next step only; a rejection without a count
+    // is none.
+    signInRejection: hasSignInRejection() && signInRejection.count > 0
+        ? AgentSignInRejection(
+            reason: AgentRejectionReason.parse(signInRejection.reason),
+            next: AgentRejectionNext.parse(signInRejection.next),
+            count: signInRejection.count,
+          )
+        : null,
   );
 }
 

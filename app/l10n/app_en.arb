@@ -5604,5 +5604,15 @@
   "onboardingSignInNotTaken": "{agent} is still asking for a code. Check that you copied the whole code and paste it again.",
   "@onboardingSignInNotTaken": {"description": "First-run flow (GitHub #264): install screen, line in an open sign-in whose agent did not take the code it was sent.", "placeholders": {"agent": {"type": "String", "example": "Claude Code"}}},
   "onboardingSignInEndedCancelled": "The sign-in was cancelled. Start a new one when you are ready.",
-  "@onboardingSignInEndedCancelled": {"description": "First-run flow (GitHub #264): install screen, reason of a sign-in that was cancelled before a code reached it, by Later in an earlier start of the app or from outside the flow."}
+  "@onboardingSignInEndedCancelled": {"description": "First-run flow (GitHub #264): install screen, reason of a sign-in that was cancelled before a code reached it, by Later in an earlier start of the app or from outside the flow."},
+  "agentSignInRejectedIncomplete": "The code is incomplete.",
+  "@agentSignInRejectedIncomplete": {"description": "Sign-in with a pasted code (GitHub #268): the agent rejected the pasted code as cut short. Shown on the install screen of the first-run flow and in the agent run panel of Settings, followed by the next step."},
+  "agentSignInRejectedNotAccepted": "The code was not accepted.",
+  "@agentSignInRejectedNotAccepted": {"description": "Sign-in with a pasted code (GitHub #268): the agent's vendor did not accept the whole code (wrong, expired, already used or from an earlier sign-in). Followed by the next step."},
+  "agentSignInRejectedUnknown": "{agent} did not take the code.",
+  "@agentSignInRejectedUnknown": {"description": "Sign-in with a pasted code (GitHub #268): the agent rejected the code for a reason this version does not know. Followed by the next step.", "placeholders": {"agent": {"type": "String", "example": "Claude Code"}}},
+  "agentSignInRejectedPasteAgain": "Copy the whole code and paste it again.",
+  "@agentSignInRejectedPasteAgain": {"description": "Sign-in with a pasted code (GitHub #268): next step after a rejection when the sign-in still asks for a code; the field keeps the rejected code for correction."},
+  "agentSignInRejectedNewSignIn": "Start a new sign-in and copy the whole new code.",
+  "@agentSignInRejectedNewSignIn": {"description": "Sign-in with a pasted code (GitHub #268): next step after a rejection when the sign-in takes no code of its page any more; a new sign-in shows a new page."}
 }

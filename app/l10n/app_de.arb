@@ -2495,5 +2495,10 @@
   "onboardingSignInEndedWithoutLogin": "{agent} hat den Code nicht angenommen, und die Anmeldung endete. Versuche es mit einem neuen Code.",
   "onboardingSignInAgain": "Erneut anmelden",
   "onboardingSignInNotTaken": "{agent} fragt noch nach einem Code. Prüfe, ob du den ganzen Code kopiert hast, und füge ihn erneut ein.",
-  "onboardingSignInEndedCancelled": "Die Anmeldung wurde abgebrochen. Starte eine neue, wenn du so weit bist."
+  "onboardingSignInEndedCancelled": "Die Anmeldung wurde abgebrochen. Starte eine neue, wenn du so weit bist.",
+  "agentSignInRejectedIncomplete": "Der Code ist unvollständig.",
+  "agentSignInRejectedNotAccepted": "Der Code wurde nicht angenommen.",
+  "agentSignInRejectedUnknown": "{agent} hat den Code nicht genommen.",
+  "agentSignInRejectedPasteAgain": "Kopiere den ganzen Code und füge ihn erneut ein.",
+  "agentSignInRejectedNewSignIn": "Starte eine neue Anmeldung und kopiere den ganzen neuen Code."
 }

@@ -69,6 +69,7 @@ OnboardingAgent agent(
   OnboardingSignIn? signIn,
   OnboardingSignInEnd? signInEnd,
   bool codeNotTaken = false,
+  AgentSignInRejection? rejection,
   Diagnostic? failure,
   bool installed = false,
   bool skipped = false,
@@ -103,6 +104,7 @@ OnboardingAgent agent(
   signIn: signIn,
   signInEnd: signInEnd,
   codeNotTaken: codeNotTaken,
+  rejection: rejection,
   failure: failure,
   installed: installed,
   skipped: skipped,
@@ -335,6 +337,7 @@ final Map<String, OnboardingView> goldenStates = <String, OnboardingView>{
   'install_step': installCheckingFiles,
   'install_checking': installChecking,
   'install_sign_in_ended': installSignInEnded,
+  'install_code_rejected': installCodeRejected,
 };
 
 /// Screen 2 after a refused `finish` (GitHub #234): the reason in one calm
@@ -507,4 +510,41 @@ final OnboardingView installCodeNotTaken = _install(<OnboardingAgent>[
     ),
   ),
   _ready('codex'),
+]);
+
+/// Screen 4 with two open sign-ins whose agent rejected the code handed
+/// over (GitHub #268): one called the code incomplete and still asks, with
+/// the field for a correction; one did not accept it and takes no code of
+/// its page any more, with "Sign in again" instead of the field.
+final OnboardingView installCodeRejected = _install(<OnboardingAgent>[
+  agent(
+    'claude',
+    selected: true,
+    progress: OnboardingAgentProgress.signingIn,
+    installed: true,
+    signIn: const OnboardingSignIn(
+      flow: AgentLoginFlow.pastedCode,
+      address: 'https://sign-in.example.com/oauth/authorize',
+    ),
+    rejection: const AgentSignInRejection(
+      reason: AgentRejectionReason.incomplete,
+      next: AgentRejectionNext.pasteAgain,
+      count: 1,
+    ),
+  ),
+  agent(
+    'codex',
+    selected: true,
+    progress: OnboardingAgentProgress.signingIn,
+    installed: true,
+    signIn: const OnboardingSignIn(
+      flow: AgentLoginFlow.pastedCode,
+      address: 'https://sign-in.example.com/oauth/authorize',
+    ),
+    rejection: const AgentSignInRejection(
+      reason: AgentRejectionReason.notAccepted,
+      next: AgentRejectionNext.newSignIn,
+      count: 2,
+    ),
+  ),
 ]);

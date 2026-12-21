@@ -274,9 +274,18 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   /// "Sign in again" or "Try again" on the row of a sign-in run that ended
   /// without a sign-in (GitHub #264): the next read starts a new sign-in
   /// run with `Agents(login)`, as after the install.
+  ///
+  /// On the open sign-in whose code the agent rejected (GitHub #268), the
+  /// run still goes and takes no code of its page any more: it is
+  /// cancelled first, then the new run starts the same way.
   void signInAgain(String agent) {
     final OnboardingSession? now = state;
     if (now == null || now.busy) {
+      return;
+    }
+    final AgentMaintenance? run = runOf(now.status, agent);
+    if (run != null && run.running && run.task == AgentRunTask.login) {
+      unawaited(_restartSignIn(agent));
       return;
     }
     state = _freshSignIn(now, agent).copyWith(
@@ -289,6 +298,58 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     unawaited(_tick());
   }
 
+  /// Cancels the running sign-in of [agent] whose code was rejected, then
+  /// starts a new one (GitHub #268). The row waits meanwhile; a refused
+  /// cancel puts it back to the rejection, with the finding under it, so
+  /// the row never waits without a way on.
+  Future<void> _restartSignIn(String agent) async {
+    _update(
+      (OnboardingSession s) =>
+          s.copyWith(busy: true, relogin: <String>{...s.relogin, agent}),
+    );
+    var restarted = false;
+    try {
+      try {
+        requireLive(ref);
+        await _client.agents(AgentsOp.cancel(agent));
+      } on DaemonException catch (error) {
+        final Diagnostic finding = error.diagnostic;
+        _update(
+          (OnboardingSession s) => s.copyWith(
+            handOverRefusals: connectionLost(finding)
+                ? null
+                : <String, Diagnostic>{...s.handOverRefusals, agent: finding},
+          ),
+        );
+        return;
+      }
+      if (!ref.mounted) {
+        return;
+      }
+      _update(
+        (OnboardingSession s) => _freshSignIn(s, agent).copyWith(
+          busy: false,
+          failures: <String, Diagnostic>{...s.failures}..remove(agent),
+          started: <String>{...s.started}
+            ..remove(runKey((agent: agent, kind: AgentsOpKind.login))),
+        ),
+      );
+      restarted = true;
+    } finally {
+      // Was auch scheitert, auch ohne Befund: Die Knöpfe bleiben nie
+      // gesperrt, und die Zeile steht wieder bei der Ablehnung.
+      if (!restarted) {
+        _update(
+          (OnboardingSession s) => s.copyWith(
+            busy: false,
+            relogin: <String>{...s.relogin}..remove(agent),
+          ),
+        );
+      }
+    }
+    await _tick();
+  }
+
   /// [now] without what the flow knew about the last sign-in of [agent]:
   /// the run it saw, the hand-over of a code and its refusal.
   static OnboardingSession _freshSignIn(OnboardingSession now, String agent) =>
@@ -296,6 +357,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
         handOvers: <String, OnboardingHandOver>{...now.handOvers}
           ..remove(agent),
         checkReads: <String, int>{...now.checkReads}..remove(agent),
+        rejectionCounts: <String, int>{...now.rejectionCounts}..remove(agent),
         handOverRefusals: <String, Diagnostic>{...now.handOverRefusals}
           ..remove(agent),
       );
@@ -357,7 +419,8 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   /// A pasted code or an API key for [agent]: a key goes to `LlmKey` with
   /// the agent (#199), a code into the running sign-in, as the callback the
   /// run waits for or as a line in its terminal (#191). True when the value
-  /// was handed over; only then may the field forget it (GitHub #264).
+  /// was handed over (GitHub #264); the field keeps it either way (GitHub
+  /// #268).
   ///
   /// A code is never dropped without a word: a sign-in run that ended
   /// shows its row as ended with "Sign in again", a refused hand-over
@@ -376,6 +439,10 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       _lost(agent);
       return false;
     }
+    // Was der Lauf bis jetzt ablehnte, frisch gelesen (GitHub #268): Die
+    // Antwort, aus der [run] stammt, kann eine Ablehnung des vorigen Codes
+    // noch nicht kennen, und die zählte sonst diesem.
+    final int base = await _rejectionsSoFar(now, agent, run);
     try {
       requireLive(ref);
       if (run.callbackPaste) {
@@ -413,6 +480,9 @@ class OnboardingController extends Notifier<OnboardingSession?> {
           agent: OnboardingHandOver.checking,
         },
         checkReads: <String, int>{...s.checkReads, agent: 0},
+        // Was der Lauf bis zur Übergabe ablehnte; erst eine Ablehnung
+        // danach gilt diesem Code (GitHub #268).
+        rejectionCounts: <String, int>{...s.rejectionCounts, agent: base},
         handOverRefusals: <String, Diagnostic>{...s.handOverRefusals}
           ..remove(agent),
       ),
@@ -421,6 +491,33 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       unawaited(_tick());
     }
     return true;
+  }
+
+  /// How many rejections the sign-in [run] of [agent] counted right before a code goes
+  /// in (GitHub #268), from a fresh light read; the count of [run] when that
+  /// read fails or shows another run.
+  Future<int> _rejectionsSoFar(
+    OnboardingSession now,
+    String agent,
+    AgentMaintenance run,
+  ) async {
+    final int known = run.signInRejection?.count ?? 0;
+    try {
+      requireLive(ref);
+      final OnboardingStatus? fresh = await _client.onboarding(
+        OnboardingOp.poll(now.chosenLevel),
+      );
+      final AgentMaintenance? current = fresh == null
+          ? null
+          : runOf(fresh, agent);
+      if (current == null || current.sandboxId != run.sandboxId) {
+        return known;
+      }
+      final int counted = current.signInRejection?.count ?? 0;
+      return counted > known ? counted : known;
+    } on DaemonException {
+      return known;
+    }
   }
 
   /// Stores the API key of [agent] with `LlmKey` (#199). A refusal stands
@@ -695,7 +792,8 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   /// [session] after a read (GitHub #264): a refused hand-over is gone once
   /// its run is, and a code still being checked counts one more poll
   /// ([polled]) while its run goes; after [signInCheckReads] such polls the
-  /// code was not taken. A new
+  /// code was not taken. A rejection the run counted after the hand-over
+  /// is the agent's answer at once (GitHub #268). A new
   /// sign-in in `starting` waits until a read shows it running, or until
   /// [signInStartReads] reads have passed.
   static OnboardingSession _checked(
@@ -706,6 +804,16 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     bool running(String agent) {
       final AgentMaintenance? run = runOf(status, agent);
       return run != null && run.running && run.task == AgentRunTask.login;
+    }
+
+    // Eine Ablehnung, die der Lauf nach der Übergabe ausgab, auch wenn er
+    // seitdem endete: Sein letzter Stand behält den Zähler (GitHub #268).
+    bool rejectedSince(String agent) {
+      final AgentMaintenance? run = runOf(status, agent);
+      return run != null &&
+          run.task == AgentRunTask.login &&
+          (run.signInRejection?.count ?? 0) >
+              (session.rejectionCounts[agent] ?? 0);
     }
 
     final Map<String, int> reads = <String, int>{
@@ -731,12 +839,17 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       handOvers: <String, OnboardingHandOver>{
         for (final MapEntry<String, OnboardingHandOver> entry
             in session.handOvers.entries)
-          entry.key:
-              entry.value == OnboardingHandOver.checking &&
-                  (reads[entry.key] ?? 0) >= signInCheckReads &&
-                  running(entry.key)
-              ? OnboardingHandOver.notTaken
-              : entry.value,
+          entry.key: switch (entry.value) {
+            // Der Agent lehnte den übergebenen Code ab (GitHub #268): Der
+            // Zähler des Laufs stieg seit der Übergabe.
+            OnboardingHandOver.checking when rejectedSince(entry.key) =>
+              OnboardingHandOver.rejected,
+            OnboardingHandOver.checking
+                when (reads[entry.key] ?? 0) >= signInCheckReads &&
+                    running(entry.key) =>
+              OnboardingHandOver.notTaken,
+            final OnboardingHandOver other => other,
+          },
       },
       checkReads: reads,
     );

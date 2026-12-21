@@ -571,8 +571,8 @@ impl Inner {
     }
 
     /// Trägt den laufenden Lauf ein, mit allem, was sein Leser schon fand:
-    /// URLs (HUM-520) und einen Gerätecode, der vor dem Eintrag kam
-    /// (GitHub #236).
+    /// URLs (HUM-520), einen Gerätecode, der vor dem Eintrag kam
+    /// (GitHub #236), und eine Ablehnung eines Codes (GitHub #268).
     fn enter_running(
         &self,
         agent: &str,
@@ -586,6 +586,9 @@ impl Inner {
             entry_now
                 .device_code
                 .clone_from(&lock(&reading.device_code));
+            entry_now
+                .sign_in_rejection
+                .clone_from(&lock(&reading.rejection));
         }
         runs.insert(agent.to_owned(), entry_now);
     }
@@ -1040,10 +1043,17 @@ impl Inner {
             task = %outcome.task,
             "a maintenance run of the agent depot was cancelled; nothing was taken over"
         );
+        // A rejection of a pasted code stays with the cancelled sign-in
+        // (GitHub #268): a terminal and the app still say why the code did
+        // not do.
+        let sign_in_rejection = runs
+            .get(agent)
+            .and_then(|current| current.sign_in_rejection.clone());
         let cancelled = v1::AgentMaintenance {
             sandbox_id: outcome.sandbox_id.clone(),
             task: outcome.task.clone(),
             state: STATE_CANCELLED.to_owned(),
+            sign_in_rejection,
             ..v1::AgentMaintenance::default()
         };
         runs.insert(agent.to_owned(), cancelled);
@@ -1782,11 +1792,12 @@ mod tests {
                         evidence: "https://example.invalid/ (stand-in)",
                     }),
                     export: None,
+                    rejections: &[],
                 };
             let dir = tempfile::tempdir().unwrap();
             let service = bare_service(&dir.path().canonicalize().unwrap());
             let (forward, terminal) = std::sync::mpsc::channel();
-            let (tx, reading) = service.inner.read_login_urls(LOGIN, forward);
+            let (tx, reading) = service.inner.read_login_urls(&LOGIN, forward);
             tx.send(chunk(
                 b"Open https://login.example.invalid/device\nEnter this one-time code\n  QRST-7890\n",
             ))
@@ -1805,6 +1816,124 @@ mod tests {
                 Some("https://login.example.invalid/device")
             );
             drop(tx);
+        }
+
+        /// GitHub #268: A line with which the agent rejects a pasted code
+        /// reaches the running sign-in as reason, next step and count, and
+        /// nothing of the output goes with it: neither the code the agent
+        /// echoed nor the line. A second rejection counts on; unknown output
+        /// leaves the entry as it was. A rejection before the entry stands is
+        /// kept like a device code.
+        ///
+        /// Mutation proof: Without the reader writing the rejection into the
+        /// entry, `sign_in_rejection` stays empty and the test is red; with
+        /// the count not counting on, the second rejection is red; without
+        /// `enter_running` taking the early one, the entry is red.
+        #[test]
+        fn a_rejected_code_reaches_the_run_without_the_code() {
+            use prost::Message as _;
+            const CODE: &str = "Zq7Wv3Ks9Lm2Np5Rt8Xy";
+            let login = humanitl_sandbox::agent::depot::recipe::CLAUDE_SIGN_IN;
+            let dir = tempfile::tempdir().unwrap();
+            let service = bare_service(&dir.path().canonicalize().unwrap());
+            let (forward, terminal) = std::sync::mpsc::channel();
+            let (tx, reading) = service.inner.read_login_urls(&login, forward);
+            let pass = |bytes: &[u8]| {
+                tx.send(chunk(bytes)).unwrap();
+                terminal
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("the piece passes the reader");
+            };
+            // Before the entry: kept by the reader.
+            pass(
+                format!("> {CODE}\r\n \u{2718} That doesn't look like the full code.\r\n")
+                    .as_bytes(),
+            );
+            assert!(lock(&service.inner.maintenance).is_empty());
+            let early = lock(&reading.rejection).clone().expect("kept");
+            assert_eq!(
+                (early.reason.as_str(), early.next.as_str(), early.count),
+                ("incomplete", "paste_again", 1)
+            );
+
+            // The entry takes what the reader found before it stood.
+            service
+                .inner
+                .enter_running("claude", &running_login("s9"), Some(&reading));
+            assert_eq!(
+                service.maintenance_runs()["claude"].sign_in_rejection,
+                Some(early.clone())
+            );
+            // Unknown output leaves it as it was.
+            pass(b"Paste code here if prompted > ");
+            assert_eq!(
+                service.maintenance_runs()["claude"].sign_in_rejection,
+                Some(early)
+            );
+            pass(
+                format!(
+                    "{CODE}#tail\r\n \u{2718} OAuth error: That code wasn't accepted. Sign in again.\r\n"
+                )
+                .as_bytes(),
+            );
+            let run = service.maintenance_runs().remove("claude").unwrap();
+            assert_eq!(
+                run.sign_in_rejection,
+                Some(v1::AgentSignInRejection {
+                    reason: "not_accepted".to_owned(),
+                    next: "new_sign_in".to_owned(),
+                    count: 2,
+                })
+            );
+            // Nothing of the output in the state: not the code, not the line.
+            let bytes = run.encode_to_vec();
+            let wire = String::from_utf8_lossy(&bytes);
+            assert!(!wire.contains(CODE), "{wire}");
+            assert!(!wire.contains("OAuth"), "{wire}");
+            assert!(!format!("{run:?}").contains(CODE));
+            drop(tx);
+        }
+
+        /// GitHub #268: A sign-in cancelled after the agent rejected a
+        /// pasted code keeps the rejection, so the terminal attached to it
+        /// and the app still say why the code did not do; a run without one
+        /// ends cancelled without one.
+        ///
+        /// Mutation proof: without the copy in `ended_by_cancel` the
+        /// cancelled entry has no rejection, and the test is red.
+        #[test]
+        fn a_cancelled_sign_in_keeps_its_rejection() {
+            let dir = tempfile::tempdir().unwrap();
+            let service = bare_service(&dir.path().canonicalize().unwrap());
+            let inner = &service.inner;
+            let agent = known_agents()[0].id;
+            let rejection = v1::AgentSignInRejection {
+                reason: "not_accepted".to_owned(),
+                next: "new_sign_in".to_owned(),
+                count: 1,
+            };
+            let run = v1::AgentMaintenance {
+                sign_in_rejection: Some(rejection.clone()),
+                ..running_login("s1")
+            };
+            lock(&inner.maintenance).insert(agent.to_owned(), run.clone());
+            assert_eq!(
+                inner.claim_cancel(agent),
+                CancelClaim::Claimed("s1".to_owned())
+            );
+            // The run as it started, without the rejection the reader wrote
+            // into the entry later.
+            assert!(inner.ended_by_cancel(agent, &running_login("s1")));
+            let ended = lock(&inner.maintenance).get(agent).cloned().unwrap();
+            assert_eq!(ended.state, STATE_CANCELLED);
+            assert_eq!(ended.sign_in_rejection, Some(rejection));
+
+            let run = running_login("s2");
+            lock(&inner.maintenance).insert(agent.to_owned(), run.clone());
+            inner.claim_cancel(agent);
+            assert!(inner.ended_by_cancel(agent, &run));
+            let ended = lock(&inner.maintenance).get(agent).cloned().unwrap();
+            assert_eq!(ended.sign_in_rejection, None);
         }
     }
 }

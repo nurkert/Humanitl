@@ -14,8 +14,12 @@
 /// After a code went to the sign-in, the row checks until the agent is
 /// signed in or its run ended (GitHub #264). A sign-in run that ended
 /// without a sign-in says so in plain words and offers a new one; the field
-/// of an open sign-in keeps the code until it was handed over, and a
-/// refused hand-over stands under it.
+/// of an open sign-in keeps the code, and a refused hand-over stands under
+/// it. When the agent rejects the code (GitHub #268), the open sign-in
+/// names the reason and the next step: the field with the code for a
+/// correction while the run still asks, otherwise "Sign in again", which
+/// replaces the run with a new one. The field stays with its code, hidden,
+/// while the code is being checked.
 ///
 /// The failed row is the only place of the flow that shows a failure of an
 /// install or a run, and it shows the cause sentence, never a code or a
@@ -28,6 +32,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../core/domain/domain.dart';
 import '../../../core/ui/agents/agent_run_step.dart';
+import '../../../core/ui/agents/agent_sign_in_rejection.dart';
 import '../../../core/ui/secret_field.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
@@ -128,8 +133,12 @@ class _ProgressRow extends StatelessWidget {
     final bool failed = !skipped && progress == OnboardingAgentProgress.failed;
     final bool ended =
         !skipped && progress == OnboardingAgentProgress.signInEnded;
+    final bool checking =
+        !skipped && progress == OnboardingAgentProgress.checking;
+    // Während der Prüfung bleibt die offene Anmeldung verborgen im Baum,
+    // damit ihr Feld den Code behält (GitHub #268).
     final OnboardingSignIn? signIn =
-        !skipped && progress == OnboardingAgentProgress.signingIn
+        !skipped && (progress == OnboardingAgentProgress.signingIn || checking)
         ? agent.signIn
         : null;
     final Diagnostic? failure = failed ? agent.failure : null;
@@ -184,6 +193,7 @@ class _ProgressRow extends StatelessWidget {
             _Indented(
               child: _Failure(
                 prefix: prefix,
+                agent: agent,
                 failure: failure,
                 onRetry: callbacks.onRetry == null
                     ? null
@@ -193,7 +203,7 @@ class _ProgressRow extends StatelessWidget {
                     : () => callbacks.onSkipAgent!(agent.id),
               ),
             ),
-          if (!skipped && progress == OnboardingAgentProgress.checking)
+          if (checking)
             _Indented(
               child: Text(
                 l10n.onboardingSignInChecking(agent.name),
@@ -218,13 +228,19 @@ class _ProgressRow extends StatelessWidget {
               ),
             ),
           if (signIn != null)
-            _Indented(
-              child: _SignInPanel(
-                key: ValueKey<String>('$prefix-sign-in'),
-                prefix: prefix,
-                agent: agent,
-                signIn: signIn,
-                callbacks: callbacks,
+            Visibility(
+              key: ValueKey<String>('$prefix-sign-in-slot'),
+              visible: !checking,
+              maintainState: true,
+              child: _Indented(
+                child: _SignInPanel(
+                  key: ValueKey<String>('$prefix-sign-in'),
+                  prefix: prefix,
+                  agent: agent,
+                  signIn: signIn,
+                  callbacks: callbacks,
+                  busy: busy,
+                ),
               ),
             ),
         ],
@@ -389,12 +405,14 @@ class _Installing extends StatelessWidget {
 class _Failure extends StatelessWidget {
   const _Failure({
     required this.prefix,
+    required this.agent,
     required this.failure,
     required this.onRetry,
     required this.onSkip,
   });
 
   final String prefix;
+  final OnboardingAgent agent;
   final Diagnostic? failure;
   final VoidCallback? onRetry;
   final VoidCallback? onSkip;
@@ -404,10 +422,22 @@ class _Failure extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final Diagnostic? failure = this.failure;
+    final AgentSignInRejection? rejection = agent.rejection;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        // Der Lauf endete, nachdem der Agent den Code abwies (GitHub #268):
+        // zuerst dieser Grund, dann der Befund des Laufs.
+        if (rejection != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x2),
+            child: AgentSignInRejectionLine(
+              rejection: rejection,
+              agent: agent.name,
+              textKey: ValueKey<String>('$prefix-rejected'),
+            ),
+          ),
         if (failure != null)
           Padding(
             padding: EdgeInsets.only(bottom: tokens.spacing.x2),
@@ -464,25 +494,35 @@ class _SignInEnded extends StatelessWidget {
     final AppLocalizations l10n = context.l10n;
     final OnboardingSignInEnd end =
         agent.signInEnd ?? OnboardingSignInEnd.expired;
+    final AgentSignInRejection? rejection = agent.rejection;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Padding(
           padding: EdgeInsets.only(bottom: tokens.spacing.x2),
-          child: Text(
-            switch (end) {
-              OnboardingSignInEnd.expired => l10n.onboardingSignInEndedExpired,
-              OnboardingSignInEnd.cancelled =>
-                l10n.onboardingSignInEndedCancelled,
-              OnboardingSignInEnd.beforeCode =>
-                l10n.onboardingSignInEndedBeforeCode,
-              OnboardingSignInEnd.withoutLogin =>
-                l10n.onboardingSignInEndedWithoutLogin(agent.name),
-            },
-            key: ValueKey<String>('$prefix-ended-${end.name}'),
-            style: tokens.typography.ui12.tinted(tokens.colors.fg0),
-          ),
+          // Der Agent wies den Code ab, und der Lauf endete (GitHub #268):
+          // Der Grund steht statt des allgemeinen Satzes.
+          child: rejection != null
+              ? AgentSignInRejectionLine(
+                  rejection: rejection,
+                  agent: agent.name,
+                  textKey: ValueKey<String>('$prefix-rejected'),
+                )
+              : Text(
+                  switch (end) {
+                    OnboardingSignInEnd.expired =>
+                      l10n.onboardingSignInEndedExpired,
+                    OnboardingSignInEnd.cancelled =>
+                      l10n.onboardingSignInEndedCancelled,
+                    OnboardingSignInEnd.beforeCode =>
+                      l10n.onboardingSignInEndedBeforeCode,
+                    OnboardingSignInEnd.withoutLogin =>
+                      l10n.onboardingSignInEndedWithoutLogin(agent.name),
+                  },
+                  key: ValueKey<String>('$prefix-ended-${end.name}'),
+                  style: tokens.typography.ui12.tinted(tokens.colors.fg0),
+                ),
         ),
         Wrap(
           spacing: tokens.spacing.x3,
@@ -524,6 +564,7 @@ class _SignInPanel extends StatefulWidget {
     required this.agent,
     required this.signIn,
     required this.callbacks,
+    this.busy = false,
     super.key,
   });
 
@@ -531,6 +572,9 @@ class _SignInPanel extends StatefulWidget {
   final OnboardingAgent agent;
   final OnboardingSignIn signIn;
   final OnboardingCallbacks callbacks;
+
+  /// A step waits for the background service; "Sign in again" waits too.
+  final bool busy;
 
   @override
   State<_SignInPanel> createState() => _SignInPanelState();
@@ -548,8 +592,11 @@ class _SignInPanelState extends State<_SignInPanel> {
     super.dispose();
   }
 
-  /// Hands the value over; the field forgets it only once it was taken
-  /// (GitHub #264), so a refusal or an ended run never loses the code.
+  /// Hands the value over. The field keeps it (GitHub #268): a refusal, an
+  /// ended run or an agent that rejects the code never loses it, and a code
+  /// the agent called incomplete stands there for a correction. The field
+  /// goes with the open sign-in once the agent is signed in or the row
+  /// leaves the sign-in.
   Future<void> _submit() async {
     final String value = _input.text.trim();
     final Future<bool> Function(String, String)? submit =
@@ -558,16 +605,12 @@ class _SignInPanelState extends State<_SignInPanel> {
       return;
     }
     setState(() => _sending = true);
-    final bool taken;
     try {
-      taken = await submit(widget.agent.id, value);
+      await submit(widget.agent.id, value);
     } finally {
       if (mounted) {
         setState(() => _sending = false);
       }
-    }
-    if (taken && mounted && _input.text.trim() == value) {
-      _input.clear();
     }
   }
 
@@ -625,7 +668,21 @@ class _SignInPanelState extends State<_SignInPanel> {
     // Warum der Code nicht übergeben wurde, oder dass der Agent ihn nicht
     // nahm (GitHub #264): unter dem Feld, das ihn behält.
     final Diagnostic? refused = widget.agent.failure;
+    // Wie der Agent den Code ablehnte (GitHub #268).
+    final AgentSignInRejection? rejection = widget.agent.rejection;
+    final Widget? rejected = rejection == null
+        ? null
+        : AgentSignInRejectionLine(
+            rejection: rejection,
+            agent: widget.agent.name,
+            textKey: ValueKey<String>('$prefix-rejected'),
+          );
     final List<Widget> notes = <Widget>[
+      if (rejected != null)
+        Padding(
+          padding: EdgeInsets.only(top: tokens.spacing.x2),
+          child: rejected,
+        ),
       if (refused != null)
         Padding(
           padding: EdgeInsets.only(top: tokens.spacing.x2),
@@ -646,6 +703,33 @@ class _SignInPanelState extends State<_SignInPanel> {
         ),
     ];
     final List<Widget> body = switch (signIn.flow) {
+      // Der Lauf nimmt keinen Code seiner Seite mehr (GitHub #268): kein
+      // Feld, das ins Leere schriebe, sondern eine neue Anmeldung.
+      _
+          when rejected != null &&
+              rejection?.next == AgentRejectionNext.newSignIn =>
+        <Widget>[
+          rejected,
+          if (refused != null)
+            Padding(
+              padding: EdgeInsets.only(top: tokens.spacing.x2),
+              child: OnboardingReason(
+                diagnostic: refused,
+                keyName: '$prefix-hand-over-cause',
+                style: tokens.typography.ui12,
+              ),
+            ),
+          actions(<Widget>[
+            HButton(
+              key: ValueKey<String>('$prefix-sign-in-again'),
+              onPressed: widget.busy || callbacks.onSignInAgain == null
+                  ? null
+                  : () => callbacks.onSignInAgain!(id),
+              child: Text(l10n.onboardingSignInAgain),
+            ),
+            later,
+          ]),
+        ],
       AgentLoginFlow.deviceCode => <Widget>[
         Text(l10n.onboardingSignInDeviceLead, style: lead),
         SizedBox(height: tokens.spacing.x2),

@@ -64,6 +64,7 @@ const LOGIN: LoginRecipe = LoginRecipe {
     token: None,
     device_code: None,
     export: None,
+    rejections: &[],
 };
 
 const RECIPE: DepotRecipe = DepotRecipe {

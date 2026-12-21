@@ -147,6 +147,10 @@ pub struct Row {
     pub line: String,
     /// Was der Daemon zu ihm abgelehnt hat.
     pub refusal: Option<Diagnostic>,
+    /// Warum der Agent den eingefügten Code der letzten Anmeldung abwies
+    /// (GitHub #268); steht statt der allgemeinen Ablehnung, bis eine neue
+    /// Anmeldung beginnt.
+    pub rejection: Option<v1::AgentSignInRejection>,
 }
 
 /// Der Bildschirm.
@@ -299,12 +303,28 @@ impl SetupScreen {
                 Ok(()) => {
                     row.progress = Progress::Ready;
                     row.refusal = None;
+                    row.rejection = None;
                 }
                 Err(found) => {
                     row.progress = Progress::SignIn;
                     row.refusal = Some(found);
                 }
             }
+        }
+    }
+
+    /// Die Anmeldung im Terminal endete, nachdem der Agent den eingefügten
+    /// Code abwies (GitHub #268): Die Zeile nennt den Grund und den Weg
+    /// weiter, auch wenn die Zeile des Laufs im Terminal mit dessen
+    /// Bildschirm verschwand. Gilt nur für eine Zeile, die noch auf die
+    /// Anmeldung wartet.
+    pub fn sign_in_rejected(&mut self, agent: &str, rejection: v1::AgentSignInRejection) {
+        if let Some(row) = self
+            .rows
+            .iter_mut()
+            .find(|row| row.agent.agent == agent && row.progress == Progress::SignIn)
+        {
+            row.rejection = Some(rejection);
         }
     }
 
@@ -343,6 +363,7 @@ impl SetupScreen {
                         progress: before.progress.clone(),
                         line: before.line.clone(),
                         refusal: before.refusal.clone(),
+                        rejection: before.rejection.clone(),
                     };
                 }
                 let source = plan::default_source(agent);
@@ -353,6 +374,7 @@ impl SetupScreen {
                     progress: Progress::Waiting,
                     line: String::new(),
                     refusal: None,
+                    rejection: None,
                 }
             })
             .collect();
@@ -922,6 +944,7 @@ impl SetupScreen {
             ));
             return Flow::Continue;
         }
+        self.rows[index].rejection = None;
         self.exit = Some(Exit::Login(self.rows[index].agent.agent.clone()));
         Flow::Done
     }

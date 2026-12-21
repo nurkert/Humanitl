@@ -489,6 +489,76 @@ final class AgentDeviceCode {
   final AgentLoginUrl? address;
 }
 
+/// Why an agent rejected a pasted sign-in code (GitHub #268), the values of
+/// `AgentSignInRejection.reason`.
+enum AgentRejectionReason {
+  /// The code is cut short: a part of it is missing.
+  incomplete,
+
+  /// The vendor did not accept the whole code: wrong, expired, already
+  /// used, or from an earlier sign-in.
+  notAccepted,
+
+  /// A reason this build does not know; the app says the code was not
+  /// taken.
+  unknown;
+
+  /// The value of [wire], [unknown] for any other.
+  static AgentRejectionReason parse(String wire) => switch (wire) {
+    'incomplete' => incomplete,
+    'not_accepted' => notAccepted,
+    _ => unknown,
+  };
+}
+
+/// What puts the agent back into a state that takes a code after a
+/// rejection (GitHub #268), the values of `AgentSignInRejection.next`.
+enum AgentRejectionNext {
+  /// The run still asks: a corrected code goes into the same run.
+  pasteAgain,
+
+  /// The run takes no code of this sign-in page any more: a new sign-in run
+  /// brings a new page. Also every value this build does not know, since a
+  /// new run always takes a code.
+  newSignIn;
+
+  /// The value of [wire], [newSignIn] for any other.
+  static AgentRejectionNext parse(String wire) =>
+      wire == 'paste_again' ? pasteAgain : newSignIn;
+}
+
+/// The last rejection of a pasted code in a sign-in run, mirror of
+/// `AgentSignInRejection` (GitHub #268): the reason, the next step and a
+/// count, never the agent's line and never the code.
+final class AgentSignInRejection {
+  /// Creates a rejection.
+  const AgentSignInRejection({
+    required this.reason,
+    required this.next,
+    required this.count,
+  });
+
+  /// Why the agent rejected the code.
+  final AgentRejectionReason reason;
+
+  /// What the person does next.
+  final AgentRejectionNext next;
+
+  /// How many rejections the run printed so far, from 1; a higher count
+  /// than at the hand-over of a code is a rejection of that code.
+  final int count;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AgentSignInRejection &&
+      other.reason == reason &&
+      other.next == next &&
+      other.count == count;
+
+  @override
+  int get hashCode => Object.hash(reason, next, count);
+}
+
 /// The step a running install or update is at, mirror of `AgentRunStep`
 /// (GitHub #247): a key and its named values. The app renders a key it knows
 /// in the interface language and shows [AgentMaintenance.progress] for any
@@ -571,6 +641,7 @@ final class AgentMaintenance {
     this.progress = '',
     this.deviceCode,
     this.step,
+    this.signInRejection,
   });
 
   /// The sandbox of the run; empty when no run was needed.
@@ -615,6 +686,11 @@ final class AgentMaintenance {
   /// (GitHub #247); null for any other run and from a background service
   /// before protocol 1.74.
   final AgentRunStep? step;
+
+  /// The last rejection of a pasted code in a sign-in run (GitHub #268);
+  /// null before any, after a sign-in that went through, for every other
+  /// run and from a background service before protocol 1.75.
+  final AgentSignInRejection? signInRejection;
 
   /// Whether the run goes on.
   bool get running => state == AgentRunState.running;
