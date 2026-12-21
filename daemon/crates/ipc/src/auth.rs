@@ -12,11 +12,13 @@
 //! ([`constant_time_eq`]). Das Token ist lokal und kurzlebig, aber es gibt
 //! keinen Grund, an dieser Stelle einen Zeitkanal offenzulassen.
 //!
-//! Die Datei entsteht mit `0600` von der ersten Zeile an: erst wird ein
-//! etwaiger Vorgänger entfernt, dann wird mit `create_new` und dem Modus
-//! angelegt. Ein „schreiben und danach `chmod`" ließe einen Augenblick, in dem
-//! der Schlüssel für andere lesbar wäre, und ein untergeschobener Symlink
-//! zeigte auf ein fremdes Ziel.
+//! Die Datei entsteht mit `0600` von der ersten Zeile an: das Token geht
+//! zuerst in eine Zwischendatei mit zufälligem Namen im selben Verzeichnis,
+//! angelegt mit `create_new` und dem Modus, und wird dann an seinen Platz
+//! umbenannt. Ein „schreiben und danach `chmod`" ließe einen Augenblick, in
+//! dem der Schlüssel für andere lesbar wäre, und ein untergeschobener Symlink
+//! zeigte auf ein fremdes Ziel. Das Umbenennen sorgt dafür, dass ein Leser die
+//! Datei vollständig oder gar nicht sieht, nie leer oder halb (#286).
 
 use std::fs::{self, OpenOptions};
 use std::io::{Read as _, Write as _};
@@ -49,13 +51,32 @@ pub const TOKEN_MODE: u32 = 0o600;
 ///
 /// [`Diagnostic`] mit `DAEMON_004`, wenn `/dev/urandom` nicht lesbar ist.
 pub fn new_token() -> Result<String, Diagnostic> {
+    random_hex::<TOKEN_BYTES>()
+}
+
+/// `N` Bytes aus `/dev/urandom`, hex.
+fn random_hex<const N: usize>() -> Result<String, Diagnostic> {
     let source = Path::new("/dev/urandom");
-    let mut bytes = [0u8; TOKEN_BYTES];
+    let mut bytes = [0u8; N];
     fs::File::open(source)
         .and_then(|mut file| file.read_exact(&mut bytes))
         .map_err(|error| io_diagnostic("read", source, &error))?;
     Ok(hex(&bytes))
 }
+
+/// So viele Zufallsbytes trägt der Name einer Zwischendatei von
+/// [`write_token`].
+const TEMP_SUFFIX_BYTES: usize = 8;
+
+/// Die Endung der Zwischendateien von [`write_token`].
+const TEMP_EXTENSION: &str = ".tmp";
+
+/// Ab diesem Alter gilt eine Zwischendatei als Rest eines abgestürzten Laufs.
+///
+/// Ein Aufruf von [`write_token`] braucht Mikrosekunden; eine Minute lässt
+/// jedem gerade laufenden Aufruf seine Datei, auch auf einem überlasteten
+/// Rechner.
+const STALE_TEMP_AGE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Kodiert Bytes als Kleinbuchstaben-Hex.
 ///
@@ -74,26 +95,117 @@ fn hex(bytes: &[u8]) -> String {
 
 /// Schreibt die Token-Datei mit `0600` und ersetzt eine vorhandene.
 ///
+/// Atomar (#286): Das Token geht in eine Zwischendatei
+/// `.<name>.<zufall>.tmp` im selben Verzeichnis und wird danach mit `rename`
+/// an seinen Platz gesetzt. Ein Leser sieht so das alte Token, keines oder das
+/// neue, aber nie eine leere oder halb geschriebene Datei; vorher lag zwischen
+/// Anlegen und Schreiben ein Augenblick, in dem die Datei leer war und ein
+/// Client mit `DAEMON_001` aufgab.
+///
+/// Was dabei sicher bleibt:
+/// - Die Zwischendatei entsteht mit `create_new` und `0600`. `create_new`
+///   (`O_CREAT|O_EXCL`) folgt keinem Symlink und scheitert an jedem
+///   vorhandenen Eintrag, statt ihn zu öffnen. Der Name trägt acht
+///   Zufallsbytes, ist also nicht vorab zu belegen, auch nicht in einem
+///   Verzeichnis, das weniger dicht ist als das geprüfte Laufzeitverzeichnis
+///   (`0700`). Läge dort doch etwas, scheiterte das Schreiben, statt fremden
+///   Inhalt zu übernehmen.
+/// - `rename` ersetzt den Eintrag am Ziel selbst und folgt keinem Symlink, der
+///   dort liegt: Ein untergeschobener Link oder eine fremde Datei wird
+///   ersetzt, nicht beschrieben.
+/// - Zwischendateien, die ein abgestürzter Vorgänger liegen ließ, werden vor
+///   dem Schreiben entfernt, sobald sie älter als eine Minute sind.
+///   Jüngere bleiben liegen: Sie können einem zweiten Aufruf gehören, der
+///   gerade schreibt. Leser sehen keine von ihnen, sie lesen nur den Namen
+///   `path`.
+///
 /// # Errors
 ///
-/// [`Diagnostic`] mit `DAEMON_004`, wenn die Datei nicht angelegt oder nicht
-/// beschrieben werden kann.
+/// [`Diagnostic`] mit `DAEMON_004`, wenn die Datei nicht angelegt, nicht
+/// beschrieben oder nicht an ihren Platz gesetzt werden kann.
 pub fn write_token(path: &Path, token: &str) -> Result<(), Diagnostic> {
-    // Ein Vorgänger kann eine fremde Datei oder ein Symlink sein; er wird
-    // entfernt, nicht überschrieben. `create_new` scheitert danach auf jeden
-    // Rest, statt ihm zu folgen.
-    match fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(io_diagnostic("replace the token file", path, &error)),
-    }
-    OpenOptions::new()
+    let (dir, prefix) = temp_prefix(path)?;
+    remove_leftover_temps(&dir, &prefix);
+    let temp = dir.join(format!(
+        "{prefix}{}{TEMP_EXTENSION}",
+        random_hex::<TEMP_SUFFIX_BYTES>()?
+    ));
+    let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(TOKEN_MODE)
-        .open(path)
-        .and_then(|mut file| file.write_all(token.as_bytes()))
-        .map_err(|error| io_diagnostic("write the token file", path, &error))
+        .open(&temp)
+        .map_err(|error| io_diagnostic("create the token file", &temp, &error))?;
+    #[cfg(test)]
+    tests::pause_after_create();
+    let written = file
+        .write_all(token.as_bytes())
+        .map_err(|error| io_diagnostic("write the token file", &temp, &error))
+        .and_then(|()| {
+            fs::rename(&temp, path)
+                .map_err(|error| io_diagnostic("replace the token file", path, &error))
+        });
+    if written.is_err() {
+        // Eine halbe Zwischendatei bleibt nicht liegen. Entfernt wird nur,
+        // was dieser Aufruf selbst angelegt hat.
+        let _ = fs::remove_file(&temp);
+    }
+    written
+}
+
+/// Verzeichnis und Namensanfang der Zwischendateien zu `path`:
+/// `.<name>.`, also versteckt und von `path` selbst verschieden.
+fn temp_prefix(path: &Path) -> Result<(PathBuf, String), Diagnostic> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| {
+            Diagnostic::builder(codes::DAEMON_004, Severity::Blocking)
+                .why(format!(
+                    "cannot write the token file {}: the path has no file name",
+                    path.display()
+                ))
+                .build()
+        })?;
+    let dir = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    Ok((dir, format!(".{name}.")))
+}
+
+/// Entfernt Zwischendateien, die ein abgestürzter Lauf liegen ließ.
+///
+/// Nur Einträge mit genau diesem Namensanfang und [`TEMP_EXTENSION`], deren
+/// eigene Änderungszeit (`symlink_metadata`, bei einem Symlink die des Links)
+/// mindestens [`STALE_TEMP_AGE`] zurückliegt. Eine jüngere Datei oder eine mit
+/// einer Zeit in der Zukunft bleibt: Sie kann einem anderen Aufruf gehören,
+/// der gerade schreibt, und ihm die Datei zu nehmen ließe ihn scheitern.
+/// `remove_file` entfernt einen Symlink selbst, nie sein Ziel. Fehler zählen
+/// nicht: Ein Rest, der bleibt, stört weder Leser noch das nächste Schreiben,
+/// dessen Name zufällig ist.
+fn remove_leftover_temps(dir: &Path, prefix: &str) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !name.starts_with(prefix) || !name.ends_with(TEMP_EXTENSION) {
+            continue;
+        }
+        let path = entry.path();
+        let stale = fs::symlink_metadata(&path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age >= STALE_TEMP_AGE);
+        if stale {
+            let _ = fs::remove_file(&path);
+        }
+    }
 }
 
 /// Wo das Paket die Units der Nutzer-Ebene ablegt (HUM-053).
@@ -372,6 +484,23 @@ mod tests {
     };
     use crate::TOKEN_METADATA_KEY;
 
+    std::thread_local! {
+        /// Was [`pause_after_create`] in diesem Thread tut; nur dieser
+        /// Thread, damit parallel laufende Tests nichts davon merken.
+        static PAUSE_AFTER_CREATE: std::cell::RefCell<Option<Box<dyn Fn()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    /// Der Haltepunkt in `write_token` zwischen Anlegen und Beschreiben der
+    /// Datei: Genau hier sah ein Leser früher die leere Datei (#286).
+    pub(super) fn pause_after_create() {
+        PAUSE_AFTER_CREATE.with(|hook| {
+            if let Some(hook) = hook.borrow().as_ref() {
+                hook();
+            }
+        });
+    }
+
     fn metadata(token: &str) -> MetadataMap {
         let mut map = MetadataMap::new();
         map.insert(
@@ -429,6 +558,172 @@ mod tests {
 
         assert_eq!(file_mode(&path).unwrap(), 0o600);
         assert_eq!(read_token(&path).unwrap(), "new");
+    }
+
+    /// Ein Leser, der die Datei abfragt, während sie immer wieder neu
+    /// geschrieben wird, sieht stets ein vollständiges Token, nie eine leere,
+    /// halbe oder fehlende Datei (#286).
+    ///
+    /// Deterministisch: Jedes Schreiben hält nach dem Anlegen der Datei an
+    /// ([`pause_after_create`]), bis der Leser zwei weitere Abfragen beendet
+    /// hat, also mindestens eine, die ganz in die Pause fiel. Mit dem alten
+    /// Ablauf (Vorgänger entfernen, mit `create_new` anlegen, dann schreiben)
+    /// liegt in dieser Pause eine leere Datei an `path`, und der Leser sieht
+    /// sie bei jedem Lauf.
+    #[test]
+    fn a_polling_reader_never_sees_an_empty_or_partial_token() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+
+        const WRITES: usize = 200;
+        let deadline = Instant::now() + Duration::from_secs(20);
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("token");
+        let tokens: Vec<String> = (0..WRITES).map(|_| new_token().unwrap()).collect();
+        write_token(&path, &tokens[0]).unwrap();
+
+        let reads = Arc::new(AtomicUsize::new(0));
+        let done = Arc::new(AtomicBool::new(false));
+        let reader = {
+            let path = path.clone();
+            let (reads, done) = (Arc::clone(&reads), Arc::clone(&done));
+            std::thread::spawn(move || {
+                let mut bad = Vec::new();
+                while !done.load(Ordering::Acquire) && Instant::now() < deadline {
+                    // Ohne Blick auf die Units: Die Schleife soll so dicht
+                    // wie möglich abfragen.
+                    match super::read_token_with(&path, &FixAction::InstallService) {
+                        Ok(token) if token.len() == TOKEN_BYTES * 2 => {}
+                        Ok(token) => bad.push(format!("partial token {token:?}")),
+                        Err(error) => bad.push(error.why),
+                    }
+                    reads.fetch_add(1, Ordering::AcqRel);
+                    if !bad.is_empty() {
+                        break;
+                    }
+                }
+                // Hört der Leser auf, endet auch jede Pause des Schreibers
+                // sofort, statt bis zur Frist zu warten.
+                done.store(true, Ordering::Release);
+                bad
+            })
+        };
+
+        // Die Pause: bis der Leser zwei Abfragen mehr beendet hat, oder bis
+        // er aufgehört hat. Nie länger als die Frist.
+        let wait_for_reader = {
+            let reads = Arc::clone(&reads);
+            let done = Arc::clone(&done);
+            move |extra: usize| {
+                let target = reads.load(Ordering::Acquire) + extra;
+                while reads.load(Ordering::Acquire) < target && !done.load(Ordering::Acquire) {
+                    assert!(Instant::now() < deadline, "the reader stalled");
+                    std::thread::yield_now();
+                }
+            }
+        };
+        // Der Start: Der Leser hat eine Abfrage beendet, bevor geschrieben
+        // wird.
+        wait_for_reader(1);
+        let hook = wait_for_reader.clone();
+        PAUSE_AFTER_CREATE.with(|slot| *slot.borrow_mut() = Some(Box::new(move || hook(2))));
+        let before = reads.load(Ordering::Acquire);
+        let mut writes = 0usize;
+        for token in &tokens[1..] {
+            if done.load(Ordering::Acquire) {
+                break;
+            }
+            write_token(&path, token).unwrap();
+            writes += 1;
+        }
+        PAUSE_AFTER_CREATE.with(|slot| *slot.borrow_mut() = None);
+        let overlapping = reads.load(Ordering::Acquire) - before;
+        done.store(true, Ordering::Release);
+        let bad = reader.join().unwrap();
+
+        assert!(
+            bad.is_empty(),
+            "after {overlapping} reads during {writes} writes the reader saw {bad:?}"
+        );
+        assert_eq!(writes, WRITES - 1, "the reader stopped early");
+        assert!(
+            overlapping >= 2 * writes,
+            "only {overlapping} reads overlapped {writes} writes"
+        );
+        assert_eq!(read_token(&path).unwrap(), tokens[WRITES - 1]);
+        assert_eq!(file_mode(&path).unwrap(), 0o600);
+    }
+
+    /// Zwischendateien eines abgestürzten Laufs verschwinden beim nächsten
+    /// Schreiben, sobald sie älter als `STALE_TEMP_AGE` sind. Junge bleiben,
+    /// denn sie können einem Aufruf gehören, der gerade schreibt; ein junger
+    /// Symlink bleibt samt Ziel unberührt. Fremde Einträge bleiben, und das
+    /// Schreiben selbst lässt keine Zwischendatei zurück.
+    #[test]
+    fn only_stale_leftover_temporary_files_are_removed() {
+        use std::time::{Duration, SystemTime};
+
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let victim = outside.path().join("victim");
+        fs::write(&victim, "keep").unwrap();
+        let path = dir.path().join("token");
+
+        let stale = dir.path().join(".token.0123456789abcdef.tmp");
+        fs::write(&stale, "dead").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&stale)
+            .unwrap()
+            .set_modified(SystemTime::now() - super::STALE_TEMP_AGE - Duration::from_secs(5))
+            .unwrap();
+        fs::write(dir.path().join(".token.fedcba9876543210.tmp"), "busy").unwrap();
+        std::os::unix::fs::symlink(&victim, dir.path().join(".token.feed.tmp")).unwrap();
+        fs::write(dir.path().join("daemon.log"), "other").unwrap();
+        fs::write(dir.path().join(".other.1.tmp"), "other").unwrap();
+
+        write_token(&path, "cafe").unwrap();
+
+        let mut names: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                ".other.1.tmp",
+                ".token.fedcba9876543210.tmp",
+                ".token.feed.tmp",
+                "daemon.log",
+                "token"
+            ]
+        );
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+        assert_eq!(read_token(&path).unwrap(), "cafe");
+        assert_eq!(file_mode(&path).unwrap(), 0o600);
+    }
+
+    /// Ein Symlink an der Stelle des Tokens wird ersetzt, nicht verfolgt: Sein
+    /// Ziel behält seinen Inhalt, an der Stelle liegt danach eine eigene Datei
+    /// mit `0600`.
+    #[test]
+    fn a_symlink_at_the_token_path_is_replaced_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let victim = outside.path().join("victim");
+        fs::write(&victim, "keep").unwrap();
+        let path = dir.path().join("token");
+        std::os::unix::fs::symlink(&victim, &path).unwrap();
+
+        write_token(&path, "cafe").unwrap();
+
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+        assert!(fs::symlink_metadata(&path).unwrap().is_file());
+        assert_eq!(file_mode(&path).unwrap(), 0o600);
+        assert_eq!(read_token(&path).unwrap(), "cafe");
     }
 
     /// Der Vorschlag für „kein Daemon" folgt den Units auf der Platte

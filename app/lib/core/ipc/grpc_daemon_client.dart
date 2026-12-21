@@ -1360,8 +1360,10 @@ class GrpcDaemonClient implements DaemonClient {
     }
     try {
       final String token = File(tokenPath).readAsStringSync().trim();
-      // Der Daemon legt die Datei erst an und beschreibt sie danach
-      // (`auth::write_token`): Eine leere Datei ist ein Token unterwegs.
+      // Seit #286 setzt `auth::write_token` die Datei atomar an ihren Platz.
+      // Eine leere Datei kommt nur noch von einem älteren Dienst neben einem
+      // neueren Client, der sie erst anlegt und danach beschreibt: Sie ist
+      // ein Token unterwegs.
       return token.isEmpty
           ? _TokenAbsent('token file $tokenPath is empty')
           : _TokenReady(token);

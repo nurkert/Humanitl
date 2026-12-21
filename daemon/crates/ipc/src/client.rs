@@ -196,9 +196,13 @@ pub fn trusted_token(paths: &Paths) -> Result<String, Diagnostic> {
 enum TokenState {
     /// Geprüft und gelesen.
     Ready(String),
-    /// Das Laufzeitverzeichnis ist geprüft, das Token fehlt aber oder ist noch
-    /// leer: `auth::write_token` legt die Datei an und schreibt erst danach.
-    /// Ein Weckruf kann das ändern.
+    /// Das Laufzeitverzeichnis ist geprüft, das Token fehlt aber oder ist
+    /// leer. Ein Weckruf kann das ändern. Seit #286 setzt `auth::write_token`
+    /// die Datei atomar an ihren Platz, ein Dienst dieser Version hinterlässt
+    /// also nie eine leere Datei; ein älterer Dienst neben einem neueren
+    /// Client (Paket und `AppImage`) legt sie aber noch an und schreibt erst
+    /// danach. Darum wartet der Client auch auf eine leere Datei, bis die Frist
+    /// abläuft, und meldet dann `DAEMON_001`.
     Absent(Diagnostic),
     /// Alles andere, auch ein fehlendes Laufzeitverzeichnis: Darin liegt kein
     /// Socket, den ein Weckruf erreichte.
