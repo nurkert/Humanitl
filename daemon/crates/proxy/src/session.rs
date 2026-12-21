@@ -24,12 +24,42 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use humanitl_config::{AskMode, LlmConfig};
-use humanitl_core::{InterceptPause, ResumeReason};
+use humanitl_core::{BodyRecording, InterceptPause, ResumeReason};
 
 use crate::llm_alias::LlmAliasTarget;
 use crate::llm_warnings::LlmWarningMemory;
 
-/// Die drei Werte, die eine Sitzung mitbringt.
+/// Die Art einer Sitzung (GitHub #281).
+///
+/// Der Sandbox-Dienst nennt sie beim Start ([`SessionSettings::set`]); der
+/// Handler liest sie, wenn er einen Flow seiner Sitzung zuordnet, und setzt
+/// danach [`humanitl_core::Flow::bodies`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SessionKind {
+    /// Eine Sitzung mit Projekt: ein Agent oder ein eigener Befehl.
+    #[default]
+    Project,
+    /// Die Wartung des Agent-Depots: Installation, Update, Anmeldung,
+    /// Konfiguration, und der Export der Zugangsdaten nach einer Anmeldung.
+    /// Sie spricht mit den Anmelde- und Token-Endpunkten des Herstellers; was
+    /// dort hin und her geht, sind Kontodaten und nichts, was die Arbeit
+    /// eines Agenten zeigt. Ihre Flüsse werden deshalb ohne Bodies
+    /// aufgezeichnet.
+    Maintenance,
+}
+
+impl SessionKind {
+    /// Wie die Aufzeichnung die Bodies eines Flows dieser Sitzung behandelt.
+    #[must_use]
+    pub const fn bodies(self) -> BodyRecording {
+        match self {
+            Self::Project => BodyRecording::Kept,
+            Self::Maintenance => BodyRecording::Dropped,
+        }
+    }
+}
+
+/// Die Werte, die eine Sitzung mitbringt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionState {
     /// Wo gefragt wird (`hold.ask_mode`).
@@ -50,6 +80,10 @@ pub struct SessionState {
     /// abgelehnt ([`crate::llm_alias`]). [`SessionState::for_config`] setzt
     /// es nie; der Aufrufer nennt es mit [`SessionState::with_llm_alias`].
     pub llm_alias: Option<LlmAliasTarget>,
+    /// Die Art der Sitzung (GitHub #281). [`SessionState::for_config`] setzt
+    /// [`SessionKind::Project`]; die Wartung nennt sich mit
+    /// [`SessionState::for_maintenance`].
+    pub kind: SessionKind,
 }
 
 impl SessionState {
@@ -71,7 +105,22 @@ impl SessionState {
             },
             llm,
             llm_alias: None,
+            kind: SessionKind::Project,
         }
+    }
+
+    /// Derselbe Zustand für eine Sitzung dieser Art (GitHub #281).
+    #[must_use]
+    pub const fn with_kind(mut self, kind: SessionKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// Derselbe Zustand für die Wartung des Agent-Depots:
+    /// [`SessionKind::Maintenance`] (GitHub #281).
+    #[must_use]
+    pub const fn for_maintenance(self) -> Self {
+        self.with_kind(SessionKind::Maintenance)
     }
 
     /// Derselbe Zustand mit dem Ziel des reservierten Namens für diesen
@@ -158,6 +207,16 @@ impl SessionSettings {
     #[must_use]
     pub fn llm_alias(&self) -> Option<LlmAliasTarget> {
         self.get().llm_alias
+    }
+
+    /// Wie die Aufzeichnung die Bodies eines Flows behandelt, der jetzt
+    /// ankommt: aus der Art der Sitzung, die gerade gilt (GitHub #281).
+    #[must_use]
+    pub fn bodies(&self) -> BodyRecording {
+        self.state
+            .read()
+            .map_or_else(|poisoned| poisoned.into_inner().kind, |state| state.kind)
+            .bodies()
     }
 
     /// Setzt den Stand für die Sitzung, die gerade startet.

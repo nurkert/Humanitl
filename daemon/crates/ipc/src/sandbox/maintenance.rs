@@ -985,12 +985,14 @@ impl Inner {
         config: &Config,
         session_rules: Vec<humanitl_core::rule::Rule>,
     ) -> Result<Vec<RuleId>, Diagnostic> {
+        // A maintenance session keeps no bodies in the recording (GitHub
+        // #281): the proxy reads the kind when it assigns a flow to the
+        // session.
         if let Some(settings) = self.settings.as_ref() {
-            settings.set(SessionState::for_config(
-                config.hold.ask_mode,
-                config.hold.timeout_secs,
-                None,
-            ));
+            settings.set(
+                SessionState::for_config(config.hold.ask_mode, config.hold.timeout_secs, None)
+                    .for_maintenance(),
+            );
         }
         let Some(store) = self.rules.as_ref() else {
             return Ok(Vec::new());
@@ -1321,6 +1323,76 @@ mod tests {
         let address = code.address.unwrap();
         assert!(!address.url.contains("sekret-236-value"), "{address:?}");
         assert!(address.openable);
+    }
+
+    /// A maintenance session names its kind to the proxy, and so keeps no
+    /// bodies in the recording (GitHub #281); every run of the depot
+    /// (install, update, sign-in, configuration) goes through
+    /// `apply_run_rules`.
+    ///
+    /// Mutation proof: without `.for_maintenance()` there the settings
+    /// keep `BodyRecording::Kept`, and this test is red.
+    #[test]
+    fn a_maintenance_session_keeps_no_bodies() {
+        use humanitl_core::BodyRecording;
+
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Arc::new(crate::sandbox::SessionSettings::default());
+        let service = SandboxService::new(
+            crate::session::SessionResolver::for_config(
+                humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+                    "HOME",
+                    dir.path().display().to_string(),
+                )])),
+                Config::default(),
+            ),
+            humanitl_core::SessionId::new(),
+            crate::sandbox::SandboxPorts::none().with_settings(Arc::clone(&settings)),
+        );
+        assert_eq!(settings.bodies(), BodyRecording::Kept);
+        service
+            .inner
+            .apply_run_rules(&Config::default(), Vec::new())
+            .unwrap();
+        assert_eq!(settings.bodies(), BodyRecording::Dropped);
+    }
+
+    /// The start of a project after a maintenance session takes the kind
+    /// back (GitHub #281): its resolution goes through `apply_resolved`,
+    /// which installs a fresh `SessionState` of kind `Project`, and the
+    /// project's flows record their bodies again.
+    ///
+    /// Mutation proof: `apply_resolved` with `.for_maintenance()` on its
+    /// `SessionState`, and the last assertion is red.
+    #[test]
+    fn a_project_start_after_maintenance_records_bodies_again() {
+        use humanitl_core::BodyRecording;
+
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let settings = Arc::new(crate::sandbox::SessionSettings::default());
+        let service = SandboxService::new(
+            crate::session::SessionResolver::for_config(
+                humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+                    "HOME",
+                    dir.path().display().to_string(),
+                )])),
+                Config::default(),
+            ),
+            humanitl_core::SessionId::new(),
+            crate::sandbox::SandboxPorts::none().with_settings(Arc::clone(&settings)),
+        );
+        service
+            .inner
+            .apply_run_rules(&Config::default(), Vec::new())
+            .unwrap();
+        assert_eq!(settings.bodies(), BodyRecording::Dropped);
+        service
+            .inner
+            .apply_session(&crate::v1::sandbox_request::Start::default(), Some(project))
+            .expect("the project start resolves");
+        assert_eq!(settings.bodies(), BodyRecording::Kept);
     }
 
     /// Was eine vorbereitete Sitzung oder ein Depot auf der Platte braucht.

@@ -822,6 +822,31 @@ pub struct InvalidTransition {
     pub input: &'static str,
 }
 
+/// Ob die Aufzeichnung die Bodies eines Flows behält (GitHub #281).
+///
+/// Entschieden wird einmal, wenn der Flow seiner Sitzung zugeordnet wird,
+/// aus der Art dieser Sitzung; danach reist die Antwort mit dem Flow, damit
+/// Anfrage und Antwort nie verschieden behandelt werden. Ohne Bodies bleiben
+/// Methode, Host, Pfad, Kopfzeilen, Status, Größen und Zeiten in der
+/// Aufzeichnung; `messages.body_inline` und `messages.blob_sha256` bleiben
+/// leer, und `messages.size` nennt weiter die volle Länge.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum BodyRecording {
+    /// Die Bodies werden aufgezeichnet wie immer.
+    #[default]
+    Kept,
+    /// Kein Body wird aufgezeichnet, weder in der Datenbank noch als Datei.
+    Dropped,
+}
+
+impl BodyRecording {
+    /// Wahr, wenn die Bodies aufgezeichnet werden.
+    #[must_use]
+    pub const fn keeps_bodies(self) -> bool {
+        matches!(self, Self::Kept)
+    }
+}
+
 /// Ein Flow mit allem, was der Daemon über ihn weiß.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Flow {
@@ -860,6 +885,13 @@ pub struct Flow {
     /// bearbeitete Fassung, deren zweiter Scan kein solches Geheimnis mehr
     /// findet, kommt daran vorbei. Vorgabe ist `None`: ohne Scan keine Sperre.
     pub send_refusal: Option<Diagnostic>,
+    /// Ob die Aufzeichnung die Bodies dieses Flows behält (GitHub #281).
+    ///
+    /// Wie [`Flow::allow_private`] eine Eigenschaft, die mit dem Flow reist:
+    /// Der Handler setzt sie, wenn er den Flow seiner Sitzung zuordnet, aus
+    /// der Art der Sitzung, und jeder Mitschnitt des Flows liest sie. Vorgabe
+    /// ist [`BodyRecording::Kept`].
+    pub bodies: BodyRecording,
 }
 
 impl Flow {
@@ -880,6 +912,7 @@ impl Flow {
             history: vec![(received_at, "received")],
             allow_private: false,
             send_refusal: None,
+            bodies: BodyRecording::Kept,
         }
     }
 

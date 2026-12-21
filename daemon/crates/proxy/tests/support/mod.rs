@@ -54,7 +54,7 @@ use humanitl_proxy::{
     AskPipeline, AsyncStream, ClientTls, ConnectionContext, Direct, Egress, FlowHandler,
     FlowPipeline, HandlerPorts, HoldQueue, MetaEndpoint, MetaStatus, PassthroughPipeline,
     ProxyCore, ProxyLimits, ResolveError, Resolver, ResolverPort, RulesPipeline, Scanner,
-    SecondScan, SessionSettings, SessionState, TrustAnchors, Upstream,
+    SecondScan, SessionKind, SessionSettings, SessionState, TrustAnchors, Upstream,
 };
 use humanitl_recorder::{Recorder, RecorderSettings, SessionMeta};
 use hyper::body::Incoming;
@@ -318,6 +318,9 @@ pub struct ProxyBuilder {
     /// `hold.ask_mode` der Sitzung, für Halte-Pipeline, Handler und
     /// Meta-Endpunkt (HUM-512).
     ask_mode: humanitl_config::AskMode,
+    /// Die Art der Sitzung, die der Handler beim Zuordnen eines Flows liest
+    /// (GitHub #281).
+    session_kind: SessionKind,
 }
 
 impl Default for ProxyBuilder {
@@ -348,6 +351,7 @@ impl Default for ProxyBuilder {
             restart: None,
             egress: None,
             ask_mode: humanitl_config::AskMode::Ui,
+            session_kind: SessionKind::Project,
         }
     }
 }
@@ -511,6 +515,12 @@ impl ProxyBuilder {
     /// steht `llm.humanitl.internal` fuer ihn.
     pub fn llm_endpoint(mut self, endpoint: &str) -> Self {
         self.llm_endpoint = Some(url::Url::parse(endpoint).unwrap());
+        self
+    }
+
+    /// Die Art der Sitzung, mit der der Proxy startet (GitHub #281).
+    pub fn session_kind(mut self, kind: SessionKind) -> Self {
+        self.session_kind = kind;
         self
     }
 
@@ -715,6 +725,17 @@ impl ProxyBuilder {
                 Arc::clone(&rules),
             ))
         });
+        let settings = Arc::new(
+            SessionSettings::new(
+                SessionState::for_config(self.ask_mode, 30, None)
+                    .with_llm_alias(&humanitl_config::LlmConfig {
+                        endpoint: self.llm_endpoint.clone(),
+                        ..humanitl_config::LlmConfig::default()
+                    })
+                    .with_kind(self.session_kind),
+            )
+            .with_pause(Arc::clone(&pause)),
+        );
         let handler = FlowHandler::with_ports(
             Arc::clone(&queue),
             pipeline,
@@ -725,17 +746,7 @@ impl ProxyBuilder {
                 scanner,
                 recorder: recorder.clone(),
                 meta,
-                settings: Some(Arc::new(
-                    SessionSettings::new(
-                        SessionState::for_config(self.ask_mode, 30, None).with_llm_alias(
-                            &humanitl_config::LlmConfig {
-                                endpoint: self.llm_endpoint.clone(),
-                                ..humanitl_config::LlmConfig::default()
-                            },
-                        ),
-                    )
-                    .with_pause(Arc::clone(&pause)),
-                )),
+                settings: Some(Arc::clone(&settings)),
             },
         );
 
@@ -759,6 +770,7 @@ impl ProxyBuilder {
             recorder,
             rules_store: store,
             pause,
+            settings,
             data_dir,
             tmp,
         }
@@ -784,6 +796,9 @@ pub struct Proxy {
     /// Die Pause des Abfangens dieser Sitzung (HUM-407). Im Daemon setzt sie
     /// nur der gRPC-Dienst; der Test steht an seiner Stelle.
     pub pause: Arc<InterceptPause>,
+    /// Die Einstellungen der Sitzung, die der Handler liest; im Daemon
+    /// schreibt sie der Sandbox-Dienst bei jedem Start (GitHub #281).
+    pub settings: Arc<SessionSettings>,
     data_dir: PathBuf,
     tmp: TempDir,
 }

@@ -33,7 +33,7 @@ use humanitl_core::diagnostics::codes::{
 use humanitl_core::{
     Action, AnswerRefused, Authority, BlockReason, BodyRef, Decision, DecisionSource, Diagnostic,
     Finding, FixAction, Flow, FlowEvent, FlowId, FlowState, HeaderMap, HostName, HostPattern,
-    HttpRequest, InvalidTransition, Matcher, Method, Rule, RuleId, Scheme, Severity,
+    HttpRequest, InvalidTransition, Matcher, Method, Rule, RuleId, Scheme, SessionId, Severity,
     TransitionInput, UpstreamError, block_response, failed_response, path_prefix_is_valid,
 };
 use humanitl_recorder::{Dir, Recorder};
@@ -722,12 +722,7 @@ impl FlowHandler {
             connect_headers.clone(),
             BodyRef::empty(),
         );
-        let mut flow = Flow::new(
-            FlowId::new(),
-            meta.session,
-            SystemTime::now(),
-            request.clone(),
-        );
+        let mut flow = self.new_flow(meta.session, request.clone());
         let report = self.inner.scanner.scan(&request, &[]);
         let mut record = FlowRecord::new(&flow, meta);
         record.findings_truncated = report.truncated;
@@ -740,12 +735,12 @@ impl FlowHandler {
         if let Some(recorder) = self.inner.recorder.as_ref() {
             recorder.set_flow_error(flow.id, &tls_observe::flow_error(failure));
         }
-        if let Some(recorder) = self.inner.recorder.as_ref()
+        if let Some(recorder) = self.recorder_of(&flow)
             && !report.findings.is_empty()
         {
             recorder.store_findings(flow.id, &report.findings);
         }
-        self.record_message(flow.id, Dir::Request, &request.headers, Bytes::new())
+        self.record_message(&flow, Dir::Request, &request.headers, Bytes::new())
             .await;
         log_findings(&flow, &report.findings, report.truncated);
         if self
@@ -913,19 +908,14 @@ impl FlowHandler {
         let body_ref = self.body_ref(&body_bytes, head.content_type.as_deref());
         let request = head.into_request(body_ref);
 
-        let mut flow = Flow::new(
-            FlowId::new(),
-            meta.session,
-            SystemTime::now(),
-            request.clone(),
-        );
+        let mut flow = self.new_flow(meta.session, request.clone());
         in_flight.cover(flow.id);
         self.inner.queue.publish(flow.received_event());
         // Der Body ist gepuffert und die Zeile des Flows steht (das `Received`
         // oben ging durch die Aufzeichnung): jetzt, und nicht später, wird die
         // Anfrage aufgezeichnet. Später hieße: nach einer Entscheidung, und
         // dann fehlte gerade die Anfrage, die jemand abgelehnt hat.
-        self.record_message(flow.id, Dir::Request, &request.headers, body_bytes.clone())
+        self.record_message(&flow, Dir::Request, &request.headers, body_bytes.clone())
             .await;
         if let Err(response) = self.analyze(&mut flow, &meta, &request, &body_bytes) {
             return response;
@@ -1000,7 +990,7 @@ impl FlowHandler {
     ) -> Response<ResponseBody> {
         let cap = self.inner.limits.body_cap_bytes;
         let hard_block = self.inner.limits.hard_block_checksum_secrets;
-        let mut flow = Flow::new(FlowId::new(), meta.session, SystemTime::now(), request);
+        let mut flow = self.new_flow(meta.session, request);
         let grant = if hard_block {
             None
         } else {
@@ -1021,7 +1011,7 @@ impl FlowHandler {
         // Der Scan sieht Kopf, Query und Kopfzeilen, nicht den Rumpf.
         let report = self.inner.scanner.scan(&request, &[]);
         log_findings(&flow, &report.findings, true);
-        if let Some(recorder) = self.inner.recorder.as_ref()
+        if let Some(recorder) = self.recorder_of(&flow)
             && !report.findings.is_empty()
         {
             recorder.store_findings(flow.id, &report.findings);
@@ -1081,9 +1071,7 @@ impl FlowHandler {
         meta: &ConnectionContext,
     ) -> Response<ResponseBody> {
         let sink = self
-            .inner
-            .recorder
-            .as_ref()
+            .recorder_of(&flow)
             .map(|recorder| recorder.begin_request(flow.id, &request.headers));
         let idle = self.inner.limits.body_timeout;
         let (body, progress) = body::streamed_request(prefix, rest, sink, idle, Some(in_flight));
@@ -1188,7 +1176,7 @@ impl FlowHandler {
                 // an ihrer Stelle: Die History zeigt beide, sonst ließe sich
                 // nicht mehr sehen, was der Mensch geändert hat.
                 self.record_message(
-                    flow.id,
+                    &flow,
                     Dir::RequestEdited,
                     &edited.headers,
                     edited_body.clone(),
@@ -1421,7 +1409,7 @@ impl FlowHandler {
             headers.clone(),
             BodyRef::from_bytes(body.clone()),
         );
-        let mut flow = Flow::new(FlowId::new(), conn.session, SystemTime::now(), request);
+        let mut flow = self.new_flow(conn.session, request);
         // Erst abschließen, dann anlegen. `Flow::answer` prüft die Anfrage
         // **dieses** Flusses; sie ist der einzige Weg von `Received` nach
         // `Recorded` ohne Entscheidung. Scheitert sie, ist die Weiche zum
@@ -1453,7 +1441,7 @@ impl FlowHandler {
         recorder.apply(&flow.received_event());
         recorder.apply(&closed);
         recorder.set_meta_answer(flow.id, status);
-        self.record_message(flow.id, Dir::Request, headers, body)
+        self.record_message(&flow, Dir::Request, headers, body)
             .await;
     }
 
@@ -1486,7 +1474,7 @@ impl FlowHandler {
         log_findings(flow, &report.findings, truncated);
         // Ohne Fund gibt es nichts aufzuschreiben: Die Zahl der Funde trägt
         // die Zeile des Flows ohnehin, und sie ist dann null.
-        if let Some(recorder) = self.inner.recorder.as_ref()
+        if let Some(recorder) = self.recorder_of(flow)
             && !report.findings.is_empty()
         {
             recorder.store_findings(flow.id, &report.findings);
@@ -1544,16 +1532,40 @@ impl FlowHandler {
         Ok(())
     }
 
+    /// Ein neuer Flow, seiner Sitzung zugeordnet (GitHub #281).
+    ///
+    /// Hier entscheidet sich aus der Art der Sitzung, die gerade gilt
+    /// ([`SessionSettings::bodies`]), ob die Aufzeichnung die Bodies des
+    /// Flows behält; danach reist die Antwort mit dem Flow
+    /// ([`Flow::bodies`]). Ohne Einstellungen der Sitzung bleiben sie.
+    fn new_flow(&self, session: SessionId, request: HttpRequest) -> Flow {
+        let mut flow = Flow::new(FlowId::new(), session, SystemTime::now(), request);
+        if let Some(settings) = self.inner.settings.as_ref() {
+            flow.bodies = settings.bodies();
+        }
+        flow
+    }
+
+    /// Die Aufzeichnung für die Nachrichten dieses Flows: ohne Bodies, wenn
+    /// seine Sitzung keine behält (GitHub #281).
+    fn recorder_of(&self, flow: &Flow) -> Option<Recorder> {
+        self.inner
+            .recorder
+            .as_ref()
+            .map(|recorder| recorder.with_bodies(flow.bodies))
+    }
+
     /// Zeichnet eine vollständig gepufferte Nachricht auf.
     ///
     /// Ohne Aufzeichnung geschieht nichts. Scheitert sie, ist das ein Befund am
     /// Flow und kein Grund, die Anfrage anzuhalten: Der Mensch sieht die Lücke
     /// an derselben Stelle wie den Flow, um den es geht
     /// (`backlog/CONVENTIONS.md` 4.13).
-    async fn record_message(&self, flow: FlowId, dir: Dir, headers: &HeaderMap, body: Bytes) {
-        let Some(recorder) = self.inner.recorder.as_ref() else {
+    async fn record_message(&self, flow: &Flow, dir: Dir, headers: &HeaderMap, body: Bytes) {
+        let Some(recorder) = self.recorder_of(flow) else {
             return;
         };
+        let flow = flow.id;
         if let Err(error) = recorder.store_message(flow, dir, headers, body).await {
             let diagnostic = error.into_diagnostic();
             tracing::warn!(
@@ -1713,9 +1725,7 @@ impl FlowHandler {
                 // Die History soll zeigen, was ankam, nicht was auf der
                 // Leitung zwischen Proxy und Ziel stand.
                 let sink = self
-                    .inner
-                    .recorder
-                    .as_ref()
+                    .recorder_of(&flow)
                     .map(|recorder| recorder.begin_response(flow.id, &parts.headers));
                 // Der Tee reicht die Antwort ungepuffert durch, schiebt jedes
                 // Stück in den Mitschnitt und schließt den Flow beim letzten
@@ -1815,7 +1825,7 @@ impl FlowHandler {
         reason: BlockReason,
         diagnostic: Option<Diagnostic>,
     ) -> Response<ResponseBody> {
-        let mut flow = Flow::new(FlowId::new(), meta.session, SystemTime::now(), request);
+        let mut flow = self.new_flow(meta.session, request);
         self.inner
             .queue
             .registry()

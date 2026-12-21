@@ -22,6 +22,11 @@
 //!   Task, Panic, ein `?` auf dem Weg. Auch dann wird geschrieben, was bis
 //!   dahin durchlief, ebenfalls mit `truncated = 1`.
 //!
+//! Ein Mitschnitt ohne Bodies ([`BodyRecording::Dropped`], GitHub #281)
+//! zählt nur die Bytes: kein Puffer, keine Temp-Datei, keine Prüfsumme. Er
+//! endet wie jeder andere mit einer Zeile, nur ohne `body_inline` und
+//! `blob_sha256`.
+//!
 //! Der dritte Weg ist der Grund für `Drop`. Ohne ihn verschwände ein
 //! angefangener Antwortkörper spurlos: keine Zeile, kein `truncated`, kein
 //! Befund — und die Zusage „alles wird aufgezeichnet" wäre still gebrochen
@@ -36,7 +41,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use humanitl_core::{BodyRef, FlowId, HeaderMap, SecretMasks};
+use humanitl_core::{BodyRecording, BodyRef, FlowId, HeaderMap, SecretMasks};
 use sha2::{Digest as _, Sha256};
 
 use crate::blob::BlobStore;
@@ -70,6 +75,8 @@ pub struct ResponseSink {
     truncated: bool,
     failed: Option<RecorderError>,
     done: bool,
+    /// Ob Bodies geschrieben werden (GitHub #281).
+    bodies: BodyRecording,
 }
 
 impl core::fmt::Debug for ResponseSink {
@@ -139,7 +146,14 @@ impl ResponseSink {
             truncated: false,
             failed: None,
             done: false,
+            bodies: BodyRecording::Kept,
         }
+    }
+
+    /// Derselbe Mitschnitt, der Bodies nach `bodies` behandelt (GitHub #281).
+    pub(crate) const fn with_bodies(mut self, bodies: BodyRecording) -> Self {
+        self.bodies = bodies;
+        self
     }
 
     /// Nimmt ein Stück des Antwortkörpers auf.
@@ -156,7 +170,7 @@ impl ResponseSink {
         self.size = self
             .size
             .saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
-        if self.failed.is_some() {
+        if self.failed.is_some() || !self.bodies.keeps_bodies() {
             return;
         }
 
@@ -283,7 +297,11 @@ impl ResponseSink {
             return Err(err);
         }
 
-        let sha256: [u8; 32] = core::mem::take(&mut self.hasher).finalize().into();
+        let sha256: [u8; 32] = if self.bodies.keeps_bodies() {
+            core::mem::take(&mut self.hasher).finalize().into()
+        } else {
+            crate::NOT_RECORDED
+        };
         let (inline, blob, reservation) = match self.spill.take() {
             Some((file, path)) => {
                 // Der Blob wird angemeldet, bevor er entsteht: sonst könnte ein
@@ -294,11 +312,12 @@ impl ResponseSink {
                 self.blobs.put_temp(&sha256, file, &path)?;
                 (None, Some(sha256), Some(Arc::new(held)))
             }
-            None => (
+            None if self.bodies.keeps_bodies() => (
                 Some(Bytes::from(core::mem::take(&mut self.buffer))),
                 None,
                 None,
             ),
+            None => (None, None, None),
         };
 
         let write = MessageWrite {

@@ -118,7 +118,7 @@ pub use crate::resolver::{
 };
 pub use crate::rules_store::{Origin, ReloadReport, RulesStore, StoredRule};
 pub use crate::self_update::{SelfUpdate, UpdateSource};
-pub use crate::session::{SessionSettings, SessionState};
+pub use crate::session::{SessionKind, SessionSettings, SessionState};
 pub use crate::tls_observe::{
     HandshakeWatch, TlsFailure, ToolHint, classify, diagnostic_for, tool_hint,
 };

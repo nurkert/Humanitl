@@ -25,7 +25,10 @@ your rule set (your own rules, or the bundled ones you left switched on). Approv
 proxy forwards upstream. Requests an `allow` rule matches and calls to the declared LLM host go
 without a hold. "Both are recorded" holds while the recorder works: during a recording outage
 (HUM-250) traffic continues unrecorded, and every client is told so
-([section 5.6](#56-other-known-limits), item 12). The one deliberate exception to "you, at the
+([section 5.6](#56-other-known-limits), item 12). In the maintenance sessions of agents
+installed in isolation (install, update, login, configuration) "recorded" means without bodies:
+method, host, path, headers, status, sizes and times, but no request or response body (#281,
+[maintenance sessions in the recording](#maintenance-sessions-in-the-recording-281)). The one deliberate exception to "you, at the
 moment the request waited for your decision" is the pause of decisions (HUM-407,
 [section 6](#pausing-decisions)): for as long as you keep it on, a request that would wait for you
 goes out at once. You switch it on over the background service socket only, it is visible and logged,
@@ -260,6 +263,31 @@ vendor's setting (`AGENT_014`). A configuration run lays its changed copy aside,
 changed file with the keys that run commands highlighted (for Claude Code `hooks`, `apiKeyHelper`,
 `statusLine`, `mcpServers`, `env`), and replaces `config/` in one step only after the person
 confirms (`AGENT_019` otherwise); the credential file never travels this way.
+
+#### Maintenance sessions in the recording (#281)
+
+The maintenance sessions of agents installed in isolation (install, update, login and
+configuration, and the export of the credentials after a login) keep no bodies in the recording.
+Their requests go to the vendors' download, sign-in and token endpoints; what they exchange is
+account material and shows nothing of an agent's work. Each of their flows is recorded with
+method, host, path (masked as everywhere), headers, status, sizes and times; `body_inline` and
+the reference into the blob store stay empty, and no body file is written, not even a temporary
+one. A finding in the body keeps its kind, place and the hash of the value, but not the start of
+the value that other findings show. The proxy decides this when it assigns a flow to its session, from the kind of the session
+the background service started, never from a host name; a session with a project records bodies
+as before. Bodies that an earlier version recorded for such sessions are removed once, by a
+migration of the recording at the next start of the background service, together with the start
+of the value in their body findings and the body files no other row still names. The recording
+database overwrites what it deletes (`secure_delete`), and after that migration the background
+service folds its write-ahead log into the database and truncates it, so the removed bodies are
+not left in free pages or in the log. *Limit:* the recording does not
+store which sandbox a flow came from, so this removal recognises an old maintenance flow only
+when the background service started no project between its own start and stop. Old maintenance
+flows from a time it also started a project keep their bodies, and so do those of versions before
+0.6.0, which stored the folder of every session. They stay until the retention period
+(`recorder.retention_days`) removes them or the user deletes them with `humanitl projects clean`
+(for example `--older-than DAYS`; see `docs/cli.md`) or "Clean up" in the start window of the
+app.
 
 ### Trusted computing base
 
