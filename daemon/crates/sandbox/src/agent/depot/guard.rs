@@ -158,10 +158,7 @@ fn check_maintenance(request: &PlanRequest<'_>) -> Result<(), Diagnostic> {
         // A login or configuration run (HUM-520) starts the depot program of
         // its own agent, and nothing else.
         let own = depot.maintenance_program.as_deref() == Some(mount.agent.as_str());
-        let starts_it = session
-            .command
-            .first()
-            .is_some_and(|first| Path::new(first) == mount.program_dst());
+        let starts_it = starts_depot_program(&session.command, &mount.agent, &mount.program_dst());
         if !own || !starts_it {
             return refused("carries an agent program other than the one it runs");
         }
@@ -184,6 +181,37 @@ fn check_maintenance(request: &PlanRequest<'_>) -> Result<(), Diagnostic> {
         return refused("names another directory than its own working directory");
     }
     Ok(())
+}
+
+/// Whether `command` starts the depot program `program` of `agent`: as its
+/// first word, or, for a login run alone, behind the launcher of the
+/// agent's login export (GitHub #266): `/bin/sh -c <launcher> <name>
+/// <program> <login words>`, where the launcher is exactly the recipe's
+/// constant, `<name>` (the script's `$0`) the recipe's program name and the
+/// words after the program exactly the recipe's login words. Any other
+/// shell in front is refused.
+fn starts_depot_program(command: &[std::ffi::OsString], agent: &str, program: &Path) -> bool {
+    match command {
+        [first, ..] if Path::new(first) == program => true,
+        [shell, dash_c, script, name, named, words @ ..] => {
+            let Some(recipe) = super::recipe::known(agent).and_then(|known| known.recipe) else {
+                return false;
+            };
+            let Some((login, export)) = recipe
+                .login_run
+                .and_then(|login| login.export.map(|export| (login, export)))
+            else {
+                return false;
+            };
+            shell == "/bin/sh"
+                && dash_c == "-c"
+                && script == export.launcher
+                && name == recipe.program
+                && Path::new(named) == program
+                && words.iter().eq(login.args.iter().map(std::ffi::OsStr::new))
+        }
+        _ => false,
+    }
 }
 
 /// The mount policy's check of the work place, `place` being the project

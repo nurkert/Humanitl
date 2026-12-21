@@ -63,6 +63,7 @@ const LOGIN: LoginRecipe = LoginRecipe {
     device_flow_setting: Some("Enable device code login"),
     token: None,
     device_code: None,
+    export: None,
 };
 
 const RECIPE: DepotRecipe = DepotRecipe {
@@ -971,4 +972,346 @@ fn opencode_has_no_configuration_run() {
     .unwrap_err();
     assert_eq!(found.code, humanitl_core::diagnostics::codes::AGENT_015);
     assert!(found.why.contains("data directory"), "{}", found.why);
+}
+
+/// `OpenCode`'s depot with `version` installed (GitHub #266).
+fn opencode_fixture_at(version: &str) -> (tempfile::TempDir, Paths, Depot) {
+    let base = tempfile::tempdir().unwrap();
+    let dir = &base.path().canonicalize().unwrap();
+    let paths = Paths::new(humanitl_config::Env::from_pairs([
+        ("HOME", dir.join("home").to_str().unwrap()),
+        ("XDG_RUNTIME_DIR", dir.join("run").to_str().unwrap()),
+        ("XDG_DATA_HOME", dir.join("data").to_str().unwrap()),
+    ]));
+    crate::agent::depot::store::tests::filled_version(
+        &paths.data_dir(),
+        "opencode",
+        "opencode",
+        version,
+    );
+    let depot = Depot::of(&paths, "opencode");
+    (base, paths, depot)
+}
+
+/// A stand-in `OpenCode` 2 for the launcher: `auth login` says what the real
+/// one says, `auth export` prints `export` on standard output as the real one
+/// does (an array of `Credential.Entry`, measured with 2.6.4).
+fn opencode_2_stand_in(dir: &Path, export: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let program = dir.join("opencode-stand-in");
+    let script = format!(
+        "#!/bin/sh\n\
+         case \"$1 $2\" in\n\
+         'auth login') echo 'Login successful'; echo Done ;;\n\
+         'auth export') cat <<'JSON'\n{export}\nJSON\n;;\n\
+         *) exit 9 ;;\n\
+         esac\n"
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+/// Plays the login run of `run` on the host: its command with the stand-in
+/// in place of the depot program and `XDG_DATA_HOME` at the run's copy, as
+/// the sandbox has them. Returns everything the terminal would show.
+fn play_login(run: &AgentRun, stand_in: &Path) -> (bool, String) {
+    let mut words = run.command();
+    let program = run.mount().program_dst().into_os_string();
+    for word in &mut words {
+        if *word == program {
+            stand_in.as_os_str().clone_into(word);
+        }
+    }
+    let output = std::process::Command::new(&words[0])
+        .args(&words[1..])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("XDG_DATA_HOME", run.mount().scratch.unwrap())
+        .output()
+        .unwrap();
+    let mut shown = String::from_utf8_lossy(&output.stdout).into_owned();
+    shown.push_str(&String::from_utf8_lossy(&output.stderr));
+    (output.status.success(), shown)
+}
+
+const KEY_TWO_EXPORT: &str = r#"[
+  {"id":"cred_01","integrationID":"opencode","label":"API key","active":false,
+   "value":{"type":"key","key":"sk-zen-key-one"}},
+  {"id":"cred_02","integrationID":"opencode","label":"API key","active":true,
+   "value":{"type":"key","key":"sk-zen-key-two"}}
+]"#;
+
+/// GitHub #266, case (a): a fresh `OpenCode` 2 keeps its login in its
+/// database, so the login run exports it behind the recipe's launcher, and
+/// the background service stores it as `auth.json`, which every session's
+/// fresh database imports. The export never reaches the terminal, is `0600`
+/// while it exists, and is gone after the takeover.
+///
+/// Mutation proofs: `export()` that returns `None` (the plain command of
+/// `OpenCode` 1) makes the login leave no credential file and the first
+/// `unwrap` of `commit_login` red; the launcher's export without the
+/// redirection prints the key into the terminal and turns the assert on
+/// `shown` red.
+#[test]
+fn a_fresh_opencode_2_login_stores_its_export_as_auth_json() {
+    let (base, paths, depot) = opencode_fixture_at("2.6.4");
+    let run = prepare(
+        &paths,
+        opencode(),
+        MaintenanceTask::Login,
+        SessionId::new(),
+        None,
+    )
+    .unwrap();
+    let words: Vec<String> = run
+        .command()
+        .iter()
+        .map(|word| word.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        words,
+        [
+            "/bin/sh",
+            "-c",
+            crate::agent::depot::recipe::OPENCODE_LOGIN_LAUNCHER,
+            "opencode",
+            "/run/humanitl/agent/opencode",
+            "auth",
+            "login"
+        ]
+    );
+    let export = r#"[{"id":"cred_01","integrationID":"opencode","label":"API key","active":true,
+       "value":{"type":"key","key":"sk-zen-secret-0123"}}]"#;
+    let stand_in = opencode_2_stand_in(base.path(), export);
+    let (ok, shown) = play_login(&run, &stand_in);
+    assert!(ok, "{shown}");
+    assert!(shown.contains("Done"), "{shown}");
+    assert!(!shown.contains("sk-zen-secret"), "{shown}");
+    let copy = run.mount().scratch.unwrap();
+    let exported = copy.join(crate::agent::depot::recipe::OPENCODE_EXPORT.file);
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&exported).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let done = run.commit_login(true, true).unwrap();
+    assert!(
+        matches!(done.taken, Taken::Stored { .. }),
+        "{:?}",
+        done.taken
+    );
+    assert!(!exported.exists(), "the export is removed");
+    let stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(depot.credentials_dir().join("auth.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        stored,
+        serde_json::json!({"opencode": {"type": "api", "key": "sk-zen-secret-0123"}})
+    );
+    // The next session finds it where the migration of OpenCode 2 reads it.
+    let scratch = scratch::create(&paths, SessionId::new(), &depot, None, None).unwrap();
+    let seen = std::fs::read_to_string(scratch.path().join("opencode/auth.json")).unwrap();
+    assert!(seen.contains("sk-zen-secret-0123"), "{seen}");
+}
+
+/// GitHub #266, case (b): logged in on `OpenCode` 1 with key one, updated to
+/// 2.6.6, logged in again with key two. `OpenCode` 2 imported key one into
+/// its fresh database and added key two as the active credential; the
+/// stored `auth.json` now holds key two, never key one with a success.
+///
+/// Mutation proof: without the takeover of the export in `commit_login`,
+/// the run's copy still holds key one, the guard sees nothing new, the
+/// login "succeeds" with the old key, and the assert on key two turns red.
+#[test]
+fn a_relogin_after_the_update_to_opencode_2_replaces_the_stored_key() {
+    let (base, paths, depot) = opencode_fixture_at("1.19.6");
+    let run = prepare(
+        &paths,
+        opencode(),
+        MaintenanceTask::Login,
+        SessionId::new(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(run.command()[0], "/run/humanitl/agent/opencode");
+    let copy = run.mount().scratch.unwrap();
+    std::fs::create_dir_all(copy.join("opencode")).unwrap();
+    std::fs::write(
+        copy.join("opencode/auth.json"),
+        r#"{"opencode":{"type":"api","key":"sk-zen-key-one"}}"#,
+    )
+    .unwrap();
+    run.commit_login(true, true).unwrap();
+
+    crate::agent::depot::store::tests::installed_version(
+        &paths.data_dir(),
+        &depot,
+        "opencode",
+        "2.6.6",
+    );
+    let run = prepare(
+        &paths,
+        opencode(),
+        MaintenanceTask::Login,
+        SessionId::new(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(run.command()[0], "/bin/sh");
+    let stand_in = opencode_2_stand_in(base.path(), KEY_TWO_EXPORT);
+    let (ok, shown) = play_login(&run, &stand_in);
+    assert!(ok, "{shown}");
+    let done = run.commit_login(true, true).unwrap();
+    assert!(
+        matches!(done.taken, Taken::Stored { .. }),
+        "{:?}",
+        done.taken
+    );
+    let stored = std::fs::read_to_string(depot.credentials_dir().join("auth.json")).unwrap();
+    assert!(stored.contains("sk-zen-key-two"), "{stored}");
+    assert!(!stored.contains("sk-zen-key-one"), "{stored}");
+}
+
+/// GitHub #266: an export with an entry `auth.json` cannot carry ends in
+/// `AGENT_014` that names the integration and holds no secret; nothing is
+/// stored, the earlier login stays, and the export is gone.
+///
+/// Mutation proof: `take_over` errors mapped to `Ok(())` in `commit_login`
+/// store nothing new and report success; the `unwrap_err` turns red.
+#[test]
+fn an_opencode_2_export_auth_json_cannot_carry_is_a_finding() {
+    let (base, paths, depot) = opencode_fixture_at("2.6.4");
+    private_file(
+        &depot.credentials_dir().join("auth.json"),
+        br#"{"opencode":{"type":"api","key":"sk-zen-earlier"}}"#,
+    );
+    let run = prepare(
+        &paths,
+        opencode(),
+        MaintenanceTask::Login,
+        SessionId::new(),
+        None,
+    )
+    .unwrap();
+    let export = r#"[{"id":"cred_01","integrationID":"azure","label":"Azure CLI","active":true,
+       "value":{"type":"external","methodID":"azure-cli","metadata":{"token":"sk-ext-secret"}}}]"#;
+    let stand_in = opencode_2_stand_in(base.path(), export);
+    let (ok, shown) = play_login(&run, &stand_in);
+    assert!(ok, "{shown}");
+    let copy = run.mount().scratch.unwrap();
+    let failed = run.commit_login(true, true).unwrap_err();
+    assert_eq!(failed.found.code, AGENT_014);
+    assert!(failed.found.why.contains("azure"), "{}", failed.found.why);
+    assert!(
+        failed.found.why.contains("managed outside OpenCode"),
+        "{}",
+        failed.found.why
+    );
+    let rendered = format!("{:?}", failed.found);
+    assert!(!rendered.contains("sk-"), "{rendered}");
+    assert!(
+        !copy
+            .join(crate::agent::depot::recipe::OPENCODE_EXPORT.file)
+            .exists()
+    );
+    let stored = std::fs::read_to_string(depot.credentials_dir().join("auth.json")).unwrap();
+    assert!(stored.contains("sk-zen-earlier"), "{stored}");
+}
+
+/// GitHub #266: an export that fails ends the run with its own sentence and
+/// leaves no file; the login then fails, never with a success.
+#[test]
+fn a_failed_opencode_2_export_fails_the_login() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (base, paths, _depot) = opencode_fixture_at("2.6.4");
+    let run = prepare(
+        &paths,
+        opencode(),
+        MaintenanceTask::Login,
+        SessionId::new(),
+        None,
+    )
+    .unwrap();
+    let stand_in = base.path().join("opencode-failing");
+    std::fs::write(
+        &stand_in,
+        "#!/bin/sh\n[ \"$2\" = login ] && exit 0\necho 'partial secret sk-half' ; exit 3\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (ok, shown) = play_login(&run, &stand_in);
+    assert!(!ok);
+    assert!(
+        shown.contains("humanitl: OpenCode could not export the login it stored"),
+        "{shown}"
+    );
+    assert!(!shown.contains("sk-half"), "{shown}");
+    let failed = run.commit_login(true, true).unwrap_err();
+    assert_eq!(failed.found.code, AGENT_014);
+    assert!(
+        failed.found.why.contains("no export"),
+        "{}",
+        failed.found.why
+    );
+}
+
+/// GitHub #266, review round 2: something planted at the export's path, a
+/// link to another writable file of the copy or a file of mode `0644`, is
+/// never written through. The launcher ends the run before the export runs,
+/// no secret reaches the target, and the login fails with `AGENT_014`.
+///
+/// Mutation proof: the launcher without its check of the path and without
+/// `set -C` writes the export through the link into the target and ends
+/// with success; the first assert (`!ok`) turns red.
+#[test]
+fn a_planted_path_never_receives_the_export() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let export = r#"[{"id":"cred_01","integrationID":"opencode","label":"API key","active":true,
+       "value":{"type":"key","key":"sk-zen-secret-0123"}}]"#;
+    for planted in ["link", "file"] {
+        let (base, paths, _depot) = opencode_fixture_at("2.6.4");
+        let run = prepare(
+            &paths,
+            opencode(),
+            MaintenanceTask::Login,
+            SessionId::new(),
+            None,
+        )
+        .unwrap();
+        let copy = run.mount().scratch.unwrap();
+        std::fs::create_dir_all(copy.join("opencode")).unwrap();
+        let path = copy.join(crate::agent::depot::recipe::OPENCODE_EXPORT.file);
+        let target = copy.join("opencode/other.json");
+        std::fs::write(&target, "untouched").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+        if planted == "link" {
+            std::os::unix::fs::symlink(&target, &path).unwrap();
+        } else {
+            std::fs::write(&path, "pre-existing").unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let stand_in = opencode_2_stand_in(base.path(), export);
+        let (ok, shown) = play_login(&run, &stand_in);
+        assert!(!ok, "{planted}: {shown}");
+        assert!(
+            shown.contains("something is already at the place of OpenCode's export"),
+            "{planted}: {shown}"
+        );
+        assert!(!shown.contains("sk-zen-secret"), "{planted}: {shown}");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "untouched",
+            "{planted}"
+        );
+        if planted == "file" {
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "pre-existing");
+        }
+        let failed = run.commit_login(ok, true).unwrap_err();
+        assert_eq!(failed.found.code, AGENT_014, "{planted}");
+        // The copy goes with the run, and with it the planted path.
+        assert!(std::fs::symlink_metadata(&path).is_err(), "{planted}");
+    }
 }

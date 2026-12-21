@@ -183,6 +183,67 @@ pub struct LoginRecipe {
     /// output and names it in the run's state, so a client shows it beside
     /// the address. `None` for a login without such a code.
     pub device_code: Option<DeviceCodeForm>,
+    /// A login whose agent keeps its credentials outside the credential file
+    /// from some version on (GitHub #266, [`CredentialExport`]): the run
+    /// exports them after the login, and the background service converts
+    /// the export into the credential file. `None` for a login that writes
+    /// the credential file itself.
+    pub export: Option<&'static CredentialExport>,
+}
+
+/// An export of the agent's credentials after its login (GitHub #266).
+///
+/// From [`CredentialExport::from_major`] on, the login run starts the
+/// depot program behind [`CredentialExport::launcher`] (`/bin/sh -c
+/// <launcher> <name> <program> <login words>`): the launcher runs the login,
+/// then the export with its standard output into
+/// [`CredentialExport::file`] of the run's copy, mode `0600`, never into the
+/// terminal. The background service reads that file once, removes it, and
+/// writes the credential file in the form [`CredentialExport::form`] names;
+/// the guard then checks it like any login's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CredentialExport {
+    /// The first major version that keeps its credentials elsewhere.
+    pub from_major: u64,
+    /// The shell script in front of the login, a constant of Humanitl.
+    pub launcher: &'static str,
+    /// Where the launcher leaves the export, relative to the copy.
+    pub file: &'static str,
+    /// How the export becomes the credential file.
+    pub form: ExportForm,
+    /// Where the vendor's export and its import of the credential file are
+    /// written, with the date they were read.
+    pub evidence: &'static str,
+}
+
+impl CredentialExport {
+    /// Whether the installed `version` keeps its credentials elsewhere: its
+    /// major version, the digits before the first `.`, is at least
+    /// [`CredentialExport::from_major`]. A version without such digits is
+    /// treated as one that does, so its login never ends in a credential
+    /// file that was never written.
+    #[must_use]
+    pub fn applies_to(&self, version: &str) -> bool {
+        version
+            .split('.')
+            .next()
+            .and_then(|major| major.parse::<u64>().ok())
+            .is_none_or(|major| major >= self.from_major)
+    }
+}
+
+/// The forms of a credential export (GitHub #266).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportForm {
+    /// `opencode auth export` of `OpenCode` 2 into the `auth.json` of
+    /// `OpenCode` 1 ([`super::credential_export`]).
+    OpenCodeCredentials {
+        /// The sign-in method the import gives an `oauth` entry of an
+        /// integration, as `(integration, method)`.
+        oauth_methods: &'static [(&'static str, &'static str)],
+        /// The method of every other integration.
+        oauth_default: &'static str,
+    },
 }
 
 /// Where a device flow prints its one-time code (GitHub #236), as data.
@@ -985,6 +1046,7 @@ pub const CLAUDE_SIGN_IN: LoginRecipe = LoginRecipe {
     device_flow_setting: None,
     token: Some(CLAUDE_SETUP_TOKEN),
     device_code: None,
+    export: None,
 };
 
 /// Claude Code from the depot (HUM-518). Sources:
@@ -1124,6 +1186,7 @@ pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
         device_flow_setting: None,
         token: None,
         device_code: None,
+        export: Some(&OPENCODE_EXPORT),
     }),
     // No configuration run, so nothing to highlight.
     command_keys: &[],
@@ -1134,6 +1197,75 @@ pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
         evidence: "OPENCODE_INSTALL asks $api/releases/latest without a version; https://docs.github.com/en/rest/releases/releases#get-the-latest-release, read 2026-11-27",
     }),
 };
+
+/// The login of `OpenCode` 2 in the depot (GitHub #266).
+///
+/// Read 2026-12-21 at tag `v2.6.4` of `github.com/anomalyco/opencode`, and
+/// measured with 2.6.4 and 2.6.6 in a test machine:
+///
+/// - `OpenCode` 2 keeps its logins in `opencode.db` (table `credential`), not
+///   in `auth.json`; `auth login` writes only there. It reads `auth.json`
+///   once, when a new database is migrated
+///   (`packages/core/src/database/migration/20260805200742_import_legacy_credentials.ts`):
+///   each entry of the `OpenCode` 1 form becomes a credential of the
+///   integration named by its key, unless one exists already. A session
+///   starts with a fresh database, so the credential file of the depot
+///   reaches it through that import.
+/// - `opencode auth export` prints every stored credential, secrets
+///   included, as a JSON array of `Credential.Entry` (`id`, `integrationID`,
+///   `label`, `active`, `value`; `packages/cli/src/commands/handlers/auth/
+///   export.ts`, `packages/schema/src/credential.ts`); it warns on standard
+///   error only when standard output is a terminal, and the launcher never
+///   gives it one.
+pub const OPENCODE_EXPORT: CredentialExport = CredentialExport {
+    from_major: 2,
+    launcher: OPENCODE_LOGIN_LAUNCHER,
+    file: "opencode/humanitl-credential-export.json",
+    // `methodID` at the end of the migration: the provider ids of OpenCode's
+    // own integrations, not agent ids.
+    form: ExportForm::OpenCodeCredentials {
+        oauth_methods: &[
+            ("openai", "chatgpt-browser"),
+            ("github-copilot", "device"),
+            ("opencode", "device"),
+            ("xai", "device"),
+        ],
+        oauth_default: "oauth",
+    },
+    evidence: concat!(
+        "https://github.com/anomalyco/opencode/blob/v2.6.4/",
+        "packages/core/src/database/migration/20260805200742_import_legacy_credentials.ts, ",
+        "packages/cli/src/commands/handlers/auth/export.ts and packages/schema/src/credential.ts, ",
+        "read 2026-12-21"
+    ),
+};
+
+/// The launcher of [`OPENCODE_EXPORT`]: the login in the terminal, then the
+/// export into the copy (`$XDG_DATA_HOME`, the recipe's `config_env`).
+///
+/// The export file is created exclusively: anything already at its path,
+/// a link included, ends the run before the export runs, and `set -C` with
+/// `umask 077` lets the redirection only create a new file of mode `0600`
+/// (`O_EXCL`), never write into an existing one. The export's standard
+/// output never reaches the terminal. Every failure after the export
+/// started removes the file, and the background service removes whatever
+/// a failed run left (`credential_export::discard`).
+pub const OPENCODE_LOGIN_LAUNCHER: &str = r#"program="$1"; shift
+"$program" "$@" || exit
+umask 077
+export_file="$XDG_DATA_HOME/opencode/humanitl-credential-export.json"
+mkdir -p "$XDG_DATA_HOME/opencode" || exit
+if [ -e "$export_file" ] || [ -L "$export_file" ]; then
+    echo "humanitl: something is already at the place of OpenCode's export, so the login was not exported" >&2
+    exit 1
+fi
+set -C
+if ! "$program" auth export > "$export_file"; then
+    rm -f "$export_file"
+    echo "humanitl: OpenCode could not export the login it stored" >&2
+    exit 1
+fi
+"#;
 
 /// One key of an `OpenCode` login entry.
 const fn opencode_field(pointer: &'static str, form: ValueForm, required: bool) -> CredentialField {
@@ -1218,17 +1350,27 @@ pub const OPENCODE_AUTH_JSON: CredentialFormat = CredentialFormat {
 ///   target is `<os>-<arch>`, then `-baseline` for an `x64` CPU without AVX2,
 ///   then `-musl` on a musl system; it unpacks and moves `opencode` from the
 ///   top of the archive. It installs `OpenCode` 1 only ("`OpenCode` 2 ships as
-///   `@opencode/cli`"; a version from 2 on is refused) and verifies nothing.
+///   `@opencode/cli`") and verifies nothing.
 ///   Without a version the installer reads the newest `v1.x.y` `tag_name` of
 ///   `https://api.github.com/repos/anomalyco/opencode/releases?per_page=100`
 ///   (its fallback; npm's registry, its first choice, is left out: one source
 ///   of the version suffices). The depot reads `releases/latest` instead,
 ///   which GitHub defines as the newest release that is neither a draft nor
 ///   a prerelease (docs.github.com/en/rest/releases, "Get the latest
-///   release"): a prerelease is never installed without `--version`. Once the
-///   latest release is `OpenCode` 2, a run without `--version` is refused
-///   below and names the version; an `OpenCode` 1 release is then pinned
-///   with `--version`.
+///   release"): a prerelease is never installed without `--version`.
+/// - `OpenCode` 2 (GitHub #266, read 2026-12-18 without downloading an
+///   archive): the release `v2.6.4` of the same repository is `"immutable":
+///   true` and carries the same archive names with a `sha256` digest each
+///   (`opencode-linux-x64-baseline.tar.gz` and the others of `platforms`
+///   below); npm's `@opencode/cli` 2.6.4 names the program `opencode` (`bin`,
+///   besides an alias `opencode2`). Measured in a test machine with 2.6.4
+///   (2026-12-21): the archive holds the single entry `opencode` at its top,
+///   `opencode --version` prints exactly `opencode v2.6.4`, and install and
+///   session start work. Its logins live elsewhere ([`OPENCODE_EXPORT`]).
+///   The recipe accepts 1.x and 2.x; a version from 3 on ends the run before
+///   any download, names the version and the range, and leaves
+///   [`super::maintenance::UNSUPPORTED_MARK`], so the finding suggests no
+///   command that would fail the same way.
 /// - The release `v1.19.6` (`https://api.github.com/repos/anomalyco/opencode/
 ///   releases/tags/v1.19.6`): `"immutable": true`, every asset with
 ///   `"digest": "sha256:<hex>"`; no list of checksums, no signature of the
@@ -1251,8 +1393,12 @@ if [ -z "$version" ]; then
 fi
 case $version in
     *[!0-9A-Za-z.+-]*) echo "humanitl: the vendor named no version: $version" >&2; exit 1 ;;
-    1.[0-9]*.[0-9]*) ;;
-    *) echo "humanitl: no OpenCode 1 version: $version" >&2; exit 1 ;;
+    [12].[0-9]*.[0-9]*) ;;
+    [0-9]*.[0-9]*.[0-9]*)
+        echo "humanitl: OpenCode $version is not supported. Humanitl installs OpenCode 1.x and 2.x; choose one of those with --version, or update Humanitl." >&2
+        : > "$HOME/unsupported-version"
+        exit 1 ;;
+    *) echo "humanitl: the vendor named no version: $version" >&2; exit 1 ;;
 esac
 asset="opencode-$HUMANITL_DEPOT_PLATFORM"
 mkdir -p "$out/program" "$out/checked"
@@ -1731,6 +1877,7 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
                 "codex-rs/login/src/device_code_auth.rs (device_code_prompt), read 2026-12-18"
             ),
         }),
+        export: None,
     }),
     // learn.chatgpt.com/docs/config-file/config-reference (2026-11-20): keys
     // of `config.toml` that run a command (`notify`, `mcp_servers.<id>.

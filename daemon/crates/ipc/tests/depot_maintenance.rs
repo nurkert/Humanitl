@@ -562,6 +562,7 @@ static STAND_IN_LOGIN: [KnownAgent; 1] = [KnownAgent {
             device_flow_setting: None,
             token: None,
             device_code: None,
+            export: None,
         }),
         latest: None,
         command_keys: &["hooks", "mcpServers"],
@@ -2013,6 +2014,7 @@ static STAND_IN_SIGN_IN: [KnownAgent; 1] = [KnownAgent {
             device_flow_setting: None,
             token: Some(humanitl_sandbox::agent::depot::recipe::CLAUDE_SETUP_TOKEN),
             device_code: None,
+            export: None,
         }),
         latest: None,
         command_keys: &["hooks", "mcpServers"],
@@ -2307,6 +2309,7 @@ static STAND_IN_DEVICE: [KnownAgent; 2] = [
                     max_len: 32,
                     evidence: "the stand-in of this test",
                 }),
+                export: None,
             }),
             ..STAND_IN_LOGIN[0].recipe.unwrap()
         }),

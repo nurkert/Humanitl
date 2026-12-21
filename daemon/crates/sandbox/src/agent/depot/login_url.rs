@@ -312,6 +312,7 @@ mod tests {
         device_flow_setting: Some("Device code login"),
         token: None,
         device_code: Some(DEVICE_CODE),
+        export: None,
     };
 
     #[test]
@@ -416,6 +417,7 @@ mod tests {
         assert_eq!(device_code(&format!("{cut}WXYZ-12"), &LOGIN), None);
         let without = LoginRecipe {
             device_code: None,
+            export: None,
             ..LOGIN
         };
         assert_eq!(device_code(DEVICE_PROMPT, &without), None);

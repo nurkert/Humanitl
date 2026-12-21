@@ -17,6 +17,20 @@ section here and list their commits instead.
 
 ## [Unreleased]
 
+### Fixed
+
+- Installing OpenCode in isolation works with OpenCode 2, the current
+  upstream release; before, every install without `--version` ended with
+  `no OpenCode 1 version`. A version Humanitl does not support yet now says
+  which version it found and that 1.x and 2.x are supported, and suggests no
+  command that would fail the same way (#266).
+- Signing in to OpenCode 2 in isolation stores the login. OpenCode 2 keeps
+  its logins in its own database, so the login run now exports them and
+  Humanitl stores them as the `auth.json` every session imports; a second
+  login with a new key replaces the stored one instead of keeping the old
+  one with a success. A login the file cannot carry fails with `AGENT_014`
+  naming the provider (#266).
+
 ## [0.9.0] - 2026-12-18
 
 A fresh machine now gets a first-run flow: choose an isolation level, pick
