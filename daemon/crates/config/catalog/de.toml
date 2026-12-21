@@ -13,22 +13,22 @@ interface = "Ansicht"
 shortcuts = "Tastenkürzel"
 network = "Netz"
 egress = "Entscheidungs-Proxy"
-daemon = "Daemon"
+daemon = "Hintergrunddienst"
 
 [entries."llm.cloud"]
 title = "Cloud-Inferenz"
 help = "Nur lokal: Die Inferenz verlässt nie diesen Rechner oder das eigene Netz. Die eigene Update-Prüfung von Humanitl ist ein eigener Schalter (update.check)."
-details = "Nur lokal: Die Inferenz verlässt nie diesen Rechner oder das eigene Netz. Ein Start, dessen Agent sie an einen Modellserver außerhalb oder an seine eigenen Provider schicken würde, wird abgelehnt, auch nach bestätigtem Cloud-Hinweis, und ein Modellserver außerhalb lässt sich weder anlegen noch wählen. Ein Projekt, ein Profil oder eine Sitzung kann die Sperre einschalten, nie ausschalten, wo eine andere Ebene sie gesetzt hat. Die eigene Update-Prüfung von Humanitl ist ein eigener Schalter (update.check)."
+details = "Nur lokal: Die Inferenz verlässt nie diesen Rechner oder das eigene Netz. Ein Start, dessen Agent sie an einen Modellserver außerhalb oder an seine eigenen Provider schicken würde, wird abgelehnt, auch nach bestätigtem Cloud-Hinweis, und ein Modellserver außerhalb lässt sich weder anlegen noch wählen. Ein Projekt, ein Profil oder eine Session kann die Sperre einschalten, nie ausschalten, wo eine andere Ebene sie gesetzt hat. Die eigene Update-Prüfung von Humanitl ist ein eigener Schalter (update.check)."
 keywords = ["Cloud", "lokal", "nur lokal", "Sperre", "offline", "Anbieter", "Provider", "Inferenz", "Netz", "Datenschutz", "LLM"]
 
 [entries."llm.servers"]
 title = "Modellserver"
-help = "Jeder Server hat eigene Adresse, Modelle und Zugangsschlüssel. Der Standard bedient jede Sitzung, außer ein Projekt oder ein Profil wählt einen anderen."
+help = "Jeder Server hat eigene Adresse, Modelle und Zugangsschlüssel. Der Standard bedient jede Session, außer ein Projekt oder ein Profil wählt einen anderen."
 keywords = ["Server", "Modellserver", "Ollama", "LLM", "Standard", "hinzufügen", "entfernen", "umbenennen"]
 
 [entries."llm.endpoint"]
 title = "Endpunkt"
-help = "OpenAI-kompatible Adresse des Modells. Verkehr dorthin wird aufgezeichnet, nie angehalten."
+help = "OpenAI-kompatible Adresse des Modells. Verkehr dorthin wird aufgezeichnet und wartet nie auf Entscheidung."
 keywords = ["Server", "URL", "Adresse", "Ollama", "LLM", "OpenAI", "Host"]
 
 [entries."llm.models"]
@@ -43,7 +43,7 @@ keywords = ["API-Schlüssel", "Token", "Geheimnis", "Passwort", "Schlüsselbund"
 
 [entries."llm.server"]
 title = "Wer nutzt welchen Server"
-help = "Ein Projekt oder ein Profil kann einen anderen gespeicherten Server nutzen als den Standard. Eine Änderung gilt ab der nächsten Sitzung."
+help = "Ein Projekt oder ein Profil kann einen anderen gespeicherten Server nutzen als den Standard. Eine Änderung gilt ab der nächsten Session."
 keywords = ["zuordnen", "Projekt", "Profil", "nutzt", "Zuordnung"]
 
 [entries."llm.check_on_setup"]
@@ -54,19 +54,19 @@ keywords = ["ansprechen", "Probe", "prüfen", "Einrichtung", "Modellserver", "au
 
 [entries."agent.adapter"]
 title = "Coding-Agent"
-help = "Der Agent, den eine neue Sitzung in der Sandbox startet."
-details = "Der Agent, den die nächste Sitzung in der Sandbox startet. Humanitl schreibt ihm Konfiguration, Endpunkt, Modelle und Schlüssel."
+help = "Der Agent, den eine neue Session in der Sandbox startet."
+details = "Der Agent, den die nächste Session in der Sandbox startet. Humanitl schreibt ihm Konfiguration, Endpunkt, Modelle und Schlüssel."
 keywords = ["Agent", "OpenCode", "pi", "Claude Code", "claude", "Codex", "codex", "Antigravity", "agy", "Gemini", "programmieren", "Assistent"]
 
 [entries."agents.*.inference"]
 title = "Inferenz von {agent}"
 help = "Modellserver: {agent} nutzt nur den Modellserver, den Humanitl einstellt. Provider von {agent}: {agent} behält seine eigenen Provider."
-details = "Mit den eigenen Providern schreibt Humanitl {agent} weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider ungehalten durch. Prompts und die Dateien, die der Agent liest, gehen dann an den Anbieter; der erste Start fragt einmal. Jeder andere Anbieter, den der Agent anspricht, wird wie jede andere Anfrage angehalten."
+details = "Mit den eigenen Providern schreibt Humanitl {agent} weder Provider noch Modell und reicht nur die Inferenz-Pfade dieser Provider durch, ohne sie anzuhalten. Prompts und die Dateien, die der Agent liest, gehen dann an den Anbieter; der erste Start fragt einmal. Eine Anfrage an jeden anderen Anbieter, den der Agent anspricht, wartet wie jede andere Anfrage auf Entscheidung."
 keywords = ["{agent}", "kostenlos", "Provider", "Modell", "Inferenz", "Cloud"]
 
 [entries."agents.depot"]
-title = "Agent-Depot"
-help = "Je Agent: ob Sitzungen das auf diesem Rechner installierte Programm starten oder die Kopie im Depot, welche Version das Depot hält und ob es angemeldet ist. Installieren, Aktualisieren, Anmelden und Konfigurieren laufen in einer eigenen Sandbox."
+title = "Quelle der Agenten"
+help = "Je Agent: ob Sessions das Programm auf diesem Rechner starten oder die isoliert installierte Kopie, welche Version isoliert installiert ist und ob er angemeldet ist. Installieren, Aktualisieren, Anmelden und Konfigurieren laufen in einer eigenen Sandbox."
 keywords = ["Agenten", "Depot", "Claude Code", "Codex", "installieren", "aktualisieren", "Version", "Anmeldung", "Zugangsdaten", "Quelle", "Host"]
 
 [entries."agents.auto_update"]
@@ -89,17 +89,17 @@ keywords = ["Arbeitskopie", "Wegwerf", "direkt", "automatisch", "Kopie", "übern
 
 [entries."sandbox.backend"]
 title = "Sandbox-Backend"
-help = "In welcher Isolation die nächste Sitzung läuft. Automatisch nimmt das Backend des Systems."
+help = "In welcher Isolation die nächste Session läuft. Automatisch nimmt das Backend des Systems."
 keywords = ["Backend", "Isolation", "Container", "Namensräume", "Kernel", "Micro-VM", "virtuelle Maschine"]
 
 [entries."hold.timeout_secs"]
-title = "Haltefrist"
-help = "Sekunden, die eine angehaltene Anfrage auf eine Entscheidung wartet, bevor die Zeit abläuft."
+title = "Entscheidungsfrist"
+help = "Sekunden, die eine Anfrage auf eine Entscheidung wartet, bevor die Zeit abläuft."
 keywords = ["halten", "warten", "Sekunden", "Frist", "Zeitlimit", "Ablauf"]
 
 [entries."hold.ask_mode"]
 title = "Fragen"
-help = "Wo eine angehaltene Anfrage gefragt wird."
+help = "Wo eine Anfrage, die auf Entscheidung wartet, gefragt wird."
 keywords = ["fragen", "Rückfrage", "Terminal", "wo", "Entscheidung"]
 
 [entries."ui.language"]
@@ -129,13 +129,13 @@ keywords = ["Kürzel", "Tasten", "Tastatur", "Hotkey"]
 [entries."tls.trust_system_store"]
 title = "Zertifikate des Systems"
 help = "Zertifikaten dieses Systems vertrauen, z. B. einer Firmen-CA"
-details = "Aus: Es gelten nur die öffentlichen Wurzeln, die Humanitl mitbringt, und ein Server mit einem Firmen- oder selbst installierten Zertifikat wird abgelehnt. Die Sandbox ist davon nicht betroffen. Wirkt, wenn der Hintergrunddienst neu startet (Daemon, Neustart)."
+details = "Aus: Es gelten nur die öffentlichen Wurzeln, die Humanitl mitbringt, und ein Server mit einem Firmen- oder selbst installierten Zertifikat wird abgelehnt. Die Sandbox ist davon nicht betroffen. Wirkt, wenn der Hintergrunddienst neu startet (Hintergrunddienst, Neustart)."
 keywords = ["TLS", "Zertifikat", "CA", "Firma", "Proxy", "HTTPS", "Wurzel"]
 
 [entries."egress.proxy"]
 title = "Adresse"
-help = "Ein abfangender Proxy von dir als http://HOST:PORT. Jede Anfrage, die Humanitl erlaubt, geht dann über ihn hinaus. Leer: Anfragen gehen direkt hinaus."
-details = "Humanitl entscheidet weiter zuerst: Regeln, angehaltene Anfragen und die Aufzeichnung bleiben, und eine blockierte Anfrage erreicht den Proxy nie. Der Proxy sieht den entschlüsselten Verkehr, auch Geheimnisse, die Humanitl nicht blockiert hat. Ist er nicht erreichbar, scheitert eine Anfrage, statt direkt hinauszugehen. Anfragen des Hintergrunddienstes selbst, etwa die Suche nach Modellservern und die Update-Prüfung, bleiben direkt. Wirkt nach dem Neustart des Hintergrunddienstes."
+help = "Dein Entscheidungs-Proxy, etwa Burp oder mitmproxy, als http://HOST:PORT. Jede Anfrage, die Humanitl erlaubt, geht dann über ihn hinaus. Leer: Anfragen gehen direkt hinaus."
+details = "Humanitl entscheidet weiter zuerst: Regeln, Anfragen, die auf Entscheidung warten, und die Aufzeichnung bleiben, und eine blockierte Anfrage erreicht den Proxy nie. Der Proxy sieht den entschlüsselten Verkehr, auch Geheimnisse, die Humanitl nicht blockiert hat. Ist er nicht erreichbar, scheitert eine Anfrage, statt direkt hinauszugehen. Anfragen des Hintergrunddienstes selbst, etwa die Suche nach Modellservern und die Update-Prüfung, bleiben direkt. Wirkt nach dem Neustart des Hintergrunddienstes."
 keywords = ["mitmproxy", "Burp", "Proxy", "Upstream", "Abfangen", "Egress", "HTTP-Proxy", "CONNECT"]
 
 [entries."egress.proxy_ca"]
@@ -171,13 +171,13 @@ keywords = ["Einrichtung", "Onboarding", "erster Start", "Willkommen", "noch ein
 
 [entries."daemon.restart"]
 title = "Neustart"
-help = "Startet den Hintergrunddienst dieses Benutzers neu. Während einer Sitzung des Agenten nie ohne Rückfrage."
+help = "Startet den Hintergrunddienst dieses Benutzers neu. Während einer Session des Agenten nie ohne Rückfrage."
 keywords = ["Neustart", "neu starten", "Dienst", "systemctl", "Daemon", "neu laden"]
 
 [entries."update.check"]
 title = "Update-Prüfung"
 help = "Aus, bis du sie einschaltest. Dann höchstens einmal am Tag, bei GitHub. Installiert wird nichts ohne deinen Klick."
-details = "Aus ist die Vorgabe: Von sich aus schickt Humanitl keine Anfrage hinaus, bis du die Prüfung einschaltest, und solange sie aus ist, fragt der Daemon nur, wenn du selbst prüfst. Eingeschaltet fragt der Daemon höchstens einmal am Tag bei GitHub nach einem neueren Release: api.github.com nach dem letzten Release, github.com nach dessen Dateien und den Speicher von GitHub, auf den ein Download umgeleitet wird (objects.githubusercontent.com, release-assets.githubusercontent.com). Er prüft die Signatur des Releases, sendet nichts, was ein gewöhnlicher Download nicht auch sendet, und installiert nichts ohne deinen Klick."
+details = "Aus ist die Vorgabe: Von sich aus schickt Humanitl keine Anfrage hinaus, bis du die Prüfung einschaltest, und solange sie aus ist, fragt der Hintergrunddienst nur, wenn du selbst prüfst. Eingeschaltet fragt der Hintergrunddienst höchstens einmal am Tag bei GitHub nach einem neueren Release: api.github.com nach dem letzten Release, github.com nach dessen Dateien und den Speicher von GitHub, auf den ein Download umgeleitet wird (objects.githubusercontent.com, release-assets.githubusercontent.com). Er prüft die Signatur des Releases, sendet nichts, was ein gewöhnlicher Download nicht auch sendet, und installiert nichts ohne deinen Klick."
 keywords = ["Update", "Aktualisierung", "Release", "Version", "GitHub", "neu"]
 
 [entries."daemon.config_file"]

@@ -83,6 +83,13 @@ surface also outside `<!-- lang: de -->` blocks. Its `blocks` (globs, minus
 `blocks_exclude`) name pages of another language whose German blocks it reads,
 and nothing else of them: the German table in an English page (#143).
 
+A TOML surface (#284) reads the string values of a data file, such as the
+texts of the settings catalog, and not its keys, which are names. Its
+`include_keys` and `exclude_keys` choose the values by the dotted path of
+their key (`entries.*.keywords`), as they choose the messages of an ARB file;
+the marker `terms: keep` stands on the line of the key or a comment line
+directly above it.
+
 A surface may name old words of its own, in its table `words` (#195): a
 word that is a term of its own elsewhere, and so has no row in the
 replacement table, but is the old word on this one surface. The bare "host"
@@ -210,9 +217,10 @@ class Surface:
     kind: str
     include: tuple[str, ...]
     exclude: tuple[str, ...]
-    # ARB only: the message keys read and left out, as globs, and per key the
-    # one old word kept, with its reason, because a JSON value cannot carry
-    # the marker: (key, word, reason).
+    # ARB and TOML: the message keys read and left out, as globs (in a TOML
+    # file the dotted path of a value, `entries.llm.cloud.keywords`). ARB
+    # only: per key the one old word kept, with its reason, because a JSON
+    # value cannot carry the marker: (key, word, reason).
     include_keys: tuple[str, ...] = ("*",)
     exclude_keys: tuple[str, ...] = ()
     keep: tuple[tuple[str, str, str], ...] = ()
@@ -257,6 +265,8 @@ class Segment:
     links: bool = False
     # Old words this segment may carry (an ARB `keep`), compared without case.
     kept_words: frozenset[str] = frozenset()
+    # TOML only: the marker stands in a comment after `#`, never in a string.
+    toml: bool = False
 
 
 @dataclass
@@ -465,8 +475,11 @@ def load_surfaces(path: Path) -> list[Surface]:
             raise SystemExit(f"check_terms: {path}: surface {name}: unknown kind {kind!r}")
         keep = entry.get("keep", {})
         key_options = ("keep", "include_keys", "exclude_keys")
-        if kind != "arb" and any(option in entry for option in key_options):
-            raise SystemExit(f"check_terms: {path}: surface {name}: {', '.join(key_options)} are for ARB files")
+        if kind != "arb" and "keep" in entry:
+            raise SystemExit(f"check_terms: {path}: surface {name}: keep is for ARB files")
+        if kind not in ("arb", "toml") and any(option in entry for option in key_options):
+            raise SystemExit(f"check_terms: {path}: surface {name}: include_keys and exclude_keys "
+                             "are for ARB and TOML files")
         select = entry.get("select", "all")
         if select not in ("all", "why") or (select != "all" and kind != "rust"):
             raise SystemExit(f"check_terms: {path}: surface {name}: select must be all or, for Rust files, why")
@@ -1064,6 +1077,167 @@ def arb_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segmen
     return segments
 
 
+# --- TOML -------------------------------------------------------------------
+
+# A table header (`[entries."llm.cloud"]`, `[[servers]]`) and a key line
+# (`title = "…"`).
+TOML_HEADER = re.compile(r"\s*(\[\[?)\s*([^\[\]]+?)\s*\]\]?\s*(?:#.*)?$")
+TOML_KEY_LINE = re.compile(r"\s*((?:\"[^\"]*\"|'[^']*'|[A-Za-z0-9_-]+)"
+                           r"(?:\s*\.\s*(?:\"[^\"]*\"|'[^']*'|[A-Za-z0-9_-]+))*)\s*=")
+TOML_KEY_PART = re.compile(r"\"([^\"]*)\"|'([^']*)'|([A-Za-z0-9_-]+)")
+TOML_MULTILINE = ('"' * 3, "'" * 3)
+
+# The path of a value: the keys from the top, and the position of an element
+# in an array of tables (`[[servers]]`) as a number.
+TomlPath = tuple[str | int, ...]
+
+
+def toml_key(text: str) -> tuple[str, ...]:
+    """The parts of a dotted TOML key: `entries."llm.cloud"` is two."""
+    return tuple(next(g for g in m.groups() if g is not None) for m in TOML_KEY_PART.finditer(text))
+
+
+def toml_scan(line: str, block: str | None, depth: int) -> tuple[str | None, int, str | None]:
+    """Read one line as TOML and return what is open after it: the delimiter
+    of a multi-line string, or None; the depth of open arrays and inline
+    tables; and the text of a comment after `#` outside any string, or None.
+    A `#` inside a string is no comment."""
+    i, n = 0, len(line)
+    while i < n:
+        if block is not None:
+            j = line.find(block, i)
+            # In a basic string an escaped quote does not close it.
+            while block == TOML_MULTILINE[0] and j > 0 and (j - len(line[:j].rstrip("\\"))) % 2:
+                j = line.find(block, j + 1)
+            if j < 0:
+                return block, depth, None
+            i = j + 3
+            # A closing delimiter may carry up to two quotes of the content.
+            while i < n and line[i] == block[0]:
+                i += 1
+            block = None
+            continue
+        c = line[i]
+        if c == "#":
+            return None, depth, line[i + 1:]
+        if line.startswith(TOML_MULTILINE, i):
+            block, i = line[i:i + 3], i + 3
+            continue
+        if c == '"':
+            i += 1
+            while i < n and line[i] != '"':
+                i += 2 if line[i] == "\\" else 1
+            i += 1
+            continue
+        if c == "'":
+            j = line.find("'", i + 1)
+            i = n if j < 0 else j + 1
+            continue
+        if c in "[{":
+            depth += 1
+        elif c in "]}":
+            depth -= 1
+        i += 1
+    return block, depth, None
+
+
+def toml_comment(line: str) -> str:
+    """The comment of a TOML line, after a `#` outside every string."""
+    return toml_scan(line, None, 0)[2] or ""
+
+
+def toml_index(source: str) -> dict[TomlPath, int]:
+    """The line of every key, by the path of its value. Lines inside a
+    multi-line string or a multi-line array are content, not keys."""
+    index: dict[TomlPath, int] = {}
+    arrays: dict[TomlPath, int] = {}
+
+    def resolve(parts: tuple[str, ...]) -> TomlPath:
+        # A subtable of an array of tables belongs to its last element.
+        path: TomlPath = ()
+        for part in parts:
+            path += (part,)
+            if path in arrays:
+                path += (arrays[path],)
+        return path
+
+    table: TomlPath = ()
+    block: str | None = None
+    depth = 0
+    for number, line in enumerate(source.splitlines(), start=1):
+        if block is None and depth == 0:
+            header = TOML_HEADER.match(line)
+            if header:
+                parts = toml_key(header.group(2))
+                if header.group(1) == "[[":
+                    base = resolve(parts[:-1]) + (parts[-1],)
+                    arrays[base] = arrays.get(base, -1) + 1
+                    table = base + (arrays[base],)
+                else:
+                    table = resolve(parts)
+            else:
+                key = TOML_KEY_LINE.match(line)
+                if key:
+                    index.setdefault(table + toml_key(key.group(1)), number)
+        block, depth, _ = toml_scan(line, block, depth)
+    return index
+
+
+def toml_strings(value: object, path: TomlPath) -> Iterable[tuple[TomlPath, str]]:
+    """Every string of a parsed TOML value, with the path of its key; the
+    strings of an array share the key of the array, the tables of an array
+    carry their position."""
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for key, inner in value.items():
+            yield from toml_strings(inner, path + (key,))
+    elif isinstance(value, list):
+        for position, inner in enumerate(value):
+            yield from toml_strings(inner, path + (position,) if isinstance(inner, dict) else path)
+
+
+def toml_line(index: dict[TomlPath, int], path: TomlPath) -> int | None:
+    """The line of a value: its own key, or for a value in an inline table
+    or an array the key that holds it."""
+    for end in range(len(path), 0, -1):
+        if path[:end] in index:
+            return index[path[:end]]
+    return None
+
+
+def toml_segments(root: Path, surface: Surface, files: list[Path]) -> list[Segment]:
+    """The string values of TOML data files (#284), such as the texts of the
+    settings catalog. Keys are names, not prose, and are not read; the globs
+    `include_keys` and `exclude_keys` choose the values by the dotted path of
+    their key (`entries.llm.cloud.keywords`). The source line of a value is
+    the line of its key, or of the key that holds its inline table or array;
+    there the marker `terms: keep` may stand, in a comment."""
+    segments = []
+    for path in files:
+        source = path.read_text(encoding="utf-8")
+        relative = path.relative_to(root).as_posix()
+        try:
+            data = tomllib.loads(source)
+        except tomllib.TOMLDecodeError as error:
+            raise SystemExit(f"check_terms: {relative}: surface {surface.name}: {error}") from None
+        index = toml_index(source)
+        for key_path, value in toml_strings(data, ()):
+            dotted = ".".join(part for part in key_path if isinstance(part, str))
+            if not any(fnmatch.fnmatchcase(dotted, glob) for glob in surface.include_keys):
+                continue
+            if any(fnmatch.fnmatchcase(dotted, glob) for glob in surface.exclude_keys):
+                continue
+            line = toml_line(index, key_path)
+            if line is None:
+                raise SystemExit(
+                    f"check_terms: {relative}: surface {surface.name}: no line found for the value of "
+                    f"{dotted!r}; write its key as a `key = value` line"
+                )
+            segments.append(Segment(relative, value, [line] * len(value), placeholders=True, toml=True))
+    return segments
+
+
 # The keys of a translation's front matter whose values are names.
 FRONT_MATTER_NAME = re.compile(r"(?:source|source-sha256|lang):")
 
@@ -1113,7 +1287,7 @@ def markdown_segments(root: Path, surface: Surface, files: list[Path]) -> list[S
     return segments
 
 
-EXTRACTORS = {"rust": rust_segments, "arb": arb_segments, "markdown": markdown_segments}
+EXTRACTORS = {"rust": rust_segments, "arb": arb_segments, "markdown": markdown_segments, "toml": toml_segments}
 
 
 # --- The check --------------------------------------------------------------
@@ -1147,18 +1321,20 @@ def is_exempt(start: int, end: int, spans: list[tuple[int, int, bool]]) -> bool:
 COMMENT_LINE = re.compile(r"\s*(?://|#|<!--)")
 
 
-def marker(source_lines: list[str], line: int) -> tuple[bool, str]:
+def marker(source_lines: list[str], line: int, toml: bool = False) -> tuple[bool, str]:
     """Whether the line carries `terms: keep`, and its reason.
 
     The marker may also stand in a comment line of its own directly above,
     where a formatter keeps it: `// terms: keep: the name of the RPC`. In
-    markdown it is an HTML comment: `<!-- terms: keep: the reason -->`.
+    markdown it is an HTML comment: `<!-- terms: keep: the reason -->`. In
+    TOML it counts only in a comment after `#`, not inside a string value.
     """
     if not 0 < line <= len(source_lines):
         return False, ""
-    found = MARKER.search(comment_text(source_lines[line - 1]))
+    text = toml_comment if toml else comment_text
+    found = MARKER.search(text(source_lines[line - 1]))
     if not found and line > 1 and COMMENT_LINE.match(source_lines[line - 2]):
-        found = MARKER.search(comment_text(source_lines[line - 2]))
+        found = MARKER.search(text(source_lines[line - 2]))
     if not found:
         return False, ""
     return True, found.group(1).strip()
@@ -1195,7 +1371,7 @@ def check(root: Path, glossary: Path, surfaces_file: Path) -> tuple[list[Row], l
                     line = segment.lines[match.start()]
                     if segment.path not in sources:
                         sources[segment.path] = (root / segment.path).read_text(encoding="utf-8").splitlines()
-                    marked, reason = marker(sources[segment.path], line)
+                    marked, reason = marker(sources[segment.path], line, segment.toml)
                     if marked and reason:
                         continue
                     note = "the marker `terms: keep` needs a reason" if marked else ""

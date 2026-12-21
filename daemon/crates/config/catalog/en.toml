@@ -18,7 +18,7 @@ interface = "Interface"
 shortcuts = "Keyboard shortcuts"
 network = "Network"
 egress = "Decision proxy"
-daemon = "Daemon"
+daemon = "Background service"
 
 [entries."llm.cloud"]
 title = "Cloud inference"
@@ -33,7 +33,7 @@ keywords = ["server", "servers", "ollama", "llm", "default", "standard", "add", 
 
 [entries."llm.endpoint"]
 title = "Endpoint"
-help = "OpenAI-compatible address of the model. Traffic to it is logged, never held."
+help = "OpenAI-compatible address of the model. Traffic to it is logged and never waits for a decision."
 keywords = ["server", "URL", "address", "Ollama", "LLM", "OpenAI", "host"]
 
 [entries."llm.models"]
@@ -66,12 +66,12 @@ keywords = ["agent", "OpenCode", "pi", "Claude Code", "claude", "Codex", "codex"
 [entries."agents.*.inference"]
 title = "{agent} inference"
 help = "Model server: {agent} uses only the model server Humanitl sets. {agent} providers: {agent} keeps its own providers."
-details = "With its own providers, Humanitl writes no provider and no model for {agent} and passes only the inference paths of those providers without holding them. Prompts and the files the agent reads then go to the provider; the first start asks once. Any other provider the agent contacts is held like any other request."
+details = "With its own providers, Humanitl writes no provider and no model for {agent} and passes only the inference paths of those providers without holding them. Prompts and the files the agent reads then go to the provider; the first start asks once. A request to any other provider the agent contacts waits for a decision like any other request."
 keywords = ["{agent}", "free", "provider", "model", "inference", "cloud"]
 
 [entries."agents.depot"]
-title = "Agent depot"
-help = "Per agent: whether sessions start the program installed on this machine or the copy in the depot, which version the depot holds, and whether it is logged in. Install, update, log in and configure run in a sandbox of their own."
+title = "Source of the agents"
+help = "Per agent: whether sessions start the program on this computer or the copy installed in isolation, which version is installed in isolation, and whether it is logged in. Install, update, log in and configure run in a sandbox of their own."
 keywords = ["agents", "depot", "Claude Code", "Codex", "install", "update", "version", "login", "credentials", "source", "host"]
 
 [entries."agents.auto_update"]
@@ -98,13 +98,13 @@ help = "Which isolation the next session runs in. Automatic takes the backend of
 keywords = ["backend", "isolation", "container", "namespaces", "kernel", "micro VM", "virtual machine"]
 
 [entries."hold.timeout_secs"]
-title = "Hold timeout"
-help = "Seconds a held request waits for a decision before its time runs out."
+title = "Decision deadline"
+help = "Seconds a request waits for a decision before its time runs out."
 keywords = ["hold", "wait", "seconds", "time out", "deadline", "countdown"]
 
 [entries."hold.ask_mode"]
 title = "Ask"
-help = "Where a held request is asked."
+help = "Where a request that waits for a decision is asked."
 keywords = ["ask", "prompt", "terminal", "where", "decision"]
 
 [entries."ui.language"]
@@ -134,13 +134,13 @@ keywords = ["shortcut", "keys", "hotkey", "keyboard"]
 [entries."tls.trust_system_store"]
 title = "System certificates"
 help = "Trust the certificates of this system, for example a company CA"
-details = "Off: only the public roots built into Humanitl count, and a server with a company or self-installed certificate is refused. The sandbox is not affected. Takes effect when the background service restarts (Daemon, Restart)."
+details = "Off: only the public roots built into Humanitl count, and a server with a company or self-installed certificate is refused. The sandbox is not affected. Takes effect when the background service restarts (Background service, Restart)."
 keywords = ["TLS", "certificate", "CA", "company", "proxy", "HTTPS", "root"]
 
 [entries."egress.proxy"]
 title = "Address"
-help = "An intercepting proxy of yours as http://HOST:PORT. Every request Humanitl allows then leaves through it. Empty: requests leave directly."
-details = "Humanitl still decides first: rules, held requests and the recording stay as they are, and a blocked request never reaches the proxy. The proxy sees the decrypted traffic, including secrets Humanitl did not block. If it cannot be reached, a request fails instead of leaving directly. Requests of the background service itself, such as the search for model servers and the update check, stay direct. Takes effect after the background service restarts."
+help = "Your decision proxy, such as Burp or mitmproxy, as http://HOST:PORT. Every request Humanitl allows then leaves through it. Empty: requests leave directly."
+details = "Humanitl still decides first: rules, requests that wait for a decision and the recording stay as they are, and a blocked request never reaches the proxy. The proxy sees the decrypted traffic, including secrets Humanitl did not block. If it cannot be reached, a request fails instead of leaving directly. Requests of the background service itself, such as the search for model servers and the update check, stay direct. Takes effect after the background service restarts."
 keywords = ["mitmproxy", "Burp", "proxy", "upstream", "intercept", "egress", "HTTP proxy", "CONNECT"]
 
 [entries."egress.proxy_ca"]
@@ -182,7 +182,7 @@ keywords = ["restart", "reload", "service", "systemctl", "daemon", "start again"
 [entries."update.check"]
 title = "Update check"
 help = "Off unless you switch it on. Then at most once a day, from GitHub. Nothing is installed without your click."
-details = "Off by default: Humanitl sends no request of its own until you switch it on, and while it is off the daemon asks only when you check yourself. Switched on, at most once a day the daemon asks GitHub for a newer release: api.github.com for the latest release, github.com for its files, and the GitHub storage a download is redirected to (objects.githubusercontent.com, release-assets.githubusercontent.com). It checks the signature of the release, sends nothing a plain download would not send, and installs nothing without your click."
+details = "Off by default: Humanitl sends no request of its own until you switch it on, and while it is off the background service asks only when you check yourself. Switched on, at most once a day the background service asks GitHub for a newer release: api.github.com for the latest release, github.com for its files, and the GitHub storage a download is redirected to (objects.githubusercontent.com, release-assets.githubusercontent.com). It checks the signature of the release, sends nothing a plain download would not send, and installs nothing without your click."
 keywords = ["update", "upgrade", "release", "version", "GitHub", "new"]
 
 [entries."daemon.config_file"]

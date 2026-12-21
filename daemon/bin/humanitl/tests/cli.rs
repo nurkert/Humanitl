@@ -7363,7 +7363,7 @@ fn config_catalog_prints_the_catalog_of_the_daemon() {
         .iter()
         .find(|entry| entry["id"] == "hold.timeout_secs")
         .expect("the hold timeout");
-    assert_eq!(timeout["title"], "Haltefrist");
+    assert_eq!(timeout["title"], "Entscheidungsfrist");
     assert_eq!(timeout["control"], "number");
     assert_eq!(timeout["origin"], "default");
     assert_eq!(timeout["lock"], serde_json::Value::Null);
@@ -7373,7 +7373,7 @@ fn config_catalog_prints_the_catalog_of_the_daemon() {
     let out = stdout(&text);
     assert!(out.starts_with("Models\n"), "{out}");
     assert!(
-        out.contains("  Hold timeout  [hold.timeout_secs]  number  Default\n"),
+        out.contains("  Decision deadline  [hold.timeout_secs]  number  Default\n"),
         "{out}"
     );
     assert!(out.contains("[ui.scale]  special  (app only)"), "{out}");

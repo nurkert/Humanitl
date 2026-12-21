@@ -464,7 +464,130 @@ def test_an_arb_keep_needs_word_reason_and_a_message_that_carries_it() -> None:
     surfaces = SURFACES.replace('exclude = []\n\n[surfaces.docs-de]',
                                 'exclude = []\nexclude_keys = ["diag*"]\n\n[surfaces.docs-de]')
     output = run(tree({}, surfaces))
-    expect(output.returncode != 0 and "are for ARB files" in output.stderr, output.stderr)
+    expect(output.returncode != 0 and "are for ARB and TOML files" in output.stderr, output.stderr)
+
+TOML_SURFACES = """
+[surfaces.catalog-en]
+status = "enforced"
+language = "en"
+kind = "toml"
+include = ["catalog/en.toml"]
+exclude = []
+exclude_keys = ["entries.*.keywords"]
+"""
+
+CATALOG_EN = """# A comment about the daemon is no text.
+[categories]
+daemon = "Daemon"
+
+[entries."daemon.version"]
+title = "Version"
+help = "The background service of {daemon}, held by `humanitld`."
+keywords = ["daemon", "version"]
+
+[entries."hold.timeout_secs"]
+title = "Hold timeout"
+# terms: keep: the name of an old release, quoted as it was
+details = "Called the daemon until 0.5."
+
+[choices."sandbox.mode"]
+disposable = ["Working copy", "disposable"]
+"""
+
+
+def test_a_toml_surface_reads_values_not_keys_and_skips_excluded_keys() -> None:
+    root = tree({"catalog/en.toml": CATALOG_EN}, TOML_SURFACES)
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    occurrences = sorted((o.line, o.word) for o in result.occurrences["catalog-en"])
+    # Line 3: a category label. Line 7: "held" in prose, while the placeholder
+    # and the backticks stay. Line 8: the keywords are excluded. Line 13: the
+    # marker above spares it. Line 16: every string of an array is read. The
+    # keys (`daemon`, `daemon.version`, `disposable`) and the comment are
+    # names.
+    expect(occurrences == [(3, "Daemon"), (7, "held"), (16, "disposable")], f"toml: {occurrences}")
+    output = run(root)
+    expect(output.returncode == 1 and "catalog/en.toml:3:" in output.stderr, output.stderr)
+    root = tree({"catalog/en.toml": CATALOG_EN}, TOML_SURFACES.replace('exclude_keys = ["entries.*.keywords"]\n', ""))
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    lines = [o.line for o in result.occurrences["catalog-en"]]
+    expect(lines.count(8) == 1, f"without the exclusion the keywords are read: {lines}")
+
+
+def test_keep_is_for_arb_and_broken_toml_is_refused() -> None:
+    surfaces = TOML_SURFACES + '\n[surfaces.catalog-en.keep]\ntitle = { word = "Daemon", reason = "x" }\n'
+    output = run(tree({"catalog/en.toml": CATALOG_EN}, surfaces))
+    expect(output.returncode != 0 and "keep is for ARB files" in output.stderr, output.stderr)
+    output = run(tree({"catalog/en.toml": "title = \"unclosed\n"}, TOML_SURFACES))
+    expect(output.returncode != 0 and "catalog/en.toml" in output.stderr, output.stderr)
+
+
+# An inline table, an array of tables with a subtable, and a multi-line
+# string whose lines look like a header and a key (#284).
+CATALOG_SHAPES = '''[entries]
+inline = { title = "Version", help = "The daemon answers." }
+notes = """
+[choices]
+help = "not a key"
+"""
+after = "held after the block"
+
+[[servers]]
+name = "first daemon"
+
+[[servers]]
+name = "second"
+[servers.extra]
+help = "a held one"
+
+[strings]
+literal = \'\'\'
+title = "daemon"
+\'\'\'
+'''
+
+
+def test_a_toml_surface_finds_the_line_of_inline_tables_arrays_and_after_blocks() -> None:
+    root = tree({"catalog/en.toml": CATALOG_SHAPES}, TOML_SURFACES)
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    occurrences = sorted((o.line, o.word) for o in result.occurrences["catalog-en"])
+    # Line 2: the inline table at its key. Line 7: the key after a multi-line
+    # string, whose lines `[choices]` and `help = …` are content. Line 10:
+    # the first table of an array; line 15: the subtable of the second. The
+    # literal block (lines 18 to 20) is read as one value at its key.
+    expect(occurrences == [(2, "daemon"), (7, "held"), (10, "daemon"), (15, "held"), (18, "daemon")],
+           f"toml lines: {occurrences}")
+    index = check_terms.toml_index(CATALOG_SHAPES)
+    expect(("choices", "help") not in index and ("help",) not in index and ("strings", "title") not in index,
+           f"content of a multi-line string is no key: {sorted(map(str, index))}")
+
+
+def test_a_toml_value_without_a_line_is_refused() -> None:
+    root = tree({"catalog/en.toml": CATALOG_EN}, TOML_SURFACES)
+    original = check_terms.toml_index
+    check_terms.toml_index = lambda source: {}
+    try:
+        check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    except SystemExit as stop:
+        expect("no line found for the value of 'categories.daemon'" in str(stop), f"the refusal: {stop}")
+    else:
+        FAILURES.append("a value without a line must be refused, not put on line 1")
+    finally:
+        check_terms.toml_index = original
+
+
+def test_the_toml_marker_counts_only_in_a_comment() -> None:
+    catalog = (
+        '[entries.a]\n'
+        'title = "terms: keep: in the string, the daemon"\n'
+        'help = "The daemon # terms: keep: still the string"\n'
+        'details = "The daemon." # terms: keep: an old release name\n'
+    )
+    root = tree({"catalog/en.toml": catalog}, TOML_SURFACES)
+    _, _, result = check_terms.check(root, check_terms.GLOSSARY, check_terms.SURFACES)
+    lines = sorted(o.line for o in result.occurrences["catalog-en"])
+    expect(lines == [2, 3], f"a marker inside a string keeps nothing: {lines}")
+    expect(check_terms.toml_comment('k = "a # b" # c') == " c", check_terms.toml_comment('k = "a # b" # c'))
+
 
 WHY_SURFACES = """
 [surfaces.cli]
