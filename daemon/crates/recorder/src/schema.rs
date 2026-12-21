@@ -20,6 +20,10 @@
 //! `foreign_keys=ON` hält `messages`, `findings` und `diagnostics` an ihren
 //! Flow gebunden, und
 //! `busy_timeout=5000` lässt einen Leser warten statt `SQLITE_BUSY` zu melden.
+//! `secure_delete=ON` auf der schreibenden Verbindung überschreibt, was ein
+//! `UPDATE` oder `DELETE` freigibt, mit Nullen, statt es in freien Seiten
+//! liegen zu lassen: Ein gelöschter Body (Aufbewahrung, Aufräumen, die Wartung
+//! des Agent-Depots, GitHub #281) steht danach nicht mehr in der Datei.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -120,6 +124,11 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 14,
         name: "last_agent_started",
         sql: include_str!("../migrations/V14__last_agent_started.sql"),
+    },
+    Migration {
+        version: 15,
+        name: "maintenance_bodies",
+        sql: include_str!("../migrations/V15__maintenance_bodies.sql"),
     },
 ];
 
@@ -222,6 +231,7 @@ fn configure(conn: &Connection, path: &Path, writable: bool) -> Result<(), Recor
             ));
         }
         pragma(conn, path, "synchronous", "NORMAL")?;
+        pragma(conn, path, "secure_delete", "ON")?;
     }
     pragma(conn, path, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_millis(u64::from(BUSY_TIMEOUT_MS)))
@@ -231,6 +241,41 @@ fn configure(conn: &Connection, path: &Path, writable: bool) -> Result<(), Recor
                 None,
             )
         })?;
+    Ok(())
+}
+
+/// Der Stand des Schemas, wie `PRAGMA user_version` ihn nennt.
+///
+/// # Errors
+///
+/// [`RecorderError::Open`], wenn der Stand nicht lesbar ist.
+pub fn user_version(conn: &Connection, path: &Path) -> Result<u32, RecorderError> {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(|err| {
+            open_failed(
+                format!("could not read user_version of {} ({err})", path.display()),
+                None,
+            )
+        })
+}
+
+/// Schreibt den Inhalt des Write-Ahead-Logs in die Datenbank und kürzt das
+/// Log auf null Bytes (`wal_checkpoint(TRUNCATE)`): Danach steht keine alte
+/// Fassung einer Seite mehr im `-wal`.
+///
+/// # Errors
+///
+/// [`RecorderError::Storage`], wenn der Checkpoint scheitert oder nicht
+/// vollständig durchging, weil ein anderer Leser oder Schreiber ihn aufhielt.
+pub fn truncate_wal(conn: &Connection) -> Result<(), RecorderError> {
+    let busy: i64 = conn
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+        .map_err(|err| storage_failed(format!("could not checkpoint the recorder log ({err})")))?;
+    if busy != 0 {
+        return Err(storage_failed(
+            "could not checkpoint the recorder log completely; another connection held it",
+        ));
+    }
     Ok(())
 }
 
@@ -298,14 +343,7 @@ fn sibling(path: &Path, suffix: &str) -> std::path::PathBuf {
 /// [`RecorderError::Open`], wenn der Stand nicht lesbar ist, eine Migration
 /// scheitert oder die Datenbank neuer ist als dieses Binary.
 pub fn migrate(conn: &Connection, path: &Path) -> Result<u32, RecorderError> {
-    let current: u32 = conn
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(|err| {
-            open_failed(
-                format!("could not read user_version of {} ({err})", path.display()),
-                None,
-            )
-        })?;
+    let current = user_version(conn, path)?;
     let latest = latest_version();
     if current > latest {
         return Err(open_failed(

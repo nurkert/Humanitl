@@ -32,7 +32,10 @@ du eingeschaltet gelassen hast). Die Freigabe bestimmt, was der Proxy zum Ziel w
 Anfragen, auf die eine `allow`-Regel passt, und Aufrufe an den erklärten LLM-Host gehen hinaus,
 ohne auf eine Entscheidung zu warten. „Beides wird aufgezeichnet" gilt, solange der Recorder arbeitet: Während eines
 Ausfalls der Aufzeichnung (HUM-250) läuft der Verkehr unaufgezeichnet weiter, und jeder Client
-erfährt das ([Abschnitt 5.6](#56-other-known-limits), Punkt 12). Die Aussage ruht auf
+erfährt das ([Abschnitt 5.6](#56-other-known-limits), Punkt 12). In den Wartungssessions isoliert
+installierter Agenten (Installation, Update, Anmeldung, Konfiguration) heißt „aufgezeichnet" ohne
+Bodies: Methode, Host, Pfad, Kopfzeilen, Status, Größen und Zeiten, aber kein Body von Anfrage
+oder Antwort (#281, [Wartungssessions in der Aufzeichnung](#wartungssessions-in-der-aufzeichnung-281)). Die Aussage ruht auf
 drei Garantien. Sie stehen wörtlich in der Isolationsanzeige der Anwendung (ARB-Schlüssel
 `isolationCheck1` bis `isolationCheck3`) und in `BACKLOG.md` 4.1:
 
@@ -287,6 +290,32 @@ geänderte Kopie beiseite, listet jede geänderte Datei mit den Schlüsseln, die
 hervorgehoben (für Claude Code `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `env`), und
 ersetzt `config/` in einem Schritt erst, wenn der Mensch bestätigt (sonst `AGENT_019`); die
 Zugangsdatei reist nie auf diesem Weg.
+
+#### Wartungssessions in der Aufzeichnung (#281)
+
+Die Wartungssessions isoliert installierter Agenten (Installation, Update, Anmeldung und
+Konfiguration, dazu der Export der Zugangsdaten nach einer Anmeldung) behalten keine Bodies in der
+Aufzeichnung. Ihre Anfragen gehen an die Download-, Anmelde- und Token-Endpunkte der Hersteller;
+was sie austauschen, sind Kontodaten und zeigt nichts von der Arbeit eines Agenten. Jeder ihrer
+Flows steht mit Methode, Host, Pfad (maskiert wie überall), Kopfzeilen, Status, Größen und Zeiten
+in der Aufzeichnung; `body_inline` und der Verweis in den Blob-Speicher bleiben leer, und keine
+Body-Datei entsteht, auch keine vorläufige. Ein Fund im Body behält Art, Ort und den Hash des
+Werts, aber nicht den Anfang des Werts, den andere Funde zeigen. Das entscheidet der Proxy, wenn er einen Flow seiner
+Session zuordnet, aus der Art der Session, die der Hintergrunddienst gestartet hat, nie aus einem
+Host-Namen; eine Session mit Projekt zeichnet Bodies auf wie bisher. Bodies, die eine frühere
+Fassung für solche Sessions aufgezeichnet hat, entfernt einmal eine Migration der Aufzeichnung beim
+nächsten Start des Hintergrunddienstes, zusammen mit dem Anfang des Werts in ihren Funden im Body
+und den Body-Dateien, die keine andere Zeile mehr nennt. Die Datenbank der Aufzeichnung
+überschreibt, was sie löscht (`secure_delete`), und nach dieser Migration schreibt der
+Hintergrunddienst sein Write-Ahead-Log in die Datenbank und kürzt es, damit die entfernten Bodies
+weder in freien Seiten noch im Log liegen bleiben. *Grenze:* Die Aufzeichnung hält nicht fest, aus
+welcher Sandbox ein Flow kam. Ein alter Flow einer Wartung wird deshalb nur erkannt, wenn der
+Hintergrunddienst zwischen seinem Start und seinem Ende kein Projekt gestartet hat. Alte Flows
+einer Wartung aus einer Zeit, in der er auch ein Projekt startete, behalten ihre Bodies, ebenso
+die von Versionen vor 0.6.0, die den Ordner jeder Session festhielten. Sie bleiben, bis die
+Aufbewahrungsfrist (`recorder.retention_days`) sie entfernt oder der Nutzer sie mit
+`humanitl projects clean` löscht (etwa `--older-than DAYS`; siehe `docs/cli.md`) oder mit
+„Aufräumen" im Startfenster der App.
 
 ### Vertrauenswürdige Basis
 

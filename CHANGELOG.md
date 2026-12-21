@@ -31,6 +31,19 @@ section here and list their commits instead.
   one with a success. A login the file cannot carry fails with `AGENT_014`
   naming the provider (#266).
 
+### Security
+
+- The maintenance sessions of agents installed in isolation (install,
+  update, login, configuration) keep no request or response bodies in the
+  recording; method, host, path, headers, status, sizes and times stay.
+  A finding in such a body no longer stores the start of the value. Bodies
+  an earlier version recorded for such sessions are removed once, at the
+  next start of the background service, where the recording can tell them
+  apart: when no project started while that background service ran. Older
+  ones, and those of versions before 0.6.0, stay until the retention period
+  or `humanitl projects clean` removes them. The recording database now
+  overwrites what it deletes instead of leaving it in free pages (#281).
+
 ## [0.9.0] - 2026-12-18
 
 A fresh machine now gets a first-run flow: choose an isolation level, pick

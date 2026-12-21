@@ -57,8 +57,8 @@ pub use crate::diagnostics::{
 pub use crate::event::{DecidedFindings, FlowEvent, MAX_FLOW_DIAGNOSTICS};
 pub use crate::finding::{Finding, FindingKind, FindingLocation, Tier};
 pub use crate::flow::{
-    AnswerRefused, BlockReason, Decision, DecisionSource, Flow, FlowState, InvalidTransition,
-    MetaAnswer, Transition, TransitionInput, UpstreamError,
+    AnswerRefused, BlockReason, BodyRecording, Decision, DecisionSource, Flow, FlowState,
+    InvalidTransition, MetaAnswer, Transition, TransitionInput, UpstreamError,
 };
 pub use crate::host::{HostName, HostParseError, LLM_ALIAS_HOST, META_HOST, ip_is_private};
 pub use crate::http::{

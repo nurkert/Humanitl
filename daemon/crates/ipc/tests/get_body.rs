@@ -403,3 +403,42 @@ async fn get_body_decoded_on_a_broken_stream_hands_out_the_raw_bytes() {
     assert_eq!(bytes, broken);
     assert_eq!(left, "gzip");
 }
+
+/// Ein Body, den die Aufzeichnung nicht behielt (Wartung des Agent-Depots,
+/// GitHub #281), kommt über `GetBody` leer und ohne Fehler zurück, und das
+/// Detail zeigt keine Vorschau. Der Verweis nennt weiter die Länge, die über
+/// die Leitung ging.
+///
+/// Mutationsbeweis: Ohne den Vergleich mit der Prüfsumme aus Nullen in
+/// `Recorder::read_body` sucht `GetBody` eine Datei, die es nie gab, und
+/// scheitert (rot).
+#[tokio::test]
+async fn get_body_of_a_body_that_was_not_recorded_is_empty() {
+    let fixture = Fixture::open();
+    fixture
+        .recorder
+        .with_bodies(humanitl_core::BodyRecording::Dropped)
+        .store_message(
+            fixture.flow,
+            Dir::Request,
+            &headers(""),
+            Bytes::from_static(PLAIN),
+        )
+        .await
+        .expect("the message is stored");
+    fixture.recorder.flush().await;
+    let detail = fixture.detail().await;
+    assert_eq!(detail.body_preview, "");
+    let reference = detail
+        .request
+        .expect("the detail carries the request")
+        .body
+        .expect("the request carries a body reference");
+    assert_eq!(
+        reference.size,
+        u64::try_from(PLAIN.len()).expect("a length fits"),
+        "the size on the wire stays"
+    );
+    let (bytes, _left) = fixture.body(reference).await;
+    assert!(bytes.is_empty(), "{bytes:?}");
+}

@@ -56,6 +56,7 @@ mod filter;
 mod health;
 mod hostkey;
 mod message;
+mod pending_blobs;
 mod projects;
 mod query;
 mod retention;
@@ -73,8 +74,8 @@ use std::time::SystemTime;
 use bytes::Bytes;
 use humanitl_core::ids::SandboxId;
 use humanitl_core::{
-    BodyRef, Diagnostic, Finding, FlowEvent, FlowId, HeaderMap, Rule, RuleId, SecretMasks,
-    SessionId,
+    BodyRecording, BodyRef, Diagnostic, Finding, FindingLocation, FlowEvent, FlowId, HeaderMap,
+    Rule, RuleId, SecretMasks, SessionId,
 };
 use tokio::sync::{broadcast, oneshot};
 
@@ -108,6 +109,15 @@ use crate::error::storage_failed;
 use crate::health::Reporter;
 use crate::writer::{DiagnosticWrite, MessageWrite, Writer, WriterCmd, WriterHandle};
 
+/// Der Stand des Schemas, mit dem die Bodies der Wartung des Agent-Depots
+/// herausgenommen werden (`V15__maintenance_bodies.sql`, GitHub #281).
+const MAINTENANCE_BODIES_SCHEMA: u32 = 15;
+
+/// Die Prüfsumme eines Bodys, der nicht aufgezeichnet wurde (GitHub #281):
+/// nur Nullen, wie [`Recorder::get_flow`] sie für eine Zeile ohne
+/// `body_inline` und ohne `blob_sha256` liest.
+const NOT_RECORDED: [u8; 32] = [0; 32];
+
 /// So viele Befunde warten höchstens im Strom, bevor der langsamste Zuhörer
 /// Ereignisse verliert.
 const DIAGNOSTIC_BUFFER: usize = 256;
@@ -128,6 +138,9 @@ pub struct Recorder {
     /// Geheimnisse, die in Kopfzeilen nie im Klartext gespeichert werden
     /// (HUM-140).
     masks: SecretMasks,
+    /// Ob [`Recorder::store_message`] und die Mitschnitte Bodies schreiben
+    /// (GitHub #281); siehe [`Recorder::with_bodies`].
+    bodies: BodyRecording,
 }
 
 impl core::fmt::Debug for Recorder {
@@ -149,6 +162,11 @@ impl Recorder {
     /// [`ORPHAN_GRACE`]. Damit übersteht die Aufzeichnung einen Absturz
     /// zwischen dem Schreiben eines Blobs und dem seiner Zeile.
     ///
+    /// Dazu entfernt es die Blob-Dateien, die eine Migration zum Löschen
+    /// vorgemerkt hat und auf die keine Zeile mehr zeigt: die Bodies, die
+    /// eine frühere Fassung für die Wartung des Agent-Depots aufgezeichnet
+    /// hat (`V15__maintenance_bodies.sql`, GitHub #281).
+    ///
     /// # Errors
     ///
     /// Ein [`Diagnostic`] mit `RECORDER_001`, wenn ein Verzeichnis, die
@@ -166,6 +184,7 @@ impl Recorder {
     ) -> Result<Self, RecorderError> {
         let settings = settings.normalized();
         let conn = schema::open_write(db)?;
+        let before = schema::user_version(&conn, db)?;
         schema::migrate(&conn, db)?;
         // Die Migration ist die erste Transaktion; erst dadurch entstehen
         // `-wal` und `-shm`, und zwar mit der Standardmaske des Prozesses. Sie
@@ -179,6 +198,45 @@ impl Recorder {
 
         let store = Arc::new(BlobStore::open(blobs)?);
         let removed_temp = store.sweep_temp();
+        // Die Dateien der Bodies, die eine Migration herausgenommen hat
+        // (`V15__maintenance_bodies.sql`, GitHub #281), fallen hier, vor dem
+        // ersten Flow dieses Starts.
+        match pending_blobs::remove_pending_blobs(&conn, &store) {
+            Ok(done) if done.removed > 0 || done.kept > 0 => tracing::info!(
+                removed = done.removed,
+                kept = done.kept,
+                "recorder removed the body files of maintenance sessions"
+            ),
+            Ok(_) => {}
+            Err(err) => {
+                let diagnostic = err.into_diagnostic();
+                tracing::warn!(
+                    code = diagnostic.code.as_str(),
+                    why = %diagnostic.why,
+                    "the body files of maintenance sessions stay until the next start"
+                );
+            }
+        }
+        // Hat dieser Start V15 angewandt, steht die alte Fassung der Seiten
+        // noch im Write-Ahead-Log. Der Checkpoint schreibt die neue in die
+        // Datei, wo `secure_delete` den alten Inhalt schon genullt hat, und
+        // kürzt das Log auf null Bytes (GitHub #281). Ein `VACUUM` danach
+        // entfernte nichts mehr, was `secure_delete` nicht schon genullt hat;
+        // es verkleinerte nur die Datei und kostete dafür Zeit und Platz in
+        // der Größe der ganzen Aufzeichnung (gemessen: gut eine Sekunde und
+        // ein zweites Mal die Datei im Log für 290 MB), und das ohne
+        // Gewinn für das, was gelöscht ist. Deshalb bleibt es weg.
+        if before < MAINTENANCE_BODIES_SCHEMA
+            && let Err(err) = schema::truncate_wal(&conn)
+        {
+            let diagnostic = err.into_diagnostic();
+            tracing::warn!(
+                code = diagnostic.code.as_str(),
+                why = %diagnostic.why,
+                "old bodies of maintenance sessions may stay in the recorder log until it is \
+                 checkpointed"
+            );
+        }
         let referenced = query::referenced_blobs(&conn)?;
         let removed_orphans = store.sweep_orphans(&referenced, SystemTime::now());
         if removed_temp > 0 || removed_orphans > 0 {
@@ -208,7 +266,28 @@ impl Recorder {
             diagnostics,
             db: Arc::new(db.to_path_buf()),
             masks: SecretMasks::default(),
+            bodies: BodyRecording::Kept,
         })
+    }
+
+    /// Dieselbe Aufzeichnung, die die Bodies nach `bodies` behandelt
+    /// (GitHub #281).
+    ///
+    /// Mit [`BodyRecording::Dropped`] schreiben [`Recorder::store_message`],
+    /// [`Recorder::begin_response`] und [`Recorder::begin_request`] die Zeile
+    /// in `messages` mit Kopfzeilen, Inhaltstyp und voller Größe, aber ohne
+    /// Body: `body_inline` und `blob_sha256` bleiben leer, und keine Datei
+    /// entsteht im Blob-Speicher, auch keine Temp-Datei. Alles andere teilt
+    /// die Kopie mit dem Original (Schreib-Thread, Masken, Lesevorrat).
+    ///
+    /// Die Entscheidung trifft der Aufrufer je Flow ([`humanitl_core::Flow::bodies`]);
+    /// diese Crate kennt die Art einer Sitzung nicht.
+    #[must_use]
+    pub fn with_bodies(&self, bodies: BodyRecording) -> Self {
+        Self {
+            bodies,
+            ..self.clone()
+        }
     }
 
     /// Nimmt `secret` in die Masken auf: Ab jetzt steht es in keiner
@@ -381,6 +460,9 @@ impl Recorder {
         body: Bytes,
     ) -> Result<BodyRef, RecorderError> {
         let size = u64::try_from(body.len()).unwrap_or(u64::MAX);
+        if !self.bodies.keeps_bodies() {
+            return Ok(self.store_without_body(flow, dir, headers, size));
+        }
         let cap = usize::try_from(self.settings.max_body_bytes).unwrap_or(usize::MAX);
         let truncated = body.len() > cap;
         let stored = if truncated { body.slice(..cap) } else { body };
@@ -433,6 +515,41 @@ impl Recorder {
         })
     }
 
+    /// Die Zeile einer Nachricht ohne Body (GitHub #281): Kopfzeilen,
+    /// Inhaltstyp und volle Größe, `body_inline` und `blob_sha256` leer.
+    ///
+    /// Der zurückgegebene [`BodyRef`] trägt keinen Inhalt und als Prüfsumme
+    /// nur Nullen, wie ihn [`Recorder::get_flow`] für diese Zeile liest.
+    fn store_without_body(
+        &self,
+        flow: FlowId,
+        dir: Dir,
+        headers: &HeaderMap,
+        size: u64,
+    ) -> BodyRef {
+        let content_type = message::content_type_of(headers, &self.masks);
+        self.send(WriterCmd::Message(Box::new(MessageWrite {
+            flow,
+            dir,
+            headers_json: message::encode_headers(headers, &self.masks),
+            content_type: content_type.clone(),
+            content_encoding: message::content_encoding_of(headers, &self.masks),
+            inline: None,
+            blob: None,
+            reservation: None,
+            size,
+            truncated: false,
+            status: None,
+        })));
+        BodyRef {
+            sha256: NOT_RECORDED,
+            size,
+            inline: None,
+            content_type,
+            truncated: false,
+        }
+    }
+
     /// Beginnt den Mitschnitt einer streamenden Antwort.
     ///
     /// Der Aufrufer schiebt jedes Stück durch [`ResponseSink::chunk`] und
@@ -469,6 +586,7 @@ impl Recorder {
             headers,
             &self.masks,
         )
+        .with_bodies(self.bodies)
     }
 
     /// Zeichnet einen Befund an einem Flow auf (HUM-256).
@@ -520,11 +638,23 @@ impl Recorder {
     }
 
     /// Zeichnet die Funde eines Flows auf und schreibt ihre Anzahl fort.
+    ///
+    /// Ohne Bodies ([`Recorder::with_bodies`], GitHub #281) steht ein Fund im
+    /// Body ohne `display_prefix`: Der Anfang des gefundenen Werts ist ein
+    /// Stück des Bodys. `value_hash` bleibt. Er ist eine Einwegprüfsumme und
+    /// kein Byte des Bodys, und er ist der Schlüssel, unter dem ein Mensch
+    /// einen Wert in `findings.ignored_hashes` stummschaltet. Ein Fund in Kopfzeile oder Query behält auch seinen
+    /// Anfang: Kopfzeilen und Pfad bleiben in jeder Aufzeichnung, maskiert.
     pub fn store_findings(&self, flow: FlowId, findings: &[Finding]) {
-        self.send(WriterCmd::Findings {
-            flow,
-            findings: findings.to_vec(),
-        });
+        let mut findings = findings.to_vec();
+        if !self.bodies.keeps_bodies() {
+            for finding in &mut findings {
+                if finding.location == FindingLocation::Body {
+                    finding.display_prefix.clear();
+                }
+            }
+        }
+        self.send(WriterCmd::Findings { flow, findings });
     }
 
     /// Trägt nach, woran ein Flow gescheitert ist (`flows.error`).
@@ -699,6 +829,11 @@ impl Recorder {
     /// Steht er inline im Verweis, kommt er von dort; sonst aus dem
     /// Blob-Speicher.
     ///
+    /// Ein Body, der nicht aufgezeichnet wurde ([`BodyRecording::Dropped`],
+    /// GitHub #281), hat weder Inhalt noch Prüfsumme (nur Nullen) und liest
+    /// sich als leer, ohne Fehler: Es gibt keine Datei, die fehlen könnte.
+    /// `messages.size` nennt weiter die Länge, die über die Leitung ging.
+    ///
     /// # Errors
     ///
     /// [`RecorderError::Blob`], wenn die Datei fehlt oder nicht lesbar ist.
@@ -706,7 +841,7 @@ impl Recorder {
         if let Some(inline) = &body.inline {
             return Ok(inline.clone());
         }
-        if body.size == 0 {
+        if body.size == 0 || body.sha256 == NOT_RECORDED {
             return Ok(Bytes::new());
         }
         let blobs = Arc::clone(&self.blobs);
