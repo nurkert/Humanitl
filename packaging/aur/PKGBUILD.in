@@ -49,6 +49,8 @@ optdepends=(
   'podman: rootless Podman with crun as a selectable sandbox backend'
   'curl: downloads an agent that is installed in isolation'
   'gnupg: gpg checks the vendor signature of an agent installed in isolation'
+  'nodejs: node for an agent installed in isolation that its vendor ships as an npm package'
+  'npm: installs an agent in isolation that its vendor ships as an npm package'
   'qemu-system-x86: the kernel level (backend qemu), a micro-VM with a guest kernel of its own'
   'virtiofsd: the shared file systems of the kernel level'
   'vhost-device-vsock: the one door of the kernel level'

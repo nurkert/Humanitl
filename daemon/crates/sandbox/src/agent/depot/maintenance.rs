@@ -59,7 +59,6 @@ use super::run_output::RunEnd;
 use super::run_step::RunStep;
 use super::store::{Depot, MANIFEST_FILE, Manifest, Reservation, version_name_ok};
 use super::verify;
-use crate::os_release::PackageManager;
 
 /// Where the run's work directory lies in the sandbox: its `HOME`. Under
 /// `/run/humanitl`, which never comes from the host.
@@ -636,15 +635,16 @@ impl MaintenanceRun {
     /// # Errors
     ///
     /// `AGENT_021`, naming every missing program, with the install command
-    /// of the system's package manager where `os-release` names it.
+    /// of the system's package manager where one is known
+    /// ([`host_programs::Installer::of_this_computer`]).
     pub fn check_host_programs(&self, search: &HostSearch) -> Result<(), Diagnostic> {
-        self.check_host_programs_with(search, PackageManager::identified())
+        self.check_host_programs_with(search, host_programs::Installer::of_this_computer())
     }
 
     pub(crate) fn check_host_programs_with(
         &self,
         search: &HostSearch,
-        manager: Option<PackageManager>,
+        installer: Option<host_programs::Installer>,
     ) -> Result<(), Diagnostic> {
         let missing = self.missing_host_programs(search);
         if missing.is_empty() {
@@ -658,7 +658,7 @@ impl MaintenanceRun {
             ),
             &missing,
             search,
-            manager,
+            installer,
             Severity::Error,
         ))
     }

@@ -21,7 +21,6 @@ use humanitl_core::FixAction;
 use humanitl_sandbox::SandboxProfile;
 use humanitl_sandbox::agent::depot::host_programs::{self, HostSearch};
 use humanitl_sandbox::agent::depot::{known_agents, maintenance, verify};
-use humanitl_sandbox::os_release::PackageManager;
 
 use crate::{convert, v1};
 
@@ -63,7 +62,7 @@ pub fn doctor_line(search: Option<&HostSearch>) -> v1::DoctorCheck {
         maintenance::host_platform(),
         search,
         verify::host_gpg().as_deref(),
-        PackageManager::identified(),
+        host_programs::Installer::of_this_computer(),
     );
     to_check(&line)
 }

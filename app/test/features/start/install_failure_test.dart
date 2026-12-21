@@ -169,6 +169,72 @@ void main() {
     expect(find.byType(FixControl), findsNothing);
   });
 
+  // GitHub #267: der Befehl für fehlende Programme (AGENT_021) steht vor
+  // „Details", unter dem Grund, und hinter „Details" nicht ein zweites Mal.
+  // Mutationsbeweis: den Block `if (programs != null)` in
+  // `install_failure.dart` entfernt, und dieser Test ist rot; `programs ==
+  // null` aus `offerFix` entfernt, und er ist rot, weil der Befehl hinter
+  // „Details" ein zweites Mal steht.
+  testWidgets('missing programs show their install command before Details', (
+    WidgetTester tester,
+  ) async {
+    const String command = 'sudo apt install npm nodejs';
+    await _pump(
+      tester,
+      const Diagnostic(
+        code: 'AGENT_021',
+        severity: Severity.error,
+        why:
+            'the install of OpenCode needs programs of this computer that '
+            'are missing: npm, node',
+        fix: FixAction.copyCommand(command: command),
+      ),
+    );
+
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('agent-setup-failure-programs')),
+          )
+          .data,
+      de.agentInstallProgramsFix,
+    );
+    expect(find.byType(FixControl), findsOneWidget);
+    expect(find.text(command), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('agent-setup-failure-programs-copy')),
+      findsOneWidget,
+    );
+    expect(find.text('AGENT_021'), findsNothing, reason: 'no code in sight');
+
+    await _openDetails(tester);
+
+    expect(find.text('AGENT_021'), findsOneWidget);
+    expect(find.byType(FixControl), findsOneWidget, reason: 'not twice');
+    expect(find.text(command), findsOneWidget);
+  });
+
+  testWidgets('missing programs without a command show no command', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      const Diagnostic(
+        code: 'AGENT_021',
+        severity: Severity.error,
+        why:
+            'the install of OpenCode needs programs of this computer that '
+            'are missing: npm, node',
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey<String>('agent-setup-failure-programs')),
+      findsNothing,
+    );
+    expect(find.byType(FixControl), findsNothing);
+  });
+
   testWidgets('opening Details leaves the focus on Try again, and Enter '
       'retries', (WidgetTester tester) async {
     int retries = 0;

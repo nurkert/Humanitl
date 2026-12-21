@@ -18,6 +18,7 @@ use crate::agent::SandboxView;
 use crate::agent::depot::recipe::{DepotRecipe, HostProgram, LoginFlow};
 use crate::agent::depot::run_output::{RunOutput, RunTail};
 use crate::agent::depot::{InstallHost, SignedManifest};
+use crate::os_release::PackageManager;
 
 const PLATFORMS: &[(HostPlatform, &str)] = &[(HostPlatform::LinuxX64, "linux-x64")];
 
@@ -161,7 +162,7 @@ fn an_install_with_a_missing_host_program_is_refused_before_the_run() {
     let fixture = Fixture::new();
     let run = prepared(&fixture, &NEEDY);
     let found = run
-        .check_host_programs_with(&search(), Some(PackageManager::Apt))
+        .check_host_programs_with(&search(), Some(PackageManager::Apt.into()))
         .unwrap_err();
     assert_eq!(found.code, AGENT_021, "{}", found.why);
     assert!(
@@ -195,7 +196,7 @@ fn an_install_with_a_missing_host_program_is_refused_before_the_run() {
     // The same check lets a run through whose programs are all there.
     let content = prepared(&fixture, &CONTENT);
     content
-        .check_host_programs_with(&search(), Some(PackageManager::Apt))
+        .check_host_programs_with(&search(), Some(PackageManager::Apt.into()))
         .unwrap();
 }
 
@@ -214,13 +215,13 @@ fn a_run_that_starts_from_an_image_is_not_refused_for_a_program_of_this_computer
     );
     let from_image = search().seeing_host_system(false);
     assert!(run.missing_host_programs(&from_image).is_empty());
-    run.check_host_programs_with(&from_image, Some(PackageManager::Apt))
+    run.check_host_programs_with(&from_image, Some(PackageManager::Apt.into()))
         .unwrap();
     // `gpg` is the daemon's program and is checked whatever the sandbox
     // starts from.
     let signed = prepared(&fixture, &SIGNED_ONLY).with_gpg(None);
     let found = signed
-        .check_host_programs_with(&from_image, Some(PackageManager::Apt))
+        .check_host_programs_with(&from_image, Some(PackageManager::Apt.into()))
         .unwrap_err();
     assert_eq!(found.code, AGENT_021, "{}", found.why);
     assert!(found.why.contains("missing: gpg;"), "{}", found.why);
@@ -233,7 +234,7 @@ fn a_signed_install_without_gpg_is_refused_before_the_run() {
     let fixture = Fixture::new();
     let run = prepared(&fixture, &SIGNED_ONLY).with_gpg(None);
     let found = run
-        .check_host_programs_with(&search(), Some(PackageManager::Zypper))
+        .check_host_programs_with(&search(), Some(PackageManager::Zypper.into()))
         .unwrap_err();
     assert_eq!(found.code, AGENT_021);
     assert!(found.why.contains("missing: gpg;"), "{}", found.why);

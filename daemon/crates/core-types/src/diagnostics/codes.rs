@@ -2139,14 +2139,15 @@ registry! {
     // GitHub #188: the host programs of an install run.
     /// An install or update of an agent installed in isolation was refused
     /// before any sandbox started: a program of the host the run downloads
-    /// and unpacks with (`curl`, `tar`, `gzip`, `unzip`, `sha256sum`, as the
-    /// recipe declares them), or the host's `gpg`, with which the background
+    /// and unpacks with (`curl`, `tar`, `gzip`, `unzip`, `sha256sum`, or
+    /// `npm` and `node` for an agent the vendor ships as an npm package, as
+    /// the recipe declares them), or the host's `gpg`, with which the background
     /// service checks a vendor's signature, is missing where the run or the
     /// background service looks for it. `humanitl doctor` says the same as a
     /// warning in its line `agent_install`.
     AGENT_021 => "agent", "Program for installing an agent is missing", "#agent_021",
-        "Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each. Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.",
-        "`CopyCommand` with the install command of the system's package manager (`sudo apt install …`, `sudo dnf install …`, `sudo pacman -S …`, `sudo zypper install …`) where `/etc/os-release` names the family and the package of every missing program is known; otherwise none, and the sentence says why: install the named programs with the system's own package manager, then run the install again.";
+        "Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`, or `npm` and `node` for an agent its vendor ships as an npm package), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each, and in `humanitl doctor` only the agents whose installation needs it. Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.",
+        "`CopyCommand` with the install command of the system's package manager (`sudo apt install …`, `sudo dnf install …`, `sudo pacman -S …`, `sudo zypper install …`, on macOS `brew install …`) where `/etc/os-release` names the family, on macOS where Homebrew is installed, and the package of every missing program is known; otherwise none, and the sentence says why: install the named programs with the system's own package manager, then run the install again.";
     // GitHub #199: the own key of an agent.
     /// A session's agent has its own key (`agents.<id>.api_key_ref`) and
     /// speaks to its own provider, while a model server was named for this

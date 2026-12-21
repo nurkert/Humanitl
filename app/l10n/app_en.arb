@@ -5614,5 +5614,7 @@
   "agentSignInRejectedPasteAgain": "Copy the whole code and paste it again.",
   "@agentSignInRejectedPasteAgain": {"description": "Sign-in with a pasted code (GitHub #268): next step after a rejection when the sign-in still asks for a code; the field keeps the rejected code for correction."},
   "agentSignInRejectedNewSignIn": "Start a new sign-in and copy the whole new code.",
-  "@agentSignInRejectedNewSignIn": {"description": "Sign-in with a pasted code (GitHub #268): next step after a rejection when the sign-in takes no code of its page any more; a new sign-in shows a new page."}
+  "@agentSignInRejectedNewSignIn": {"description": "Sign-in with a pasted code (GitHub #268): next step after a rejection when the sign-in takes no code of its page any more; a new sign-in shows a new page."},
+  "agentInstallProgramsFix": "Install the missing programs with this command, then try again.",
+  "@agentInstallProgramsFix": {"description": "Above the command to copy when installing an agent in isolation was refused because programs of this computer are missing (AGENT_021, GitHub #267), in the failed row of the first-run flow and in the failure card of the agent setup."}
 }

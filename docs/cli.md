@@ -1091,9 +1091,11 @@ app and not on `PATH`:
 
 Beside these, the line `agent_install` says whether the programs of this computer are there that
 installing an agent in isolation needs (`humanitl agents install`): `curl`, `tar` with `gzip` or
-`unzip`, and `sha256sum`, looked up in the search path of the sandbox over the folders of this
-computer the sandbox sees, and `gpg` where a vendor signs. A missing one is `warn` with `AGENT_021`
-and, where `/etc/os-release` names the system, the install command of its package manager. Where
+`unzip`, and `sha256sum`, or `npm` and `node` for an agent its vendor ships as an npm package,
+looked up in the search path of the sandbox over the folders of this computer the sandbox sees,
+and `gpg` where a vendor signs. A missing one is `warn` with `AGENT_021`, names only the agents
+whose installation needs it, and, where `/etc/os-release` names the system, carries the install
+command of its package manager. Where
 the sandbox starts from an image and not from the folders of this computer, the programs an install
 needs are the image's: the line is then `warn` with `DOCTOR_012` and "not measured", and only a
 missing `gpg` is named, because the background service starts it on this computer. The line is

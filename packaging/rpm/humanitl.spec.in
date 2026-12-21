@@ -66,6 +66,14 @@ Recommends:     /usr/bin/curl
 Recommends:     /usr/bin/gpg
 # Das Symbol im Infobereich braucht libayatana-appindicator3.
 Suggests:       libayatana-appindicator3.so.1()(64bit)
+# Das Gegenstueck zu `Suggests: nodejs, npm` des .deb (GitHub #267): Agenten,
+# die ihr Hersteller als npm-Paket ausliefert, installiert ein Lauf in
+# Isolation mit npm und node dieses Rechners. Nur vorgeschlagen, nicht
+# empfohlen, damit eine schlichte Installation klein bleibt; fehlt eines,
+# nennt AGENT_021 den Befehl. Als Datei verlangt, weil openSUSE die Pakete
+# nach Version benennt (nodejs22, npm22).
+Suggests:       /usr/bin/node
+Suggests:       /usr/bin/npm
 # Das Gegenstueck zu `Suggests: qemu-system-x86, virtiofsd, vhost-device-vsock`
 # des .deb (HUM-447): die Programme der Kernel-Stufe, des Backends `qemu`.
 # Nur vorgeschlagen, weil die Stufe eine Wahl ist und zusaetzlich /dev/kvm und

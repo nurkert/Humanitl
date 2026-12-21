@@ -23,7 +23,8 @@
 ///
 /// The failed row is the only place of the flow that shows a failure of an
 /// install or a run, and it shows the cause sentence, never a code or a
-/// severity.
+/// severity. Where programs of this computer are missing (`AGENT_021`), it
+/// also shows the command that installs them, ready to copy (GitHub #267).
 library;
 
 import 'dart:async';
@@ -33,6 +34,7 @@ import 'package:flutter/widgets.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ui/agents/agent_run_step.dart';
 import '../../../core/ui/agents/agent_sign_in_rejection.dart';
+import '../../../core/ui/agents/install_programs_fix.dart';
 import '../../../core/ui/secret_field.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
@@ -422,6 +424,7 @@ class _Failure extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final Diagnostic? failure = this.failure;
+    final FixActionCopyCommand? programs = missingProgramsFix(failure);
     final AgentSignInRejection? rejection = agent.rejection;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -446,6 +449,13 @@ class _Failure extends StatelessWidget {
               keyName: '$prefix-cause',
               style: tokens.typography.ui12,
             ),
+          ),
+        // Fehlen Programme dieses Rechners, steht der Befehl, der sie
+        // installiert, vor „Try again" (GitHub #267).
+        if (programs != null)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x2),
+            child: InstallProgramsFix(fix: programs, keyPrefix: prefix),
           ),
         Wrap(
           spacing: tokens.spacing.x3,

@@ -241,3 +241,28 @@ user service has no `CAP_SYS_MODULE` and loads no module anyway, and
 and every child. The exposure rises from 3.7 to 3.8, below the 4.0 of HUM-053.
 The measurement P8 above stays as it was taken; for Podman it changes nothing,
 because the other mount-namespace properties still break `newuidmap`.
+
+## Addendum 2026-12-21: Node.js and npm are suggested, never recommended (GitHub #267)
+
+Some agents are installed in isolation with the vendor's npm package (pi, and
+Codex where the vendor's installer is chosen). That run uses `npm` and `node`
+of this computer, the way the other installs use its `curl`; without them the
+install is refused with `AGENT_021`, whose fix names the install command of
+the platform (`sudo apt install npm nodejs`, `sudo dnf install npm nodejs`,
+`sudo pacman -S npm nodejs`, and `brew install node` on macOS with Homebrew,
+for the day installs in isolation run there).
+
+The `.deb` lists `nodejs` and `npm` under `Suggests`
+(`packaging/deb/control.in`), never under `Recommends` or `Depends`. On
+Debian 13 `npm` pulls in a long list of `node-*` library packages, and only
+some agents need it: Claude Code, OpenCode and the Antigravity CLI install
+without it, and so does Codex on its verified path. `apt install` pulls
+recommended packages by default and does not pull suggested ones, so a plain
+install stays small, and the person who chooses an npm agent gets the command
+from the finding, in the app as a row to copy and in `humanitl doctor`.
+`curl` and `gpg` stay recommended: every install needs `curl`, and both are
+small.
+
+The RPM suggests `/usr/bin/node` and `/usr/bin/npm` as files, because
+openSUSE names the packages by version (`nodejs22`, `npm22`); the AUR package
+lists `nodejs` and `npm` under `optdepends`.
