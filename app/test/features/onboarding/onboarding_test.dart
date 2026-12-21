@@ -573,6 +573,115 @@ void main() {
       expect(find.byKey(const Key('onboarding-install-pi-skip')), findsNothing);
     });
 
+    // GitHub #267: fehlen Programme dieses Rechners (AGENT_021), nennt die
+    // Zeile den Befehl, der sie installiert, zum Kopieren vor „Try again".
+    // Mutationsbeweis: den Block `if (programs != null)` in `_Failure`
+    // entfernt, und dieser Test ist rot.
+    testWidgets('a row refused for missing programs shows the command to '
+        'copy', (WidgetTester tester) async {
+      const String command = 'sudo apt install npm nodejs';
+      OnboardingView failedWith(Diagnostic failure) => OnboardingView(
+        step: OnboardingStep.install,
+        isolation: isolationLinux,
+        agents: <OnboardingAgent>[
+          agent(
+            'pi',
+            selected: true,
+            progress: OnboardingAgentProgress.failed,
+            failure: failure,
+          ),
+        ],
+      );
+      await _pump(
+        tester,
+        failedWith(
+          const Diagnostic(
+            code: 'AGENT_021',
+            severity: Severity.error,
+            why:
+                'the install of pi needs programs of this computer that are '
+                'missing: npm, node',
+            fix: FixAction.copyCommand(command: command),
+          ),
+        ),
+        variant: GoldenVariant.darkDe,
+      );
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(
+                const ValueKey<String>('onboarding-install-pi-programs'),
+              ),
+            )
+            .data,
+        lookupAppLocalizations(const Locale('de')).agentInstallProgramsFix,
+      );
+      expect(find.text(command), findsOneWidget);
+      final Finder copy = find.byKey(
+        const ValueKey<String>('onboarding-install-pi-programs-copy'),
+      );
+      expect(copy, findsOneWidget);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied =
+                (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await tester.ensureVisible(copy);
+      await tester.tap(copy);
+      await tester.pump();
+      expect(copied, command);
+      // Die Rückmeldung „Kopiert" läuft ab, bevor der Test endet.
+      await tester.pump(HMotion.copyFeedback);
+    });
+
+    // Ein anderer Befund mit Befehl zeigt keinen: dort ist der Fix kein
+    // Schritt vor „Try again".
+    testWidgets('a row refused for another reason shows no command', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        OnboardingView(
+          step: OnboardingStep.install,
+          isolation: isolationLinux,
+          agents: <OnboardingAgent>[
+            agent(
+              'pi',
+              selected: true,
+              progress: OnboardingAgentProgress.failed,
+              failure: const Diagnostic(
+                code: 'AGENT_011',
+                severity: Severity.error,
+                why: 'the registry did not answer',
+                fix: FixAction.copyCommand(command: 'humanitl doctor'),
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey<String>('onboarding-install-pi-cause')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('onboarding-install-pi-programs')),
+        findsNothing,
+      );
+      expect(find.text('humanitl doctor'), findsNothing);
+    });
+
     testWidgets('a skipped row stays, says so and offers nothing', (
       WidgetTester tester,
     ) async {

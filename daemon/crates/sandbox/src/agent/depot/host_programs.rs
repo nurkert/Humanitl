@@ -31,13 +31,19 @@
 //! the doctor's line says "not measured". `gpg` is still checked: the daemon
 //! runs it on the host whatever the sandbox starts from.
 //!
-//! The fix is the install command of the system's package manager where
-//! `/etc/os-release` names the family
-//! ([`PackageManager::identified`]); elsewhere there is none, and the
-//! sentence says why. No character of `os-release` and no name out of a
-//! recipe reaches the command: the family selects one of four fixed verbs,
-//! and the package names are the ones of the table [`package`]. A program
-//! the table does not know gives no command at all.
+//! The fix is the install command of the system's package manager
+//! ([`Installer::of_this_computer`]): under Linux the one whose family
+//! `/etc/os-release` names ([`PackageManager::identified`]), under macOS
+//! Homebrew where its `brew` lies in one of its two places (GitHub #267);
+//! elsewhere there is none, and the sentence says why. No character of
+//! `os-release` and no name out of a recipe reaches the command: the family
+//! selects one of five fixed verbs, and the package names are the ones of the
+//! table [`package`]. A program the table does not know gives no command at
+//! all.
+//!
+//! The doctor's line names, for every missing program, only the agents whose
+//! recipe needs it (GitHub #267): a missing `npm` concerns the agents that
+//! install with it, not every agent with a recipe.
 
 use std::path::Path;
 
@@ -190,7 +196,88 @@ impl HostSearch {
     }
 }
 
-/// The package that brings `program` with `manager`; `None` for a program
+/// Where Homebrew puts `brew`: `/opt/homebrew` on Apple silicon,
+/// `/usr/local` on Intel.
+pub const HOMEBREW_BREW: [&str; 2] = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"];
+
+/// Who installs a missing program on this computer: the package manager of
+/// a Linux family, or Homebrew under macOS (GitHub #267).
+///
+/// Like [`PackageManager`] it carries nothing read from the computer: the
+/// variant is chosen, and every word of a command comes from this module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Installer {
+    /// The package manager whose family `/etc/os-release` names.
+    System(PackageManager),
+    /// Homebrew under macOS. It installs as the user, without `sudo`.
+    Homebrew,
+}
+
+impl From<PackageManager> for Installer {
+    fn from(manager: PackageManager) -> Self {
+        Self::System(manager)
+    }
+}
+
+impl Installer {
+    /// Every installer, in a fixed order, for tests that hold the table of
+    /// [`package`] to all of them.
+    pub const ALL: [Self; 5] = [
+        Self::System(PackageManager::Apt),
+        Self::System(PackageManager::Dnf),
+        Self::System(PackageManager::Pacman),
+        Self::System(PackageManager::Zypper),
+        Self::Homebrew,
+    ];
+
+    /// The installer of this computer: under macOS Homebrew where `brew`
+    /// lies in one of [`HOMEBREW_BREW`], elsewhere the package manager
+    /// `/etc/os-release` names; `None` when neither is known.
+    #[must_use]
+    pub fn of_this_computer() -> Option<Self> {
+        if cfg!(target_os = "macos") {
+            Self::homebrew_in(&HOMEBREW_BREW)
+        } else {
+            PackageManager::identified().map(Self::System)
+        }
+    }
+
+    /// Homebrew when one of `places` is a file, `None` otherwise.
+    #[must_use]
+    pub fn homebrew_in<P: AsRef<Path>>(places: &[P]) -> Option<Self> {
+        places
+            .iter()
+            .any(|place| place.as_ref().is_file())
+            .then_some(Self::Homebrew)
+    }
+
+    /// The command that installs `packages`; every word is a fixed string of
+    /// this binary.
+    #[must_use]
+    pub fn install_packages(self, packages: &[&'static str]) -> String {
+        match self {
+            Self::System(manager) => manager.install_packages(packages),
+            Self::Homebrew => std::iter::once("brew install")
+                .chain(packages.iter().copied())
+                .collect::<Vec<_>>()
+                .join(" "),
+        }
+    }
+}
+
+/// Why no install command is offered where [`Installer::of_this_computer`]
+/// knows none.
+fn no_installer() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "; Homebrew was not found (no brew in /opt/homebrew/bin or /usr/local/bin), so no \
+         install command is offered: install them with the package manager of this system"
+    } else {
+        "; /etc/os-release names no system that installs with apt, dnf, pacman or zypper, so \
+         no install command is offered: install them with the package manager of this system"
+    }
+}
+
+/// The package that brings `program` with `installer`; `None` for a program
 /// this table does not know.
 ///
 /// The table is closed on purpose. The names end up in a command a person
@@ -205,18 +292,38 @@ impl HostSearch {
 /// `bash` are packages of their own name in all four families. `node` is
 /// `nodejs` and `npm` is `npm` on Debian, Fedora and Arch; openSUSE names
 /// them by version, so there they get no command (GitHub #202).
+///
+/// Homebrew (GitHub #267): the formula `node` brings `node` and `npm`,
+/// `gnupg` brings `gpg`, `bash` is `bash`. macOS brings `curl`, `tar`,
+/// `gzip` and `unzip` itself, and the formulae of `curl` and `unzip` are
+/// keg-only, their programs never on the search path; the one of
+/// `coreutils` names its programs `gsha256sum`. None of these gets a
+/// command there: one that installs a program the run still does not find
+/// would read as the fix.
 #[must_use]
-pub fn package(program: &str, manager: PackageManager) -> Option<&'static str> {
+pub fn package(program: &str, installer: Installer) -> Option<&'static str> {
+    use PackageManager::{Apt, Dnf, Pacman, Zypper};
+    let manager = match installer {
+        Installer::System(manager) => manager,
+        Installer::Homebrew => {
+            return match program {
+                "node" | "npm" => Some("node"),
+                GPG => Some("gnupg"),
+                "bash" => Some("bash"),
+                _ => None,
+            };
+        }
+    };
     Some(match (program, manager) {
-        (GPG, PackageManager::Apt | PackageManager::Pacman) => "gnupg",
-        (GPG, PackageManager::Dnf) => "gnupg2",
-        (GPG, PackageManager::Zypper) => "gpg2",
+        (GPG, Apt | Pacman) => "gnupg",
+        (GPG, Dnf) => "gnupg2",
+        (GPG, Zypper) => "gpg2",
         ("sha256sum" | "sha512sum", _) => "coreutils",
         ("bash", _) => "bash",
         // The vendor's npm package (GitHub #202). openSUSE names its
         // packages by version (`nodejs22`), so there is no one name there.
-        ("node", PackageManager::Apt | PackageManager::Dnf | PackageManager::Pacman) => "nodejs",
-        ("npm", PackageManager::Apt | PackageManager::Dnf | PackageManager::Pacman) => "npm",
+        ("node", Apt | Dnf | Pacman) => "nodejs",
+        ("npm", Apt | Dnf | Pacman) => "npm",
         ("curl", _) => "curl",
         ("tar", _) => "tar",
         ("gzip", _) => "gzip",
@@ -225,8 +332,8 @@ pub fn package(program: &str, manager: PackageManager) -> Option<&'static str> {
     })
 }
 
-/// The command that installs the packages of `missing` with `manager`, each
-/// package once, in the order of `missing`.
+/// The command that installs the packages of `missing` with `installer`,
+/// each package once, in the order of `missing`.
 ///
 /// # Errors
 ///
@@ -234,35 +341,35 @@ pub fn package(program: &str, manager: PackageManager) -> Option<&'static str> {
 /// one that installs only a part would read as the whole fix.
 pub fn install_command<'a>(
     missing: &[&'a str],
-    manager: PackageManager,
+    installer: Installer,
 ) -> Result<String, Vec<&'a str>> {
     let mut packages: Vec<&'static str> = Vec::new();
     let mut unknown: Vec<&'a str> = Vec::new();
     for program in missing {
-        match package(program, manager) {
+        match package(program, installer) {
             Some(package) if !packages.contains(&package) => packages.push(package),
             Some(_) => {}
             None => unknown.push(program),
         }
     }
     if unknown.is_empty() {
-        Ok(manager.install_packages(&packages))
+        Ok(installer.install_packages(&packages))
     } else {
         Err(unknown)
     }
 }
 
 /// `AGENT_021`: `what` ("the install of `OpenCode`") needs the programs
-/// `missing`, and no sandbox was started. `manager` is the package manager
-/// `os-release` names ([`PackageManager::identified`]); without one, or for
-/// a program [`package`] knows no package for, the finding carries no
-/// command and says why.
+/// `missing`, and no sandbox was started. `installer` is the one of this
+/// computer ([`Installer::of_this_computer`]); without one, or for a program
+/// [`package`] knows no package for, the finding carries no command and says
+/// why.
 #[must_use]
 pub fn refused(
     what: &str,
     missing: &[&'static str],
     search: &HostSearch,
-    manager: Option<PackageManager>,
+    installer: Option<Installer>,
     severity: Severity,
 ) -> Diagnostic {
     let script: Vec<&str> = missing
@@ -284,7 +391,8 @@ pub fn refused(
             verify::GPG_PLACES.join(", ")
         ));
     }
-    let (command, no_command) = match manager.map(|manager| install_command(missing, manager)) {
+    let (command, no_command) = match installer.map(|installer| install_command(missing, installer))
+    {
         Some(Ok(command)) => (Some(command), String::new()),
         Some(Err(unknown)) => (
             None,
@@ -294,12 +402,7 @@ pub fn refused(
                 unknown.join(", ")
             ),
         ),
-        None => (
-            None,
-            "; /etc/os-release names no system that installs with apt, dnf, pacman or zypper, so \
-             no install command is offered: install them with the package manager of this system"
-                .to_owned(),
-        ),
+        None => (None, no_installer().to_owned()),
     };
     let found = Diagnostic::builder(AGENT_021, severity).why(format!(
         "{what} needs programs of this computer that are missing: {}; {}; no sandbox was started, \
@@ -361,13 +464,17 @@ pub fn unmeasured(why: &str, fix: Option<FixAction>) -> DoctorLine {
 /// nothing to check: install runs are refused there (`AGENT_015`). Where
 /// `search` cannot measure ([`HostSearch::measures`]) the line says so
 /// ([`NOT_FROM_HOST`]) unless `gpg` is missing, which is then the finding.
+///
+/// A missing program names only the agents whose recipe needs it (GitHub
+/// #267). Programs that the same agents need stand together; where the
+/// missing programs concern different agents, each group says which.
 #[must_use]
 pub fn doctor_line(
     agents: &[KnownAgent],
     platform: Option<HostPlatform>,
     search: &HostSearch,
     gpg: Option<&Path>,
-    manager: Option<PackageManager>,
+    installer: Option<Installer>,
 ) -> DoctorLine {
     if cfg!(target_os = "macos") {
         return DoctorLine {
@@ -378,7 +485,9 @@ pub fn doctor_line(
     }
     let mut names: Vec<&str> = Vec::new();
     let mut needed: Vec<&'static str> = Vec::new();
-    let mut missing: Vec<&'static str> = Vec::new();
+    // Every missing program with the agents that need it, in the order the
+    // programs were first found missing.
+    let mut missing: Vec<(&'static str, Vec<&str>)> = Vec::new();
     for agent in agents {
         // The path an install takes by default (GitHub #202): the verified
         // recipe, or the vendor's installer where there is none.
@@ -416,8 +525,9 @@ pub fn doctor_line(
             }
         }
         for program in search.missing(&install, vendor, gpg) {
-            if !missing.contains(&program) {
-                missing.push(program);
+            match missing.iter_mut().find(|(known, _)| *known == program) {
+                Some((_, by)) => by.push(agent.display_name),
+                None => missing.push((program, vec![agent.display_name])),
             }
         }
     }
@@ -427,31 +537,92 @@ pub fn doctor_line(
             warning: None,
         };
     }
-    let agents = names.join(", ");
     if missing.is_empty() && !search.measures() {
         return unmeasured(NOT_FROM_HOST, None);
     }
     if missing.is_empty() {
         return DoctorLine {
             evidence: format!(
-                "{} found for installing {agents} in isolation",
-                needed.join(", ")
+                "{} found for installing {} in isolation",
+                needed.join(", "),
+                names.join(", ")
             ),
             warning: None,
         };
     }
+    missing_line(&missing, search, installer)
+}
+
+/// The line when programs are missing: each group of programs with the
+/// agents that need them ([`missing_by_agents`]), and `AGENT_021` with the
+/// install command of all of them.
+fn missing_line(
+    missing: &[(&'static str, Vec<&str>)],
+    search: &HostSearch,
+    installer: Option<Installer>,
+) -> DoctorLine {
+    let programs: Vec<&'static str> = missing.iter().map(|(program, _)| *program).collect();
+    let concerned = missing_by_agents(missing);
     DoctorLine {
-        evidence: format!(
-            "{} missing for installing {agents} in isolation",
-            missing.join(", ")
-        ),
+        evidence: concerned
+            .iter()
+            .map(|(programs, agents)| {
+                format!(
+                    "{} missing for installing {} in isolation",
+                    programs.join(", "),
+                    agents.join(", ")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; "),
         warning: Some(refused(
-            &format!("installing {agents} in isolation"),
-            &missing,
+            &listing(
+                &concerned
+                    .iter()
+                    .map(|(programs, agents)| {
+                        if concerned.len() == 1 {
+                            format!("installing {} in isolation", agents.join(", "))
+                        } else {
+                            format!(
+                                "installing {} in isolation ({})",
+                                agents.join(", "),
+                                programs.join(", ")
+                            )
+                        }
+                    })
+                    .collect::<Vec<_>>(),
+            ),
+            &programs,
             search,
-            manager,
+            installer,
             Severity::Warning,
         )),
+    }
+}
+
+/// The missing programs grouped by the agents that need them: programs
+/// with the same agents stand in one group, in the order of `missing`.
+fn missing_by_agents<'a>(
+    missing: &[(&'static str, Vec<&'a str>)],
+) -> Vec<(Vec<&'static str>, Vec<&'a str>)> {
+    let mut groups: Vec<(Vec<&'static str>, Vec<&'a str>)> = Vec::new();
+    for (program, agents) in missing {
+        match groups.iter_mut().find(|(_, by)| by == agents) {
+            Some((programs, _)) => programs.push(program),
+            None => groups.push((vec![*program], agents.clone())),
+        }
+    }
+    groups
+}
+
+/// Reiht Satzteile wie in einem englischen Satz: `a`, `a and b`,
+/// `a, b, and c`.
+fn listing(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
     }
 }
 
@@ -604,12 +775,15 @@ mod tests {
                 "the install of Stand-in",
                 &missing,
                 &search,
-                Some(manager),
+                Some(manager.into()),
                 Severity::Error,
             );
             assert_eq!(found.code, AGENT_021);
             assert_eq!(found.fix, Some(FixAction::CopyCommand(command.to_owned())));
-            assert_eq!(install_command(&missing, manager).as_deref(), Ok(command));
+            assert_eq!(
+                install_command(&missing, manager.into()).as_deref(),
+                Ok(command)
+            );
             for program in missing {
                 assert!(found.why.contains(program), "{program} in {}", found.why);
             }
@@ -623,7 +797,11 @@ mod tests {
     #[test]
     fn a_package_is_named_once() {
         assert_eq!(
-            install_command(&["sha256sum", "sha256sum", "curl"], PackageManager::Apt).as_deref(),
+            install_command(
+                &["sha256sum", "sha256sum", "curl"],
+                PackageManager::Apt.into()
+            )
+            .as_deref(),
             Ok("sudo apt install coreutils curl")
         );
     }
@@ -639,17 +817,17 @@ mod tests {
     fn a_program_without_a_package_gives_no_command_and_the_sentence_says_so() {
         let (_dir, search) = host();
         for manager in PackageManager::ALL {
-            assert_eq!(package("no-such-program-188", manager), None);
-            assert_eq!(package("curl; rm -rf ~", manager), None);
+            assert_eq!(package("no-such-program-188", manager.into()), None);
+            assert_eq!(package("curl; rm -rf ~", manager.into()), None);
             assert_eq!(
-                install_command(&["curl", "no-such-program-188"], manager),
+                install_command(&["curl", "no-such-program-188"], manager.into()),
                 Err(vec!["no-such-program-188"])
             );
             let found = refused(
                 "the install of Stand-in",
                 &["curl", "no-such-program-188"],
                 &search,
-                Some(manager),
+                Some(manager.into()),
                 Severity::Error,
             );
             assert_eq!(found.fix, None, "{found:?}");
@@ -679,7 +857,7 @@ mod tests {
         for program in declared {
             seen += 1;
             for manager in PackageManager::ALL {
-                let package = package(program, manager);
+                let package = package(program, manager.into());
                 assert!(package.is_some(), "{program} with {manager:?}");
                 let package = package.unwrap();
                 assert!(
@@ -854,7 +1032,7 @@ mod tests {
             Some(HostPlatform::LinuxX64),
             &search,
             None,
-            Some(PackageManager::Dnf),
+            Some(PackageManager::Dnf.into()),
         );
         assert_eq!(
             line.evidence,
@@ -967,7 +1145,7 @@ mod tests {
             Some(HostPlatform::LinuxX64),
             &elsewhere,
             Some(Path::new("/usr/bin/gpg")),
-            Some(PackageManager::Apt),
+            Some(PackageManager::Apt.into()),
         );
         assert_eq!(
             line.evidence,
@@ -987,7 +1165,7 @@ mod tests {
             Some(HostPlatform::LinuxX64),
             &elsewhere,
             None,
-            Some(PackageManager::Apt),
+            Some(PackageManager::Apt.into()),
         );
         assert_eq!(
             line.evidence,
@@ -1077,5 +1255,191 @@ mod tests {
         if Path::new("/usr/bin/env").is_file() {
             assert!(search.finds("env"));
         }
+    }
+
+    /// GitHub #267: the programs of an npm recipe get the install command of
+    /// every platform the issue names, Debian and Ubuntu, Fedora, Arch and
+    /// macOS with Homebrew, and the finding carries it.
+    ///
+    /// Mutation proof: without the arm `"node" | "npm"` of Homebrew in
+    /// `package` the last command is missing and this fails.
+    #[test]
+    fn node_and_npm_have_a_command_on_every_named_platform() {
+        let (_dir, search) = host();
+        let missing = ["npm", "node"];
+        for (installer, command) in [
+            (PackageManager::Apt.into(), "sudo apt install npm nodejs"),
+            (PackageManager::Dnf.into(), "sudo dnf install npm nodejs"),
+            (PackageManager::Pacman.into(), "sudo pacman -S npm nodejs"),
+            (Installer::Homebrew, "brew install node"),
+        ] {
+            assert_eq!(
+                install_command(&missing, installer).as_deref(),
+                Ok(command),
+                "{installer:?}"
+            );
+            let found = refused(
+                "the install of Stand-in",
+                &missing,
+                &search,
+                Some(installer),
+                Severity::Error,
+            );
+            assert_eq!(found.fix, Some(FixAction::CopyCommand(command.to_owned())));
+        }
+        assert_eq!(
+            install_command(&["npm", "node", GPG, "bash"], Installer::Homebrew).as_deref(),
+            Ok("brew install node gnupg bash")
+        );
+    }
+
+    /// Homebrew gets no command for a program macOS brings itself or whose
+    /// formula would not put it on the search path: such a command would
+    /// read as the fix and change nothing for the run.
+    #[test]
+    fn homebrew_gets_no_command_for_a_program_it_would_not_put_on_the_path() {
+        for program in ["curl", "tar", "gzip", "unzip", "sha256sum", "sha512sum"] {
+            assert_eq!(package(program, Installer::Homebrew), None, "{program}");
+        }
+        assert_eq!(
+            install_command(&["node", "curl"], Installer::Homebrew),
+            Err(vec!["curl"])
+        );
+        for installer in Installer::ALL {
+            assert_eq!(package("curl; rm -rf ~", installer), None);
+        }
+        assert_eq!(
+            Installer::Homebrew.install_packages(&["node"]),
+            "brew install node",
+            "Homebrew installs as the user, without sudo"
+        );
+    }
+
+    /// Homebrew is the installer where `brew` lies in one of its places,
+    /// and none where it does not.
+    #[test]
+    fn homebrew_is_found_by_its_brew() {
+        let dir = tempfile::tempdir().unwrap();
+        let brew = dir.path().join("brew");
+        assert_eq!(Installer::homebrew_in(&[&brew]), None);
+        std::fs::write(&brew, b"#!/bin/sh\n").unwrap();
+        assert_eq!(
+            Installer::homebrew_in(&[dir.path().join("none"), brew]),
+            Some(Installer::Homebrew)
+        );
+        assert_eq!(
+            Installer::homebrew_in(&[dir.path()]),
+            None,
+            "a directory is no brew"
+        );
+    }
+
+    /// GitHub #267: the doctor's line names for a missing program only the
+    /// agents whose recipe needs it. An agent that finds everything is not
+    /// named, and an agent that needs another missing program stands in its
+    /// own group.
+    ///
+    /// Mutation proof: with every agent with a recipe in each group (the
+    /// former `names` instead of the agents per program) the evidence names
+    /// `Fine` and `Signed` next to `npm` and this fails.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_doctor_line_names_only_the_agents_that_need_a_missing_program() {
+        use crate::agent::depot::recipe::DepotRecipe;
+        const NODE: &[HostProgram] = &[
+            HostProgram::always("present"),
+            HostProgram::always("npm"),
+            HostProgram::always("node"),
+        ];
+        let (_dir, search) = host();
+        let base = known_agents()
+            .iter()
+            .find_map(|agent| agent.recipe)
+            .expect("a known agent has a recipe");
+        let stand_in =
+            |id: &'static str, programs: &'static [HostProgram], signed: bool| KnownAgent {
+                id,
+                display_name: id,
+                recipe: Some(DepotRecipe {
+                    install: Some(InstallRecipe {
+                        host_programs: programs,
+                        signature: if signed {
+                            CLAUDE_INSTALL.signature
+                        } else {
+                            None
+                        },
+                        ..CLAUDE_INSTALL
+                    }),
+                    ..base
+                }),
+                ..known_agents()[0]
+            };
+        let agents = [
+            stand_in("Node1", NODE, false),
+            stand_in("Fine", PRESENT, false),
+            stand_in("Signed", PRESENT, true),
+            stand_in("Node2", NODE, false),
+        ];
+        let line = doctor_line(
+            &agents,
+            Some(HostPlatform::LinuxX64),
+            &search,
+            None,
+            Some(PackageManager::Apt.into()),
+        );
+        assert_eq!(
+            line.evidence,
+            "npm, node missing for installing Node1, Node2 in isolation; gpg missing for \
+             installing Signed in isolation"
+        );
+        let warning = line.warning.unwrap();
+        assert_eq!(warning.code, AGENT_021);
+        assert_eq!(
+            warning.fix,
+            Some(FixAction::CopyCommand(
+                "sudo apt install npm nodejs gnupg".to_owned()
+            ))
+        );
+        assert!(
+            warning
+                .why
+                .starts_with("installing Node1, Node2 in isolation (npm, node) and installing Signed in isolation (gpg) needs"),
+            "{}",
+            warning.why
+        );
+        assert!(!warning.why.contains("Fine"), "{}", warning.why);
+
+        // With gpg there, only the npm agents are named.
+        let line = doctor_line(
+            &agents,
+            Some(HostPlatform::LinuxX64),
+            &search,
+            Some(Path::new("/usr/bin/gpg")),
+            Some(Installer::Homebrew),
+        );
+        assert_eq!(
+            line.evidence,
+            "npm, node missing for installing Node1, Node2 in isolation"
+        );
+        let warning = line.warning.unwrap();
+        assert!(
+            warning
+                .why
+                .starts_with("installing Node1, Node2 in isolation needs"),
+            "{}",
+            warning.why
+        );
+        assert_eq!(
+            warning.fix,
+            Some(FixAction::CopyCommand("brew install node".to_owned()))
+        );
+    }
+
+    #[test]
+    fn groups_read_as_an_english_listing() {
+        let parts = |n: usize| (1..=n).map(|i| format!("p{i}")).collect::<Vec<_>>();
+        assert_eq!(listing(&parts(1)), "p1");
+        assert_eq!(listing(&parts(2)), "p1 and p2");
+        assert_eq!(listing(&parts(3)), "p1, p2, and p3");
     }
 }

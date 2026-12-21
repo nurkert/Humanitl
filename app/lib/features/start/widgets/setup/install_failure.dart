@@ -8,13 +8,16 @@
 /// output, and code, documentation and a fix of the daemon; and "Try again"
 /// as the one action. A fix that only repeats the action that just failed
 /// (`humanitl agents install opencode` after a failed install) is not
-/// offered: it would lead back into the same failure.
+/// offered: it would lead back into the same failure. The command that
+/// installs missing programs of this computer (`AGENT_021`) stands before
+/// "Details", under the cause (GitHub #267).
 library;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../../core/domain/domain.dart';
 import '../../../../core/ui/agents/agent_inset.dart';
+import '../../../../core/ui/agents/install_programs_fix.dart';
 import '../../../../core/ui/details_disclosure.dart';
 import '../../../../core/ui/diagnostic_reason_text.dart';
 import '../../../../core/ui/fix_control.dart';
@@ -99,7 +102,11 @@ class _InstallFailureState extends State<InstallFailure> {
     final String? sentence = text?.sentence;
     final String failed = failedRunCommand(run.task, widget.agent);
     final FixAction? fix = finding?.fix;
-    final bool offerFix = fix != null && !repeatsCommand(fix, failed);
+    // Der Befehl für fehlende Programme steht vor „Details" (GitHub #267)
+    // und dort nicht ein zweites Mal.
+    final FixActionCopyCommand? programs = missingProgramsFix(finding);
+    final bool offerFix =
+        fix != null && programs == null && !repeatsCommand(fix, failed);
     return AgentInset(
       key: const Key('agent-setup-failure'),
       child: Column(
@@ -150,6 +157,10 @@ class _InstallFailureState extends State<InstallFailure> {
                 style: tokens.typography.ui12.tinted(tokens.colors.fg1),
               ),
             ],
+          ],
+          if (programs != null) ...<Widget>[
+            SizedBox(height: tokens.spacing.x2),
+            InstallProgramsFix(fix: programs, keyPrefix: 'agent-setup-failure'),
           ],
           SizedBox(height: tokens.spacing.x2),
           Text(

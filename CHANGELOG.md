@@ -30,6 +30,13 @@ section here and list their commits instead.
   login with a new key replaces the stored one instead of keeping the old
   one with a success. A login the file cannot carry fails with `AGENT_014`
   naming the provider (#266).
+- An install in isolation that is refused because programs of this computer
+  are missing (`AGENT_021`, for example `npm` and `node` for pi) shows the
+  command that installs them in the first-run flow and the agent setup,
+  ready to copy; on macOS with Homebrew it is `brew install …`.
+  `humanitl doctor` names for a missing program only the agents that need
+  it. The `.deb` and the `.rpm` suggest Node.js and npm, the AUR package
+  lists them as optional (#267).
 
 ### Security
 
