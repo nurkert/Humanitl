@@ -88,9 +88,9 @@ keywords = ["folder", "directory", "project", "work", "mount", "path"]
 
 [entries."sandbox.mode"]
 title = "Where the agent writes"
-help = "Disposable keeps the project folder untouched until you apply the changes."
-details = "Disposable keeps the project folder untouched until you apply the changes. Automatic runs disposable where this system allows it and direct otherwise."
-keywords = ["disposable", "direct", "automatic", "copy", "apply", "changes", "write"]
+help = "A working copy keeps the project folder untouched until you apply the changes."
+details = "A working copy keeps the project folder untouched until you apply the changes. Automatic uses a working copy where this system allows it and writes directly otherwise."
+keywords = ["working copy", "disposable", "direct", "automatic", "copy", "apply", "changes", "write"]
 
 [entries."sandbox.backend"]
 title = "Sandbox backend"
@@ -193,7 +193,7 @@ keywords = ["config.toml", "file", "edit", "path", "TOML", "advanced"]
 [choices."sandbox.mode"]
 auto = "Automatic"
 direct = "Direct"
-disposable = "Disposable"
+disposable = "Working copy"
 
 [choices."hold.ask_mode"]
 ui = "In the app"

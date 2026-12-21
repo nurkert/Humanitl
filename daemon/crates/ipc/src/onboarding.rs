@@ -260,7 +260,7 @@ pub fn agent_updates(config: &Config, locks: &PolicyLocks) -> v1::OnboardingAgen
             locked_by: humanitl_core::block::sanitize_note(&locked.by),
             read_only: true,
             reason: humanitl_core::block::sanitize_note(&format!(
-                "the company policy fixes this to {}",
+                "your company fixes this to {}",
                 locked.value
             )),
         }),

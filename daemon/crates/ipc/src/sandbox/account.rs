@@ -201,7 +201,7 @@ impl Inner {
             .resolve(&SessionRequest::default())
             .map(|resolved| resolved.config)?;
         if run.token_form().is_some() {
-            self.sign_in_allowed(&config, entry)?;
+            sign_in_allowed(&config, entry)?;
         }
         let mut prepared = self.run_session(
             &config,
@@ -225,37 +225,6 @@ impl Inner {
             prepared,
             rules,
         })
-    }
-
-    /// Ob eine Anmeldung mit Token hier laufen darf (GitHub #191): Eine
-    /// Firmenvorgabe gilt für sie wie für jede Sitzung. Unter `llm.cloud =
-    /// "block"` entstünde ein Zugang für Inferenz außerhalb dieses Rechners
-    /// (`LLM_014`); eine Vorgabe, die die Quelle des Agenten auf `host`
-    /// festlegt, verbietet das Programm der isolierten Installation
-    /// (`AGENT_010`).
-    fn sign_in_allowed(&self, config: &Config, entry: &KnownAgent) -> Result<(), Diagnostic> {
-        if config.llm.cloud == humanitl_config::LlmCloud::Block {
-            return Err(Diagnostic::builder(codes::LLM_014, Severity::Error)
-                .why(format!(
-                    "llm.cloud = \"block\" keeps inference on this machine and the own network, \
-                     and the sign-in of {} with a subscription is a credential for inference at \
-                     its vendor, so it does not start",
-                    entry.display_name
-                ))
-                .build());
-        }
-        let source = humanitl_config::agents::effective_source(entry.id, config, &self.source_lock);
-        let depot = source.is_depot();
-        if let Some(locked) = source.locked.filter(|_| !depot) {
-            return Err(Diagnostic::builder(codes::AGENT_010, Severity::Error)
-                .why(format!(
-                    "{} fixes the source of {} to the program on this computer, so its isolated \
-                     installation runs no sign-in",
-                    locked.by, entry.display_name
-                ))
-                .build());
-        }
-        Ok(())
     }
 
     /// Ein Leser zwischen Lauf und Terminal, der die URLs einer Anmeldung
@@ -831,11 +800,89 @@ pub(crate) fn config_change_to_proto(change: &ConfigChange) -> v1::AgentConfigCh
     }
 }
 
+/// Ob eine Anmeldung mit Token hier laufen darf (GitHub #191): Eine
+/// Firmenvorgabe gilt für sie wie für jede Sitzung. Unter `llm.cloud =
+/// "block"` entstünde ein Zugang für Inferenz außerhalb dieses Rechners
+/// (`LLM_014`).
+///
+/// Eine Sperre der Quelle verbietet die Anmeldung nicht: Sie hält den Agenten
+/// immer in der isolierten Installation, nie auf diesem Rechner
+/// ([`humanitl_config::agents::SourceLock::lock`] lehnt `host` mit
+/// `AGENT_010` ab, und [`humanitl_config::agents::effective_source`] gibt
+/// unter einer Sperre immer `depot`). Der Zweig, der unter einer Sperre auf
+/// `host` ablehnte, war nicht erreichbar und ist mit #258 entfallen.
+fn sign_in_allowed(config: &Config, entry: &KnownAgent) -> Result<(), Diagnostic> {
+    if config.llm.cloud == humanitl_config::LlmCloud::Block {
+        return Err(Diagnostic::builder(codes::LLM_014, Severity::Error)
+            .why(format!(
+                "llm.cloud = \"block\" keeps inference on this machine and the own network, \
+                 and the sign-in of {} with a subscription is a credential for inference at \
+                 its vendor, so it does not start",
+                entry.display_name
+            ))
+            .build());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
+
+    /// #258: Eine Anmeldung läuft, solange `llm.cloud` nicht `block` ist;
+    /// darunter lehnt sie `LLM_014` ab und nennt den Agenten.
+    ///
+    /// Mutationsbeweis: Ohne die Prüfung von `llm.cloud` in
+    /// [`sign_in_allowed`] ist dieser Test rot.
+    #[test]
+    fn a_sign_in_runs_unless_cloud_inference_is_blocked() {
+        let entry = humanitl_sandbox::agent::depot::recipe::known("claude").unwrap();
+        let mut config = Config::default();
+        assert!(sign_in_allowed(&config, entry).is_ok());
+
+        config.llm.cloud = humanitl_config::LlmCloud::Block;
+        let refused = sign_in_allowed(&config, entry).unwrap_err();
+        assert_eq!(refused.code, codes::LLM_014);
+        assert!(refused.why.contains(entry.display_name), "{}", refused.why);
+    }
+
+    /// #258: Eine Sperre der Quelle hält jeden Agenten in der isolierten
+    /// Installation, auch wenn `config.toml` ihn auf diesem Rechner sucht,
+    /// und eine Sperre auf `host` gibt es nicht. Darum fehlt
+    /// [`sign_in_allowed`] der frühere Zweig, der unter einer Sperre auf
+    /// `host` die Anmeldung ablehnte: Er war nicht erreichbar.
+    ///
+    /// Mutationsbeweis: Gäbe `effective_source` unter einer Sperre die Quelle
+    /// aus `config.toml` zurück, oder nähme `SourceLock::lock` auch `host`,
+    /// wäre dieser Test rot.
+    #[test]
+    fn a_source_lock_never_points_a_sign_in_at_this_computer() {
+        use humanitl_config::agents::{AgentSource, LockScope, SourceLock, effective_source};
+
+        let config = Config::default();
+        assert_eq!(config.agents.source, AgentSource::Host);
+        let lock = SourceLock::none()
+            .lock(
+                LockScope::All,
+                AgentSource::Depot,
+                "/etc/humanitl/policy.toml",
+            )
+            .unwrap();
+        for entry in humanitl_sandbox::agent::depot::recipe::known_agents() {
+            let source = effective_source(entry.id, &config, &lock);
+            assert!(source.locked.is_some(), "{}", entry.id);
+            assert!(source.is_depot(), "{}: a lock means depot", entry.id);
+        }
+
+        for scope in [LockScope::All, LockScope::Agent("claude".to_owned())] {
+            let refused = SourceLock::none()
+                .lock(scope, AgentSource::Host, "/etc/humanitl/policy.toml")
+                .unwrap_err();
+            assert_eq!(refused.code, codes::AGENT_010);
+        }
+    }
 
     fn run(task: &str, state: &str) -> v1::AgentMaintenance {
         v1::AgentMaintenance {

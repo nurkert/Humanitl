@@ -456,18 +456,19 @@ const String fakeSettingsCatalogJson = r'''
             "value": "direct"
           },
           {
-            "title": "Wegwerf",
+            "title": "Arbeitskopie",
             "value": "disposable"
           }
         ],
         "client": "",
         "control": "choice",
-        "details": "Wegwerf lässt den Projektordner unberührt, bis du die Änderungen übernimmst. Automatisch läuft als Wegwerf-Sandbox, wo dieses System es kann, sonst direkt.",
-        "help": "Wegwerf lässt den Projektordner unberührt, bis du die Änderungen übernimmst.",
+        "details": "Eine Arbeitskopie lässt den Projektordner unberührt, bis du die Änderungen übernimmst. Automatisch nimmt eine Arbeitskopie, wo dieses System es kann, und schreibt sonst direkt.",
+        "help": "Eine Arbeitskopie lässt den Projektordner unberührt, bis du die Änderungen übernimmst.",
         "id": "sandbox.mode",
         "inProjectChoice": true,
         "isKey": true,
         "keywords": [
+          "Arbeitskopie",
           "Wegwerf",
           "direkt",
           "automatisch",
@@ -1426,18 +1427,19 @@ const String fakeSettingsCatalogJson = r'''
             "value": "direct"
           },
           {
-            "title": "Disposable",
+            "title": "Working copy",
             "value": "disposable"
           }
         ],
         "client": "",
         "control": "choice",
-        "details": "Disposable keeps the project folder untouched until you apply the changes. Automatic runs disposable where this system allows it and direct otherwise.",
-        "help": "Disposable keeps the project folder untouched until you apply the changes.",
+        "details": "A working copy keeps the project folder untouched until you apply the changes. Automatic uses a working copy where this system allows it and writes directly otherwise.",
+        "help": "A working copy keeps the project folder untouched until you apply the changes.",
         "id": "sandbox.mode",
         "inProjectChoice": true,
         "isKey": true,
         "keywords": [
+          "working copy",
           "disposable",
           "direct",
           "automatic",

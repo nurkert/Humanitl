@@ -265,6 +265,7 @@ async fn a_locked_key_carries_its_lock_and_set_config_on_it_is_refused() {
         .expect("the policy locks hold.ask_mode");
     assert_eq!(lock.locked_by, POLICY);
     assert!(lock.read_only);
+    assert_eq!(lock.reason, "your company fixes this to terminal");
     assert_eq!(locked.origin, "policy");
     assert!(locked.in_project_choice);
     let values: serde_json::Value = serde_json::from_str(&snapshot.values_json).unwrap();
@@ -561,7 +562,11 @@ async fn the_server_rows_carry_the_lock_of_a_hidden_server_key() {
             .as_ref()
             .unwrap_or_else(|| panic!("{id}"));
         assert_eq!(lock.locked_by, POLICY);
-        assert!(lock.reason.contains("llm.active"), "{}", lock.reason);
+        // The reason speaks the glossary, as the start proposal does (#258).
+        assert_eq!(
+            lock.reason, "your company fixes llm.active, which this setting writes",
+            "{id}"
+        );
     }
     assert!(entry(&snapshot, "hold.timeout_secs").lock.is_none());
 }

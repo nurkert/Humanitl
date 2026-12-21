@@ -1621,7 +1621,7 @@ class FakeDaemonClient
         Diagnostic(
           code: 'AGENT_010',
           severity: Severity.blocking,
-          why: 'the company policy $lockedBy fixes $key; writing it is refused',
+          why: 'the company lock $lockedBy fixes $key; writing it is refused',
         ),
       );
     }
@@ -2795,7 +2795,7 @@ class FakeDaemonClient
           ? null
           : SettingsLock(
               lockedBy: lockedBy,
-              reason: 'the company policy fixes this value',
+              reason: 'your company fixes this value',
             ),
       inProjectChoice: entry['inProjectChoice']! as bool,
     );
@@ -7629,7 +7629,7 @@ mixin FakeOnboarding {
           ? null
           : SettingsLock(
               lockedBy: lockedBy,
-              reason: 'the company policy fixes this value',
+              reason: 'your company fixes this value',
             ),
     );
   }
