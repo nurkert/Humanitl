@@ -14,16 +14,17 @@ use std::ffi::OsString;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use humanitl_config::{AgentBriefing, AskMode, HoldConfig, Language, LlmConfig};
+use humanitl_config::{AgentBriefing, AgentInference, AskMode, HoldConfig, Language, LlmConfig};
 use humanitl_core::rule::{Action, HostPattern};
 use humanitl_core::{HostName, Method, Scheme, SessionId, Severity};
 use humanitl_rules::{RequestKey, RuleSet, Verdict};
 use humanitl_sandbox::agent::opencode::{
-    CONFIG_DST, MANAGED_CONFIG_DST, MODELS_DST, OLLAMA_GET_PATHS, OLLAMA_INFERENCE_PATHS,
-    OPENAI_GET_PATHS, OPENAI_INFERENCE_PATHS, PLACEHOLDER_MODEL, briefing_dst, config_dst,
-    keep_dst, passthrough_authority, skill_dst, tui_dst,
+    CONFIG_DST, ENV_NO_PROJECT_CONFIG, InVersionTwo, MANAGED_CONFIG_DST, MODELS_DST,
+    OLLAMA_GET_PATHS, OLLAMA_INFERENCE_PATHS, OPENAI_GET_PATHS, OPENAI_INFERENCE_PATHS,
+    PLACEHOLDER_MODEL, VERSION_ONE_ONLY, briefing_dst, config_dst, keep_dst, passthrough_authority,
+    skill_dst, tui_dst,
 };
-use humanitl_sandbox::agent::opencode_models::PROVIDER_ID;
+use humanitl_sandbox::agent::opencode_models::{PROVIDER_ID, permission_json};
 use humanitl_sandbox::agent::{briefing, skill};
 use humanitl_sandbox::{
     AdapterRegistry, AgentAdapter, AgentContext, OpenCodeAdapter, SandboxBackend, SandboxProfile,
@@ -1338,6 +1339,238 @@ fn opencode_outranks_a_config_from_the_cloned_project() {
         permission["websearch"],
         Value::String("deny".to_owned()),
         "the hosted web search stays off, whatever a project config says"
+    );
+}
+
+// --- OpenCode 2 (GitHub #277) -------------------------------------------------
+
+/// Die Variablen, die der Adapter setzt und die der Quelltext von `OpenCode`
+/// 2.6.4 noch liest (`OPENCODE_2_SOURCE`): `packages/cli/src/server-process.ts`
+/// (Katalog, `OPENCODE_CONFIG`, beide Namen gegen die Konfiguration des
+/// Projekts) und `packages/cli/src/services/updater.ts` (Selbst-Update).
+const READ_BY_VERSION_TWO: &[&str] = &[
+    "OPENCODE_DISABLE_AUTOUPDATE",
+    "OPENCODE_MODELS_PATH",
+    "OPENCODE_DISABLE_MODELS_FETCH",
+    "OPENCODE_CONFIG",
+    "OPENCODE_DISABLE_PROJECT_CONFIG",
+    "OPENCODE_CONFIG_PROJECT_DISABLE",
+];
+
+/// Die Kontexte, deren Konfiguration Fassung 2 liest: mit Modellserver und
+/// ohne, also mit und ohne `provider` in der Vorlage.
+fn version_two_contexts() -> [AgentContext; 2] {
+    [
+        context(Some("http://192.168.1.50:11434")).with_models(vec!["qwen3".to_owned()]),
+        context(None).with_inference(AgentInference::Own),
+    ]
+}
+
+/// Was `OpenCode` 2 aus einer Konfiguration des Adapters liest, soweit sie
+/// eine Schranke ist (GitHub #277). Die Vorlage hat die Form von Fassung 1;
+/// Fassung 2 übersetzt `permission` in Regeln (`bash` heißt dann `shell`)
+/// und `autoupdate: false` in `update: "disable"`.
+fn assert_version_two_reads(doc: &Value, place: &str) {
+    assert_eq!(doc["share"], "disabled", "{place}: {doc}");
+    assert_eq!(doc["autoupdate"], false, "{place}: {doc}");
+    let permission = &doc["permission"];
+    for (tool, effect) in [
+        ("websearch", "deny"),
+        ("external_directory", "deny"),
+        ("webfetch", "allow"),
+        ("bash", "allow"),
+    ] {
+        assert_eq!(permission[tool], effect, "{place}: {tool} in {permission}");
+    }
+    // Schlüssel, die nur Fassung 2 kennt, könnten Fassung 1 die Datei
+    // verwerfen lassen; die Vorlage bleibt in der gemeinsamen Form.
+    for key in [
+        "permissions",
+        "policies",
+        "websearch",
+        "update",
+        "providers",
+    ] {
+        assert!(doc.get(key).is_none(), "{place} carries {key}: {doc}");
+    }
+}
+
+/// Jede Variable des Adapters liest Fassung 2 entweder selbst, oder
+/// [`VERSION_ONE_ONLY`] nennt, was an ihre Stelle tritt, und die
+/// Konfiguration trägt es an jedem ihrer drei Orte.
+///
+/// Mutationsbeweis: eine neue Variable in `env()` ohne Eintrag, ein
+/// gestrichener Eintrag oder `"websearch": "allow"` in der Vorlage machen
+/// diesen Test rot.
+#[test]
+fn opencode_2_reads_every_setting_another_way() {
+    let adapter = OpenCodeAdapter::new();
+    let names: Vec<&str> = VERSION_ONE_ONLY.iter().map(|entry| entry.name).collect();
+    // Die gehostete Websuche bleibt in Fassung 2 aus, über die Konfiguration,
+    // nicht bloß mit einer Begründung.
+    for name in ["OPENCODE_ENABLE_EXA", "OPENCODE_ENABLE_PARALLEL"] {
+        let entry = VERSION_ONE_ONLY
+            .iter()
+            .find(|entry| entry.name == name)
+            .unwrap_or_else(|| panic!("{name} has no entry"));
+        assert_eq!(
+            entry.in_version_two,
+            InVersionTwo::Config {
+                pointer: "/permission/websearch",
+                value: Some("\"deny\""),
+            },
+            "{name}"
+        );
+    }
+    for name in &names {
+        assert!(
+            !READ_BY_VERSION_TWO.contains(name),
+            "{name} is read by OpenCode 2 and needs no replacement"
+        );
+    }
+
+    for ctx in version_two_contexts() {
+        let env = env_map(adapter, &ctx);
+        for key in env.keys().filter(|key| key.starts_with("OPENCODE_")) {
+            assert!(
+                READ_BY_VERSION_TWO.contains(&key.as_str()) || names.contains(&key.as_str()),
+                "{key} is set, OpenCode 2 does not read it, and VERSION_ONE_ONLY does not say \
+                 what takes its place"
+            );
+        }
+        for name in &names {
+            assert!(
+                env.contains_key(*name),
+                "{name} is gone, but OpenCode 1 still reads it"
+            );
+        }
+
+        let config_home = ctx.config_home();
+        let agent_dir = config_dst(&config_home);
+        for place in [CONFIG_DST, agent_dir.to_str().unwrap(), MANAGED_CONFIG_DST] {
+            let doc: Value = serde_json::from_slice(&file_at(adapter, &ctx, place)).unwrap();
+            assert_version_two_reads(&doc, place);
+            for entry in VERSION_ONE_ONLY {
+                assert!(!entry.why.is_empty(), "{}", entry.name);
+                let InVersionTwo::Config { pointer, value } = entry.in_version_two else {
+                    continue;
+                };
+                let found = doc
+                    .pointer(pointer)
+                    .unwrap_or_else(|| panic!("{place} lacks {pointer} for {}", entry.name));
+                let expected: Value = match value {
+                    Some(text) => serde_json::from_str(text).unwrap(),
+                    None => serde_json::from_str(&permission_json().unwrap()).unwrap(),
+                };
+                assert_eq!(found, &expected, "{place}{pointer} for {}", entry.name);
+            }
+        }
+    }
+}
+
+/// Die Sitzung von `OpenCode` 2 unter Linux (GitHub #277): das verwaltete
+/// Verzeichnis `/etc/opencode`, das Fassung 2 unter Linux liest
+/// (`ConfigDiscovery.systemDirectory`) und nach dem Projekt lädt, trägt die
+/// Schranken; die Konfiguration des Projekts bleibt an, damit seine
+/// `AGENTS.md` gilt.
+///
+/// Mutationsbeweis: [`ENV_NO_PROJECT_CONFIG`] auch unter Linux, eine
+/// fehlende Datei im verwalteten Verzeichnis oder eine `cli.json` unter den
+/// Dateien machen diesen Test rot.
+#[cfg(target_os = "linux")]
+#[test]
+fn opencode_2_session_plan_on_linux() {
+    let adapter = OpenCodeAdapter::new();
+    for ctx in version_two_contexts() {
+        let env = env_map(adapter, &ctx);
+        assert_version_two_session(adapter, &ctx, &env);
+        assert_eq!(MANAGED_CONFIG_DST, "/etc/opencode/opencode.json");
+        let managed: Value =
+            serde_json::from_slice(&file_at(adapter, &ctx, MANAGED_CONFIG_DST)).unwrap();
+        assert_version_two_reads(&managed, MANAGED_CONFIG_DST);
+        for key in ENV_NO_PROJECT_CONFIG {
+            assert!(
+                !env.contains_key(key),
+                "{key} would switch off the project's AGENTS.md under Linux"
+            );
+        }
+    }
+}
+
+/// Die Sitzung von `OpenCode` 2 unter macOS (GitHub #277): Das verwaltete
+/// Verzeichnis von Fassung 2 liegt dort unter `/Library/Application
+/// Support/opencode`, das keine Sitzung beschreibt; beide Namen gegen die
+/// Konfiguration des Projekts stehen auf `1`, das Fassung 2 als wahr liest
+/// (`packages/cli/src/server-process.ts`, `truthy`).
+///
+/// Mutationsbeweis: ohne [`ENV_NO_PROJECT_CONFIG`] unter macOS wird dieser
+/// Test rot.
+#[cfg(target_os = "macos")]
+#[test]
+fn opencode_2_session_plan_on_macos() {
+    let adapter = OpenCodeAdapter::new();
+    for ctx in version_two_contexts() {
+        let env = env_map(adapter, &ctx);
+        assert_version_two_session(adapter, &ctx, &env);
+        for key in ENV_NO_PROJECT_CONFIG {
+            assert_eq!(
+                env.get(key).map(String::as_str),
+                Some("1"),
+                "{key}: without it a cloned project outranks OPENCODE_CONFIG"
+            );
+        }
+    }
+}
+
+/// Was die Sitzung von `OpenCode` 2 auf beiden Systemen gleich hat: die
+/// Variablen, die Fassung 2 noch liest, die Datei hinter `OPENCODE_CONFIG`
+/// und die Belegung der Oberfläche, die Fassung 2 aus `tui.json` in ihre
+/// `cli.json` übernimmt.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn assert_version_two_session(
+    adapter: OpenCodeAdapter,
+    ctx: &AgentContext,
+    env: &BTreeMap<String, String>,
+) {
+    // `OpenCode` 2 liest beide Schalter als `1` oder `true`.
+    assert_eq!(
+        env.get("OPENCODE_DISABLE_AUTOUPDATE").map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(
+        env.get("OPENCODE_DISABLE_MODELS_FETCH").map(String::as_str),
+        Some("true")
+    );
+    assert_eq!(
+        env.get("OPENCODE_CONFIG").map(String::as_str),
+        Some(CONFIG_DST)
+    );
+    let explicit: Value = serde_json::from_slice(&file_at(adapter, ctx, CONFIG_DST)).unwrap();
+    assert_version_two_reads(&explicit, CONFIG_DST);
+    if ctx.model_server().is_some() {
+        assert_eq!(
+            env.get("OPENCODE_MODELS_PATH").map(String::as_str),
+            Some(MODELS_DST)
+        );
+        file_at(adapter, ctx, MODELS_DST);
+    }
+
+    let tui: Value = serde_json::from_slice(&file_at(
+        adapter,
+        ctx,
+        tui_dst(&ctx.config_home()).to_str().unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(tui["keybinds"]["app_exit"], "ctrl+d,<leader>q");
+    // Eine nur lesbare `cli.json` ließe jede Einstellung scheitern, die der
+    // Mensch in der Oberfläche von Fassung 2 ändert; sie entsteht beim Start
+    // aus `tui.json`.
+    let files = adapter.files(ctx).unwrap();
+    assert!(
+        files
+            .iter()
+            .all(|file| file.dst.file_name() != Some(std::ffi::OsStr::new("cli.json"))),
+        "the adapter writes a read-only cli.json"
     );
 }
 

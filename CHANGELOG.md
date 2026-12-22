@@ -31,6 +31,18 @@ section here and list their commits instead.
   `no OpenCode 1 version`. A version Humanitl does not support yet now says
   which version it found and that 1.x and 2.x are supported, and suggests no
   command that would fail the same way (#266).
+- OpenCode 2 sessions keep the settings Humanitl relies on. OpenCode 2 no
+  longer reads seven of the adapter's environment variables; each now has a
+  documented counterpart there: the top-level permissions, including the denied web
+  search, come from the managed configuration file on Linux and from the
+  explicit configuration with the project's configuration off on macOS;
+  session sharing and language-server downloads no longer exist in
+  OpenCode 2. Its shell tool has no setting for its 120-second limit, but
+  moves a command that is still running to the background instead of
+  stopping it, so a request that waits for a decision keeps waiting; the
+  briefing now tells every agent that a command moved to the background
+  keeps running and must not be started again. The variables stay set for
+  OpenCode 1 (#277).
 - Signing in to OpenCode 2 in isolation stores the login. OpenCode 2 keeps
   its logins in its own database, so the login run now exports them and
   Humanitl stores them as the `auth.json` every session imports; a second

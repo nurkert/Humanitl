@@ -8,7 +8,7 @@ hier gelesen und nichts nachgeladen.
 | Datei | Wohin in der Sandbox | Wofür |
 |---|---|---|
 | `opencode.json.tmpl` | `/etc/humanitl/opencode/opencode.json`, `~/.config/opencode/opencode.json` und `/etc/opencode/opencode.json` | Provider, Modell und Berechtigungen des Agenten |
-| `tui.json.tmpl` | `~/.config/opencode/tui.json` | Tastenbelegung der Oberfläche: `Ctrl+C` beendet OpenCode nicht (HUM-353) |
+| `tui.json.tmpl` | `~/.config/opencode/tui.json` | Tastenbelegung der Oberfläche: `Ctrl+C` beendet OpenCode nicht (HUM-353); OpenCode 2 übernimmt sie beim Start in seine `cli.json` (#277) |
 | `models.json` | `/etc/humanitl/opencode/models.json` | Ersatz für den Modellkatalog, den OpenCode sonst aus dem Netz holt |
 | `briefing.en.md`, `briefing.de.md` | `~/.config/opencode/AGENTS.md` | Die Einweisung des Agenten, in der Sprache aus `ui.language` |
 | `../skill/SKILL.en.md`, `../skill/SKILL.de.md` | `~/.config/opencode/skills/humanitl/SKILL.md` | Der Skill `humanitl` mit der ausführlichen Fassung, für OpenCode und pi gemeinsam (HUM-364) |

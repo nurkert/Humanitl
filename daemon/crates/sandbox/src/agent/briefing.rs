@@ -34,6 +34,7 @@
 //! | Mit Frage: hohe, schwankende Latenz bis `{timeout}`s, dann `504`, weil keine Erlaubnis rechtzeitig kam (HUM-364) | Was keine Regel erlaubt oder blockt, hält `HoldQueue::hold` bis `hold.timeout_secs` (Vorgabe 300); solange kommt keine Antwort, danach `BlockReason::Timeout` aus `Decision::TimedOut` |
 //! | Tool-Fristen über `{timeout}`s, keine Schleifen, keine parallelen Duplikate, kein Wechsel von Werkzeug oder Spiegel (HUM-364) | Jede neue Anfrage ist ein neuer Flow und wartet von vorn; viele gleichzeitig enden in `503` (`BlockReason::HoldMaxFlows`) |
 //! | Gibt ein Werkzeug früher auf, ist die Anfrage weg; `curl` wartet (nur mit Frage, HUM-308) | Bricht der Client ab, endet der Flow in `HoldQueue::hold` als `ClientTimeout`, und die Karte verlässt die Warteschlange. `webfetch` von `OpenCode` 1.18.31 gibt nach 30, höchstens 120 Sekunden auf, fest im Code; `curl` hat keine eigene Gesamtfrist, `bash` von pi 1.4.0 keine Vorgabefrist, und die von `OpenCode` hebt `opencode::bash_default_timeout_ms` über `hold.timeout_secs` |
+//! | Ein Befehl, den das Werkzeug in den Hintergrund schiebt, läuft weiter und wird nicht neu gestartet (nur mit Frage, GitHub #277) | Das Werkzeug `shell` von `OpenCode` 2 schiebt einen Befehl nach 120 Sekunden in den Hintergrund, statt ihn abzubrechen ([`crate::agent::opencode::VERSION_ONE_ONLY`]); ein zweiter Start wäre ein zweiter Flow, der von vorn wartet |
 //! | Ohne Frage geht nur durch, was Regeln erlauben, nichts wartet, alles andere sofort `504` | `ask_mode = none` setzt die Frist auf null, der Flow endet sofort als `TimedOut` |
 //! | Mit `upstream`: wartet bis `{timeout}`s, dann `502`; die Antwort trägt womöglich kein `Blocked by Humanitl.`, ein `403` gilt trotzdem (HUM-512) | `AskPipeline` reicht mit `DecisionSource::Upstream` an den Entscheidungs-Proxy weiter, dessen Antwort unverändert durchgeht; sein Kopf wartet bis `egress.proxy_response_timeout_secs`, danach `UpstreamError::Timeout` (`502`). `{timeout}` ist die längere der beiden Fristen (`HoldConfig::for_agent`), weil `redact` weiter hier hält |
 //! | Mehr im Skill `humanitl` (HUM-364) | Beide Adapter legen ihn neben dem Briefing an, solange `agent.briefing.enabled` gilt ([`crate::agent::skill`]) |
@@ -614,12 +615,12 @@ mod tests {
             (
                 Language::En,
                 "A tool that gives up sooner withdraws the request",
-                "`curl` waits.",
+                "`curl` waits; backgrounded commands keep running: never rerun them.",
             ),
             (
                 Language::De,
                 "Gibt ein Tool früher auf, ist die Anfrage weg",
-                "`curl` wartet.",
+                "`curl` wartet; Hintergrundbefehle laufen weiter: nie neu starten.",
             ),
         ] {
             let asked = render(language, AskMode::Ui, 300, Some(HOST)).unwrap();

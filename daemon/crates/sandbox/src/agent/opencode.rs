@@ -140,11 +140,59 @@
 //! Ein mit `/connect` verbundener anderer Anbieter bekommt keine
 //! Durchreiche; seine Anfragen werden gehalten, bis der Mensch eine Regel
 //! anlegt. Die Anmeldung liegt im Home der Sitzung und geht mit ihr. Das
-//! verwaltete Verzeichnis gewinnt weiter für `permission` und `share`; ein
+//! verwaltete Verzeichnis setzt weiter `share` und die Berechtigungen der
+//! obersten Ebene; ein
 //! geklontes Repository kann mit `own` aber `model` und `provider` setzen.
 //! Jedes neue Ziel, das es dabei nennt, geht durch den Proxy und wird
 //! gehalten. Die Bestätigung der Cloud-Inferenz (`LLM_011`) für `opencode.ai`
 //! gibt nie Humanitl an Stelle des Menschen.
+//!
+//! **`OpenCode` 2 (GitHub #277).** Fassung 2 liest einen Teil der Umgebung
+//! nicht mehr. Welche Variablen das sind und wie Fassung 2 dieselbe Wirkung
+//! bekommt, steht als Daten in [`VERSION_ONE_ONLY`]; die Variablen bleiben
+//! gesetzt, solange Fassung 1 startet, und Fassung 2 übergeht sie. Gelesen am
+//! 2026-12-22 im Quelltext und in der Dokumentation des Tags `v2.6.4`
+//! ([`OPENCODE_2_SOURCE`]), nicht in einem Lauf gemessen:
+//!
+//! - Die Konfiguration kommt in Fassung 2 aus denselben Orten wie in 1
+//!   (`packages/core/src/config/discovery.ts`): `/etc/opencode` unter Linux
+//!   als verwaltetes Verzeichnis, das nach jeder Quelle des Projekts geladen
+//!   wird (`packages/core/src/config.ts`, „Managed settings load last"),
+//!   `OPENCODE_CONFIG` und `$XDG_CONFIG_HOME/opencode`. Es setzt die
+//!   Berechtigungen der obersten Ebene; Berechtigungen, die ein Projekt für
+//!   einen einzelnen Agenten festlegt, kommen wie in Fassung 1 danach. Die
+//!   Schranke bleiben die Regeln des Proxys und die Entscheidung. Fassung 2
+//!   übersetzt die Schlüssel von Fassung 1 beim Laden
+//!   (`packages/core/src/config/normalize.ts`): `permission` wird zu Regeln
+//!   in `permissions`, `bash` heißt dort `shell`, `autoupdate: false` wird zu
+//!   `update: "disable"`, `share: "disabled"` bleibt gültig. Die Vorlage
+//!   bleibt deshalb in der Form von Fassung 1, die beide Fassungen lesen; ein
+//!   Schlüssel, den nur Fassung 2 kennt (`websearch`, `policies`), könnte
+//!   Fassung 1 die Konfiguration verwerfen lassen.
+//! - Unter macOS liest Fassung 2 beide Namen aus [`ENV_NO_PROJECT_CONFIG`]
+//!   (`packages/cli/src/server-process.ts`, `truthy`: `1` oder `true`).
+//! - `tui.json` liest Fassung 2 nicht mehr; ihre Oberfläche hat eine
+//!   `cli.json` für alle Projekte und übernimmt beim ersten Start ohne sie die Belegung aus
+//!   `tui.json` im Konfigurationsverzeichnis (`packages/cli/src/config/
+//!   migrate.ts`, `app_exit` wird zu `app.exit`). Das Home der Sitzung ist
+//!   frisch, die Übernahme läuft also bei jedem Start. `cli.json` schreibt der
+//!   Adapter nicht selbst: eine nur lesbare Datei dort ließe jede Einstellung
+//!   scheitern, die der Mensch in der Oberfläche ändert. Eine Belegung im
+//!   Projekt gibt es in Fassung 2 nicht mehr. `OPENCODE_TUI_CONFIG` hat der
+//!   Adapter nie gesetzt.
+//! - Die Frist des Werkzeugs `shell` steht in Fassung 2 fest im Code
+//!   (`DEFAULT_TIMEOUT_MS`, 120 Sekunden, höchstens 10 Minuten je Aufruf,
+//!   `packages/core/src/tool/plugin/shell.ts`); es gibt dafür keine
+//!   Einstellung. Ein Befehl, der dann noch läuft, wird nicht beendet, sondern
+//!   in den Hintergrund verschoben, und das Modell erfährt sein Ende später.
+//!   Ein `curl`, dessen Anfrage auf eine Entscheidung wartet, hält seine
+//!   Verbindung also weiter offen, und der Proxy beendet den Fluss nicht als
+//!   `ClientTimeout`. Zwei Ausnahmen beenden den Befehl an seiner Frist: ein
+//!   Aufruf mit `background: true` und eigener Frist, und der Code Mode mit
+//!   dem Schalter `codemode_shell_timeout`; Code Mode und Schalter sind in
+//!   einer Release-Fassung von sich aus aus (`packages/core/src/flag/
+//!   resolve.ts`). Das Briefing sagt dem Agenten, dass ein Befehl im
+//!   Hintergrund weiterläuft und nicht neu gestartet werden soll.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -271,7 +319,9 @@ pub fn config_dst(config_home: &Path) -> PathBuf {
 ///
 /// Nur hier und nicht im verwalteten Verzeichnis: Eine `tui.json` des
 /// Projekts wird danach gelesen und gewinnt, wer dort `app_exit` anders
-/// belegt, behält seine Belegung.
+/// belegt, behält seine Belegung. `OpenCode` 2 liest die Datei nicht selbst,
+/// sondern übernimmt sie beim Start in seine `cli.json` (GitHub #277,
+/// Modulkommentar).
 #[must_use]
 pub fn tui_dst(config_home: &Path) -> PathBuf {
     agent_config_dir(config_home).join("tui.json")
@@ -357,25 +407,150 @@ pub const ENV_NO_PROJECT_CONFIG: [&str; 2] = [
     "OPENCODE_DISABLE_PROJECT_CONFIG",
     "OPENCODE_CONFIG_PROJECT_DISABLE",
 ];
-/// Kein Teilen der Sitzung von allein.
+/// Kein Teilen der Sitzung von allein. Nur `OpenCode` 1 ([`VERSION_ONE_ONLY`]).
 pub const ENV_AUTO_SHARE: &str = "OPENCODE_AUTO_SHARE";
-/// Kein Teilen der Sitzung überhaupt.
+/// Kein Teilen der Sitzung überhaupt. Nur `OpenCode` 1 ([`VERSION_ONE_ONLY`]).
 pub const ENV_DISABLE_SHARE: &str = "OPENCODE_DISABLE_SHARE";
-/// Kein gehosteter Websearch (Exa).
+/// Kein gehosteter Websearch (Exa). Nur `OpenCode` 1 ([`VERSION_ONE_ONLY`]).
 pub const ENV_ENABLE_EXA: &str = "OPENCODE_ENABLE_EXA";
-/// Kein gehosteter Websearch (Parallel).
+/// Kein gehosteter Websearch (Parallel). Nur `OpenCode` 1
+/// ([`VERSION_ONE_ONLY`]).
 pub const ENV_ENABLE_PARALLEL: &str = "OPENCODE_ENABLE_PARALLEL";
-/// Keine Sprachserver aus dem Netz nachladen.
+/// Keine Sprachserver aus dem Netz nachladen. Nur `OpenCode` 1
+/// ([`VERSION_ONE_ONLY`]).
 pub const ENV_DISABLE_LSP_DOWNLOAD: &str = "OPENCODE_DISABLE_LSP_DOWNLOAD";
-/// Die Berechtigungen; wird als Letztes über alle Konfigurationsquellen gemergt.
+/// Die Berechtigungen; wird als Letztes über alle Konfigurationsquellen
+/// gemergt. Nur `OpenCode` 1 ([`VERSION_ONE_ONLY`]).
 pub const ENV_PERMISSION: &str = "OPENCODE_PERMISSION";
 /// Die Vorgabefrist des Werkzeugs `bash` in Millisekunden (HUM-308).
 ///
 /// `OpenCode` 1.18.31 liest sie als positive ganze Zahl; alles andere
 /// verwirft es still und nimmt [`OPENCODE_BASH_DEFAULT_TIMEOUT_MS`]. Das
 /// Modell kann je Aufruf eine eigene Frist mitgeben; die Variable setzt nur
-/// den Wert, der gilt, wenn es das nicht tut.
+/// den Wert, der gilt, wenn es das nicht tut. Nur `OpenCode` 1
+/// ([`VERSION_ONE_ONLY`]).
 pub const ENV_BASH_DEFAULT_TIMEOUT_MS: &str = "OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS";
+
+/// Der Quelltext von `OpenCode` 2, an dem [`VERSION_ONE_ONLY`] gelesen ist:
+/// Tag `v2.6.4`, Commit `a448ad5c1c124f63b3395a2099a9f19269282247`
+/// (GitHub #277). Die Pfade in den Begründungen sind relativ dazu; die
+/// Dokumentation von Fassung 2 liegt dort unter `services/site/src/docs/content/`.
+pub const OPENCODE_2_SOURCE: &str =
+    "https://github.com/anomalyco/opencode/blob/a448ad5c1c124f63b3395a2099a9f19269282247/";
+
+/// Wie `OpenCode` 2 die Wirkung einer Variable bekommt, die nur Fassung 1
+/// liest (GitHub #277).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InVersionTwo {
+    /// Dieselbe Wirkung trägt die Konfiguration, die der Adapter an jeden
+    /// seiner Orte legt: der Wert unter `pointer` (JSON-Pointer). `value` ist
+    /// der erwartete Wert als JSON-Text; `None` heißt, der Wert ist der
+    /// Block der Vorlage selbst.
+    Config {
+        /// Wo in `opencode.json`.
+        pointer: &'static str,
+        /// Welcher Wert, als JSON-Text.
+        value: Option<&'static str>,
+    },
+    /// `OpenCode` 2 hat die Funktion nicht mehr; es gibt nichts abzuschalten.
+    Gone,
+    /// `OpenCode` 2 hat dafür keine Einstellung; wie es sich verhält, steht in
+    /// der Begründung.
+    NoSetting,
+}
+
+/// Eine Variable der Umgebung, die nur `OpenCode` 1 liest, und was in
+/// Fassung 2 an ihre Stelle tritt (GitHub #277).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VersionOneOnly {
+    /// Der Name der Variable, wie [`OpenCodeAdapter`] sie setzt.
+    pub name: &'static str,
+    /// Was Fassung 2 an ihrer Stelle hat.
+    pub in_version_two: InVersionTwo,
+    /// Die Begründung mit Quelle, relativ zu [`OPENCODE_2_SOURCE`].
+    pub why: &'static str,
+}
+
+/// Jede Variable, die der Adapter für `OpenCode` 1 setzt und die Fassung 2
+/// nicht mehr liest (GitHub #277).
+///
+/// Die Variablen bleiben in [`OpenCodeAdapter::env`], damit Fassung 1
+/// unverändert läuft; Fassung 2 übergeht sie. Kein Eintrag darf fehlen: der
+/// Test `opencode_2_reads_every_setting_another_way` hält jede Variable der
+/// Umgebung gegen die Liste der Namen, die der Quelltext von 2.6.4 liest.
+pub const VERSION_ONE_ONLY: &[VersionOneOnly] = &[
+    VersionOneOnly {
+        name: ENV_AUTO_SHARE,
+        in_version_two: InVersionTwo::Gone,
+        why: "OpenCode 2 has no session sharing: the key binding session.share reads \
+              \"Deprecated: session sharing was removed\" (packages/tui/src/config/keybind.ts). \
+              \"share\": \"disabled\" stays in the configuration, which OpenCode 2 still accepts \
+              (packages/schema/src/config.ts).",
+    },
+    VersionOneOnly {
+        name: ENV_DISABLE_SHARE,
+        in_version_two: InVersionTwo::Gone,
+        why: "OpenCode 2 has no session sharing (packages/tui/src/config/keybind.ts, \
+              session.share); \"share\": \"disabled\" stays in the configuration.",
+    },
+    VersionOneOnly {
+        name: ENV_ENABLE_EXA,
+        in_version_two: InVersionTwo::Config {
+            pointer: "/permission/websearch",
+            value: Some("\"deny\""),
+        },
+        why: "OpenCode 2 lists Exa as a web search provider without a key and reads no switch \
+              for it (packages/core/src/plugin/websearch/exa.ts, provider.ts). The permission \
+              websearch: deny becomes the rule websearch * deny \
+              (packages/core/src/config/normalize.ts, migratePermissions), which the tool asserts \
+              before every search (packages/core/src/tool/plugin/websearch.ts).",
+    },
+    VersionOneOnly {
+        name: ENV_ENABLE_PARALLEL,
+        in_version_two: InVersionTwo::Config {
+            pointer: "/permission/websearch",
+            value: Some("\"deny\""),
+        },
+        why: "Parallel is one more web search provider of the same tool in OpenCode 2 \
+              (packages/core/src/plugin/websearch/index.ts); the same rule websearch * deny \
+              covers it.",
+    },
+    VersionOneOnly {
+        name: ENV_DISABLE_LSP_DOWNLOAD,
+        in_version_two: InVersionTwo::Gone,
+        why: "OpenCode 2 runs no language servers: it accepts lsp in its configuration but \
+              \"does not run language servers, expose LSP tools, or produce LSP diagnostics\" \
+              (services/site/src/docs/content/migrate-v1.mdx); packages/core/src has no LSP \
+              client.",
+    },
+    VersionOneOnly {
+        name: ENV_PERMISSION,
+        in_version_two: InVersionTwo::Config {
+            pointer: "/permission",
+            value: None,
+        },
+        why: "The managed directory /etc/opencode loads after every project source \
+              (packages/core/src/config.ts, \"Managed settings load last\"; \
+              packages/core/src/config/discovery.ts, systemDirectory) and sets the top-level \
+              permissions; as in OpenCode 1, permissions a project sets for one agent are \
+              appended after them (packages/core/src/config/plugin/agent.ts). The proxy rules \
+              and the decision stay the lock. Under macOS the project's \
+              configuration is off (packages/cli/src/server-process.ts, \
+              OPENCODE_DISABLE_PROJECT_CONFIG).",
+    },
+    VersionOneOnly {
+        name: ENV_BASH_DEFAULT_TIMEOUT_MS,
+        in_version_two: InVersionTwo::NoSetting,
+        why: "The shell tool's foreground timeout is fixed at 120000 ms, at most 600000 ms per \
+              call (packages/core/src/tool/plugin/shell.ts, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS). \
+              A command still running then moves to the background instead of being stopped, \
+              and the session is told when it ends, so a request that waits for a decision \
+              keeps its connection. Exceptions that stop the command at its timeout: a call \
+              with background: true and its own timeout, and Code Mode with the flag \
+              codemode_shell_timeout; Code Mode and that flag are off by default in a release build \
+              (packages/core/src/flag/resolve.ts).",
+    },
+];
 
 /// Die Variablen dieses Adapters, deren Wert der Bildschirm der Sitzung
 /// zeigen darf. Keine trägt einen Wert, den der Mensch nicht sehen soll; sie
@@ -422,6 +597,12 @@ const JS_TIMER_MAX_MS: u64 = 2_147_483_647 - 100;
 /// Anfrage ohne Regel sofort, und `None` lässt die Vorgabe von `OpenCode`
 /// stehen. Nie kleiner als diese Vorgabe, nie größer als ein
 /// JavaScript-Zeitgeber fasst.
+///
+/// Nur `OpenCode` 1 liest den Wert. Fassung 2 schiebt einen Befehl im
+/// Vordergrund nach ihrer festen Frist in den Hintergrund, statt ihn
+/// abzubrechen; nur ein Aufruf mit `background: true` und eigener Frist und
+/// der Code Mode mit `codemode_shell_timeout` beenden ihn
+/// ([`VERSION_ONE_ONLY`], GitHub #277).
 #[must_use]
 pub fn bash_default_timeout_ms(hold: &HoldConfig) -> Option<u64> {
     match hold.ask_mode {
