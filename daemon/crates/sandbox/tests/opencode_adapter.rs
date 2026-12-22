@@ -19,10 +19,10 @@ use humanitl_core::rule::{Action, HostPattern};
 use humanitl_core::{HostName, Method, Scheme, SessionId, Severity};
 use humanitl_rules::{RequestKey, RuleSet, Verdict};
 use humanitl_sandbox::agent::opencode::{
-    CONFIG_DST, ENV_MANAGED_CONFIG_DIR, ENV_NO_PROJECT_CONFIG, InVersionTwo, MANAGED_CONFIG_DST,
-    MODELS_DST, OLLAMA_GET_PATHS, OLLAMA_INFERENCE_PATHS, OPENAI_GET_PATHS, OPENAI_INFERENCE_PATHS,
-    OPENCODE_DIR, PLACEHOLDER_MODEL, VERSION_ONE_ONLY, briefing_dst, config_dst, keep_dst,
-    passthrough_authority, skill_dst, tui_dst,
+    CONFIG_DST, ENV_MANAGED_CONFIG_DIR, ENV_NO_PROJECT_CONFIG, InVersionTwo, LOGINS_DST,
+    MANAGED_CONFIG_DST, MODELS_DST, OLLAMA_GET_PATHS, OLLAMA_INFERENCE_PATHS, OPENAI_GET_PATHS,
+    OPENAI_INFERENCE_PATHS, OPENCODE_DIR, PLACEHOLDER_MODEL, VERSION_ONE_ONLY, briefing_dst,
+    config_dst, keep_dst, passthrough_authority, skill_dst, tui_dst,
 };
 use humanitl_sandbox::agent::opencode_models::{PROVIDER_ID, managed_policies, permission_json};
 use humanitl_sandbox::agent::{briefing, skill};
@@ -2881,5 +2881,85 @@ fn captured() -> humanitl_sandbox::LaunchOptions {
     humanitl_sandbox::LaunchOptions {
         stdio: humanitl_sandbox::StdioMode::Capture,
         ..humanitl_sandbox::LaunchOptions::default()
+    }
+}
+
+/// Was `OpenCode` 1.18 beim Start mit einer gespeicherten Anmeldung tut
+/// (`packages/opencode/src/provider/provider.ts`, `v1.18.35`), verkürzt auf
+/// die Frage, ob es den Provider kennt: aus dem Katalog oder aus der
+/// Konfiguration, die `opencode.jsonc` des verwalteten Verzeichnisses
+/// eingeschlossen. `None` ist der Absturz aus GitHub #304.
+fn version_one_provider(files: &BTreeMap<PathBuf, Vec<u8>>, id: &str) -> Option<Value> {
+    let read = |dst: &str| -> Value {
+        files.get(Path::new(dst)).map_or(Value::Null, |content| {
+            serde_json::from_slice(content).unwrap()
+        })
+    };
+    read(MODELS_DST).get(id).cloned().or_else(|| {
+        [CONFIG_DST, LOGINS_DST]
+            .iter()
+            .find_map(|dst| read(dst)["provider"].get(id).cloned())
+    })
+}
+
+/// GitHub #304: eine gespeicherte Anmeldung bei einem Provider, den der
+/// mitgelieferte Katalog nicht kennt, hat in der Konfiguration von Fassung 1
+/// einen Eintrag, jeder Name gilt außer einem mit Platzhalter (`{file:...}`),
+/// den Fassung 1 im Text ersetzte, und keine Datei, die Fassung 2 liest,
+/// ändert sich. Ohne Anmeldung und ohne Modellserver gibt es die Datei nicht.
+///
+/// Mutationsbeweis: ohne `render_logins` in `files` ist der Provider
+/// unbekannt; steht er im Katalog oder in `opencode.json`, fällt der
+/// Vergleich der übrigen Dateien.
+#[test]
+fn a_stored_login_outside_the_catalog_has_a_provider_entry_for_version_one() {
+    let adapter = OpenCodeAdapter::new();
+    let files = |ctx: &AgentContext| -> BTreeMap<PathBuf, Vec<u8>> {
+        let files = adapter.files(ctx).unwrap();
+        files
+            .iter()
+            .map(|file| (file.dst.clone(), file.content.clone()))
+            .collect()
+    };
+    let server = context(Some("http://192.168.1.50:11434"));
+    let names = [
+        "openai",
+        "my \"own\" provider",
+        "humanitl-local",
+        "{file:/nonexistent}",
+        "{env:HOME}",
+    ];
+    let logins: Vec<String> = names.map(str::to_owned).to_vec();
+    let before = files(&server);
+    assert_eq!(version_one_provider(&before, "openai"), None);
+
+    let mut after = files(&server.clone().with_stored_logins(logins.clone()));
+    for name in &names[..2] {
+        assert_eq!(
+            version_one_provider(&after, name),
+            Some(serde_json::json!({})),
+            "{name}"
+        );
+    }
+    let written: Value = serde_json::from_slice(&after[Path::new(LOGINS_DST)]).unwrap();
+    assert_eq!(written["provider"].as_object().unwrap().len(), 2);
+    // Sonst schriebe Fassung 1 es in die nur lesbare Datei.
+    let template: Value = serde_json::from_slice(&after[Path::new(CONFIG_DST)]).unwrap();
+    assert!(template["$schema"].is_string());
+    assert_eq!(written["$schema"], template["$schema"]);
+    // Fassung 1 liest `opencode.jsonc` in ihrem verwalteten Verzeichnis.
+    let env = env_map(adapter, &server);
+    assert_eq!(
+        Path::new(LOGINS_DST).parent(),
+        Some(Path::new(&env[ENV_MANAGED_CONFIG_DIR]))
+    );
+    after.remove(Path::new(LOGINS_DST));
+    assert_eq!(after, before, "nothing version two reads changes");
+
+    for ctx in [
+        context(None).with_stored_logins(logins),
+        server.with_stored_logins(vec!["humanitl-local".to_owned()]),
+    ] {
+        assert!(!files(&ctx).contains_key(Path::new(LOGINS_DST)));
     }
 }

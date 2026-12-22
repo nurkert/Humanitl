@@ -387,6 +387,7 @@ see [OpenCode 2](#opencode-2).
 | `~/.config/opencode/opencode.json` | the same file, in OpenCode's configuration directory |
 | `/etc/opencode/opencode.json` | the same configuration in the managed directory of OpenCode 2, loaded after the project's configuration; from OpenCode 2.0.29 on it also enforces the denied permissions for every agent |
 | `/etc/humanitl/opencode/models.json` | the model catalog, rendered from `agents/opencode/models.json` |
+| `/etc/humanitl/opencode/opencode.jsonc` | an empty entry per provider with a stored login, never a key; only for OpenCode installed in isolation with a stored login and a model server, and read by OpenCode 1 only (#304) |
 | `/etc/humanitl/opencode/llm-api-key` | the access key, only if one is stored |
 | `~/.config/opencode/tui.json` | the key bindings of the interface: `app_exit` without `ctrl+c` (HUM-353) |
 | `~/.config/opencode/AGENTS.md` | the briefing of the agent in the language of `ui.language`, unless `agent.briefing.enabled = false` |

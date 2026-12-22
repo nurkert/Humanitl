@@ -1,6 +1,6 @@
 ---
 source: guides/agent-profiles.md
-source-sha256: dcebc42648df98d257004849a514b3c6f89f92fef7668db043fdbbce11565c65
+source-sha256: 8b22bb0ab764dbead6852061b3f2b8d1d36737e6318cd2ad9ab09d2f8d1f8688
 lang: de
 ---
 # Agentenprofile und Adapter
@@ -377,6 +377,7 @@ einer `cli.json` für alle Projekte und übernimmt sie beim ersten Start ohne si
 | `~/.config/opencode/opencode.json` | dieselbe Datei, im Konfigurationsverzeichnis von OpenCode |
 | `/etc/opencode/opencode.json` | dieselbe Konfiguration im verwalteten Verzeichnis von OpenCode 2, geladen nach der Konfiguration des Projekts; ab OpenCode 2.0.29 setzt sie zusätzlich die verbotenen Berechtigungen für jeden Agenten durch |
 | `/etc/humanitl/opencode/models.json` | der Modellkatalog, gerendert aus `agents/opencode/models.json` |
+| `/etc/humanitl/opencode/opencode.jsonc` | ein leerer Eintrag je Provider mit gespeicherter Anmeldung, nie ein Schlüssel; nur für isoliert installiertes OpenCode mit gespeicherter Anmeldung und Modellserver, und nur OpenCode 1 liest sie (#304) |
 | `/etc/humanitl/opencode/llm-api-key` | der Zugangsschlüssel, nur wenn einer gespeichert ist |
 | `~/.config/opencode/tui.json` | die Tastenbelegung der Oberfläche: `app_exit` ohne `ctrl+c` (HUM-353) |
 | `~/.config/opencode/AGENTS.md` | das Briefing des Agenten in der Sprache von `ui.language`, außer bei `agent.briefing.enabled = false` |

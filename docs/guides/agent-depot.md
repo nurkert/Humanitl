@@ -357,7 +357,14 @@ and installing in isolation is only what you choose.
   managed outside OpenCode, an OAuth login with a sign-in method or metadata of its own) keeps the
   stored entry of its provider unchanged when there is one; otherwise it fails the login with
   `AGENT_014` that names the provider, and nothing is stored. Each session starts with
-  a fresh database, which imports the stored `auth.json`. A token OpenCode 2 refreshes or a provider
+  a fresh database, which imports the stored `auth.json`. With a model server configured, OpenCode 1.x offers
+  that server's models only: a stored provider login stays stored and brings no models of its own (#304).
+  The exception is GitLab: with its login stored, OpenCode asks GitLab for its models at the start, and that
+  request waits for your decision. Humanitl reads the names of the stored logins only at the start, so a preview
+  (`humanitl sandbox argv`) does not show the file that carries them.
+  Without a model server a session stops with `LLM_012` before OpenCode starts; `humanitl config set
+  agents.opencode.inference own` lets OpenCode use its own providers, and a request to one other than OpenCode
+  Zen waits for your decision. A token OpenCode 2 refreshes or a provider
   it adds inside a session stays in that session's database and is not written back. **No configuration run:** `humanitl agents config opencode`
   answers `AGENT_015`, because the copy is OpenCode's data directory (sessions, logs, the model
   catalog's cache), not its configuration. Sources, read 2026-11-27: the vendor's

@@ -596,12 +596,32 @@ impl AgentRun {
     /// # Errors
     ///
     /// `AGENT_014` for a failed login, no credential file, or a file the
-    /// guard refused (then with [`LoginFailed::refused`]).
+    /// guard refused (then with [`LoginFailed::refused`]). While the stored
+    /// login is damaged, trying again ends the same way, so the finding then
+    /// offers the logout (GitHub #304).
     pub fn commit_login(
         self,
         succeeded: bool,
         own_loopback: bool,
     ) -> Result<LoginDone, LoginFailed> {
+        self.take_login(succeeded, own_loopback)
+            .map_err(|mut failed| {
+                if let (Some(file), Some(format)) =
+                    (self.recipe.credential_file, self.recipe.credential_format)
+                    && credential::stored_is_damaged(&self.depot, file, &format, self.keys.as_ref())
+                {
+                    let (why, fix) = credential::damaged_login(self.agent);
+                    failed.found = Diagnostic::builder(AGENT_014, Severity::Error)
+                        .why(format!("no login was stored: {why}"))
+                        .fix(fix)
+                        .build();
+                }
+                failed
+            })
+    }
+
+    /// The body of [`AgentRun::commit_login`].
+    fn take_login(&self, succeeded: bool, own_loopback: bool) -> Result<LoginDone, LoginFailed> {
         let agent = self.agent;
         let failed = |why: String| LoginFailed {
             found: login_failed(agent, &self.recipe, &why, own_loopback),

@@ -1662,7 +1662,9 @@ the adapter names, and only through the guard:
 The background service looks at the file every 10 seconds while the session runs and once more when it ends,
 before the copy is removed. With `agents.<id>.credential_writeback = false` nothing goes back. An
 adapter that declares no format of its credential file gets nothing back at all; the guard never
-guesses a format.
+guesses a format. For OpenCode, whose file holds one login per provider, the names of the stored logins,
+never their values, also go into a managed file the agent can only read; they are read once, before the
+sandbox starts (GitHub #304).
 
 *What remains.* Within the format, the values are the session's: a compromised session can write
 a valid-looking token of the same account that does not work, or one that encodes a few bytes in

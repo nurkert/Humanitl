@@ -256,6 +256,11 @@ pub struct AgentContext {
     /// adapter of this session, GitHub #112). Read it through
     /// [`AgentContext::model_server`].
     pub inference: AgentInference,
+    /// The names under which the person signed in to a provider in the
+    /// isolated installation ([`depot::DepotSession::stored_logins`],
+    /// GitHub #304); names only, never a key. Empty for an agent of this
+    /// computer and for an agent that keeps one login.
+    pub stored_logins: Vec<String>,
     /// The files [`AgentAdapter::stored_files`] names, as the person stored
     /// them in the isolated installation (GitHub #303); empty for an agent
     /// of this computer. Read one through [`AgentContext::stored`].
@@ -357,6 +362,7 @@ impl AgentContext {
             trust: None,
             options: BTreeMap::new(),
             inference: AgentInference::default(),
+            stored_logins: Vec::new(),
             stored_config: Vec::new(),
         }
     }
@@ -374,6 +380,13 @@ impl AgentContext {
     #[must_use]
     pub fn stored(&self, name: &str) -> Option<&StoredFile> {
         self.stored_config.iter().find(|file| file.name == name)
+    }
+
+    /// Sets the names of the stored logins (GitHub #304).
+    #[must_use]
+    pub fn with_stored_logins(mut self, names: Vec<String>) -> Self {
+        self.stored_logins = names;
+        self
     }
 
     /// Sets the user's home on the host, for the per-user bin directories

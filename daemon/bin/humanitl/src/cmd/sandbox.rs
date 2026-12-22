@@ -1453,6 +1453,7 @@ fn agent_contribution(
     if depot.host_bind {
         host_node_check(ctx, adapter, &agent_ctx, preview)?;
     }
+    let agent_ctx = agent_ctx.with_stored_logins(depot.session.stored_logins.clone());
     let mut command = depot.command;
     let program = if depot.host_bind {
         humanitl_sandbox::agent::bind_agent_program(&agent_ctx, &mut command)

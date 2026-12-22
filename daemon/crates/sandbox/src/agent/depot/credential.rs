@@ -60,7 +60,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::adopt;
-use super::recipe::{credential_name, credential_path_ok};
+use super::recipe::{KnownAgent, credential_name, credential_path_ok};
 use super::seal::{self, CredentialKeys};
 use super::store::Depot;
 
@@ -638,6 +638,86 @@ fn read_credential(
         }
     }
     read_capped(held.as_ref().map_or(dir, AsFd::as_fd), leaf, CREDENTIAL_CAP)
+}
+
+/// Why a credential file gives no login.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum NoLogin {
+    /// It was read, and its content is wrong: no JSON object, or not in the
+    /// agent's form. Only this file is worth deleting ([`damaged_login`]).
+    Damaged,
+    /// It could not be read, so nothing is known about its content.
+    Unread(String),
+}
+
+/// Whether `bytes` are a credential file in `format`. The guard's own words
+/// name entries of the file, so they are not passed on.
+fn login_in(bytes: &[u8], format: &CredentialFormat) -> Result<Value, NoLogin> {
+    parse(bytes)
+        .and_then(|value| check_document(&value, format).map(|()| value))
+        .map_err(|_| NoLogin::Damaged)
+}
+
+/// The entry names of the credential file `file` in the configuration copy
+/// `copy`, when `format` is a map of entries ([`EntryMap`]); none for every
+/// other format and without a file. The file is held to the caps and the
+/// format of the guard.
+///
+/// # Errors
+///
+/// [`NoLogin`], which carries nothing of the file.
+pub(crate) fn entry_names(
+    copy: &Path,
+    file: &str,
+    format: &CredentialFormat,
+) -> Result<Vec<String>, NoLogin> {
+    if format.entries.is_none() {
+        return Ok(Vec::new());
+    }
+    let dir = adopt::open_dir(copy)
+        .map_err(|err| NoLogin::Unread(format!("cannot be opened ({err})")))?;
+    let read = read_credential(dir.as_fd(), file).map_err(NoLogin::Unread)?;
+    let Some(raw) = read.map(zeroize::Zeroizing::new) else {
+        return Ok(Vec::new());
+    };
+    let value = login_in(&raw, format)?;
+    let names = value.as_object().into_iter().flat_map(|all| all.keys());
+    Ok(names.cloned().collect())
+}
+
+/// Whether the stored credential file was read, opened when sealed, and is
+/// wrong in its content. A file that cannot be read, a keyring that does not
+/// answer and a key that does not fit are no damage: the login may be fine.
+pub(crate) fn stored_is_damaged(
+    depot: &Depot,
+    file: &str,
+    format: &CredentialFormat,
+    keys: Option<&CredentialKeys>,
+) -> bool {
+    let name = credential_name(file);
+    let Ok(dir) = adopt::open_dir(&depot.credentials_dir()) else {
+        return false;
+    };
+    let Ok(Some(raw)) = read_capped(dir.as_fd(), name, CREDENTIAL_CAP + seal::SEAL_OVERHEAD) else {
+        return false;
+    };
+    let raw = zeroize::Zeroizing::new(raw);
+    seal::from_disk(depot, name, &raw, keys).is_ok_and(|plain| login_in(&plain, format).is_err())
+}
+
+/// The sentence and the command for a [`NoLogin::Damaged`] login: a new
+/// login does not replace it, so it goes first (GitHub #304).
+pub(crate) fn damaged_login(agent: &KnownAgent) -> (String, FixAction) {
+    let id = agent.id;
+    (
+        format!(
+            "the stored login of {} is damaged or not in the form the agent stores one in. \
+             `humanitl agents logout {id}` deletes the stored login that cannot be read; then \
+             sign in again with `humanitl agents login {id}`",
+            agent.display_name
+        ),
+        FixAction::CopyCommand(format!("humanitl agents logout {id}")),
+    )
 }
 
 /// [`read_credential`] with another cap.

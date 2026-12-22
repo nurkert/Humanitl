@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: 2e7d2fadf76c11cf56edd7df82dfe2cc938e7118fd81247d7fe388f3a7a7cdf4
+source-sha256: 2d15b10fd60909838c0e18246a618c53031a7cd8f572984d31d204f55930f4a4
 lang: de
 ---
 # Sicherheit
@@ -1698,7 +1698,9 @@ die der Adapter nennt, und nur über den Wächter:
 Der Hintergrunddienst sieht sich die Datei alle 10 Sekunden an, solange die Session läuft, und noch einmal an
 ihrem Ende, bevor die Kopie gelöscht wird. Mit `agents.<id>.credential_writeback = false` geht
 nichts zurück. Ein Adapter, der kein Format seiner Zugangsdatei erklärt, bekommt gar nichts
-zurück; der Wächter rät nie ein Format.
+zurück; der Wächter rät nie ein Format. Bei OpenCode, dessen Datei je Provider eine Anmeldung hält, gehen
+die Namen der gespeicherten Anmeldungen, nie ihre Werte, auch in eine verwaltete Datei, die der Agent nur
+lesen kann; gelesen werden sie einmal, bevor die Sandbox startet (GitHub #304).
 
 *Was bleibt.* Innerhalb des Formats gehören die Werte der Session: Eine kompromittierte Session
 kann ein gültig aussehendes Token desselben Kontos schreiben, das nicht funktioniert, oder eines,
