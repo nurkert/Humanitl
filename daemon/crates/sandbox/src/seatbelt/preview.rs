@@ -112,16 +112,10 @@ impl SeatbeltBackend {
             &door,
             RENDER_PORTS,
         );
-        // Wie im Plan: die Dateien des Adapters unter `home` bleiben, wo sie
-        // liegen, und das `git` der Sitzung steht vorn auf dem Suchpfad.
-        let home = layout.home();
-        let protected: Vec<PathBuf> = session
-            .files
-            .iter()
-            .filter_map(|file| map.map_path(&file.dst))
-            .filter(|target| target.starts_with(&home))
-            .collect();
-        policy.protect(&protected, &home);
+        // Wie im Plan: die Dateien des Adapters bleiben, wo sie liegen, und
+        // das `git` der Sitzung steht vorn auf dem Suchpfad. Was der Plan
+        // dabei verweigert, sagt erst der Plan.
+        let _ = super::protect_files(&mut policy, session, &map, &layout.home());
         let git_bin = git_applies(&work, &policy.masked).then(|| layout.git_bin());
         let policy_text = placeholders_in_rules(&policy.render());
 

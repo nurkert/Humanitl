@@ -1437,6 +1437,85 @@ fn sandbox_argv_is_the_translation_of_the_profile() {
     assert_eq!(parts[1..], expected[..]);
 }
 
+/// GitHub #303: the plan of the command line lays the managed `config.toml`
+/// of an isolated agent into its copy of the configuration, after the
+/// writable mount of that copy, so it stays read-only.
+///
+/// Mutation proof: `agent_contribution` that takes `adapter.files` alone turns this red.
+#[cfg(target_os = "linux")]
+#[test]
+fn sandbox_argv_lays_the_managed_config_into_the_copy_of_an_isolated_agent() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let harness = Harness::new();
+    let file = config_file(&harness);
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the config directory");
+    std::fs::write(
+        &file,
+        "[agent]\nadapter = \"codex\"\n\n[agents.codex]\nsource = \"depot\"\n",
+    )
+    .expect("the config");
+    let agents = harness.paths().agents_dir();
+    let version = agents.join("codex/program/1.0.0");
+    std::fs::create_dir_all(&version).expect("the version directory");
+    let owner_only = |path: &std::path::Path, mode: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("the mode");
+    };
+    for dir in [
+        agents.clone(),
+        agents.join("codex"),
+        agents.join("codex/program"),
+        version.clone(),
+    ] {
+        owner_only(&dir, 0o700);
+    }
+    for (name, content, mode) in [
+        ("codex", "#!/bin/sh\n", 0o700),
+        ("manifest.json", r#"{"version":"1.0.0"}"#, 0o600),
+    ] {
+        std::fs::write(version.join(name), content).expect("a file of the version");
+        owner_only(&version.join(name), mode);
+    }
+    std::os::unix::fs::symlink("program/1.0.0", agents.join("codex/current")).expect("current");
+
+    let output = harness.run(["--json", "sandbox", "argv"]);
+    assert_eq!(code(&output), 0, "{}", stderr(&output));
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("JSON");
+    let argv: Vec<String> = serde_json::from_value(value["argv"].clone()).expect("an argv list");
+    let copy = argv
+        .windows(3)
+        .position(|part| part[0] == "--bind" && part[2] == "/run/humanitl/agent-config")
+        .unwrap_or_else(|| panic!("the copy is mounted writable: {argv:?}"));
+    let managed = argv
+        .windows(3)
+        .position(|part| {
+            part[0] == "--ro-bind-data" && part[2] == "/run/humanitl/agent-config/config.toml"
+        })
+        .unwrap_or_else(|| panic!("the managed file lies in the copy: {argv:?}"));
+    assert!(copy < managed, "{argv:?}");
+
+    // What the person stored goes into the file, never into this output; a
+    // broken one stops here with its path and still without its text.
+    let config = agents.join("codex/config");
+    std::fs::create_dir_all(&config).expect("the configuration directory");
+    owner_only(&config, 0o700);
+    let stored = config.join("config.toml");
+    for (text, broken) in [
+        ("token = \"sk-persons-secret\"\n", false),
+        ("token = sk-persons-secret\n", true),
+    ] {
+        std::fs::write(&stored, text).expect("the stored file");
+        owner_only(&stored, 0o600);
+        let output = harness.run(["--json", "sandbox", "argv", "--show-values"]);
+        let shown = format!("{}{}", stdout(&output), stderr(&output));
+        assert_eq!(code(&output) != 0, broken, "{shown}");
+        assert!(!shown.contains("sk-persons-secret"), "{shown}");
+        if broken {
+            assert!(shown.contains("AGENT_013"), "{shown}");
+            assert!(shown.contains(&stored.display().to_string()), "{shown}");
+        }
+    }
+}
+
 #[test]
 fn sandbox_argv_needs_no_daemon_and_no_bwrap_files() {
     let harness = Harness::new();

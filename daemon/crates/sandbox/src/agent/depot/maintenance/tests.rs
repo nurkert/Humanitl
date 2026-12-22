@@ -40,6 +40,7 @@ static SIGNED: KnownAgent = KnownAgent {
     program: "standin",
     host_installs: &["/usr/bin/standin"],
     recipe: Some(DepotRecipe {
+        config_run: crate::agent::depot::ConfigRun::PLAIN,
         program: "standin",
         config_env: Some("STANDIN_CONFIG_DIR"),
         update_off: &[],
@@ -81,6 +82,7 @@ static UNSIGNED: KnownAgent = KnownAgent {
     program: "standin",
     host_installs: &["/usr/bin/standin"],
     recipe: Some(DepotRecipe {
+        config_run: crate::agent::depot::ConfigRun::PLAIN,
         program: "standin",
         config_env: Some("STANDIN_CONFIG_DIR"),
         update_off: &[],

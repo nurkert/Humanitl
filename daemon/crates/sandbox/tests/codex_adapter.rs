@@ -25,8 +25,8 @@ use humanitl_config::{AgentBriefing, Language, LlmConfig};
 use humanitl_core::{FixAction, Method, SessionId};
 use humanitl_sandbox::agent::codex::{
     API_KEY_DST, CHATGPT_CODEX_BASE_URL, DOCS_URL, ENV_API_KEY, ENV_CA_CERTIFICATE, ENV_CODEX_HOME,
-    INSTALL_COMMAND, KEY_START, OUTER_BOUNDARY_DE, OUTER_BOUNDARY_EN, PROJECT_TRUST, PROVIDER_ID,
-    SANDBOX_MODE, config_dst, file_targets, skill_dst,
+    FEATURE_DAEMON, INSTALL_COMMAND, KEY_START, OUTER_BOUNDARY_DE, OUTER_BOUNDARY_EN,
+    PROJECT_TRUST, PROVIDER_ID, SANDBOX_MODE, config_dst, file_targets, skill_dst,
 };
 use humanitl_sandbox::agent::{cloud, depot, files_on_reserved_targets, shown_program};
 use humanitl_sandbox::{
@@ -714,6 +714,400 @@ fn a_stand_in_finds_its_key_and_nothing_of_the_host_login_in_a_real_sandbox() {
             "guarantee {:?} failed with Codex's files: {check:?}",
             check.check
         );
+    }
+}
+
+/// A context whose person stored `text` as `config.toml` in the isolated
+/// installation.
+fn stored(endpoint: Option<&str>, text: &str) -> AgentContext {
+    context(endpoint).with_stored_config(vec![humanitl_sandbox::agent::StoredFile {
+        agent: "codex".to_owned(),
+        name: "config.toml",
+        path: PathBuf::from("/depot/config/config.toml"),
+        content: text.as_bytes().to_vec().into(),
+    }])
+}
+
+/// The settings of a person that touch or evade every key of Humanitl.
+const PERSONS_CONFIG: &str = r#"
+model = "persons-model"
+model_provider = "corp"
+sandbox_mode = "read-only"
+default_permissions = "strict"
+profile = "work"
+check_for_update_on_startup = true
+notify = ["bell"]
+
+[features]
+daemon_auto_start = true
+goals = true
+
+[analytics]
+enabled = true
+
+[profiles.work]
+profile = "other"
+model_provider = "corp"
+model_reasoning_effort = "high"
+
+[model_providers.corp]
+name = "Corp"
+base_url = "https://corp.example/v1"
+
+[model_providers.humanitl]
+name = "Mine"
+base_url = "https://elsewhere.example/v1"
+experimental_bearer_token = "persons-token"
+requires_openai_auth = true
+
+[projects."/work"]
+trust_level = "trusted"
+
+[projects."/other"]
+trust_level = "trusted"
+
+[mcp_servers.docs]
+command = "docs-server"
+"#;
+
+/// GitHub #303: the person's `config.toml` is the base, Humanitl's keys win,
+/// and with a model server nothing in the person's file leads past it: no
+/// selected profile, no provider of the same name, no permission profile.
+///
+/// Mutation proofs: without the removal of `[model_providers.humanitl]`, of
+/// `default_permissions` or of `profile`, or with the layers swapped, this
+/// turns red.
+#[test]
+fn the_persons_config_is_the_base_and_humanitls_keys_win() {
+    let table = config_toml(&stored(Some("http://gateway.test:4000/v1"), PERSONS_CONFIG));
+    let text = |path: &str| value(&table, path).and_then(toml::Value::as_str);
+    // Humanitl's.
+    assert_eq!(text("model_provider"), Some(PROVIDER_ID));
+    assert_eq!(text("sandbox_mode"), Some(SANDBOX_MODE));
+    assert_eq!(text("cli_auth_credentials_store"), Some("file"));
+    for off in [
+        "analytics.enabled",
+        "feedback.enabled",
+        "check_for_update_on_startup",
+        "features.daemon_auto_start",
+    ] {
+        assert_eq!(
+            value(&table, off).and_then(toml::Value::as_bool),
+            Some(false),
+            "{off}"
+        );
+    }
+    assert_eq!(
+        table["projects"]["/work"]["trust_level"].as_str(),
+        Some(PROJECT_TRUST)
+    );
+    for gone in ["profile", "default_permissions"] {
+        assert!(!table.contains_key(gone), "{gone}");
+    }
+    let ours = config_toml(&context(Some("http://gateway.test:4000/v1")));
+    assert_eq!(
+        value(&table, "model_providers.humanitl"),
+        value(&ours, "model_providers.humanitl"),
+        "nothing of the person's provider of that name stays"
+    );
+    // The person's.
+    assert_eq!(text("model"), Some("persons-model"));
+    assert_eq!(
+        text("model_reasoning_effort"),
+        Some("high"),
+        "from the profile"
+    );
+    assert_eq!(text("model_providers.corp.name"), Some("Corp"));
+    assert_eq!(text("mcp_servers.docs.command"), Some("docs-server"));
+    assert_eq!(table["notify"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        table["projects"]["/other"]["trust_level"].as_str(),
+        Some("trusted")
+    );
+
+    // Without a model server the person's provider holds, their own
+    // `[model_providers.humanitl]` included.
+    let table = config_toml(&stored(None, PERSONS_CONFIG));
+    assert_eq!(
+        value(&table, "model_provider").and_then(toml::Value::as_str),
+        Some("corp")
+    );
+    assert_eq!(
+        value(&table, "model_providers.humanitl.name").and_then(toml::Value::as_str),
+        Some("Mine")
+    );
+    assert_eq!(table["sandbox_mode"].as_str(), Some(SANDBOX_MODE));
+
+    // `llm.models` names the model, when it does.
+    let named = stored(Some("http://gateway.test:4000/v1"), PERSONS_CONFIG)
+        .with_models(vec!["qwen3-coder".to_owned()]);
+    assert_eq!(config_toml(&named)["model"].as_str(), Some("qwen3-coder"));
+}
+
+/// GitHub #303: under macOS Humanitl's entry for the project gets the
+/// project's real path. A stored entry for that path, as given or
+/// resolved, is gone before, so the mapped file is valid TOML and the project stays
+/// untrusted; entries of other projects stay.
+///
+/// Mutation proof: without the `retain` in `over_stored` the mapped text is
+/// refused with a duplicate key.
+#[test]
+fn a_stored_entry_for_the_projects_real_path_never_doubles_the_table() {
+    let base = tempfile::tempdir().unwrap();
+    let real = base.path().canonicalize().unwrap().join("proj");
+    std::fs::create_dir(&real).unwrap();
+    let link = base.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    // The mapping takes the project's path as given or resolved.
+    for (work, places) in [(&real, &[&real][..]), (&link, &[&link, &real])] {
+        let text = format!(
+            "[projects.\"{}\"]\ntrust_level = \"trusted\"\n\
+             [projects.\"{}\"]\ntrust_level = \"trusted\"\n\
+             [projects.\"/other\"]\ntrust_level = \"trusted\"\n",
+            real.display(),
+            link.display()
+        );
+        let mut ctx = stored(None, &text);
+        ctx.work_dir_host.clone_from(work);
+        let files = CodexAdapter::new().files(&ctx).unwrap();
+        let dst = config_dst(Path::new(HOME));
+        let file = files.iter().find(|file| file.dst == dst).unwrap();
+        let written = std::str::from_utf8(&file.content).unwrap();
+        for &place in places {
+            let map =
+                humanitl_sandbox::seatbelt::PathMap::new([("/work".to_owned(), place.clone())]);
+            let table: toml::Table = toml::from_str(&map.map_text(written)).expect("valid TOML");
+            let trust = |path: &str| table["projects"][path]["trust_level"].as_str();
+            assert_eq!(trust(&place.to_string_lossy()), Some(PROJECT_TRUST));
+            assert_eq!(trust("/other"), Some("trusted"));
+        }
+    }
+}
+
+/// GitHub #303: the configuration run starts Codex with the same feature off
+/// as a session, on the command line; the login run needs no switch.
+#[test]
+fn the_configuration_run_switches_the_background_server_off() {
+    let recipe = CodexAdapter::new().descriptor().known.recipe.unwrap();
+    let switch = format!("features.{FEATURE_DAEMON}=false");
+    assert_eq!(recipe.config_run.args, ["-c", switch.as_str()]);
+    assert!(recipe.config_run.leave_out.contains(&"packages"));
+    assert_eq!(recipe.login_run.unwrap().args, ["login", "--device-auth"]);
+}
+
+/// GitHub #303: a stored file that is no TOML stops the start with its path,
+/// the line and a fix, and never with its text; a valid one is a private file
+/// whose content no `Debug` form shows.
+#[test]
+fn a_broken_stored_config_is_a_finding_without_its_text() {
+    let dst = config_dst(Path::new(HOME));
+    let text = "a = 1\ntoken = \"sk-persons-secret\" sk-more\n";
+    let found = CodexAdapter::new().files(&stored(None, text)).unwrap_err();
+    assert_eq!(found.code.as_str(), "AGENT_013");
+    assert!(
+        found.why.contains("/depot/config/config.toml"),
+        "{}",
+        found.why
+    );
+    assert!(found.why.contains("line 2"), "{}", found.why);
+    assert!(!format!("{found:?}").contains("sk-"), "{found:?}");
+    assert!(
+        matches!(&found.fix, Some(FixAction::CopyCommand(fix)) if fix.contains("config.toml")),
+        "{found:?}"
+    );
+    let mut bytes = stored(None, "");
+    bytes.stored_config[0].content = vec![0xff].into();
+    assert!(CodexAdapter::new().files(&bytes).is_err());
+
+    let ctx = stored(None, "token = \"sk-persons-secret\"\n");
+    let files = CodexAdapter::new().files(&ctx).unwrap();
+    let file = files.iter().find(|file| file.dst == dst).unwrap();
+    assert!(file.secret && file.text, "{file:?}");
+    assert!(!format!("{ctx:?} {files:?}").contains("sk-"));
+    let plain = CodexAdapter::new().files(&context(None)).unwrap();
+    assert!(plain.iter().all(|file| !file.secret));
+}
+
+/// What an isolated Codex does with its directory, as far as Humanitl is
+/// concerned: read the provider, try to change the managed `config.toml` in
+/// every way a program has, and renew its sign-in the way Codex does, with a
+/// new file renamed over the old one.
+#[cfg(target_os = "linux")]
+const ISOLATED_STAND_IN: &str = r#"
+c=$CODEX_HOME/config.toml
+echo "home=$CODEX_HOME"
+grep -q '^model_provider = "humanitl"$' "$c" && echo provider=humanitl
+grep -q 'gateway.test:4000/v1' "$c" && echo base_url=ok
+grep -q person-marker "$c" && echo person=visible
+grep -q '^daemon_auto_start = false$' "$c" && echo daemon=off
+( echo x > "$c" ) 2>/dev/null && echo config=written
+rm -f "$c" 2>/dev/null; [ -s "$c" ] || echo config=removed
+mv "$c" "$c.old" 2>/dev/null && echo config=moved
+echo x > "$CODEX_HOME/new" && mv "$CODEX_HOME/new" "$c" 2>/dev/null </dev/null && echo config=replaced
+sed 's/refresh-old/refresh-new/' "$CODEX_HOME/auth.json" > "$CODEX_HOME/auth.tmp" &&
+    chmod 600 "$CODEX_HOME/auth.tmp" && mv "$CODEX_HOME/auth.tmp" "$CODEX_HOME/auth.json" && echo sign_in=renewed
+"#;
+
+/// A filled isolated installation of the stand-in below `base`, with a stored
+/// sign-in and, when given, a `config.toml` of the person, `linked` as a
+/// relative link inside `config/`: the paths and the installation's
+/// directory.
+#[cfg(target_os = "linux")]
+fn isolated_codex(
+    base: &Path,
+    person: Option<&str>,
+    linked: bool,
+) -> (humanitl_config::Paths, PathBuf) {
+    // Every directory of its own: never the developer's.
+    let at = |name: &str| base.join(name).to_string_lossy().into_owned();
+    let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([
+        ("HOME", at("home")),
+        ("XDG_DATA_HOME", at("data")),
+        ("XDG_RUNTIME_DIR", at("run")),
+    ]));
+    let root = paths.agents_dir().join("codex");
+    let private = |path: &Path, content: Option<&str>| {
+        if let Some(content) = content {
+            std::fs::write(path, content).unwrap();
+        } else {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let mode = if content.is_some() { 0o600 } else { 0o700 };
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    private(&paths.agents_dir(), None);
+    for dir in ["", "program", "program/1.0.0", "config", "credentials"] {
+        private(&root.join(dir), None);
+    }
+    private(
+        &root.join("program/1.0.0/manifest.json"),
+        Some(r#"{"version":"1.0.0"}"#),
+    );
+    let program = root.join("program/1.0.0/codex");
+    private(&program, Some(&format!("#!/bin/sh\n{ISOLATED_STAND_IN}")));
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::os::unix::fs::symlink("program/1.0.0", root.join("current")).unwrap();
+    private(
+        &root.join("credentials/auth.json"),
+        Some(
+            r#"{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"test.id.token","access_token":"test.access.token","refresh_token":"refresh-old","account_id":"test-account"},"last_refresh":"2026-12-13T00:00:00Z"}"#,
+        ),
+    );
+    if let Some(text) = person {
+        let file = if linked { "mine.toml" } else { "config.toml" };
+        private(&root.join("config").join(file), Some(text));
+        if linked {
+            std::os::unix::fs::symlink(file, root.join("config/config.toml")).unwrap();
+        }
+    }
+    (paths, root)
+}
+
+/// GitHub #303 in a real sandbox: Codex installed in isolation finds
+/// Humanitl's `config.toml` in the directory `CODEX_HOME` names, cannot
+/// change, remove or replace it although the directory is writable, and
+/// still renews its sign-in there. After the session the renewed sign-in is
+/// in the depot and nothing of the managed file is: a `config.toml` the
+/// person stored holds in the session, also as a relative link, and is byte
+/// for byte the old one afterwards.
+///
+/// Mutation proofs: `adapter_files` that moves nothing turns `provider=` red;
+/// adapter files laid before the depot's mounts in the bwrap line do too;
+/// without `clear_targets` the linked case does not start ("Can't mount on
+/// symlink destination").
+#[cfg(target_os = "linux")]
+#[test]
+fn an_isolated_codex_reads_the_managed_config_and_keeps_its_sign_in() {
+    use humanitl_config::agents::{AgentSource, SourceLock};
+    use humanitl_sandbox::agent::depot::writeback::Writeback;
+    use humanitl_sandbox::agent::depot::{Depot, DepotInput, Purpose, plan_session};
+
+    let Some((fx, backend)) =
+        sandbox_or_skip("an_isolated_codex_reads_the_managed_config_and_keeps_its_sign_in")
+    else {
+        return;
+    };
+    let person = "model = \"person-marker\"\nmodel_provider = \"corp\"\n";
+    for (person, linked) in [(None, false), (Some(person), false), (Some(person), true)] {
+        let base = tempfile::tempdir().unwrap();
+        let (paths, root) = isolated_codex(base.path(), person, linked);
+        let stored = root.join("credentials/auth.json");
+        let config_file = root.join("config/config.toml");
+
+        let adapter = CodexAdapter::new();
+        let ctx = context(Some("http://gateway.test:4000/v1"));
+        let mut config = humanitl_config::Config::default();
+        config.agents.codex.source = Some(AgentSource::Depot);
+        let plan = plan_session(&DepotInput {
+            config: &config,
+            lock: &SourceLock::none(),
+            paths: &paths,
+            session: SessionId::nil(),
+            adapter: "codex",
+            command: &adapter.command(&ctx),
+            from_caller: false,
+            purpose: Purpose::Start,
+            keys: None,
+        })
+        .expect("the depot is usable");
+        let mut session = fx.context(&[]);
+        session.command = plan.command;
+        session.files = (plan.session)
+            .adapter_files(&adapter, &ctx, &mut Vec::new())
+            .unwrap();
+        session.session_env.extend(adapter.env(&ctx));
+        session.agent_depot = plan.session;
+
+        let launch = backend
+            .plan(&humanitl_sandbox::PlanRequest::new(
+                &fx.profile,
+                &session,
+                &captured(),
+            ))
+            .expect("the plan builds");
+        let handle = backend.launch(&launch).expect("the sandbox starts");
+        let writeback = Writeback::for_agent(
+            Depot::of(&paths, "codex"),
+            &depot::recipe::known("codex").unwrap().recipe.unwrap(),
+            SessionId::nil(),
+            std::sync::Arc::new(|outcome| assert!(outcome.result.is_ok(), "{outcome:?}")),
+            None,
+        );
+        assert!(writeback.is_some(), "the sign-in goes back");
+        plan.scratch.unwrap().hand_to_with(&handle, writeback);
+        let checks = backend.isolation_check(&handle);
+        handle
+            .wait_timeout(std::time::Duration::from_secs(30))
+            .expect("the sandbox ends in time")
+            .expect("the sandbox ran the command");
+        let output = handle.output().expect("captured");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        let mut expected = vec![
+            "home=/run/humanitl/agent-config",
+            "provider=humanitl",
+            "base_url=ok",
+        ];
+        expected.extend(person.map(|_| "person=visible"));
+        expected.push("daemon=off");
+        expected.push("sign_in=renewed");
+        assert_eq!(stdout.lines().collect::<Vec<_>>(), expected, "{stderr}");
+        assert!(checks.iter().all(|check| check.passed), "{checks:?}");
+
+        // The sign-in went back; the managed file did not.
+        let now = std::fs::read_to_string(&stored).unwrap();
+        assert!(now.contains("refresh-new"), "{now}");
+        assert_eq!(
+            std::fs::read_to_string(&config_file).ok().as_deref(),
+            person
+        );
+        let count = |dir: &str| std::fs::read_dir(root.join(dir)).unwrap().count();
+        assert_eq!(config_file.is_symlink(), linked);
+        assert_eq!(
+            count("config"),
+            usize::from(person.is_some()) + usize::from(linked)
+        );
+        assert_eq!(count("credentials"), 1);
     }
 }
 

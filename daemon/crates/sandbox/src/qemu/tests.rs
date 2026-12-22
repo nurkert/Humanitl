@@ -38,6 +38,7 @@ fn session(work: &Path) -> SessionContext {
             content: b"{\"key\":\"secret\"}".to_vec(),
             mode: 0o400,
             secret: true,
+            text: true,
         }],
         agent_depot: crate::agent::depot::DepotSession::default(),
         agent_program: None,

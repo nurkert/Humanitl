@@ -38,6 +38,19 @@ login)
     fi
     ;;
 esac
+# Die Vorgaben von Humanitl liest Codex aus `config.toml` unter `CODEX_HOME`,
+# und nur dort; ohne sie fragte es nach einer Anmeldung statt den eingestellten
+# Modellserver zu nehmen (GitHub #303). Ohne `ready` fällt der Gang.
+if ! grep -q '^cli_auth_credentials_store = "file"$' "${CODEX_HOME:-/nonexistent}/config.toml"; then
+    echo "contract: no config.toml of Humanitl under CODEX_HOME"
+    exit 1
+fi
+# Mit dem Hintergrunddienst endete die Terminalansicht beim ersten Prompt: Sein
+# Unix-Socket ist in der Sandbox verboten.
+if ! grep -q '^daemon_auto_start = false$' "$CODEX_HOME/config.toml"; then
+    echo "contract: the background server of Codex is not switched off"
+    exit 1
+fi
 # Was die Sitzung an der Stelle des echten Agenten gelesen hat, als `cksum`
 # (CRC und Länge), nie der Wert selbst; `none`, wenn dort nichts ist. Die
 # Werte sind je Lauf zufällig, der Test rechnet nach; ein Stellvertreter, der

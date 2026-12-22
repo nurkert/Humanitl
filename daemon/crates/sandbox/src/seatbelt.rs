@@ -1115,9 +1115,8 @@ fn write_file(path: &Path, content: &[u8], mode: u32) -> Result<(), Diagnostic> 
 fn place_files(
     session: &SessionContext,
     map: &PathMap,
-    home: &Path,
     warnings: &mut Vec<Diagnostic>,
-) -> Result<Vec<PathBuf>, Diagnostic> {
+) -> Result<(), Diagnostic> {
     // Die Dateien der Sitzung: CA, Bündel, Adapter-Dateien.
     let ca = std::fs::read(&session.ca_cert_src)
         .map_err(|err| layout_failed(&session.ca_cert_src, &err))?;
@@ -1126,12 +1125,9 @@ fn place_files(
     let mapped = |dst: &str| map.map_path(Path::new(dst)).unwrap_or_default();
     write_file(&mapped(CA_CERT_DST), &ca, 0o444)?;
     write_file(&mapped(CA_BUNDLE_DST), &bundle, 0o444)?;
-    let mut protected = Vec::new();
+    session.agent_depot.clear_targets(&session.files)?;
     for file in &session.files {
-        let Some(target) = map
-            .map_path(&file.dst)
-            .filter(|_| under_work(&file.dst).is_none())
-        else {
+        let Some(target) = adapter_target(map, &file.dst) else {
             warnings.push(
                 Diagnostic::builder(SANDBOX_011, Severity::Warning)
                     .why(format!(
@@ -1142,20 +1138,57 @@ fn place_files(
             );
             continue;
         };
-        let content = if file.secret {
-            file.content.clone()
-        } else {
-            match std::str::from_utf8(&file.content) {
-                Ok(text) => map.map_text(text).into_bytes(),
-                Err(_) => file.content.clone(),
-            }
-        };
+        let content = zeroize::Zeroizing::new(match std::str::from_utf8(&file.content) {
+            Ok(text) if file.text => map.map_text(text).into_bytes(),
+            _ => file.content.clone(),
+        });
         write_file(&target, &content, file.mode)?;
+    }
+    Ok(())
+}
+
+/// Wo eine Datei des Adapters unter macOS wirklich liegt. `None` für ein Ziel
+/// ohne Platz und für eines unter `/work`.
+fn adapter_target(map: &PathMap, dst: &Path) -> Option<PathBuf> {
+    map.map_path(dst).filter(|_| under_work(dst).is_none())
+}
+
+/// Hält die Dateien des Adapters in den beiden Ordnern unveränderlich, in
+/// denen der Agent schreibt: `home` und die Kopie der Konfiguration aus dem
+/// Depot (GitHub #303).
+///
+/// In der Kopie liegt, was der Mensch gespeichert hat, auch ein Ordner in
+/// anderer Schreibweise (`Skills`), den ein Dateisystem ohne Unterscheidung
+/// von Groß und Klein für denselben hält. Seatbelt vergleicht aufgelöste
+/// Pfade; gesperrt wird deshalb der Ort, an dem die Datei wirklich liegt.
+///
+/// # Errors
+///
+/// `SANDBOX_011`, wenn eine geschriebene Datei außerhalb der Kopie liegt.
+fn protect_files(
+    policy: &mut SeatbeltPolicy,
+    session: &SessionContext,
+    map: &PathMap,
+    home: &Path,
+) -> Result<(), Diagnostic> {
+    let copy = map.map_path(Path::new(crate::agent::depot::DEPOT_CONFIG_DST));
+    for file in &session.files {
+        let Some(target) = adapter_target(map, &file.dst) else {
+            continue;
+        };
         if target.starts_with(home) {
-            protected.push(target);
+            policy.protect(std::slice::from_ref(&target), home);
+        } else if let Some(copy) = copy.as_deref().filter(|copy| target.starts_with(copy)) {
+            // Eine Vorschau hat noch nichts geschrieben; dann gilt der Name.
+            let real = target.canonicalize().unwrap_or_else(|_| target.clone());
+            if !real.starts_with(copy) {
+                let outside = std::io::Error::other("a file of Humanitl lies outside the copy");
+                return Err(layout_failed(&real, &outside));
+            }
+            policy.protect(&[real], copy);
         }
     }
-    Ok(protected)
+    Ok(())
 }
 
 /// Was aus der echten `.git/config` in die der Sitzung wandert (HUM-366):
@@ -1452,7 +1485,7 @@ impl SandboxBackend for SeatbeltBackend {
         let shim = canonical(&session.shim_src)?;
         let map = Self::session_map(request, &layout, &work, &door, &shim);
         let mut warnings = profile.unmask_diagnostics();
-        let protected = place_files(session, &map, &layout.home(), &mut warnings)?;
+        place_files(session, &map, &mut warnings)?;
         let files = place_agent(session, &map, &shim)?;
         let port = session_port(None)?;
         let agent_port = session_port(Some(port))?;
@@ -1469,7 +1502,7 @@ impl SandboxBackend for SeatbeltBackend {
             &door,
             (port, agent_port),
         );
-        policy.protect(&protected, &layout.home());
+        protect_files(&mut policy, session, &map, &layout.home())?;
         let git_bin = place_git(&layout, &work, &project, &policy.masked)?;
         let policy_text = policy.render();
         write_file(&layout.profile(), policy_text.as_bytes(), 0o444)?;
@@ -1735,6 +1768,104 @@ mod tests {
             let rule = format!("(literal {})", quote_path(&path));
             assert!(text.contains(&rule), "{rule}\n{text}");
         }
+    }
+
+    /// GitHub #303: a managed file inside the copy of an isolated agent can
+    /// neither be changed nor replaced by the agent; the sign-in beside it
+    /// stays writable. Mutation proof: `protect_files` with `home` alone
+    /// turns this red.
+    #[test]
+    fn a_managed_file_in_the_copy_is_protected_and_the_sign_in_is_not() {
+        use crate::agent::SandboxFile;
+        use crate::agent::depot::{DEPOT_CONFIG_DST, DepotMount, DepotSession};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let copy = root.join("copy");
+        std::fs::create_dir(&copy).unwrap();
+        std::fs::write(copy.join("auth.json"), b"{}").unwrap();
+        let ca = root.join("ca.crt");
+        std::fs::write(&ca, b"ca").unwrap();
+        let session = SessionContext {
+            session: humanitl_core::ids::SessionId::nil(),
+            work_src: root.join("work"),
+            work_mode: WorkMode::Rw,
+            proxy_socket_src: root.join("proxy.sock"),
+            ca_cert_src: ca.clone(),
+            ca_bundle_src: ca,
+            shim_src: root.join("shim"),
+            session_env: Vec::new(),
+            command: Vec::new(),
+            files: vec![
+                SandboxFile::read_only(format!("{DEPOT_CONFIG_DST}/config.toml"), b"x".to_vec()),
+                SandboxFile::read_only("/home/agent/.other/skill.md", b"y".to_vec()),
+            ],
+            agent_program: None,
+            agent_depot: DepotSession {
+                mount: Some(DepotMount {
+                    agent: "agent".to_owned(),
+                    version: "1.0.0".to_owned(),
+                    program_dir: root.join("program"),
+                    program: "agent".to_owned(),
+                    scratch: Some(copy.clone()),
+                    env: Vec::new(),
+                }),
+                ..DepotSession::default()
+            },
+        };
+        let layout = SessionLayout {
+            root: root.join("session"),
+        };
+        let map = layout
+            .path_map(
+                &session.work_src,
+                &session.proxy_socket_src,
+                &session.shim_src,
+            )
+            .with_entries(SeatbeltBackend::depot_entries(&session));
+        place_files(&session, &map, &mut Vec::new()).unwrap();
+        let config = copy.join("config.toml");
+        assert_eq!(std::fs::read(&config).unwrap(), b"x");
+        assert!(layout.home().join(".other/skill.md").exists());
+
+        let mut policy = policy();
+        policy.locked.clear();
+        protect_files(&mut policy, &session, &map, &layout.home()).unwrap();
+        assert!(policy.locked.contains(&config), "{:?}", policy.locked);
+        assert!(policy.locked.contains(&copy), "{:?}", policy.locked);
+        assert!(
+            policy.locked.contains(&layout.home()),
+            "{:?}",
+            policy.locked
+        );
+        assert!(!policy.locked.contains(&copy.join("auth.json")));
+        assert!(!policy.locked.contains(&root), "{:?}", policy.locked);
+
+        // The rule names the place the file really has: a stand-in for a
+        // directory in another spelling on a file system that ignores case.
+        let skill = format!("{DEPOT_CONFIG_DST}/skills/SKILL.md");
+        let mut session = session;
+        session.files = vec![SandboxFile::read_only(skill, b"z".to_vec())];
+        std::fs::create_dir(copy.join("Skills")).unwrap();
+        std::fs::write(copy.join("Skills/SKILL.md"), b"z").unwrap();
+        // Where the file system ignores case, the directory is there already.
+        let _ = std::os::unix::fs::symlink("Skills", copy.join("skills"));
+        policy.locked.clear();
+        protect_files(&mut policy, &session, &map, &layout.home()).unwrap();
+        let real = copy.join("Skills/SKILL.md");
+        assert!(policy.locked.contains(&real), "{:?}", policy.locked);
+
+        // A link that leads out never gets a rule for a file elsewhere.
+        std::fs::remove_dir_all(copy.join("Skills")).unwrap();
+        let _ = std::fs::remove_file(copy.join("skills"));
+        std::fs::create_dir(root.join("elsewhere")).unwrap();
+        std::fs::write(root.join("elsewhere/SKILL.md"), b"z").unwrap();
+        std::os::unix::fs::symlink("../elsewhere", copy.join("skills")).unwrap();
+        assert!(protect_files(&mut policy, &session, &map, &layout.home()).is_err());
+        assert!(place_files(&session, &map, &mut Vec::new()).is_err());
+        assert_eq!(
+            std::fs::read(root.join("elsewhere/SKILL.md")).unwrap(),
+            b"z"
+        );
     }
 
     #[test]

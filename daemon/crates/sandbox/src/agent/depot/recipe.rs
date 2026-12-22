@@ -81,6 +81,8 @@ pub struct DepotRecipe {
     /// `None` until every value is sourced, then `install` answers
     /// `AGENT_015`.
     pub install: Option<InstallRecipe>,
+    /// What a configuration run needs beside the plain program.
+    pub config_run: ConfigRun,
     /// Why a configuration run is refused although
     /// [`DepotRecipe::config_env`] points at a copy (#110: `OpenCode`'s copy is
     /// its data directory, which holds sessions and logs, not configuration);
@@ -115,6 +117,27 @@ pub struct DepotRecipe {
     /// names none the background service can read: then no version check
     /// happens, neither on its own nor on request.
     pub latest: Option<LatestVersion>,
+}
+
+/// The configuration run of an agent (HUM-520), beyond starting its program
+/// (GitHub #303).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfigRun {
+    /// The words after the program. Nothing of them reaches the stored
+    /// configuration.
+    pub args: &'static [&'static str],
+    /// Files and directories of the copy, relative to it, that are no
+    /// configuration: they never go into the proposal and never count
+    /// against its caps.
+    pub leave_out: &'static [&'static str],
+}
+
+impl ConfigRun {
+    /// The program alone, and everything in the copy is configuration.
+    pub const PLAIN: Self = Self {
+        args: &[],
+        leave_out: &[],
+    };
 }
 
 /// Where a vendor names its current version (GitHub #203), as data.
@@ -1153,6 +1176,7 @@ pub const CLAUDE_REJECTIONS: &[SignInRejection] = &[
 /// Claude Code from the depot (HUM-518). Sources:
 /// code.claude.com/docs/en/setup and /settings, 2026-11-16.
 pub const CLAUDE_RECIPE: DepotRecipe = DepotRecipe {
+    config_run: ConfigRun::PLAIN,
     program: "claude",
     config_env: Some("CLAUDE_CONFIG_DIR"),
     update_off: &[("DISABLE_UPDATES", "1")],
@@ -1252,6 +1276,7 @@ pub const OPENCODE_SOURCE: &str =
 /// - The install ([`OPENCODE_INSTALL`]) takes the release archive from
 ///   GitHub, checked against GitHub's digest of an immutable release.
 pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
+    config_run: ConfigRun::PLAIN,
     program: "opencode",
     config_env: Some("XDG_DATA_HOME"),
     update_off: &[("OPENCODE_DISABLE_AUTOUPDATE", "true")],
@@ -1643,6 +1668,7 @@ printf '%s\n' "$version" > "$out/version"
 ///   since GitHub #202 the vendor's install script ([`AGY_VENDOR`]) is its
 ///   install path, run only inside the maintenance run.
 pub const AGY_RECIPE: DepotRecipe = DepotRecipe {
+    config_run: ConfigRun::PLAIN,
     program: "agy",
     config_env: None,
     update_off: &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
@@ -1894,6 +1920,7 @@ pub const PI_INSTALL_REFUSED: &str = "the vendor publishes pi only as an npm pac
 /// asking for updates are the adapter's (`PI_OFFLINE`,
 /// `PI_SKIP_VERSION_CHECK`).
 pub const PI_RECIPE: DepotRecipe = DepotRecipe {
+    config_run: ConfigRun::PLAIN,
     program: "pi",
     config_env: None,
     update_off: &[("PI_OFFLINE", "1"), ("PI_SKIP_VERSION_CHECK", "1")],
@@ -1932,6 +1959,24 @@ pub const PI_RECIPE: DepotRecipe = DepotRecipe {
 ///   package and starts `bin/codex` through a link `codex -> bin/codex`, as
 ///   the vendor's installer does.
 pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
+    // `codex` alone opens the terminal view, which starts its background
+    // server on a Unix socket the sandbox refuses, and lays that server's
+    // package (about 186 MB) into the copy (GitHub #303). The switch stands
+    // on the command line and not in `config.toml`, which is the person's
+    // own and is taken over. `-c key=value` takes a dotted key and a TOML
+    // value (`codex-rs/utils/cli/src/config_override.rs`), a boolean
+    // `features.*` among them counts as a feature switch and nothing else
+    // (`config_exclusion` in `codex-rs/tui/src/daemon_startup.rs`), both at
+    // tag `rust-v0.179.0`. The login needs none: `codex login
+    // --device-auth` ends in `run_login_with_device_code` without a
+    // terminal view (`codex-rs/cli/src/main.rs`, same tag).
+    config_run: ConfigRun {
+        args: &["-c", "features.daemon_auto_start=false"],
+        // What the server lays down when a person starts it by hand; its
+        // state (`app-server-control`, `app-server-daemon`) and its package
+        // are no configuration.
+        leave_out: &["packages", "app-server-control", "app-server-daemon"],
+    },
     program: "codex",
     config_env: Some("CODEX_HOME"),
     update_off: &[],

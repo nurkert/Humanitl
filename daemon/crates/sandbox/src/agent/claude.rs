@@ -239,6 +239,9 @@ sie ist; die äußere Grenze ist diese Sandbox, und ihre Netzregeln gelten für 
 /// (code.claude.com/docs/en/managed-settings, memory, skills).
 pub const MANAGED_DIR: &str = "/etc/claude-code";
 
+/// The name of a memory file, managed and of the user.
+const MEMORY_FILE: &str = "CLAUDE.md";
+
 /// The configuration directory under a home: `~/.claude`, the documented
 /// default of [`ENV_CONFIG_DIR`].
 #[must_use]
@@ -251,9 +254,9 @@ pub fn config_dir(home: &Path) -> PathBuf {
 #[must_use]
 pub fn briefing_dst(home: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
-        config_dir(home).join("CLAUDE.md")
+        config_dir(home).join(MEMORY_FILE)
     } else {
-        Path::new(MANAGED_DIR).join("CLAUDE.md")
+        Path::new(MANAGED_DIR).join(MEMORY_FILE)
     }
 }
 
@@ -559,9 +562,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
                 Language::En => OUTER_BOUNDARY_EN,
                 Language::De => OUTER_BOUNDARY_DE,
             };
-            files.push(SandboxFile::read_only(
+            files.push(briefing::user_memory(
                 briefing_dst(&ctx.home),
-                format!("{text}\n{note}\n").into_bytes(),
+                &format!("{text}\n{note}\n"),
+                ctx.stored(MEMORY_FILE),
             ));
             let skill = skill::render(
                 ctx.language,
@@ -575,6 +579,20 @@ impl AgentAdapter for ClaudeCodeAdapter {
             ));
         }
         Ok(files)
+    }
+
+    fn managed_dir_env(&self) -> Option<&'static str> {
+        Some(ENV_CONFIG_DIR)
+    }
+
+    /// Under macOS the briefing takes the place of the user memory
+    /// ([`briefing_dst`]); under Linux it lies beside it.
+    fn stored_files(&self, ctx: &AgentContext) -> &'static [&'static str] {
+        if cfg!(target_os = "macos") && ctx.briefing.enabled {
+            &[MEMORY_FILE]
+        } else {
+            &[]
+        }
     }
 
     fn default_rules(&self) -> &'static str {

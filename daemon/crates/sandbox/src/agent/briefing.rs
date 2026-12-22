@@ -105,6 +105,7 @@ use humanitl_config::{AskMode, Language};
 use humanitl_core::Diagnostic;
 
 use crate::agent::common::broken;
+use crate::agent::{SandboxFile, StoredFile};
 
 /// Die englische Vorlage.
 pub const TEMPLATE_EN: &str = include_str!("../../../../../agents/opencode/briefing.en.md");
@@ -348,6 +349,23 @@ pub fn render_for_session(
     })
 }
 
+/// The briefing as a file at `dst`, for an agent that reads its user memory
+/// from exactly this file: what the person stored there stands below it
+/// (GitHub #303).
+pub(crate) fn user_memory(
+    dst: std::path::PathBuf,
+    briefing: &str,
+    own: Option<&StoredFile>,
+) -> SandboxFile {
+    let Some(own) = own else {
+        return SandboxFile::read_only(dst, briefing);
+    };
+    let mut content = briefing.as_bytes().to_vec();
+    content.push(b'\n');
+    content.extend_from_slice(&own.content);
+    SandboxFile::private_text(dst, content)
+}
+
 /// Der Text mit dem Absatz für macOS.
 fn with_seatbelt_note(text: &str, language: Language) -> String {
     let note = match language {
@@ -482,6 +500,29 @@ mod tests {
 
     /// Ein Endpunkt, wie ihn `passthrough_authority` liefert.
     const HOST: &str = "ollama.lan:11434";
+
+    /// The person's own text stands below the briefing, and the file counts
+    /// as private then.
+    #[test]
+    fn the_persons_memory_stands_below_the_briefing() {
+        let dst = std::path::PathBuf::from("/home/agent/x.md");
+        let alone = super::user_memory(dst.clone(), "briefing\n", None);
+        assert_eq!(
+            (alone.content.as_slice(), alone.secret),
+            (&b"briefing\n"[..], false)
+        );
+        let own = crate::agent::StoredFile {
+            agent: "agent".to_owned(),
+            name: "x.md",
+            path: dst.clone(),
+            content: b"mine\n".to_vec().into(),
+        };
+        let both = super::user_memory(dst, "briefing\n", Some(&own));
+        assert_eq!(
+            (both.content.as_slice(), both.secret),
+            (&b"briefing\n\nmine\n"[..], true)
+        );
+    }
 
     #[test]
     fn both_templates_carry_both_variants() {

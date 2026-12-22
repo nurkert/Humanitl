@@ -300,10 +300,22 @@ and installing in isolation is only what you choose.
   against the list before `tar` unpacks it, and the background service checks the chain again on its own copy;
   the binding between the archive and the unpacked tree rests on the maintenance run, which executes nothing
   it downloaded. Whether the real `codex` runs from there, and the device login, are measured in
-  the owner walkthrough (HUM-553, item 4). A session with Codex installed in isolation reads `config.toml` from the
-  isolated installation's copy, which does not yet carry `sandbox_mode = "danger-full-access"`; Codex's own
-  sandbox cannot start inside Humanitl's, so set the key with `humanitl agents config codex`
-  until the adapter puts its defaults there itself.
+  the owner walkthrough (HUM-553, item 4). A session with Codex installed in isolation reads
+  the `config.toml` you stored with `humanitl agents config codex`, with Humanitl's settings laid over it:
+  your own settings apply, and where both set the same key, Humanitl's wins. Humanitl sets the model server
+  (`model_provider`, its own provider and, with `llm.models`, `model`), `sandbox_mode = "danger-full-access"`,
+  because Codex's own sandbox cannot start inside Humanitl's, the trust of the project, the file store for the
+  sign-in, no background server, whose Unix socket the sandbox refuses, and no update check, analytics or
+  feedback. The settings of a selected `profile` count as your own;
+  `default_permissions` is left out, because it would replace `sandbox_mode`. The result is read-only
+  in the session, and your stored file never changes: Codex's own "save as default" (`/model`) reports that it
+  cannot write, so save your settings with `humanitl agents config codex`. A stored file that is no valid
+  TOML stops the agent's start with `AGENT_013` (GitHub #303); another command, such as `bash`, starts with
+  a warning and without your stored settings. With a model server configured, Codex uses it even
+  when a cloud sign-in is stored.
+  On macOS, where the briefing takes the place of `AGENTS.md` (Codex) and `CLAUDE.md` (Claude Code), the one
+  you stored stands below it in the same file. Codex reads an `AGENTS.override.md` instead of `AGENTS.md`: if
+  you stored one, the briefing does not reach Codex there.
 - **Antigravity CLI.** The adapter exists (HUM-517). `agy` keeps its login in the system keyring,
   and the host's keyring never reaches a sandbox, so installed in isolation it runs with a Gemini API key only
   (`humanitl llm key set`); `humanitl agents login agy` answers `AGENT_014`. There is no verified

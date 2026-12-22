@@ -38,6 +38,9 @@
 //!   checks a pasted callback.
 //! - [`sign_in`]: a sign-in that ends in one token the background service
 //!   keeps in the keyring instead of a credential file (GitHub #191).
+//! - `session_config`: what the person stored, for the adapter that lays its
+//!   settings over it, and the place of a managed file in the session's copy
+//!   (GitHub #303).
 //! - [`seal`]: the credential files encrypted at rest with a key from the
 //!   system keyring (`agents.encrypt_credentials`, HUM-523).
 //! - [`version_check`]: whether a vendor names a newer version, and what
@@ -62,6 +65,7 @@ pub mod run_output;
 pub mod run_step;
 pub mod scratch;
 pub mod seal;
+pub(crate) mod session_config;
 pub mod sign_in;
 pub mod store;
 pub(crate) mod tree;
@@ -82,17 +86,17 @@ pub use self::maintenance::{
     Committed, DepotMaintenance, Maintenance, MaintenanceRequest, MaintenanceRun, MaintenanceTask,
 };
 pub use self::recipe::{
-    ChecksumList, CredentialExport, DepotRecipe, DeviceCodeForm, ExportForm, HostPlatform,
-    HostProgram, InstallAnchor, InstallHost, InstallPath, InstallRecipe, KnownAgent, LatestVersion,
-    LoginCallback, LoginFlow, LoginRecipe, RejectionNext, RejectionReason, ReleaseDigest,
-    SignInRejection, SignedManifest, TokenSignIn, VendorInstaller, VendorSource, VendorVersion,
-    known_agents, known_agents_of,
+    ChecksumList, ConfigRun, CredentialExport, DepotRecipe, DeviceCodeForm, ExportForm,
+    HostPlatform, HostProgram, InstallAnchor, InstallHost, InstallPath, InstallRecipe, KnownAgent,
+    LatestVersion, LoginCallback, LoginFlow, LoginRecipe, RejectionNext, RejectionReason,
+    ReleaseDigest, SignInRejection, SignedManifest, TokenSignIn, VendorInstaller, VendorSource,
+    VendorVersion, known_agents, known_agents_of,
 };
 pub use self::run_output::{RunEnd, RunOutput, RunTail};
 pub use self::run_step::RunStep;
 pub use self::scratch::Scratch;
 pub use self::store::{Depot, Installed, Manifest, Reservation};
-use crate::agent::AGENT_PROGRAM_DIR;
+use crate::agent::{AGENT_PROGRAM_DIR, AgentAdapter, AgentContext, SandboxFile};
 
 /// Where the session's copy of the configuration lies in the sandbox,
 /// writable. Under `/run/humanitl`, which never comes from the host.
@@ -172,6 +176,9 @@ pub struct DepotSession {
     pub agent_words: Vec<OsString>,
     /// The version directory and scratch of the session's depot agent.
     pub mount: Option<DepotMount>,
+    /// `config/` of the installation on the host behind the copy of
+    /// [`DepotSession::mount`]; Humanitl only reads there (GitHub #303).
+    pub stored_config: Option<PathBuf>,
     /// The work directory of a maintenance run (HUM-563): the run's `HOME`,
     /// bound writable at [`maintenance::MAINTENANCE_HOME_DST`] in the place
     /// of a project. Only the daemon sets it; `None` for every other
@@ -217,6 +224,131 @@ impl DepotSession {
         masks.sort_by(|a, b| (a.dir, &a.target).cmp(&(b.dir, &b.target)));
         masks.dedup_by(|a, b| a.target == b.target);
         masks
+    }
+
+    /// The files of `adapter`, each where the agent of this session reads it
+    /// (GitHub #303), made with what the person stored in the isolated
+    /// installation ([`AgentAdapter::stored_files`]).
+    ///
+    /// The adapter lays its configuration under the directory its own
+    /// variable names ([`AgentAdapter::managed_dir_env`]). When the depot
+    /// points exactly that variable at the copy ([`DEPOT_CONFIG_DST`]), the
+    /// files move with it, to the same place below. Every other file, and
+    /// every file of a session without a copy, stays where it is. Inside the
+    /// copy, which the agent may write, each file stays read-only: the
+    /// backends lay adapter files after the depot's mounts.
+    ///
+    /// A stored file that cannot be used stops the agent. A caller's shell,
+    /// which gets the agent only beside it, starts without the stored
+    /// content, and the finding goes into `warnings`: the rule
+    /// [`plan_session`] follows for an isolated installation it cannot use.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`AgentAdapter::files`], and `AGENT_013` for a stored file
+    /// that cannot be read or used.
+    pub fn adapter_files(
+        &self,
+        adapter: &dyn AgentAdapter,
+        ctx: &AgentContext,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Result<Vec<SandboxFile>, Diagnostic> {
+        let Some(dir) = self.moved_dir(adapter.managed_dir_env(), &adapter.env(ctx)) else {
+            return adapter.files(ctx);
+        };
+        let mut files = match self.with_stored(adapter, ctx) {
+            Ok(files) => files,
+            Err(mut found) if self.beside_a_shell(ctx) => {
+                found.severity = Severity::Warning;
+                warnings.push(found);
+                adapter.files(ctx)?
+            }
+            Err(found) => return Err(found),
+        };
+        for file in &mut files {
+            if let Ok(rest) = file.dst.strip_prefix(&dir) {
+                file.dst = Path::new(DEPOT_CONFIG_DST).join(rest);
+            }
+        }
+        Ok(files)
+    }
+
+    /// The adapter's files, made with the stored ones it asks for.
+    fn with_stored(
+        &self,
+        adapter: &dyn AgentAdapter,
+        ctx: &AgentContext,
+    ) -> Result<Vec<SandboxFile>, Diagnostic> {
+        let mut stored = Vec::new();
+        if let Some(config) = &self.stored_config {
+            for name in adapter.stored_files(ctx) {
+                stored.extend(session_config::read_stored(adapter.id(), config, name)?);
+            }
+        }
+        adapter.files(&ctx.clone().with_stored_config(stored))
+    }
+
+    /// Whether the session runs a command of the caller that is not the
+    /// agent of the mount.
+    fn beside_a_shell(&self, ctx: &AgentContext) -> bool {
+        let command = ctx.agent_command_override.as_deref().unwrap_or_default();
+        ctx.agent_command_from_caller
+            && self
+                .mount
+                .as_ref()
+                .zip(command.first())
+                .is_none_or(|(mount, word)| word != OsStr::new(&mount.program))
+    }
+
+    /// The directory of the variable `managed` in `adapter_env`, when this
+    /// session points that variable at the copy.
+    fn moved_dir(
+        &self,
+        managed: Option<&str>,
+        adapter_env: &[(String, String)],
+    ) -> Option<PathBuf> {
+        let managed = managed?;
+        self.env()
+            .iter()
+            .any(|(key, value)| key == managed && value == DEPOT_CONFIG_DST)
+            .then(|| adapter_env.iter().find(|(key, _)| key == managed))?
+            .map(|(_, dir)| PathBuf::from(dir))
+    }
+
+    /// Prepares the place of every managed file inside the copy, right
+    /// before the backend lays it there: a link at the place goes, one on the
+    /// way is refused ([`session_config::clear_target`]). Only the session's
+    /// copy changes, never the installation.
+    ///
+    /// # Errors
+    ///
+    /// `AGENT_013` with the path in the installation.
+    pub(crate) fn clear_targets(&self, files: &[SandboxFile]) -> Result<(), Diagnostic> {
+        let Some(mount) = &self.mount else {
+            return Ok(());
+        };
+        let Some(copy) = &mount.scratch else {
+            return Ok(());
+        };
+        let installed = self.stored_config.as_deref().unwrap_or(copy);
+        for file in files.iter().filter(|file| self.in_copy(&file.dst)) {
+            let dst = crate::profile::normalize(&file.dst);
+            if let Ok(rel) = dst.strip_prefix(DEPOT_CONFIG_DST) {
+                session_config::clear_target(&mount.agent, copy, installed, rel)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `dst` lies inside the session's copy of the configuration,
+    /// the one place under `/run/humanitl` an adapter file may take.
+    pub(crate) fn in_copy(&self, dst: &Path) -> bool {
+        let dst = crate::profile::normalize(dst);
+        self.mount
+            .as_ref()
+            .is_some_and(|mount| mount.scratch.is_some())
+            && dst != Path::new(DEPOT_CONFIG_DST)
+            && dst.starts_with(DEPOT_CONFIG_DST)
     }
 
     /// The variables the depot adds to the session's environment.
@@ -417,6 +549,7 @@ fn mount_for(
             .iter()
             .map(|(key, value)| ((*key).to_owned(), (*value).to_owned())),
     );
+    plan.session.stored_config = copied.then(|| depot.config_dir());
     plan.session.mount = Some(DepotMount {
         agent: agent.id.to_owned(),
         version: installed.version,

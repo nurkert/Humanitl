@@ -463,7 +463,8 @@ impl AgentRun {
         }
     }
 
-    /// The command: the depot program, with the login words for a login.
+    /// The command: the depot program, with the login words for a login and
+    /// the recipe's words ([`super::ConfigRun::args`]) for a configuration run.
     /// A login whose installed version exports its credentials (GitHub
     /// #266, [`CredentialExport`]) starts behind the recipe's launcher:
     /// `/bin/sh -c <launcher> <program name> <program> <login words>`.
@@ -480,9 +481,11 @@ impl AgentRun {
             ],
             None => vec![program],
         };
-        if let Some(login) = self.login() {
-            command.extend(login.args.iter().map(OsString::from));
-        }
+        let args = match self.login() {
+            Some(login) => login.args,
+            None => self.recipe.config_run.args,
+        };
+        command.extend(args.iter().map(OsString::from));
         command
     }
 
@@ -801,8 +804,11 @@ impl AgentRun {
         let staged = staging_dir(&self.paths, agent);
         let _ = std::fs::remove_dir_all(&staged);
         let mut budget = (SCRATCH_CAP_BYTES, CONFIG_ENTRIES_CAP);
-        let skip = self.recipe.credential_file;
-        copy_config(agent, self.copy.path(), &staged, skip, &mut budget).inspect_err(|_| {
+        let skip: Vec<&Path> = (self.recipe.credential_file.iter())
+            .chain(self.recipe.config_run.leave_out)
+            .map(Path::new)
+            .collect();
+        copy_config(agent, self.copy.path(), &staged, &skip, &mut budget).inspect_err(|_| {
             let _ = std::fs::remove_dir_all(&staged);
         })?;
         Ok(staged)
@@ -972,7 +978,8 @@ pub fn show_config(paths: &Paths, agent: &KnownAgent) -> Vec<ConfigChange> {
 }
 
 /// Copies the run's copy into `to`: only regular files and directories, the
-/// credential file at the top left out, within the caps. The walk goes by
+/// paths in `skip` (the credential file and what the recipe leaves out)
+/// passed over, within the caps. The walk goes by
 /// descriptors and never follows a link (`O_NOFOLLOW` on every directory and
 /// file it opens), so a process of the run that outlives it cannot swap an
 /// entry for a link to a file of the host between a look and the read.
@@ -980,7 +987,7 @@ fn copy_config(
     agent: &str,
     from: &Path,
     to: &Path,
-    skip: Option<&str>,
+    skip: &[&Path],
     budget: &mut (u64, usize),
 ) -> Result<(), Diagnostic> {
     let root = super::adopt::open_dir(from).map_err(|err| {
@@ -997,7 +1004,7 @@ fn copy_config_at(
     dir: std::os::fd::BorrowedFd<'_>,
     to: &Path,
     rel: &Path,
-    skip: Option<&str>,
+    skip: &[&Path],
     budget: &mut (u64, usize),
 ) -> Result<(), Diagnostic> {
     use rustix::fs::{AtFlags, FileType, Mode, OFlags};
@@ -1011,7 +1018,7 @@ fn copy_config_at(
     for name in names {
         // The credential file, at the top of the copy or one directory
         // deeper (OpenCode's `opencode/auth.json`, #110), never goes this way.
-        if skip.is_some_and(|skip| rel.join(&name) == Path::new(skip)) {
+        if skip.contains(&rel.join(&name).as_path()) {
             continue;
         }
         budget.1 = budget.1.checked_sub(1).ok_or_else(|| {

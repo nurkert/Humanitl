@@ -1,6 +1,6 @@
 ---
 source: guides/agent-depot.md
-source-sha256: 73647f9dbdaa40223df04413985c78220b2999b6b0d0597f9115941c0990b70c
+source-sha256: 48b1505d1aef71b3e3ae04797e0b3bc80ef59560a993a65b3afcb6b42af54891
 lang: de
 ---
 # Isoliert installierte Agenten
@@ -326,9 +326,21 @@ wählst.
   an seiner eigenen Kopie; die Bindung zwischen Archiv und ausgepacktem Baum ruht auf dem Wartungslauf, der
   nichts Heruntergeladenes ausführt. Ob das echte `codex` von dort läuft, und die
   Geräte-Anmeldung, misst der gemeinsame Probedurchgang (HUM-553, Punkt 4). Eine Session des isoliert
-  installierten Codex liest `config.toml` aus der Kopie der isolierten Installation, die `sandbox_mode = "danger-full-access"`
-  noch nicht trägt; Codex' eigene Sandbox startet in der von Humanitl nicht, also setze den
-  Schlüssel mit `humanitl agents config codex`, bis der Adapter seine Vorgaben selbst dort ablegt.
+  installierten Codex liest die `config.toml`, die du mit `humanitl agents config codex` gespeichert hast,
+  und darüber die Einstellungen von Humanitl: Deine eigenen gelten, und wo beide denselben Schlüssel
+  setzen, gewinnt Humanitl. Humanitl setzt den Modellserver (`model_provider`, den eigenen Anbieter und mit
+  `llm.models` auch `model`), `sandbox_mode = "danger-full-access"`, weil Codex' eigene Sandbox in der von
+  Humanitl nicht startet, das Vertrauen des Projekts, die Datei als Ablage der Anmeldung, keinen Hintergrunddienst, dessen Unix-Socket die
+  Sandbox verweigert, und keine Suche nach Updates, keine Analyse, kein Feedback. Die Einstellungen eines gewählten `profile` zählen als deine eigenen;
+  `default_permissions` fällt weg, weil es `sandbox_mode` ersetzen würde. Das Ergebnis ist in der Session nur
+  lesbar, und deine gespeicherte Datei ändert sich nie: Codex' eigenes „save as default" (`/model`) meldet,
+  dass es nicht schreiben kann; speichere deine Einstellungen mit `humanitl agents config codex`. Eine gespeicherte Datei, die kein gültiges TOML
+  ist, hält den Start des Agenten mit `AGENT_013` an (GitHub #303); ein anderer Befehl, etwa `bash`, startet mit
+  einer Warnung und ohne deine gespeicherten Einstellungen. Mit eingestelltem Modellserver nutzt Codex ihn auch
+  dann, wenn eine Cloud-Anmeldung gespeichert ist. Unter macOS, wo die Einweisung den Platz von `AGENTS.md`
+  (Codex) und `CLAUDE.md` (Claude Code) einnimmt, steht die von dir gespeicherte in derselben Datei darunter.
+  Codex liest eine `AGENTS.override.md` anstelle von `AGENTS.md`: Hast du eine gespeichert, erreicht die
+  Einweisung Codex dort nicht.
 - **Antigravity CLI.** Der Adapter ist da (HUM-517). `agy` legt seine Anmeldung im Schlüsselbund
   des Systems ab, und der Schlüsselbund des Hosts kommt nie in eine Sandbox; isoliert installiert läuft es
   deshalb nur mit einem Gemini-API-Schlüssel (`humanitl llm key set`), und `humanitl agents login

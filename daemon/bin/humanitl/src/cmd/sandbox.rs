@@ -1458,14 +1458,18 @@ fn agent_contribution(
     if cfg!(target_os = "macos") {
         command = adapter.on_shared_loopback(command);
     }
-    for warning in &depot.warnings {
+    let mut warnings = depot.warnings;
+    let files = (depot.session)
+        .adapter_files(adapter, &agent_ctx, &mut warnings)
+        .map_err(Failure::new)?;
+    for warning in &warnings {
         ctx.render.note(diagnostic_block(warning).trim_end());
     }
     Ok(AgentContribution {
         command,
         program,
+        files,
         env: adapter.env(&agent_ctx),
-        files: adapter.files(&agent_ctx).map_err(Failure::new)?,
         depot: depot.session,
         scratch: depot.scratch,
     })
