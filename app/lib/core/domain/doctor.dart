@@ -89,6 +89,13 @@ abstract class DoctorCheck with _$DoctorCheck {
 
   /// True when this line alone forbids a start.
   bool get isFailure => status == DoctorStatus.fail;
+
+  /// True for an `ok` line that carries a notice: a finding of severity
+  /// [Severity.info] about something that needs nothing from the person, such
+  /// as an agent nobody chose (GitHub #265, #289). The line stays `ok`; the
+  /// finding explains it and is no problem to fix.
+  bool get isNotice =>
+      status == DoctorStatus.ok && diagnostic?.severity == Severity.info;
 }
 
 /// The lines of one sandbox backend, mirror of `DoctorBackend` (HUM-436).
