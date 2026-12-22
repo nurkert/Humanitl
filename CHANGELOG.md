@@ -17,6 +17,13 @@ section here and list their commits instead.
 
 ## [Unreleased]
 
+### Changed
+
+- The boot animation of `humanitl go` shows a new fist: a lit, raised fist
+  with knuckles, finger joints and a thumb across, instead of the flat logo
+  turned in space. Its model and colours stand in one file that the app reads
+  too (#275).
+
 ### Fixed
 
 - The session token file appears complete or not at all. The background

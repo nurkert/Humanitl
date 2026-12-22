@@ -46,7 +46,7 @@
 #          Release-Workflow liegt unter .github/ und startet ohnehin alles.
 #   rust   daemon/**, tests/**
 #   beide  proto/**, catalog/**, rules/**, profiles/**, agents/**,
-#          fixtures/**, packaging/**: Daemon und App lesen sie.
+#          fixtures/**, assets/**, packaging/**: Daemon und App lesen sie.
 #   full   tools/**, scripts/**, .github/**, Makefile, CHANGELOG.md und jeder
 #          Pfad, den keine Regel kennt (auch Punktdateien im
 #          Wurzelverzeichnis). CHANGELOG.md, weil der Commit eines Releases oft
@@ -185,7 +185,7 @@ if ((!full)); then
       daemon/crates/sandbox/src/agent/* | daemon/crates/ipc/tests/agent_contract* | tests/agent-contract/*)
         area[rust]=1; area[agents]=1; mac_check "$f" ;;
       daemon/* | tests/*) area[rust]=1; mac_check "$f" ;;
-      proto/* | catalog/* | rules/* | profiles/* | agents/* | fixtures/*)
+      proto/* | catalog/* | rules/* | profiles/* | agents/* | fixtures/* | assets/*)
         area[rust]=1; area[app]=1 ;;
       packaging/*) area[rust]=1; area[app]=1; area[agents]=1; mac_check "$f" ;;
       tools/* | scripts/* | .github/* | Makefile | CHANGELOG.md)

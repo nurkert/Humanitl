@@ -95,3 +95,8 @@ flutter:
     # `make catalog-assets` zieht sie nach, `make catalog-lint` haelt sie Byte
     # fuer Byte dagegen.
     - assets/catalog/domains.yaml
+    # Modell und Farben der ASCII-Faust (GitHub #275), dieselbe Datei, die der
+    # Splash von `humanitl go` einbettet: eine Kopie von
+    # `assets/brand/ascii_fist.json`, geschrieben von `tools/splash_fist.py`,
+    # geprueft von `make fist-lint`.
+    - assets/brand/ascii_fist.json

@@ -7,12 +7,12 @@ SHELL := /bin/bash
 .PHONY: help check rust-fmt rust-clippy rust-build rust-test rust-doc rust-deny typed-errors-lint \
         flutter-get flutter-analyze flutter-test flutter-test-dbus flutter-test-daemon \
         flutter-test-integration flutter-build runner-test proto escape e2e goldens goldens-update \
-        deps-lint docs-lint parity-check l10n-lint catalog-assets catalog-lint tools-test install-script-test uninstall-script-test clean package man
+        deps-lint docs-lint parity-check l10n-lint catalog-assets catalog-lint fist-assets fist-lint tools-test install-script-test uninstall-script-test clean package man
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk -F':.*?## ' '{printf "  %-18s %s\n", $$1, $$2}'
 
-check: rust-fmt rust-clippy rust-build rust-test rust-doc deps-lint tools-test docs-lint parity-check typed-errors-lint catalog-lint l10n-lint flutter-analyze flutter-test runner-test flutter-build ## Full local gate (same steps as CI)
+check: rust-fmt rust-clippy rust-build rust-test rust-doc deps-lint tools-test docs-lint parity-check typed-errors-lint catalog-lint fist-lint l10n-lint flutter-analyze flutter-test runner-test flutter-build ## Full local gate (same steps as CI)
 
 # A rustup toolchain may exist without rustup on PATH (this machine): put its
 # bin directory first so `cargo fmt` and `cargo clippy` find their components.
@@ -308,6 +308,16 @@ catalog-lint: ## The bundled catalog matches the source byte for byte
 	@cmp -s catalog/domains.yaml app/assets/catalog/domains.yaml || \
 	  { echo "app/assets/catalog/domains.yaml differs from catalog/domains.yaml; run make catalog-assets" >&2; exit 1; }
 	@echo "catalog-lint: app/assets/catalog/domains.yaml matches catalog/domains.yaml"
+
+# Die ASCII-Faust (GitHub #275): `assets/brand/ascii_fist.json` ist die eine Quelle fuer den
+# Splash von `humanitl go` und fuer die App. Das Skript leitet die Finger aus dem Logo und die
+# Grenzen aus dem Modell ab und schreibt die Kopie unter app/assets/.
+fist-assets: ## Derive the ASCII fist model from the logo and copy it into the Flutter asset bundle
+	python3 tools/splash_fist.py
+
+fist-lint: ## The ASCII fist model, its derived parts and the bundled copy agree (#275)
+	@python3 tools/splash_fist.py --check
+	@echo "fist-lint: assets/brand/ascii_fist.json is current and bundled"
 
 clean: ## Remove build artefacts
 	cd daemon && cargo clean

@@ -254,7 +254,7 @@ startet `ci.yml` nur die Jobs, deren Eingaben ein Push berührt:
   `flutter-analyze-test`, `deps-lint`, `parity-check`): Tests von Daemon und
   App lesen `docs/CONFIG.md`, `docs/INSTALL.md` und weitere.
 - `app/**` startet die App-Jobs, `daemon/**` und `tests/**` die Rust-Jobs,
-  `proto/**`, `catalog/**`, `rules/**`, `profiles/**`, `agents/**`,
+  `proto/**`, `catalog/**`, `rules/**`, `profiles/**`, `agents/**`, `assets/**`,
   `fixtures/**` und `packaging/**` beide. Welcher Job zu welchem Bereich
   gehört, steht in der Liste `jobs` in `tools/ci-changes.sh`.
 - `tools/**`, `scripts/**`, `.github/**`, das `Makefile`, `CHANGELOG.md`

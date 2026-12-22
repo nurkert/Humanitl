@@ -258,7 +258,7 @@ step "Dokumentation" env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-d
 step "Abhängigkeiten" make deps-lint
 step "Dokumente" make docs-lint
 # Wie die CI seit HUM-237: der gebuendelte Katalog und die Werkzeuge des Tors.
-step "Katalog und Werkzeuge" make catalog-lint tools-test
+step "Katalog und Werkzeuge" make catalog-lint fist-lint tools-test
 # Wie der CI-Job parity-check (HUM-078): jede RPC mit Unterkommando, und die
 # eingecheckte Tabelle ist die erzeugte.
 step "Parität" make parity-check
