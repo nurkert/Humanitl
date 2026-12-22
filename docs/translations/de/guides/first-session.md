@@ -1,6 +1,6 @@
 ---
 source: guides/first-session.md
-source-sha256: d7bb6edd022df5637526fef2487277bcf9ac2681b792a97b95bd3a6538c5e2ab
+source-sha256: e9160b59e4e35a50f8c64cf2517c19c207a8331e626d69db35b77355f63787eb
 lang: de
 ---
 # Deine erste Session
@@ -237,7 +237,8 @@ häufige davon. Verkehr zum Modellserver ist als Vorgabe ausgeblendet („LLM-Ve
 ausgeblendet“). Wähle eine Zeile aus, um die Anfrage, die Antwort und, bei einer
 bearbeiteten Anfrage, die bearbeitete Fassung zu sehen. „Exportieren“ schreibt die
 Auswahl oder die gefilterten Anfragen in eine Datei; die Datei enthält Hosts,
-vollständige Pfade, alle Kopfzeilen und beide Rümpfe im Klartext.
+vollständige Pfade, alle Kopfzeilen und beide Rümpfe im Klartext; nur die Werte von Kopfzeilen mit
+Zugangsdaten sind verborgen (`••••`).
 
 ## 10. Das manipulationserkennbare Protokoll verifizieren
 

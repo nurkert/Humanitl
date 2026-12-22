@@ -24,7 +24,11 @@
 //! 4. die gesperrten Kopfzeilen — **kein Fehler**, sie werden still verworfen
 //!    und als `edit.locked_header_dropped` vermerkt; der Daemon setzt sie
 //!    selbst (deshalb ist die Nummer `EDIT_004` im Register frei),
-//! 5. [`EDIT_005`] die Größe des Bodys.
+//! 5. [`EDIT_005`] die Größe des Bodys,
+//! 6. [`EDIT_006`] eine maskierte Kopfzeile, die sich nicht zurückübersetzen
+//!    lässt. Eine Oberfläche sieht Zugangsdaten nur als `••••`; steht eine
+//!    Maske unverändert in der Bearbeitung, geht der Wert des Agenten hinaus
+//!    ([`SecretMasks::restore_headers`], GitHub #312).
 //!
 //! Wer die Reihenfolge dreht, meldet einer zu langen Anfrage an ein fremdes
 //! Ziel die Länge und nicht das Ziel; der schwerere Befund gehört nach vorn.
@@ -41,9 +45,11 @@
 //! aus der Authority der gehaltenen Anfrage neu gesetzt.
 
 use bytes::Bytes;
-use humanitl_core::diagnostics::codes::{EDIT_001, EDIT_002, EDIT_003, EDIT_005};
+use humanitl_core::diagnostics::codes::{EDIT_001, EDIT_002, EDIT_003, EDIT_005, EDIT_006};
 use humanitl_core::http::HeaderValue;
-use humanitl_core::{BodyRef, Diagnostic, Finding, HeaderMap, HeaderName, HttpRequest, Severity};
+use humanitl_core::{
+    BodyRef, Diagnostic, Finding, HeaderMap, HeaderName, HttpRequest, SecretMasks, Severity,
+};
 
 use crate::findings::Scanner;
 use crate::upstream::{host_header, wire_content_length};
@@ -84,18 +90,21 @@ pub struct Edited {
 ///
 /// `original` ist die gehaltene Anfrage des Agenten, `edited` die Fassung des
 /// Menschen, `cap_bytes` die Grenze, gegen die der Hold gepuffert hat
-/// (`limits.hold_body_cap_bytes`).
+/// (`limits.hold_body_cap_bytes`), `masks` die Masken, mit denen die Anfrage
+/// gezeigt wurde.
 ///
 /// # Errors
 ///
 /// [`EDIT_001`] bei abweichendem Ziel, [`EDIT_002`] bei ungültiger Methode,
-/// [`EDIT_003`] bei ungültigem Pfad, [`EDIT_005`] bei zu großem Body. Jeder
+/// [`EDIT_003`] bei ungültigem Pfad, [`EDIT_005`] bei zu großem Body,
+/// [`EDIT_006`] bei einer Maske, die zu keinem Wert mehr gehört. Jeder
 /// Befund trägt `why`; ein `fix` hat keiner, weil an keiner dieser Stellen
 /// eine Einstellung oder eine Regel hilft — die Anfrage selbst ist falsch.
 pub fn apply_edit(
     original: &HttpRequest,
     edited: HttpRequest,
     cap_bytes: u64,
+    masks: &SecretMasks,
 ) -> Result<Edited, Diagnostic> {
     if edited.authority != original.authority || edited.scheme != original.scheme {
         return Err(target_changed(original, &edited));
@@ -119,6 +128,18 @@ pub fn apply_edit(
     }
 
     let mut request = edited;
+    request.headers = masks
+        .restore_headers(&original.headers, &request.headers)
+        .map_err(|unrestorable| {
+            Diagnostic::builder(EDIT_006, Severity::Error)
+                .why(format!(
+                    "the edited header {} still carries dots that stand for a hidden value, and \
+                     they no longer match one value of the waiting request; leave the shown text \
+                     as it is, or write the whole value",
+                    unrestorable.name
+                ))
+                .build()
+        })?;
     // Der `Content-Type` ist der der Bearbeitung, und nur der. Nennt sie
     // keinen, hat der Mensch die Zeile gelöscht — der Editor beginnt immer
     // mit der Zeile der gehaltenen Anfrage, und die Spezifikation erlaubt das
@@ -165,6 +186,7 @@ pub fn remaining_findings(
 pub struct SecondScan {
     scanner: std::sync::Arc<dyn Scanner>,
     cap_bytes: u64,
+    masks: SecretMasks,
 }
 
 impl SecondScan {
@@ -172,7 +194,18 @@ impl SecondScan {
     /// (`limits.hold_body_cap_bytes`, dieselbe Grenze wie im Handler).
     #[must_use]
     pub fn new(scanner: std::sync::Arc<dyn Scanner>, cap_bytes: u64) -> Self {
-        Self { scanner, cap_bytes }
+        Self {
+            scanner,
+            cap_bytes,
+            masks: SecretMasks::default(),
+        }
+    }
+
+    /// Mit den Masken der Aufzeichnung, wie der Handler sie nimmt.
+    #[must_use]
+    pub fn with_masks(mut self, masks: SecretMasks) -> Self {
+        self.masks = masks;
+        self
     }
 }
 
@@ -186,7 +219,8 @@ impl core::fmt::Debug for SecondScan {
 
 impl crate::hold::EditCount for SecondScan {
     fn unresolved(&self, held: &HttpRequest, edited: &HttpRequest) -> Option<u32> {
-        let Edited { request, body } = apply_edit(held, edited.clone(), self.cap_bytes).ok()?;
+        let Edited { request, body } =
+            apply_edit(held, edited.clone(), self.cap_bytes, &self.masks).ok()?;
         let remaining = remaining_findings(self.scanner.as_ref(), &request, &body);
         Some(u32::try_from(remaining.len()).unwrap_or(u32::MAX))
     }
@@ -292,7 +326,7 @@ mod tests {
     use crate::findings::{Scanner as _, Tier1Scanner};
     use bytes::Bytes;
     use humanitl_core::http::HeaderValue;
-    use humanitl_core::{BodyRef, HeaderName, HttpRequest};
+    use humanitl_core::{BodyRef, HeaderName, HttpRequest, SecretMasks};
 
     const CAP: u64 = 32 * 1024 * 1024;
 
@@ -327,10 +361,35 @@ mod tests {
         header(edited, "content-length")
     }
 
+    /// GitHub #312: Was maskiert angesehen und so zurückgeschickt wird, geht
+    /// mit dem Wert des Agenten hinaus; eine veränderte Maske geht nie hinaus.
+    #[test]
+    fn a_masked_header_goes_out_with_the_value_of_the_agent_or_not_at_all() {
+        let held = with_header(held(), "authorization", "Bearer real-value");
+        let edit = |value: &str| {
+            let mut edited = held.clone();
+            edited.headers.insert(
+                HeaderName::from_static("authorization"),
+                HeaderValue::from_bytes(value.as_bytes()).unwrap(),
+            );
+            apply_edit(&held, edited, CAP, &SecretMasks::default())
+        };
+        let out = edit("Bearer ••••").unwrap();
+        assert_eq!(
+            header(&out, "authorization").as_deref(),
+            Some("Bearer real-value")
+        );
+        let refused = edit("Bearer •••• x").unwrap_err();
+        assert_eq!(refused.code.as_str(), "EDIT_006");
+        assert!(refused.why.contains("authorization"), "{}", refused.why);
+        assert!(!refused.why.contains("real-value"), "{}", refused.why);
+    }
+
     #[test]
     fn authority_change_rejected() {
         let edited = request("evil.io", 443, Method::POST, "/repos", b"hello");
-        let error = apply_edit(&held(), edited, CAP).expect_err("a moved target is EDIT_001");
+        let error = apply_edit(&held(), edited, CAP, &SecretMasks::default())
+            .expect_err("a moved target is EDIT_001");
         assert_eq!(error.code.as_str(), "EDIT_001");
         assert!(error.why.contains("evil.io"), "{}", error.why);
     }
@@ -338,7 +397,8 @@ mod tests {
     #[test]
     fn port_change_rejected() {
         let edited = request("api.github.com", 8443, Method::POST, "/repos", b"hello");
-        let error = apply_edit(&held(), edited, CAP).expect_err("a moved port is EDIT_001");
+        let error = apply_edit(&held(), edited, CAP, &SecretMasks::default())
+            .expect_err("a moved port is EDIT_001");
         assert_eq!(error.code.as_str(), "EDIT_001");
     }
 
@@ -346,7 +406,8 @@ mod tests {
     fn scheme_downgrade_rejected() {
         let mut edited = request("api.github.com", 443, Method::POST, "/repos", b"hello");
         edited.scheme = Scheme::Http;
-        let error = apply_edit(&held(), edited, CAP).expect_err("a downgrade is EDIT_001");
+        let error = apply_edit(&held(), edited, CAP, &SecretMasks::default())
+            .expect_err("a downgrade is EDIT_001");
         assert_eq!(error.code.as_str(), "EDIT_001");
     }
 
@@ -358,7 +419,8 @@ mod tests {
         let authority = Authority::new(host, 443);
         let mut edited = HttpRequest::new(Method::POST, Scheme::Https, authority, "/repos");
         edited.body = BodyRef::from_bytes(Bytes::from_static(b"hello"));
-        let out = apply_edit(&held(), edited, CAP).expect("the same host in another spelling");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default())
+            .expect("the same host in another spelling");
         assert_eq!(out.request.authority, held().authority);
     }
 
@@ -369,7 +431,8 @@ mod tests {
         // als die, ueber die entschieden wurde.
         let mut edited = held();
         edited.method = Method::from_bytes(b"post").expect("a token http accepts");
-        let error = apply_edit(&held(), edited, CAP).expect_err("a lowercase method is EDIT_002");
+        let error = apply_edit(&held(), edited, CAP, &SecretMasks::default())
+            .expect_err("a lowercase method is EDIT_002");
         assert_eq!(error.code.as_str(), "EDIT_002");
         assert!(error.why.contains("\"post\""), "{}", error.why);
     }
@@ -378,7 +441,8 @@ mod tests {
     fn method_with_a_digit_is_refused() {
         let mut edited = held();
         edited.method = Method::from_bytes(b"P0ST").expect("a token http accepts");
-        let error = apply_edit(&held(), edited, CAP).expect_err("a digit is EDIT_002");
+        let error = apply_edit(&held(), edited, CAP, &SecretMasks::default())
+            .expect_err("a digit is EDIT_002");
         assert_eq!(error.code.as_str(), "EDIT_002");
     }
 
@@ -394,7 +458,8 @@ mod tests {
     #[test]
     fn path_without_leading_slash_rejected() {
         let edited = request("api.github.com", 443, Method::POST, "repos", b"hello");
-        let error = apply_edit(&held(), edited, CAP).expect_err("a relative path is EDIT_003");
+        let error = apply_edit(&held(), edited, CAP, &SecretMasks::default())
+            .expect_err("a relative path is EDIT_003");
         assert_eq!(error.code.as_str(), "EDIT_003");
         assert!(error.why.contains("`/`"), "{}", error.why);
     }
@@ -402,7 +467,8 @@ mod tests {
     #[test]
     fn path_with_a_space_rejected() {
         let edited = request("api.github.com", 443, Method::POST, "/a b", b"hello");
-        let error = apply_edit(&held(), edited, CAP).expect_err("a space is EDIT_003");
+        let error = apply_edit(&held(), edited, CAP, &SecretMasks::default())
+            .expect_err("a space is EDIT_003");
         assert_eq!(error.code.as_str(), "EDIT_003");
     }
 
@@ -413,7 +479,7 @@ mod tests {
         assert_eq!(body.len(), 17);
         assert_eq!("Grüsse an Berlin".chars().count(), 16);
         let edited = request("api.github.com", 443, Method::POST, "/repos", body);
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(content_length(&out).as_deref(), Some("17"));
         assert_eq!(out.body.len(), 17);
     }
@@ -425,7 +491,7 @@ mod tests {
             "transfer-encoding",
             "chunked",
         );
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert!(out.request.headers.get("transfer-encoding").is_none());
         // Beides zusammen waere ein HTTP-Fehler (RFC 9112 6.1); der Body war
         // gechunkt, also muss jetzt eine Laenge dastehen.
@@ -439,7 +505,7 @@ mod tests {
             "content-encoding",
             "gzip",
         );
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert!(out.request.headers.get("content-encoding").is_none());
     }
 
@@ -450,7 +516,7 @@ mod tests {
             "expect",
             "100-continue",
         );
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert!(out.request.headers.get("expect").is_none());
     }
 
@@ -464,7 +530,7 @@ mod tests {
             "host",
             "evil.io",
         );
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(header(&out, "host").as_deref(), Some("api.github.com"));
     }
 
@@ -472,7 +538,7 @@ mod tests {
     fn a_host_on_another_port_keeps_it() {
         let held = request("api.github.com", 8443, Method::POST, "/repos", b"hello");
         let edited = request("api.github.com", 8443, Method::POST, "/repos", b"hello");
-        let out = apply_edit(&held, edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held, edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(header(&out, "host").as_deref(), Some("api.github.com:8443"));
     }
 
@@ -483,7 +549,7 @@ mod tests {
             "content-type",
             "application/json",
         );
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(
             out.request
                 .headers
@@ -514,7 +580,7 @@ mod tests {
             "application/json",
         );
         edited.body.content_type = Some("application/json".to_owned());
-        let out = apply_edit(&held, edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held, edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(
             header(&out, "content-type").as_deref(),
             Some("application/json")
@@ -538,7 +604,7 @@ mod tests {
         held.body.content_type = Some("application/json".to_owned());
         let edited = request("api.github.com", 443, Method::POST, "/repos", b"");
         assert!(edited.headers.get("content-type").is_none());
-        let out = apply_edit(&held, edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held, edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(header(&out, "content-type"), None);
         assert_eq!(out.request.body.content_type, None);
     }
@@ -546,7 +612,7 @@ mod tests {
     #[test]
     fn no_content_type_anywhere_invents_none() {
         let edited = request("api.github.com", 443, Method::POST, "/repos", b"{}");
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(header(&out, "content-type"), None);
     }
 
@@ -556,7 +622,7 @@ mod tests {
         // urspruenglichen: eine Ersetzung, die auf den alten Rumpf zurueckfaellt,
         // schickte genau das hinaus, was der Mensch entfernt hat.
         let edited = request("api.github.com", 443, Method::POST, "/repos", b"");
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert!(out.body.is_empty());
         assert_eq!(content_length(&out).as_deref(), Some("0"));
     }
@@ -568,7 +634,7 @@ mod tests {
         // schickte genau das hinaus, was der Mensch entfernt hat.
         let mut edited = request("api.github.com", 443, Method::POST, "/repos", b"");
         edited.body = BodyRef::detached([0; 32], 0);
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert!(out.body.is_empty());
         assert_eq!(content_length(&out).as_deref(), Some("0"));
     }
@@ -585,28 +651,29 @@ mod tests {
                 .headers
                 .append(HeaderName::from_static("x-many"), HeaderValue::from(i));
         }
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(out.request.headers.get_all("x-many").iter().count(), 30_000);
     }
 
     #[test]
     fn get_with_empty_body_no_content_length() {
         let edited = request("api.github.com", 443, Method::GET, "/repos", b"");
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(content_length(&out), None);
     }
 
     #[test]
     fn post_with_empty_body_says_zero() {
         let edited = request("api.github.com", 443, Method::POST, "/repos", b"");
-        let out = apply_edit(&held(), edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held(), edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(content_length(&out).as_deref(), Some("0"));
     }
 
     #[test]
     fn body_over_cap_rejected() {
         let edited = request("api.github.com", 443, Method::POST, "/repos", &[b'x'; 64]);
-        let error = apply_edit(&held(), edited, 32).expect_err("a body over the cap is EDIT_005");
+        let error = apply_edit(&held(), edited, 32, &SecretMasks::default())
+            .expect_err("a body over the cap is EDIT_005");
         assert_eq!(error.code.as_str(), "EDIT_005");
         assert!(error.why.contains("64 bytes"), "{}", error.why);
     }
@@ -631,7 +698,7 @@ mod tests {
             "/repos",
             after.as_bytes(),
         );
-        let out = apply_edit(&held, edited, CAP).expect("a valid edit");
+        let out = apply_edit(&held, edited, CAP, &SecretMasks::default()).expect("a valid edit");
         assert_eq!(
             remaining_findings(&scanner, &out.request, &out.body).len(),
             1

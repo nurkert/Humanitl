@@ -24,13 +24,14 @@
 use std::time::{Duration, Instant, SystemTime};
 
 use bytes::Bytes;
+use humanitl_core::credential_header::{ShownHeader, is_credential_header};
 use humanitl_core::http::{
     Authority, BodyRef, HeaderMap, HeaderName, HeaderValue, HttpRequest, Method, Scheme,
 };
 use humanitl_core::rule::{Expiry, Rule};
 use humanitl_core::{
     BlockReason, Decision, DecisionSource, Diagnostic, Finding, FixAction, FlowEvent, FlowId,
-    FlowState, HostName, RuleId, SessionId, Severity, UpstreamError, sanitize_note,
+    FlowState, HostName, RuleId, SecretMasks, SessionId, Severity, UpstreamError, sanitize_note,
 };
 use humanitl_findings::decode::ContentEncoding;
 use humanitl_proxy::registry::{FlowRecord, FlowRegistry};
@@ -842,15 +843,38 @@ pub fn authority_to_proto(authority: &Authority) -> v1::Authority {
 }
 
 /// Übersetzt Kopfzeilen in ihre Wire-Form.
+///
+/// Eine Kopfzeile, die Zugangsdaten trägt, verlässt den Daemon maskiert, auch
+/// ohne Aufzeichnung (GitHub #312, `humanitl_core::credential_header`).
 #[must_use]
 pub fn headers_to_proto(headers: &HeaderMap) -> Vec<v1::Header> {
     headers
         .iter()
-        .map(|(name, value)| v1::Header {
-            name: name.as_str().to_owned(),
-            value: value.as_bytes().to_vec(),
+        .map(|(name, value)| {
+            if is_credential_header(name.as_str()) {
+                let masks = SecretMasks::default();
+                shown_header_to_proto(&masks.shown_header(name.as_str(), value.as_bytes()))
+            } else {
+                v1::Header {
+                    name: name.as_str().to_owned(),
+                    value: value.as_bytes().to_vec(),
+                    ..v1::Header::default()
+                }
+            }
         })
         .collect()
+}
+
+/// Eine maskierte Kopfzeile in ihrer Wire-Form, mit der Länge dessen, was sie
+/// verbirgt.
+#[must_use]
+pub fn shown_header_to_proto(header: &ShownHeader) -> v1::Header {
+    v1::Header {
+        name: header.name.clone(),
+        value: header.value.clone().into_bytes(),
+        hidden_length: header.hidden,
+        hidden_unusual: header.is_unusually_long(),
+    }
 }
 
 /// Liest Kopfzeilen aus ihrer Wire-Form.
@@ -1504,14 +1528,7 @@ fn message_of(detail: &RecordedDetail, dir: Dir) -> Option<&MessageRecord> {
 
 /// Die Kopfzeilen einer aufgezeichneten Nachricht, in Originalreihenfolge.
 fn recorded_headers_to_proto(message: &MessageRecord) -> Vec<v1::Header> {
-    message
-        .headers
-        .iter()
-        .map(|(name, value)| v1::Header {
-            name: name.clone(),
-            value: value.clone().into_bytes(),
-        })
-        .collect()
+    message.headers.iter().map(shown_header_to_proto).collect()
 }
 
 /// Die Anfrage eines aufgezeichneten Flows.
@@ -1548,8 +1565,8 @@ fn recorded_encoding(message: &MessageRecord) -> String {
     message
         .headers
         .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("content-encoding"))
-        .map_or_else(String::new, |(_, value)| encoding_name(value))
+        .find(|header| header.name.eq_ignore_ascii_case("content-encoding"))
+        .map_or_else(String::new, |header| encoding_name(&header.value))
 }
 
 /// Ein aufgezeichneter Fund in der Wire-Form.
@@ -2339,6 +2356,23 @@ mod tests {
     };
     use crate::domains::DomainTable;
     use crate::v1;
+
+    /// GitHub #312: a waiting request shows that a credential is there, never
+    /// its value, also when nothing is recorded.
+    #[test]
+    fn a_header_with_a_credential_leaves_the_daemon_hidden() {
+        let mut headers = humanitl_core::HeaderMap::new();
+        for (name, value) in [("authorization", "Bearer s3cret"), ("accept", "*/*")] {
+            headers.insert(name, humanitl_core::http::HeaderValue::from_static(value));
+        }
+        let wire = super::headers_to_proto(&headers);
+        assert_eq!(wire.len(), 2);
+        assert_eq!(wire[0].name, "authorization");
+        assert_eq!(wire[0].value, "Bearer ••••".as_bytes());
+        assert_eq!((wire[0].hidden_length, wire[0].hidden_unusual), (6, false));
+        assert_eq!(wire[1].value, b"*/*");
+        assert_eq!(wire[1].hidden_length, 0);
+    }
 
     /// Was von der Leitung kommt, darf sich keine Durchreiche ausstellen.
     ///

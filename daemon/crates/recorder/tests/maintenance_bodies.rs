@@ -348,9 +348,7 @@ fn findings() -> Vec<Finding> {
         Finding::new(
             FindingKind::Jwt,
             0..10,
-            FindingLocation::Header(humanitl_core::http::HeaderName::from_static(
-                "authorization",
-            )),
+            FindingLocation::Header(humanitl_core::http::HeaderName::from_static("x-note")),
             Tier::Checksum,
             "headersecretvalue",
         ),
@@ -398,7 +396,7 @@ async fn a_body_finding_without_bodies_keeps_no_part_of_the_value() {
         [
             ("body".to_owned(), String::new(), 32),
             (
-                "header:authorization".to_owned(),
+                "header:x-note".to_owned(),
                 findings_prefix("headersecretvalue"),
                 32
             ),
@@ -409,7 +407,7 @@ async fn a_body_finding_without_bodies_keeps_no_part_of_the_value() {
         [
             ("body".to_owned(), findings_prefix("bodysecretvalue"), 32),
             (
-                "header:authorization".to_owned(),
+                "header:x-note".to_owned(),
                 findings_prefix("headersecretvalue"),
                 32
             ),
@@ -457,7 +455,7 @@ async fn the_next_start_removes_the_value_start_of_old_body_findings() {
         [
             ("body".to_owned(), String::new(), 32),
             (
-                "header:authorization".to_owned(),
+                "header:x-note".to_owned(),
                 findings_prefix("headersecretvalue"),
                 32
             ),

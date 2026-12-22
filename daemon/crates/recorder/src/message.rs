@@ -10,35 +10,35 @@
 //! einer `TEXT`-Spalte nichts anderes hält; das Original bleibt im Body-Verweis
 //! unberührt.
 
+use humanitl_core::credential_header::ShownHeader;
 use humanitl_core::{HeaderMap, SecretMasks};
 
-/// Kopfzeilen als `JSON`-Liste von Paaren, mit jedem Geheimnis aus `masks`
-/// durch `••••` ersetzt (HUM-140).
+/// Kopfzeilen als `JSON`-Liste von Paaren, maskiert wie in [`masked_pairs`].
 pub fn encode_headers(headers: &HeaderMap, masks: &SecretMasks) -> String {
-    let pairs = masked_pairs(headers, masks);
-    serde_json::to_string(&pairs).unwrap_or_else(|_unserializable| "[]".to_owned())
+    encode_pairs(&masked_pairs(headers, masks))
 }
 
-/// Kopfzeilen als Paare aus Name und Text, in Originalreihenfolge, mit jedem
-/// Geheimnis aus `masks` durch `••••` ersetzt: genau so, wie
-/// [`encode_headers`] sie in die Datenbank schreibt.
-pub fn masked_pairs(headers: &HeaderMap, masks: &SecretMasks) -> Vec<[String; 2]> {
+/// Kopfzeilen in der Form von `messages.headers_json`; `["name","value",43]`,
+/// wo der Wert 43 Bytes verbirgt.
+pub fn encode_pairs(pairs: &[ShownHeader]) -> String {
+    let pairs: Vec<serde_json::Value> = pairs
+        .iter()
+        .map(|header| match header.hidden {
+            0 => serde_json::json!([header.name, header.value]),
+            hidden => serde_json::json!([header.name, header.value, hidden]),
+        })
+        .collect();
+    serde_json::Value::Array(pairs).to_string()
+}
+
+/// Kopfzeilen mit Name und Text, in Originalreihenfolge, so wie
+/// [`encode_headers`] sie in die Datenbank schreibt: ohne den Wert einer
+/// Kopfzeile, die Zugangsdaten trägt (GitHub #312), und ohne jedes Geheimnis
+/// aus `masks` (HUM-140), siehe [`SecretMasks::header_text`].
+pub fn masked_pairs(headers: &HeaderMap, masks: &SecretMasks) -> Vec<ShownHeader> {
     headers
         .iter()
-        .map(|(name, value)| {
-            let text = masks
-                .apply(&String::from_utf8_lossy(value.as_bytes()))
-                .into_owned();
-            // `Host` trägt einen Namen, und ein Name ist ohne Rücksicht auf
-            // Groß- und Kleinschreibung derselbe: wie `flows.host` (HUM-140,
-            // Review).
-            let text = if name.as_str() == "host" {
-                masks.apply_host(&text).into_owned()
-            } else {
-                text
-            };
-            [name.as_str().to_owned(), text]
-        })
+        .map(|(name, value)| masks.shown_header(name.as_str(), value.as_bytes()))
         .collect()
 }
 
@@ -85,7 +85,7 @@ mod tests {
         let json = encode_headers(&headers, &SecretMasks::default());
         assert_eq!(
             json,
-            r#"[["host","api.github.com"],["set-cookie","a=1"],["set-cookie","b=2"]]"#
+            r#"[["host","api.github.com"],["set-cookie","a=••••",1],["set-cookie","b=••••",1]]"#
         );
     }
 

@@ -30,7 +30,9 @@
 Der Agent läuft ohne Netzwerk-Interface (unter macOS gibt es Interfaces, aber jeder Weg nach draußen
 außer der Tür wird verweigert). Sein einziger Weg nach draußen ist ein moderierender Proxy auf dem
 Host: Eine Anfrage, die keine Regel entscheidet, wartet auf deine Entscheidung, mit Kopfzeilen, Parametern und
-Body gezeigt und erst nach deiner Freigabe weitergeleitet. Ohne Halt gehen nur Anfragen, die eine
+Body gezeigt und erst nach deiner Freigabe weitergeleitet. Der Wert einer Kopfzeile mit Zugangsdaten
+ist verborgen, und du siehst nur seine Länge; ein Agent könnte dort also andere Daten unterbringen
+([Einzelheiten](docs/translations/de/SECURITY.md#zugangsdaten-in-headern-312)). Ohne Halt gehen nur Anfragen, die eine
 `allow`-Regel trifft, und die erklärte LLM-Durchleitung zum Sprachmodell. Du kannst die Entscheidungen auch
 bewusst pausieren, in der Kopfleiste oder mit `humanitl intercept pause`: Bis du wieder einschaltest,
 eine neue Session startest oder den Hintergrunddienst neu startest, gehen Anfragen, die sonst auf dich warten

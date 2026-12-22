@@ -443,10 +443,17 @@ Draft buildDraft(FlowId id, DraftSource source) {
         finding.spanEnd,
       ),
     };
-    final List<String> candidates = finding.location == FindingLocation.header
+    // Der Bereich des Fundes gilt für den echten Wert, und den verbirgt der
+    // Hintergrunddienst in einer Kopfzeile mit Zugangsdaten (GitHub #312).
+    final bool hidden =
+        finding.location == FindingLocation.header &&
+        _isHidden(headers, finding);
+    final List<String> candidates = hidden
+        ? _hiddenValues(headers, finding)
+        : finding.location == FindingLocation.header
         ? _headerCandidates(headers, finding)
         : const <String>[];
-    final bool ambiguous = candidates.length > 1;
+    final bool ambiguous = hidden || candidates.length > 1;
     // Bei einer mehrdeutigen Kopfzeile wäre der Text der ersten passenden
     // Zeile ein falscher Anker; der Fund trägt dann alle möglichen Werte.
     final String value = ambiguous
@@ -540,6 +547,27 @@ List<String> _headerCandidates(List<HeaderEntry> headers, Finding finding) {
             allowMalformed: true,
           ),
   }.toList();
+}
+
+/// Ob eine Kopfzeile, in der dieser Fund stehen kann, ihren Wert verbirgt.
+bool _isHidden(List<HeaderEntry> headers, Finding finding) => headers.any(
+  (HeaderEntry entry) =>
+      entry.name.toLowerCase() == finding.headerName.toLowerCase() &&
+      entry.value.contains(credentialMask),
+);
+
+/// Die gezeigten Werte, solange einer davon dasteht, geht der Fund noch
+/// hinaus. Bei einem Cookie mit mehreren Paaren sagt der ganze Text darüber
+/// nichts, sobald ein Paar fehlt; der Fund bleibt dann offen.
+List<String> _hiddenValues(List<HeaderEntry> headers, Finding finding) {
+  final List<String> shown = <String>[
+    for (final HeaderEntry entry in headers)
+      if (entry.name.toLowerCase() == finding.headerName.toLowerCase())
+        entry.value,
+  ];
+  return shown.any((String value) => value.contains(';'))
+      ? const <String>[]
+      : shown;
 }
 
 /// Der Text eines Ortes, bevor es einen [Draft] gibt.

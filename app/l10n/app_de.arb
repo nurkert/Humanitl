@@ -419,7 +419,7 @@
   "rulesEndsAtPast": "Dieser Zeitpunkt ist vorbei. Eine Regel, die in der Vergangenheit endet, entscheidet nichts.",
   "rulesDryRunFailedTitle": "Der Probelauf lief nicht",
 
-  "historyExportContents": "Die Datei trägt Hosts, vollständige Pfade samt Query, alle Kopfzeilen und beide Rümpfe im Klartext.",
+  "historyExportContents": "Die Datei trägt Hosts, vollständige Pfade samt Query, alle Kopfzeilen und beide Rümpfe im Klartext. Werte von Kopfzeilen mit Zugangsdaten stehen als Punkte darin.",
   "historyOpenRowInQueue": "In Entscheidungen öffnen",
 
   "historyEmptyPassthroughOnly": "Jede Anfrage dieser Session ging an den Modell-Endpunkt, und dieser Verkehr ist ausgeblendet.",
@@ -1123,6 +1123,8 @@
   "diagEDIT003Why": "Der Pfad beginnt nicht mit /, oder er enthält ein Leerzeichen oder ein Steuerzeichen.",
   "diagEDIT005Title": "Editierter Body über der Grenze",
   "diagEDIT005Why": "Der editierte Body ist größer als die Grenze, gegen die die wartende Anfrage gepuffert wurde.",
+  "diagEDIT006Title": "Verborgener Header-Wert in der editierten Anfrage geändert",
+  "diagEDIT006Why": "Ein Header trägt noch Punkte, die für einen verborgenen Wert stehen, und sie passen zu keinem einzelnen Wert der wartenden Anfrage mehr.",
   "diagHOLD004Title": "Bestätigtes Secret gesperrt",
   "diagHOLD004Why": "Die Anfrage trägt ein durch Prüfsumme bestätigtes Secret, und hold.hard_block_checksum_secrets ist an.",
   "diagDAEMON013Title": "Übergebener Socket unbrauchbar",
@@ -2488,5 +2490,10 @@
   "agentInstallNodeVersions": "Braucht Node.js {needed} oder neuer. Dieser Rechner hat {found}.",
   "agentInstallNodeOlder": "Eine ältere Version des Agenten läuft mit deinem Node.js. Installiere sie mit diesem Befehl:",
   "agentInstallNodeMissing": "Dieser Agent braucht Node.js, und eine Session findet auf diesem Rechner keines. Hol es dir hier, installiere es für den ganzen Rechner und versuche es dann erneut.",
-  "agentInstallNodeNewer": "Hol dir hier ein neueres Node.js, installiere es für den ganzen Rechner und versuche es dann erneut."
+  "agentInstallNodeNewer": "Hol dir hier ein neueres Node.js, installiere es für den ganzen Rechner und versuche es dann erneut.",
+  "diagRECORDER006Title": "Alte Anmeldedaten womöglich noch in der Aufzeichnung",
+  "diagRECORDER006Why": "Die Zugangsdaten, die eine frühere Fassung aufgezeichnet hat, ließen sich nicht ganz aus der Datei der Aufzeichnung entfernen, meist weil Platz fehlt. Gib Platz frei und starte dann den Hintergrunddienst neu. Angezeigt werden sie nirgends.",
+  "doctorCheckRecording": "Aufzeichnung",
+  "headerHiddenLength": "({count, plural, =1{1 Zeichen} other{{count} Zeichen}})",
+  "headerHiddenLengthUnusual": "({count} Zeichen, ungewöhnlich lang)"
 }

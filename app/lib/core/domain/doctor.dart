@@ -291,6 +291,10 @@ abstract final class DoctorCheckId {
   /// while it does; nothing is started.
   static const String isolationLevel = 'isolation_level';
 
+  /// May sign-in data of an earlier version still be in the recording
+  /// (`RECORDER_006`, GitHub #312)? The line stands in the report only then.
+  static const String recording = 'recording';
+
   /// Has the desktop a place for the tray icon?
   static const String tray = 'tray';
 

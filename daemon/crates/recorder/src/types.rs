@@ -8,6 +8,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use humanitl_core::credential_header::ShownHeader;
 use humanitl_core::ids::SandboxId;
 use humanitl_core::{BodyRef, FixAction, FlowId, Rule, SessionId, Severity};
 
@@ -423,7 +424,7 @@ pub struct MessageRecord {
     /// Richtung.
     pub dir: Dir,
     /// Die Kopfzeilen in Originalreihenfolge.
-    pub headers: Vec<(String, String)>,
+    pub headers: Vec<ShownHeader>,
     /// Der Wert aus `Content-Type`.
     pub content_type: Option<String>,
     /// Der Wert aus `Content-Encoding`.

@@ -7939,7 +7939,9 @@ mod tests {
             .first()
             .expect("the request is recorded")
             .headers
-            .clone()
+            .iter()
+            .map(|header| (header.name.clone(), header.value.clone()))
+            .collect()
     }
 
     /// Der Kanal in den Ereignisstrom aus den Anschlüssen steht in den

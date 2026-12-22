@@ -1120,6 +1120,7 @@ mod tests {
             headers: vec![v1::Header {
                 name: "content-type".to_owned(),
                 value: b"application/json".to_vec(),
+                ..v1::Header::default()
             }],
             body: b"{\"edited\":true}".to_vec(),
         };

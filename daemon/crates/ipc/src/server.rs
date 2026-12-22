@@ -1624,11 +1624,8 @@ fn masked_request(recorder: &Recorder, request: &humanitl_core::HttpRequest) -> 
     let mut wire = convert::request_to_proto(request);
     wire.headers = recorder
         .masked_headers(&request.headers)
-        .into_iter()
-        .map(|[name, value]| v1::Header {
-            name,
-            value: value.into_bytes(),
-        })
+        .iter()
+        .map(convert::shown_header_to_proto)
         .collect();
     wire.path_and_query = masks.apply(&wire.path_and_query).into_owned();
     if let Some(authority) = wire.authority.as_mut() {
@@ -1639,6 +1636,18 @@ fn masked_request(recorder: &Recorder, request: &humanitl_core::HttpRequest) -> 
         body.content_encoding = masks.apply(&body.content_encoding).into_owned();
     }
     wire
+}
+
+/// Die Zeile des Doctors, solange Zugangsdaten einer früheren Fassung noch in
+/// der Aufzeichnung stehen können (`RECORDER_006`, GitHub #312). Sonst fehlt
+/// sie.
+fn old_credentials_line(found: &Diagnostic) -> v1::DoctorCheck {
+    v1::DoctorCheck {
+        id: "recording".to_owned(),
+        status: v1::CheckStatus::Warn.into(),
+        evidence: "sign-in data of an earlier version may still be in the recording".to_owned(),
+        diagnostic: Some(convert::diagnostic_to_proto(found)),
+    }
 }
 
 /// Zwei Listen von Befunden desselben Flusses als eine, in der Reihenfolge
@@ -2741,6 +2750,10 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             Some(recorder) => recorder.last_started_agent().await.ok(),
             None => None,
         };
+        let old_credentials = self
+            .recorder
+            .as_ref()
+            .and_then(humanitl_recorder::Recorder::old_credentials);
         let report = tokio::task::spawn_blocking(move || {
             let setup = setup.refreshed();
             let resolved = humanitl_config::resolve(
@@ -2808,6 +2821,9 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                     &machine.collect(daemon, llm),
                 ));
                 configured_lines(&mut report, &setup, &lock, resolved.as_ref(), &chosen);
+                report
+                    .checks
+                    .extend(old_credentials.as_ref().map(old_credentials_line));
                 if let Ok(Some(groups)) = groups.join() {
                     report.backends = convert::doctor_backends_to_proto(&groups);
                 }
@@ -5390,6 +5406,65 @@ mod tests {
                 .unwrap_or_default();
             assert_eq!(&id, expected);
         }
+    }
+
+    /// GitHub #312: Ließen sich die Zugangsdaten einer früheren Fassung nicht
+    /// aus der Aufzeichnung entfernen, steht es im Doctor, mit einem nächsten
+    /// Schritt; sonst fehlt die Zeile.
+    #[tokio::test]
+    async fn the_doctor_says_when_old_credentials_stay_in_the_recording() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("humanitl.db");
+        let open = || {
+            humanitl_recorder::Recorder::open(
+                &db,
+                &dir.path().join("blobs"),
+                humanitl_recorder::RecorderSettings::default(),
+            )
+            .unwrap()
+        };
+        let line = async |recorder: &humanitl_recorder::Recorder| {
+            let server =
+                IpcServer::new(queue(), &Config::default(), None).with_recorder(recorder.clone());
+            let report = server
+                .doctor(Request::new(v1::DoctorRequest::default()))
+                .await
+                .unwrap()
+                .into_inner();
+            report
+                .checks
+                .into_iter()
+                .find(|check| check.id == "recording")
+        };
+        let recorder = open();
+        assert_eq!(line(&recorder).await, None);
+        drop(recorder);
+
+        // Eine alte Zeile, die sich nicht ändern lässt.
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute_batch(
+                "PRAGMA foreign_keys = OFF;
+                 INSERT INTO messages (flow_id, dir, headers_json, size)
+                   VALUES ('f', 'request', '[[\"cookie\",\"a=b\"]]', 0);
+                 CREATE TRIGGER refuse BEFORE UPDATE ON messages
+                   BEGIN SELECT RAISE(ABORT, 'no'); END;
+                 DROP TABLE pending_steps;
+                 PRAGMA user_version = 15;",
+            )
+            .unwrap();
+        let recorder = open();
+        for _ in 0..500 {
+            if recorder.old_credentials().is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let line = line(&recorder).await.expect("the line");
+        assert_eq!(line.status, i32::from(v1::CheckStatus::Warn));
+        let found = line.diagnostic.expect("the finding");
+        assert_eq!(found.code, "RECORDER_006");
+        assert!(found.fix.is_some());
     }
 
     /// Ging der eine Befund einer Störung der Aufzeichnung mit einem

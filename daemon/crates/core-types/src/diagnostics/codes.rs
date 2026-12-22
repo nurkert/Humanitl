@@ -1331,6 +1331,11 @@ registry! {
     EDIT_005 => "edit", "Edited body over the limit", "#edit_005",
         "Der Body der bearbeiteten Anfrage ist größer als die Grenze, gegen die der Hold gepuffert hat (`limits.hold_body_cap_bytes`).",
         "`ChangeSetting` auf `limits.hold_body_cap_bytes`, oder weniger schicken.";
+    /// Eine maskierte Kopfzeile der Bearbeitung gehört zu keinem Wert der
+    /// wartenden Anfrage mehr (GitHub #312).
+    EDIT_006 => "edit", "Hidden header value changed in the edited request", "#edit_006",
+        "Eine Kopfzeile der bearbeiteten Anfrage trägt noch Punkte (`••••`), und sie passen zu keinem Wert der wartenden Anfrage mehr oder zu mehreren. Punkte, die für einen verborgenen Wert stehen, gehen nie hinaus; die Anfrage ist blockiert.",
+        "Kein Fix-Knopf: Den gezeigten Text unverändert lassen, dann geht der Wert des Agenten hinaus, oder den ganzen Wert selbst eintragen. Der Agent kann die Anfrage erneut stellen.";
     // HUM-070: `humanitl config`, `humanitl audit` und `humanitl daemon`.
     // `DAEMON_009` gehört HUM-142 (Abschied des Hintergrunddienstes); die Nummern hier
     // folgen darauf.
@@ -1569,6 +1574,14 @@ registry! {
     RECORDER_005 => "recorder", "Recording works again", "#recorder_005",
         "Der Schreib-Thread hat nach einer gemeldeten Störung wieder eine Transaktion ohne Fehler geschrieben.",
         "Kein Fix: Was während der Störung geschah, fehlt in der History und wird nicht nachgetragen.";
+
+    /// Zugangsdaten, die eine frühere Fassung in Kopfzeilen aufgezeichnet hat,
+    /// ließen sich nicht ganz aus der Datei der Aufzeichnung entfernen. Die
+    /// Aufzeichnung läuft weiter, der nächste Start versucht es wieder, und
+    /// `humanitl doctor` zeigt es bis dahin (GitHub #312).
+    RECORDER_006 => "recorder", "Old sign-in data may still be in the recording", "#recorder_006",
+        "Der Hintergrunddienst konnte die Zugangsdaten, die eine frühere Fassung im Klartext aufgezeichnet hat, nicht ganz aus der Datei der Aufzeichnung entfernen, meist weil der Platz fehlt. Angezeigt werden sie nirgends.",
+        "`CopyCommand` mit `humanitl daemon restart`, sobald im Datenverzeichnis wieder Platz frei ist.";
 
     /// Der Ordnerdialog der Arbeitsumgebung ließ sich nicht öffnen, unter
     /// Linux meist ein fehlendes oder gestörtes XDG-Desktop-Portal. Gebaut im

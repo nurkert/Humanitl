@@ -46,8 +46,9 @@ use bytes::Bytes;
 use humanitl_core::block::sanitize_note;
 use humanitl_core::ids::SandboxId;
 use humanitl_core::{
-    BlockReason, DecidedFindings, Decision, DecisionSource, Finding, FixAction, FlowEvent, FlowId,
-    HeaderMap, HttpRequest, MAX_FLOW_DIAGNOSTICS, ProjectId, Scheme, SessionId, Severity,
+    BlockReason, DecidedFindings, Decision, DecisionSource, Diagnostic, Finding, FixAction,
+    FlowEvent, FlowId, HeaderMap, HttpRequest, MAX_FLOW_DIAGNOSTICS, ProjectId, Scheme, SessionId,
+    Severity,
 };
 use rusqlite::Connection;
 use tokio::sync::oneshot;
@@ -55,6 +56,7 @@ use tokio::sync::oneshot;
 use crate::blob::BlobRemoval;
 use crate::blob::BlobStore;
 use crate::cleanup::{CleanupPlan, CleanupScope, Executed, LiveState};
+use crate::credential_rows::{Next, Rework};
 use crate::error::{RecorderError, storage_failed, unavailable_at};
 use crate::health::Reporter;
 use crate::hostkey::host_key;
@@ -351,6 +353,12 @@ pub struct Writer {
     restricted: bool,
     held: HashMap<FlowId, i64>,
     session: Option<SessionId>,
+    /// Die Nacharbeit einer Aktualisierung (GitHub #312), solange sie läuft.
+    rework: Option<Rework>,
+    /// Wann das nächste Stück davon frühestens dran ist.
+    rework_at: Instant,
+    /// Wohin ihr Fehlschlag geht ([`crate::Recorder::old_credentials`]).
+    old_credentials: Arc<Mutex<Option<Diagnostic>>>,
 }
 
 impl Writer {
@@ -368,6 +376,19 @@ impl Writer {
             restricted: false,
             held: HashMap::new(),
             session: None,
+            rework: None,
+            rework_at: Instant::now(),
+            old_credentials: Arc::default(),
+        }
+    }
+
+    /// Derselbe Schreiber, der nebenher `rework` erledigt und einen
+    /// Fehlschlag in `failed` ablegt.
+    pub fn with_rework(self, rework: Rework, failed: Arc<Mutex<Option<Diagnostic>>>) -> Self {
+        Self {
+            rework: Some(rework),
+            old_credentials: failed,
+            ..self
         }
     }
 
@@ -380,6 +401,18 @@ impl Writer {
                     Ok(cmd) => cmd,
                     Err(RecvTimeoutError::Timeout) => {
                         self.commit();
+                        continue;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            } else if self.rework.is_some() {
+                // Aufträge gehen vor; ein Stück der Nacharbeit läuft nur,
+                // wenn gerade keiner wartet.
+                let left = self.rework_at.saturating_duration_since(Instant::now());
+                match rx.recv_timeout(left) {
+                    Ok(cmd) => cmd,
+                    Err(RecvTimeoutError::Timeout) => {
+                        self.advance_rework();
                         continue;
                     }
                     Err(RecvTimeoutError::Disconnected) => break,
@@ -466,6 +499,29 @@ impl Writer {
             }
         }
         self.commit();
+    }
+
+    /// Macht das nächste Stück der Nacharbeit.
+    fn advance_rework(&mut self) {
+        let Some(mut rework) = self.rework.take() else {
+            return;
+        };
+        match rework.advance(&self.conn) {
+            Next::After(pause) => {
+                self.rework_at = Instant::now() + pause;
+                self.rework = Some(rework);
+            }
+            Next::Over(None) => {}
+            Next::Over(Some(err)) => {
+                let found = crate::old_credentials_stay(&self.db, err);
+                tracing::warn!(code = found.code.as_str(), why = %found.why, "recorder");
+                *self
+                    .old_credentials
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(found);
+            }
+        }
+        self.restrict_once();
     }
 
     /// Öffnet die Transaktion, falls noch keine offen ist.

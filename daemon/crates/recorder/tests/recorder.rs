@@ -663,10 +663,14 @@ async fn inline_vs_blob() {
     assert_eq!(message.body.size, 100 * 1024);
     assert!(!harness.recorder.blobs().contains(&small_ref.sha256));
     assert_eq!(
-        message.headers,
-        vec![
-            ("host".to_owned(), "api.github.com".to_owned()),
-            ("content-type".to_owned(), "application/json".to_owned()),
+        message
+            .headers
+            .iter()
+            .map(|header| (header.name.as_str(), header.value.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("host", "api.github.com"),
+            ("content-type", "application/json"),
         ]
     );
 
@@ -1073,7 +1077,7 @@ async fn findings_are_stored_without_their_value() {
     assert_eq!(stored.location, "header:authorization");
     assert_eq!(stored.tier, "checksum");
     assert_eq!(stored.value_hash, finding.value_hash);
-    assert_eq!(stored.display_prefix, "ghp_0123…");
+    assert_eq!(stored.display_prefix, "", "a header with a credential");
     assert!(
         !format!("{detail:?}").contains("456789abcdef"),
         "the secret itself must never be stored"
@@ -1923,10 +1927,11 @@ async fn a_masked_key_is_kept_out_of_path_and_headers() {
         .unwrap_or_else(|err| panic!("{err}"))
         .unwrap_or_else(|| panic!("flow missing"));
     assert_eq!(detail.summary.path, "/v1/models?api_key=••••");
-    assert_eq!(
-        detail.messages[0].headers,
-        vec![("authorization".to_owned(), "Bearer ••••".to_owned())]
-    );
+    let [header] = detail.messages[0].headers.as_slice() else {
+        panic!("one header: {:?}", detail.messages[0].headers);
+    };
+    assert_eq!(header.name, "authorization");
+    assert_eq!(header.value, "Bearer ••••");
 }
 
 /// Kein Schlüssel im Klartext in irgendeiner Textspalte: `Content-Type` und
@@ -2076,7 +2081,7 @@ async fn a_masked_key_stands_neither_in_the_host_nor_in_a_mixed_encoded_path() {
             |row| row.get(0),
         )
         .unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(headers_json, r#"[["host","••••.evil.example"]]"#);
+    assert_eq!(headers_json, r#"[["host","••••.evil.example",26]]"#);
 }
 
 /// Ein Schreibfehler, der jede Zeile trifft, meldet sich einmal und nicht je

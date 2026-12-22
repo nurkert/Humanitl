@@ -806,6 +806,35 @@ void main() {
       expect(openFindings(after), 1);
     });
 
+    // GitHub #312: Der Bereich gilt für den echten Wert, gezeigt werden
+    // Punkte. Eine Ersetzung mitten darin schnitte die Maske an.
+    test('a finding in a hidden header is never replaced, only removed', () {
+      final Draft draft = buildDraft(
+        const FlowId('01930000-0000-7000-8000-00000000000f'),
+        DraftSource(
+          request: requestWith(<Header>[
+            Header(name: 'authorization', value: utf8.encode('Bearer ••••')),
+          ]),
+          findings: <Finding>[headerFind('authorization', 7, 13)],
+          bodyText: '',
+          bodyKind: BodyKind.empty,
+        ),
+      );
+
+      final Draft after = replaceAllOpen(draft, PseudonymNaming());
+      expect(after.headers.single.value, 'Bearer ••••');
+      expect(openFindings(after), 1);
+
+      final Draft own = reanchorFindings(
+        draft.copyWith(
+          headers: <HeaderEntry>[
+            const HeaderEntry(name: 'authorization', value: 'Bearer mine'),
+          ],
+        ),
+      );
+      expect(openFindings(own), 0);
+    });
+
     test('an ambiguous header row leaves the finding open and unplaced', () {
       // Beide `Via` fassen `[5, 11)` und tragen dort Verschiedenes; welche
       // der Daemon meinte, lässt sich ohne den Hash nicht sagen.

@@ -40,7 +40,7 @@ const FILE_MODE: u32 = 0o600;
 const DIR_MODE: u32 = 0o700;
 
 /// So lange wartet eine Verbindung auf eine belegte Datenbank.
-const BUSY_TIMEOUT_MS: u32 = 5_000;
+pub const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Eine Migration, so wie sie in `migrations/` liegt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +129,11 @@ pub static MIGRATIONS: &[Migration] = &[
         version: 15,
         name: "maintenance_bodies",
         sql: include_str!("../migrations/V15__maintenance_bodies.sql"),
+    },
+    Migration {
+        version: 16,
+        name: "credential_headers",
+        sql: include_str!("../migrations/V16__credential_headers.sql"),
     },
 ];
 
@@ -234,13 +239,12 @@ fn configure(conn: &Connection, path: &Path, writable: bool) -> Result<(), Recor
         pragma(conn, path, "secure_delete", "ON")?;
     }
     pragma(conn, path, "foreign_keys", "ON")?;
-    conn.busy_timeout(std::time::Duration::from_millis(u64::from(BUSY_TIMEOUT_MS)))
-        .map_err(|err| {
-            open_failed(
-                format!("could not set busy_timeout on {} ({err})", path.display()),
-                None,
-            )
-        })?;
+    conn.busy_timeout(BUSY_TIMEOUT).map_err(|err| {
+        open_failed(
+            format!("could not set busy_timeout on {} ({err})", path.display()),
+            None,
+        )
+    })?;
     Ok(())
 }
 
@@ -327,7 +331,7 @@ pub fn restrict(path: &Path) -> Result<(), RecorderError> {
 }
 
 /// Der Pfad der Datenbank mit einem Anhängsel: `humanitl.db-wal`.
-fn sibling(path: &Path, suffix: &str) -> std::path::PathBuf {
+pub fn sibling(path: &Path, suffix: &str) -> std::path::PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
     std::path::PathBuf::from(name)

@@ -168,7 +168,8 @@ async fn a_client_without_a_trust_store_gets_one_tls_001_and_a_flow_with_an_erro
         request
             .headers
             .iter()
-            .any(|(name, value)| name.eq_ignore_ascii_case("user-agent") && value == "curl/8.5.0"),
+            .any(|header| header.name.eq_ignore_ascii_case("user-agent")
+                && header.value == "curl/8.5.0"),
         "{:?}",
         request.headers
     );

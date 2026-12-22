@@ -53,6 +53,9 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
+/// `77` seit der Länge eines verborgenen Werts (GitHub #312):
+/// `Header.hidden_length` und `Header.hidden_unusual`; der Bericht des Doctors
+/// kann die Zeile `recording` tragen;
 /// `76` seit dem Ende der Isolationsstufe mit Containern (GitHub #297,
 /// ADR-0031): Die Operationen `image_pull` und `cancel_image_pull`, ihre
 /// Antworten, `MOUNT_MODE_IMAGE` und `SandboxBackend.runtimes` sind
@@ -426,7 +429,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 76;
+pub const PROTO_MINOR: u32 = 77;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).

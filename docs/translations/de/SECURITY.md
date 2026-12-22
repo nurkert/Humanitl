@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: 2d15b10fd60909838c0e18246a618c53031a7cd8f572984d31d204f55930f4a4
+source-sha256: 19f91fdfe9b17382eb9a99be44f66881d9fb8c98f099a5bf7b18607ebf928dcb
 lang: de
 ---
 # Sicherheit
@@ -311,6 +311,54 @@ die von Versionen vor 0.6.0, die den Ordner jeder Session festhielten. Sie bleib
 Aufbewahrungsfrist (`recorder.retention_days`) sie entfernt oder der Nutzer sie mit
 `humanitl projects clean` löscht (etwa `--older-than DAYS`; siehe `docs/cli.md`) oder mit
 „Aufräumen" im Startfenster der App.
+
+#### Zugangsdaten in Headern (#312)
+
+Ein Agent mit einer eigenen Anmeldung schickt Zugangsdaten, die Humanitl nicht kennt. Verborgen
+wird ihr Wert deshalb nach dem Namen des Headers: Bei jedem Host und in jeder Session werden die
+Werte von `authorization`, `proxy-authorization`, `cookie`, `set-cookie`, `x-api-key`,
+`x-goog-api-key`, `api-key`, `x-amz-security-token`, `private-token`, `job-token`,
+`cf-aig-authorization`, `cf-access-client-secret`, `cf-access-jwt-assertion`, `cf-access-token`,
+`x-auth-token`, `x-access-token`, `x-csrf-token`, `x-xsrf-token`, `x-vault-token`,
+`x-gitlab-token`, `x-registry-auth`, `ocp-apim-subscription-key`, `x-functions-key` und
+`x-forwarded-authorization` zu `••••`, bevor sie in die Aufzeichnung gelangen oder den Hintergrunddienst zur App, zur Kommandozeile, in einen Export oder in
+die Zwischenablage verlassen. Die Liste steht in
+`daemon/crates/core-types/src/credential_header.rs`. Groß- und Kleinschreibung des Namens spielen
+keine Rolle. Ein bekanntes Anmeldeverfahren bleibt stehen (`Bearer ••••`), ein Cookie behält seinen
+Namen (`sid=••••`), und `set-cookie` behält Attribute wie `Path`. Im Audit-Log standen Header nie.
+
+Was in einem solchen Header steht, bestimmt der Agent. Ein verborgener Wert kann also etwas anderes
+enthalten als Zugangsdaten, etwa den Inhalt einer Datei, und du kannst ihn vor der Freigabe nicht
+lesen. Du siehst, wie lang der verborgene Wert ist, in der App und auf der Kommandozeile neben den
+Punkten, etwa `•••• (43 Zeichen)`; ein Wert, der länger ist, als Zugangsdaten in diesem Header es
+üblicherweise sind, ist als ungewöhnlich lang gekennzeichnet. Im Zweifel blockiere die Anfrage.
+
+Die Anfrage selbst bleibt unverändert: Das Ziel, oder dein Entscheidungs-Proxy, bekommt die Bytes,
+die der Agent geschickt hat, und die Suche nach Funden liest den echten Wert. Ein Fund in einem
+solchen Header behält seinen Ort und den Hash des Werts, aber nicht dessen Anfang, den andere Funde
+zeigen. Mit dem gespeicherten Hash kann, wer die Aufzeichnung lesen kann, prüfen, ob er richtig
+geraten hat. Wer eine wartende Anfrage bearbeitet, arbeitet in der App und auf der
+Kommandozeile mit der verborgenen Form; wo die Punkte unverändert sind, setzt der Hintergrunddienst
+den Wert des Agenten wieder ein, und wo sie zu keinem einzelnen Wert mehr passen, blockiert er die
+Anfrage mit `EDIT_006`. Punkte, die für einen verborgenen Wert stehen, gehen nie hinaus. Ein `curl`-Befehl aus dem Verlauf läuft erst,
+wenn du den fehlenden Wert setzt.
+
+Header, die eine frühere Fassung aufgezeichnet hat, zeigt Humanitl sofort verborgen, und nach der
+Aktualisierung entfernt es sie einmal aus der Datei der Aufzeichnung. Das geschieht im Hintergrund,
+während der Hintergrunddienst schon arbeitet: Er geht die Aufzeichnung zwischen neuen Anfragen in
+kleinen Schritten durch, und endet er, macht der nächste Start dort weiter. Eine Aufzeichnung bis
+64 MiB schreibt er danach als Ganzes neu; die Kopie entsteht im Arbeitsspeicher, nicht in einem
+temporären Verzeichnis. In einer größeren überschreibt er stattdessen die freien Seiten; Reste von
+Zeilen, die eine Fassung vor 0.10 gelöscht oder verschoben hat, können dort im ungenutzten Platz noch
+benutzter Seiten bleiben. Am Ende kürzt er das Write-Ahead-Log. Lässt sich die Arbeit nicht
+abschließen, etwa weil der Datenträger voll ist, sagen es `humanitl doctor` und der
+Einrichtungsbildschirm und nennen den nächsten Schritt.
+
+*Grenzen.* Es entscheidet der Name. Zugangsdaten in einem Body, in einer URL oder in einem Header mit
+einem anderen Namen verbirgt diese Regel nicht; dort sucht der Scanner nach Secrets
+([der Zugangsschlüssel des Modells](#der-zugangsschlüssel-des-modells-hum-140) ist überall verborgen,
+wo Humanitl ihn kennt). Exporte, Sicherungen und Schnappschüsse des Dateisystems von früher behalten,
+was sie enthalten, ebenso der Verlauf eines Entscheidungs-Proxys.
 
 ### Vertrauenswürdige Basis
 
@@ -948,7 +996,7 @@ keines. Alle Kanäle unten werden in der Anwendung angezeigt, nicht versteckt.
 | LLM-Durchleitung | der Agent muss Code an das Modell schicken | eine Regel genau auf Host, Port, Schema, Methoden und genaue Inferenz-Endpunkte; gestreamt, vollständig aufgezeichnet, mit Warnung nach Funden durchsucht; bernsteinfarbene Zeile in der Isolationsanzeige | Warten auf Entscheidung bei Funden, Ratenbegrenzung |
 | `/work` (Lesen und Schreiben) | der Agent muss Dateien schreiben | nur ein Unterpfad wird gebunden; Hook-, CI- und Editor-Verzeichnisse und Secret-Dateien verdeckt; Zusammenfassung der Session mit berührten Dateien, nach außen zeigenden Symlinks und einem Secret-Scan über den Diff | Git-Operationen aus dem Fenster auf der Host-Seite |
 | Terminal-Ausgabe | der Mensch liest, was der Agent schreibt | der Hintergrunddienst filtert jeden Bytestrom, bevor ein Client ihn sieht (Erlaubnisliste); Banner „Ausgabe des Agenten ist nicht vertrauenswürdig" | |
-| Host-Namen im Log | blockierte Anfragen bleiben sichtbar | dokumentiert; der Export enthält Hosts, Pfade, Header und Bodies im Klartext und sagt das vor dem Schreiben | optionales Pseudonymisieren der Hosts |
+| Host-Namen im Log | blockierte Anfragen bleiben sichtbar | dokumentiert; der Export enthält Hosts, Pfade, Header und Bodies im Klartext, außer den Werten von [Headern mit Zugangsdaten](#zugangsdaten-in-headern-312), und sagt das vor dem Schreiben | optionales Pseudonymisieren der Hosts |
 | Paket-Caches | wiederholte Installationen | Caches pro Projekt, nie über Vertrauensstufen hinweg geteilt | schreibgeschützte Start-Caches |
 | die Zugangsdatei eines isoliert installierten Agenten | eine erneuerte Anmeldung muss die Session überdauern | nur die eine Datei, die der Adapter nennt, geht zurück, ohne einem Link zu folgen geöffnet, höchstens 64 KiB, gegen das Format des Adapters und die gespeicherte Datei geprüft, nie älter und nie von einem anderen Konto, atomar unter einer Sperre geschrieben, jedes Ergebnis im Audit-Log mit den SHA-256 beider Dateien; `agents.<id>.credential_writeback = false` schaltet es ab; mit `agents.encrypt_credentials = true` versiegelt auf der Platte mit einem Schlüssel aus dem Schlüsselbund (HUM-523) | der Hintergrunddienst entschlüsselt für jede Session; der Schlüssel wird nicht rotiert |
 
@@ -1597,10 +1645,11 @@ der Agent versucht hat.
 
 *Was Humanitl tut.* Die Aufzeichnung liegt lokal unter `$XDG_DATA_HOME/humanitl`; nichts wird
 hochgeladen. Der Export schreibt alles, was aufgezeichnet wurde: Host, vollständigen Pfad mit
-Query, alle Header und beide Bodies im Klartext, und der Export-Dialog sagt das in einem Satz,
-bevor die Datei geschrieben wird. Optionales Pseudonymisieren der Hosts ist nach dem MVP geplant.
-*Was der Nutzer tun sollte:* einen Export behandeln wie die Anfragen selbst; er enthält Tokens in
-Headern und Secrets in Bodies. Schon Host-Namen allein können Kundenprojekte verraten.
+Query, alle Header und beide Bodies im Klartext, ohne die Werte von
+[Headern mit Zugangsdaten](#zugangsdaten-in-headern-312), und der Export-Dialog sagt das, bevor die
+Datei geschrieben wird. Optionales Pseudonymisieren der Hosts ist nach dem MVP geplant.
+*Was der Nutzer tun sollte:* einen Export behandeln wie die Anfragen selbst; er enthält
+Secrets in Bodies und in URLs. Schon Host-Namen allein können Kundenprojekte verraten.
 
 ### 5.5 Paket-Caches
 

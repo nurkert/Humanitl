@@ -1,6 +1,8 @@
 // Der Detailbereich: Kopfzeilen, Body über GetBody, Binärinhalt, und die
 // Zahlen aus Abschnitt 6 — Textskalierung, Semantik, Trefferflächen.
 
+import 'dart:convert';
+
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart' hide Flow;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,7 +31,50 @@ Future<void> _select(
   await tester.pump(const Duration(milliseconds: 600));
 }
 
+/// Das Detail eines Flusses, dessen Kopfzeile der Hintergrunddienst verbirgt.
+class _HiddenHeaderClient extends FakeDaemonClient {
+  _HiddenHeaderClient() : super(script: const <ScriptedEvent>[]) {
+    seedHistory(state, count: 4, start: historyEpoch);
+  }
+
+  @override
+  Future<FlowDetail> getFlow(FlowId id) async {
+    final FlowDetail detail = await super.getFlow(id);
+    return detail.copyWith(
+      request: detail.request?.copyWith(
+        headers: <Header>[
+          Header(
+            name: 'x-csrf-token',
+            value: utf8.encode('••••'),
+            hiddenLength: 90000,
+            hiddenUnusual: true,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 void main() {
+  // GitHub #312: the dots alone would say nothing about what went out.
+  testWidgets('a hidden header value shows how long it was', (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = await pumpHistory(
+      tester,
+      client: _HiddenHeaderClient(),
+    );
+    await _select(
+      tester,
+      container,
+      container.read(historyPageProvider).rows.first,
+    );
+    expect(
+      find.text('•••• (90,000 characters, unusually long)'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('the head and the headers answer before the body', (
     WidgetTester tester,
   ) async {

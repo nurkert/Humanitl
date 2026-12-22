@@ -2,6 +2,7 @@
 // JSON Lines im Hin und Zurück, CSV nach RFC 4180 und curl als Kommandozeile.
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,18 @@ import 'package:humanitl/features/history/export/history_export.dart';
 import 'package:humanitl/features/history/export/jsonl.dart';
 
 import 'fixtures.dart';
+
+/// [entry] with [header] added to its request.
+HistoryExportEntry _withHeader(HistoryExportEntry entry, Header header) {
+  final HttpRequest request = entry.detail.request!;
+  return HistoryExportEntry(
+    detail: entry.detail.copyWith(
+      request: request.copyWith(headers: <Header>[...request.headers, header]),
+    ),
+    requestBody: entry.requestBody,
+    responseBody: entry.responseBody,
+  );
+}
 
 /// The three flows of the acceptance criterion: an allow with a body, a
 /// block and a timeout.
@@ -319,6 +332,32 @@ void main() {
 
     test('a request without a body reads no file', () {
       expect(encodeCurl(_threeFlows()[1]), isNot(contains('--data-binary')));
+    });
+
+    // GitHub #312: the recording has no credential, and the dots must not go
+    // out in its place. Run by a real shell: it refuses and names the
+    // variable, and with the variable set the value arrives whole.
+    test('a hidden credential stops the command until it is set', () async {
+      final HistoryExportEntry entry = _withHeader(
+        _threeFlows().first,
+        Header(name: 'authorization', value: utf8.encode('Bearer ••••')),
+      );
+      final String command = encodeCurl(entry);
+      expect(command, isNot(contains('•')));
+      final String echo = command.replaceFirst('curl ', r"printf '%s\n' ");
+      final ProcessResult refused = await Process.run('/bin/sh', <String>[
+        '-c',
+        echo,
+      ]);
+      expect(refused.exitCode, isNot(0));
+      expect(refused.stdout, isEmpty);
+      expect(refused.stderr, contains('HUMANITL_AUTHORIZATION'));
+      final ProcessResult ran = await Process.run(
+        '/bin/sh',
+        <String>['-c', echo],
+        environment: <String, String>{'HUMANITL_AUTHORIZATION': r'a $b "c'},
+      );
+      expect(ran.stdout, contains('authorization: Bearer a \$b "c\n'));
     });
 
     test('a single quote in a value cannot break out of the quoting', () {

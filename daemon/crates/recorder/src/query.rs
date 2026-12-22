@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use bytes::Bytes;
+use humanitl_core::credential_header::{ShownHeader, is_credential_header, mask_credential_header};
 use humanitl_core::ids::SandboxId;
 use humanitl_core::{BodyRef, FlowId, SessionId};
 use rusqlite::types::Type;
@@ -579,7 +580,13 @@ fn row_to_message(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
 
     Ok(MessageRecord {
         dir: Dir::parse(&dir).unwrap_or(Dir::Request),
-        headers: decode_headers(&headers_json),
+        // Maskiert ist die Zeile schon; ist die Maskierung alter Zeilen beim
+        // Öffnen gescheitert (`credential_rows`), verlässt der Wert die
+        // Aufzeichnung trotzdem nicht.
+        headers: decode_headers(&headers_json)
+            .into_iter()
+            .map(masked)
+            .collect(),
         content_type,
         content_encoding,
         body,
@@ -589,35 +596,61 @@ fn row_to_message(row: &Row<'_>) -> rusqlite::Result<MessageRecord> {
 /// Eine Zeile aus `findings`.
 fn row_to_finding(row: &Row<'_>) -> rusqlite::Result<FindingRecord> {
     let hash: Vec<u8> = row.get(6)?;
+    let location: String = row.get(2)?;
     Ok(FindingRecord {
         idx: u32::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
         kind: row.get(1)?,
-        location: row.get(2)?,
         span_start: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
         span_end: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
         tier: row.get(5)?,
         value_hash: <[u8; 32]>::try_from(hash.as_slice()).unwrap_or_default(),
-        display_prefix: row.get(7)?,
+        // Wie bei den Kopfzeilen: leer, auch solange alte Zeilen noch nicht
+        // bereinigt sind.
+        display_prefix: if in_credential_header(&location) {
+            String::new()
+        } else {
+            row.get(7)?
+        },
+        location,
         resolved: row.get(8)?,
     })
 }
 
-/// Liest `[["name","value"],…]` zurück.
+/// Ob ein Fund an `location` (`header:<name>`) in einer Kopfzeile steht, die
+/// Zugangsdaten trägt.
+pub fn in_credential_header(location: &str) -> bool {
+    location
+        .strip_prefix("header:")
+        .is_some_and(is_credential_header)
+}
+
+/// `header` mit verborgenen Zugangsdaten; schon verborgene bleiben, samt
+/// ihrer Länge.
+pub fn masked(header: ShownHeader) -> ShownHeader {
+    let shown = mask_credential_header(&header.name, &header.value).into_owned();
+    if shown == header.value {
+        header
+    } else {
+        ShownHeader::new(&header.name, header.value.as_bytes(), shown)
+    }
+}
+
+/// Liest `[["name","value"],["name","value",43],…]` zurück.
 ///
 /// Eine unlesbare Zeile liefert eine leere Liste statt eines Fehlers: der Flow
 /// selbst ist die wichtigere Information, und die Kopfzeilen sind hier nur
 /// Anzeige.
-fn decode_headers(json: &str) -> Vec<(String, String)> {
-    let Ok(value) = serde_json::from_str::<Vec<Vec<String>>>(json) else {
+pub fn decode_headers(json: &str) -> Vec<ShownHeader> {
+    let Ok(rows) = serde_json::from_str::<Vec<Vec<serde_json::Value>>>(json) else {
         return Vec::new();
     };
-    value
-        .into_iter()
-        .filter_map(|pair| {
-            let mut iter = pair.into_iter();
-            let name = iter.next()?;
-            let value = iter.next().unwrap_or_default();
-            Some((name, value))
+    rows.iter()
+        .filter_map(|row| {
+            Some(ShownHeader {
+                name: row.first()?.as_str()?.to_owned(),
+                value: row.get(1)?.as_str()?.to_owned(),
+                hidden: row.get(2).and_then(serde_json::Value::as_u64).unwrap_or(0),
+            })
         })
         .collect()
 }

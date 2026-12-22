@@ -1,6 +1,6 @@
 ---
 source: adr/0008-storage.md
-source-sha256: cdbf31d083a195cec1ae237cca37f488d5cff889fe2709ba40ba398b4538bdd6
+source-sha256: 171ecd328c1239f6d65484d963d5999b732fc949d0cc749ab461d10a7dacb9f6
 lang: de
 ---
 # ADR-0008 · Speicherung: SQLite, Blob-Speicher, Audit-Kette, getrennte Pseudonym-Zuordnung
@@ -142,6 +142,45 @@ Pseudonymisierung ein Ritual statt einer Maßnahme.
   die Verankerung des Kopfs gibt; auch das ist als solches dokumentiert.
 - M1 zeichnet noch nicht dauerhaft auf. Die Aussage „alles wird aufgezeichnet" gilt erst
   ab HUM-026 (`backlog/CONVENTIONS.md` 4.10) und wird bis dahin nicht behauptet.
+
+## Nachtrag 2026-12-22: Zugangsdaten in Kopfzeilen werden nicht gespeichert (GitHub #312)
+
+„Kopfzeilen je Richtung" heißt oben nicht mehr: jedes Byte jedes Werts. Der Wert einer
+Kopfzeile, die Zugangsdaten trägt, erkannt an ihrem Namen, wird durch `••••` ersetzt, bevor
+die Zeile geschrieben wird (`humanitl_core::credential_header`). Wer einen Agenten anmeldet,
+erwartet keine Kopie dieser Zugangsdaten in der Aufzeichnung, und die Aufzeichnung belegt, was
+wohin ging, nicht das Geheimnis selbst.
+
+- Keine Prüfsumme deckt die Kopfzeilen. Die Audit-Kette und ihre Anker enthalten keine Werte
+  von Kopfzeilen, und die Adresse eines Blobs ist allein die Prüfsumme des Bodys. Alte und neue
+  Zeilen werden deshalb genau wie bisher geprüft.
+- Die Länge eines verborgenen Werts steht als drittes Element in der Zeile der Kopfzeile
+  (`["cookie","sid=••••",32]`), damit auch im Verlauf zu sehen ist, wie viel die Punkte
+  verbergen. Zeilen ohne sie bleiben gültig.
+- Zeilen früherer Fassungen werden einmal neu geschrieben, und der Start wartet nicht darauf:
+  Einen Dienst, der nach 20 Sekunden nicht bereit ist, hält `humanitl daemon install` für
+  kaputt. `V16__credential_headers.sql` merkt die Schritte nur in `pending_steps` vor. Der
+  Schreib-Thread führt sie zwischen seinen Aufträgen aus, in Transaktionen von höchstens etwa
+  1 MB Zeilen, die ihren Stand selbst tragen; ein getöteter Prozess macht also dort weiter.
+  Das Lesen maskiert ebenso, gezeigt wird inzwischen also nichts.
+- `secure_delete` ist erst seit GitHub #281 eingeschaltet, und davor gelöschte Zeilen liegen
+  noch in freien Seiten. Bis 64 MiB schreibt ein `VACUUM` die Datei neu, mit seiner Kopie im
+  Arbeitsspeicher statt im temporären Verzeichnis. Darüber hielte das den Schreib-Thread zu
+  lange auf; dort nimmt eine Hilfstabelle alle freien Seiten als Nullen auf, je 1 MB, und fällt
+  danach wieder weg. Das braucht keinen zusätzlichen Platz und lässt ungenutzten Platz in noch
+  benutzten Seiten, wie er ist: Reste gelöschter oder verschobener Zeilen können dort bleiben.
+- Gemessen auf einer SSD, während alle 20 ms eine Anfrage aufgezeichnet, bestätigt und
+  gelistet wird: 34 MB brauchen 2 Sekunden, die längste Wartezeit ist 0,5 Sekunden (`VACUUM`);
+  1,37 GB mit 200.000 Nachrichten brauchen 34 Sekunden, die längste Wartezeit ist
+  0,55 Sekunden, üblich ist 1 ms. Kein Ereignis ging verloren; die Warteschlange des
+  Schreib-Threads hat keine Grenze, und eine wartende Anfrage wartet nicht auf ihn. Das
+  Datenverzeichnis wuchs nie um mehr als die Größe einer kleinen Aufzeichnung.
+- Fehlt der Platz für die Kopie, werden die Zeilen trotzdem maskiert und die freien Seiten
+  überschrieben; den Rest versucht der nächste Start wieder, und `humanitl doctor` sagt es
+  (`RECORDER_006`). Ein Schritt, der scheitert, wird zurückgenommen und das Write-Ahead-Log
+  sofort gekürzt.
+- Der ursprüngliche Wert lässt sich aus der Aufzeichnung nicht zurückgewinnen. Ein
+  `curl`-Befehl aus dem Verlauf fragt danach, statt die Punkte zu schicken.
 
 ## Betroffene Issues
 

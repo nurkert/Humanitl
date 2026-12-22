@@ -3,6 +3,8 @@
 /// `common.proto`.
 library;
 
+import 'dart:convert';
+
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'http.freezed.dart';
@@ -122,14 +124,30 @@ abstract class Authority with _$Authority {
 @freezed
 abstract class Header with _$Header {
   /// Creates a header.
-  const factory Header({required String name, required List<int> value}) =
-      _Header;
+  ///
+  /// [hiddenLength] is how many bytes the background service hides behind the
+  /// dots in [value], 0 when it hides nothing or does not know;
+  /// [hiddenUnusual] says that this is more than a credential in this header
+  /// usually is.
+  const factory Header({
+    required String name,
+    required List<int> value,
+    @Default(0) int hiddenLength,
+    @Default(false) bool hiddenUnusual,
+  }) = _Header;
 
   const Header._();
 
   /// The value decoded as UTF-8, invalid bytes replaced.
-  String get text => String.fromCharCodes(value);
+  String get text => utf8.decode(value, allowMalformed: true);
+
+  /// Whether the background service hides a credential in this value.
+  bool get hidesCredential => text.contains(credentialMask);
 }
+
+/// What the background service puts in the place of a credential in a header
+/// (GitHub #312). The value itself never reaches the app.
+const String credentialMask = '\u2022\u2022\u2022\u2022';
 
 /// Reference to a body. Bodies never travel inline in events; the content
 /// comes through `GetBody`.

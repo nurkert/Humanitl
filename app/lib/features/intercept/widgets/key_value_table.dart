@@ -32,10 +32,20 @@ class KeyValue {
 class KeyValueTable extends StatelessWidget {
   /// Creates a table of [rows]; [trailing] adds a control at the end of the
   /// row with the same index, for example the eye toggle of a masked header.
-  const KeyValueTable({required this.rows, this.trailing, super.key});
+  ///
+  /// [valueOf] replaces the plain text of the right column.
+  const KeyValueTable({
+    required this.rows,
+    this.valueOf,
+    this.trailing,
+    super.key,
+  });
 
   /// The rows, in order.
   final List<KeyValue> rows;
+
+  /// Builds the right column of row [index] instead of [KeyValue.value].
+  final Widget Function(BuildContext context, int index)? valueOf;
 
   /// Builds an optional control at the end of row [index].
   final Widget? Function(BuildContext context, int index)? trailing;
@@ -62,10 +72,14 @@ class KeyValueTable extends StatelessWidget {
                 ),
                 SizedBox(width: tokens.spacing.x2),
                 Expanded(
-                  child: Text(
-                    rows[i].value,
-                    style: tokens.typography.mono12.tinted(tokens.colors.fg0),
-                  ),
+                  child:
+                      valueOf?.call(context, i) ??
+                      Text(
+                        rows[i].value,
+                        style: tokens.typography.mono12.tinted(
+                          tokens.colors.fg0,
+                        ),
+                      ),
                 ),
                 if (trailing != null)
                   trailing!(context, i) ?? const SizedBox.shrink(),

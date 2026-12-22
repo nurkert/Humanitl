@@ -122,6 +122,8 @@ pub struct Held {
     pub size: String,
     /// `1 · GITHUB_TOKEN in header Authorization`, oder leer.
     pub findings: String,
+    /// `x-csrf-token (43 characters)`, oder leer ohne verborgene Werte.
+    pub hidden: String,
     /// `GitHub API - source hosting`, oder leer.
     pub catalog: String,
     /// Der Host, wie der Dienst ihn nennt -- nicht aus der Zeile gelesen.
@@ -203,6 +205,7 @@ pub fn from_detail(detail: &v1::FlowDetail) -> Held {
         origin: plain(&origin),
         size: plain(&size),
         findings: plain(&findings),
+        hidden: plain(&hidden_text(detail.request.as_ref())),
         catalog: plain(&catalog),
         // Host, Pfad, Apex und Methode reisen ungesäubert: Sie stehen in
         // keiner Zeile des Kastens, sondern gehen in eine Regel, und der
@@ -230,6 +233,36 @@ fn findings_text(detail: &v1::FlowDetail) -> String {
         let _ = write!(out, " in header {}", first.header_name);
     }
     out
+}
+
+/// `x-csrf-token (43 characters), …` für jede Kopfzeile, deren Wert der
+/// Hintergrunddienst verbirgt (GitHub #312); leer, wenn es keine gibt.
+///
+/// Den Wert kann hier niemand lesen, also steht da, wie viel verborgen ist.
+/// Ungewöhnlich lange kommen zuerst, damit eine schmale Zeile sie zeigt.
+#[must_use]
+pub fn hidden_text(request: Option<&v1::HttpRequest>) -> String {
+    let mut hidden: Vec<&v1::Header> = request
+        .iter()
+        .flat_map(|request| &request.headers)
+        .filter(|header| header.hidden_length > 0)
+        .collect();
+    hidden.sort_by_key(|header| !header.hidden_unusual);
+    let named: Vec<String> = hidden
+        .iter()
+        .map(|header| {
+            let long = if header.hidden_unusual {
+                "UNUSUALLY LONG, "
+            } else {
+                ""
+            };
+            format!(
+                "{} ({long}{} characters)",
+                header.name, header.hidden_length
+            )
+        })
+        .collect();
+    named.join(", ")
 }
 
 /// `github.api · rank #37`, oder was davon da ist.
@@ -311,7 +344,7 @@ impl std::fmt::Display for ByteSize {
 pub fn prompt_lines(held: &Held, position: (usize, usize), left: u64, width: usize) -> Vec<String> {
     let width = width.max(MIN_BOX_WIDTH);
     let inner = width - 4;
-    let mut lines = Vec::with_capacity(9);
+    let mut lines = Vec::with_capacity(10);
     lines.push(head_line(position, left, width));
     lines.push(field(&held.request, inner));
     if !held.origin.is_empty() {
@@ -322,6 +355,9 @@ pub fn prompt_lines(held: &Held, position: (usize, usize), left: u64, width: usi
     }
     if !held.findings.is_empty() {
         lines.push(field(&format!("findings: {}", held.findings), inner));
+    }
+    if !held.hidden.is_empty() {
+        lines.push(field(&format!("hidden: {}", held.hidden), inner));
     }
     if !held.catalog.is_empty() {
         lines.push(field(&format!("catalog: {}", held.catalog), inner));
@@ -732,6 +768,7 @@ mod tests {
             origin: "opencode - webfetch".to_owned(),
             size: "2.1 KB".to_owned(),
             findings: "1 - api_key.github in header Authorization".to_owned(),
+            hidden: "authorization (40 characters)".to_owned(),
             catalog: "GitHub API".to_owned(),
             host: "api.github.com".to_owned(),
             path: "/graphql".to_owned(),
@@ -1151,6 +1188,7 @@ mod tests {
             origin: String::new(),
             size: String::new(),
             findings: String::new(),
+            hidden: String::new(),
             catalog: String::new(),
             host: "example.com".to_owned(),
             path: "/".to_owned(),
@@ -1161,5 +1199,36 @@ mod tests {
         assert!(!text.contains("from:"), "{text}");
         assert!(!text.contains("findings:"), "{text}");
         assert!(!text.contains("catalog:"), "{text}");
+        assert!(!text.contains("hidden:"), "{text}");
+    }
+
+    /// GitHub #312: Wo Punkte stehen, steht auch, wie viel sie verbergen, und
+    /// ein ungewöhnlich langer Wert steht vorn, auch in der schmalsten Zeile.
+    #[test]
+    fn hidden_values_show_their_length_and_a_long_one_comes_first() {
+        let header = |name: &str, length, unusual| v1::Header {
+            name: name.to_owned(),
+            value: "••••".into(),
+            hidden_length: length,
+            hidden_unusual: unusual,
+        };
+        let detail = v1::FlowDetail {
+            request: Some(v1::HttpRequest {
+                headers: vec![
+                    header("accept", 0, false),
+                    header("authorization", 43, false),
+                    header("x-csrf-token", 90_000, true),
+                ],
+                ..v1::HttpRequest::default()
+            }),
+            ..v1::FlowDetail::default()
+        };
+        let held = from_detail(&detail);
+        assert_eq!(
+            held.hidden,
+            "x-csrf-token (UNUSUALLY LONG, 90000 characters), authorization (43 characters)"
+        );
+        let narrow = prompt_lines(&held, (1, 1), 30, MIN_BOX_WIDTH).join("\n");
+        assert!(narrow.contains("x-csrf-token (UNUSUALLY"), "{narrow}");
     }
 }

@@ -32,6 +32,8 @@ The agent runs in a sandbox that has no network interface (on macOS: interfaces 
 way out except the door is refused, see [macOS](docs/SECURITY.md#12-macos-seatbelt-instead-of-bubblewrap)).
 Its only way out is a moderating proxy on the host. A request that no rule decides waits for your decision, shown to
 you with headers, parameters and body, and the proxy forwards it upstream only after you allow it.
+The value of a header that carries credentials is hidden and you see only its length, so an agent
+could put other data there ([details](docs/SECURITY.md#credentials-in-headers-312)).
 Two kinds of traffic go without a hold: requests an `allow` rule matches, and the declared
 passthrough to your language model. You can also pause decisions on purpose, from the header or
 with `humanitl intercept pause`: until you resume, start a new session or restart the background service,
@@ -375,8 +377,8 @@ same for one URL. Bundled rules can be switched off, not deleted.
 <img src="images/readme/history-dark.png" width="900" alt="The History table: the chips Held, Blocked, With findings, Edited, Enquiries and LLM traffic hidden above the columns time, method, host, path, status, size, ms, findings and decided by; ten GET requests to registry.npmjs.org, each still waiting, and '15 of 15 loaded'."> <!-- terms: keep: quotes the chips as the screenshot shows them -->
 
 Every request of this and earlier sessions, filterable with `host:`, `decision:` and `since:`;
-traffic to the model server is hidden by default. Export writes hosts, full paths, all headers and
-both bodies in clear text, and says so before it writes. The audit log is tamper-evident, HMAC-sealed and chained,
+traffic to the model server is hidden by default. Export writes hosts, full paths, all headers (the values
+of those that carry credentials hidden) and both bodies in clear text, and says so before it writes. The audit log is tamper-evident, HMAC-sealed and chained,
 with anchors: "Check now" verifies it, and it exports as JSONL or CSV. What the chain does not
 prove is in [`docs/SECURITY.md` section 8](docs/SECURITY.md#8-the-audit-log).
 
