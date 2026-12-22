@@ -19,6 +19,7 @@
 //! Nothing here executes anything from the depot. The version comes from
 //! `manifest.json`, never from `--version` (ADR-0023 point 2).
 
+use std::os::fd::AsFd as _;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
 
@@ -42,8 +43,16 @@ pub const CURRENT_LINK: &str = "current";
 /// could; a lock that is free is taken at the first try.
 const LOCK_TRIES: u32 = 8;
 
-/// The largest `manifest.json` the daemon reads.
-const MANIFEST_CAP: u64 = 1024 * 1024;
+/// The largest `manifest.json`, one limit for the writer and every reader: an
+/// install whose manifest a start would refuse fails at the install
+/// (GitHub #302).
+///
+/// The manifest names every file with its SHA-256, so it grows with their
+/// number: pi 1.11.0 brings about 16,300 files and 3.2 MB. 16 MiB leave the
+/// most entries a program tree may hold
+/// ([`super::adopt::MAX_PROGRAM_ENTRIES`]) 335 bytes each, of which a path
+/// gets about 260.
+pub(crate) const MANIFEST_CAP: u64 = 16 * 1024 * 1024;
 
 /// What the daemon wrote about one installed version (HUM-519 writes it).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,15 +257,21 @@ impl Depot {
 
     /// The manifest of `program/<version>/`, checked to name that version.
     fn manifest_of(&self, version: &str) -> Result<Manifest, Diagnostic> {
-        let manifest_path = self.program_dir().join(version).join(MANIFEST_FILE);
-        let manifest_meta = std::fs::symlink_metadata(&manifest_path)
-            .map_err(|_| self.not_installed(&format!("version {version} has no manifest.json")))?;
-        if !manifest_meta.is_file() || manifest_meta.len() > MANIFEST_CAP {
-            return Err(self.unusable(&manifest_path, "is not a regular file of at most 1 MiB"));
-        }
-        let text = std::fs::read_to_string(&manifest_path)
-            .map_err(|err| self.unusable(&manifest_path, &format!("cannot be read ({err})")))?;
-        let manifest: Manifest = serde_json::from_str(&text)
+        let dir = self.program_dir().join(version);
+        let manifest_path = dir.join(MANIFEST_FILE);
+        let missing = || self.not_installed(&format!("version {version} has no manifest.json"));
+        // Bounded whatever the file does meanwhile: no link, no FIFO, and
+        // never more than the limit in memory.
+        let opened = match super::adopt::open_dir(&dir) {
+            Ok(opened) => opened,
+            Err(rustix::io::Errno::NOENT) => return Err(missing()),
+            Err(err) => return Err(self.unusable(&dir, &format!("cannot be opened ({err})"))),
+        };
+        let bytes =
+            super::adopt::read_small(opened.as_fd(), Path::new(MANIFEST_FILE), MANIFEST_CAP)
+                .map_err(|what| self.unusable(&dir, &format!("cannot be used: {what}")))?
+                .ok_or_else(missing)?;
+        let manifest: Manifest = serde_json::from_slice(&bytes)
             .map_err(|err| self.unusable(&manifest_path, &format!("is not a manifest ({err})")))?;
         if manifest.version != version {
             return Err(self.unusable(

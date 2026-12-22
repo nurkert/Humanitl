@@ -73,6 +73,15 @@ section here and list their commits instead.
   as `/etc`, `/usr` or `/run`, stops the start with `SANDBOX_006`
   (#301).
 
+### Fixed
+
+- pi installed in isolation starts. Its package brings about 16,300 files, and
+  the list Humanitl writes about them was larger than what it read at a start,
+  so every session ended with `AGENT_013` although the install had reported
+  success. Installing and starting now share one limit of 16 MiB, and an
+  install beyond it fails with the reason. A pi that is already installed works
+  without installing it again (#302).
+
 ## [0.10.0] - 2026-12-22
 
 The way from a fresh install to a signed-in agent works again: a sign-in code
