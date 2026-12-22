@@ -72,6 +72,9 @@ Future<List<AgentUpdatesMode>> _pumpView(
   return chosen;
 }
 
+Future<void> _openHosts(WidgetTester tester) =>
+    _tap(tester, _key('onboarding-updates-details-toggle'));
+
 OnboardingView _readyWith(
   List<OnboardingAgent> agents, {
   OnboardingUpdates? updates = const OnboardingUpdates(value: 'off'),
@@ -183,6 +186,9 @@ void main() {
         tester.widget<Text>(_key('onboarding-updates-help')).data,
         _en.onboardingUpdatesOffHelp,
       );
+      // Die Hosts erst hinter „Details" (GitHub #274).
+      expect(_key('onboarding-updates-host-claude'), findsNothing);
+      await _openHosts(tester);
       expect(
         tester.widget<Text>(_key('onboarding-updates-host-claude')).data,
         _en.onboardingUpdatesHost('Claude Code', 'downloads.claude.ai'),
@@ -219,6 +225,7 @@ void main() {
           ),
         ]),
       );
+      await _openHosts(tester);
       expect(
         tester.widget<Text>(_key('onboarding-updates-host-pi')).data,
         _en.onboardingUpdatesNoHost('pi'),
@@ -241,6 +248,7 @@ void main() {
         ),
       );
       // Der gesperrte Wert installiert: die Hosts eines Updates stehen da.
+      await _openHosts(tester);
       expect(
         tester
             .widget<Text>(_key('onboarding-updates-install-host-opencode'))
@@ -380,6 +388,7 @@ void main() {
         tester.widget<Text>(_key('onboarding-updates-help')).data,
         _en.onboardingUpdatesOffHelp,
       );
+      await _openHosts(tester);
       expect(
         tester.widget<Text>(_key('onboarding-updates-host-alpha')).data,
         _en.onboardingUpdatesHost(
@@ -417,6 +426,7 @@ void main() {
       expect(_updateWrites(fake), <String>['notify']);
       await _tap(tester, _segment(_en.onboardingUpdatesInstall));
       expect(_updateWrites(fake), <String>['notify', 'install']);
+      await _openHosts(tester);
       expect(
         tester.widget<Text>(_key('onboarding-updates-install-host-alpha')).data,
         _en.onboardingUpdatesHost('Alpha', 'downloads.example.org'),

@@ -21,6 +21,7 @@ import '../../../core/ui/shell_glyph.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../../intercept/providers/flows.dart';
+import '../../onboarding/onboarding_queue.dart';
 import '../../sandbox/providers/sandbox_status_provider.dart';
 import '../../sandbox/sandbox_text.dart';
 import '../providers/session_status.dart';
@@ -138,7 +139,11 @@ class HeaderBar extends ConsumerWidget {
                 SizedBox(width: tokens.spacing.x2),
                 SettingsButton(onPressed: onSettings, focusNode: settingsFocus),
                 SizedBox(width: tokens.spacing.x3),
-                const WindowButtons(),
+                WindowButtons(
+                  // Noch wartende Installationen des Erstlaufs (#274).
+                  asksFirst: () =>
+                      ref.read(queueCloseQuestionProvider.notifier).ask(),
+                ),
               ],
             ),
           ),

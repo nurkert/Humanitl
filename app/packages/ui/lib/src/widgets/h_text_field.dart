@@ -92,6 +92,16 @@ class HTextField extends StatefulWidget {
   /// [onChanged] speist, damit er das bereinigte Ergebnis sieht.
   final List<TextInputFormatter> inputFormatters;
 
+  /// The room around the text under [tokens]: the line of `mono13` and this
+  /// room make the height of a small button beside the field.
+  static EdgeInsets paddingIn(HTokens tokens) {
+    final TextStyle line = tokens.typography.mono13;
+    return EdgeInsets.symmetric(
+      horizontal: tokens.spacing.x2,
+      vertical: (tokens.sizes.hitMin - line.fontSize! * line.height!) / 2,
+    );
+  }
+
   @override
   State<HTextField> createState() => _HTextFieldState();
 }
@@ -119,60 +129,62 @@ class _HTextFieldState extends State<HTextField> {
         );
     return HTheme.host(
       context,
-      Semantics(
-        textField: true,
-        label: widget.semanticsLabel,
-        enabled: enabled,
-        child: DefaultSelectionStyle(
-          cursorColor: tokens.colors.accent,
-          selectionColor: HColorDerivation.fade(tokens.colors.accent, 0.35),
-          child: shad.TextField(
-            controller: widget.controller,
-            focusNode: widget.focusNode,
-            autofocus: widget.autofocus,
-            enabled: enabled,
-            readOnly: !enabled,
-            style: style,
+      // Ein Knoten, damit das Feld selbst den Namen trägt (GitHub #274).
+      MergeSemantics(
+        child: Semantics(
+          textField: true,
+          label: widget.semanticsLabel,
+          enabled: enabled,
+          child: DefaultSelectionStyle(
             cursorColor: tokens.colors.accent,
-            maxLines: 1,
-            placeholder: hint.isEmpty
-                ? null
-                : Text(hint, style: style.tinted(tokens.colors.fg2)),
-            // Die Dekoration steht hier und nicht im `TextFieldTheme`, weil
-            // ein abgeschaltetes Feld eine andere Fläche trägt: `bg1` statt
-            // `bg2`. Deaktiviert heißt sichtbar deaktiviert (`docs/UX.md` 6).
-            decoration: BoxDecoration(
-              color: enabled ? tokens.colors.bg2 : tokens.colors.bg1,
-              borderRadius: HRadius.controlRadius,
-              border: Border.all(color: tokens.colors.line),
-            ),
-            padding: const EdgeInsets.symmetric(
-              horizontal: HSpace.x2,
-              vertical: HSpace.x1,
-            ),
-            // Der Filter steht **hinter** allen anderen, damit er den Text
-            // sieht, der am Ende im Feld steht.
-            inputFormatters: <TextInputFormatter>[
-              if (widget.digitsOnly) FilteringTextInputFormatter.digitsOnly,
-              ...widget.inputFormatters,
-              _probe,
-            ],
-            onChanged: _forward,
-            onSubmitted: widget.onSubmitted,
-            contextMenuBuilder: (BuildContext _, EditableTextState editable) =>
-                _hostMenu(
-                  tokens,
-                  // Der Builder der Bibliothek liest das Theme schon in dem
-                  // Kontext, den er bekommt (Plattform, schmale Web-Ansicht).
-                  // Der Kontext des Eintrags liegt über unserem Wrapper und
-                  // sieht es nicht (gemessen: „No Theme found in context“),
-                  // also läuft er in einem `Builder` darunter. Die Wahl der
-                  // Plattform bleibt bei der Bibliothek.
-                  Builder(
-                    builder: (BuildContext inner) =>
-                        shad.buildEditableTextContextMenu(inner, editable),
+            selectionColor: HColorDerivation.fade(tokens.colors.accent, 0.35),
+            child: shad.TextField(
+              controller: widget.controller,
+              focusNode: widget.focusNode,
+              autofocus: widget.autofocus,
+              enabled: enabled,
+              readOnly: !enabled,
+              style: style,
+              cursorColor: tokens.colors.accent,
+              maxLines: 1,
+              placeholder: hint.isEmpty
+                  ? null
+                  : ExcludeSemantics(
+                      child: Text(hint, style: style.tinted(tokens.colors.fg2)),
+                    ),
+              // Die Dekoration steht hier und nicht im `TextFieldTheme`, weil
+              // ein abgeschaltetes Feld eine andere Fläche trägt: `bg1` statt
+              // `bg2`. Deaktiviert heißt sichtbar deaktiviert (`docs/UX.md` 6).
+              decoration: BoxDecoration(
+                color: enabled ? tokens.colors.bg2 : tokens.colors.bg1,
+                borderRadius: HRadius.controlRadius,
+                border: Border.all(color: tokens.colors.line),
+              ),
+              padding: HTextField.paddingIn(tokens),
+              // Der Filter steht **hinter** allen anderen, damit er den Text
+              // sieht, der am Ende im Feld steht.
+              inputFormatters: <TextInputFormatter>[
+                if (widget.digitsOnly) FilteringTextInputFormatter.digitsOnly,
+                ...widget.inputFormatters,
+                _probe,
+              ],
+              onChanged: _forward,
+              onSubmitted: widget.onSubmitted,
+              contextMenuBuilder:
+                  (BuildContext _, EditableTextState editable) => _hostMenu(
+                    tokens,
+                    // Der Builder der Bibliothek liest das Theme schon in dem
+                    // Kontext, den er bekommt (Plattform, schmale Web-Ansicht).
+                    // Der Kontext des Eintrags liegt über unserem Wrapper und
+                    // sieht es nicht (gemessen: „No Theme found in context“),
+                    // also läuft er in einem `Builder` darunter. Die Wahl der
+                    // Plattform bleibt bei der Bibliothek.
+                    Builder(
+                      builder: (BuildContext inner) =>
+                          shad.buildEditableTextContextMenu(inner, editable),
+                    ),
                   ),
-                ),
+            ),
           ),
         ),
       ),

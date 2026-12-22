@@ -4,12 +4,13 @@
 /// its progress line, installed, signing in, ready. The installs run one
 /// after another without a click. A sign-in that needs the person opens in
 /// its row, in the form the agent declares: a code pasted from the browser,
-/// a device code with the address to open, or an API key; "Later" puts it
-/// off for that agent. A failed row says the cause in one line and offers
+/// a device code with the address to open, or an API key; "Sign in later"
+/// puts it off for that agent. A failed row says the cause in one line and offers
 /// "Try again" and, quieter, "Skip this agent" (GitHub #229): a skipped
 /// agent leaves the selection of this run, and its row stays and says so.
 /// The other rows go on. "Continue" is enabled as soon as one agent is
-/// ready, every sign-in was put off, or no agent is chosen any more.
+/// ready, every sign-in was put off, or no agent is chosen any more. One
+/// button is yellow at every moment, the next thing to do (GitHub #274).
 ///
 /// After a code went to the sign-in, the row checks until the agent is
 /// signed in or its run ended (GitHub #264). A sign-in run that ended
@@ -36,11 +37,13 @@ import '../../../core/ui/agents/agent_run_step.dart';
 import '../../../core/ui/agents/agent_sign_in_rejection.dart';
 import '../../../core/ui/agents/install_programs_fix.dart';
 import '../../../core/ui/secret_field.dart';
+import '../../../core/ui/stage/stage_frame.dart';
+import '../../../core/ui/stage/stage_steps.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../onboarding_callbacks.dart';
 import '../onboarding_view.dart';
-import 'onboarding_frame.dart';
+import 'agent_state.dart';
 import 'refusal_line.dart';
 
 /// The installs and sign-ins of the chosen agents.
@@ -62,53 +65,144 @@ class InstallScreen extends StatelessWidget {
         ? callbacks.onContinue
         : null;
     final List<OnboardingAgent> rows = view.installRows;
-    return OnboardingFrame(
-      step: OnboardingStep.install,
-      onPrimary: next,
+    // Genau ein gelber Knopf: die nächste Handlung (GitHub #274).
+    final String? due = _due(rows, canContinue: next != null);
+    // Nach dem Öffnen der App startet nur ein Klick mehr als den Lauf, der
+    // schon geht.
+    final VoidCallback? goOn =
+        rows.any((OnboardingAgent agent) => !agent.skipped && agent.held)
+        ? callbacks.onContinueInstalling
+        : null;
+    final bool goOnIsNext = goOn != null && due == null && next == null;
+    return StageFrame(
+      heading: StageHeading(
+        title: l10n.onboardingInstallTitle,
+        lead: l10n.onboardingInstallLead,
+      ),
+      // `Enter` drückt „Continue“ nur, solange es die nächste Handlung ist.
+      onPrimary: due != null
+          ? null
+          : goOnIsNext
+          ? goOn
+          : next,
       onBack: callbacks.onBack,
-      footer: OnboardingActions(
+      footer: StageActions(
         onBack: callbacks.onBack,
         primary: HButton(
           key: const Key('onboarding-primary'),
-          variant: HButtonVariant.primary,
+          variant: _variant(due == null && !goOnIsNext),
           size: HButtonSize.md,
           onPressed: next,
           child: Text(l10n.onboardingContinue),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          OnboardingHeading(
-            title: l10n.onboardingInstallTitle,
-            lead: l10n.onboardingInstallLead,
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.colors.bg1,
-              borderRadius: BorderRadius.circular(tokens.radii.card),
-              border: Border.all(color: tokens.colors.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                for (final OnboardingAgent agent in rows) ...<Widget>[
-                  if (agent != rows.first) const HHairline(),
-                  _ProgressRow(
-                    key: ValueKey<String>('onboarding-install-${agent.id}'),
-                    agent: agent,
-                    callbacks: callbacks,
-                    busy: view.busy,
-                  ),
+      child: StageInset(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (view.refusal case final Diagnostic refusal)
+              OnboardingRefusalLine(refusal: refusal),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.colors.bg1,
+                borderRadius: BorderRadius.circular(tokens.radii.card),
+                border: Border.all(color: tokens.colors.line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  for (final OnboardingAgent agent in rows) ...<Widget>[
+                    if (agent != rows.first) const HHairline(),
+                    _ProgressRow(
+                      key: ValueKey<String>('onboarding-install-${agent.id}'),
+                      agent: agent,
+                      callbacks: callbacks,
+                      busy: view.busy,
+                      due: agent.id == due,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+            if (goOn != null)
+              Padding(
+                padding: EdgeInsets.only(top: tokens.spacing.x4),
+                child: StageRingOnEdge(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: HButton(
+                      key: const Key('onboarding-install-go-on'),
+                      variant: _variant(goOnIsNext),
+                      onPressed: goOn,
+                      child: Text(l10n.onboardingContinueInstalling),
+                    ),
+                  ),
+                ),
+              ),
+            if (next != null)
+              if (_meanwhile(l10n, rows) case final String sentence)
+                Padding(
+                  padding: EdgeInsets.only(top: tokens.spacing.x4),
+                  child: Text(
+                    sentence,
+                    key: const Key('onboarding-install-meanwhile'),
+                    style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+                  ),
+                ),
+          ],
+        ),
       ),
     );
   }
 }
+
+/// What "Continue" means for the agents that are not done (GitHub #274): a
+/// running install belongs to the background service and ends there, and the
+/// app starts the next one as long as it is open. Null when nothing is open.
+String? _meanwhile(AppLocalizations l10n, List<OnboardingAgent> rows) {
+  String? running;
+  bool waiting = false;
+  for (final OnboardingAgent agent in rows) {
+    if (agent.skipped) {
+      continue;
+    }
+    if (agent.progress == OnboardingAgentProgress.installing) {
+      running ??= agent.name;
+    }
+    waiting |= agent.progress == OnboardingAgentProgress.waiting;
+  }
+  return switch ((running, waiting)) {
+    (final String name, true) => l10n.onboardingInstallMeanwhileBoth(name),
+    (final String name, false) => l10n.onboardingInstallMeanwhile(name),
+    (null, true) => l10n.onboardingInstallMeanwhileWaiting,
+    (null, false) => null,
+  };
+}
+
+/// The agent whose row holds the next action (GitHub #274), or null when that
+/// is "Continue". An open sign-in comes first, from top to bottom; a row that
+/// failed or whose sign-in ended comes next while "Continue" is not possible.
+String? _due(List<OnboardingAgent> rows, {required bool canContinue}) {
+  String? stuck;
+  for (final OnboardingAgent agent in rows) {
+    if (agent.skipped) {
+      continue;
+    }
+    if (agent.progress == OnboardingAgentProgress.signingIn &&
+        agent.signIn != null) {
+      return agent.id;
+    }
+    if (agent.progress == OnboardingAgentProgress.failed ||
+        agent.progress == OnboardingAgentProgress.signInEnded) {
+      stuck ??= agent.id;
+    }
+  }
+  return canContinue ? null : stuck;
+}
+
+/// Filled with the accent for the one next action, tinted for the others.
+HButtonVariant _variant(bool next) =>
+    next ? HButtonVariant.primary : HButtonVariant.secondary;
 
 /// One chosen or skipped agent and how far it got.
 class _ProgressRow extends StatelessWidget {
@@ -116,11 +210,15 @@ class _ProgressRow extends StatelessWidget {
     required this.agent,
     required this.callbacks,
     this.busy = false,
+    this.due = false,
     super.key,
   });
 
   final OnboardingAgent agent;
   final OnboardingCallbacks callbacks;
+
+  /// Whether this row holds the next action of the screen.
+  final bool due;
 
   /// A step waits for the background service; a new sign-in waits too.
   final bool busy;
@@ -155,9 +253,8 @@ class _ProgressRow extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: _StateMark(progress: progress, skipped: skipped),
+              MarkOnLine(
+                child: AgentStateMark(progress: progress, skipped: skipped),
               ),
               SizedBox(width: tokens.spacing.x3),
               Expanded(
@@ -172,10 +269,19 @@ class _ProgressRow extends StatelessWidget {
               SizedBox(width: tokens.spacing.x3),
               // Das Zustandswort steht rechtsbündig und nimmt höchstens
               // 200 Pixel; ein langes bricht um, statt den Namen zu kürzen.
-              ConstrainedBox(
+              // Zwei Pixel tiefer steht es auf der Grundlinie des Namens.
+              Container(
                 constraints: const BoxConstraints(maxWidth: 200),
+                margin: const EdgeInsets.only(top: 2),
                 child: Text(
-                  skipped ? l10n.onboardingRowSkipped : _word(l10n, progress),
+                  agentStateWord(
+                    l10n,
+                    progress,
+                    skipped: skipped,
+                    installed: agent.installed,
+                    interrupted: agent.interrupted,
+                    failure: agent.failure,
+                  ),
                   key: ValueKey<String>('$prefix-state'),
                   textAlign: TextAlign.end,
                   style: tokens.typography.ui12.tinted(
@@ -196,6 +302,7 @@ class _ProgressRow extends StatelessWidget {
               child: _Failure(
                 prefix: prefix,
                 agent: agent,
+                due: due,
                 failure: failure,
                 onRetry: callbacks.onRetry == null
                     ? null
@@ -218,6 +325,7 @@ class _ProgressRow extends StatelessWidget {
               child: _SignInEnded(
                 prefix: prefix,
                 agent: agent,
+                due: due,
                 onAgain: busy || callbacks.onSignInAgain == null
                     ? null
                     : () => callbacks.onSignInAgain!(agent.id),
@@ -242,6 +350,7 @@ class _ProgressRow extends StatelessWidget {
                   signIn: signIn,
                   callbacks: callbacks,
                   busy: busy,
+                  due: due,
                 ),
               ),
             ),
@@ -249,21 +358,6 @@ class _ProgressRow extends StatelessWidget {
       ),
     );
   }
-
-  static String _word(
-    AppLocalizations l10n,
-    OnboardingAgentProgress progress,
-  ) => switch (progress) {
-    OnboardingAgentProgress.waiting => l10n.onboardingRowWaiting,
-    OnboardingAgentProgress.installing => l10n.onboardingRowInstalling,
-    OnboardingAgentProgress.installed => l10n.onboardingRowInstalled,
-    OnboardingAgentProgress.signingIn => l10n.onboardingRowSigningIn,
-    OnboardingAgentProgress.ready => l10n.onboardingRowReady,
-    OnboardingAgentProgress.signInLater => l10n.onboardingRowSignInLater,
-    OnboardingAgentProgress.failed => l10n.onboardingRowFailed,
-    OnboardingAgentProgress.checking => l10n.onboardingRowChecking,
-    OnboardingAgentProgress.signInEnded => l10n.onboardingRowSignInEnded,
-  };
 }
 
 /// Content under the name, in line with it.
@@ -277,72 +371,12 @@ class _Indented extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     return Padding(
       padding: EdgeInsets.only(
-        left: 14 + tokens.spacing.x3,
+        left: tokens.sizes.tick + tokens.spacing.x3,
         top: tokens.spacing.x2,
       ),
       child: child,
     );
   }
-}
-
-/// The small mark in front of a row.
-class _StateMark extends StatelessWidget {
-  const _StateMark({required this.progress, required this.skipped});
-
-  final OnboardingAgentProgress progress;
-
-  /// A skipped row shows the ring of a row that waits, never the warning
-  /// of its failure: the person chose to leave it.
-  final bool skipped;
-
-  @override
-  Widget build(BuildContext context) {
-    final HTokens tokens = HTheme.of(context);
-    if (skipped) {
-      return _Dot(filled: false, color: tokens.colors.lineStrong);
-    }
-    return switch (progress) {
-      OnboardingAgentProgress.ready => HGlyphIcon(
-        HGlyph.check,
-        size: 14,
-        color: tokens.stateText.allowed,
-      ),
-      OnboardingAgentProgress.failed ||
-      OnboardingAgentProgress.signInEnded => HGlyphIcon(
-        HGlyph.triangleAlert,
-        size: 14,
-        color: tokens.stateText.error,
-      ),
-      OnboardingAgentProgress.waiting || OnboardingAgentProgress.signInLater =>
-        _Dot(filled: false, color: tokens.colors.lineStrong),
-      _ => _Dot(filled: true, color: tokens.colors.fg1),
-    };
-  }
-}
-
-/// A 14 px slot with a small round dot, filled or as a ring.
-class _Dot extends StatelessWidget {
-  const _Dot({required this.filled, required this.color});
-
-  final bool filled;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: 14,
-    child: Center(
-      child: SizedBox.square(
-        dimension: 8,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: filled ? color : null,
-            border: filled ? null : Border.all(color: color, width: 1.5),
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 /// The progress line of a running install, with a thin bar when the
@@ -408,6 +442,7 @@ class _Failure extends StatelessWidget {
   const _Failure({
     required this.prefix,
     required this.agent,
+    required this.due,
     required this.failure,
     required this.onRetry,
     required this.onSkip,
@@ -415,6 +450,7 @@ class _Failure extends StatelessWidget {
 
   final String prefix;
   final OnboardingAgent agent;
+  final bool due;
   final Diagnostic? failure;
   final VoidCallback? onRetry;
   final VoidCallback? onSkip;
@@ -440,40 +476,68 @@ class _Failure extends StatelessWidget {
               textKey: ValueKey<String>('$prefix-rejected'),
             ),
           ),
+        if (agent.interrupted)
+          Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacing.x2),
+            child: Text(
+              l10n.onboardingInstallInterrupted,
+              key: ValueKey<String>('$prefix-interrupted'),
+              style: tokens.typography.ui12.tinted(tokens.colors.fg0),
+            ),
+          ),
         if (failure != null)
           Padding(
             padding: EdgeInsets.only(bottom: tokens.spacing.x2),
             child: OnboardingReason(
               diagnostic: failure,
               keyName: '$prefix-cause',
+              subject: agent.name,
               style: tokens.typography.ui12,
+              // Bei einem Befund zu Node.js stehen statt des allgemeinen
+              // Grunds die beiden Versionen da (GitHub #274): Titel, Versionen
+              // und Schritt sagen zusammen alles, und nichts zweimal.
+              cause: nodeCause(failure, l10n),
+              // Fehlen Programme dieses Rechners, steht der Befehl, der sie
+              // installiert, vor „Try again" (GitHub #267); ist sein Node.js
+              // zu alt, steht dort der Ausweg (GitHub #307).
+              step: installStepFix(failure) == null
+                  ? null
+                  : InstallProgramsFix(
+                      finding: failure,
+                      keyPrefix: prefix,
+                      versions: false,
+                      surfaceOnEdge: true,
+                    ),
             ),
           ),
-        // Fehlen Programme dieses Rechners, steht der Befehl, der sie
-        // installiert, vor „Try again" (GitHub #267); ist sein Node.js zu
-        // alt, stehen dort beide Versionen und der Ausweg (GitHub #307).
-        if (failure != null && installStepFix(failure) != null)
-          Padding(
-            padding: EdgeInsets.only(bottom: tokens.spacing.x2),
-            child: InstallProgramsFix(finding: failure, keyPrefix: prefix),
+        StageRingOnEdge(
+          child: Wrap(
+            spacing: tokens.spacing.x3,
+            runSpacing: tokens.spacing.x2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              HButton(
+                key: ValueKey<String>('$prefix-retry'),
+                variant: _variant(due),
+                onPressed: onRetry,
+                semanticsLabel: l10n.controlFor(
+                  l10n.onboardingRetry,
+                  agent.name,
+                ),
+                child: Text(l10n.onboardingRetry),
+              ),
+              HButton(
+                key: ValueKey<String>('$prefix-skip'),
+                variant: HButtonVariant.ghost,
+                onPressed: onSkip,
+                semanticsLabel: l10n.controlFor(
+                  l10n.onboardingSkipAgent,
+                  agent.name,
+                ),
+                child: Text(l10n.onboardingSkipAgent),
+              ),
+            ],
           ),
-        Wrap(
-          spacing: tokens.spacing.x3,
-          runSpacing: tokens.spacing.x2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            HButton(
-              key: ValueKey<String>('$prefix-retry'),
-              onPressed: onRetry,
-              child: Text(l10n.onboardingRetry),
-            ),
-            HButton(
-              key: ValueKey<String>('$prefix-skip'),
-              variant: HButtonVariant.ghost,
-              onPressed: onSkip,
-              child: Text(l10n.onboardingSkipAgent),
-            ),
-          ],
         ),
       ],
     );
@@ -481,12 +545,13 @@ class _Failure extends StatelessWidget {
 }
 
 /// A sign-in run that ended without a sign-in (GitHub #264): why, in the
-/// person's language, a new sign-in, and the quieter "Later" and "Skip this
+/// person's language, a new sign-in, and the quieter "Sign in later" and "Skip this
 /// agent". The row never holds the screen: Continue follows the others.
 class _SignInEnded extends StatelessWidget {
   const _SignInEnded({
     required this.prefix,
     required this.agent,
+    required this.due,
     required this.onAgain,
     required this.onLater,
     required this.onSkip,
@@ -494,6 +559,7 @@ class _SignInEnded extends StatelessWidget {
 
   final String prefix;
   final OnboardingAgent agent;
+  final bool due;
   final VoidCallback? onAgain;
   final VoidCallback? onLater;
   final VoidCallback? onSkip;
@@ -505,6 +571,9 @@ class _SignInEnded extends StatelessWidget {
     final OnboardingSignInEnd end =
         agent.signInEnd ?? OnboardingSignInEnd.expired;
     final AgentSignInRejection? rejection = agent.rejection;
+    final String again = end == OnboardingSignInEnd.withoutLogin
+        ? l10n.onboardingRetry
+        : l10n.onboardingSignInAgain;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -527,6 +596,8 @@ class _SignInEnded extends StatelessWidget {
                       l10n.onboardingSignInEndedCancelled,
                     OnboardingSignInEnd.beforeCode =>
                       l10n.onboardingSignInEndedBeforeCode,
+                    OnboardingSignInEnd.interrupted =>
+                      l10n.onboardingSignInInterrupted,
                     OnboardingSignInEnd.withoutLogin =>
                       l10n.onboardingSignInEndedWithoutLogin(agent.name),
                   },
@@ -534,33 +605,41 @@ class _SignInEnded extends StatelessWidget {
                   style: tokens.typography.ui12.tinted(tokens.colors.fg0),
                 ),
         ),
-        Wrap(
-          spacing: tokens.spacing.x3,
-          runSpacing: tokens.spacing.x2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            HButton(
-              key: ValueKey<String>('$prefix-sign-in-again'),
-              onPressed: onAgain,
-              child: Text(
-                end == OnboardingSignInEnd.withoutLogin
-                    ? l10n.onboardingRetry
-                    : l10n.onboardingSignInAgain,
+        StageRingOnEdge(
+          child: Wrap(
+            spacing: tokens.spacing.x3,
+            runSpacing: tokens.spacing.x2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              HButton(
+                key: ValueKey<String>('$prefix-sign-in-again'),
+                variant: _variant(due),
+                onPressed: onAgain,
+                semanticsLabel: l10n.controlFor(again, agent.name),
+                child: Text(again),
               ),
-            ),
-            HButton(
-              key: ValueKey<String>('$prefix-later'),
-              variant: HButtonVariant.ghost,
-              onPressed: onLater,
-              child: Text(l10n.onboardingSignInLater),
-            ),
-            HButton(
-              key: ValueKey<String>('$prefix-skip'),
-              variant: HButtonVariant.ghost,
-              onPressed: onSkip,
-              child: Text(l10n.onboardingSkipAgent),
-            ),
-          ],
+              HButton(
+                key: ValueKey<String>('$prefix-later'),
+                variant: HButtonVariant.ghost,
+                onPressed: onLater,
+                semanticsLabel: l10n.controlFor(
+                  l10n.onboardingSignInLater,
+                  agent.name,
+                ),
+                child: Text(l10n.onboardingSignInLater),
+              ),
+              HButton(
+                key: ValueKey<String>('$prefix-skip'),
+                variant: HButtonVariant.ghost,
+                onPressed: onSkip,
+                semanticsLabel: l10n.controlFor(
+                  l10n.onboardingSkipAgent,
+                  agent.name,
+                ),
+                child: Text(l10n.onboardingSkipAgent),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -575,6 +654,7 @@ class _SignInPanel extends StatefulWidget {
     required this.signIn,
     required this.callbacks,
     this.busy = false,
+    this.due = false,
     super.key,
   });
 
@@ -586,6 +666,9 @@ class _SignInPanel extends StatefulWidget {
   /// A step waits for the background service; "Sign in again" waits too.
   final bool busy;
 
+  /// Whether the next action of the screen is in this panel.
+  final bool due;
+
   @override
   State<_SignInPanel> createState() => _SignInPanelState();
 }
@@ -595,6 +678,20 @@ class _SignInPanelState extends State<_SignInPanel> {
 
   /// True while a value is being handed over; a second press waits.
   bool _sending = false;
+
+  /// Whether the field holds something to hand over.
+  bool _filled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _input.addListener(() {
+      final bool filled = _input.text.trim().isNotEmpty;
+      if (filled != _filled) {
+        setState(() => _filled = filled);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -636,19 +733,32 @@ class _SignInPanelState extends State<_SignInPanel> {
     final TextStyle address = tokens.typography.mono12.tinted(
       tokens.colors.fg0,
     );
-    final Widget later = HButton(
+    final Widget laterBeside = HButton(
       key: ValueKey<String>('$prefix-later'),
       variant: HButtonVariant.ghost,
       onPressed: callbacks.onSignInLater == null
           ? null
           : () => callbacks.onSignInLater!(id),
+      semanticsLabel: l10n.controlFor(
+        l10n.onboardingSignInLater,
+        widget.agent.name,
+      ),
       child: Text(l10n.onboardingSignInLater),
     );
+    // Erst die Seite öffnen, dann den Code übergeben; ein Schlüssel hat
+    // keine Seite (GitHub #274).
+    final bool handOver =
+        widget.due && (_filled || signIn.flow == AgentLoginFlow.apiKey);
     final Widget open = HButton(
       key: ValueKey<String>('$prefix-open'),
+      variant: _variant(widget.due && !handOver),
       onPressed: callbacks.onOpenSignInPage == null
           ? null
           : () => callbacks.onOpenSignInPage!(id),
+      semanticsLabel: l10n.controlFor(
+        l10n.onboardingSignInOpen,
+        widget.agent.name,
+      ),
       child: Text(l10n.onboardingSignInOpen),
     );
     Widget actions(List<Widget> children) => Padding(
@@ -659,17 +769,29 @@ class _SignInPanelState extends State<_SignInPanel> {
         children: children,
       ),
     );
+    // Allein in seiner Zeile steht das Wort auf der Kante von Knopf und Feld
+    // darüber; seine Fläche reicht in den Rand der Tafel.
+    final Widget later = actions(<Widget>[laterBeside]);
     Widget field(Widget input, String submitLabel) => Padding(
       padding: EdgeInsets.only(top: tokens.spacing.x2),
       child: Row(
         children: <Widget>[
           // `Enter` im Feld schickt das Feld ab; der Rahmen lässt die Taste
           // durch, solange ein Textfeld den Fokus hat.
-          Expanded(child: input),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: HFocusRing.width,
+              ),
+              child: input,
+            ),
+          ),
           SizedBox(width: tokens.spacing.x2),
           HButton(
             key: ValueKey<String>('$prefix-submit'),
+            variant: _variant(handOver),
             onPressed: _sending ? null : () => unawaited(_submit()),
+            semanticsLabel: l10n.controlFor(submitLabel, widget.agent.name),
             child: Text(submitLabel),
           ),
         ],
@@ -699,6 +821,7 @@ class _SignInPanelState extends State<_SignInPanel> {
           child: OnboardingReason(
             diagnostic: refused,
             keyName: '$prefix-hand-over-cause',
+            subject: widget.agent.name,
             style: tokens.typography.ui12,
           ),
         ),
@@ -726,18 +849,24 @@ class _SignInPanelState extends State<_SignInPanel> {
               child: OnboardingReason(
                 diagnostic: refused,
                 keyName: '$prefix-hand-over-cause',
+                subject: widget.agent.name,
                 style: tokens.typography.ui12,
               ),
             ),
           actions(<Widget>[
             HButton(
               key: ValueKey<String>('$prefix-sign-in-again'),
+              variant: _variant(widget.due),
               onPressed: widget.busy || callbacks.onSignInAgain == null
                   ? null
                   : () => callbacks.onSignInAgain!(id),
+              semanticsLabel: l10n.controlFor(
+                l10n.onboardingSignInAgain,
+                widget.agent.name,
+              ),
               child: Text(l10n.onboardingSignInAgain),
             ),
-            later,
+            laterBeside,
           ]),
         ],
       AgentLoginFlow.deviceCode => <Widget>[
@@ -754,7 +883,7 @@ class _SignInPanelState extends State<_SignInPanel> {
           key: ValueKey<String>('$prefix-address'),
           style: address,
         ),
-        actions(<Widget>[open, later]),
+        actions(<Widget>[open, laterBeside]),
       ],
       AgentLoginFlow.apiKey => <Widget>[
         Text(l10n.onboardingSignInKeyLead(widget.agent.name), style: lead),
@@ -762,14 +891,17 @@ class _SignInPanelState extends State<_SignInPanel> {
           SecretField(
             inputKey: ValueKey<String>('$prefix-input'),
             controller: _input,
-            semanticsLabel: l10n.onboardingSignInKeyHint,
+            semanticsLabel: l10n.controlFor(
+              l10n.onboardingSignInKeyHint,
+              widget.agent.name,
+            ),
             hint: l10n.onboardingSignInKeyHint,
             onSubmitted: (_) => unawaited(_submit()),
           ),
           l10n.onboardingSignInKeySave,
         ),
         ...notes,
-        actions(<Widget>[later]),
+        later,
       ],
       // Ein Code aus dem Browser, und jede Form, die dieser Build nicht
       // kennt: die Seite öffnen und einfügen, was sie zeigt.
@@ -789,26 +921,45 @@ class _SignInPanelState extends State<_SignInPanel> {
           HTextField(
             key: ValueKey<String>('$prefix-input'),
             controller: _input,
-            semanticsLabel: l10n.onboardingSignInCodeHint,
+            semanticsLabel: l10n.controlFor(
+              l10n.onboardingSignInCodeHint,
+              widget.agent.name,
+            ),
             hint: l10n.onboardingSignInCodeHint,
             onSubmitted: (_) => unawaited(_submit()),
           ),
           l10n.onboardingSignInSubmit,
         ),
         ...notes,
-        actions(<Widget>[later]),
+        later,
       ],
     };
+    final double overhang = HButtonSize.sm.paddingIn(tokens);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.colors.bg2,
         borderRadius: BorderRadius.circular(tokens.radii.card),
       ),
       child: Padding(
-        padding: EdgeInsets.all(tokens.spacing.x3),
+        padding: EdgeInsets.fromLTRB(
+          tokens.spacing.x3 - overhang,
+          tokens.spacing.x3,
+          tokens.spacing.x3,
+          tokens.spacing.x3,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: body,
+          children: <Widget>[
+            // Text nimmt denselben Platz wie der Fokusring der Controls,
+            // damit alles auf einer Kante steht.
+            for (final Widget part in body)
+              Padding(
+                padding: EdgeInsets.only(
+                  left: identical(part, later) ? 0 : overhang,
+                ),
+                child: part is Text ? StageInset(child: part) : part,
+              ),
+          ],
         ),
       ),
     );

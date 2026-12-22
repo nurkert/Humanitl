@@ -10,6 +10,10 @@
 ///   sandbox, `CONFIG_003`, `UNIMPLEMENTED`, `IPC_006`) or any other
 ///   refusal: the start window as before, without a banner.
 ///
+/// An answer that did not come in time is asked for again once the
+/// connection is back, and an empty window that lasts says that it waits
+/// (GitHub #274).
+///
 /// "Continue without setup" (`onboardingDeferredProvider`) shows the start
 /// window for this run of the app although `finished` is empty.
 ///
@@ -30,19 +34,24 @@ import '../../core/domain/domain.dart';
 import '../../core/ipc/connection.dart';
 import '../../core/ipc/onboarding_provider.dart';
 import '../../core/ui/project_request.dart';
+import '../../core/ui/stage/stage_waiting.dart';
 import '../../core/ui/ui.dart';
 import '../../core/ui/work_dir_picker.dart';
 import 'onboarding_controller.dart';
 import 'onboarding_flow.dart';
 import 'onboarding_session.dart';
+import 'widgets/close_question.dart';
 
 /// The flow or [child], the start window.
 class OnboardingGate extends ConsumerWidget {
   /// Creates the gate in front of [child].
-  const OnboardingGate({required this.child, super.key});
+  const OnboardingGate({required this.child, this.onCloseWindow, super.key});
 
   /// The start window.
   final Widget child;
+
+  /// Closes the window, once the person confirmed it.
+  final VoidCallback? onCloseWindow;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -51,15 +60,20 @@ class OnboardingGate extends ConsumerWidget {
       onboardingStatusProvider,
     );
     if (session != null) {
-      return OnboardingHost(session: session);
+      return OnboardingHost(session: session, onCloseWindow: onCloseWindow);
     }
     // „Ohne Einrichtung weiter": bis zum nächsten Start der Anwendung das
     // Startfenster.
     if (ref.watch(onboardingDeferredProvider)) {
       return child;
     }
+    ref.listen<bool>(linkLiveProvider, (bool? before, bool now) {
+      if (now && before == false && status.hasError) {
+        ref.invalidate(onboardingStatusProvider);
+      }
+    });
     if (!status.hasValue && !status.hasError) {
-      return ColoredBox(color: HTheme.of(context).colors.bg0);
+      return const _FirstRead();
     }
     final OnboardingStatus? answer = status.isLoading ? null : status.value;
     if (answer != null && answer.finished == null) {
@@ -72,22 +86,84 @@ class OnboardingGate extends ConsumerWidget {
           }
         }),
       );
-      return OnboardingHost(session: OnboardingSession(status: answer));
+      return OnboardingHost(
+        session: ref.read(onboardingControllerProvider.notifier).first(answer),
+        onCloseWindow: onCloseWindow,
+      );
     }
     return child;
   }
 }
 
+/// The window before the first answer: empty, and after a while the word that
+/// the app waits.
+class _FirstRead extends StatefulWidget {
+  const _FirstRead();
+
+  @override
+  State<_FirstRead> createState() => _FirstReadState();
+}
+
+class _FirstReadState extends State<_FirstRead> {
+  bool _late = false;
+  late final Timer _timer = Timer(onboardingLateAfter, () {
+    setState(() => _late = true);
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _timer;
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: HTheme.of(context).colors.bg0,
+    child: _late ? const Center(child: StageWaitingLine()) : null,
+  );
+}
+
 /// The flow of [session], every choice wired to [OnboardingController].
-class OnboardingHost extends ConsumerWidget {
+class OnboardingHost extends ConsumerStatefulWidget {
   /// Creates the host.
-  const OnboardingHost({required this.session, super.key});
+  const OnboardingHost({required this.session, this.onCloseWindow, super.key});
 
   /// The walk to show.
   final OnboardingSession session;
 
+  /// See [OnboardingGate.onCloseWindow].
+  final VoidCallback? onCloseWindow;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OnboardingHost> createState() => _OnboardingHostState();
+}
+
+class _OnboardingHostState extends ConsumerState<OnboardingHost> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () => ref.read(onboardingControllerProvider.notifier).look(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final OnboardingSession session = widget.session;
     final OnboardingController flow = ref.read(
       onboardingControllerProvider.notifier,
     );
@@ -99,10 +175,15 @@ class OnboardingHost extends ConsumerWidget {
       }
     });
     final bool afterFinish = session.finished;
-    return ColoredBox(
+    // Steht die Verbindung nicht, sagt es das Banner darüber.
+    final OnboardingView view = ref.watch(linkLiveProvider)
+        ? session.view
+        : session.copyWith(waiting: false).view;
+    final Widget screen = ColoredBox(
+      isAntiAlias: false,
       color: HTheme.of(context).colors.bg0,
       child: OnboardingFlow(
-        view: session.view,
+        view: view,
         callbacks: OnboardingCallbacks(
           onSetUp: flow.setUp,
           onSkip: () => unawaited(flow.skip()),
@@ -113,6 +194,7 @@ class OnboardingHost extends ConsumerWidget {
           onChooseLevel: flow.chooseLevel,
           onUseAgent: flow.useAgent,
           onAgentSource: flow.agentSource,
+          onContinueInstalling: flow.continueInstalling,
           onRetry: flow.retry,
           onSkipAgent: flow.skipAgent,
           onSignInLater: flow.later,
@@ -128,6 +210,20 @@ class OnboardingHost extends ConsumerWidget {
               unawaited(flow.chooseUpdates(mode)),
         ),
       ),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        screen,
+        if (session.closing)
+          CloseQuestion(
+            running: view.installing,
+            waiting: view.installsFollow,
+            last: view.step == OnboardingStep.ready,
+            onStay: flow.stayOpen,
+            onClose: () => widget.onCloseWindow?.call(),
+          ),
+      ],
     );
   }
 

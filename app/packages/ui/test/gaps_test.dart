@@ -886,13 +886,18 @@ void main() {
             final String where =
                 '${tokens.brightness.name} enabled=$enabled value=$value';
             if (!enabled) {
-              // Deaktiviert heißt sichtbar deaktiviert: `fg2`, die Stufe, die
-              // `docs/UX.md` 6 dafür freihält.
-              expect(border, tokens.colors.fg2, reason: where);
+              // Leer schwächer als ein wählbares (GitHub #274), angehakt
+              // so grau wie seine Fläche.
+              expect(
+                border,
+                value ? tokens.colors.fg2 : tokens.colors.lineStrong,
+                reason: where,
+              );
             } else if (value) {
               expect(border, tokens.colors.accentFill, reason: where);
             } else {
-              expect(border, tokens.colors.lineStrong, reason: where);
+              // 3:1, denn der Rand ist sein ganzes Zeichen.
+              expect(border, tokens.colors.fg2, reason: where);
             }
             expect(
               border,

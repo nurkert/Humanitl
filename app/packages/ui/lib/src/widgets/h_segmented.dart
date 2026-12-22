@@ -5,7 +5,9 @@ import '../theme/h_theme.dart';
 import '../theme/shadcn_theme.dart';
 import '../tokens/spacing.dart';
 import '../tokens/tokens.dart';
+import '../tokens/typography.dart';
 import 'h_control.dart';
+import 'h_focus_ring.dart';
 import 'h_hairline.dart';
 
 /// Eine Wahlmöglichkeit in [HSegmented] oder [HChoiceChips].
@@ -57,8 +59,37 @@ class HSegmented<T> extends StatelessWidget {
     required this.selected,
     required this.onSelect,
     this.enabled = true,
+    this.fitWidth,
     super.key,
   });
+
+  /// Die Breite, in die die Reihe passen muss (GitHub #274): Sind die Wörter
+  /// zusammen breiter, stehen die Segmente untereinander. Null lässt sie
+  /// nebeneinander. Der Aufrufer nennt sie, weil ein `LayoutBuilder` hier
+  /// jede Reihe unter `IntrinsicWidth` bräche.
+  final double? fitWidth;
+
+  /// Die Breite der Reihe mit [options] nebeneinander.
+  double _rowWidth(BuildContext context, HTokens tokens) {
+    double width = 2 * HSize.hairline + (options.length - 1) * HSize.hairline;
+    for (final HSegmentOption<T> option in options) {
+      final TextPainter painter = TextPainter(
+        text: TextSpan(
+          text: option.label,
+          style: DefaultTextStyle.of(context).style
+              .merge(tokens.typography.ui12.medium),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      width += painter.width + 2 * (HSpace.x2 + HFocusRing.width);
+      if (option.leading != null) {
+        width += tokens.sizes.tick + tokens.spacing.x1;
+      }
+      painter.dispose();
+    }
+    return width;
+  }
 
   /// Die Wahlmöglichkeiten in der Reihenfolge, in der sie stehen.
   final List<HSegmentOption<T>> options;
@@ -74,14 +105,28 @@ class HSegmented<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final double? fitWidth = this.fitWidth;
+    final bool vertical =
+        fitWidth != null && _rowWidth(context, tokens) > fitWidth;
     return HTheme.host(
       context,
       _HSegmentFrame(
-        child: Row(
+        // Ein `Flex` für beide Richtungen: Der Fokus eines Segments bleibt,
+        // wenn die Reihe umbricht.
+        child: Flex(
+          direction: vertical ? Axis.vertical : Axis.horizontal,
+          crossAxisAlignment: vertical
+              ? CrossAxisAlignment.stretch
+              : CrossAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             for (int i = 0; i < options.length; i++) ...<Widget>[
-              if (i > 0) const HHairline(vertical: true, length: HSize.hitMin),
+              if (i > 0)
+                HHairline(
+                  vertical: !vertical,
+                  length: vertical ? null : tokens.sizes.hitMin,
+                ),
               HSegment<T>(
                 option: options[i],
                 selected: options[i].value == selected,

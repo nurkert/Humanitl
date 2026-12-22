@@ -274,13 +274,14 @@ The group header is a row and keeps the row rule: in the 28 px action slot it sh
 
 ### 3.6 The caution tape
 
-Humanitl is the barrier at which the traffic stops. Its sign is a yellow-and-black caution tape: diagonal stripes in brand yellow (`HColors.accent`) and `HColors.onAccent` that run evenly sideways (`HCautionTape`, HUM-260). It is the only element of the program that runs endlessly, and may therefore only stand where it means something.
+Humanitl is the barrier at which the traffic stops. Its sign is a yellow-and-black caution tape: diagonal stripes in brand yellow (`HColors.accent`) and `HColors.onAccent` that run evenly sideways (`HCautionTape`, HUM-260). Besides the ASCII fist behind the first-run flow (#274) it is the only element of the program that runs endlessly, and may therefore only stand where it means something.
 
-**Where it stands.** In exactly three places:
+**Where it stands.** In exactly four places:
 
 1. **Above the queue, as long as at least one request waits for a decision.** Four pixels high (`HSize.cautionTape`) below the header of the queue pane. It comes with the first request that waits for a decision and goes with the last. The barrier stands as long as someone is waiting at it.
 2. **As the indeterminate progress indicator of the network search in setup** ("search running"), as long as the search is running. There it replaces the hairline that used to run back and forth, and says the same thing: it is working, without claiming a progress level.
 3. **Across the full width of the window, directly under the header, while decisions are paused** (HUM-407, 4.11). In every section and above the floating terminal, as long as the pause lasts. Here the barrier is open, and the tape says so: something is not as it should be, and the work goes on. The pill in the header says the same in words ("Decisions PAUSED"), so the tape is never the only channel. Without a connection it is gone, because nobody knows then whether a pause holds.
+4. **On the edge of the rail in the first-run flow** (#274), upright and still, over its full height. There it introduces the barrier the rest of the program is about. It never runs there, because nothing waits at it yet.
 
 **Where it never stands.**
 
@@ -288,7 +289,7 @@ Humanitl is the barrier at which the traffic stops. Its sign is a yellow-and-bla
 - Never as a state indicator. The tape does not show *how many* are waiting or *which*; counters, rail and glyph do that. It may never be the only channel of a statement: whoever does not see it loses nothing that is not in the counter in the queue header.
 - Never as a control. It takes no focus, has no semantics (`ExcludeSemantics`) and reacts to no pointer. That it is yellow like the accent is the brand, not an invitation to touch (3.3, rule 8); that is why it always carries the black stripes as well and never an accent surface alone.
 - Never in a state colour and never in a colour that changes per theme. It is a tape, not a token of the ladder; in the light theme it is the same yellow and black as in the dark.
-- Never in a third place without this section naming it. A tape on every corner is wallpaper.
+- Never in another place without this section naming it. A tape on every corner is wallpaper.
 
 **How it runs.** Linearly, one period (16 px, one yellow and one black stripe) in `HMotion.cautionTape` (1200 ms), so about 13 px per second: you see that it is running, and it does not pull at the eye. Seamless: a shift of one period draws the same image as none. Its place is always reserved, even without the tape — the hairline then stands there —, so that nothing below it jumps when it comes or goes (2.8). It does not rebuild while running, but only paints its own pixels behind a `RepaintBoundary`; without a cause it is not in the tree and has no ticker, and in an invisible section its ticker falls silent via `TickerMode`.
 

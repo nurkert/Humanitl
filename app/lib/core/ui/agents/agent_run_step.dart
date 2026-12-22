@@ -12,9 +12,9 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../domain/domain.dart';
 import '../ui.dart';
-import '../../../l10n/l10n.dart';
 
 /// The sentence of [step] in the language of [l10n]; null when this build
 /// does not know its key or a value its sentence needs is missing.
@@ -70,7 +70,7 @@ class AgentRunProgressLine extends StatelessWidget {
           (localized != null
                   ? tokens.typography.ui12
                   : tokens.typography.mono11)
-              .tinted(tokens.colors.fg2),
+              .tinted(tokens.colors.fg1),
     );
   }
 }

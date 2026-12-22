@@ -1,8 +1,8 @@
 /// Screen 3 of the first-run flow (GitHub #190): which agents to use.
 ///
-/// One row per known agent: its name, one line about it, where it is now,
-/// and the box "Use". Nothing is preselected except agents found on this
-/// computer. A chosen agent that is not installed says that it will be
+/// One tile per known agent, two beside each other where they fit (GitHub
+/// #274): a box with its name, one line about it and where it is now.
+/// Nothing is preselected except agents found on this computer. A chosen agent that is not installed says that it will be
 /// installed in isolation; one found on this computer offers the quiet
 /// choice between that program and a separate copy in isolation. Where an
 /// install in isolation cannot happen on this system, one line says why and
@@ -12,12 +12,13 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ui/equal_rows.dart';
 import '../../../core/ui/isolation_level_cards.dart';
+import '../../../core/ui/stage/stage_frame.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../onboarding_callbacks.dart';
 import '../onboarding_view.dart';
-import 'onboarding_frame.dart';
 import 'refusal_line.dart';
 
 /// The choice of the agents.
@@ -37,11 +38,11 @@ class AgentsScreen extends StatelessWidget {
     final AppLocalizations l10n = context.l10n;
     final VoidCallback? next = view.busy ? null : callbacks.onContinue;
     final Diagnostic? refusal = view.refusal;
-    return OnboardingFrame(
-      step: OnboardingStep.agents,
+    return StageFrame(
+      heading: StageHeading(title: l10n.onboardingAgentsTitle),
       onPrimary: next,
       onBack: callbacks.onBack,
-      footer: OnboardingActions(
+      footer: StageActions(
         onBack: callbacks.onBack,
         primary: HButton(
           key: const Key('onboarding-primary'),
@@ -55,28 +56,68 @@ class AgentsScreen extends StatelessWidget {
           ),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          OnboardingHeading(title: l10n.onboardingAgentsTitle),
-          if (refusal != null) OnboardingRefusalLine(refusal: refusal),
-          for (final OnboardingAgent agent in view.agents) ...<Widget>[
-            if (agent != view.agents.first) SizedBox(height: tokens.spacing.x2),
-            _AgentRow(
-              key: ValueKey<String>('onboarding-agent-${agent.id}'),
-              agent: agent,
-              callbacks: callbacks,
+      child: StageInset(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (refusal != null) OnboardingRefusalLine(refusal: refusal),
+            _TileGrid(
+              tiles: <Widget>[
+                for (final OnboardingAgent agent in view.agents)
+                  _AgentTile(
+                    key: ValueKey<String>('onboarding-agent-${agent.id}'),
+                    agent: agent,
+                    callbacks: callbacks,
+                  ),
+              ],
             ),
+            // Was „Weiter" ohne Agenten heißt (GitHub #269).
+            if (view.chosenAgents.isEmpty)
+              Padding(
+                padding: EdgeInsets.only(top: tokens.spacing.x4),
+                child: Text(
+                  l10n.onboardingNoAgentLater,
+                  key: const Key('onboarding-agents-none'),
+                  style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+                ),
+              ),
           ],
-        ],
+        ),
       ),
     );
   }
 }
 
-/// One agent: name, line, state, "Use", and what the choice means.
-class _AgentRow extends StatelessWidget {
-  const _AgentRow({required this.agent, required this.callbacks, super.key});
+/// The tiles, two in a row and equally tall, or one below the other where
+/// two would be too narrow for a German sentence.
+class _TileGrid extends StatelessWidget {
+  const _TileGrid({required this.tiles});
+
+  final List<Widget> tiles;
+
+  /// The least width of a tile beside another.
+  static const double tileMinWidth = 280;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    // So weit wie zwei Stufenkarten, die für ihren Fokusring je Seite
+    // [HFocusRing.width] freihalten.
+    final double gap = tokens.spacing.x2 + 2 * HFocusRing.width;
+    // Eine größere Schrift braucht mehr Breite.
+    return EqualRows(
+      columns: 2,
+      minWidth: MediaQuery.textScalerOf(context).scale(tileMinWidth),
+      gap: gap,
+      children: tiles,
+    );
+  }
+}
+
+/// One agent: the box with its name, its line, its state, and what the
+/// choice means.
+class _AgentTile extends StatelessWidget {
+  const _AgentTile({required this.agent, required this.callbacks, super.key});
 
   final OnboardingAgent agent;
 
@@ -93,120 +134,119 @@ class _AgentRow extends StatelessWidget {
         agent.presence == OnboardingAgentPresence.onThisComputer &&
         agent.installableInIsolation;
     final String? note = _note(l10n);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.colors.bg1,
-        borderRadius: BorderRadius.circular(tokens.radii.card),
-        border: Border.all(
-          color: agent.selected ? tokens.colors.lineStrong : tokens.colors.line,
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          tokens.spacing.x4,
-          tokens.spacing.x3,
-          tokens.spacing.x3,
-          tokens.spacing.x3,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Wrap(
-                        spacing: tokens.spacing.x3,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: <Widget>[
-                          Text(
-                            agent.name,
-                            key: ValueKey<String>('$prefix-name'),
-                            style: tokens.typography.ui13.medium.tinted(
-                              tokens.colors.fg0,
-                            ),
-                          ),
-                          Text(
-                            _presence(l10n),
-                            key: ValueKey<String>('$prefix-presence'),
-                            style: tokens.typography.ui12.tinted(
-                              agent.presence ==
-                                      OnboardingAgentPresence.notInstalled
-                                  ? tokens.colors.fg2
-                                  : tokens.colors.fg1,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (about.isNotEmpty) ...<Widget>[
-                        SizedBox(height: tokens.spacing.x1),
-                        Text(
-                          about,
-                          key: ValueKey<String>('$prefix-about'),
-                          style: tokens.typography.ui12.tinted(
-                            tokens.colors.fg1,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                SizedBox(width: tokens.spacing.x3),
-                // Das Kästchen legt seine Beschriftung in ein `Expanded`;
-                // `IntrinsicWidth` gibt ihm die Breite, die es braucht.
-                IntrinsicWidth(
-                  child: HCheckbox(
+    final TextStyle line = tokens.typography.ui12.tinted(tokens.colors.fg1);
+    void toggle() => callbacks.onUseAgent?.call(agent.id, !agent.selected);
+    // Eine Gruppe je Kachel: `Tab` geht erst durch alles, was zu einem
+    // Agenten gehört, und dann zum nächsten.
+    return FocusTraversalGroup(
+      child: MouseRegion(
+        cursor: agent.choosable ? SystemMouseCursors.click : MouseCursor.defer,
+        // Die ganze Kachel nimmt den Zeiger; Taste und Vorleser haben das
+        // Kästchen, ein zweiter Halt sagte dasselbe noch einmal.
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: agent.choosable ? toggle : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: agent.selected
+                  ? isolationCardSelectedFill(tokens)
+                  : tokens.colors.bg1,
+              borderRadius: BorderRadius.circular(tokens.radii.card),
+              border: Border.all(
+                color: agent.selected
+                    ? tokens.colors.accent
+                    : tokens.colors.line,
+              ),
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                tokens.spacing.x4,
+                tokens.spacing.x2,
+                tokens.spacing.x4,
+                tokens.spacing.x3,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  HCheckbox(
                     key: ValueKey<String>('$prefix-use'),
-                    label: l10n.onboardingAgentUse,
+                    label: agent.name,
                     value: agent.selected,
                     enabled: agent.choosable,
                     onChanged: (bool use) =>
                         callbacks.onUseAgent?.call(agent.id, use),
                   ),
-                ),
-              ],
-            ),
-            if (offerSource) ...<Widget>[
-              SizedBox(height: tokens.spacing.x2),
-              _SourceChoice(
-                prefix: prefix,
-                source: agent.source,
-                onSelect: (OnboardingAgentSource source) =>
-                    callbacks.onAgentSource?.call(agent.id, source),
-              ),
-            ],
-            if (note != null) ...<Widget>[
-              SizedBox(height: tokens.spacing.x2),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
                   Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: HGlyphIcon(
-                      HGlyph.info,
-                      size: 12,
-                      color: tokens.colors.fg2,
+                    // Unter dem Namen, nicht unter dem Kästchen.
+                    padding: EdgeInsets.only(
+                      left: tokens.sizes.tick + tokens.spacing.x2 + 2,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        if (about.isNotEmpty)
+                          Text(
+                            about,
+                            key: ValueKey<String>('$prefix-about'),
+                            style: line,
+                          ),
+                        SizedBox(height: tokens.spacing.x2),
+                        // „Wird in Isolation installiert" sagt mit, dass der
+                        // Agent noch fehlt; beides untereinander ließe die
+                        // Kachel beim Anhaken wachsen.
+                        if (!_installs)
+                          Text(
+                            _presence(l10n),
+                            key: ValueKey<String>('$prefix-presence'),
+                            style: line,
+                          ),
+                        if (note != null)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: _installs ? 0 : tokens.spacing.x1,
+                            ),
+                            child: Text(
+                              note,
+                              key: ValueKey<String>('$prefix-note'),
+                              style: _installs
+                                  ? line.tinted(tokens.colors.fg0)
+                                  : line,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                  SizedBox(width: tokens.spacing.x2),
-                  Expanded(
-                    child: Text(
-                      note,
-                      key: ValueKey<String>('$prefix-note'),
-                      style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+                  if (offerSource) ...<Widget>[
+                    SizedBox(height: tokens.spacing.x1),
+                    // Der Ring steht auf der Kante des Namens; den Rest der
+                    // Einrückung bringt der Knopf mit.
+                    Padding(
+                      padding: EdgeInsets.only(left: tokens.spacing.x4 - 4),
+                      child: _SourceChoice(
+                        prefix: prefix,
+                        agent: agent.name,
+                        source: agent.source,
+                        onSelect: (OnboardingAgentSource source) =>
+                            callbacks.onAgentSource?.call(agent.id, source),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
   }
+
+  /// Whether going on installs this agent in isolation.
+  bool get _installs =>
+      agent.isolationUnavailable == null &&
+      agent.selected &&
+      agent.willInstall &&
+      agent.presence == OnboardingAgentPresence.notInstalled;
 
   String _presence(AppLocalizations l10n) => switch (agent.presence) {
     OnboardingAgentPresence.onThisComputer => l10n.onboardingAgentFound,
@@ -241,12 +281,7 @@ class _AgentRow extends StatelessWidget {
       };
       return works == null ? why : '$why $works';
     }
-    if (agent.selected &&
-        agent.willInstall &&
-        agent.presence == OnboardingAgentPresence.notInstalled) {
-      return l10n.onboardingAgentWillInstall;
-    }
-    return null;
+    return _installs ? l10n.onboardingAgentWillInstall : null;
   }
 }
 
@@ -256,21 +291,32 @@ class _AgentRow extends StatelessWidget {
 class _SourceChoice extends StatelessWidget {
   const _SourceChoice({
     required this.prefix,
+    required this.agent,
     required this.source,
     required this.onSelect,
   });
 
   final String prefix;
+  final String agent;
   final OnboardingAgentSource source;
   final ValueChanged<OnboardingAgentSource> onSelect;
 
+  static String _word(AppLocalizations l10n, OnboardingAgentSource source) =>
+      switch (source) {
+        OnboardingAgentSource.onThisComputer => l10n.onboardingAgentSourceHost,
+        OnboardingAgentSource.inIsolation =>
+          l10n.onboardingAgentSourceIsolation,
+      };
+
   @override
   Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        for (final OnboardingAgentSource option in OnboardingAgentSource.values)
+        for (final OnboardingAgentSource option
+            in OnboardingAgentSource.values) ...<Widget>[
           Semantics(
             inMutuallyExclusiveGroup: true,
             checked: option == source,
@@ -279,14 +325,26 @@ class _SourceChoice extends StatelessWidget {
               variant: HButtonVariant.ghost,
               leading: _Ring(selected: option == source),
               onPressed: () => onSelect(option),
-              child: Text(switch (option) {
-                OnboardingAgentSource.onThisComputer =>
-                  l10n.onboardingAgentSourceHost,
-                OnboardingAgentSource.inIsolation =>
-                  l10n.onboardingAgentSourceIsolation,
-              }),
+              semanticsLabel: l10n.controlFor(_word(l10n, option), agent),
+              child: Text(_word(l10n, option)),
             ),
           ),
+          // Warum jemand das wählen würde, unter dem Wort der Wahl.
+          if (option == OnboardingAgentSource.inIsolation)
+            Padding(
+              padding: EdgeInsets.only(
+                left:
+                    HButtonSize.sm.paddingIn(tokens) +
+                    tokens.sizes.tick +
+                    tokens.spacing.x2,
+              ),
+              child: Text(
+                l10n.onboardingAgentSourceIsolationWhy,
+                key: ValueKey<String>('$prefix-source-why'),
+                style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+              ),
+            ),
+        ],
       ],
     );
   }
@@ -302,7 +360,7 @@ class _Ring extends StatelessWidget {
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
     return SizedBox.square(
-      dimension: 12,
+      dimension: tokens.sizes.tick - 2,
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,

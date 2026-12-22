@@ -12,6 +12,9 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../ui.dart';
@@ -60,10 +63,18 @@ Future<FistCells> isolateFistRenderer(
 /// fails is reported to [FlutterError.reportError] and leaves the fist empty;
 /// the screen around it goes on.
 ///
-/// **It stops when nobody sees it.** Without [turnDuration], under
+/// **It stops when nobody looks.** Without [turnDuration], under
 /// [HReducedMotion], below a [TickerMode] that is off and while the window is
-/// hidden or minimised there is no timer; the last picture stays. Under
-/// reduced motion that is the picture at [turn].
+/// not in front there is no timer; the last picture stays. Under reduced
+/// motion that is the picture at [turn]. With [restAfter] it also rests once
+/// neither pointer nor key was used for that long, and goes on with the next
+/// touch.
+///
+/// **It stands still without a graphics card.** A frame of the engine paints
+/// the whole window again, not the fist alone. With software rendering that
+/// takes most of a processor core even at a few pictures a second, so once
+/// [slowFrames] frames took longer than [slowRaster] at the median, the fist
+/// keeps the picture it shows.
 ///
 /// Decorative: no semantics and no pointer events.
 class AsciiFist extends StatefulWidget {
@@ -73,7 +84,10 @@ class AsciiFist extends StatefulWidget {
     this.turn = 0,
     this.turnDuration,
     this.opacity = 1,
+    this.tint,
+    this.glyphScale = 1,
     this.renderer = isolateFistRenderer,
+    this.restAfter,
     super.key,
   }) : assert(rows > 0, 'a picture needs rows'),
        assert(opacity >= 0 && opacity <= 1, 'opacity lies between 0 and 1');
@@ -91,12 +105,35 @@ class AsciiFist extends StatefulWidget {
   /// How strongly it is painted, from 0 to 1.
   final double opacity;
 
+  /// A colour laid over every tone of the model, as strong as its alpha says;
+  /// null keeps the tones. At low [opacity] the dark browns of the shading
+  /// read as grey; a wash of the brand yellow keeps them warm, and the
+  /// density of the glyphs still carries the shading.
+  final Color? tint;
+
+  /// The size of a glyph in its cell. Above 1 the glyphs close the gap
+  /// between two lines, which otherwise reads as a scan line; what leaves the
+  /// cell is cut.
+  final double glyphScale;
+
   /// Computes the pictures. A widget test passes its own: an isolate needs
   /// real time, and a widget test runs on a fake clock.
   final FistRenderer renderer;
 
+  /// How long without a pointer or a key until it rests, at most twice as
+  /// long; null never rests.
+  final Duration? restAfter;
+
+  /// Frames measured before the fist decides whether this machine can carry
+  /// it. The first [slowFrames] do not count: they build the shaders.
+  static const int slowFrames = 8;
+
+  /// What a frame may take on the way to the screen. A graphics card needs a
+  /// millisecond or two, software rendering forty and more.
+  static const Duration slowRaster = Duration(milliseconds: 20);
+
   /// Pictures per second at most.
-  static const int maxFramesPerSecond = 30;
+  static const int maxFramesPerSecond = 12;
 
   /// Pictures per turn at most: three degrees from one to the next.
   static const int maxFramesPerTurn = 120;
@@ -133,6 +170,16 @@ class AsciiFistState extends State<AsciiFist> {
   /// computed until the set changes.
   bool _failed = false;
 
+  /// Fires every [AsciiFist.restAfter] while the fist turns, and rests it
+  /// when nothing was touched since the last time.
+  Timer? _rest;
+  bool _touched = false;
+  bool _resting = false;
+
+  /// The raster times of the frames while it turns, in microseconds.
+  final List<int> _raster = <int>[];
+  bool _slow = false;
+
   /// Cells in [_frames] together.
   int _cached = 0;
 
@@ -159,11 +206,64 @@ class AsciiFistState extends State<AsciiFist> {
       },
     );
     _frames = _emptyTurn();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.addHandler(_onKey);
+    SchedulerBinding.instance.addTimingsCallback(_onTimings);
   }
 
-  /// A window without focus (`inactive`) is still on screen.
+  void _onPointer(PointerEvent event) => _touch();
+
+  bool _onKey(KeyEvent event) {
+    _touch();
+    return false;
+  }
+
+  void _touch() {
+    _touched = true;
+    if (_resting) {
+      _resting = false;
+      _sync();
+    }
+  }
+
+  void _onTimings(List<FrameTiming> timings) {
+    for (final FrameTiming timing in timings) {
+      addRasterTime(timing.rasterDuration);
+    }
+  }
+
+  /// Takes the time one frame took to reach the screen, and stops the fist
+  /// for good when this machine paints too slowly to carry it.
+  @visibleForTesting
+  void addRasterTime(Duration time) {
+    if (_slow || _timer == null) {
+      return;
+    }
+    _raster.add(time.inMicroseconds);
+    if (_raster.length < 2 * AsciiFist.slowFrames) {
+      return;
+    }
+    final List<int> counted = _raster.sublist(AsciiFist.slowFrames)..sort();
+    _raster.removeRange(AsciiFist.slowFrames, _raster.length);
+    if (counted[counted.length ~/ 2] > AsciiFist.slowRaster.inMicroseconds) {
+      _slow = true;
+      _sync();
+    }
+  }
+
+  void _restIfUntouched() {
+    if (!_touched) {
+      _resting = true;
+      _sync();
+    }
+    _touched = false;
+  }
+
+  /// Only a window in front: one without focus (`inactive`) is on screen, but
+  /// the person works elsewhere.
   static bool _isVisible(AppLifecycleState? state) => switch (state) {
-    null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+    null || AppLifecycleState.resumed => true,
+    AppLifecycleState.inactive ||
     AppLifecycleState.hidden ||
     AppLifecycleState.paused ||
     AppLifecycleState.detached => false,
@@ -202,6 +302,9 @@ class AsciiFistState extends State<AsciiFist> {
   @override
   void dispose() {
     _stop();
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
     _lifecycle.dispose();
     _shown.dispose();
     super.dispose();
@@ -247,6 +350,8 @@ class AsciiFistState extends State<AsciiFist> {
   void _stop() {
     _timer?.cancel();
     _timer = null;
+    _rest?.cancel();
+    _rest = null;
   }
 
   /// Starts or stops the timer to match the widget, the motion setting and
@@ -257,6 +362,8 @@ class AsciiFistState extends State<AsciiFist> {
         _model != null &&
         !_failed &&
         _visible &&
+        !_resting &&
+        !_slow &&
         _frames.length > 1 &&
         !reduced &&
         TickerMode.valuesOf(context).enabled;
@@ -272,6 +379,9 @@ class AsciiFistState extends State<AsciiFist> {
         widget.turnDuration! ~/ _frames.length,
         (_) => _advance(),
       );
+      if (widget.restAfter case final Duration after) {
+        _rest ??= Timer.periodic(after, (_) => _restIfUntouched());
+      }
     }
     _show();
   }
@@ -389,6 +499,8 @@ class AsciiFistState extends State<AsciiFist> {
                         model: model,
                         cells: _shown,
                         opacity: widget.opacity,
+                        tint: widget.tint,
+                        glyphScale: widget.glyphScale,
                         devicePixelRatio:
                             MediaQuery.maybeDevicePixelRatioOf(context) ?? 1,
                       ),
@@ -401,18 +513,31 @@ class AsciiFistState extends State<AsciiFist> {
   }
 }
 
+/// The colours of [model] as `0xRRGGBB` under [tint].
+List<int> tintedTones(FistModel model, Color? tint) => tint == null
+    ? model.colours
+    : <int>[
+        for (final int tone in model.colours)
+          Color.alphaBlend(tint, Color(0xFF000000 | tone)).toARGB32() &
+              0xFFFFFF,
+      ];
+
 /// Owns the glyph atlas of the painter, which has to be disposed of.
 class _FistCanvas extends StatefulWidget {
   const _FistCanvas({
     required this.model,
     required this.cells,
     required this.opacity,
+    required this.tint,
+    required this.glyphScale,
     required this.devicePixelRatio,
   });
 
   final FistModel model;
   final ValueListenable<FistCells?> cells;
   final double opacity;
+  final Color? tint;
+  final double glyphScale;
   final double devicePixelRatio;
 
   @override
@@ -435,6 +560,8 @@ class _FistCanvasState extends State<_FistCanvas> {
       model: widget.model,
       cells: widget.cells,
       opacity: widget.opacity,
+      tint: widget.tint,
+      glyphScale: widget.glyphScale,
       devicePixelRatio: widget.devicePixelRatio,
       atlas: _atlas,
     ),
@@ -445,12 +572,13 @@ class _FistCanvasState extends State<_FistCanvas> {
 class _GlyphAtlas {
   ui.Image? _image;
   Size _cell = Size.zero;
+  double _scale = 1;
 
-  /// The image for glyph cells of [cell] device pixels, drawn anew only when
-  /// that size changes.
-  ui.Image of(List<String> ramp, Size cell) {
+  /// The image for glyph cells of [cell] device pixels with glyphs of
+  /// [scale], drawn anew only when one of them changes.
+  ui.Image of(List<String> ramp, Size cell, double scale) {
     final ui.Image? kept = _image;
-    if (kept != null && _cell == cell) {
+    if (kept != null && _cell == cell && _scale == scale) {
       return kept;
     }
     kept?.dispose();
@@ -458,7 +586,7 @@ class _GlyphAtlas {
     final Canvas canvas = Canvas(recorder);
     final TextStyle style = HType.monoBase.copyWith(
       color: const Color(0xFFFFFFFF),
-      fontSize: cell.width / HSize.monoAdvance,
+      fontSize: scale * cell.width / HSize.monoAdvance,
       height: 1,
       letterSpacing: 0,
     );
@@ -487,6 +615,7 @@ class _GlyphAtlas {
     );
     picture.dispose();
     _cell = cell;
+    _scale = scale;
     return _image = image;
   }
 
@@ -498,6 +627,8 @@ class _FistPainter extends CustomPainter {
     required this.model,
     required this.cells,
     required this.opacity,
+    required this.tint,
+    required this.glyphScale,
     required this.devicePixelRatio,
     required this.atlas,
   }) : super(repaint: cells);
@@ -505,6 +636,8 @@ class _FistPainter extends CustomPainter {
   final FistModel model;
   final ValueListenable<FistCells?> cells;
   final double opacity;
+  final Color? tint;
+  final double glyphScale;
   final double devicePixelRatio;
   final _GlyphAtlas atlas;
 
@@ -533,6 +666,7 @@ class _FistPainter extends CustomPainter {
       }
     }
     final int alpha = (opacity * 255).round() << 24;
+    final List<int> tones = tintedTones(model, tint);
     final Float32List transforms = Float32List(drawn * 4);
     final Float32List sources = Float32List(drawn * 4);
     final Int32List colours = Int32List(drawn);
@@ -550,12 +684,12 @@ class _FistPainter extends CustomPainter {
         sources[4 * at] = index * glyph.width;
         sources[4 * at + 2] = (index + 1) * glyph.width;
         sources[4 * at + 3] = glyph.height;
-        colours[at] = alpha | model.colours[now.tones[cell]];
+        colours[at] = alpha | tones[now.tones[cell]];
         at++;
       }
     }
     canvas.drawRawAtlas(
-      atlas.of(model.ramp, glyph),
+      atlas.of(model.ramp, glyph, glyphScale),
       transforms,
       sources,
       colours,
@@ -570,5 +704,7 @@ class _FistPainter extends CustomPainter {
       oldDelegate.model != model ||
       oldDelegate.cells != cells ||
       oldDelegate.opacity != opacity ||
+      oldDelegate.tint != tint ||
+      oldDelegate.glyphScale != glyphScale ||
       oldDelegate.devicePixelRatio != devicePixelRatio;
 }

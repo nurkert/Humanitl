@@ -339,6 +339,7 @@ class HSizeTokens {
     this.paneMinContext = HSize.paneMinContext,
     this.paneRatio = HSize.paneRatio,
     this.terminalStrip = HSize.terminalStrip,
+    this.tick = HSize.tick,
   });
 
   /// The sizes of the design direction.
@@ -397,4 +398,7 @@ class HSizeTokens {
 
   /// Size of the title strip of the floating terminal without room (HUM-315).
   final Size terminalStrip;
+
+  /// Side of the box of a checkbox and of the round mark of a choice.
+  final double tick;
 }

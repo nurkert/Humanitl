@@ -97,6 +97,15 @@ class GrpcDaemonClient implements DaemonClient {
   /// same number for the same reason (`cmd/doctor.rs::PROBE_TIMEOUT`).
   static const Duration probeCallTimeout = Duration(seconds: 35);
 
+  /// Deadline of `Onboarding`.
+  ///
+  /// Longer than [callTimeout] because the answer searches every sandbox
+  /// backend and asks every agent on this computer, and `finish` does it
+  /// before and after it writes. While an agent is being installed that took
+  /// more than five seconds on a machine with two cores, and the first run
+  /// ended in "Background service not reachable" (GitHub #274).
+  static const Duration onboardingCallTimeout = Duration(seconds: 30);
+
   /// True when the app expects `humanitld --fake` on the socket.
   final bool fake;
 
@@ -749,7 +758,11 @@ class GrpcDaemonClient implements DaemonClient {
 
   @override
   Future<OnboardingStatus?> onboarding(OnboardingOp op) async {
-    final CallOptions options = await _options(timeout: callTimeout);
+    final CallOptions options = await _options(
+      timeout: callTimeout > onboardingCallTimeout
+          ? callTimeout
+          : onboardingCallTimeout,
+    );
     try {
       final pb.OnboardingStatus status = await _stub.onboarding(
         op.toProto(),

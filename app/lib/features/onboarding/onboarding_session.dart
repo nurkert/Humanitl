@@ -13,6 +13,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../../core/domain/domain.dart';
+import 'onboarding_runs.dart';
 import 'onboarding_status_view.dart';
 import 'onboarding_view.dart';
 
@@ -68,8 +69,12 @@ final class OnboardingSession {
     this.handOverRefusals = const <String, Diagnostic>{},
     this.relogin = const <String>{},
     this.starting = const <String, int>{},
+    this.interrupted = const <String>{},
+    this.held = const <String>{},
     this.refusal,
     this.busy = false,
+    this.waiting = false,
+    this.closing = false,
     this.finished = false,
     this.updates,
     this.updatesWriting = false,
@@ -149,11 +154,29 @@ final class OnboardingSession {
   /// [signInStartReads] reads have passed.
   final Map<String, int> starting;
 
-  /// Why the background service refused the last step.
+  /// The agents whose install or sign-in this flow started and the answer
+  /// knows no more, without a result ([interruptedIn], GitHub #274). They
+  /// start again only on a click.
+  final Set<String> interrupted;
+
+  /// The agents nothing is started for until a click: every one of a walk
+  /// that opening the app took up beside a running install (GitHub #274).
+  final Set<String> held;
+
+  /// Why the background service refused the last step, or the last read of
+  /// the runs.
   final Diagnostic? refusal;
 
   /// True while a step waits for the background service.
   final bool busy;
+
+  /// True while the background service has not answered for a while
+  /// (GitHub #274): the flow stays where it is and says so.
+  final bool waiting;
+
+  /// True while the flow asks whether to close the app although agents are
+  /// still being installed (GitHub #274).
+  final bool closing;
 
   /// True once `finish` was taken: the flow then never sends it again.
   final bool finished;
@@ -198,9 +221,13 @@ final class OnboardingSession {
     Map<String, Diagnostic>? handOverRefusals,
     Set<String>? relogin,
     Map<String, int>? starting,
+    Set<String>? interrupted,
+    Set<String>? held,
     Diagnostic? refusal,
     bool clearRefusal = false,
     bool? busy,
+    bool? waiting,
+    bool? closing,
     bool? finished,
     AgentUpdatesMode? updates,
     bool? updatesWriting,
@@ -224,8 +251,12 @@ final class OnboardingSession {
     handOverRefusals: handOverRefusals ?? this.handOverRefusals,
     relogin: relogin ?? this.relogin,
     starting: starting ?? this.starting,
+    interrupted: interrupted ?? this.interrupted,
+    held: held ?? this.held,
     refusal: refusal ?? (clearRefusal ? null : this.refusal),
     busy: busy ?? this.busy,
+    waiting: waiting ?? this.waiting,
+    closing: closing ?? this.closing,
     finished: finished ?? this.finished,
     updates: updates ?? this.updates,
     updatesWriting: updatesWriting ?? this.updatesWriting,
@@ -263,6 +294,7 @@ final class OnboardingSession {
           : refusal,
       levelBlocked: levelBlocked,
       busy: busy,
+      waiting: waiting,
       updates: switch (base.updates) {
         final OnboardingUpdates answer => OnboardingUpdates(
           // Unter einer Sperre gilt der gesperrte Wert der Antwort, nie
@@ -306,7 +338,8 @@ final class OnboardingSession {
     // und bietet einen neuen an, statt still auf „Installiert" stehen zu
     // bleiben. Nach „Erneut anmelden" wartet sie, bis der neue Lauf da ist.
     final AgentMaintenance? run = answer?.maintenance;
-    final bool signedIn = answer?.signedIn ?? false;
+    final bool signedIn = signInDone(answer);
+    final bool gone = interrupted.contains(id) && !(run?.running ?? false);
     // Fand die Übergabe keinen Lauf mehr, endet die Anmeldung auch dann,
     // wenn die Antwort gar keinen Lauf mehr nennt.
     final bool loginEnded =
@@ -315,6 +348,7 @@ final class OnboardingSession {
                 run.task == AgentRunTask.login &&
                 !run.running &&
                 run.state != AgentRunState.failed) ||
+            gone ||
             (handOver == OnboardingHandOver.lost && !(run?.running ?? false)));
     final OnboardingAgentProgress progress = switch (agent.progress) {
       _ when onHost => OnboardingAgentProgress.ready,
@@ -350,8 +384,15 @@ final class OnboardingSession {
         OnboardingAgentProgress.waiting,
       OnboardingAgentProgress.installed when loginEnded =>
         OnboardingAgentProgress.signInEnded,
+      OnboardingAgentProgress.waiting when gone =>
+        OnboardingAgentProgress.failed,
       final OnboardingAgentProgress other => other,
     };
+    final bool waitsForClick =
+        held.contains(id) &&
+        (progress == OnboardingAgentProgress.waiting ||
+            (progress == OnboardingAgentProgress.installed &&
+                loginRunFlows.contains(flow)));
     return OnboardingAgent(
       id: id,
       name: agent.name,
@@ -373,6 +414,7 @@ final class OnboardingSession {
           : null,
       signInEnd: progress == OnboardingAgentProgress.signInEnded
           ? switch (handOver) {
+              _ when gone => OnboardingSignInEnd.interrupted,
               OnboardingHandOver.checking ||
               OnboardingHandOver.notTaken ||
               OnboardingHandOver.rejected => OnboardingSignInEnd.withoutLogin,
@@ -403,6 +445,9 @@ final class OnboardingSession {
           agent.failure,
       installed: agent.installed,
       skipped: skip,
+      interrupted:
+          gone && progress == OnboardingAgentProgress.failed && refused == null,
+      held: waitsForClick,
       versionCheckHosts: agent.versionCheckHosts,
       updateHosts: agent.updateHosts,
     );

@@ -116,8 +116,8 @@ class HCheckbox extends StatelessWidget {
                           // `false` heraus. Dann malte sie den Zweig
                           // `!enabled ? colorScheme.muted` und damit **jedes**
                           // nicht angehakte Kästchen in `bg2`, also in der
-                          // Farbe eines toten. Deaktiviert heißt hier `fg2`,
-                          // und das steht unten in [borderColor].
+                          // Farbe eines toten. Was hier gilt, steht unten in
+                          // [borderColor].
                           enabled: true,
                           // Die Farben stehen hier und nicht nur im
                           // `CheckboxTheme`, weil ein abgeschaltetes Kästchen
@@ -126,11 +126,14 @@ class HCheckbox extends StatelessWidget {
                           activeColor: enabled
                               ? tokens.colors.accentFill
                               : tokens.colors.fg2,
+                          // Der Rand eines leeren Kästchens ist sein ganzes
+                          // Zeichen: 3:1, solange man es anfassen kann, und
+                          // schwächer, wenn nicht (GitHub #274).
                           borderColor: enabled
-                              ? tokens.colors.lineStrong
-                              : tokens.colors.fg2,
+                              ? tokens.colors.fg2
+                              : tokens.colors.lineStrong,
                           backgroundColor: const Color(0x00000000),
-                          size: HSize.tick,
+                          size: tokens.sizes.tick,
                           borderRadius: HRadius.badgeRadius,
                         ),
                       ),

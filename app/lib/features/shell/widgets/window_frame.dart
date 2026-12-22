@@ -100,9 +100,21 @@ EdgeInsets titleBarPadding(BuildContext context, double horizontal) {
 /// and maximize, but GTK 3 cannot tell which one does, and guessing from
 /// environment variables hides working buttons on desktops nobody listed
 /// (HUM-255).
+///
+/// In front of a flow that is worked with the keyboard ([inTabOrder] false,
+/// GitHub #274) `Tab` passes them by, so that no step ends on "Close"; a
+/// pointer and assistive technology reach them as before, and the keyboard
+/// has the window manager's own ways.
 class WindowButtons extends ConsumerWidget {
   /// Creates the three buttons.
-  const WindowButtons({super.key});
+  const WindowButtons({this.inTabOrder = true, this.asksFirst, super.key});
+
+  /// Whether `Tab` stops at the buttons.
+  final bool inTabOrder;
+
+  /// Called before "Close" closes; true keeps the window, because the screen
+  /// asks first.
+  final bool Function()? asksFirst;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -112,7 +124,7 @@ class WindowButtons extends ConsumerWidget {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     WindowPort window() => ref.read(desktopPortsProvider).window;
-    return Row(
+    final Widget row = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         _WindowButton(
@@ -135,9 +147,17 @@ class WindowButtons extends ConsumerWidget {
           key: const Key('window-close'),
           glyph: HGlyph.close,
           label: l10n.shellWindowClose,
-          onPressed: () => window().close(),
+          onPressed: () {
+            if (!(asksFirst?.call() ?? false)) {
+              window().close();
+            }
+          },
         ),
       ],
+    );
+    return FocusTraversalGroup(
+      descendantsAreTraversable: inTabOrder,
+      child: row,
     );
   }
 }
@@ -151,7 +171,13 @@ class WindowButtons extends ConsumerWidget {
 /// and the shell never shows two bars.
 class WindowBar extends StatelessWidget {
   /// Creates the bar.
-  const WindowBar({super.key});
+  const WindowBar({this.inTabOrder = true, this.asksFirst, super.key});
+
+  /// See [WindowButtons.inTabOrder].
+  final bool inTabOrder;
+
+  /// See [WindowButtons.asksFirst].
+  final bool Function()? asksFirst;
 
   @override
   Widget build(BuildContext context) {
@@ -162,7 +188,12 @@ class WindowBar extends StatelessWidget {
       child: WindowDragArea(
         child: Padding(
           padding: titleBarPadding(context, tokens.spacing.x3),
-          child: const Row(children: <Widget>[Spacer(), WindowButtons()]),
+          child: Row(
+            children: <Widget>[
+              const Spacer(),
+              WindowButtons(inTabOrder: inTabOrder, asksFirst: asksFirst),
+            ],
+          ),
         ),
       ),
     );
@@ -172,7 +203,18 @@ class WindowBar extends StatelessWidget {
 /// [child] below a [WindowBar], filling the rest of the window.
 class WindowFramed extends StatelessWidget {
   /// Frames [child].
-  const WindowFramed({required this.child, super.key});
+  const WindowFramed({
+    required this.child,
+    this.inTabOrder = true,
+    this.asksFirst,
+    super.key,
+  });
+
+  /// See [WindowButtons.inTabOrder].
+  final bool inTabOrder;
+
+  /// See [WindowButtons.asksFirst].
+  final bool Function()? asksFirst;
 
   /// The screen below the bar.
   final Widget child;
@@ -180,7 +222,7 @@ class WindowFramed extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: <Widget>[
-      const WindowBar(),
+      WindowBar(inTabOrder: inTabOrder, asksFirst: asksFirst),
       Expanded(child: child),
     ],
   );

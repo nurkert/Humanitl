@@ -1,8 +1,9 @@
 /// The three isolation levels as cards, each with one sentence (GitHub #156).
 ///
-/// Always three cards, from the weakest level to the strongest: the name of
-/// the level, the backends that give it on this computer as the second
-/// detail, the card sentence of the glossary, and small state words. Where a
+/// Three cards, or the ones the surface asks for
+/// ([IsolationLevelCards.levels]), from the weakest level to the strongest:
+/// the name of the level, the backends that give it on this computer as the
+/// second detail, the card sentence of the glossary, and small state words. Where a
 /// level cannot be had, one quiet line says why, with the fix of the
 /// background service.
 ///
@@ -19,12 +20,16 @@
 /// features draw it and no feature imports another one (ARCHITECTURE 5).
 library;
 
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
+import '../../l10n/l10n.dart';
 import '../domain/domain.dart';
 import '../shortcuts/shortcut_catalog.dart';
-import '../../l10n/l10n.dart';
 import 'details_disclosure.dart';
+import 'equal_rows.dart';
 import 'fix_control.dart';
 import 'ui.dart';
 
@@ -145,6 +150,30 @@ String isolationCardSentence(AppLocalizations l10n, IsolationLevel level) =>
       IsolationLevel.kernel => l10n.isolationCardSentenceKernel,
     };
 
+/// What [level] does not protect against, in one short sentence (the middle
+/// part of the sentence in docs/GLOSSARY.md, "Isolation levels").
+String isolationCardLimit(AppLocalizations l10n, IsolationLevel level) =>
+    switch (level) {
+      IsolationLevel.policy ||
+      IsolationLevel.namespaces => l10n.isolationCardLimitShared,
+      IsolationLevel.kernel => l10n.isolationCardLimitKernel,
+    };
+
+/// Why a level cannot start here, in one plain sentence without paths,
+/// commands or program names; those wait behind "Details" in the words of
+/// the background service.
+String _plainReason(AppLocalizations l10n, Diagnostic finding) =>
+    finding.code == 'SANDBOX_045'
+    ? l10n.isolationCardLacks
+    : DiagnosticL10n.resolve(finding, l10n).title;
+
+/// The surface of a chosen card; the agent tiles of the first run take the
+/// same.
+Color isolationCardSelectedFill(HTokens tokens) => Color.alphaBlend(
+  tokens.colors.accent.withValues(alpha: 0.06),
+  tokens.colors.bg1,
+);
+
 /// Everything one card shows, read from the answer of `SandboxBackends`.
 @immutable
 final class IsolationCardFacts {
@@ -236,10 +265,13 @@ final class IsolationCardFacts {
 
   /// Whether a start at this level would pass.
   bool get available => availability == IsolationCardAvailability.available;
+
+  /// Whether the background service gives a reason why it cannot be had.
+  bool get unavailable => reason != null;
 }
 
 /// The three cards.
-class IsolationLevelCards extends StatelessWidget {
+class IsolationLevelCards extends StatefulWidget {
   /// Creates the cards for [list]. Without [onSelect] they only show.
   const IsolationLevelCards({
     required this.list,
@@ -255,6 +287,9 @@ class IsolationLevelCards extends StatelessWidget {
     this.enabled = true,
     this.pending = false,
     this.keyPrefix = 'isolation-card',
+    this.levels = IsolationLevel.values,
+    this.plain = false,
+    this.stacked = false,
     super.key,
   });
 
@@ -307,6 +342,20 @@ class IsolationLevelCards extends StatelessWidget {
   /// The start of every key under the cards, for tests.
   final String keyPrefix;
 
+  /// The levels that get a card, from weak to strong.
+  final List<IsolationLevel> levels;
+
+  /// Whether the cards speak to somebody who chooses for the first time
+  /// (GitHub #274): what the level does not protect against stands in the
+  /// card, the state words have a row of their own, and the technical name
+  /// comes last. A level that cannot start says so in one plain sentence;
+  /// everything technical waits behind "Details", which opens over the full
+  /// width below the cards.
+  final bool plain;
+
+  /// Whether the cards stand below each other at any width.
+  final bool stacked;
+
   /// Whether a minimum from another setting level holds [facts] back.
   bool _heldByMinimum(IsolationCardFacts facts) =>
       facts.availability == IsolationCardAvailability.belowMinimum &&
@@ -339,29 +388,58 @@ class IsolationLevelCards extends StatelessWidget {
   }
 
   @override
+  State<IsolationLevelCards> createState() => _IsolationLevelCardsState();
+}
+
+class _IsolationLevelCardsState extends State<IsolationLevelCards> {
+  /// How many "Details" stand open inside a card.
+  int _open = 0;
+
+  /// The levels whose details stand open below plain cards.
+  final Set<IsolationLevel> _below = <IsolationLevel>{};
+
+  void _toggleBelow(IsolationLevel level) => setState(
+    () => _below.contains(level) ? _below.remove(level) : _below.add(level),
+  );
+
+  @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
+    final IsolationLevelCards(
+      :SandboxBackendList list,
+      :ValueChanged<IsolationLevel>? onSelect,
+      :IsolationLevel? minimum,
+      :List<IsolationLevel> levels,
+      :bool plain,
+      :String keyPrefix,
+    ) = widget;
     final bool choosing = onSelect != null;
+    IsolationCardFacts factsOf(IsolationLevel level) => IsolationCardFacts.of(
+      list,
+      level,
+      inUse: widget.inUse,
+      minimum: minimum,
+      refusal: widget.refusals[level],
+    );
     Widget card(IsolationLevel level) {
-      final IsolationCardFacts facts = IsolationCardFacts.of(
-        list,
-        level,
-        inUse: inUse,
-        minimum: minimum,
-        refusal: refusals[level],
-      );
+      final IsolationCardFacts facts = factsOf(level);
       return _Card(
         key: ValueKey<String>('$keyPrefix-${level.name}'),
         facts: facts,
         keyPrefix: keyPrefix,
         choosing: choosing,
-        selected: choosing && selected == level,
-        recommended: recommended == level,
-        selectable: selectable(facts),
-        minimumSource: _heldByMinimum(facts) ? minimumSource : null,
-        held: _heldByMinimum(facts),
+        selected: choosing && widget.selected == level,
+        recommended: widget.recommended == level,
+        selectable: widget.selectable(facts),
+        minimumSource: widget._heldByMinimum(facts)
+            ? widget.minimumSource
+            : null,
+        held: widget._heldByMinimum(facts),
         minimumLevel: minimum ?? list.minIsolation,
-        pending: pending,
+        pending: widget.pending,
+        plain: plain,
+        detailsOpen: _below.contains(level),
+        onDetails: () => _toggleBelow(level),
         onSelect: () => onSelect?.call(level),
       );
     }
@@ -369,38 +447,49 @@ class IsolationLevelCards extends StatelessWidget {
     return Semantics(
       container: true,
       explicitChildNodes: true,
-      child: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints constraints) {
-          // Breit genug, stehen die drei Karten nebeneinander, gleich hoch,
-          // von schwach nach stark von links nach rechts; sonst untereinander.
-          if (constraints.maxWidth >= isolationCardsRowWidth) {
-            return IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  for (final IsolationLevel level
-                      in IsolationLevel.values) ...<Widget>[
-                    if (level != IsolationLevel.values.first)
-                      SizedBox(width: tokens.spacing.x2),
-                    Expanded(child: card(level)),
-                  ],
-                ],
-              ),
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              for (final IsolationLevel level
-                  in IsolationLevel.values) ...<Widget>[
-                if (level != IsolationLevel.values.first)
-                  SizedBox(height: tokens.spacing.x2),
-                card(level),
-              ],
-            ],
-          );
+      // Breit genug, stehen die Karten nebeneinander, gleich hoch, von
+      // schwach nach stark von links nach rechts; sonst untereinander.
+      child: NotificationListener<DetailsToggled>(
+        onNotification: (DetailsToggled now) {
+          setState(() => _open += now.open ? 1 : -1);
+          return false;
         },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            EqualRows(
+              settled: _open == 0,
+              columns: widget.stacked ? 1 : levels.length,
+              minWidth: plain
+                  ? math.max(
+                      _cardMinWidth,
+                      MediaQuery.textScalerOf(context)
+                          .scale(_plainCardMinWidth),
+                    )
+                  : _cardMinWidth,
+              gap: tokens.spacing.x2,
+              children: <Widget>[
+                for (final IsolationLevel level in levels) card(level),
+              ],
+            ),
+            if (plain)
+              for (final IsolationLevel level in levels)
+                if (_below.contains(level) && factsOf(level).unavailable)
+                  Padding(
+                    key: ValueKey<String>('below-${level.name}'),
+                    // Auf der Kante der Karten: Eine wählbare hält rundum
+                    // Platz für ihren Fokusring.
+                    padding:
+                        EdgeInsets.only(top: tokens.spacing.x2) +
+                        EdgeInsets.all(choosing ? HFocusRing.width : 0),
+                    child: _LevelDetails(
+                      facts: factsOf(level),
+                      prefix: '$keyPrefix-${level.name}',
+                    ),
+                  ),
+          ],
+        ),
       ),
     );
   }
@@ -410,6 +499,14 @@ class IsolationLevelCards extends StatelessWidget {
 /// of the first-run flow in a window of 1000 pixels, with the frame's margin
 /// on both sides (GitHub #232).
 const double isolationCardsRowWidth = 880;
+
+/// The least width of a card beside others: one of three at
+/// [isolationCardsRowWidth].
+const double _cardMinWidth = (isolationCardsRowWidth - 2 * HSpace.x2) / 3;
+
+/// The least width of a plain card for type at its normal size; a larger
+/// type needs more, and the cards then stand below each other.
+const double _plainCardMinWidth = 220;
 
 /// One card: a radio mark when the surface chooses, the name with its state
 /// words, the backends, the sentence and, where needed, one quiet line.
@@ -425,6 +522,9 @@ class _Card extends StatefulWidget {
     required this.held,
     required this.minimumLevel,
     required this.pending,
+    required this.plain,
+    required this.detailsOpen,
+    required this.onDetails,
     required this.onSelect,
     super.key,
   });
@@ -446,6 +546,15 @@ class _Card extends StatefulWidget {
   final IsolationLevel? minimumLevel;
 
   final bool pending;
+
+  /// See [IsolationLevelCards.plain].
+  final bool plain;
+
+  /// Whether the details of a plain card stand open below the cards.
+  final bool detailsOpen;
+
+  /// Opens or closes them.
+  final VoidCallback onDetails;
   final VoidCallback onSelect;
 
   @override
@@ -475,6 +584,27 @@ class _CardState extends State<_Card> {
         .map((SandboxBackendInfo b) => b.name)
         .join(' · ');
     final Widget? note = _note(context, prefix);
+    final List<Widget> title = <Widget>[
+      // Der Name steht auf der Mitte der Titelzeile, auf der
+      // auch die Marke sitzt, ob die Wörter neben ihm stehen
+      // oder darunter.
+      ConstrainedBox(
+        constraints: BoxConstraints(minHeight: _titleHeight(tokens)),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            name,
+            key: ValueKey<String>('$prefix-name'),
+            style: tokens.typography.ui13.medium.tinted(
+              muted ? tokens.colors.fg1 : tokens.colors.fg0,
+            ),
+          ),
+        ),
+      ),
+      Wrap(spacing: tokens.spacing.x1, children: _badges(context, prefix)),
+    ];
     final Widget head = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -483,7 +613,7 @@ class _CardState extends State<_Card> {
             // Die Marke sitzt auf der Mitte der ersten Zeile, nicht auf der
             // Oberkante ihres Kastens.
             padding: EdgeInsets.only(
-              top: (_titleHeight(tokens) - _radioMarkSize) / 2,
+              top: (_titleHeight(tokens) - tokens.sizes.tick) / 2,
             ),
             child: _RadioMark(
               selected: widget.selected,
@@ -507,43 +637,28 @@ class _CardState extends State<_Card> {
                   minHeight: _titleHeight(tokens),
                   minWidth: double.infinity,
                 ),
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: tokens.spacing.x3,
-                  children: <Widget>[
-                    // Der Name steht auf der Mitte der Titelzeile, auf der
-                    // auch die Marke sitzt, ob die Wörter neben ihm stehen
-                    // oder darunter.
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: _titleHeight(tokens),
+                // In der schlichten Karte stehen die Wörter immer unter dem
+                // Namen, damit alle Sätze auf einer Höhe beginnen.
+                child: widget.plain
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: title,
+                      )
+                    : Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: tokens.spacing.x3,
+                        children: title,
                       ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: 1,
-                        heightFactor: 1,
-                        child: Text(
-                          name,
-                          key: ValueKey<String>('$prefix-name'),
-                          style: tokens.typography.ui13.medium.tinted(
-                            muted ? tokens.colors.fg1 : tokens.colors.fg0,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Wrap(
-                      spacing: tokens.spacing.x1,
-                      children: _badges(context, prefix),
-                    ),
-                  ],
-                ),
               ),
               // Ein Zustandswort über zwei Zeilen ist höher als die Zeile,
               // die ein Badge sonst freihält; der Abstand hält es vom Satz
               // darunter fern.
-              SizedBox(height: tokens.spacing.x1),
-              if (backends.isNotEmpty)
+              SizedBox(
+                height: widget.plain ? tokens.spacing.x2 : tokens.spacing.x1,
+              ),
+              if (backends.isNotEmpty && !widget.plain)
                 Padding(
                   padding: EdgeInsets.only(bottom: tokens.spacing.x1),
                   child: Text(
@@ -551,16 +666,25 @@ class _CardState extends State<_Card> {
                     key: ValueKey<String>('$prefix-backends'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: tokens.typography.mono11.tinted(tokens.colors.fg2),
+                    style: tokens.typography.mono11.tinted(tokens.colors.fg1),
                   ),
                 ),
               Text(
                 isolationCardSentence(l10n, facts.level),
                 key: ValueKey<String>('$prefix-sentence'),
-                style: tokens.typography.ui12.tinted(
-                  muted ? tokens.colors.fg2 : tokens.colors.fg1,
-                ),
+                style: tokens.typography.ui12.tinted(tokens.colors.fg1),
               ),
+              if (widget.plain && !facts.unavailable)
+                Padding(
+                  padding: EdgeInsets.only(top: tokens.spacing.x2),
+                  child: Text(
+                    isolationCardLimit(l10n, facts.level),
+                    key: ValueKey<String>('$prefix-limit'),
+                    style: tokens.typography.ui12.medium.tinted(
+                      muted ? tokens.colors.fg1 : tokens.colors.fg0,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -570,35 +694,56 @@ class _CardState extends State<_Card> {
     // unter der Marke und ihr Text auf der Kante des Satzes: In einer Karte
     // von einem Drittel des Fensters braucht der Knopf des Fixes die Breite
     // (GitHub #232).
-    final Widget body = note == null
+    final bool nameLast =
+        widget.plain && backends.isNotEmpty && !facts.unavailable;
+    final Widget body = note == null && !nameLast
         ? head
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               head,
-              SizedBox(height: tokens.spacing.x2),
-              note,
+              if (note != null) ...<Widget>[
+                SizedBox(
+                  height: widget.plain ? tokens.spacing.x3 : tokens.spacing.x2,
+                ),
+                note,
+              ],
+              if (nameLast)
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: tokens.spacing.x2,
+                    left: widget.choosing
+                        ? tokens.sizes.tick + tokens.spacing.x3
+                        : 0,
+                  ),
+                  child: Text(
+                    backends,
+                    key: ValueKey<String>('$prefix-backends'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.typography.mono11.tinted(tokens.colors.fg1),
+                  ),
+                ),
             ],
           );
     final Widget card = DecoratedBox(
       decoration: BoxDecoration(
         color: widget.selected
-            ? Color.alphaBlend(
-                tokens.colors.accent.withValues(alpha: 0.06),
-                tokens.colors.bg1,
-              )
+            ? isolationCardSelectedFill(tokens)
             : tokens.colors.bg1,
         borderRadius: BorderRadius.circular(tokens.radii.card),
         border: Border.all(color: border),
       ),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          tokens.spacing.x4,
-          tokens.spacing.x2,
-          tokens.spacing.x3,
-          tokens.spacing.x3,
-        ),
+        padding: widget.plain
+            ? EdgeInsets.all(tokens.spacing.x4)
+            : EdgeInsets.fromLTRB(
+                tokens.spacing.x4,
+                tokens.spacing.x2,
+                tokens.spacing.x3,
+                tokens.spacing.x3,
+              ),
         child: body,
       ),
     );
@@ -663,9 +808,15 @@ class _CardState extends State<_Card> {
       if (widget.recommended) l10n.isolationCardRecommended,
       if (facts.inUse) l10n.isolationCardInUse,
       if (facts.minimum) l10n.isolationCardMinimum,
-      if (!facts.inUse || !facts.available) _availabilityWord(l10n),
+      if (_showsState) _availabilityWord(l10n),
     ];
   }
+
+  /// "Available" beside "In use" said the same twice, and so it does beside
+  /// "Recommended here" in a plain card.
+  bool get _showsState =>
+      !widget.facts.available ||
+      !(widget.facts.inUse || widget.plain && widget.recommended);
 
   String _availabilityWord(AppLocalizations l10n) =>
       switch (widget.facts.availability) {
@@ -683,14 +834,13 @@ class _CardState extends State<_Card> {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final IsolationCardFacts facts = widget.facts;
-    final Color quiet = tokens.colors.fg2;
+    final Color quiet = tokens.colors.fg1;
     final List<(String, String, Color)> badges = <(String, String, Color)>[
       if (widget.recommended)
         ('recommended', l10n.isolationCardRecommended, tokens.colors.accent),
       if (facts.inUse) ('in-use', l10n.isolationCardInUse, tokens.colors.fg0),
       if (facts.minimum) ('minimum', l10n.isolationCardMinimum, quiet),
-      // „Verfügbar" neben „Im Einsatz" sagte zweimal dasselbe.
-      if (!facts.inUse || !facts.available)
+      if (_showsState)
         (
           'state',
           _availabilityWord(l10n),
@@ -763,6 +913,40 @@ class _CardState extends State<_Card> {
         ),
       );
     }
+    if (widget.plain) {
+      return _NoteLine(
+        glyph: HGlyph.info,
+        choosing: widget.choosing,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              heldWithoutSource
+                  ? DiagnosticL10n.resolve(reason, l10n).cause
+                  : _plainReason(l10n, reason),
+              key: ValueKey<String>('$prefix-reason'),
+              style: style,
+            ),
+            SizedBox(height: tokens.spacing.x1),
+            // Die Zeile der Wege aus der Karte: Ein Knopf „Einrichten"
+            // (GitHub #324) steht hier vor „Details".
+            Wrap(
+              spacing: tokens.spacing.x3,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                DetailsToggle(
+                  keyPrefix: prefix,
+                  subject: isolationLevelName(l10n, facts.level),
+                  open: widget.detailsOpen,
+                  onToggle: widget.onDetails,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     // Ruhig und kurz: die Überschrift des Befunds aus ARB als Grund, der
     // Fix als kopierbarer Befehl, und der ganze Satz des Daemons erst hinter
     // „Details" (GitHub #232). Der Satz nennt Pfad und Fehlertext und ist in
@@ -779,6 +963,15 @@ class _CardState extends State<_Card> {
       if (!heldWithoutSource) text.cause,
       if (original != null) l10n.diagnosticUntranslated(original),
     ];
+    final Widget? fixControl = fix == null
+        ? null
+        : FixControl(
+            fix: fix,
+            diagnosticCode: reason.code,
+            wrapText: true,
+            reflow: true,
+            copyKey: ValueKey<String>('$prefix-fix'),
+          );
     return _NoteLine(
       glyph: HGlyph.info,
       choosing: widget.choosing,
@@ -791,20 +984,112 @@ class _CardState extends State<_Card> {
             key: ValueKey<String>('$prefix-reason'),
             style: style,
           ),
-          if (fix != null)
+          if (fixControl != null)
             Padding(
               padding: EdgeInsets.only(top: tokens.spacing.x1),
-              child: FixControl(
-                fix: fix,
-                diagnosticCode: reason.code,
-                wrapText: true,
-                reflow: true,
-                copyKey: ValueKey<String>('$prefix-fix'),
-              ),
+              child: fixControl,
             ),
           if (details.isNotEmpty)
-            DetailsDisclosure(keyPrefix: prefix, lines: details),
+            DetailsDisclosure(
+              keyPrefix: prefix,
+              subject: isolationLevelName(l10n, facts.level),
+              lines: details,
+            ),
         ],
+      ),
+    );
+  }
+}
+
+/// What is technical about a level that cannot start, over the full width
+/// below plain cards: what it does not protect against, the reason in the
+/// words of the background service, the fix, and the name of the backend.
+class _LevelDetails extends StatefulWidget {
+  const _LevelDetails({required this.facts, required this.prefix});
+
+  final IsolationCardFacts facts;
+  final String prefix;
+
+  @override
+  State<_LevelDetails> createState() => _LevelDetailsState();
+}
+
+class _LevelDetailsState extends State<_LevelDetails> {
+  @override
+  void initState() {
+    super.initState();
+    // In einem kleinen Fenster öffnet sich der Kasten unter dem Rand.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          Scrollable.ensureVisible(
+            context,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final IsolationCardFacts facts = widget.facts;
+    final Diagnostic reason = facts.reason!;
+    final DiagnosticText text = DiagnosticL10n.resolve(reason, l10n);
+    final TextStyle style = tokens.typography.ui12.tinted(tokens.colors.fg1);
+    final FixAction? fix = reason.fix;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(tokens.radii.card),
+        border: Border.all(color: tokens.colors.line),
+      ),
+      child: Padding(
+        padding: EdgeInsets.all(tokens.spacing.x4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              isolationLevelName(l10n, facts.level),
+              style: tokens.typography.ui13.medium.tinted(tokens.colors.fg0),
+            ),
+            SizedBox(height: tokens.spacing.x2),
+            Text(isolationCardLimit(l10n, facts.level), style: style),
+            SizedBox(height: tokens.spacing.x2),
+            Text(
+              <String>[
+                text.cause,
+                if (text.original case final String original)
+                  l10n.diagnosticUntranslated(original),
+              ].join('\n'),
+              key: ValueKey<String>('${widget.prefix}-details'),
+              style: style,
+            ),
+            if (fix != null) ...<Widget>[
+              SizedBox(height: tokens.spacing.x3),
+              // Der Knopf hält links Platz für seinen Fokusring; seine Fläche
+              // steht auf der Kante des Texts.
+              Transform.translate(
+                offset: const Offset(-HFocusRing.width, 0),
+                child: FixControl(
+                  fix: fix,
+                  diagnosticCode: reason.code,
+                  wrapText: true,
+                  reflow: true,
+                  copyKey: ValueKey<String>('${widget.prefix}-fix'),
+                ),
+              ),
+            ],
+            SizedBox(height: tokens.spacing.x3),
+            Text(
+              facts.backends.map((SandboxBackendInfo b) => b.name).join(' · '),
+              key: ValueKey<String>('${widget.prefix}-backends'),
+              style: tokens.typography.mono11.tinted(tokens.colors.fg1),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -834,11 +1119,15 @@ class _NoteLine extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: 2),
           child: SizedBox(
-            width: choosing ? _radioMarkSize : null,
+            width: choosing ? tokens.sizes.tick : null,
             child: Center(
               widthFactor: choosing ? null : 1,
               heightFactor: 1,
-              child: HGlyphIcon(glyph, size: 12, color: tokens.colors.fg2),
+              child: HGlyphIcon(
+                glyph,
+                size: tokens.sizes.tick - 2,
+                color: tokens.colors.fg2,
+              ),
             ),
           ),
         ),
@@ -848,9 +1137,6 @@ class _NoteLine extends StatelessWidget {
     );
   }
 }
-
-/// The side of the radio mark of a card that chooses.
-const double _radioMarkSize = 14;
 
 /// The round mark of a choice of one: a ring, filled with the accent when
 /// chosen.
@@ -869,7 +1155,7 @@ class _RadioMark extends StatelessWidget {
         ? tokens.colors.fg2
         : tokens.colors.line;
     return SizedBox.square(
-      dimension: _radioMarkSize,
+      dimension: tokens.sizes.tick,
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,

@@ -104,6 +104,8 @@ const Map<String, String> keyHandlerAllowlist = <String, String>{
       'forwards every key to the emulator after asking the catalogue',
   'packages/ui/lib/src/widgets/h_pill.dart':
       'generic: Enter and Space activate a pill',
+  'lib/core/ui/ascii_fist/ascii_fist.dart':
+      'any key at all wakes the fist, which then rests again; never handled',
 };
 
 /// [line] ohne Kommentar.

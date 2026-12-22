@@ -173,7 +173,7 @@ _Progress _progressOf(OnboardingAgentState agent, AgentMaintenance? run) {
       failure: finding,
     );
   }
-  if (agent.signedIn) {
+  if (signInDone(agent)) {
     return (step: OnboardingAgentProgress.ready, signIn: null, failure: null);
   }
   final bool installed =
@@ -198,3 +198,7 @@ _Progress _progressOf(OnboardingAgentState agent, AgentMaintenance? run) {
   }
   return (step: OnboardingAgentProgress.waiting, signIn: null, failure: null);
 }
+
+/// Whether [agent] needs no sign-in of the person any more. The one place of
+/// the flow that asks it.
+bool signInDone(OnboardingAgentState? agent) => agent?.signedIn ?? false;

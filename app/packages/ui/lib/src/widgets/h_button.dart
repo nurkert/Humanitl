@@ -71,17 +71,21 @@ enum HButtonSize {
   /// damit Beschriftung und Text daneben auf einer Grundlinie stehen.
   bar;
 
-  /// Mindesthöhe in logischen Pixeln.
-  double get minHeight => switch (this) {
-    HButtonSize.sm => HSize.hitMin,
-    HButtonSize.md => HSize.hitDecision.height,
+  /// Mindesthöhe in logischen Pixeln unter [tokens]: Eine Fläche, die ihre
+  /// Schrift vergrößert, vergrößert mit den Größen auch die Buttons (#274).
+  double minHeightIn(HTokens tokens) => switch (this) {
+    HButtonSize.sm => tokens.sizes.hitMin,
+    HButtonSize.md => tokens.sizes.hitDecision.height,
     HButtonSize.bar => HSize.statusBar - 2 * HFocusRingMetrics.width,
   };
 
-  /// Horizontal padding.
-  double get padding => switch (this) {
-    HButtonSize.sm => HSpace.x2 + 2,
-    HButtonSize.md => HSpace.x3,
+  /// Horizontal padding at the standard spacing.
+  double get padding => paddingIn(HTokens.dark);
+
+  /// Horizontal padding under [tokens].
+  double paddingIn(HTokens tokens) => switch (this) {
+    HButtonSize.sm => tokens.spacing.x2 + 2,
+    HButtonSize.md => tokens.spacing.x3,
     HButtonSize.bar => HSpace.x2,
   };
 
@@ -89,13 +93,14 @@ enum HButtonSize {
   double get verticalPadding =>
       this == HButtonSize.bar ? HSpace.unit / 2 : HSpace.x1;
 
-  /// Die Mindesthöhe der Beschriftung, damit der Kasten [minHeight] erreicht.
+  /// Die Mindesthöhe der Beschriftung, damit der Kasten [minHeightIn] erreicht.
   ///
   /// Der Kasten ist Beschriftung plus zweimal [verticalPadding]; der Rahmen
   /// zählt nicht dazu, weil die Bibliothek ihn in die Fläche malt statt ihn
   /// davorzulegen. Die Untergrenze steht innen und nicht außen, weil die
   /// Beschriftung sonst am oberen Rand klebte, sobald die Untergrenze greift.
-  double get innerMinHeight => minHeight - 2 * verticalPadding;
+  double innerMinHeightIn(HTokens tokens) =>
+      minHeightIn(tokens) - 2 * verticalPadding;
 }
 
 /// An interaction state a button can be shown in without a pointer.
@@ -172,6 +177,10 @@ class HButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final HShadcnButtonRole role = _roleOf(variant);
     final HTokens tokens = HTheme.of(context);
+    // Der eigene Name ersetzt das Wort, statt neben ihm zu stehen.
+    final Widget label = semanticsLabel == null
+        ? child
+        : ExcludeSemantics(child: child);
     return Semantics(
       button: true,
       enabled: enabled,
@@ -190,14 +199,16 @@ class HButton extends StatelessWidget {
           tokens,
           role,
           padding: EdgeInsets.symmetric(
-            horizontal: size.padding,
+            horizontal: size.paddingIn(tokens),
             vertical: size.verticalPadding,
           ),
           fill: fill,
         ),
         builder: (BuildContext context, Set<WidgetState> states, Color fill) =>
             ConstrainedBox(
-              constraints: BoxConstraints(minHeight: size.innerMinHeight),
+              constraints: BoxConstraints(
+                minHeight: size.innerMinHeightIn(tokens),
+              ),
               // widthFactor und heightFactor 1: der Button schrumpft auf seine
               // Beschriftung, auch wenn er in einer Spalte ohne feste Höhe
               // steht.
@@ -212,9 +223,9 @@ class HButton extends StatelessWidget {
                           fontSize: tokens.typography.ui11.fontSize,
                           height: tokens.typography.ui11.height,
                         ),
-                        child: child,
+                        child: label,
                       )
-                    : child,
+                    : label,
               ),
             ),
       ),

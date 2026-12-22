@@ -56,6 +56,28 @@ section here and list their commits instead.
   `sandbox.podman.image`. If you stored registry credentials for it, delete
   the folder `~/.config/humanitl/podman`.
 
+### Changed
+
+- The first-run setup fits every window size: one calm column in a small
+  window, a rail with the five steps beside the content in a larger one, and a
+  framed panel with larger type and controls on a full screen. The title stays
+  at one height from step to step, and content that does not fit says that
+  there is more below. The isolation cards say what each level does not protect
+  against and whether it can start here; the technical part waits behind
+  "Details". The turning ASCII fist stands quietly in the background, rests when
+  nobody uses the window and holds still under reduced motion. The yellow button is
+  always the next thing to do, agents are tiles named after the agent, and the
+  last screen lists what is ready, put off, skipped or failed, with the command
+  that catches up (#274).
+- The first-run setup stays at its step while the background service is slow or
+  restarts, and says that it waits. Agents still waiting are installed as long
+  as Humanitl is open. Opened again, the setup goes on where it stopped, with
+  the choices made; it shows an install that still runs and starts nothing
+  further without a click. An install or sign-in that was interrupted, for
+  example by a restart of the background service, says so and offers to try
+  again. Closing the window with its own button during an install asks once
+  (#274, #269).
+
 ### Security
 
 - The values of headers that carry credentials (`Authorization`, `Cookie`,
