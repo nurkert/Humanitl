@@ -2061,6 +2061,29 @@ Codex's switch is a setting in its own configuration file (`check_for_update_on_
 the probe does not write; what a program does beyond its documented switches is outside
 Humanitl's control.
 
+`node --version` is the second such call (#307). An agent from an npm package runs on the Node.js of
+this computer, and Humanitl compares its version with the one the package asks for: in the status, in
+the start proposal, before a session and with an installation. A search path and the `#!` line of a script are words
+an agent may have written, so the background service starts only a file that no agent can change:
+
+- The path is taken with every link resolved. The file and every folder above it must belong to root,
+  and neither group nor others may write to any of them. Between this check and the start only root
+  could put another file there.
+- On macOS, files of the person below Homebrew's prefixes `/opt/homebrew` and `/usr/local` count too,
+  unless they lie in the project folder or in a folder of `mounts.extra_rw`. The background service
+  knows only the folders of the present profile and, at a start, of this project; a Node.js that an
+  earlier session with write access to Homebrew replaced is not recognised.
+- In the hardened unit (`PrivateUsers=yes`) files of root and of every other foreign account look the
+  same. There the rule holds only below `/usr`, for files of such an account. That none of them is
+  the person's own, the account an agent writes with, is certain.
+- Anything else on the way is unknown: an empty or relative entry of the search path, one that leads
+  into the project, a `node` in a folder that fails the rule, a folder the sandbox does not get from
+  this computer. A folder that can be read and holds no `node` is passed over, whoever may write to it. An
+  unknown Node.js is never started and never stops an installation or a session.
+
+The program gets an empty environment, `/` as its folder and five seconds; at most 4 KiB of its answer
+are read, and only a version number is taken from it. The answer is kept for a minute.
+
 A person who had `update.check = true` in `config.toml` keeps the daily check; only the default
 changed. Until the onboarding asks the question once (GitHub #190), the start window shows a quiet
 "Check for updates" action as long as `update.check` is off and nobody has set it; the action asks

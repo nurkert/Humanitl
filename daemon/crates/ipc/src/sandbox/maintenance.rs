@@ -62,6 +62,7 @@ use humanitl_sandbox::agent::depot::host_programs::HostSearch;
 use humanitl_sandbox::agent::depot::maintenance::{
     self as depot_maintenance, MAINTENANCE_HOME_DST,
 };
+use humanitl_sandbox::agent::depot::node_gate::{self, Look, NodeGate};
 use humanitl_sandbox::agent::depot::{
     Committed, DepotSession, KnownAgent, Maintenance, MaintenanceRequest, MaintenanceRun,
     MaintenanceTask, ReservedAgent, RunEnd, RunStep, RunTail,
@@ -134,6 +135,10 @@ impl Drop for TakeoverPhase {
         }
     }
 }
+
+/// Wie oft ein laufender Lauf gefragt wird, ob seine Version auf dem Node.js
+/// einer Sitzung läuft (GitHub #307).
+const NODE_GATE_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Wie lange ein Abbruch auf das Ende des Laufs wartet, bevor er antwortet
 /// (GitHub #236): Danach nennt die Antwort `cancelled` statt `running`.
@@ -659,6 +664,9 @@ pub(super) struct Staged {
     pub(super) prepared: Prepared,
     /// Die Sitzungsregeln des Laufs, schon im Regelspeicher.
     pub(super) rules: Vec<RuleId>,
+    /// Gesetzt, bevor der Dienst die Sandbox des Laufs mit Absicht beendet
+    /// ([`Inner::watch_node_gate`], GitHub #307).
+    pub(super) ended_early: Arc<AtomicBool>,
 }
 
 impl Inner {
@@ -796,6 +804,7 @@ impl Inner {
             ..v1::AgentMaintenance::default()
         };
         self.enter_running(entry.id, &outcome, reading.as_ref());
+        self.watch_install(&outcome.sandbox_id, &staged);
         tracing::info!(
             session = %self.session,
             sandbox = %launched.sandbox,
@@ -816,6 +825,64 @@ impl Inner {
             Box::pin(this.accompany_run(staged, outcome, warnings, output_rx, kept, caught)).await;
         });
         Ok(answer)
+    }
+
+    /// Startet [`Inner::watch_node_gate`] für einen Lauf, dessen Version ein
+    /// Node.js braucht.
+    fn watch_install(self: &Arc<Self>, sandbox: &str, staged: &Staged) {
+        if let Job::Install(run) = &staged.job
+            && let Some(gate) = run.node_gate()
+        {
+            tokio::spawn(Arc::clone(self).watch_node_gate(
+                staged.job.agent().id,
+                sandbox.to_owned(),
+                gate,
+                Arc::clone(&staged.ended_early),
+            ));
+        }
+    }
+
+    /// Beendet die Sandbox eines Laufs, sobald feststeht, dass die Version
+    /// auf dem Node.js einer Sitzung nicht läuft (GitHub #307): bevor npm sie
+    /// geladen hat, nicht danach. Den Befund stellt die Übernahme selbst
+    /// noch einmal fest; hier geht nur Wartezeit verloren oder nicht.
+    async fn watch_node_gate(
+        self: Arc<Self>,
+        agent: &'static str,
+        sandbox: String,
+        gate: NodeGate,
+        ended_early: Arc<AtomicBool>,
+    ) {
+        loop {
+            let goes = lock(&self.maintenance)
+                .get(agent)
+                .is_some_and(|run| run.state == STATE_RUNNING && run.sandbox_id == sandbox);
+            if !goes {
+                return;
+            }
+            let looking = gate.clone();
+            match tokio::task::spawn_blocking(move || looking.look()).await {
+                Ok(Look::Waiting) => tokio::time::sleep(NODE_GATE_POLL).await,
+                Ok(Look::Refused(_)) => {
+                    tracing::info!(
+                        session = %self.session,
+                        agent,
+                        "an install ends early: the release does not run on the Node.js of a session"
+                    );
+                    // Before the end, whose traces come at once; not for a
+                    // run that has ended by itself.
+                    if self
+                        .running_handle()
+                        .is_some_and(|handle| handle.id.to_string() == sandbox)
+                    {
+                        ended_early.store(true, Ordering::SeqCst);
+                    }
+                    self.end_run_sandbox(&sandbox).await;
+                    return;
+                }
+                Ok(Look::Passed) | Err(_) => return,
+            }
+        }
     }
 
     /// Bereitet Lauf und Sitzung vor. `Err(outcome)` im inneren Ergebnis,
@@ -843,6 +910,16 @@ impl Inner {
         let run = match depot_maintenance::prepare_known(&request, entry)? {
             Maintenance::Run(run) => run,
             Maintenance::Switch { version } => {
+                // Eine behaltene Version, die auf dem Node.js einer Sitzung
+                // nicht läuft, wird nicht wieder die aktuelle (GitHub #307).
+                let kept = humanitl_sandbox::agent::depot::Depot::of(&self.paths, entry.id);
+                if let Some(found) =
+                    crate::agent_install::configured_session_search(&self.paths, &config).and_then(
+                        |programs| node_gate::installed_finding(entry, &kept, &version, &programs),
+                    )
+                {
+                    return Err(found);
+                }
                 let switched = depot_maintenance::switch(&self.paths, entry.id, &version)?;
                 return Ok(Err(done(task, "", &switched)));
             }
@@ -856,6 +933,12 @@ impl Inner {
                 }));
             }
         };
+        // The Node.js a session would start the agent with (GitHub #307),
+        // where the agent comes as an npm package.
+        let run = match crate::agent_install::configured_session_search(&self.paths, &config) {
+            Some(programs) => Box::new(run.with_session_node(&programs)),
+            None => run,
+        };
         let mut prepared = self.maintenance_session(&config, &run)?;
         // GitHub #188: a program of the host the run will not find refuses
         // the start. As the plan's refusal it comes after the backend's own
@@ -867,6 +950,7 @@ impl Inner {
             job: Job::Install(run),
             prepared,
             rules,
+            ended_early: Arc::default(),
         }))
     }
 
@@ -1068,7 +1152,7 @@ impl Inner {
         caught: Option<super::account::CaughtSlot>,
     ) {
         let (tx, rx) = mpsc::channel::<v1::SandboxEvent>(EVENT_BUFFER);
-        let collector = tokio::spawn(run_end_of(rx));
+        let collector = tokio::spawn(run_end_of(rx, Arc::clone(&staged.ended_early)));
         self.attend(
             &v1::sandbox_request::Plan::default(),
             None,
@@ -1166,9 +1250,12 @@ impl Inner {
 }
 
 /// Wie ein Lauf endete, aus seinen Ereignissen: der Exit-Status, die Befunde
-/// und ob die Sandbox scheiterte.
+/// und ob die Sandbox scheiterte. Was die Sandbox meldet, nachdem der Dienst
+/// sie mit Absicht beendet hat (`ended_early`, GitHub #307), ist die Folge
+/// davon und kein eigener Befund; was sie vorher meldete, bleibt.
 async fn run_end_of(
     mut rx: mpsc::Receiver<v1::SandboxEvent>,
+    ended_early: Arc<AtomicBool>,
 ) -> (Option<i32>, Vec<v1::Diagnostic>, bool) {
     let mut code = None;
     let mut found = Vec::new();
@@ -1176,7 +1263,9 @@ async fn run_end_of(
     while let Some(event) = rx.recv().await {
         match event.event {
             Some(v1::sandbox_event::Event::Exit(exit)) => code = Some(exit.code),
-            Some(v1::sandbox_event::Event::Diagnostic(diagnostic)) => {
+            Some(v1::sandbox_event::Event::Diagnostic(diagnostic))
+                if !ended_early.load(Ordering::SeqCst) =>
+            {
                 found.push(diagnostic);
             }
             Some(v1::sandbox_event::Event::Status(status))
@@ -1239,6 +1328,42 @@ mod tests {
         OutputChunk {
             stream: humanitl_sandbox::OutputStream::Stdout,
             bytes: bytes.to_vec(),
+        }
+    }
+
+    /// GitHub #307: Was die Sandbox meldet, bevor der Dienst sie mit Absicht
+    /// beendet, bleibt ein Befund des Laufs; was danach kommt, ist die Folge
+    /// des Endes. Endet sie von selbst, bleibt alles.
+    ///
+    /// Mutationsbeweis: Ohne den Blick auf `ended_early` bleibt auch die
+    /// Folge stehen, und der Test ist rot.
+    #[tokio::test]
+    async fn only_the_traces_of_an_intended_end_are_dropped() {
+        let finding = |code: &str| v1::SandboxEvent {
+            event: Some(v1::sandbox_event::Event::Diagnostic(v1::Diagnostic {
+                code: code.to_owned(),
+                ..v1::Diagnostic::default()
+            })),
+        };
+        for (intended, kept) in [
+            (true, vec!["SANDBOX_010"]),
+            (false, vec!["SANDBOX_010", "SANDBOX_011"]),
+        ] {
+            let ended_early = Arc::new(AtomicBool::new(false));
+            // One place, so the reader has taken the first finding once the
+            // third event is under way.
+            let (tx, rx) = mpsc::channel(1);
+            let reader = tokio::spawn(run_end_of(rx, Arc::clone(&ended_early)));
+            tx.send(finding("SANDBOX_010")).await.unwrap();
+            tx.send(v1::SandboxEvent::default()).await.unwrap();
+            tx.send(v1::SandboxEvent::default()).await.unwrap();
+            ended_early.store(intended, Ordering::SeqCst);
+            tx.send(finding("SANDBOX_011")).await.unwrap();
+            drop(tx);
+            let (_, found, failed) = reader.await.unwrap();
+            let codes: Vec<&str> = found.iter().map(|found| found.code.as_str()).collect();
+            assert_eq!(codes, kept, "intended: {intended}");
+            assert!(!failed);
         }
     }
 

@@ -79,6 +79,7 @@ use crate::agent::common::{
 };
 use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::descriptor::{AgentOption, Localized, OptionKind};
+use crate::agent::node::{self, interpreter as node_interpreter, started_script};
 use crate::agent::pi_config::{
     ENV_KEY_FILE, NO_KEY_PLACEHOLDER, api_key_command, render_models, render_settings,
     render_settings_without_provider, render_web_search,
@@ -122,8 +123,8 @@ pub const DOCS_URL: &str =
     "https://github.com/earendil-works/pi/tree/main/packages/coding-agent/docs";
 
 /// Where Node.js comes from when the machine has none; stands in the fix of
-/// `AGENT_006`. pi 1.3.0 needs Node.js 22.19 or newer.
-pub const NODE_DOWNLOAD_URL: &str = "https://nodejs.org/en/download";
+/// `AGENT_006`.
+pub const NODE_DOWNLOAD_URL: &str = node::DOWNLOAD_URL;
 
 /// The npm name of pi's web extension (HUM-309).
 pub const WEB_ACCESS_PACKAGE: &str = "pi-web-access";
@@ -252,82 +253,6 @@ impl PiAdapter {
     }
 }
 
-/// How many bytes of a script are read to find its `#!` line.
-const SHEBANG_LIMIT: u64 = 256;
-
-/// The interpreter a script asks for in its `#!` line, if it is Node.js.
-///
-/// `#!/usr/bin/env node` gives `node` (looked up on the sandbox path),
-/// `#!/usr/bin/env -S node --flag` the same, `#!/opt/node/bin/node` the
-/// absolute path. Anything else, including a binary without `#!`, gives
-/// `None`: this check is about Node, and the exec of other interpreters is
-/// HUM-137's business.
-fn node_interpreter(script: &Path) -> Option<OsString> {
-    let mut head = Vec::new();
-    std::fs::File::open(script)
-        .ok()?
-        .take(SHEBANG_LIMIT)
-        .read_to_end(&mut head)
-        .ok()?;
-    let line = head.strip_prefix(b"#!")?;
-    let line = line.split(|&b| b == b'\n').next()?;
-    let line = std::str::from_utf8(line).ok()?;
-    let mut words = line.split_whitespace();
-    let interpreter = words.next()?;
-    let is_node = |word: &str| {
-        Path::new(word)
-            .file_name()
-            .is_some_and(|name| name == "node" || name == "nodejs")
-    };
-    if Path::new(interpreter).file_name() == Some(OsStr::new("env")) {
-        // Skip the options of `env`, the value of `-u`/`-C`, and `NAME=value`
-        // assignments; the first remaining word is the program.
-        let mut program = None;
-        while let Some(word) = words.next() {
-            match word {
-                "-u" | "--unset" | "-C" | "--chdir" => {
-                    words.next();
-                }
-                // A cleared environment or an own `PATH` changes where `env`
-                // looks for node; the sandbox PATH no longer answers that, so
-                // the lookup stays undecided (`backlog/CONVENTIONS.md` 4.13).
-                "-" | "--ignore-environment" => return None,
-                _ if word.starts_with("PATH=") => return None,
-                _ if word.starts_with('-')
-                    && !word.starts_with("--")
-                    && word[1..].contains('i') =>
-                {
-                    return None;
-                }
-                _ if word.starts_with('-') || word.contains('=') => {}
-                _ => {
-                    program = Some(word);
-                    break;
-                }
-            }
-        }
-        let program = program?;
-        return is_node(program).then(|| OsString::from(program));
-    }
-    is_node(interpreter).then(|| OsString::from(interpreter))
-}
-
-/// The file that starts in the sandbox for this command, on the host.
-///
-/// `None` when the command preflight has something to say about it, or when
-/// the answer is unknown: then there is nothing to read a `#!` line from.
-fn started_script(ctx: &AgentContext, command: &OsStr) -> Option<PathBuf> {
-    let named = Path::new(command);
-    if named.is_absolute() {
-        return (ctx.reaches_program(named) && is_executable_file(named))
-            .then(|| named.to_path_buf());
-    }
-    match ctx.look_up_in_sandbox_path(command) {
-        SandboxLookup::Startable(host) => Some(host),
-        SandboxLookup::NotExecutable(_) | SandboxLookup::Missing | SandboxLookup::Unknown => None,
-    }
-}
-
 /// `AGENT_006`: the script asks for Node.js, and the sandbox has none where
 /// the script looks for it.
 ///
@@ -357,6 +282,10 @@ fn node_preflight(ctx: &AgentContext, command: &OsStr) -> Option<Diagnostic> {
     }
 
     let shown = interpreter.to_string_lossy();
+    // What the package itself asks for, where it says so (GitHub #307).
+    let needs = node::range_of_script(&script).map_or_else(String::new, |range| {
+        format!(" Its package needs Node.js {}.", range.words())
+    });
     let on_host = if absolute {
         Some(PathBuf::from(&interpreter)).filter(|path| is_executable_file(path))
     } else {
@@ -439,8 +368,8 @@ fn node_preflight(ctx: &AgentContext, command: &OsStr) -> Option<Diagnostic> {
         Diagnostic::builder(AGENT_006, Severity::Blocking)
             .why(format!(
                 "{} starts with #! and asks for {shown}, and the sandbox has no {shown} to start: \
-                 its PATH is {}; {where_host}. The exec would fail with exit 127 after the start. \
-                 pi needs Node.js 22.19 or newer inside the sandbox.",
+                 its PATH is {}; {where_host}. The exec would fail with exit 127 after the start.\
+                 {needs}",
                 script.display(),
                 ctx.sandbox_path_display(),
             ))

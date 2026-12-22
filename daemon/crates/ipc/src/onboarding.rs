@@ -16,7 +16,8 @@
 //!   the host, for the configured `agent.command` where it names the agent), the one sentence of its
 //!   adapter descriptor, why it cannot be installed in isolation here
 //!   ([`isolation_unavailable`]), its sign-in form, whether a sign-in is
-//!   stored, its last maintenance run with the progress line, the hosts
+//!   stored, its last maintenance run with the progress line, why the copy in
+//!   isolation would not start here (`cannot_start`, GitHub #307), the hosts
 //!   its version check may contact ([`version_check_hosts`]) and those an
 //!   update may contact ([`update_hosts`], GitHub #223).
 //! - **Whether the service keeps agents up to date** ([`agent_updates`],
@@ -69,7 +70,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use humanitl_config::{Config, MinIsolation, Origin, Paths, PolicyLocks, Resolved};
 use humanitl_core::diagnostics::codes::{
-    AGENT_023, CONFIG_003, CONFIG_015, SANDBOX_035, SANDBOX_056,
+    AGENT_006, AGENT_023, AGENT_024, CONFIG_003, CONFIG_015, SANDBOX_035, SANDBOX_056,
 };
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::{AdapterRegistry, AgentAdapter, AgentCapabilities};
@@ -689,7 +690,23 @@ fn agent(
         maintenance: depot.and_then(|entry| entry.maintenance.clone()),
         version_check_hosts: version_check_hosts(adapter),
         update_hosts: update_hosts(adapter),
+        cannot_start: depot.and_then(cannot_start),
     }
+}
+
+/// Why the version of `entry` in isolation does not start on this computer:
+/// the finding about its Node.js the status already carries (GitHub #307).
+fn cannot_start(entry: &v1::AgentDepot) -> Option<v1::Diagnostic> {
+    entry
+        .diagnostics
+        .iter()
+        .find(|found| {
+            !entry.version.is_empty()
+                && [AGENT_006, AGENT_024]
+                    .iter()
+                    .any(|code| found.code == code.as_str())
+        })
+        .cloned()
 }
 
 /// The program a start of agent `id` runs: the first word of the

@@ -646,6 +646,43 @@ void main() {
       await tester.pump(HMotion.copyFeedback);
     });
 
+    // GitHub #307: das Node.js dieses Rechners ist zu alt (AGENT_024): beide
+    // Versionen und der Weg zu einem neueren stehen in der Zeile.
+    // Mutationsbeweis: der Block mit `installStepFix` in `_Failure` entfernt,
+    // und dieser Test ist rot.
+    testWidgets('a row refused for an old Node.js says both versions', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        OnboardingView(
+          step: OnboardingStep.install,
+          isolation: isolationLinux,
+          agents: <OnboardingAgent>[
+            agent(
+              'pi',
+              selected: true,
+              progress: OnboardingAgentProgress.failed,
+              failure: const Diagnostic(
+                code: 'AGENT_024',
+                severity: Severity.error,
+                why:
+                    'pi 1.11.0 needs Node.js 22.19 or newer, and this computer '
+                    'has 20.19.2 (/usr/bin/node). pi cannot start like this, '
+                    'so nothing was installed.',
+                fix: FixAction.openUrl(url: 'https://nodejs.org/en/download'),
+              ),
+            ),
+          ],
+        ),
+      );
+      expect(
+        find.text('Needs Node.js 22.19 or newer. This computer has 20.19.2.'),
+        findsOneWidget,
+      );
+      expect(find.text('https://nodejs.org/en/download'), findsOneWidget);
+    });
+
     // Ein anderer Befund mit Befehl zeigt keinen: dort ist der Fix kein
     // Schritt vor „Try again".
     testWidgets('a row refused for another reason shows no command', (

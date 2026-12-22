@@ -15,6 +15,7 @@
 //! [`crate::doctor_agents`]). A sandbox profile that cannot be read is `WARN`
 //! with `DOCTOR_012`, never `OK`: nothing was looked at.
 
+use humanitl_config::{Config, Paths};
 use humanitl_core::{FixAction, Severity};
 use humanitl_sandbox::SandboxProfile;
 use humanitl_sandbox::agent::depot::host_programs::{self, HostSearch};
@@ -36,6 +37,23 @@ const DEPOT_LINE_PREFIX: &str = "agent-depot-";
 #[must_use]
 pub fn host_search(profile: &SandboxProfile) -> HostSearch {
     HostSearch::of_profile(profile)
+}
+
+/// Where a session of `config` with the sandbox profile `profile` finds the
+/// programs of this computer: an agent from an npm package its Node.js
+/// (GitHub #307). `sandbox.env.PATH` wins over the profile's, as at a start.
+#[must_use]
+pub fn session_search(config: &Config, profile: &SandboxProfile) -> HostSearch {
+    HostSearch::of_session(profile, config.sandbox.env.get("PATH").map(String::as_str))
+}
+
+/// [`session_search`] with the sandbox profile `config` names, read from
+/// disk; `None` when it cannot be read: the start then says so itself.
+#[must_use]
+pub fn configured_session_search(paths: &Paths, config: &Config) -> Option<HostSearch> {
+    crate::sandbox::load_profile(paths, &config.sandbox.profile)
+        .ok()
+        .map(|profile| session_search(config, &profile))
 }
 
 /// The line for a maintenance run that looks with `search`

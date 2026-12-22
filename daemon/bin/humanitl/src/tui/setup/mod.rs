@@ -77,6 +77,7 @@ pub const POLL: Duration = Duration::from_secs(1);
 const MEASURE: &str = "measure";
 const POLLED: &str = "poll";
 const REFRESHED: &str = "refresh";
+const RECHECK: &str = "recheck:";
 const SOURCE: &str = "source:";
 const INSTALL: &str = "install:";
 const KEY: &str = "key:";
@@ -496,7 +497,13 @@ impl SetupScreen {
     fn installed(&mut self, index: usize) {
         let row = &mut self.rows[index];
         row.line.clear();
-        row.refusal = None;
+        // Eine Fassung, die hier nicht startet, ist nicht bereit, auch nicht
+        // mit gespeicherter Anmeldung (GitHub #307).
+        row.refusal = row.agent.cannot_start.as_ref().and_then(plan::diagnostic);
+        if row.refusal.is_some() {
+            row.progress = Progress::Failed;
+            return;
+        }
         let flow = v1::AgentLoginFlow::try_from(row.agent.login_flow)
             .unwrap_or(v1::AgentLoginFlow::Unspecified);
         row.progress = if row.agent.signed_in {
@@ -654,9 +661,37 @@ impl SetupScreen {
                     self.source_written(agent, result);
                 } else if let Some(agent) = row.strip_prefix(INSTALL) {
                     self.install_started(agent, result);
+                } else if let Some(agent) = row.strip_prefix(RECHECK) {
+                    self.rechecked(agent, result);
                 } else if let Some(agent) = row.strip_prefix(KEY) {
                     self.key_stored(agent, result);
                 }
+            }
+        }
+    }
+
+    /// Die volle Antwort nach „r" auf der Zeile einer installierten Fassung,
+    /// die nicht startete (GitHub #307): neu beurteilt, nicht installiert.
+    /// Ist sie inzwischen entfernt, wartet der Agent auf eine Installation.
+    fn rechecked(&mut self, agent: &str, result: Result<Answer, Diagnostic>) {
+        if let Ok(Answer::Onboarding(status)) = &result {
+            self.status = status.clone();
+            self.refresh_rows();
+        }
+        let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| row.agent.agent == agent && row.progress == Progress::Failed)
+        else {
+            return;
+        };
+        match result {
+            Err(found) => self.rows[index].refusal = Some(found),
+            Ok(_) if plan::in_depot(&self.rows[index].agent) => self.installed(index),
+            Ok(_) => {
+                self.rows[index].progress = Progress::Waiting;
+                self.rows[index].refusal = None;
+                self.next_install();
             }
         }
     }
@@ -910,9 +945,16 @@ impl SetupScreen {
                 if let Some(index) = self.install_row()
                     && self.rows[index].progress == Progress::Failed
                 {
-                    self.rows[index].progress = Progress::Waiting;
-                    self.rows[index].refusal = None;
-                    self.next_install();
+                    let agent = &self.rows[index].agent;
+                    if agent.cannot_start.is_some() {
+                        // Installiert ist er; anders kann nur der Rechner
+                        // geworden sein (GitHub #307).
+                        self.ask_status(&format!("{RECHECK}{}", agent.agent), false);
+                    } else {
+                        self.rows[index].progress = Progress::Waiting;
+                        self.rows[index].refusal = None;
+                        self.next_install();
+                    }
                 }
             }
             KeyCode::Char('s') => {

@@ -1,6 +1,6 @@
 ---
 source: THREAT-MODEL.md
-source-sha256: 06b8f324ee21422f0f7c6fb17102a01a116253e19e9128c60ebd041050954024
+source-sha256: e8be9d3464766c69f566b8ce26965581b514c05a87b65f284c996566b951af0e
 lang: de
 ---
 # Bedrohungsmodell
@@ -1051,6 +1051,17 @@ Archiv bindet den ausgepackten Baum der Wartungslauf, nicht der Hintergrunddiens
 gelten für den Wartungslauf wie für jede Session; Stufe „Eigener Kernel" und Seatbelt lehnen einen Wartungslauf
 vorerst ab (`AGENT_015`).
 
+**Das Node.js dieses Rechners (GitHub #307).** *Angreifer:* ein Agent, der ein Programm namens `node`
+hinlegt, über einen Suchpfad ins Projekt, über die `#!`-Zeile eines Skripts im Projekt oder in einem
+Ordner aus `mounts.extra_rw`. *Abwehr:* Der Hintergrunddienst fragt das Node.js einer Session auf dem
+Host nach seiner Version (`node --version`). Deshalb startet er nur eine Datei, die samt jedem Ordner
+darüber root gehört, Verweise aufgelöst, ohne Schreibrecht für Gruppe und andere; unter macOS auch
+eigene Dateien des Nutzers unter Homebrews Orten, außer im Projekt oder in einer schreibbaren
+Einhängung. In der gehärteten Unit, in der root als Konto ohne Namen erscheint, zählen nur Dateien
+eines solchen Kontos unter `/usr`. Alles andere ist unbekannt: Es wird nie gestartet und hält nie eine
+Installation oder Session auf. *Restrisiko:* ein Homebrew-Ordner, in den eine frühere Session schreiben
+konnte; ein Agent auf einem unbekannten, zu alten Node.js scheitert weiter mit seiner eigenen Meldung.
+
 **Das Installationsskript des Anbieters (GitHub #202).** *Angreifer:* das eigene Installationsskript oder
 Paket des Anbieters, oder wer einen Host kontrolliert, von dem es lädt. *Abwehr:* Es läuft nur als
 Wartungslauf wie oben, für pi und die Antigravity CLI, deren Anbieter keine Prüfung anbieten, die der
@@ -1387,6 +1398,7 @@ Gegen diese Angreifer gibt es keine Abwehr, und Humanitl behauptet das auch nich
 | 2026-12-13 | K-36: eine Anmeldung, die ein Token ist, keine Datei (Claude Code mit Abo, `claude setup-token`): genau ein Token der erklärten Form aus der Ausgabe des Anmeldelaufs vor jedem anderen Leser genommen und für sie maskiert, im Schlüsselbund des Systems unter eigenem Eintrag gehalten, einer Session als Datei gegeben, die der Starter in `CLAUDE_CODE_OAUTH_TOKEN` legt, nur ohne Gateway oder gespeicherten Schlüssel, entfernt mit `agents logout`; Restrisiko: ein Jahr gültig und in jeder Session in der Hand des Agenten | GitHub #191 |
 | 2026-12-21 | K-36: die Anmeldung von OpenCode 2 (#266), das seine Anmeldungen in einer Datenbank hält: Der Wächter lässt in einem Anmeldelauf eine Shell zu, den konstanten Starter des Rezepts, gebunden an den Namen des Programms, das Programm und die Anmeldewörter; der Starter legt den Export der Zugänge exklusiv mit Modus `0600` an und nie über das Terminal, der Hintergrunddienst liest ihn einmal ohne Folgen eines Links und nur als private Datei mit einem Link und höchstens 1 MiB, löscht ihn vor dem Beurteilen, wandelt ihn in `auth.json` um und lässt den Wächter das wie bisher prüfen; ein Eintrag, den die Datei nicht tragen kann, behält den gespeicherten Eintrag seines Providers oder lässt die Anmeldung scheitern; zurück geht nur die Zugangsdatei | #266 |
 | 2026-12-22 | K-27 und K-28: Die Isolationsstufe mit Podman ist entfernt (ADR-0031), und mit ihr die Container-Engine, ihre Konfigurationsquellen, ihr Speicher und Abbilder als Teil der vertrauenswürdigen Basis; eine gespeicherte Wahl der Stufe wird mit `SANDBOX_057` abgelehnt und nie zu einer anderen; die Vertrauensgrenze „eine vorübergehende Unit des Nutzers starten" bleibt für die Stufe „Eigener Kernel" | #297 |
+| 2026-12-22 | K-36: Das Node.js einer Session wird auf dem Host nach seiner Version gefragt (`node --version`), nur eine Datei, die allein root ändern kann (macOS: auch die von Homebrew, nie im Projekt oder in einer schreibbaren Einhängung; gehärtete Unit: nur unter `/usr`); alles andere ist unbekannt und wird nie gestartet | GitHub #307 |
 
 Jede sicherheitsrelevante Änderung am Shim, an der Mount-Erlaubnisliste, am Filter oder an der
 Durchleitung bekommt hier eine Zeile. Schwachstellen werden gemeldet, wie in

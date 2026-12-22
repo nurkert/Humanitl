@@ -29,6 +29,11 @@
 //! exit status and the end of its output in `AGENT_011`
 //! ([`super::run_output`]).
 //!
+//! An agent that comes as an npm package runs on the Node.js of this
+//! computer. Where the one a session finds is too old for the release, the
+//! run ends with `AGENT_024` before anything is taken over (GitHub #307,
+//! [`super::node_gate`]).
+//!
 //! A prepared run holds two locks until it is committed or dropped: the
 //! maintenance lock of the agent (one run or switch at a time) and a shared
 //! reservation of the depot, so `agents remove` cannot pull the depot from
@@ -51,6 +56,7 @@ use humanitl_core::{Diagnostic, FixAction, HostName, Method, Scheme, Severity};
 
 use super::adopt::{self, Staging, Step, failed};
 use super::host_programs::{self, HostSearch};
+use super::node_gate::{Look, NodeGate};
 use super::recipe::{
     HostPlatform, InstallAnchor, InstallPath, InstallRecipe, KnownAgent, VendorInstaller,
     VendorSource, VendorVersion,
@@ -59,6 +65,7 @@ use super::run_output::RunEnd;
 use super::run_step::RunStep;
 use super::store::{Depot, MANIFEST_CAP, MANIFEST_FILE, Manifest, Reservation, version_name_ok};
 use super::verify;
+use crate::agent::node::SessionNode;
 
 /// Where the run's work directory lies in the sandbox: its `HOME`. Under
 /// `/run/humanitl`, which never comes from the host.
@@ -175,6 +182,9 @@ pub struct MaintenanceRun {
     work: PathBuf,
     /// The host's `gpg`, which verifies a signed recipe's download.
     gpg: Option<PathBuf>,
+    /// The Node.js a session would start the agent with (GitHub #307);
+    /// unknown until [`MaintenanceRun::with_session_node`].
+    node: SessionNode,
     /// Held from preparing to the end: one run or switch per agent at a
     /// time.
     _lock: Reservation,
@@ -360,6 +370,7 @@ pub(crate) fn prepare_for(
         depot,
         work,
         gpg: super::verify::host_gpg(),
+        node: SessionNode::Unknown,
         _lock: lock,
         hold: Some(hold),
     })))
@@ -583,6 +594,15 @@ impl MaintenanceRun {
                 vendor.program.to_owned(),
             ),
             ("HUMANITL_VENDOR_PROBE".to_owned(), probe),
+            (
+                "HUMANITL_VENDOR_NODE".to_owned(),
+                if self.node == SessionNode::Unknown {
+                    ""
+                } else {
+                    "known"
+                }
+                .to_owned(),
+            ),
             ("HUMANITL_VENDOR_PROBE_ENV".to_owned(), probe_env),
             // npm and node read no system bundle; the proxy's CA comes this
             // way, as for a session of a Node agent.
@@ -612,6 +632,40 @@ impl MaintenanceRun {
             "set -eu\numask 077\nout=\"${ENV_OUT}\"\nmkdir -p \"$out\"\n(\n{}\n)\n",
             self.install.script.trim_end()
         )
+    }
+
+    /// The same run, whose release has to run on the Node.js a session finds
+    /// with `search` (GitHub #307). Only an npm package asks for one; for
+    /// every other install nothing is looked up and nothing changes.
+    ///
+    /// Blocking: may start `node --version`.
+    #[must_use]
+    pub fn with_session_node(mut self, search: &HostSearch) -> Self {
+        if self.installs_with_npm() {
+            self.node = SessionNode::measure(search);
+        }
+        self
+    }
+
+    fn installs_with_npm(&self) -> bool {
+        self.vendor
+            .is_some_and(|vendor| matches!(vendor.source, VendorSource::Npm { .. }))
+    }
+
+    /// The check of the release against the Node.js of a session, for whoever
+    /// watches the run; `None` when there is nothing to check.
+    #[must_use]
+    pub fn node_gate(&self) -> Option<NodeGate> {
+        (self.installs_with_npm() && self.node != SessionNode::Unknown).then(|| {
+            NodeGate::new(
+                self.agent,
+                self.kind.task,
+                self.requested.clone(),
+                self.depot.current_version(),
+                self.work.clone(),
+                self.node.clone(),
+            )
+        })
     }
 
     /// The same run with another `gpg` on the host; for tests.
@@ -681,7 +735,9 @@ impl MaintenanceRun {
     ///
     /// # Errors
     ///
-    /// `AGENT_011` with the step that failed; the depot is then unchanged.
+    /// `AGENT_011` with the step that failed; `AGENT_024` or `AGENT_006` when
+    /// the release does not run on the Node.js of a session (GitHub #307),
+    /// whichever way the run ended. The depot is then unchanged.
     pub fn commit(self, end: &RunEnd) -> Result<Committed, Diagnostic> {
         self.commit_reporting(end, &mut |_| {})
     }
@@ -721,6 +777,12 @@ impl MaintenanceRun {
     ) -> Result<Committed, Diagnostic> {
         let agent = self.agent.id;
         let end = end.into();
+        // Before the end of the run counts: whoever watched it may have ended
+        // it for this reason.
+        let gate = self.node_gate();
+        if let Some(Look::Refused(found)) = gate.as_ref().map(NodeGate::look) {
+            return Err(*found);
+        }
         if !end.succeeded() {
             let mut cause = end.cause();
             let mut found_fix = true;
@@ -747,6 +809,13 @@ impl MaintenanceRun {
             agent: name.to_owned(),
         });
         let result = self.read_result()?;
+        // The package itself, for a run that learned nothing from the
+        // registry before.
+        if let Some(found) =
+            gate.and_then(|gate| gate.look_at_tree(result.program.as_fd(), &result.version))
+        {
+            return Err(found);
+        }
         let depot = self.depot.clone();
         // The signature first: the version of a signed install is the one
         // the verified manifest names, and every decision below uses it.

@@ -15,11 +15,15 @@ use std::path::{Path, PathBuf};
 use super::tests::{Fixture, assert_failed_at};
 use super::*;
 use crate::agent::depot::InstallHost;
+use crate::agent::depot::node_gate::RELEASE_FILE;
 use crate::agent::depot::recipe::{
     DepotRecipe, HostProgram, LoginFlow, SHELL_PROFILE_FILES, VendorInstaller, VendorSource,
     VendorVersion,
 };
 use crate::agent::depot::store::CURRENT_LINK;
+use crate::agent::node::Release;
+use humanitl_core::FixAction;
+use humanitl_core::diagnostics::codes::AGENT_024;
 
 const HOSTS: &[InstallHost] = &[InstallHost {
     host: "install.standin.test",
@@ -130,11 +134,17 @@ fn stubs(fixture: &Fixture, install: &str) -> PathBuf {
     // with the link of `bin/` that npm makes.
     std::fs::write(
         dir.join("npm"),
-        "#!/bin/sh\nset -eu\nfor spec in \"$@\"; do :; done\n\
+        // `npm view <spec> <fields> --json` answers from a file of the test,
+        // and fails where the test has none, as npm does without a network.
+        "#!/bin/sh\nset -eu\necho \"$*\" >> \"${0%/*}/calls\"\nif [ \"$1\" = view ]; then\n\
+         case $2 in *@'>=0.0.0') exec cat \"${0%/*}/releases.json\" ;; esac\n\
+         exec cat \"${0%/*}/release.json\"\nfi\n\
+         for spec in \"$@\"; do :; done\n\
          version=${spec##*@}\ncase $spec in @standin/tool) version=7.0.1 ;; esac\n\
          pkg=$npm_config_prefix/lib/node_modules/@standin/tool\n\
          mkdir -p \"$pkg\" \"$npm_config_prefix/bin\"\n\
-         printf '{\"name\":\"@standin/tool\",\"version\":\"%s\"}' \"$version\" > \"$pkg/package.json\"\n\
+         engines=\nif [ -f \"${0%/*}/engines.json\" ]; then engines=,\\\"engines\\\":$(cat \"${0%/*}/engines.json\"); fi\n\
+         printf '{\"name\":\"@standin/tool\",\"version\":\"%s\"%s}' \"$version\" \"$engines\" > \"$pkg/package.json\"\n\
          printf '#!/bin/sh\\necho tool\\n' > \"$pkg/cli.js\"\nchmod 0755 \"$pkg/cli.js\"\n\
          ln -s ../lib/node_modules/@standin/tool/cli.js \"$npm_config_prefix/bin/tool\"\n",
     )
@@ -445,4 +455,332 @@ fn the_version_is_the_first_version_word_of_the_answer() {
     ] {
         assert_eq!(version_in_output(text).as_deref(), version, "{text}");
     }
+}
+
+/// The Node.js of a session, as measured.
+fn node(version: &str) -> SessionNode {
+    SessionNode::Found {
+        path: PathBuf::from("/usr/bin/node"),
+        version: Release::parse(version).unwrap(),
+    }
+}
+
+/// What the stand-in registry and package say: `release` and `releases` as
+/// `npm view` answers, `engines` in the installed `package.json`.
+struct Says {
+    release: Option<&'static str>,
+    releases: Option<&'static str>,
+    engines: Option<&'static str>,
+}
+
+const RELEASE: &str = r#"{"name":"@standin/tool","version":"7.0.1","engines.node":">=22.19.0"}"#;
+
+const RELEASES: &str = r#"[
+    {"name":"@standin/tool","version":"5.0.0","engines.node":">=18"},
+    {"name":"@standin/tool","version":"6.2.0","engines.node":">=20.6.0"},
+    {"name":"@standin/tool","version":"6.10.0","engines.node":">=20.6.0"},
+    {"name":"@standin/tool","version":"6.11.0-rc.1","engines.node":">=20.6.0"},
+    {"name":"@standin/tool","version":"6.12.0"},
+    {"name":"@standin/tool","version":"7.0.0","engines.node":">=22.19.0"},
+    {"name":"@standin/tool","version":"7.0.1","engines.node":">=22.19.0"},
+    {"name":"@standin/tool","version":"8.0.0","engines.node":">=18"}
+]"#;
+
+/// An install run of the npm stand-in on `there`; the run as it ended and
+/// whether it ended with status 0.
+fn npm_run(fixture: &Fixture, says: &Says, there: SessionNode) -> (MaintenanceRun, bool) {
+    let mut run = prepared(fixture, &PACKAGED, None);
+    run.node = there;
+    let ok = run_npm(fixture, &run, says);
+    (run, ok)
+}
+
+/// Runs `run` with the npm stand-in that says `says`.
+fn run_npm(fixture: &Fixture, run: &MaintenanceRun, says: &Says) -> bool {
+    let dir = stubs(fixture, STAND_IN_INSTALL);
+    for (name, text) in [
+        ("release.json", says.release),
+        ("releases.json", says.releases),
+        ("engines.json", says.engines),
+    ] {
+        let _ = std::fs::remove_file(dir.join(name));
+        if let Some(text) = text {
+            std::fs::write(dir.join(name), text).unwrap();
+        }
+    }
+    execute(fixture, run, STAND_IN_INSTALL)
+}
+
+fn npm_install(says: &Says, there: SessionNode) -> Result<Committed, Diagnostic> {
+    let fixture = Fixture::new();
+    let (run, ok) = npm_run(&fixture, says, there);
+    assert!(ok, "the run itself ends well");
+    let result = run.commit_at(ok, "2026-12-22T00:00:00Z");
+    assert_eq!(result.is_ok(), fixture.depot(&PACKAGED).exists());
+    result
+}
+
+/// GitHub #307: the release asks for a newer Node.js than a session finds.
+/// The finding names both versions and one next step, the registry's text is
+/// not in it, and nothing is installed.
+///
+/// Mutation proof: without the look at the gate in `commit_reporting_at` the
+/// release is installed and this turns red.
+#[test]
+fn a_release_that_needs_a_newer_node_is_not_installed() {
+    let found = npm_install(
+        &Says {
+            release: Some(RELEASE),
+            releases: Some("[]"),
+            engines: None,
+        },
+        node("20.19.2"),
+    )
+    .unwrap_err();
+    assert_eq!(found.code, AGENT_024, "{}", found.why);
+    assert!(
+        found.why.starts_with(
+            "Packaged 7.0.1 needs Node.js 22.19 or newer, and this computer has 20.19.2 \
+             (/usr/bin/node). Packaged cannot start like this, so nothing was installed. \
+             Next step: install Node.js 22.19 or newer "
+        ),
+        "{}",
+        found.why
+    );
+    assert!(
+        found.why.ends_with("then install Packaged again."),
+        "{}",
+        found.why
+    );
+    assert!(matches!(found.fix, Some(FixAction::OpenUrl(_))));
+}
+
+/// The older release that is offered is the newest one below the release
+/// that is known to run: not a pre-release, not one that names no range, not
+/// a newer one, and by number, not by text (6.10 over 6.2).
+///
+/// Mutation proof: without the comparison with the release 8.0.0 is offered,
+/// and with the range left out 7.0.0 is; each turns this red.
+#[test]
+fn the_newest_older_release_that_runs_is_offered() {
+    let says = Says {
+        release: Some(RELEASE),
+        releases: Some(RELEASES),
+        engines: None,
+    };
+    let found = npm_install(&says, node("20.19.2")).unwrap_err();
+    assert!(found.why.contains("take version 6.10.0"), "{}", found.why);
+    assert_eq!(
+        found.fix,
+        Some(FixAction::CopyCommand(
+            "humanitl agents install packaged --version 6.10.0".to_owned()
+        ))
+    );
+    let found = npm_install(&says, node("16.0.0")).unwrap_err();
+    assert!(!found.why.contains("take version"), "{}", found.why);
+}
+
+/// npm 12 answers `view` about one release with an array of one; the check
+/// reads it like the bare form, and more than one release is no answer.
+///
+/// Mutation proof: `the_one` that gives the array on turns the first half
+/// red, one that takes the first of several the second.
+#[test]
+fn both_forms_of_the_answer_about_one_release_are_read() {
+    let fixture = Fixture::new();
+    let mut run = prepared(&fixture, &PACKAGED, None);
+    run.node = node("20.19.2");
+    let gate = run.node_gate().unwrap();
+    let answer = run.home().join(RELEASE_FILE);
+    for (text, refused) in [
+        (RELEASE.to_owned(), true),
+        (format!("[{RELEASE}]"), true),
+        (format!("[{RELEASE},{RELEASE}]"), false),
+        ("[]".to_owned(), false),
+    ] {
+        std::fs::write(&answer, &text).unwrap();
+        assert_eq!(matches!(gate.look(), Look::Refused(_)), refused, "{text}");
+    }
+}
+
+/// What the run asks npm on a Node.js that was measured, in order: first about every release, then about
+/// the one it installs, each once and briefly; then it installs exactly the
+/// release that was named, also from the array of npm 12 over several lines.
+/// A version the person asked for stays. After a first question without an
+/// answer there is no second one, and npm chooses as before. On a Node.js
+/// that is unknown nobody judges the release: npm is asked nothing, and it
+/// chooses as before, which may be an older release that fits.
+///
+/// Mutation proofs: `install "$@"` without the chosen version, a second
+/// `learn` that does not depend on the first, and `view` without
+/// `--fetch-retries=0` each turn this red, and so does the script without its
+/// look at `HUMANITL_VENDOR_NODE`.
+#[test]
+fn the_release_that_was_judged_is_the_one_npm_installs() {
+    let asked_on = |there: SessionNode, release, releases, version: Option<&str>| {
+        let fixture = Fixture::new();
+        let mut run = prepared(&fixture, &PACKAGED, version);
+        run.node = there;
+        run_npm(
+            &fixture,
+            &run,
+            &Says {
+                release,
+                releases,
+                engines: None,
+            },
+        );
+        std::fs::read_to_string(fixture.base.path().join("stubs/calls")).unwrap()
+    };
+    let asked = |release: Option<&'static str>, releases, version| {
+        asked_on(node("22.19.0"), release, releases, version)
+    };
+    let view = |spec: &str| {
+        format!(
+            "view {spec} name version engines.node --json --fetch-retries=0 --fetch-timeout=20000\n"
+        )
+    };
+    let install = |spec: &str| format!("install --global --ignore-scripts {spec}\n");
+    let every = view("@standin/tool@>=0.0.0");
+    let one = view("@standin/tool");
+
+    for release in [
+        RELEASE,
+        "[\n  {\n    \"name\": \"@standin/tool\",\n    \"version\": \"7.0.1\",\n    \
+         \"engines.node\": \">=22.19.0\"\n  }\n]",
+    ] {
+        assert_eq!(
+            asked(Some(release), Some(RELEASES), None),
+            format!("{every}{one}{}", install("@standin/tool@7.0.1"))
+        );
+    }
+    assert_eq!(
+        asked(Some(RELEASE), Some(RELEASES), Some("6.9.0")),
+        format!(
+            "{every}{}{}",
+            view("@standin/tool@6.9.0"),
+            install("@standin/tool@6.9.0")
+        )
+    );
+    for odd in [
+        r#"{"version":"7.0.1 --force"}"#,
+        r#"[{"version":"7.0.1"},{"version":"7.0.2"}]"#,
+        "not json",
+    ] {
+        assert_eq!(
+            asked(Some(odd), Some(RELEASES), None),
+            format!("{every}{one}{}", install("@standin/tool")),
+            "{odd}"
+        );
+    }
+    assert_eq!(
+        asked(Some(RELEASE), None, None),
+        format!("{every}{}", install("@standin/tool"))
+    );
+    for (version, spec) in [
+        (None, "@standin/tool"),
+        (Some("6.9.0"), "@standin/tool@6.9.0"),
+    ] {
+        assert_eq!(
+            asked_on(SessionNode::Unknown, Some(RELEASE), Some(RELEASES), version),
+            install(spec)
+        );
+    }
+}
+
+/// A run that learned nothing before npm is judged by the package it left.
+///
+/// Mutation proof: without `look_at_tree` this installs and turns red.
+#[test]
+fn the_package_itself_is_judged_when_the_registry_said_nothing() {
+    let says = Says {
+        release: None,
+        releases: None,
+        engines: Some(r#"{"node":">=22.19.0"}"#),
+    };
+    let found = npm_install(&says, node("20.19.2")).unwrap_err();
+    assert_eq!(found.code, AGENT_024, "{}", found.why);
+}
+
+/// A Node.js that is new enough, one nothing is known of, and a package that
+/// names no range or an unreadable one: the install goes on.
+///
+/// Mutation proof: a gate that refuses on an unreadable range turns the last
+/// three cases red.
+#[test]
+fn an_install_goes_on_when_the_node_does_or_nothing_is_known() {
+    let says = |release, engines| Says {
+        release: Some(release),
+        releases: Some(RELEASES),
+        engines: Some(engines),
+    };
+    let asks = r#"{"node":">=22.19.0"}"#;
+    npm_install(&says(RELEASE, asks), node("22.19.0")).unwrap();
+    npm_install(&says(RELEASE, asks), node("24.1.0")).unwrap();
+    npm_install(&says(RELEASE, asks), SessionNode::Unknown).unwrap();
+    for (release, engines) in [
+        (r#"{"name":"@standin/tool","version":"7.0.1"}"#, "{}"),
+        (
+            r#"{"name":"@standin/tool","version":"7.0.1","engines.node":"the newest"}"#,
+            r#"{"node":["22"]}"#,
+        ),
+        ("not json", "[]"),
+    ] {
+        npm_install(&says(release, engines), node("16.0.0")).unwrap();
+    }
+}
+
+/// The gate answers while the run goes, and its answer counts also when the
+/// run was ended for it, so the person reads the reason and not the signal.
+///
+/// Mutation proof: the exit status checked before the gate gives `AGENT_011`
+/// and this turns red.
+#[test]
+fn the_reason_counts_before_the_end_of_the_run() {
+    let fixture = Fixture::new();
+    let mut run = prepared(&fixture, &PACKAGED, None);
+    run.node = node("20.19.2");
+    let gate = run.node_gate().unwrap();
+    assert_eq!(gate.look(), Look::Waiting);
+    std::fs::write(run.home().join(RELEASE_FILE), RELEASE).unwrap();
+    assert!(matches!(gate.look(), Look::Refused(_)));
+    let found = run.commit_at(false, "2026-12-22T00:00:00Z").unwrap_err();
+    assert_eq!(found.code, AGENT_024, "{}", found.why);
+}
+
+/// An answer about another version than the one asked for, an answer over
+/// the cap and one that is a link say nothing.
+#[test]
+fn an_answer_that_is_not_about_this_release_says_nothing() {
+    let fixture = Fixture::new();
+    let mut run = prepared(&fixture, &PACKAGED, Some("6.9.0"));
+    run.node = node("20.19.2");
+    let gate = run.node_gate().unwrap();
+    let answer = run.home().join(RELEASE_FILE);
+    std::fs::write(&answer, RELEASE).unwrap();
+    assert_eq!(gate.look(), Look::Passed, "7.0.1 is not 6.9.0");
+    std::fs::remove_file(&answer).unwrap();
+
+    let elsewhere = fixture.base.path().join("elsewhere.json");
+    std::fs::write(&elsewhere, RELEASE.replace("7.0.1", "6.9.0")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &answer).unwrap();
+    assert_eq!(gate.look(), Look::Passed, "a link is not followed");
+    std::fs::remove_file(&answer).unwrap();
+
+    let long = format!(
+        "{}{}",
+        RELEASE.replace("7.0.1", "6.9.0"),
+        " ".repeat(2 << 20)
+    );
+    std::fs::write(&answer, long).unwrap();
+    assert_eq!(gate.look(), Look::Passed, "over the cap");
+}
+
+/// An agent that does not come from npm brings no check.
+#[test]
+fn a_script_install_has_no_node_check() {
+    let fixture = Fixture::new();
+    let mut run = prepared(&fixture, &SCRIPTED, None);
+    run.node = node("1.0.0");
+    assert!(run.node_gate().is_none());
 }

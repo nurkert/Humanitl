@@ -52,6 +52,7 @@ void main() {
               .ONBOARDING_ISOLATION_UNAVAILABLE_OWN_KERNEL,
           loginFlow: pb.AgentLoginFlow.AGENT_LOGIN_FLOW_DEVICE_CODE,
           signedIn: true,
+          cannotStart: pb.Diagnostic(code: 'AGENT_024', why: 'too old'),
           maintenance: pb.AgentMaintenance(
             task: 'install',
             state: 'running',
@@ -90,6 +91,7 @@ void main() {
     expect(agent.obstacle, IsolatedInstallObstacle.ownKernel);
     expect(agent.loginFlow, AgentLoginFlow.deviceCode);
     expect(agent.signedIn, isTrue);
+    expect(agent.cannotStart?.code, 'AGENT_024');
     expect(agent.maintenance?.running, isTrue);
     expect(agent.maintenance?.progress, 'Downloading 6 of 42 MB');
     // GitHub #247: the step comes over the wire next to the English line.

@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ui/agents/install_programs_fix.dart';
 import 'package:humanitl/core/ui/fix_control.dart';
 import 'package:humanitl/features/start/widgets/setup/install_failure.dart';
 import 'package:humanitl/l10n/l10n.dart';
@@ -167,6 +168,95 @@ void main() {
 
     expect(find.byKey(const Key('agent-setup-failure-detail')), findsOneWidget);
     expect(find.byType(FixControl), findsNothing);
+  });
+
+  // GitHub #307: ein zu altes Node.js. Beide Versionen und der eine nächste
+  // Schritt stehen in der Sprache der Oberfläche vor „Details".
+  // Mutationsbeweise: `nodeTooOldCode` aus `installStepFix` entfernt, oder
+  // `nodeVersions` immer null, und dieser Test ist rot.
+  testWidgets('a Node.js that is too old shows both versions and one step', (
+    WidgetTester tester,
+  ) async {
+    const String why =
+        'pi 1.11.0 needs Node.js 22.19 or newer, and this computer has '
+        '20.19.2 (/usr/bin/node). pi cannot start like this, so nothing was '
+        'installed. Next step: something.';
+    const String command = 'humanitl agents install pi --version 1.9.0';
+    const String page = 'https://nodejs.org/en/download';
+    for (final (FixAction fix, String shown, String sentence)
+        in <(FixAction, String, String)>[
+          (
+            const FixAction.copyCommand(command: command),
+            command,
+            de.agentInstallNodeOlder,
+          ),
+          (const FixAction.openUrl(url: page), page, de.agentInstallNodeNewer),
+        ]) {
+      await _pump(
+        tester,
+        Diagnostic(
+          code: 'AGENT_024',
+          severity: Severity.error,
+          why: why,
+          fix: fix,
+        ),
+      );
+      expect(find.text(de.diagAGENT024Title), findsOneWidget);
+      expect(
+        tester
+            .widget<Text>(
+              find.byKey(const ValueKey<String>('agent-setup-failure-node')),
+            )
+            .data,
+        'Braucht Node.js 22.19 oder neuer. Dieser Rechner hat 20.19.2.',
+      );
+      expect(find.text(sentence), findsOneWidget);
+      expect(find.text(shown), findsOneWidget);
+      expect(find.byType(FixControl), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  // Ohne jedes Node.js ist dieselbe Seite der nächste Schritt.
+  // Mutationsbeweis: `nodeMissingCode` aus `installStepFix` entfernt, und
+  // dieser Test ist rot.
+  testWidgets('a missing Node.js shows where to get one', (
+    WidgetTester tester,
+  ) async {
+    const String page = 'https://nodejs.org/en/download';
+    await _pump(
+      tester,
+      const Diagnostic(
+        code: 'AGENT_006',
+        severity: Severity.blocking,
+        why: 'a session finds no Node.js on this computer',
+        fix: FixAction.openUrl(url: page),
+      ),
+    );
+    expect(find.text(de.agentInstallNodeMissing), findsOneWidget);
+    expect(find.text(page), findsOneWidget);
+    expect(find.byType(FixControl), findsOneWidget);
+  });
+
+  test('only plain version numbers are taken from the sentence', () {
+    Diagnostic said(String why, {String code = 'AGENT_024'}) =>
+        Diagnostic(code: code, severity: Severity.error, why: why);
+    const String there = 'and this computer has 20.19.2 (/usr/bin/node).';
+    expect(nodeVersions(said('x needs Node.js 18 or newer, $there')), (
+      needed: '18',
+      found: '20.19.2',
+    ));
+    expect(
+      nodeVersions(said('x needs Node.js 20, or 22 or newer, $there')),
+      isNull,
+    );
+    expect(nodeVersions(said('something else')), isNull);
+    expect(
+      nodeVersions(
+        said('x needs Node.js 18 or newer, $there', code: 'AGENT_011'),
+      ),
+      isNull,
+    );
   });
 
   // GitHub #267: der Befehl für fehlende Programme (AGENT_021) steht vor

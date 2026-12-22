@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: c71ca90f8b7eaadd0a523882db45487ad019d454c250a459868b583cc7f0eb98
+source-sha256: 2e7d2fadf76c11cf56edd7df82dfe2cc938e7118fd81247d7fe388f3a7a7cdf4
 lang: de
 ---
 # Sicherheit
@@ -1967,6 +1967,30 @@ Nebenverkehr dokumentieren, denselben, die die Adapter für eine Session setzen:
 von Codex ist eine Einstellung in seiner eigenen Konfigurationsdatei
 (`check_for_update_on_startup`), die die Probe nicht schreibt; was ein Programm über seine dokumentierten Schalter hinaus tut,
 liegt außerhalb dessen, was Humanitl steuert.
+
+`node --version` ist der zweite solche Aufruf (#307). Ein Agent aus einem npm-Paket läuft auf dem
+Node.js dieses Rechners, und Humanitl vergleicht dessen Version mit der, die das Paket verlangt: im
+Status, im Startvorschlag, vor einer Session und bei einer Installation. Ein Suchpfad und die `#!`-Zeile eines Skripts
+sind Wörter, die ein Agent geschrieben haben kann. Deshalb startet der Hintergrunddienst nur eine Datei, die
+kein Agent ändern kann:
+
+- Der Pfad gilt mit aufgelösten Verweisen. Die Datei und jeder Ordner darüber müssen root gehören, und
+  weder Gruppe noch andere dürfen in einen davon schreiben. Zwischen dieser Prüfung und dem Start
+  könnte nur root dort eine andere Datei hinlegen.
+- Unter macOS zählen auch Dateien des Nutzers unter Homebrews Orten `/opt/homebrew` und `/usr/local`,
+  außer sie liegen im Projektordner oder in einem Ordner aus `mounts.extra_rw`. Der Hintergrunddienst
+  kennt nur die Ordner des heutigen Profils und, bei einem Start, dieses Projekts; ein Node.js, das
+  eine frühere Session mit Schreibzugriff auf Homebrew ersetzt hat, erkennt er nicht.
+- In der gehärteten Unit (`PrivateUsers=yes`) sehen Dateien von root und von jedem anderen fremden
+  Konto gleich aus. Dort gilt die Regel nur unter `/usr`, für Dateien eines solchen Kontos. Sicher
+  ist, dass keine davon dem Konto des Nutzers gehört, mit dem ein Agent schreibt.
+- Alles andere auf dem Weg ist unbekannt: ein leerer oder relativer Eintrag des Suchpfads, einer, der
+  ins Projekt führt, ein `node` in einem Ordner, der die Regel nicht erfüllt, ein Ordner, den die
+  Sandbox nicht von diesem Rechner bekommt. Ein lesbarer Ordner ohne `node` wird übergangen, wer auch
+  immer hineinschreiben darf. Ein unbekanntes Node.js wird nie gestartet und hält nie eine Installation oder Session auf.
+
+Das Programm bekommt eine leere Umgebung, `/` als Ordner und fünf Sekunden; gelesen werden höchstens
+4 KiB seiner Antwort, und übernommen wird nur eine Versionsnummer. Die Antwort gilt eine Minute.
 
 Wer `update.check = true` in seiner `config.toml` stehen hatte, behält die tägliche Prüfung; nur
 die Vorgabe hat sich geändert. Bis die Einrichtung beim ersten Start die Frage einmal stellt

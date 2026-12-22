@@ -94,6 +94,16 @@ section here and list their commits instead.
   socket, which the sandbox refuses. Humanitl switches it off in every session,
   for Codex from your computer and installed in isolation alike, and in the
   configuration run `humanitl agents config codex` (#303).
+- pi on a computer whose Node.js is too old, such as stock Debian 13, no longer
+  installs and then crashes at the start. Humanitl compares the Node.js a
+  session would use with the version the agent's own npm package asks for,
+  names both before anything is installed, and says what to do next: an older
+  release that runs, where one is known, or a newer Node.js. An agent that is
+  already installed says the same in `humanitl agents status` and before a
+  session starts (`AGENT_024`) (#307).
+  The first-run setup shows such an agent as failed with the reason. Humanitl
+  asks only a Node.js that belongs to the system, on macOS also one from
+  Homebrew; any other is never started and stops nothing.
 
 ## [0.10.0] - 2026-12-22
 

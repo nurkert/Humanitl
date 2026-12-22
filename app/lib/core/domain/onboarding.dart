@@ -56,6 +56,7 @@ final class OnboardingAgentState {
     this.maintenance,
     this.versionCheckHosts = const <String>[],
     this.updateHosts = const <String>[],
+    this.cannotStart,
   });
 
   /// The id as in `agents.<id>`.
@@ -97,6 +98,11 @@ final class OnboardingAgentState {
   /// The hosts an update of it may contact in its maintenance run
   /// (GitHub #223).
   final List<String> updateHosts;
+
+  /// Why the copy installed in isolation does not start on this computer,
+  /// such as a Node.js that is too old for it (GitHub #307); null when
+  /// nothing speaks against it.
+  final Diagnostic? cannotStart;
 }
 
 /// The values of `agents.auto_update` (GitHub #203), in the order the

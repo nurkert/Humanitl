@@ -1831,6 +1831,7 @@ extension OnboardingAgentToDomain on pb.OnboardingAgent {
     maintenance: hasMaintenance() ? maintenance.toDomain() : null,
     versionCheckHosts: List<String>.unmodifiable(versionCheckHosts),
     updateHosts: List<String>.unmodifiable(updateHosts),
+    cannotStart: hasCannotStart() ? cannotStart.toDomain() : null,
   );
 }
 

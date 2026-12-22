@@ -4749,7 +4749,8 @@ impl Inner {
         // and is never bound; the configured agent is bound beside it, so a
         // shell finds it on `PATH` (HUM-280). An agent from the depot is
         // never searched or bound on the host (HUM-518, `plan_depot`).
-        let depot = self.plan_depot(config, adapter, &ctx, need)?;
+        let programs = crate::agent_install::session_search(config, profile).with_project(work_src);
+        let depot = self.plan_depot(config, adapter, &ctx, need, &programs)?;
         warnings.extend(depot.warnings);
         let mut command = depot.command;
         let program = depot
@@ -4769,7 +4770,7 @@ impl Inner {
             scratch: depot.scratch,
             launcher: adapter.launcher(&ctx),
             keyless,
-            refusal: start_refusal(need, adapter, &ctx),
+            refusal: start_refusal(need, adapter, &ctx, depot.host_bind),
         })
     }
 
@@ -4799,13 +4800,15 @@ impl Inner {
     }
 
     /// Das Agent-Depot dieser Sitzung (HUM-518), mit der Sperre des
-    /// Dienstes; nur ein Start legt den Arbeitsordner an.
+    /// Dienstes; nur ein Start legt den Arbeitsordner an. `programs` ist, wo
+    /// die Sitzung Programme dieses Rechners findet (GitHub #307).
     fn plan_depot(
         &self,
         config: &Config,
         adapter: &dyn humanitl_sandbox::agent::AgentAdapter,
         ctx: &AgentContext,
         need: KeyNeed,
+        programs: &humanitl_sandbox::agent::depot::host_programs::HostSearch,
     ) -> Result<humanitl_sandbox::agent::depot::DepotPlan, Diagnostic> {
         use humanitl_sandbox::agent::depot::{DepotInput, Purpose, plan_session, seal};
         let purpose = if need == KeyNeed::Start {
@@ -4833,6 +4836,7 @@ impl Inner {
             command: &adapter.command(ctx),
             from_caller: ctx.agent_command_from_caller,
             purpose,
+            programs: Some(programs),
             keys: Some(&self.credential_keys),
         })?;
         plan.warnings.extend(warnings);
@@ -5242,14 +5246,38 @@ fn host_program(
 /// daemon starts. A plan carries none and still shows the session; the
 /// start refuses after the backend's plan, so a refusal of the backend or of
 /// its limits still comes first ([`Inner::launch_with`]).
+///
+/// `host` says that the agent comes from this computer; only then its Node.js
+/// is looked at here ([`host_node_refusal`]).
 fn start_refusal(
     need: KeyNeed,
     adapter: &dyn humanitl_sandbox::AgentAdapter,
     ctx: &AgentContext,
+    host: bool,
 ) -> Option<Diagnostic> {
-    (need == KeyNeed::Start)
-        .then(|| humanitl_sandbox::agent::inference::finding(adapter, ctx))
-        .flatten()
+    if need != KeyNeed::Start {
+        return None;
+    }
+    humanitl_sandbox::agent::inference::finding(adapter, ctx)
+        .or_else(|| host.then(|| host_node_refusal(adapter, ctx)).flatten())
+}
+
+/// No start of an agent installed on this computer whose npm package needs a
+/// newer Node.js than the session finds (`AGENT_024`, GitHub #307): it would
+/// end in a syntax error of its own. Only for the agent the daemon starts; a
+/// caller's own command starts as it is.
+fn host_node_refusal(
+    adapter: &dyn humanitl_sandbox::AgentAdapter,
+    ctx: &AgentContext,
+) -> Option<Diagnostic> {
+    if ctx.agent_command_from_caller {
+        return None;
+    }
+    humanitl_sandbox::agent::node::host_finding(
+        ctx,
+        adapter.descriptor().display_name(),
+        adapter.command(ctx).first()?,
+    )
 }
 
 /// Was der Agent-Adapter beisteuert.
@@ -5273,7 +5301,8 @@ struct AgentContribution {
     /// `llm.api_key_ref` is set and no key reached the session (HUM-517).
     keyless: bool,
     /// Why the agent of a start has nowhere to send its inference
-    /// (`LLM_012`, `LLM_013`, GitHub #112); only for a start.
+    /// (`LLM_012`, `LLM_013`, GitHub #112), or no Node.js new enough to run
+    /// on (`AGENT_024`, GitHub #307); only for a start.
     refusal: Option<Diagnostic>,
 }
 

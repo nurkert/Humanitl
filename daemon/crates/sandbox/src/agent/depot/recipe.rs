@@ -847,6 +847,16 @@ pub const SHELL_PROFILE_FILES: &[&str] = &[
 /// - The version probe runs the program inside this same sandbox with a
 ///   home of its own, never on the host; its answer goes to
 ///   `out/version-output`.
+/// - Where the Node.js of a session was measured (`HUMANITL_VENDOR_NODE`
+///   is `known`), before npm installs, it asks the registry what the release and the
+///   others say about Node.js (GitHub #307, [`super::node_gate`]). The answer
+///   lies in the work directory whole or not at all, the one about the
+///   release last; no answer is no failure, and the script judges nothing.
+///   It asks once and briefly, and not a second time after a failure, so a
+///   computer without a network waits no longer than npm itself makes it.
+///   npm then installs the very release it named: left to choose, it may take
+///   an older one that fits the Node.js. Where nothing was measured nobody
+///   judges the release, so that choice is npm's: nothing is asked or named.
 pub const VENDOR_RUN_SCRIPT: &str = r#"base=$HOME
 home=$base/home
 out=$HUMANITL_DEPOT_OUT
@@ -862,10 +872,27 @@ case $HUMANITL_VENDOR_KIND in
         (cd "$home" && HOME="$home" PATH="$base/bin:$PATH" "$HUMANITL_VENDOR_SHELL" "$base/vendor-install" "$@" < /dev/null)
         ;;
     npm)
-        (cd "$home" && HOME="$home" PATH="$base/bin:$PATH" \
-            npm_config_prefix="$home/.npm-global" npm_config_cache="$base/npm-cache" \
-            npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false \
-            npm install --global --ignore-scripts "$@" < /dev/null)
+        vendor_npm() {
+            (cd "$home" && HOME="$home" PATH="$base/bin:$PATH" \
+                npm_config_prefix="$home/.npm-global" npm_config_cache="$base/npm-cache" \
+                npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false \
+                npm "$@" < /dev/null)
+        }
+        learn() {
+            vendor_npm view "$2" name version engines.node --json \
+                --fetch-retries=0 --fetch-timeout=20000 > "$base/$1.part" 2> /dev/null &&
+                mv "$base/$1.part" "$base/$1"
+        }
+        if [ "${HUMANITL_VENDOR_NODE:-}" = known ] &&
+            learn npm-releases.json "$HUMANITL_VENDOR_SOURCE@>=0.0.0" && learn npm-release.json "$1" &&
+            [ "$1" = "$HUMANITL_VENDOR_SOURCE" ]; then
+            chosen=$(tr '{},' '\n' < "$base/npm-release.json" | sed -n 's/^ *"version": *"\([^"]*\)" *$/\1/p')
+            case $chosen in
+                '' | *[!0-9A-Za-z.+-]*) ;;
+                *) set -- "$HUMANITL_VENDOR_SOURCE@$chosen" ;;
+            esac
+        fi
+        vendor_npm install --global --ignore-scripts "$@"
         ;;
     *)
         echo "humanitl: no installer kind: $HUMANITL_VENDOR_KIND" >&2

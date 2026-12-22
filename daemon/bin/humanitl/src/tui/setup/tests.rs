@@ -409,6 +409,78 @@ fn a_failed_install_is_tried_again_or_skipped() {
     assert!(screen.can_finish(), "{:?}", screen.chosen());
 }
 
+/// GitHub #307: Eine schon in Isolation installierte Fassung, die auf dem
+/// Node.js dieses Rechners nicht startet, steht als gescheitert mit dem
+/// Befund da, auch mit gespeicherter Anmeldung, und nicht als bereit.
+///
+/// „r" fragt den vollen Stand und installiert nichts: Unverändert bleibt die
+/// Zeile, mit einem neuen Node.js ist der Agent bereit.
+///
+/// Mutationsbeweise: Ohne den Blick auf `cannot_start` in `installed` ist die
+/// Zeile bereit, ohne den in „r" geht eine Installation hinaus, ohne den Fix
+/// in der Ansicht fehlt die Adresse; jedes davon macht den Test rot.
+#[test]
+fn an_installed_agent_that_does_not_start_is_not_ready() {
+    let mut stand = status();
+    let entry = &mut stand.agents[1];
+    entry.presence = v1::OnboardingPresence::Depot as i32;
+    entry.signed_in = true;
+    entry.cannot_start = Some(v1::Diagnostic {
+        code: "AGENT_024".to_owned(),
+        severity: v1::Severity::Blocking as i32,
+        why: "needs Node.js 22.19 or newer, and this computer has 20.19.2".to_owned(),
+        fix: Some(v1::FixAction {
+            action: Some(v1::fix_action::Action::OpenUrl(
+                "https://nodejs.example/download".to_owned(),
+            )),
+        }),
+        ..v1::Diagnostic::default()
+    });
+    let (link, far) = link::pair();
+    let current = BTreeMap::from([("key-agent".to_owned(), DEPOT.to_owned())]);
+    let mut screen = SetupScreen::new(link, stand.clone(), current);
+    let mut daemon = Daemon::new(far);
+    daemon.status = stand;
+    // Welcome, level, agents: what is there already is chosen already.
+    for _ in 0..3 {
+        press(&mut screen, KeyCode::Enter);
+        settle(&mut screen, &mut daemon);
+    }
+    assert_eq!(screen.step(), Step::Install);
+    let row = screen
+        .rows()
+        .iter()
+        .find(|row| row.agent.agent == "key-agent")
+        .unwrap();
+    assert_eq!(row.progress, Progress::Failed);
+    assert_eq!(row.refusal.as_ref().unwrap().code, codes::AGENT_024);
+    let drawn = draw(&mut screen);
+    assert!(drawn.contains("key-agent  does not start"), "{drawn}");
+    assert!(drawn.contains("this computer has 20.19.2"), "{drawn}");
+    assert!(drawn.contains("https://nodejs.example/download"), "{drawn}");
+    assert!(!screen.can_finish());
+
+    let progress = |screen: &SetupScreen| {
+        let row = screen
+            .rows()
+            .iter()
+            .find(|row| row.agent.agent == "key-agent");
+        row.unwrap().progress.clone()
+    };
+    press(&mut screen, KeyCode::Down);
+    daemon.calls.clear();
+    press(&mut screen, KeyCode::Char('r'));
+    settle(&mut screen, &mut daemon);
+    assert_eq!(daemon.calls, ["onboarding.status"]);
+    assert_eq!(progress(&screen), Progress::Failed);
+
+    daemon.status.agents[1].cannot_start = None;
+    press(&mut screen, KeyCode::Char('r'));
+    settle(&mut screen, &mut daemon);
+    assert_eq!(daemon.calls, ["onboarding.status", "onboarding.status"]);
+    assert_eq!(progress(&screen), Progress::Ready);
+}
+
 /// „Überspringen" auf dem Willkommen: kein Schritt, keine Anfrage, nur
 /// [`Exit::Skip`]; der Befehl schickt `finish` mit der Stufe von heute.
 #[test]

@@ -44,6 +44,8 @@ use humanitl_core::block::sanitize_note;
 use humanitl_core::diagnostics::codes::{AGENT_001, AGENT_009, AGENT_015};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_recorder::{ProjectRow, Recorder};
+use humanitl_sandbox::agent::depot::host_programs::HostSearch;
+use humanitl_sandbox::agent::depot::node_gate;
 use humanitl_sandbox::agent::depot::{Depot, KnownAgent};
 use humanitl_sandbox::{AUTO_BACKEND, AdapterRegistry, BackendEntry, BackendSearches};
 
@@ -565,9 +567,10 @@ pub fn agents_in(
     config: &Config,
     lock: &SourceLock,
 ) -> Vec<AgentFacts> {
+    let programs = crate::agent_install::configured_session_search(paths, config);
     registry
         .descriptors()
-        .map(|descriptor| agent_facts_of(paths, config, lock, &descriptor.known))
+        .map(|descriptor| agent_facts_of(paths, config, lock, &descriptor.known, programs.as_ref()))
         .collect()
 }
 
@@ -585,6 +588,7 @@ fn agent_facts_of(
     config: &Config,
     lock: &SourceLock,
     known: &KnownAgent,
+    programs: Option<&HostSearch>,
 ) -> AgentFacts {
     let id = known.id;
     let program = known.program;
@@ -601,7 +605,7 @@ fn agent_facts_of(
         fixed: effective.origin != SourceOrigin::Default,
         locked_by: effective.locked.map(|locked| locked.by),
         host: host_program(paths.env(), config, program),
-        depot: depot_state(paths, id, Some(known)),
+        depot: depot_state(paths, id, Some(known), programs),
         cloud: crate::cloud::status(paths, &with_agent),
     }
 }
@@ -645,12 +649,14 @@ fn host_program(env: &Env, config: &Config, program: &str) -> Result<(), Diagnos
         .build())
 }
 
-/// Ob das Depot den Agenten hält: ein Rezept, eine installierte Version,
-/// und als Hinweis, ob er angemeldet ist.
+/// Ob das Depot den Agenten hält: ein Rezept, eine installierte Version, die
+/// auf dem Node.js dieses Rechners läuft, wo sie eines braucht (GitHub #307,
+/// gesucht mit `programs`), und als Hinweis, ob er angemeldet ist.
 fn depot_state(
     paths: &Paths,
     id: &str,
     known: Option<&KnownAgent>,
+    programs: Option<&HostSearch>,
 ) -> Result<Vec<Diagnostic>, Diagnostic> {
     let Some(agent) = known.filter(|agent| agent.recipe.is_some()) else {
         return Err(Diagnostic::builder(AGENT_015, Severity::Blocking)
@@ -661,7 +667,12 @@ fn depot_state(
             .build());
     };
     let depot = Depot::of(paths, id);
-    depot.installed()?;
+    let installed = depot.installed()?;
+    if let Some(found) = programs.and_then(|programs| {
+        node_gate::installed_finding(agent, &depot, &installed.version, programs)
+    }) {
+        return Err(found);
+    }
     if depot.logged_in() {
         return Ok(Vec::new());
     }

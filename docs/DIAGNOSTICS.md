@@ -1662,9 +1662,9 @@ Agent did not start
 
 Node.js missing in the sandbox
 
-**Auslöser.** The command resolves to a script that starts Node.js through its `#!` line, and the sandbox finds no executable `node` on its `PATH` (or at the absolute path the line names). The finding names the script, the sandbox `PATH` and where a `node` lies on the host, if anywhere.
+**Auslöser.** The command resolves to a script that starts Node.js through its `#!` line, and the sandbox finds no executable `node` on its `PATH` (or at the absolute path the line names). The finding names the script, the sandbox `PATH` and where a `node` lies on the host, if anywhere. The same code says that an agent installed in isolation from an npm package has no Node.js to run on (GitHub #307).
 
-**Fix.** No fix when a mounted `node` is only missing from the path: the sentence names the `PATH` line for `[sandbox.env]` in `config.toml`, since `humanitl config set` writes no entry of that table (HUM-507); `CopyCommand` that installs the host's `node` under `/usr/local/bin` when it is not mounted, the installer of pi when the `#!` line names an absolute `node` outside the mounts, otherwise `OpenUrl` to the Node.js download page (pi needs 22.19 or newer).
+**Fix.** No fix when a mounted `node` is only missing from the path: the sentence names the `PATH` line for `[sandbox.env]` in `config.toml`, since `humanitl config set` writes no entry of that table (HUM-507); `CopyCommand` that installs the host's `node` under `/usr/local/bin` when it is not mounted, the installer of pi when the `#!` line names an absolute `node` outside the mounts, otherwise `OpenUrl` to the Node.js download page. For a copy installed in isolation, `OpenUrl` to that page as well; the sentence names the version its package needs (GitHub #307).
 
 #### AGENT_007
 
@@ -1801,6 +1801,14 @@ Agent cannot be installed in isolation here
 **Auslöser.** The setup shows this agent without the offer to install it in isolation. The sentence names the reason: the adapter of the agent has no recipe for installing it in isolation yet, the sandbox on macOS cannot give an install a working folder of its own yet, or the isolation level "Own kernel" cannot bind a copy installed in isolation yet and starts the agent from this computer. Nothing is wrong with the setup; the agent can still be used from this computer.
 
 **Fix.** `CopyCommand` with the command that installs the agent on this computer, where its adapter names one; otherwise install it as its vendor describes.
+
+#### AGENT_024
+
+Node.js is too old for this agent
+
+**Auslöser.** The agent runs on the Node.js of this computer, and its own package says that it needs a newer one than a session finds. The sentence names both versions and where the Node.js lies. An installation or update took nothing over and left what was installed as it was; an agent that is installed already does not start, because it would end with a syntax error of its own. Humanitl reads the requirement from the package (`engines.node`) and asks the `node` in the search path of the session for its version.
+
+**Fix.** `CopyCommand` with `humanitl agents install <id> --version VERSION` (or `update`) where an older release of the agent is known to run with the Node.js that is there; otherwise `OpenUrl` to the Node.js download page. Install Node.js for the whole computer, on Linux under `/usr` or `/usr/local`: the sandbox does not see one in your home folder, where nvm puts it. `docs/guides/agent-profiles.md` shows how.
 
 ### Bereich `edit`
 

@@ -210,7 +210,9 @@ abstract final class ProtoVersion {
   /// `cancel_image_pull` and `SandboxBackend.runtimes` are gone, and a saved
   /// choice of it is refused with `SANDBOX_057` (GitHub #297). The first-run
   /// flow reads `OnboardingStatus.removed_level` and says with
-  /// `Finish.level_chosen` whether the person chose the level.
+  /// `Finish.level_chosen` whether the person chose the level. It also
+  /// reads `OnboardingAgent.cannot_start` and shows the row of an installed
+  /// agent that would not start as failed (GitHub #307).
   static const int minor = 76;
 
   /// `major.minor` as text.

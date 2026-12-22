@@ -1048,6 +1048,7 @@ fn an_isolated_codex_reads_the_managed_config_and_keeps_its_sign_in() {
             from_caller: false,
             purpose: Purpose::Start,
             keys: None,
+            programs: None,
         })
         .expect("the depot is usable");
         let mut session = fx.context(&[]);

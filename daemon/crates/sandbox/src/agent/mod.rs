@@ -37,6 +37,7 @@ pub mod depot;
 pub mod descriptor;
 pub mod inference;
 pub mod locate;
+pub mod node;
 pub mod opencode;
 pub mod opencode_models;
 pub mod passthrough;
@@ -690,10 +691,12 @@ impl AgentContext {
     /// Frage, ob ein Pfad des Hosts drinnen derselbe ist.
     #[must_use]
     pub fn search_view(&self) -> SandboxView {
-        self.sandbox_view.clone().with_mount(Mount::new(
+        let mut view = self.sandbox_view.clone().with_mount(Mount::new(
             self.work_dir_host.clone(),
             self.work_dir_sandbox.clone(),
-        ))
+        ));
+        view.writable.push(self.work_dir_host.clone());
+        view
     }
 
     /// Wahr, wenn die Sandbox dieses Programm unter demselben Pfad erreicht.
@@ -1448,6 +1451,10 @@ pub struct SandboxView {
     /// Ob die Sicht aus dem Seatbelt-Profil stammt ([`SandboxView::of_seatbelt`]).
     /// Es gibt dann keine Einhängungen, und die Befunde sagen das so.
     pub seatbelt: bool,
+    /// Die Bäume des Hosts, in die die Sandbox schreiben darf, soweit bekannt:
+    /// `[mounts].extra_rw` und der Projektordner. Ein Programm von dort startet
+    /// der Daemon nie selbst ([`node`], GitHub #307).
+    pub writable: Vec<PathBuf>,
 }
 
 impl SandboxView {
@@ -1459,6 +1466,7 @@ impl SandboxView {
             symlinks,
             covered: Vec::new(),
             seatbelt: false,
+            writable: Vec::new(),
         }
     }
 
@@ -1513,11 +1521,14 @@ impl SandboxView {
     /// seinem eigenen Pfad, ein Kommando mit diesem Pfad startet also.
     #[must_use]
     pub fn of_platform(profile: &crate::profile::SandboxProfile, work: Option<&Path>) -> Self {
-        if cfg!(target_os = "macos") {
+        let mut view = if cfg!(target_os = "macos") {
             Self::of_seatbelt(profile, work)
         } else {
             Self::of_profile(profile)
-        }
+        };
+        view.writable.clone_from(&profile.mounts.extra_rw);
+        view.writable.extend(work.map(Path::to_path_buf));
+        view
     }
 
     /// Die Sicht des Seatbelt-Profils (HUM-377): Es gibt keine Einhängungen,
@@ -1713,6 +1724,23 @@ impl SandboxView {
     #[must_use]
     pub fn reaches(&self, in_sandbox: &Path) -> bool {
         !matches!(self.resolve(in_sandbox), Reach::Absent)
+    }
+
+    /// Wahr, wenn feststeht, dass es diesen Ordner in der Sandbox nicht gibt,
+    /// weil der Host ihn dort nicht hat, wo er eingehängt wäre (GitHub #307).
+    /// Ein Ordner ohne Einhängung oder unter einem tmpfs zählt nicht: Den kann
+    /// die Sitzung selbst anlegen. Unter macOS sieht sie den Host selbst.
+    pub(crate) fn shows_that_there_is_no(&self, in_sandbox: &Path) -> bool {
+        let here = if self.seatbelt {
+            Some(in_sandbox.to_path_buf())
+        } else {
+            self.host_of(in_sandbox)
+                .filter(|_| !self.is_covered(in_sandbox))
+        };
+        here.is_some_and(|here| {
+            std::fs::symlink_metadata(here)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        })
     }
 
     /// Wahr, wenn an dieser Stelle etwas anderes liegt als das, was der Host

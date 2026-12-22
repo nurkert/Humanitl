@@ -424,7 +424,6 @@ class _Failure extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final Diagnostic? failure = this.failure;
-    final FixActionCopyCommand? programs = missingProgramsFix(failure);
     final AgentSignInRejection? rejection = agent.rejection;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -451,11 +450,12 @@ class _Failure extends StatelessWidget {
             ),
           ),
         // Fehlen Programme dieses Rechners, steht der Befehl, der sie
-        // installiert, vor „Try again" (GitHub #267).
-        if (programs != null)
+        // installiert, vor „Try again" (GitHub #267); ist sein Node.js zu
+        // alt, stehen dort beide Versionen und der Ausweg (GitHub #307).
+        if (failure != null && installStepFix(failure) != null)
           Padding(
             padding: EdgeInsets.only(bottom: tokens.spacing.x2),
-            child: InstallProgramsFix(fix: programs, keyPrefix: prefix),
+            child: InstallProgramsFix(finding: failure, keyPrefix: prefix),
           ),
         Wrap(
           spacing: tokens.spacing.x3,

@@ -128,6 +128,8 @@ String _signInAddress(AgentMaintenance run) {
 ///   `signingIn` with the first address the agent printed that may be
 ///   opened;
 /// - a failed run is `failed` with its first finding;
+/// - an installed copy that would not start on this computer is `failed`
+///   with the reason, also with a stored sign-in (GitHub #307);
 /// - a stored sign-in is `ready`;
 /// - an installed copy without a sign-in waits for it: `signingIn` for an
 ///   agent that takes a key, since a key needs no run, otherwise
@@ -162,6 +164,13 @@ _Progress _progressOf(OnboardingAgentState agent, AgentMaintenance? run) {
       step: OnboardingAgentProgress.failed,
       signIn: null,
       failure: run.diagnostics.firstOrNull,
+    );
+  }
+  if (agent.cannotStart case final Diagnostic finding) {
+    return (
+      step: OnboardingAgentProgress.failed,
+      signIn: null,
+      failure: finding,
     );
   }
   if (agent.signedIn) {

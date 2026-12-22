@@ -46,6 +46,10 @@
 //! Home schreiben will, nichts außerhalb ändert und dessen Baum abgelehnt
 //! wird.
 //!
+//! Dazu ein Agent aus npm auf einem zu alten Node.js (GitHub #307, am Ende
+//! der Datei): Der Lauf endet, bevor npm etwas lädt, mit beiden Versionen im
+//! Befund, und eine schon installierte Version startet nicht.
+//!
 //! Braucht das Sandbox-Backend des Systems, unprivilegierte Nutzer-Namensräume, `curl` im `/usr` des
 //! Hosts und den gebauten Shim, für HUM-522 auch `gpg`; fehlt etwas, sagt er es und endet grün,
 //! unter `CI` rot.
@@ -77,6 +81,7 @@ use humanitl_sandbox::agent::depot::{
     Depot, DepotRecipe, HostPlatform, HostProgram, InstallHost, InstallRecipe, KnownAgent,
     LoginFlow, LoginRecipe, MaintenanceTask, VendorInstaller, VendorSource, VendorVersion,
 };
+use humanitl_sandbox::agent::node::tell_version;
 use proxy_stand_in::{Net, StandIn, usable};
 use tokio_stream::StreamExt as _;
 
@@ -323,8 +328,13 @@ fn watch_holds(net: &Net) -> Arc<Mutex<Vec<String>>> {
 
 /// Wartet, bis der Lauf von `claude` nicht mehr läuft.
 async fn outcome(service: &SandboxService) -> v1::AgentMaintenance {
+    outcome_of(service, "claude").await
+}
+
+/// Dasselbe für `agent`.
+async fn outcome_of(service: &SandboxService, agent: &str) -> v1::AgentMaintenance {
     for _ in 0..600 {
-        if let Some(run) = service.maintenance_runs().get("claude")
+        if let Some(run) = service.maintenance_runs().get(agent)
             && run.state != "running"
         {
             return run.clone();
@@ -348,12 +358,35 @@ async fn follow_up_with(
     mode: &str,
     acknowledge: Option<v1::CloudNoticeFor>,
 ) -> (String, Vec<v1::Diagnostic>) {
+    session_of(service, work, "claude", mode, acknowledge).await
+}
+
+/// Dasselbe mit dem Programm `program`, direkt und ohne Bestätigung.
+async fn follow_up_as(
+    service: &SandboxService,
+    work: &Path,
+    program: &str,
+) -> (String, Vec<v1::Diagnostic>) {
+    session_of(service, work, program, "direct", None).await
+}
+
+/// Die Sitzung selbst; ein leeres `program` startet den eingestellten Agenten.
+async fn session_of(
+    service: &SandboxService,
+    work: &Path,
+    program: &str,
+    mode: &str,
+    acknowledge: Option<v1::CloudNoticeFor>,
+) -> (String, Vec<v1::Diagnostic>) {
     let request = v1::SandboxRequest {
         op: Some(v1::sandbox_request::Op::Start(v1::sandbox_request::Start {
             profile: "default".to_owned(),
             work_dir: work.display().to_string(),
             work_mode: "rw".to_owned(),
-            command: vec!["claude".to_owned()],
+            command: Some(program.to_owned())
+                .filter(|program| !program.is_empty())
+                .into_iter()
+                .collect(),
             sandbox_mode: mode.to_owned(),
             acknowledge_cloud_inference: acknowledge,
             ..v1::sandbox_request::Start::default()
@@ -2453,5 +2486,376 @@ async fn a_device_code_shows_in_the_status_and_a_cancel_takes_nothing_over() {
     assert!(
         !logged.contains(DEVICE_CODE),
         "the code in the log: {logged}"
+    );
+}
+
+// ---- Ein Agent aus npm auf einem zu alten Node.js (GitHub #307) ----
+
+/// Ein Stellvertreter wie [`STAND_IN`], der als npm-Paket kommt, unter dem
+/// Namen und Paket des eingebauten Agenten, der so kommt: Der Start liest das
+/// Rezept des Daemons, nicht das des Tests.
+static NPM_STAND_IN: [KnownAgent; 1] = [KnownAgent {
+    id: "pi",
+    display_name: "pi (stand-in)",
+    program: "pi",
+    host_installs: &["/usr/bin/pi", "/usr/local/bin/pi"],
+    recipe: Some(DepotRecipe {
+        config_run: humanitl_sandbox::agent::depot::ConfigRun::PLAIN,
+        program: "pi",
+        config_env: None,
+        update_off: &[],
+        credential_file: None,
+        install: None,
+        install_refused: Some("the stand-in vendor offers no check"),
+        vendor: Some(VendorInstaller {
+            source: VendorSource::Npm {
+                package: "@earendil-works/pi-coding-agent",
+                registry: "https://registry.standin.test",
+            },
+            program: ".npm-global/bin/pi",
+            expected: &[],
+            version: VendorVersion::File {
+                path: ".npm-global/lib/node_modules/@earendil-works/pi-coding-agent/package.json",
+                pointer: Some("/version"),
+            },
+            hosts: &[InstallHost {
+                host: "registry.standin.test",
+                evidence: "the stand-in of this test",
+            }],
+            host_programs: &[HostProgram::always("npm"), HostProgram::always("node")],
+        }),
+        config_refused: None,
+        login: LoginFlow::ApiKeyOnly,
+        credential_format: None,
+        login_run: None,
+        latest: None,
+        command_keys: &[],
+    }),
+}];
+
+/// Das Stellvertreter-`npm`: `view` nennt, was die Registry sagte; `install`
+/// legt das Paket an und wartet davor `$WAIT` Sekunden, damit ein zu spätes
+/// Ende auffällt.
+const NPM_PROGRAM: &str = r#"#!/bin/sh
+set -eu
+release='{"name":"@earendil-works/pi-coding-agent","version":"7.0.1","engines.node":">=22.19.0"}'
+if [ "$1" = view ]; then
+    case $2 in
+        *@'>=0.0.0') printf '[{"name":"@earendil-works/pi-coding-agent","version":"6.0.0","engines.node":">=20"},%s]\n' "$release" ;;
+        *) printf '%s\n' "$release" ;;
+    esac
+    exit 0
+fi
+echo "npm-stand-in: downloading"
+sleep WAIT
+pkg=$npm_config_prefix/lib/node_modules/@earendil-works/pi-coding-agent
+mkdir -p "$pkg" "$npm_config_prefix/bin"
+printf '{"name":"@earendil-works/pi-coding-agent","version":"7.0.1","engines":{"node":">=22.19.0"}}' > "$pkg/package.json"
+printf '#!/bin/sh\necho "standin-version 7.0.1"\n' > "$pkg/cli.js"
+chmod 0755 "$pkg/cli.js"
+ln -s ../lib/node_modules/@earendil-works/pi-coding-agent/cli.js "$npm_config_prefix/bin/pi"
+"#;
+
+/// An executable that no descriptor of this process ever held open for
+/// writing: `cp` writes it, so a child another test starts meanwhile cannot
+/// make its start fail with ETXTBSY.
+fn executable(path: &Path, text: &str) {
+    let source = path.with_extension("source");
+    std::fs::write(&source, text).unwrap();
+    std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let _ = std::fs::remove_file(path);
+    let copied = std::process::Command::new("/bin/cp")
+        .args([source.as_path(), path])
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Legt `npm` und `node` dieser Version in `bin`. Der Ordner gehört dem
+/// Menschen, also startete der Dienst dieses `node` nie selbst: Die Version
+/// ist ihm gesagt ([`tell_version`]).
+fn node_and_npm(bin: &Path, node: &str, wait: &str) {
+    for (name, text) in [
+        ("npm", NPM_PROGRAM.replace("WAIT", wait)),
+        ("node", format!("#!/bin/sh\necho {node}\n")),
+    ] {
+        executable(&bin.join(name), &text);
+    }
+    tell_version(&bin.join("node"), Some(node));
+}
+
+/// Wartet, bis der Dienst wieder eine Sandbox starten kann.
+async fn released(service: &SandboxService) {
+    for _ in 0..300 {
+        if service.can_start() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(service.can_start(), "the sandbox was not released");
+}
+
+/// Ein Ordner für `node` und `npm`, den das Profil der Sitzung einhängt und
+/// zuerst durchsucht.
+fn programs_of(fixture: &Fixture) -> tempfile::TempDir {
+    // Not under /tmp: a sandbox covers it with its own.
+    let bin = tempfile::Builder::new()
+        .prefix("hum307")
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap();
+    std::fs::set_permissions(bin.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let profile = fixture
+        .paths
+        .profiles_dir()
+        .join("sandbox")
+        .join("default.toml");
+    let text = std::fs::read_to_string(&profile).unwrap();
+    let shown = bin.path().display();
+    let changed = text
+        .replace("ro = [\"/usr\",", &format!("ro = [\"/usr\", \"{shown}\","))
+        .replace(
+            "PATH = \"/usr/local/bin:",
+            &format!("PATH = \"{shown}:/usr/local/bin:"),
+        );
+    assert_ne!(changed, text);
+    std::fs::write(&profile, changed).unwrap();
+    bin
+}
+
+/// GitHub #307 von Ende zu Ende: Das `node`, das eine Sitzung findet, ist zu
+/// alt für das Paket. Die Installation endet, bevor das Stellvertreter-`npm`
+/// fertig geladen hat, und nennt beide Versionen und die ältere Version, die
+/// läuft; das Depot bleibt leer. Mit einem neuen `node` wird installiert und
+/// die Sitzung startet; wird das `node` danach wieder alt, startet keine
+/// Sitzung.
+///
+/// Mutationsbeweise: Ohne `Inner::watch_node_gate` läuft das Laden zu Ende,
+/// und die Frist ist überschritten. Ohne den Blick in `plan_session` startet
+/// die letzte Sitzung. Ohne den Blick in `stage_agent` startet der
+/// Konfigurationslauf, ohne den vor `depot_maintenance::switch` wird 7.0.1
+/// wieder die aktuelle Version.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_npm_agent_on_a_node_that_is_too_old_is_said_before_and_after_its_install() {
+    let fixture = Fixture::with_config(&format!(
+        "[agent]\nadapter = \"pi\"\n\n[agents.pi]\nsource = \"depot\"\n\n\
+         [hold]\ntimeout_secs = {HOLD_SECS}\n"
+    ));
+    if !usable(&fixture.paths) {
+        return;
+    }
+    let bin = programs_of(&fixture);
+    let service = fixture.service_configured(&NPM_STAND_IN, |config| {
+        config.agent.adapter = "pi".to_owned();
+        config.agents.pi.source = Some(AgentSource::Depot);
+    });
+    let depot = Depot::of(&fixture.paths, "pi");
+
+    // 1. Too old: said while npm still downloads, and nothing is installed.
+    node_and_npm(bin.path(), "v20.19.2", "60");
+    let began = std::time::Instant::now();
+    service
+        .maintain("pi", MaintenanceTask::Install, None)
+        .await
+        .unwrap_or_else(|found| panic!("the run starts: {found:?}"));
+    let run = outcome_of(&service, "pi").await;
+    assert!(
+        began.elapsed() < Duration::from_secs(45),
+        "the run ended early, not after the download: {:?}",
+        began.elapsed()
+    );
+    assert_eq!(run.state, "failed", "{run:?}");
+    assert_eq!(run.diagnostics.len(), 1, "{run:?}");
+    let said = &run.diagnostics[0];
+    assert_eq!(said.code, "AGENT_024", "{said:?}");
+    for part in [
+        "7.0.1 needs Node.js 22.19 or newer",
+        "this computer has 20.19.2",
+        "nothing was installed",
+        "take version 6.0.0",
+    ] {
+        assert!(said.why.contains(part), "{part} in {}", said.why);
+    }
+    assert!(depot.installed().is_err(), "nothing is installed");
+    released(&service).await;
+
+    // 2. New enough: installed, and a session starts it.
+    node_and_npm(bin.path(), "v22.19.0", "0");
+    service
+        .maintain("pi", MaintenanceTask::Install, None)
+        .await
+        .unwrap_or_else(|found| panic!("the run starts: {found:?}"));
+    let run = outcome_of(&service, "pi").await;
+    assert_eq!(run.state, "done", "{run:?}");
+    assert_eq!(run.version, "7.0.1");
+    let (output, diagnostics) = follow_up_as(&service, &fixture.work, "pi").await;
+    assert!(
+        output.contains("standin-version 7.0.1"),
+        "{output:?} {diagnostics:?}"
+    );
+
+    released(&service).await;
+
+    // 3. The same version on an old Node.js again: no session, no crash.
+    node_and_npm(bin.path(), "v20.19.20", "0");
+    let (output, diagnostics) = follow_up_as(&service, &fixture.work, "pi").await;
+    assert!(!output.contains("standin-version"), "{output:?}");
+    let said = diagnostics
+        .iter()
+        .find(|found| found.code == "AGENT_024")
+        .unwrap_or_else(|| panic!("{diagnostics:?}"));
+    assert!(
+        said.why.contains("no session starts with it"),
+        "{}",
+        said.why
+    );
+    released(&service).await;
+
+    // The finding names `humanitl agents update pi`; that command ends in the
+    // offer of the release that runs, and the installed one stays.
+    let update = "Or run `humanitl agents update pi`";
+    assert!(said.why.contains(update), "{}", said.why);
+    node_and_npm(bin.path(), "v20.19.2", "60");
+    an_update_offers_the_older_release(&service, &depot).await;
+
+    // 4. A run that starts the installed agent itself is refused as well.
+    let refused = service
+        .maintain("pi", MaintenanceTask::Config, None)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code.as_str(), "AGENT_024", "{refused:?}");
+
+    // 5. With an older version that runs as the current one, the way back to
+    // the version that does not is refused, and the current one stays.
+    keep_as_current(&depot, "7.0.1", "6.0.0");
+    let refused = service
+        .maintain("pi", MaintenanceTask::Update, Some("7.0.1".to_owned()))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code.as_str(), "AGENT_024", "{refused:?}");
+    assert!(
+        refused.why.contains("take version 6.0.0"),
+        "{}",
+        refused.why
+    );
+    assert_eq!(depot.installed().unwrap().version, "6.0.0");
+}
+
+/// Aktualisiert die installierte 7.0.1 auf einem alten `node`: Der Lauf endet
+/// mit dem Befehl für 6.0.0, und 7.0.1 bleibt.
+async fn an_update_offers_the_older_release(service: &SandboxService, depot: &Depot) {
+    service
+        .maintain("pi", MaintenanceTask::Update, None)
+        .await
+        .unwrap_or_else(|found| panic!("the run starts: {found:?}"));
+    let run = outcome_of(service, "pi").await;
+    assert_eq!(run.state, "failed", "{run:?}");
+    let offered = &run.diagnostics[0];
+    assert_eq!(offered.code, "AGENT_024", "{run:?}");
+    assert!(
+        offered.why.contains("take version 6.0.0"),
+        "{}",
+        offered.why
+    );
+    assert!(
+        format!("{:?}", offered.fix).contains("--version 6.0.0"),
+        "{offered:?}"
+    );
+    assert_eq!(depot.installed().unwrap().version, "7.0.1");
+    released(service).await;
+}
+
+/// Legt neben `from` eine Version `to` an, die mit Node.js 20 läuft, und macht
+/// sie zur aktuellen.
+fn keep_as_current(depot: &Depot, from: &str, to: &str) {
+    let (old, new) = (depot.program_dir().join(from), depot.program_dir().join(to));
+    let copied = std::process::Command::new("/bin/cp")
+        .arg("-a")
+        .args([&old, &new])
+        .status()
+        .unwrap();
+    assert!(copied.success());
+    let package = ".npm-global/lib/node_modules/@earendil-works/pi-coding-agent/package.json";
+    for (file, was, is) in [("manifest.json", from, to), (package, ">=22.19.0", ">=20")] {
+        let path = new.join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(was), "{text}");
+        std::fs::write(&path, text.replace(was, is)).unwrap();
+    }
+    let current = depot.root().join("current");
+    std::fs::remove_file(&current).unwrap();
+    std::os::unix::fs::symlink(format!("program/{to}"), current).unwrap();
+}
+
+/// Dasselbe für einen Agenten dieses Rechners (`source = "host"`): Sein
+/// Paket liegt neben dem Skript, das die Sitzung startete. Auf dem alten
+/// `node` startet er nicht, auf dem neuen schon.
+///
+/// Mutationsbeweis: Ohne `host_node_refusal` in `agent_contribution` startet
+/// die erste Sitzung, und der Test ist rot.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_of_this_computer_on_a_node_that_is_too_old_starts_no_session() {
+    let fixture = Fixture::with_config(&format!(
+        "[agent]\nadapter = \"pi\"\n\n[agents.pi]\nsource = \"host\"\n\n\
+         [llm]\nendpoint = \"http://127.0.0.1:9/v1\"\nmodels = [\"small\"]\n\n\
+         [hold]\ntimeout_secs = {HOLD_SECS}\n"
+    ));
+    if !usable(&fixture.paths) {
+        return;
+    }
+    let bin = programs_of(&fixture);
+    let package = bin
+        .path()
+        .join("lib/node_modules/@earendil-works/pi-coding-agent");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::write(
+        package.join("package.json"),
+        r#"{"version":"1.11.0","engines":{"node":">=22.19.0"}}"#,
+    )
+    .unwrap();
+    // The stand-in `node` runs the script it is given, so a start shows.
+    std::fs::write(
+        package.join("cli.js"),
+        "#!/usr/bin/env node\necho pi-of-this-computer\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(
+        package.join("cli.js"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(package.join("cli.js"), bin.path().join("pi")).unwrap();
+    let node = |version: &str| {
+        executable(
+            &bin.path().join("node"),
+            &format!(
+                "#!/bin/sh\nif [ \"$1\" = --version ]; then echo {version}; exit 0; fi\n\
+                 exec /bin/sh \"$@\"\n"
+            ),
+        );
+        tell_version(&bin.path().join("node"), Some(version));
+    };
+    let service = fixture.service_configured(&NPM_STAND_IN, |config| {
+        config.agent.adapter = "pi".to_owned();
+        config.agents.pi.source = Some(AgentSource::Host);
+        config.llm.endpoint = Some("http://127.0.0.1:9/v1".parse().unwrap());
+        config.llm.models = vec!["small".to_owned()];
+    });
+
+    node("v20.19.2");
+    let (output, diagnostics) = follow_up_as(&service, &fixture.work, "").await;
+    assert!(!output.contains("pi-of-this-computer"), "{output:?}");
+    let said = diagnostics
+        .iter()
+        .find(|found| found.code == "AGENT_024")
+        .unwrap_or_else(|| panic!("{diagnostics:?}"));
+    assert!(said.why.contains("no session was started"), "{}", said.why);
+    released(&service).await;
+
+    node("v22.19.0");
+    let (output, diagnostics) = follow_up_as(&service, &fixture.work, "").await;
+    assert!(
+        output.contains("pi-of-this-computer"),
+        "{output:?} {diagnostics:?}"
     );
 }

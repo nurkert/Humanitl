@@ -1086,6 +1086,32 @@ void main() {
       expect(_key('onboarding-install-delta-later'), findsNothing);
     });
 
+    // GitHub #307. Mutationsbeweis: ohne `installed` in `retry` geht nach
+    // dem gescheiterten Lauf eine Installation hinaus.
+    testWidgets('Try again on an installed agent that does not start looks '
+        'again and installs nothing', (WidgetTester tester) async {
+      final _OldNodeFake fake = _OldNodeFake()
+        ..onboardingFinished = null
+        ..agentsStatus = _twoAgents();
+      await _pump(tester, fake);
+      await _toAgents(tester, IsolationLevel.namespaces);
+      await _tap(tester, _key('onboarding-agent-beta-use'));
+      await _tap(tester, _primary);
+      fake.finishAgentRun('beta', failure: _tooOld);
+      fake.cannotStart = _tooOld;
+      await _poll(tester);
+      final int sent = _outgoing(fake).length;
+      final int read = fake.onboardingCalls.length;
+      await _tap(tester, _key('onboarding-install-beta-retry'));
+      await _poll(tester);
+      expect(_outgoing(fake), hasLength(sent));
+      expect(fake.onboardingCalls.length, greaterThan(read));
+      expect(
+        tester.widget<Text>(_key('onboarding-install-beta-state')).data,
+        'Failed',
+      );
+    });
+
     testWidgets('Try again while a read goes: one read at a time, one run', (
       WidgetTester tester,
     ) async {
@@ -1127,6 +1153,44 @@ void main() {
       expect(fake.mostOpen, 1);
     });
   });
+}
+
+const Diagnostic _tooOld = Diagnostic(
+  code: 'AGENT_024',
+  severity: Severity.blocking,
+  why: 'needs Node.js 22.19 or newer, and this computer has 20.19.2',
+);
+
+/// A fake that says of "beta" that its installed copy does not start.
+class _OldNodeFake extends FakeDaemonClient {
+  Diagnostic? cannotStart;
+
+  @override
+  Future<OnboardingStatus?> onboarding(OnboardingOp op) async {
+    final OnboardingStatus? status = await super.onboarding(op);
+    return status == null || cannotStart == null
+        ? status
+        : OnboardingStatus(
+            backends: status.backends,
+            recommended: status.recommended,
+            finished: status.finished,
+            agentUpdates: status.agentUpdates,
+            agents: <OnboardingAgentState>[
+              for (final OnboardingAgentState agent in status.agents)
+                if (agent.agent == 'beta')
+                  OnboardingAgentState(
+                    agent: agent.agent,
+                    displayName: agent.displayName,
+                    presence: AgentPresence.depot,
+                    loginFlow: agent.loginFlow,
+                    maintenance: agent.maintenance,
+                    cannotStart: cannotStart,
+                  )
+                else
+                  agent,
+            ],
+          );
+  }
 }
 
 /// A fake whose reads of `Onboarding(status)` wait for [hold], and that

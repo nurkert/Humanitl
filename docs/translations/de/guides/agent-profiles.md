@@ -1,6 +1,6 @@
 ---
 source: guides/agent-profiles.md
-source-sha256: c1a595b79630eee7c81f0b1cee9a6edf3224906e965aaa5594d1a888f494180f
+source-sha256: dcebc42648df98d257004849a514b3c6f89f92fef7668db043fdbbce11565c65
 lang: de
 ---
 # Agentenprofile und Adapter
@@ -537,6 +537,37 @@ brew install node
 
 Auf einem Intel-Mac liegt Homebrew stattdessen unter `/usr/local`; `/usr/local/bin` steht im
 selben `PATH`.
+
+#### Wenn Node.js zu alt ist
+
+Eine Distribution kann ein älteres Node.js liefern, als pi verlangt: Debian 13 hat 20.19. pi
+endete dann beim Start mit einem Syntaxfehler. Deshalb vergleicht Humanitl vorher beide Versionen
+und hält mit `AGENT_024` an: bevor eine Installation oder ein Update etwas übernimmt, in
+`humanitl agents status` und bevor eine Session startet. Die verlangte Version ist die, die das
+npm-Paket selbst nennt (`engines.node`); das gilt für jeden Agenten, der aus npm installiert wird.
+
+Es gibt zwei Wege weiter:
+
+- Installiere eine ältere Version des Agenten, wenn die Meldung eine anbietet. Sie nennt den ganzen
+  Befehl, `humanitl agents install pi --version VERSION`. Für einen schon installierten Agenten sucht
+  `humanitl agents update pi` nach einer solchen Version und nennt sie.
+- Installiere ein neueres Node.js für den ganzen Rechner. Unter Linux lädst du das „Standalone
+  Binary" von <https://nodejs.org/en/download> und entpackst es nach `/usr/local`, das die Sandbox
+  sieht und zuerst durchsucht:
+
+  ```sh
+  sudo tar --no-same-owner -xJf node-VERSION-linux-x64.tar.xz -C /usr/local --strip-components=1
+  ```
+
+  Unter macOS genügt `brew install node` oder `brew upgrade node`.
+
+`node --version` in einem Terminal kann ein anderes Node.js nennen als die Meldung: nvm und ähnliche
+Werkzeuge legen ihres in deinen Home-Ordner, und den sieht eine Session nicht.
+
+Humanitl fragt nur ein Node.js, das weder du noch ein Agent ohne Administratorrechte ändern kann,
+unter macOS auch eines aus Homebrew. Führt dein Suchpfad zuerst durch das Projekt oder durch einen
+eigenen Ordner, in dem ein `node` liegt, fragt es keines und hält nichts auf; ein Agent auf einem zu alten Node.js endet dann mit
+seinem eigenen Fehler.
 
 ### Auswählen
 

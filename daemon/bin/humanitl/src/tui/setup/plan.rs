@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use humanitl_config::MinIsolation;
 use humanitl_core::diagnostics::codes;
-use humanitl_core::{Diagnostic, Severity};
+use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_ipc::onboarding::{level_of, level_to_proto};
 use humanitl_ipc::v1;
 
@@ -319,16 +319,22 @@ fn unavailable_source(agent: &v1::OnboardingAgent, source: &str) -> String {
     )
 }
 
-/// Ein Befund der Wire-Form als [`Diagnostic`] mit Code und Grund; ein
-/// Code, den dieser Build nicht kennt, ergibt `None`.
+/// Ein Befund der Wire-Form als [`Diagnostic`] mit Code und Grund, dazu
+/// der Fix, wo er ein Befehl oder eine Adresse ist: Mehr braucht dieser
+/// Bildschirm nicht. Ein Code, den dieser Build nicht kennt, ergibt `None`.
 #[must_use]
 pub fn diagnostic(found: &v1::Diagnostic) -> Option<Diagnostic> {
     let info = humanitl_core::diagnostics::lookup_str(&found.code)?;
-    Some(
-        Diagnostic::builder(info.code, Severity::Error)
-            .why(found.why.clone())
-            .build(),
-    )
+    let built = Diagnostic::builder(info.code, Severity::Error).why(found.why.clone());
+    let action = found.fix.as_ref().and_then(|fix| fix.action.as_ref());
+    let built = match action {
+        Some(v1::fix_action::Action::CopyCommand(command)) => {
+            built.fix(FixAction::CopyCommand(command.clone()))
+        }
+        Some(v1::fix_action::Action::OpenUrl(url)) => built.fix(FixAction::OpenUrl(url.clone())),
+        _ => built,
+    };
+    Some(built.build())
 }
 
 /// Die Stufe als Wort von `sandbox.min_isolation`.

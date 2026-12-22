@@ -574,6 +574,42 @@ brew install node
 On an Intel Mac, Homebrew lives under `/usr/local` instead; `/usr/local/bin` is
 on the same `PATH`.
 
+#### When Node.js is too old
+
+A distribution can ship a Node.js that is older than the one pi asks for:
+Debian 13 has 20.19. pi would then end with a syntax error at its start, so
+Humanitl compares the two versions first and stops with `AGENT_024`. That
+happens before an installation or update takes anything over, in
+`humanitl agents status`, and before a session starts. The required version is
+the one the npm package names itself (`engines.node`); this applies to every
+agent that is installed from npm.
+
+There are two ways on:
+
+- Install an older version of the agent, if the message offers one. It gives
+  the whole command, `humanitl agents install pi --version VERSION`. For an
+  agent that is installed already, `humanitl agents update pi` looks for such a
+  version and names it.
+- Install a newer Node.js for the whole computer. On Linux, download the
+  "Standalone Binary" from <https://nodejs.org/en/download> and unpack it into
+  `/usr/local`, which the sandbox sees and searches first:
+
+  ```sh
+  sudo tar --no-same-owner -xJf node-VERSION-linux-x64.tar.xz -C /usr/local --strip-components=1
+  ```
+
+  On macOS, `brew install node` or `brew upgrade node` is enough.
+
+`node --version` in a terminal may name another Node.js than the message does:
+nvm and similar tools put theirs into your home folder, which a session does
+not see.
+
+Humanitl asks only a Node.js that you or an agent cannot change without
+administrator rights, or on macOS one from Homebrew. If your search path leads
+through the project first, or through a folder of your own that holds a `node`,
+it asks none and stops nothing; an agent on a Node.js that is too old then ends
+with its own error.
+
 ### Select
 
 ```sh

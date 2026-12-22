@@ -104,6 +104,23 @@ impl HostSearch {
         }
     }
 
+    /// The search of a session under `profile` with `env_path` as its
+    /// `sandbox.env.PATH`, which wins over the profile's `[env].PATH`
+    /// (GitHub #307): the profile with its extensions, and without a `PATH`
+    /// the C library's own places ([`crate::agent::DEFAULT_SANDBOX_PATH`]),
+    /// because a session starts its command without a shell. The project
+    /// folder is not part of it: [`crate::agent::node::SessionNode::measure`]
+    /// calls the answer unknown where the path leads into it.
+    #[must_use]
+    pub fn of_session(profile: &SandboxProfile, env_path: Option<&str>) -> Self {
+        let configured = env_path.or_else(|| profile.env.get("PATH").map(String::as_str));
+        Self {
+            view: SandboxView::of_platform(profile, None),
+            path: effective_sandbox_path(configured)
+                .unwrap_or_else(|| crate::agent::DEFAULT_SANDBOX_PATH.to_owned()),
+        }
+    }
+
     /// A search over `view` with the search path `path`.
     #[must_use]
     pub fn new(view: SandboxView, path: impl Into<String>) -> Self {
@@ -119,23 +136,51 @@ impl HostSearch {
         &self.path
     }
 
-    /// Whether the run finds `program`. Only the absolute entries of the
-    /// path count: a relative one points into the run's work directory,
-    /// which is new and empty. A place that cannot be read counts as found.
+    /// The trees the sandbox sees.
+    #[must_use]
+    pub const fn view(&self) -> &SandboxView {
+        &self.view
+    }
+
+    /// The same search with a project folder, which the sandbox writes to.
+    #[must_use]
+    pub fn with_project(mut self, project: &Path) -> Self {
+        self.view.writable.push(project.to_path_buf());
+        self
+    }
+
+    /// Whether the run finds `program`. A place that cannot be read counts as
+    /// found.
     #[must_use]
     pub fn finds(&self, program: &str) -> bool {
+        matches!(
+            self.look_up(program),
+            SandboxLookup::Startable(_) | SandboxLookup::Unknown
+        )
+    }
+
+    /// Where `program` lies on this computer, as the search finds it. Only
+    /// the absolute entries of the path count: a relative one points into
+    /// the run's work directory, which is new and empty. One that starts
+    /// wins, then a place that cannot be read.
+    #[must_use]
+    pub fn look_up(&self, program: &str) -> SandboxLookup {
         let mut unknown = false;
         for entry in std::env::split_paths(&self.path) {
             if !entry.is_absolute() {
                 continue;
             }
             match self.view.look_up(&entry.join(program)) {
-                SandboxLookup::Startable(_) => return true,
+                found @ SandboxLookup::Startable(_) => return found,
                 SandboxLookup::Unknown => unknown = true,
                 SandboxLookup::NotExecutable(_) | SandboxLookup::Missing => {}
             }
         }
-        unknown
+        if unknown {
+            SandboxLookup::Unknown
+        } else {
+            SandboxLookup::Missing
+        }
     }
 
     /// The programs a run of `install` for the vendor's platform name
@@ -1425,5 +1470,46 @@ mod tests {
         assert_eq!(listing(&parts(1)), "p1");
         assert_eq!(listing(&parts(2)), "p1 and p2");
         assert_eq!(listing(&parts(3)), "p1, p2, and p3");
+    }
+
+    /// GitHub #307: a session finds its programs under the profile with its
+    /// own folders, in `sandbox.env.PATH` before the profile's `PATH`; a run
+    /// that installs sees neither.
+    ///
+    /// Mutation proof: `of_session` over the profile without its extra
+    /// folders, or with the profile's `PATH` first, turns this red.
+    #[test]
+    fn a_session_is_searched_with_its_own_path_and_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let program = root.join("tool-307");
+        std::fs::write(&program, b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut profile =
+            SandboxProfile::parse("version = 1\nname = \"x\"\n", Path::new("<t>")).unwrap();
+        profile
+            .env
+            .insert("PATH".to_owned(), "/usr/bin:/bin".to_owned());
+        profile.mounts.extra_ro.push(root.clone());
+        // The temporary directory lies under `/tmp`, which a sandbox covers.
+        profile.mounts.tmpfs.clear();
+
+        let own = HostSearch::of_session(&profile, Some(&root.display().to_string()));
+        assert_eq!(own.look_up("tool-307"), SandboxLookup::Startable(program));
+        assert_eq!(
+            HostSearch::of_session(&profile, None).look_up("tool-307"),
+            SandboxLookup::Missing
+        );
+        assert!(!HostSearch::of_profile(&profile).finds("tool-307"));
+        profile.env.clear();
+        // macOS has a search path of its own where none is set.
+        let unset = effective_sandbox_path(None);
+        assert_eq!(unset.is_some(), cfg!(target_os = "macos"));
+        assert_eq!(
+            HostSearch::of_session(&profile, None).path(),
+            unset
+                .as_deref()
+                .unwrap_or(crate::agent::DEFAULT_SANDBOX_PATH)
+        );
     }
 }
