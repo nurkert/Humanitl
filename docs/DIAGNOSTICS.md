@@ -1704,7 +1704,7 @@ Isolated agent installation unusable
 
 **Auslöser.** The background service checks the isolated installation each time it opens it: owner (this user or root), no write permission for other users, no symbolic link out of the isolated installation, in a version directory only regular files, directories and relative links inside it, a readable `manifest.json`, and at most 64 MiB of configuration and credentials to copy into a session. At a start it also reads the stored configuration files Humanitl lays its own settings over, at most 1 MiB each and never through a link out of the isolated installation, and prepares the places of its own files: a file that cannot be read or is no valid TOML, or a link or directory in the way, stops the start. The sentence names the first path that failed, never the content.
 
-**Fix.** `CopyCommand` with `humanitl agents remove <id>` and a new install, or with `chmod go-w` on the named path when only its mode is wrong; for a stored configuration file, `mv` that sets it aside and keeps it.
+**Fix.** `CopyCommand` with `humanitl agents remove <id>` and a new install, or with `chmod go-w` on the named path when only its mode is wrong; `humanitl agents logout <id>` when the stored login is damaged; for a stored configuration file, `mv` that sets it aside and keeps it.
 
 #### AGENT_015
 
@@ -1752,7 +1752,7 @@ Agent login failed
 
 **Auslöser.** The login of an agent installed in isolation runs in a sandbox, and only the credential file it leaves, checked by the guard of the write-back, reaches the isolated installation. The login failed, left no such file, or the adapter declares no login run or credential format yet, so nothing would be taken back. A callback URL pasted from the browser is delivered inside the session only when it is exactly the agent's callback on its own loopback, and only on a backend whose sandbox has a loopback of its own; under Seatbelt on macOS only the device flow works.
 
-**Fix.** `CopyCommand` with `humanitl agents login <id>` to try again; where the device flow is off at the vendor, the sentence names the setting that turns it on.
+**Fix.** `CopyCommand` with `humanitl agents login <id>` to try again, or `humanitl agents logout <id>` first when the stored login is damaged; where the device flow is off at the vendor, the sentence names the setting that turns it on.
 
 #### AGENT_016
 

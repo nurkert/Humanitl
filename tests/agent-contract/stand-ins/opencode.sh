@@ -51,6 +51,16 @@ auth)
     fi
     ;;
 esac
+# OpenCode 1.18 endet beim Start, wenn eine gespeicherte Anmeldung einen
+# Provider nennt, den weder der Katalog unter `OPENCODE_MODELS_PATH` noch die
+# Konfiguration kennt (GitHub #304). Ohne `ready` fällt der Gang.
+auth=${XDG_DATA_HOME:-/nonexistent}/opencode/auth.json
+if [ -n "${OPENCODE_MODELS_PATH:-}" ] && grep -q '"contract-provider"' "$auth" 2>/dev/null &&
+    ! grep -q '"contract-provider"' "$OPENCODE_MODELS_PATH" "$OPENCODE_CONFIG" \
+        "$OPENCODE_TEST_MANAGED_CONFIG_DIR/opencode.jsonc" 2>/dev/null; then
+    echo "contract: the stored login names a provider OpenCode 1.18 does not find"
+    exit 1
+fi
 # Was die Sitzung an der Stelle des echten Agenten gelesen hat, als `cksum`
 # (CRC und Länge), nie der Wert selbst; `none`, wenn dort nichts ist. Die
 # Werte sind je Lauf zufällig, der Test rechnet nach; ein Stellvertreter, der

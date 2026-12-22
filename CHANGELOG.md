@@ -104,6 +104,10 @@ section here and list their commits instead.
   The first-run setup shows such an agent as failed with the reason. Humanitl
   asks only a Node.js that belongs to the system, on macOS also one from
   Homebrew; any other is never started and stops nothing.
+- OpenCode 1.18 installed in isolation starts again after `humanitl agents
+  login opencode`. With a model server configured it ended about five seconds
+  after the start with "Unexpected server error", because Humanitl's model
+  catalog did not contain the provider of the stored login (#304).
 
 ## [0.10.0] - 2026-12-22
 

@@ -82,10 +82,11 @@ use std::path::{Path, PathBuf};
 
 use humanitl_config::agents::{SourceLock, effective_source};
 use humanitl_config::{Config, Paths};
-use humanitl_core::diagnostics::codes::{AGENT_015, AGENT_017};
+use humanitl_core::diagnostics::codes::{AGENT_013, AGENT_015, AGENT_017};
 use humanitl_core::ids::SessionId;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 
+use self::credential::NoLogin;
 pub use self::maintenance::{
     Committed, DepotMaintenance, Maintenance, MaintenanceRequest, MaintenanceRun, MaintenanceTask,
 };
@@ -194,6 +195,13 @@ pub struct DepotSession {
     /// [`DepotSession::maintenance_home`]; `None` for an install run and for
     /// every other session.
     pub maintenance_program: Option<String>,
+    /// The names under which the person signed in to a provider, for an agent
+    /// whose credential file is a map of logins
+    /// ([`CredentialFormat::entries`](credential::CredentialFormat::entries),
+    /// GitHub #304); never a value of the file. Read once, at the start, from
+    /// the fresh copy before the sandbox runs: afterwards the agent may write
+    /// the copy, so nothing reads it for this again. Empty in a preview.
+    pub stored_logins: Vec<String>,
 }
 
 impl DepotSession {
@@ -553,6 +561,10 @@ fn mount_for(
         // No copy: the reservation alone goes with the sandbox.
         Some(reservation) => Some(Scratch::reservation_only(reservation)),
     };
+    if copied && let Some(scratch) = &scratch {
+        plan.session.stored_logins =
+            stored_logins(agent, &recipe, scratch.path(), &mut plan.warnings);
+    }
     let mut env: Vec<(String, String)> = recipe
         .config_env
         .map(|key| (key.to_owned(), DEPOT_CONFIG_DST.to_owned()))
@@ -575,6 +587,35 @@ fn mount_for(
     });
     plan.scratch = scratch;
     Ok(())
+}
+
+/// The names for [`DepotSession::stored_logins`], from the fresh copy at
+/// `copy`. A login that cannot be used is a warning and no names: the agent
+/// starts, and may fail over a login its configuration does not know.
+fn stored_logins(
+    agent: &KnownAgent,
+    recipe: &DepotRecipe,
+    copy: &Path,
+    warnings: &mut Vec<Diagnostic>,
+) -> Vec<String> {
+    let (Some(file), Some(format)) = (recipe.credential_file, recipe.credential_format) else {
+        return Vec::new();
+    };
+    let warning = Diagnostic::builder(AGENT_013, Severity::Warning);
+    let warning = match credential::entry_names(copy, file, &format) {
+        Ok(names) => return names,
+        Err(NoLogin::Damaged) => {
+            let (why, fix) = credential::damaged_login(agent);
+            warning.why(why).fix(fix)
+        }
+        Err(NoLogin::Unread(what)) => warning.why(format!(
+            "the stored login of {} could not be read for this session: {file} {what}; the agent \
+             may end at its start",
+            agent.display_name
+        )),
+    };
+    warnings.push(warning.build());
+    Vec::new()
 }
 
 /// `AGENT_015` for an agent without a recipe.

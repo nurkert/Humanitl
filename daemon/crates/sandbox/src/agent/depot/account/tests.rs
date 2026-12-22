@@ -6,7 +6,9 @@
 
 use std::path::Path;
 
-use humanitl_core::diagnostics::codes::{AGENT_008, AGENT_012, AGENT_014, AGENT_019};
+use humanitl_core::diagnostics::codes::{
+    AGENT_008, AGENT_012, AGENT_013, AGENT_014, AGENT_019, AGENT_020,
+};
 
 use super::*;
 use crate::agent::depot::InstallHost;
@@ -1352,4 +1354,155 @@ fn a_configuration_run_takes_its_words_and_leaves_state_behind() {
     let proposal = run.finish_config(true).unwrap();
     let paths: Vec<&str> = proposal.changes.iter().map(|c| c.path.as_str()).collect();
     assert_eq!(paths, ["own.toml"]);
+}
+
+/// The backticked and offered commands of a finding about a damaged login,
+/// as the printed text gives them: first the logout, then the login.
+fn printed_commands(found: &Diagnostic) -> (&'static KnownAgent, &'static KnownAgent) {
+    let agent = |command: &str, verb: &str| {
+        command
+            .strip_prefix(&format!("humanitl agents {verb} "))
+            .and_then(crate::agent::depot::recipe::known)
+            .unwrap_or_else(|| panic!("{command:?} is no {verb}"))
+    };
+    let named: Vec<&str> = found.why.split('`').skip(1).step_by(2).collect();
+    let [logout, login] = named.as_slice() else {
+        panic!("two commands, not {named:?}");
+    };
+    assert_eq!(
+        found.fix,
+        Some(FixAction::CopyCommand((*logout).to_owned()))
+    );
+    (agent(logout, "logout"), agent(login, "login"))
+}
+
+/// GitHub #304: from the finding about a damaged login through both commands
+/// it prints to a working login. `OpenCode` hears of it at the start, both
+/// from a login run that cannot replace the file. No message quotes it.
+///
+/// Mutation proof: a login failure that offers the login again turns this
+/// red.
+#[test]
+fn both_printed_commands_lead_from_a_damaged_login_to_a_working_one() {
+    use crate::agent::depot::{DepotInput, Purpose, plan_session};
+    let logins = [
+        ("opencode", r#"{"openai":{"type":"api","key":"sk-new"}}"#),
+        (
+            "codex",
+            r#"{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"a.b.c","access_token":"a.b.c","refresh_token":"sk-new","account_id":"acc-1"},"last_refresh":"2026-12-13T00:00:00Z"}"#,
+        ),
+    ];
+    for ((id, new), damage) in logins
+        .iter()
+        .flat_map(|login| [(login, ""), (login, r#"{"a":"sk-persons-secret"#)])
+    {
+        let fixture = Fixture::new();
+        let depot = filled(&fixture.paths.data_dir(), id, id);
+        let known = crate::agent::depot::recipe::known(id).unwrap();
+        let file = known.recipe.unwrap().credential_file.unwrap();
+        let name = crate::agent::depot::recipe::credential_name(file);
+        let stored = depot.credentials_dir().join(name);
+        std::fs::write(&stored, damage).unwrap();
+        std::fs::set_permissions(&stored, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .unwrap();
+        let mut config = humanitl_config::Config::default();
+        config.agents.source = humanitl_config::agents::AgentSource::Depot;
+        let start = || {
+            plan_session(&DepotInput {
+                config: &config,
+                lock: &humanitl_config::agents::SourceLock::none(),
+                paths: &fixture.paths,
+                session: SessionId::new(),
+                adapter: id,
+                command: &[OsString::from(*id)],
+                from_caller: false,
+                purpose: Purpose::Start,
+                keys: None,
+                programs: None,
+            })
+            .unwrap()
+            .warnings
+        };
+        let login = |agent| {
+            let run = fixture.run(agent, MaintenanceTask::Login);
+            let written = run.mount().scratch.unwrap().join(file);
+            std::fs::create_dir_all(written.parent().unwrap()).unwrap();
+            std::fs::write(written, new).unwrap();
+            run.commit_login(true, true)
+        };
+
+        let mut found = start();
+        assert_eq!(found.len(), usize::from(*id == "opencode"), "{found:?}");
+        assert!(found.iter().all(|found| found.code == AGENT_013));
+        let failed = login(known).unwrap_err().found;
+        assert_eq!(failed.code, AGENT_014);
+        found.push(failed);
+        assert_eq!(std::fs::read_to_string(&stored).unwrap(), damage);
+        for found in &found {
+            assert!(!format!("{found:?}").contains("sk-persons"), "{found:?}");
+            // The logout in between needs a stored file again.
+            std::fs::write(&stored, damage).unwrap();
+            let (out, again) = printed_commands(found);
+            assert_eq!((out.id, again.id), (*id, *id));
+            let store = KeyStore::for_paths(&fixture.paths).with_secret_tool(None);
+            assert!(logout(&fixture.paths, out, &store).unwrap().file);
+            assert!(!stored.exists());
+            login(again).unwrap_or_else(|failed| panic!("{id}: {failed:?}"));
+            assert!(std::fs::read_to_string(&stored).unwrap().contains("sk-new"));
+            assert!(start().is_empty(), "{id}");
+        }
+    }
+}
+
+/// GitHub #304: a login that could not be read may be fine, so nothing
+/// offers to delete it: a keyring that gives no key, a key that does not
+/// open the file, and a file that cannot be read.
+///
+/// Mutation proof: `stored_is_damaged` that takes any of the three for damage
+/// turns this red.
+#[test]
+fn a_login_that_could_not_be_read_is_never_offered_for_deletion() {
+    let fixture = Fixture::new();
+    let stored = fixture.depot.credentials_dir().join(".credentials.json");
+    let good = r#"{"token":"t1","expires":100,"account":"acc"}"#;
+    std::fs::write(&stored, good).unwrap();
+    std::fs::set_permissions(&stored, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let damaged = |keys: Option<&CredentialKeys>| {
+        credential::stored_is_damaged(&fixture.depot, ".credentials.json", &FORMAT, keys)
+    };
+    let refused = |keys: Option<&CredentialKeys>, why: &str| {
+        assert!(!damaged(keys), "{why}");
+        let run = prepare(
+            &fixture.paths,
+            &STANDIN,
+            MaintenanceTask::Login,
+            SessionId::new(),
+            keys.cloned(),
+        );
+        let found = match run {
+            Err(found) => found,
+            Ok(run) => run.commit_login(false, true).unwrap_err().found,
+        };
+        assert!(!format!("{found:?}").contains("logout"), "{why}: {found:?}");
+        found.code
+    };
+    assert_eq!(refused(None, "a fine login"), AGENT_014);
+
+    let tools = tempfile::tempdir().unwrap();
+    let keys = fixture.sealed(tools.path());
+    assert_eq!(refused(None, "no key"), AGENT_020);
+    let silent = KeyStore::for_paths(&fixture.paths).with_secret_tool(None);
+    let silent = CredentialKeys::new(silent);
+    assert_eq!(refused(Some(&silent), "no keyring"), AGENT_020);
+    let sealed = std::fs::read(&stored).unwrap();
+    let mut other = sealed.clone();
+    *other.last_mut().unwrap() ^= 1;
+    std::fs::write(&stored, other).unwrap();
+    assert_eq!(refused(Some(&keys), "a key that does not fit"), AGENT_020);
+
+    std::fs::write(&stored, " ".repeat(128 * 1024)).unwrap();
+    assert!(!damaged(Some(&keys)), "a file over the cap is not read");
+    std::fs::remove_file(&stored).unwrap();
+    std::fs::create_dir(&stored).unwrap();
+    assert!(!damaged(Some(&keys)), "no regular file");
 }

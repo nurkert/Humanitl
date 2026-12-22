@@ -1,6 +1,6 @@
 ---
 source: guides/agent-depot.md
-source-sha256: 48b1505d1aef71b3e3ae04797e0b3bc80ef59560a993a65b3afcb6b42af54891
+source-sha256: 0ebedbc8c8537c66bf041917a8f6efc14cda4c26cf58ea4e9e92a5ec76de9b7d
 lang: de
 ---
 # Isoliert installierte Agenten
@@ -387,7 +387,14 @@ wählst.
   nicht selbst verwaltet, eine OAuth-Anmeldung mit eigener Anmeldemethode oder eigenen Metadaten),
   behält den gespeicherten Eintrag seines Providers unverändert, wenn es einen gibt; sonst lässt er
   die Anmeldung mit `AGENT_014` scheitern, das den Provider nennt, und gespeichert wird nichts. Jede Session beginnt mit einer frischen Datenbank, die das gespeicherte `auth.json`
-  übernimmt. Ein Token, das OpenCode 2 in einer Session auffrischt, und ein Provider, den es dort
+  übernimmt. Mit eingestelltem Modellserver bietet OpenCode 1.x nur dessen Modelle an: Eine gespeicherte
+  Anmeldung bei einem Provider bleibt gespeichert und bringt keine eigenen Modelle mit (#304).
+  Die Ausnahme ist GitLab: Mit dessen gespeicherter Anmeldung fragt OpenCode beim Start bei GitLab nach
+  Modellen, und diese Anfrage wartet auf deine Entscheidung. Die Namen der gespeicherten Anmeldungen liest
+  Humanitl nur beim Start; eine Vorschau (`humanitl sandbox argv`) zeigt die Datei mit ihnen deshalb nicht. Ohne
+  Modellserver hält eine Session mit `LLM_012` an, bevor OpenCode startet; mit `humanitl config set
+  agents.opencode.inference own` nutzt OpenCode seine eigenen Provider, und eine Anfrage an einen anderen als
+  OpenCode Zen wartet auf deine Entscheidung. Ein Token, das OpenCode 2 in einer Session auffrischt, und ein Provider, den es dort
   hinzufügt, bleiben in der Datenbank dieser Session und gehen nicht zurück. **Kein
   Konfigurationslauf:** `humanitl agents config opencode` antwortet mit `AGENT_015`, weil die
   Kopie das Datenverzeichnis von OpenCode ist (Sessions, Logs, der Cache des Modellkatalogs), nicht

@@ -1109,6 +1109,84 @@ fn opencode_2_from_the_depot_is_planned_with_its_version_and_login() {
     );
 }
 
+/// GitHub #304: a start reads the names of the stored logins once, from the
+/// fresh copy, without a key. What the agent writes into the copy later
+/// reaches no plan, neither the running one nor a preview of the same
+/// session. A login that cannot be read is a warning that quotes nothing.
+///
+/// Mutation proofs: names read from the copy in a preview too, or a silent
+/// failure, turn this red.
+#[test]
+fn the_names_of_stored_logins_are_read_once_at_the_start() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fx = Fixture::new();
+    let depot = filled(&fx.paths.data_dir(), "opencode", "opencode");
+    let stored = depot.credentials_dir().join("auth.json");
+    let store = |text: &str| {
+        std::fs::write(&stored, text).unwrap();
+        std::fs::set_permissions(&stored, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    let login = |name: &str| format!(r#""{name}":{{"type":"api","key":"sk-persons-secret"}}"#);
+    let command = vec![OsString::from("opencode")];
+    let config = depot_for("opencode");
+    let plan = |purpose| {
+        plan_session(&DepotInput {
+            config: &config,
+            lock: &SourceLock::none(),
+            paths: &fx.paths,
+            session: SessionId::nil(),
+            adapter: "opencode",
+            command: &command,
+            from_caller: false,
+            purpose,
+            keys: None,
+            programs: None,
+        })
+        .unwrap()
+    };
+    let none = plan(Purpose::Start);
+    assert!(none.session.stored_logins.is_empty());
+    assert!(none.warnings.is_empty(), "no login is no finding");
+    drop(none);
+
+    store(&format!("{{{},{}}}", login("openai"), login("xai")));
+    let started = plan(Purpose::Start);
+    assert_eq!(started.session.stored_logins, ["openai", "xai"]);
+    assert!(started.warnings.is_empty(), "{:?}", started.warnings);
+    let copy = started.session.mount.clone().unwrap().scratch.unwrap();
+    std::fs::write(
+        copy.join("opencode/auth.json"),
+        format!("{{{}}}", login("by-the-agent")),
+    )
+    .unwrap();
+    let preview = plan(Purpose::Preview);
+    assert_eq!(preview.session.mount, started.session.mount);
+    assert!(preview.session.stored_logins.is_empty());
+    assert!(preview.warnings.is_empty());
+    drop(started);
+
+    let many: Vec<String> = (0..65).map(|n| login(&format!("p{n}"))).collect();
+    let large = format!("{{{}}}{}", login("openai"), " ".repeat(64 * 1024));
+    let unknown = r#"{"sk-persons-secret":{"type":"other"}}"#;
+    for text in [
+        "sk-persons-secret",
+        unknown,
+        &large,
+        &format!("{{{}}}", many.join(",")),
+    ] {
+        store(text);
+        let plan = plan(Purpose::Start);
+        assert!(plan.session.stored_logins.is_empty());
+        let [found] = plan.warnings.as_slice() else {
+            panic!("one warning, not {:?}", plan.warnings);
+        };
+        assert_eq!((found.code, found.severity), (AGENT_013, Severity::Warning));
+        assert!(!format!("{found:?}").contains("sk-persons"), "{found:?}");
+        // Too large to read is not known to be damaged.
+        assert_eq!(found.fix.is_none(), text.len() > 64 * 1024, "{found:?}");
+    }
+}
+
 /// Where each agent reads what Humanitl manages, by the variables of the
 /// session (`$NAME` is replaced by its value), from the sources its adapter's
 /// module documentation names. `agy` reads its settings through the adapter's

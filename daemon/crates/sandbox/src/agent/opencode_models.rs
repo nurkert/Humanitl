@@ -176,6 +176,39 @@ pub fn render_config_without_provider() -> Result<String, Diagnostic> {
         .map_err(|err| broken(FILE, &format!("could not be written back ({err})")))
 }
 
+/// Der Wert von `$schema`, wie in der Vorlage `opencode.json.tmpl`.
+const CONFIG_SCHEMA: &str = "https://opencode.ai/config.json";
+
+/// Je gespeicherter Anmeldung ein leerer Eintrag unter `provider`, als
+/// `opencode.jsonc` (GitHub #304); `None` ohne Anmeldung. Der Provider von
+/// Humanitl steht schon in `opencode.json` und bleibt weg, ebenso ein Name mit
+/// einer geschweiften Klammer: `OpenCode` 1.x ersetzt `{file:...}` und
+/// `{env:...}` im rohen Text der Datei, auch in einem Schlüssel. Warum es die Datei
+/// gibt, steht an [`crate::agent::opencode::LOGINS_DST`].
+///
+/// # Errors
+///
+/// Ein [`Diagnostic`] mit `AGENT_003`, wenn sich das JSON nicht schreiben
+/// lässt.
+pub fn render_logins(names: &[String]) -> Result<Option<String>, Diagnostic> {
+    let providers: Map<String, Value> = names
+        .iter()
+        .filter(|name| *name != PROVIDER_ID && !name.contains(['{', '}']))
+        .map(|name| (name.clone(), Value::Object(Map::new())))
+        .collect();
+    if providers.is_empty() {
+        return Ok(None);
+    }
+    // Ohne `$schema` schriebe `OpenCode` 1.x es selbst in die Datei.
+    let doc = Map::from_iter([
+        ("$schema".to_owned(), CONFIG_SCHEMA.into()),
+        ("provider".to_owned(), Value::Object(providers)),
+    ]);
+    serde_json::to_string(&Value::Object(doc))
+        .map(Some)
+        .map_err(|err| broken("opencode.jsonc", &format!("could not be written ({err})")))
+}
+
 /// Die Berechtigungen aus der Vorlage, als kompaktes JSON.
 ///
 /// Denselben Block trägt `opencode.json`; hier kommt er noch einmal für die

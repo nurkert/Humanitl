@@ -236,8 +236,8 @@ use crate::agent::common::{
 use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::inference::OwnInference;
 use crate::agent::opencode_models::{
-    permission_json, render_config, render_config_without_provider, render_models, render_tui,
-    with_managed_policies,
+    permission_json, render_config, render_config_without_provider, render_logins, render_models,
+    render_tui, with_managed_policies,
 };
 use crate::agent::passthrough::{self, Route, Target};
 use crate::agent::skill;
@@ -309,6 +309,37 @@ pub const CONFIG_DST: &str = "/etc/humanitl/opencode/opencode.json";
 
 /// Der mitgelieferte Modellkatalog in der Sandbox.
 pub const MODELS_DST: &str = "/etc/humanitl/opencode/models.json";
+
+/// Die zweite Datei des verwalteten Verzeichnisses von Fassung 1
+/// ([`ENV_MANAGED_CONFIG_DIR`]), mit einem leeren Eintrag je gespeicherter
+/// Anmeldung (GitHub #304).
+///
+/// Der Katalog unter [`MODELS_DST`] kennt nur den Provider von Humanitl. Für
+/// jede gespeicherte Anmeldung, die ein Plugin bedient (eingebaut `openai`,
+/// `github-copilot`, `xai` und weitere), gibt `OpenCode` 1.18 dem Plugin den
+/// Eintrag dieses Providers und liest dabei dessen `models`; fehlt er, endet
+/// es mit „undefined is not an object (evaluating '$.models')"
+/// (`packages/opencode/src/provider/provider.ts`, „plugin auth loader", Tags
+/// `v1.18.10` und `v1.18.35`). Ein Eintrag in der Konfiguration legt den
+/// Provider davor an. Ohne Modelle fällt er danach wieder heraus: Mit einem
+/// Modellserver von Humanitl bringt eine Anmeldung kein Modell mit, es sei
+/// denn, das Projekt nennt selbst welche. Auch das Plugin von
+/// `github-copilot`, das seine Modelle bei GitHub holt, wird dafür nicht
+/// gefragt: Das geschieht, bevor die Konfiguration dazukommt, und nur für
+/// Provider des Katalogs. Allein `gitlab` fragt danach noch selbst nach
+/// Modellen (`discoverModels`).
+///
+/// Zwei nähere Wege scheiden aus: Ein Eintrag ohne Modelle im Katalog bricht
+/// die Liste der Provider (`defaultModelIDs` liest das erste Modell), und
+/// `disabled_providers` nähme auch den Provider weg, den ein Projekt unter
+/// demselben Namen mit eigenen Modellen anlegt. Fassung 2 braucht die Datei
+/// nicht und liest sie nicht: Sie kennt die Variable nicht.
+///
+/// Die Namen liest nur der Start, einmal
+/// ([`crate::agent::depot::DepotSession::stored_logins`]). Eine Vorschau
+/// öffnet dafür weder die isolierte Installation noch die Kopie der Session
+/// und zeigt diese Datei deshalb nicht.
+pub const LOGINS_DST: &str = "/etc/humanitl/opencode/opencode.jsonc";
 
 /// Der Zugangsschlüssel des Modells in der Sandbox (HUM-140).
 ///
@@ -863,6 +894,11 @@ impl AgentAdapter for OpenCodeAdapter {
         )];
         if let Some(models) = models {
             files.push(SandboxFile::read_only(MODELS_DST, models.into_bytes()));
+            // Nur neben dem Katalog von Humanitl: Der eingebettete kennt die
+            // Provider selbst.
+            if let Some(logins) = render_logins(&ctx.stored_logins)? {
+                files.push(SandboxFile::read_only(LOGINS_DST, logins.into_bytes()));
+            }
         }
         files.extend([
             SandboxFile::read_only(config_dst(&config_home), config.clone().into_bytes()),

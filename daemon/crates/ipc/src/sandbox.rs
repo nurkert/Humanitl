@@ -4696,17 +4696,7 @@ impl Inner {
             .with_briefing(config.agent.briefing.clone())
             .with_options(options)
             .with_inference(config.agents.inference(&config.agent.adapter))
-            .with_home(
-                config
-                    .sandbox
-                    .env
-                    .get("HOME")
-                    .or_else(|| profile.env.get("HOME"))
-                    .map_or_else(
-                        || PathBuf::from(humanitl_sandbox::DEFAULT_HOME),
-                        PathBuf::from,
-                    ),
-            )
+            .with_home(session_home(config, profile))
             .with_config_home(config.sandbox.env.get("XDG_CONFIG_HOME").map(PathBuf::from))
             // Was die Sandbox sieht, kommt aus dem Profil: Einhängungen, Verweise
             // und Überdeckungen in einem Stück (HUM-139). Der Suchpfad ist der
@@ -4752,6 +4742,7 @@ impl Inner {
         let programs = crate::agent_install::session_search(config, profile).with_project(work_src);
         let depot = self.plan_depot(config, adapter, &ctx, need, &programs)?;
         warnings.extend(depot.warnings);
+        let ctx = ctx.with_stored_logins(depot.session.stored_logins.clone());
         let mut command = depot.command;
         let program = depot
             .host_bind
@@ -5237,6 +5228,15 @@ fn host_program(
     } else {
         humanitl_sandbox::agent::bind_agent_program(ctx, command)
     }
+}
+
+/// The home folder of the session: `sandbox.env.HOME` before the profile's.
+fn session_home(config: &Config, profile: &SandboxProfile) -> PathBuf {
+    let set = config.sandbox.env.get("HOME");
+    set.or_else(|| profile.env.get("HOME")).map_or_else(
+        || PathBuf::from(humanitl_sandbox::DEFAULT_HOME),
+        PathBuf::from,
+    )
 }
 
 /// No start against a missing model server and no `own` for an agent
