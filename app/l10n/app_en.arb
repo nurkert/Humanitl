@@ -5578,5 +5578,17 @@
   "macosDiagCONFIG023Why": "A setting was to be set to a value that an earlier version accepted and that is gone: the isolation level with Podman was removed. Nothing was written. Choose the isolation level of this Mac.",
   "@macosDiagCONFIG023Why": {"description": "Cause of CONFIG_023 on macOS, where only one isolation level exists (GitHub #297). Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own (HUM-052)."},
   "macosDiagSANDBOX057Why": "Your settings still choose the isolation level with Podman, which this version no longer has and which never ran on a Mac. The session does not start until you choose the isolation level of this Mac; Humanitl never switches the level on its own.",
-  "@macosDiagSANDBOX057Why": {"description": "Cause of SANDBOX_057 on macOS, where only one isolation level exists (GitHub #297). Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."}
+  "@macosDiagSANDBOX057Why": {"description": "Cause of SANDBOX_057 on macOS, where only one isolation level exists (GitHub #297). Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "diagAGENT024Title": "Node.js is too old for this agent",
+  "@diagAGENT024Title": {"description": "Title of the diagnostic AGENT_024 (docs/DIAGNOSTICS.md, GitHub #307): the npm package of an agent needs a newer Node.js than a session finds on this computer."},
+  "diagAGENT024Why": "This agent runs on the Node.js of this computer and needs a newer version than the one that is there, so it cannot start. Humanitl changed nothing. Install a newer Node.js for the whole computer, not only in your home folder, or take an older version of the agent.",
+  "@diagAGENT024Why": {"description": "Generic cause of AGENT_024, shown for an install that was stopped, in the status and before a start. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "agentInstallNodeVersions": "Needs Node.js {needed} or newer. This computer has {found}.",
+  "@agentInstallNodeVersions": {"description": "Under the cause of a failed install (AGENT_024, GitHub #307), in the failed row of the first-run flow and in the failure card of the agent setup: the two versions, numbers only.", "placeholders": {"needed": {"type": "String"}, "found": {"type": "String"}}},
+  "agentInstallNodeOlder": "An older version of the agent runs with your Node.js. Install it with this command:",
+  "@agentInstallNodeOlder": {"description": "Above the command to copy that installs an older release of the agent, when the Node.js of this computer is too old for the current one (AGENT_024, GitHub #307)."},
+  "agentInstallNodeMissing": "This agent needs Node.js, and a session finds none on this computer. Get it here, install it for the whole computer, then try again.",
+  "@agentInstallNodeMissing": {"description": "Above the link to the download page of Node.js, when a session finds no Node.js on this computer (AGENT_006, GitHub #307)."},
+  "agentInstallNodeNewer": "Get a newer Node.js here, install it for the whole computer, then try again.",
+  "@agentInstallNodeNewer": {"description": "Above the link to the download page of Node.js, when the Node.js of this computer is too old for the agent (AGENT_024, GitHub #307)."}
 }

@@ -4242,6 +4242,12 @@ message OnboardingAgent {
   // des Installers des Anbieters, jeder einmal. Leer ohne Weg der
   // Installation. Ein Client nennt sie fuer `agents.auto_update = install`.
   repeated string update_hosts = 11;
+  // Warum die in Isolation installierte Fassung auf diesem Rechner nicht
+  // startet (GitHub #307, PROTO_MINOR 76): `AGENT_024`, wenn das Node.js
+  // einer Sitzung fuer ihr npm-Paket zu alt ist, `AGENT_006`, wenn es keines
+  // gibt. Fehlt, wenn nichts dagegen spricht. Ein Client zeigt die Zeile
+  // dann als gescheitert, auch wenn eine Anmeldung gespeichert ist.
+  Diagnostic cannot_start = 12;
 }
 
 // Die Frage der Strecke, ob der Dienst isoliert installierte Agenten

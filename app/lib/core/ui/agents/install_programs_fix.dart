@@ -11,6 +11,12 @@
 /// the agent setup show it under the cause, with one sentence of what to do
 /// and the copy row of [FixControl]. A command is no sentence of the
 /// background service and needs no translation.
+///
+/// `AGENT_024` (GitHub #307) is the second one: the Node.js of this computer
+/// is too old for the agent. The step that helps is again in the fix, an
+/// older release of the agent to install or the page Node.js comes from, and
+/// the two versions stand in front of it ([nodeVersions]). `AGENT_006` with
+/// the same page says that there is no Node.js at all.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -24,51 +30,106 @@ import '../../../l10n/l10n.dart';
 /// computer.
 const String missingProgramsCode = 'AGENT_021';
 
-/// The command to copy of [finding] when it says that programs of this
-/// computer are missing; null for every other finding and for one without
-/// a command.
-FixActionCopyCommand? missingProgramsFix(Diagnostic? finding) =>
-    switch (finding) {
-      Diagnostic(
-        code: missingProgramsCode,
-        fix: final FixActionCopyCommand command,
-      ) =>
-        command,
-      _ => null,
-    };
+/// The code of the finding that says that the Node.js of this computer is too
+/// old for an agent.
+const String nodeTooOldCode = 'AGENT_024';
 
-/// One sentence of what to do and the command to copy.
+/// The code of the finding that says that a session finds no Node.js.
+const String nodeMissingCode = 'AGENT_006';
+
+/// The step before "Try again" that [finding] carries: the command that
+/// installs missing programs of this computer, or the way out of a Node.js
+/// that is too old, a command or a page, or missing, a page. Null for every other finding and for
+/// one without such a fix.
+FixAction? installStepFix(Diagnostic? finding) => switch (finding) {
+  Diagnostic(
+    code: missingProgramsCode || nodeTooOldCode,
+    fix: final FixActionCopyCommand command,
+  ) =>
+    command,
+  Diagnostic(
+    code: nodeTooOldCode || nodeMissingCode,
+    fix: final FixActionOpenUrl page,
+  ) =>
+    page,
+  _ => null,
+};
+
+/// The two versions a finding `AGENT_024` names, the oldest Node.js the agent
+/// runs on and the one of this computer; null when its sentence has another
+/// form.
+///
+/// The sentence of the background service is English and waits behind
+/// "Details" (#248), but the numbers in it are what the person needs to see,
+/// in every language. Only the plain form is read (`needs Node.js 22.19 or
+/// newer, and this computer has 20.19.2`), and nothing but digits and dots is
+/// taken from it; `daemon/crates/sandbox/src/agent/node/mod.rs` writes it,
+/// and its tests hold the words.
+({String needed, String found})? nodeVersions(Diagnostic finding) {
+  if (finding.code != nodeTooOldCode) {
+    return null;
+  }
+  final RegExpMatch? match = RegExp(
+    r'needs Node\.js (\d+(?:\.\d+){0,2}) or newer, '
+    r'and this computer has (\d+\.\d+\.\d+) ',
+  ).firstMatch(finding.why);
+  return match == null ? null : (needed: match[1]!, found: match[2]!);
+}
+
+/// One sentence of what to do and the command or link to copy; nothing for a
+/// finding without such a step ([installStepFix]).
 class InstallProgramsFix extends StatelessWidget {
-  /// Creates the block for [fix].
+  /// Creates the block for [finding].
   const InstallProgramsFix({
-    required this.fix,
+    required this.finding,
     required this.keyPrefix,
     super.key,
   });
 
-  /// The command that installs the missing programs.
-  final FixActionCopyCommand fix;
+  /// The finding of the run.
+  final Diagnostic finding;
 
   /// The start of the keys: the sentence is `<keyPrefix>-programs`, the
-  /// copy button `<keyPrefix>-programs-copy`.
+  /// copy button `<keyPrefix>-programs-copy`, the versions of a Node.js that
+  /// is too old `<keyPrefix>-node`.
   final String keyPrefix;
 
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final FixAction? fix = installStepFix(finding);
+    if (fix == null) {
+      return const SizedBox.shrink();
+    }
+    final ({String needed, String found})? versions = nodeVersions(finding);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        if (versions != null) ...<Widget>[
+          Text(
+            l10n.agentInstallNodeVersions(versions.needed, versions.found),
+            key: ValueKey<String>('$keyPrefix-node'),
+            style: tokens.typography.ui12.medium.tinted(tokens.colors.fg1),
+          ),
+          SizedBox(height: tokens.spacing.x1),
+        ],
         Text(
-          context.l10n.agentInstallProgramsFix,
+          switch ((finding.code, fix)) {
+            (nodeTooOldCode, FixActionCopyCommand()) =>
+              l10n.agentInstallNodeOlder,
+            (nodeMissingCode, _) => l10n.agentInstallNodeMissing,
+            (nodeTooOldCode, _) => l10n.agentInstallNodeNewer,
+            _ => l10n.agentInstallProgramsFix,
+          },
           key: ValueKey<String>('$keyPrefix-programs'),
           style: tokens.typography.ui12.tinted(tokens.colors.fg1),
         ),
         SizedBox(height: tokens.spacing.x1),
         FixControl(
           fix: fix,
-          diagnosticCode: missingProgramsCode,
+          diagnosticCode: finding.code,
           wrapText: true,
           copyKey: ValueKey<String>('$keyPrefix-programs-copy'),
         ),

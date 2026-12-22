@@ -345,6 +345,46 @@ fn an_agent_with_a_depot_version_is_depot() {
     );
 }
 
+/// GitHub #307: an installed copy whose Node.js is too old or missing says
+/// so in the first run; any other finding of its status stays there, and an
+/// agent that is not installed says nothing.
+///
+/// Mutation proof: `cannot_start: None`, or the finding without the look at
+/// its code, turns this red.
+#[test]
+fn an_installed_copy_that_does_not_start_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill_depot(&paths, "pi");
+    let mut fixture = Fixture::new(paths, linux(false, v1::IsolationLevel::Policy));
+    let mut said = |agent: &str, codes: &[&str]| {
+        let entry = fixture
+            .agents
+            .agents
+            .iter_mut()
+            .find(|entry| entry.agent == agent)
+            .unwrap();
+        entry.diagnostics = codes
+            .iter()
+            .map(|code| v1::Diagnostic {
+                code: (*code).to_owned(),
+                ..v1::Diagnostic::default()
+            })
+            .collect();
+        let status = status(&fixture.context(), None);
+        super::tests::entry(&status, agent)
+            .cannot_start
+            .clone()
+            .map(|found| found.code)
+    };
+    assert_eq!(said("pi", &[]), None);
+    assert_eq!(said("pi", &["AGENT_009"]), None);
+    for code in ["AGENT_024", "AGENT_006"] {
+        assert_eq!(said("pi", &["AGENT_009", code]).as_deref(), Some(code));
+    }
+    assert_eq!(said("codex", &["AGENT_024"]), None, "not installed");
+}
+
 /// Acceptance criterion: the kernel level is offered, but `/dev/kvm` is not
 /// usable: it is never recommended, and namespaces are.
 #[test]

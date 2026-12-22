@@ -393,6 +393,10 @@ fn install(screen: &SetupScreen, body: &mut Body, theme: Theme) {
             Progress::Failed => {
                 if let Some(found) = &row.refusal {
                     body.text(&clean(&found.why), Style::new(), MARGIN + 4);
+                    if let Some(fix) = &found.fix {
+                        let fix = crate::tui::settings::view::fix_text(fix);
+                        body.text(&clean(&fix), theme.key(), MARGIN + 4);
+                    }
                 }
                 body.text(
                     "r: Try again   s: Skip this agent",
@@ -439,6 +443,7 @@ fn state_word(row: &Row) -> String {
     match row.progress {
         Progress::Waiting => "waiting".to_owned(),
         Progress::Installing => "installing…".to_owned(),
+        Progress::Failed if row.agent.cannot_start.is_some() => "does not start".to_owned(),
         Progress::Failed => "install failed".to_owned(),
         Progress::Skipped => "skipped".to_owned(),
         Progress::SignIn | Progress::Typing => "sign in".to_owned(),

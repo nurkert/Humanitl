@@ -218,6 +218,39 @@ void main() {
     expect(leadsIntoSetup(const <Diagnostic>[_llm012]), isTrue);
   });
 
+  test('GitHub #307: a Node.js that is too old or missing keeps the setup at '
+      'the step install and the start away', () {
+    // Mutation proof: without the code in `installCodes` the step install is
+    // done and "ready" is open; without `nodeCodes` in `_install` or in
+    // `uncoveredFindings` the program of this computer loses its finding.
+    for (final String code in <String>['AGENT_024', 'AGENT_006']) {
+      final List<Diagnostic> findings = <Diagnostic>[
+        Diagnostic(code: code, severity: Severity.blocking, why: ''),
+      ];
+      final SetupFacts depot = SetupFacts(
+        depot: _depot(installed: true, loggedIn: true),
+        findings: findings,
+      );
+      expect(
+        _states(depot)[SetupStepId.install],
+        SetupStepState.action,
+        reason: code,
+      );
+      expect(_states(depot)[SetupStepId.ready], SetupStepState.blocked);
+      expect(firstOpenStep(setupSteps(depot)), SetupStepId.install);
+      expect(uncoveredFindings(findings), isEmpty, reason: 'the step says it');
+
+      final SetupFacts host = SetupFacts(
+        depot: _depot(source: AgentSource.host),
+        hostAvailable: true,
+        findings: findings,
+      );
+      expect(_states(host)[SetupStepId.install], SetupStepState.action);
+      expect(_states(host)[SetupStepId.ready], SetupStepState.blocked);
+      expect(uncoveredFindings(findings, fromDepot: false), findings);
+    }
+  });
+
   test('serverSet reads the proposal first, then the saved servers', () {
     const ProposalField chosen = ProposalField(
       id: 'llm_server',

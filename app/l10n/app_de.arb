@@ -2482,5 +2482,11 @@
   "diagSANDBOX057Why": "Deine Einstellungen wählen noch die Isolationsstufe mit Podman, die es in dieser Version nicht mehr gibt: Sie teilte sich den Kernel dieses Rechners wie bubblewrap und schützte nicht stärker. Die Session startet erst, wenn du neu wählst, bubblewrap oder „Eigener Kernel“; Humanitl wechselt die Stufe nie von sich aus.",
   "doctorCheckIsolationLevel": "Isolationsstufe",
   "macosDiagCONFIG023Why": "Eine Einstellung sollte einen Wert bekommen, den eine frühere Fassung annahm und den es nicht mehr gibt: Die Isolationsstufe mit Podman ist entfallen. Nichts wurde geschrieben. Wähle die Isolationsstufe dieses Macs.",
-  "macosDiagSANDBOX057Why": "Deine Einstellungen wählen noch die Isolationsstufe mit Podman, die es in dieser Version nicht mehr gibt und die auf einem Mac nie lief. Die Session startet erst, wenn du die Isolationsstufe dieses Macs wählst; Humanitl wechselt die Stufe nie von sich aus."
+  "macosDiagSANDBOX057Why": "Deine Einstellungen wählen noch die Isolationsstufe mit Podman, die es in dieser Version nicht mehr gibt und die auf einem Mac nie lief. Die Session startet erst, wenn du die Isolationsstufe dieses Macs wählst; Humanitl wechselt die Stufe nie von sich aus.",
+  "diagAGENT024Title": "Node.js ist für diesen Agenten zu alt",
+  "diagAGENT024Why": "Dieser Agent läuft auf dem Node.js dieses Rechners und braucht eine neuere Version als die vorhandene, deshalb kann er nicht starten. Humanitl hat nichts geändert. Installiere ein neueres Node.js für den ganzen Rechner, nicht nur in deinem Home-Ordner, oder nimm eine ältere Version des Agenten.",
+  "agentInstallNodeVersions": "Braucht Node.js {needed} oder neuer. Dieser Rechner hat {found}.",
+  "agentInstallNodeOlder": "Eine ältere Version des Agenten läuft mit deinem Node.js. Installiere sie mit diesem Befehl:",
+  "agentInstallNodeMissing": "Dieser Agent braucht Node.js, und eine Session findet auf diesem Rechner keines. Hol es dir hier, installiere es für den ganzen Rechner und versuche es dann erneut.",
+  "agentInstallNodeNewer": "Hol dir hier ein neueres Node.js, installiere es für den ganzen Rechner und versuche es dann erneut."
 }

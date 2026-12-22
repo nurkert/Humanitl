@@ -29,6 +29,7 @@ OnboardingAgentState _with({
   AgentLoginFlow loginFlow = AgentLoginFlow.unknown,
   bool signedIn = false,
   AgentMaintenance? maintenance,
+  Diagnostic? cannotStart,
 }) => OnboardingAgentState(
   agent: _bare.agent,
   displayName: _bare.displayName,
@@ -39,6 +40,7 @@ OnboardingAgentState _with({
   loginFlow: loginFlow,
   signedIn: signedIn,
   maintenance: maintenance,
+  cannotStart: cannotStart,
 );
 
 const Diagnostic _obstacle = Diagnostic(
@@ -221,6 +223,42 @@ void main() {
       expect(row.id, 'claude');
       expect(row.name, 'Claude Code');
       expect(row.about, 'The coding agent by Anthropic, for the terminal.');
+    });
+
+    test('an installed copy that does not start is failed with the reason, '
+        'also when signed in (GitHub #307)', () {
+      // Mutation proof: without `cannotStart` in `_progressOf` the row says
+      // "ready".
+      const Diagnostic finding = Diagnostic(
+        code: 'AGENT_024',
+        severity: Severity.blocking,
+        why: 'needs Node.js 22.19 or newer, and this computer has 20.19.2',
+      );
+      for (final bool signedIn in <bool>[true, false]) {
+        final OnboardingAgent row = _row(
+          _with(
+            presence: AgentPresence.depot,
+            signedIn: signedIn,
+            cannotStart: finding,
+          ),
+        );
+        expect(row.progress, OnboardingAgentProgress.failed);
+        expect(row.failure, finding);
+      }
+      // A run that is under way says more than what was there before it.
+      expect(
+        _row(
+          _with(
+            presence: AgentPresence.depot,
+            cannotStart: finding,
+            maintenance: const AgentMaintenance(
+              task: AgentRunTask.update,
+              state: AgentRunState.running,
+            ),
+          ),
+        ).progress,
+        OnboardingAgentProgress.installing,
+      );
     });
 
     test('presence', () {

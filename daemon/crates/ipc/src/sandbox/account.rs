@@ -189,6 +189,25 @@ impl Inner {
         // Depot: erst muss das Depot so verschlüsselt sein, wie
         // `config.toml` sagt, sonst läuft er nicht (HUM-523, Review).
         humanitl_sandbox::agent::depot::seal::reconcile(&self.paths, &self.credential_keys)?;
+        let config = self
+            .resolver
+            .resolve(&SessionRequest::default())
+            .map(|resolved| resolved.config)?;
+        // The run starts the agent itself, on the Node.js a session finds
+        // (GitHub #307). Without an installed version `prepare` says so.
+        let depot = humanitl_sandbox::agent::depot::Depot::of(&self.paths, entry.id);
+        if let Ok(installed) = depot.installed()
+            && let Some(programs) =
+                crate::agent_install::configured_session_search(&self.paths, &config)
+            && let Some(found) = humanitl_sandbox::agent::depot::node_gate::installed_finding(
+                entry,
+                &depot,
+                &installed.version,
+                &programs,
+            )
+        {
+            return Err(found);
+        }
         let run = account::prepare(
             &self.paths,
             entry,
@@ -196,10 +215,6 @@ impl Inner {
             self.session,
             Some(self.credential_keys.clone()),
         )?;
-        let config = self
-            .resolver
-            .resolve(&SessionRequest::default())
-            .map(|resolved| resolved.config)?;
         if run.token_form().is_some() {
             sign_in_allowed(&config, entry)?;
         }
@@ -224,6 +239,7 @@ impl Inner {
             job: Job::Agent(Box::new(run)),
             prepared,
             rules,
+            ended_early: Arc::default(),
         })
     }
 

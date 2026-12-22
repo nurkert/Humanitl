@@ -1189,7 +1189,7 @@ fn prepare(
         if command.is_empty() || humanitl_sandbox::agent::command_is_the_agent(config, command) {
             agent_contribution(ctx, config, &wiring, id, &work_src, &profile, command)?
         } else {
-            caller_contribution(ctx, config, &wiring, id, command)?
+            caller_contribution(ctx, config, &wiring, id, &profile, command)?
         };
     // Dieselbe Herkunftstabelle wie im Daemon (HUM-450), bevor der Beitrag
     // des Adapters in `session_env` aufgeht.
@@ -1446,9 +1446,13 @@ fn agent_contribution(
         config,
         wiring,
         session,
+        profile,
         &adapter.command(&agent_ctx),
         agent_ctx.agent_command_from_caller,
     )?;
+    if depot.host_bind {
+        host_node_check(ctx, adapter, &agent_ctx, preview)?;
+    }
     let mut command = depot.command;
     let program = if depot.host_bind {
         humanitl_sandbox::agent::bind_agent_program(&agent_ctx, &mut command)
@@ -1475,6 +1479,34 @@ fn agent_contribution(
     })
 }
 
+/// Ein Agent dieses Rechners, dessen npm-Paket ein neueres Node.js braucht,
+/// als die Sitzung findet, startet nicht (`AGENT_024`, GitHub #307); wie im
+/// Daemon nur der eingestellte Agent, nicht das Kommando des Aufrufers. Eine
+/// Vorschau nennt den Befund und geht weiter.
+fn host_node_check(
+    ctx: &Context,
+    adapter: &dyn humanitl_sandbox::AgentAdapter,
+    agent_ctx: &AgentContext,
+    preview: bool,
+) -> Result<(), Failure> {
+    if agent_ctx.agent_command_from_caller {
+        return Ok(());
+    }
+    let command = adapter.command(agent_ctx);
+    let found = command.first().and_then(|command| {
+        let name = adapter.descriptor().display_name();
+        humanitl_sandbox::agent::node::host_finding(agent_ctx, name, command)
+    });
+    match found {
+        Some(found) if !preview => Err(Failure::new(found)),
+        Some(found) => {
+            ctx.render.note(diagnostic_block(&found).trim_end());
+            Ok(())
+        }
+        None => Ok(()),
+    }
+}
+
 /// Ein Kommando des Aufrufers, das nicht der Agent ist: ohne Beitrag des
 /// Adapters, aber nie am Depot vorbei (HUM-518). `sandbox run --
 /// /usr/local/bin/claude` geht durch denselben Wächter wie jeder Start.
@@ -1483,9 +1515,10 @@ fn caller_contribution(
     config: &Config,
     wiring: &Wiring,
     session: SessionId,
+    profile: &SandboxProfile,
     command: &[OsString],
 ) -> Result<AgentContribution, Failure> {
-    let depot = plan_depot(ctx, config, wiring, session, command, true)?;
+    let depot = plan_depot(ctx, config, wiring, session, profile, command, true)?;
     Ok(AgentContribution {
         command: depot.command,
         depot: depot.session,
@@ -1501,6 +1534,7 @@ fn plan_depot(
     config: &Config,
     wiring: &Wiring,
     session: SessionId,
+    profile: &SandboxProfile,
     command: &[OsString],
     from_caller: bool,
 ) -> Result<humanitl_sandbox::agent::depot::DepotPlan, Failure> {
@@ -1521,6 +1555,7 @@ fn plan_depot(
     if purpose == Purpose::Start {
         seal::reconcile(&ctx.paths, &keys).map_err(Failure::new)?;
     }
+    let programs = humanitl_ipc::agent_install::session_search(config, profile);
     // Das Depot des Menschen, auch unter den Platzhaltern von `sandbox check`.
     plan_session(&DepotInput {
         config,
@@ -1531,6 +1566,7 @@ fn plan_depot(
         command,
         from_caller,
         purpose,
+        programs: Some(&programs),
         keys: Some(&keys),
     })
     .map_err(Failure::new)
@@ -1908,6 +1944,16 @@ mod tests {
         );
     }
 
+    /// A sandbox profile that names nothing of its own.
+    #[cfg(target_os = "linux")]
+    fn profile() -> humanitl_sandbox::SandboxProfile {
+        humanitl_sandbox::SandboxProfile::parse(
+            "version = 1\nname = \"x\"\n",
+            std::path::Path::new("<t>"),
+        )
+        .unwrap()
+    }
+
     /// HUM-523, review: the local start finishes an interrupted switch of
     /// the encryption before it plans, like the daemon, and refuses when that
     /// fails (here: no keyring, `PATH` empty, so the person's keyring is never
@@ -1974,6 +2020,7 @@ mod tests {
             &config,
             &super::Wiring::Preview,
             session,
+            &profile(),
             &command,
             true,
         )
@@ -1983,6 +2030,7 @@ mod tests {
             &config,
             &super::Wiring::Daemon,
             session,
+            &profile(),
             &command,
             true,
         )
@@ -2089,6 +2137,7 @@ mod tests {
             &config,
             &super::Wiring::Daemon,
             session,
+            &profile(),
             &command,
             true,
         )

@@ -341,8 +341,23 @@ const SESSION_FLAGS: &[&str] = &[
 ///
 /// Der Fehler von `spawn`, oder `TimedOut`.
 pub(crate) fn run_bounded(
+    command: Command,
+    timeout: Duration,
+) -> std::io::Result<std::process::Output> {
+    run_capped(command, timeout, u64::MAX)
+}
+
+/// Wie [`run_bounded`], liest aber von jedem Kanal höchstens `cap` Bytes. Der
+/// Rest wird nicht gelesen: Das Programm schreibt dann in einen geschlossenen
+/// Kanal und endet daran.
+///
+/// # Errors
+///
+/// Der Fehler von `spawn`, oder `TimedOut`.
+pub(crate) fn run_capped(
     mut command: Command,
     timeout: Duration,
+    cap: u64,
 ) -> std::io::Result<std::process::Output> {
     use std::os::unix::process::CommandExt as _;
     use std::process::Stdio;
@@ -353,8 +368,8 @@ pub(crate) fn run_bounded(
         .stderr(Stdio::piped())
         .spawn()?;
     let deadline = std::time::Instant::now() + timeout;
-    let stdout = read_in_background(child.stdout.take());
-    let stderr = read_in_background(child.stderr.take());
+    let stdout = read_in_background(child.stdout.take(), cap);
+    let stderr = read_in_background(child.stderr.take(), cap);
     let group = i32::try_from(child.id())
         .ok()
         .and_then(rustix::process::Pid::from_raw);
@@ -390,15 +405,18 @@ pub(crate) fn run_bounded(
     })
 }
 
-/// Liest einen Kanal in einem eigenen Faden bis zu seinem Ende.
+/// Liest einen Kanal in einem eigenen Faden bis zu seinem Ende, höchstens
+/// `cap` Bytes.
 fn read_in_background<R: std::io::Read + Send + 'static>(
     pipe: Option<R>,
+    cap: u64,
 ) -> std::sync::mpsc::Receiver<Vec<u8>> {
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            let _ = pipe.read_to_end(&mut bytes);
+        if let Some(pipe) = pipe {
+            use std::io::Read as _;
+            let _ = pipe.take(cap).read_to_end(&mut bytes);
         }
         let _ = sender.send(bytes);
     });

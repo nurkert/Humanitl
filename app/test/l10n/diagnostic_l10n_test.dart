@@ -145,10 +145,15 @@ void main() {
       const String missing =
           'the install of Claude Code needs programs of this computer that are '
           'missing: curl; no sandbox was started';
+      const String tooOld =
+          'pi 1.11.0 needs Node.js 22.19 or newer, and this computer has '
+          '20.19.2 (/usr/bin/node). pi cannot start like this, so nothing was '
+          'installed.';
       for (final (String code, String sentence, String title, String why)
           in <(String, String, String, String)>[
             ('AGENT_011', failed, en.diagAGENT011Title, de.diagAGENT011Why),
             ('AGENT_021', missing, en.diagAGENT021Title, de.diagAGENT021Why),
+            ('AGENT_024', tooOld, en.diagAGENT024Title, de.diagAGENT024Why),
           ]) {
         final Diagnostic diagnostic = Diagnostic(
           code: code,

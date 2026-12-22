@@ -154,6 +154,7 @@ impl Fixture {
             command: &command,
             from_caller,
             purpose: Purpose::Start,
+            programs: None,
             keys: None,
         })
         .unwrap()
@@ -397,6 +398,7 @@ fn a_package_of_several_files_starts_through_the_daemons_link() {
         command: &command,
         from_caller: false,
         purpose: Purpose::Start,
+        programs: None,
         keys: None,
     })
     .unwrap();

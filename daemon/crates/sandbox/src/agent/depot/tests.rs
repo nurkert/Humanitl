@@ -54,6 +54,7 @@ impl Fixture {
             command: &command,
             from_caller,
             purpose: Purpose::Preview,
+            programs: None,
             keys: None,
         })
     }
@@ -172,6 +173,7 @@ fn pi_from_the_depot_without_an_install_is_agent_008() {
         command: &command,
         from_caller: false,
         purpose: Purpose::Preview,
+        programs: None,
         keys: None,
     })
     .unwrap_err();
@@ -488,6 +490,7 @@ fn a_depot_agent_without_a_configuration_variable_gets_no_copy() {
         command: &command,
         from_caller: false,
         purpose: Purpose::Start,
+        programs: None,
         keys: None,
     })
     .unwrap();
@@ -626,6 +629,7 @@ fn a_start_and_a_removal_never_overlap() {
             command: &command,
             from_caller: false,
             purpose: Purpose::Start,
+            programs: None,
             keys: None,
         })
     };
@@ -1004,6 +1008,7 @@ fn opencode_from_the_depot_keeps_its_data_in_the_copy_and_its_configuration() {
         command: &command,
         from_caller: false,
         purpose: Purpose::Start,
+        programs: None,
         keys: None,
     })
     .unwrap();
@@ -1077,6 +1082,7 @@ fn opencode_2_from_the_depot_is_planned_with_its_version_and_login() {
         command: &command,
         from_caller: false,
         purpose: Purpose::Start,
+        programs: None,
         keys: None,
     })
     .unwrap();
@@ -1164,6 +1170,7 @@ fn managed_files_lie_where_the_agent_reads_them_from_both_sources() {
                 from_caller: false,
                 purpose: Purpose::Preview,
                 keys: None,
+                programs: None,
             })
             .unwrap();
             assert_eq!(plan.session.mount.is_some(), isolated, "{}", agent.id);

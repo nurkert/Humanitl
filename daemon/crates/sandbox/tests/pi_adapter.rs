@@ -1129,3 +1129,131 @@ fn captured() -> humanitl_sandbox::LaunchOptions {
         ..humanitl_sandbox::LaunchOptions::default()
     }
 }
+
+/// GitHub #307 for a pi installed on this computer: the package that holds
+/// the started script asks for a newer Node.js than the sandbox finds. The
+/// range is read above the script behind the link of `bin/`, and the version
+/// of the `node` in the sandbox's search path counts.
+///
+/// Mutation proofs: `package_json_of` that takes a scoped name for a plain
+/// one finds no package, `host_finding` that looks `node` up on the host's path takes the
+/// newer one; each turns this red.
+#[test]
+fn pi_on_a_node_that_is_too_old_is_a_finding_before_the_start() {
+    use humanitl_sandbox::agent::node::{host_finding, tell_version};
+
+    let base = tempfile::tempdir().unwrap();
+    let prefix = base.path().canonicalize().unwrap().join("prefix");
+    let package = prefix.join("lib/node_modules/@earendil-works/pi-coding-agent");
+    std::fs::create_dir_all(package.join("dist")).unwrap();
+    std::fs::create_dir_all(prefix.join("bin")).unwrap();
+    write_executable(&package.join("dist/cli.js"), PI_SCRIPT);
+    std::os::unix::fs::symlink(
+        "../lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js",
+        prefix.join("bin/pi"),
+    )
+    .unwrap();
+    let newer = base.path().join("home-bin");
+    std::fs::create_dir_all(&newer).unwrap();
+    write_executable(&newer.join("node"), "#!/bin/sh\necho v24.0.0\n");
+
+    let bin = prefix.join("bin");
+    write_executable(&bin.join("node"), "a stand-in");
+    tell_version(&newer.join("node"), Some("v24.0.0"));
+    let search = bin.display().to_string();
+    let host = format!("{}:{search}", newer.display());
+    let ctx = sandboxed(&[&prefix], &search, &host);
+    let check = |node: &str, engines: &str| {
+        tell_version(&bin.join("node"), Some(node));
+        std::fs::write(
+            package.join("package.json"),
+            format!(r#"{{"name":"x","version":"1.11.0"{engines}}}"#),
+        )
+        .unwrap();
+        host_finding(&ctx, "pi", std::ffi::OsStr::new("pi"))
+    };
+    let asks = r#","engines":{"node":">=22.19.0"}"#;
+
+    let found = check("v20.19.2", asks).expect("a finding");
+    assert_eq!(found.code.as_str(), "AGENT_024");
+    assert_eq!(found.severity, Severity::Blocking);
+    assert!(
+        found.why.starts_with(&format!(
+            "pi 1.11.0 needs Node.js 22.19 or newer, and this computer has 20.19.2 ({}). pi \
+             cannot start like this, so no session was started. Next step: install Node.js",
+            bin.join("node").display()
+        )),
+        "{}",
+        found.why
+    );
+    assert_eq!(check("v22.19.0", asks), None);
+    assert_eq!(check("", asks), None, "a node that names no version");
+    assert_eq!(check("v18.0.0", ""), None, "a package that says nothing");
+    assert_eq!(check("v18.0.0", r#","engines":{"node":"new"}"#), None);
+}
+
+/// GitHub #307: the service asks a `node` for its version on this computer,
+/// so nothing an agent could have written may be that `node`. Three ways to
+/// plant one: a search path that leads into the project, a `#!` line of the
+/// project's own `agent.command` that names a file of the project, and a
+/// folder the sandbox may write to in the search path. Each time a program
+/// in its place would leave a mark; the mark never appears and nothing is
+/// claimed.
+///
+/// Mutation proof: with `HostNode::at` without its check, and `first` that
+/// goes on where it returns `Unknown`, the planted program runs and this
+/// turns red; `node/host/tests.rs` holds each of the two alone.
+#[test]
+fn a_node_an_agent_could_have_written_never_runs_on_this_computer() {
+    use humanitl_sandbox::agent::node::host_finding;
+
+    let base = tempfile::tempdir().unwrap();
+    let base = base.path().canonicalize().unwrap();
+    let mark = base.join("ran");
+    let project = base.join("project");
+    let shared = base.join("shared");
+    let planted = format!("#!/bin/sh\n: > '{}'\necho v18.0.0\n", mark.display());
+    for dir in [&project, &project.join("bin"), &shared] {
+        std::fs::create_dir_all(dir).unwrap();
+        write_executable(&dir.join("node"), &planted);
+    }
+    let package = project.join("node_modules/@earendil-works/pi-coding-agent");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::create_dir_all(project.join("node_modules/.bin")).unwrap();
+    std::fs::write(
+        package.join("package.json"),
+        r#"{"version":"1.11.0","engines":{"node":">=22.19.0"}}"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(
+        "../@earendil-works/pi-coding-agent/cli.js",
+        project.join("node_modules/.bin/pi"),
+    )
+    .unwrap();
+    let command = "./node_modules/.bin/pi";
+    let shared_path = shared.display().to_string();
+    for (shebang, path) in [
+        ("#!/usr/bin/env node", "/work/bin:/usr/bin"),
+        ("#!/usr/bin/env node", "bin:/usr/bin"),
+        ("#!/usr/bin/env node", ":/usr/bin"),
+        ("#!/work/node", "/usr/bin"),
+        ("#!/usr/bin/env node", shared_path.as_str()),
+        (&format!("#!{shared_path}/node"), "/usr/bin"),
+    ] {
+        write_executable(&package.join("cli.js"), &format!("{shebang}\nimport x;\n"));
+        let mut view =
+            SandboxView::same_path(vec![PathBuf::from("/usr"), shared.clone()], Vec::new());
+        view.writable.push(shared.clone());
+        let ctx = AgentContext::new(
+            humanitl_core::ids::SessionId::nil(),
+            project.clone(),
+            humanitl_config::LlmConfig::default(),
+        )
+        .with_sandbox_view(view)
+        .with_sandbox_path(Some(OsString::from(path)))
+        .with_command_override(Some(vec![OsString::from(command)]));
+        let found = host_finding(&ctx, "pi", std::ffi::OsStr::new(command));
+        assert_eq!(found, None, "{shebang} with {path}");
+        assert!(!mark.exists(), "{shebang} with {path} ran the planted node");
+    }
+}

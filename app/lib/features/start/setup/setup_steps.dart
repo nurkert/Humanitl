@@ -62,13 +62,24 @@ const Set<String> sourceCodes = <String>{
 };
 
 /// Findings of a start that lead into the step install and sign in.
+///
+/// `AGENT_006` and `AGENT_024` say that the installed version does not
+/// start with the Node.js of this computer (GitHub #307).
 const Set<String> installCodes = <String>{
+  'AGENT_006',
   'AGENT_008',
   'AGENT_009',
   'AGENT_011',
   'AGENT_013',
   'AGENT_014',
+  'AGENT_024',
 };
+
+/// Findings that say that the agent does not start with the Node.js of this
+/// computer (GitHub #307). They hold for the isolated installation and for
+/// a program of this computer; the step install shows only those of the
+/// first.
+const Set<String> nodeCodes = <String>{'AGENT_006', 'AGENT_024'};
 
 /// Findings of a start that lead into the inference step.
 const Set<String> inferenceCodes = <String>{
@@ -140,12 +151,19 @@ bool leadsIntoSetup(Iterable<Diagnostic> findings) =>
 
 /// The findings among [findings] that hold the start up and that no step of
 /// the setup solves; the setup shows them above its steps, so nothing the
-/// daemon said gets lost.
-List<Diagnostic> uncoveredFindings(Iterable<Diagnostic> findings) =>
-    <Diagnostic>[
-      for (final Diagnostic d in findings)
-        if (refuses(d) && setupStepFor(d.code) == null) d,
-    ];
+/// daemon said gets lost. With a program of this computer ([fromDepot]
+/// false) the step install has nothing to do, so what is wrong with its
+/// Node.js ([nodeCodes]) stands there too.
+List<Diagnostic> uncoveredFindings(
+  Iterable<Diagnostic> findings, {
+  bool fromDepot = true,
+}) => <Diagnostic>[
+  for (final Diagnostic d in findings)
+    if (refuses(d) &&
+        (setupStepFor(d.code) == null ||
+            (!fromDepot && nodeCodes.contains(d.code))))
+      d,
+];
 
 /// The facts the steps are sorted from, all of them the daemon's.
 final class SetupFacts {
@@ -270,7 +288,13 @@ SetupStepState _install(SetupFacts facts, SetupStepState source) {
   final AgentDepot? depot = facts.depot;
   if (depot == null || !facts.fromDepot) {
     // Auf dem Host installiert und meldet sich der Agent selbst an; der
-    // Schritt hat dann nichts zu tun, außer die Quelle fehlt noch.
+    // Schritt hat dann nichts zu tun, außer die Quelle fehlt noch. Mit
+    // einem Node.js, auf dem er nicht läuft, startet er trotzdem nicht.
+    if (facts.findings.any(
+      (Diagnostic d) => refuses(d) && nodeCodes.contains(d.code),
+    )) {
+      return SetupStepState.action;
+    }
     return source == SetupStepState.done
         ? SetupStepState.done
         : SetupStepState.blocked;

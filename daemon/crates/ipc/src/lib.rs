@@ -60,7 +60,9 @@ pub const PROTO_MAJOR: u32 = 1;
 /// beiden Operationen eine Momentaufnahme wie auf `status`, und
 /// eine gespeicherte Wahl der Stufe ist aus jeder Ebene `SANDBOX_057`.
 /// `OnboardingStatus.removed_level` trägt diesen Befund, und ohne
-/// `Finish.level_chosen` ersetzt `finish` die Stufe nicht.
+/// `Finish.level_chosen` ersetzt `finish` die Stufe nicht. In derselben
+/// Minor nennt `OnboardingAgent.cannot_start`, warum eine isoliert
+/// installierte Fassung hier nicht startet (GitHub #307).
 /// `75` war die Ablehnung eines eingefügten Codes (GitHub #268):
 /// `AgentMaintenance.sign_in_rejection` nennt Grund, nächsten Schritt und
 /// Zähler, sobald der Agent eine Zeile ausgab, die sein Adapter als

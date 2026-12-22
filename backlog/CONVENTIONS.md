@@ -1007,7 +1007,8 @@ gescheitert, mit dem Schritt (`run`, `result`, `pin`, `signature`, `checksum`,
 `tree`, `commit`) im `why`. HUM-520: `AGENT_012` Rückschrift der Zugangsdatei
 abgelehnt, `AGENT_014` Anmeldung gescheitert oder Callback nicht zustellbar,
 `AGENT_016` anderes Konto oder älteres Token, `AGENT_019` Konfigurationslauf
-nicht übernommen. Dazu `LLM_004` für „kein Modell konfiguriert".
+nicht übernommen. GitHub #307: `AGENT_024` Node.js zu alt für das npm-Paket
+des Agenten (4.72). Dazu `LLM_004` für „kein Modell konfiguriert".
 
 **Audit der Rückschrift (HUM-520).** Jedes Ergebnis des Wächters der
 Zugangsdatei geht als `SandboxNotice::CredentialWriteback` über den Kanal
@@ -4866,3 +4867,62 @@ neue App an einem älteren Dienst zeigt den fremden Namen ohne eigene Karte.
 
 **Kopplung.** Die Regel `podman` in `tools/check_coupling.py` bleibt: Sie
 zählt den Namen jetzt außerhalb der Stellen, die eine alte Wahl ablehnen.
+
+### 4.72 Aus dem Node.js, das für einen Agenten zu alt ist (#307, 2026-12-22)
+
+**Die Regel kommt aus dem Paket.** `humanitl_sandbox::agent::node` vergleicht
+`engines.node` des npm-Pakets mit dem `node`, das eine Sitzung findet. Eine
+Tabelle mit Versionen gibt es nicht. `Range::parse` liest höchstens 256
+ASCII-Zeichen und nur Zahlen und die Zeichen der npm-Bereiche; was es nicht
+ganz liest, ist unbekannt und hält nichts auf. Aus dem Text des Anbieters
+kommt nichts in einen Befund außer geparsten Zahlen. Zu alt heißt: außerhalb
+des Bereichs, und eine neuere Version läge darin. Ein Node.js über dem Bereich
+hält nichts auf.
+
+**Das Node.js ist gemessen.** `HostSearch::of_session` sucht im `PATH` der
+Sitzung (`sandbox.env.PATH` vor dem Profil) über den Ordnern ihres Profils;
+`SessionNode::measure` startet genau dieses Programm mit `--version`, leerer
+Umgebung, fünf Sekunden Frist und höchstens 4 KiB Antwort und merkt sich die
+Antwort, auch eine ausgebliebene, eine Minute lang für die unveränderte Datei.
+Vom installierten Agenten läuft dabei nichts auf dem Host.
+
+**Auf dem Host startet nur, was allein root ändern kann** (`node/host.rs`):
+`HostNode` ist der einzige Wert, den die Frage annimmt, und er entsteht nur für
+eine Datei, die samt jedem Ordner darüber root gehört und in die weder Gruppe
+noch andere schreiben dürfen; unter macOS auch für Homebrew, nie im
+Projektordner oder in `mounts.extra_rw`. In der gehärteten Unit ist root nicht
+abgebildet und erscheint als Überlaufkonto; dort gilt die Regel nur unter
+`/usr`. Ein leerer, relativer oder nach `/work` führender Eintrag, ein Ordner
+des Nutzers mit einem `node` und einer ohne Einhängung vor dem ersten Treffer
+machen die Antwort
+`Unknown`, auch statt `Missing`. Ein lesbarer Ordner ohne `node` zählt nicht,
+wer auch immer hineinschreiben darf (`/usr/local/bin` älterer Debian). `Unknown` startet nichts und hält nichts auf.
+Tests sagen eine Version mit `tell_version`; ein Release-Bau hat die Funktion
+nicht, und `tests/node_tell_version.rs` hält sie in Tests.
+
+**Vor einer Installation** und nur bei gemessenem Node.js
+(`HUMANITL_VENDOR_NODE=known`; sonst wählt npm wie bisher selbst) fragt `VENDOR_RUN_SCRIPT` in der Sandbox des Laufs
+die Registry (`npm view`, dieselbe Adresse wie die Installation, ohne
+Wiederholung, nach einem Fehlschlag kein zweites Mal) und legt
+`npm-releases.json` und danach `npm-release.json` in den Arbeitsordner. npm 12
+antwortet auch für eine einzelne Version mit einer Liste; eine Liste mit genau
+einem Eintrag gilt. Installiert wird die genannte Version ausdrücklich
+(`paket@version`), denn npm nähme sonst womöglich eine ältere, die passt. Der
+Dienst liest sie während des Laufs (`NodeGate::look`) und beendet ihn;
+`commit_reporting_at` entscheidet noch einmal, vor dem Exit-Status, und zuletzt
+am `package.json` des Baums. Keine Antwort ist kein Fehler. Verworfen wird nur,
+was die Sandbox meldet, nachdem der Dienst sie beendet hat.
+
+**Codes.** `AGENT_024` für ein zu altes Node.js, `AGENT_006` auch für eine
+isoliert installierte Kopie ohne jedes Node.js. Gibt es keine behaltene
+Fassung, die läuft, nennt der Befund `humanitl agents update <id>`, das in der
+Registry nach einer sucht. Den Satz schreibt
+`node::finding` an einer Stelle; die App liest daraus nur die beiden Zahlen
+(`nodeVersions`), weil der Satz selbst Englisch hinter „Details" steht.
+
+**Erste Einrichtung.** `OnboardingAgent.cannot_start` (Feld 12, additiv in
+Minor 76) trägt `AGENT_024` oder `AGENT_006` der isoliert installierten
+Fassung aus `Agents.status`. App und `humanitl setup` zeigen die Zeile dann als
+gescheitert, auch mit gespeicherter Anmeldung. In der App führen beide Codes in
+den Schritt „Installieren" (`installCodes`); für ein Programm dieses Rechners
+stehen sie über den Schritten.

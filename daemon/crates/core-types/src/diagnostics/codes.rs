@@ -1609,8 +1609,8 @@ registry! {
     /// start, although the command itself is reachable. Blocking, like
     /// `AGENT_004`; undecidable lookups produce no finding (HUM-274).
     AGENT_006 => "agent", "Node.js missing in the sandbox", "#agent_006",
-        "The command resolves to a script that starts Node.js through its `#!` line, and the sandbox finds no executable `node` on its `PATH` (or at the absolute path the line names). The finding names the script, the sandbox `PATH` and where a `node` lies on the host, if anywhere.",
-        "No fix when a mounted `node` is only missing from the path: the sentence names the `PATH` line for `[sandbox.env]` in `config.toml`, since `humanitl config set` writes no entry of that table (HUM-507); `CopyCommand` that installs the host's `node` under `/usr/local/bin` when it is not mounted, the installer of pi when the `#!` line names an absolute `node` outside the mounts, otherwise `OpenUrl` to the Node.js download page (pi needs 22.19 or newer).";
+        "The command resolves to a script that starts Node.js through its `#!` line, and the sandbox finds no executable `node` on its `PATH` (or at the absolute path the line names). The finding names the script, the sandbox `PATH` and where a `node` lies on the host, if anywhere. The same code says that an agent installed in isolation from an npm package has no Node.js to run on (GitHub #307).",
+        "No fix when a mounted `node` is only missing from the path: the sentence names the `PATH` line for `[sandbox.env]` in `config.toml`, since `humanitl config set` writes no entry of that table (HUM-507); `CopyCommand` that installs the host's `node` under `/usr/local/bin` when it is not mounted, the installer of pi when the `#!` line names an absolute `node` outside the mounts, otherwise `OpenUrl` to the Node.js download page. For a copy installed in isolation, `OpenUrl` to that page as well; the sentence names the version its package needs (GitHub #307).";
 
     // HUM-309: pi's web extension.
     /// `agents.pi.options.web_access = "on"` (before GitHub #199
@@ -2172,6 +2172,17 @@ registry! {
     SANDBOX_057 => "sandbox", "Isolation level was removed", "#sandbox_057",
         "The settings still choose the Podman isolation level, which this version no longer has: it shared the kernel of this computer like bubblewrap and added a choice without a stronger boundary. The session does not start until a person has chosen again, because Humanitl never moves a saved choice to another isolation level on its own. The sentence names where the choice is stored.",
         "`ChangeSetting` on `sandbox.backend`: the backend of this system, bubblewrap on Linux and the same level as before, or `qemu` for \"Own kernel\", the stronger one and the only one that meets `sandbox.min_isolation = \"kernel\"`. `SetEnv` when an environment variable holds the old value; `CopyCommand` with `humanitl settings --project` and the folder when the project's own setting holds it, and with a command that shows or removes the old value where this system has no level the settings allow, or where a leftover runtime from the environment asks for an own kernel; `ChangeSetting` on `sandbox.profile` when a sandbox profile requires it.";
+    // GitHub #307: the Node.js of this computer and an agent from npm.
+    /// The agent comes as an npm package, the package names the versions of
+    /// Node.js it runs on (`engines.node`), and the `node` a session finds
+    /// on this computer is older than all of them. Said before an install
+    /// or update takes anything over, in the status of an agent installed
+    /// in isolation, and before a start. Never a version table of
+    /// Humanitl's own; a package that names no readable range is not held
+    /// up, and neither is a Node.js newer than the range.
+    AGENT_024 => "agent", "Node.js is too old for this agent", "#agent_024",
+        "The agent runs on the Node.js of this computer, and its own package says that it needs a newer one than a session finds. The sentence names both versions and where the Node.js lies. An installation or update took nothing over and left what was installed as it was; an agent that is installed already does not start, because it would end with a syntax error of its own. Humanitl reads the requirement from the package (`engines.node`) and asks the `node` in the search path of the session for its version.",
+        "`CopyCommand` with `humanitl agents install <id> --version VERSION` (or `update`) where an older release of the agent is known to run with the Node.js that is there; otherwise `OpenUrl` to the Node.js download page. Install Node.js for the whole computer, on Linux under `/usr` or `/usr/local`: the sandbox does not see one in your home folder, where nvm puts it. `docs/guides/agent-profiles.md` shows how.";
 }
 
 /// Sucht einen Code im Register.

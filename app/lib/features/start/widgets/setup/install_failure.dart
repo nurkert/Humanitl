@@ -102,9 +102,10 @@ class _InstallFailureState extends State<InstallFailure> {
     final String? sentence = text?.sentence;
     final String failed = failedRunCommand(run.task, widget.agent);
     final FixAction? fix = finding?.fix;
-    // Der Befehl für fehlende Programme steht vor „Details" (GitHub #267)
-    // und dort nicht ein zweites Mal.
-    final FixActionCopyCommand? programs = missingProgramsFix(finding);
+    // Der Befehl für fehlende Programme steht vor „Details" (GitHub #267),
+    // der Ausweg aus einem zu alten Node.js auch (GitHub #307), und dort
+    // nicht ein zweites Mal.
+    final FixAction? programs = installStepFix(finding);
     final bool offerFix =
         fix != null && programs == null && !repeatsCommand(fix, failed);
     return AgentInset(
@@ -158,9 +159,12 @@ class _InstallFailureState extends State<InstallFailure> {
               ),
             ],
           ],
-          if (programs != null) ...<Widget>[
+          if (finding != null && programs != null) ...<Widget>[
             SizedBox(height: tokens.spacing.x2),
-            InstallProgramsFix(fix: programs, keyPrefix: 'agent-setup-failure'),
+            InstallProgramsFix(
+              finding: finding,
+              keyPrefix: 'agent-setup-failure',
+            ),
           ],
           SizedBox(height: tokens.spacing.x2),
           Text(

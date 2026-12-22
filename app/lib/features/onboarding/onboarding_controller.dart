@@ -254,7 +254,10 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     }
   }
 
-  /// "Try again" on the failed row of [agent].
+  /// "Try again" on the failed row of [agent]. For a version that is
+  /// installed and does not start on this computer (GitHub #307) that is a
+  /// new look at the computer and no run: an install of what is installed is
+  /// refused.
   void retry(String agent) {
     final OnboardingSession? now = state;
     if (now == null) {
@@ -268,13 +271,17 @@ class OnboardingController extends Notifier<OnboardingSession?> {
         last.task == AgentRunTask.login &&
         !last.running &&
         last.state != AgentRunState.failed;
+    final bool installed = now.status.agents.any(
+      (OnboardingAgentState entry) =>
+          entry.agent == agent && entry.cannotStart != null,
+    );
     state = _freshSignIn(now, agent).copyWith(
       failures: <String, Diagnostic>{...now.failures}..remove(agent),
       started: <String>{
         for (final String key in now.started)
           if (!key.endsWith(':$agent')) key,
       },
-      retry: <String>{...now.retry, agent},
+      retry: installed ? null : <String>{...now.retry, agent},
       relogin: endedLogin ? <String>{...now.relogin, agent} : null,
     );
     unawaited(_tick());

@@ -24,6 +24,9 @@
 //!   (GitHub #247).
 //! - [`adopt`]: the takeover of a run's result: tree checks, manifest,
 //!   `program/<version>/` and the switch of `current`, with a journal.
+//! - [`node_gate`]: whether an agent that comes as an npm package runs on
+//!   the Node.js of this computer, before and after its install (GitHub
+//!   #307).
 //! - [`verify`]: the vendor's signature, checked by the daemon with the
 //!   host's `gpg` on its own copy; the run reports no verdict.
 //! - `checksums`: a vendor's list of checksums instead of a signature
@@ -60,6 +63,7 @@ pub mod guard;
 pub mod host_programs;
 pub mod login_url;
 pub mod maintenance;
+pub mod node_gate;
 pub mod recipe;
 pub mod run_output;
 pub mod run_step;
@@ -388,6 +392,11 @@ pub struct DepotInput<'a> {
     pub from_caller: bool,
     /// Preview or start.
     pub purpose: Purpose,
+    /// Where a program of this session looks for another one of this
+    /// computer: an agent from an npm package for its Node.js (GitHub #307).
+    /// `None` when the session's sandbox profile is not known; nothing is
+    /// then said about Node.js.
+    pub programs: Option<&'a host_programs::HostSearch>,
     /// The key of sealed credential files (HUM-523); a start opens them into
     /// the session's scratch with it. `None` without keyring access: a
     /// sealed depot then refuses the start (`AGENT_020`).
@@ -420,7 +429,8 @@ pub struct DepotPlan {
 ///
 /// `AGENT_015` when the session's own agent comes from the depot and has no
 /// recipe, `AGENT_008` when it is not installed, `AGENT_013` when its depot
-/// fails a check, `AGENT_017` when the agent's own command names a host
+/// fails a check, `AGENT_024` when its npm package needs a newer Node.js than
+/// the session finds and `AGENT_006` when it finds none (GitHub #307), `AGENT_017` when the agent's own command names a host
 /// program of a depot agent.
 pub fn plan_session(input: &DepotInput<'_>) -> Result<DepotPlan, Diagnostic> {
     let reserved: Vec<ReservedAgent> = known_agents()
@@ -524,6 +534,11 @@ fn mount_for(
         Purpose::Start => Some(depot.reserve_for_session()?),
     };
     let installed = depot.installed()?;
+    if let Some(found) = input.programs.and_then(|programs| {
+        node_gate::installed_finding(agent, &depot, &installed.version, programs)
+    }) {
+        return Err(found);
+    }
     let copied = recipe.config_env.is_some();
     let scratch_path = copied.then(|| scratch::scratch_path(input.paths, input.session));
     let scratch = match reservation {

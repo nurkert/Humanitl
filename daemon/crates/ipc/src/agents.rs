@@ -38,6 +38,8 @@ use humanitl_core::diagnostics::codes::{
     AGENT_008, AGENT_009, AGENT_015, AGENT_018, AGENT_020, CONFIG_003, IPC_006,
 };
 use humanitl_core::{Diagnostic, FixAction, Severity};
+use humanitl_sandbox::agent::depot::host_programs::HostSearch;
+use humanitl_sandbox::agent::depot::node_gate;
 use humanitl_sandbox::agent::depot::seal::{self, CredentialKeys};
 use humanitl_sandbox::agent::depot::sign_in;
 use humanitl_sandbox::agent::depot::{
@@ -339,12 +341,13 @@ pub fn status_of(
     in_use: Option<&str>,
     keys: &CredentialKeys,
 ) -> v1::AgentsStatus {
+    let programs = crate::agent_install::configured_session_search(paths, config);
     v1::AgentsStatus {
         agents: registry
             .ids()
             .into_iter()
             .filter_map(|id| registry.get(id))
-            .map(|adapter| adapter_status(paths, config, lock, in_use, adapter))
+            .map(|adapter| adapter_status(paths, config, lock, in_use, adapter, programs.as_ref()))
             .collect(),
         encryption: Some(encryption(paths, config, keys)),
     }
@@ -357,8 +360,16 @@ fn adapter_status(
     lock: &SourceLock,
     in_use: Option<&str>,
     adapter: &dyn AgentAdapter,
+    programs: Option<&HostSearch>,
 ) -> v1::AgentDepot {
-    let mut entry = agent_status(paths, config, lock, in_use, &adapter.descriptor().known);
+    let mut entry = agent_status(
+        paths,
+        config,
+        lock,
+        in_use,
+        &adapter.descriptor().known,
+        programs,
+    );
     let capabilities = AgentCapabilities::of(adapter);
     entry.capabilities = Some(capabilities_to_proto(&capabilities));
     // Woher der Schlüssel einer Sitzung dieses Agenten käme (GitHub #199):
@@ -453,12 +464,15 @@ pub fn capabilities_to_proto(capabilities: &AgentCapabilities) -> v1::AgentCapab
     }
 }
 
+/// `programs` is where a session finds the programs of this computer
+/// ([`crate::agent_install::configured_session_search`]).
 fn agent_status(
     paths: &Paths,
     config: &Config,
     lock: &SourceLock,
     in_use: Option<&str>,
     agent: &KnownAgent,
+    programs: Option<&HostSearch>,
 ) -> v1::AgentDepot {
     let source = effective_source(agent.id, config, lock);
     let depot = Depot::of(paths, agent.id);
@@ -483,6 +497,10 @@ fn agent_status(
     if depot.exists() || source.source == AgentSource::Depot {
         match depot.installed() {
             Ok(installed) => {
+                // Whether it starts at all comes first (GitHub #307).
+                findings.extend(programs.and_then(|programs| {
+                    node_gate::installed_finding(agent, &depot, &installed.version, programs)
+                }));
                 out.version = installed.version;
                 installed_anchor = Some(installed_anchor_of(agent, &installed.manifest));
                 out.signature = installed.manifest.signature;
@@ -658,11 +676,12 @@ pub fn insert_doctor_lines(
     lock: &SourceLock,
     chosen: &DoctorAgents,
 ) {
+    let programs = crate::agent_install::configured_session_search(paths, config);
     let lines: Vec<v1::DoctorCheck> = known_agents()
         .iter()
         .filter(|agent| effective_source(agent.id, config, lock).is_depot())
         .map(|agent| {
-            let state = agent_status(paths, config, lock, None, agent);
+            let state = agent_status(paths, config, lock, None, agent, programs.as_ref());
             let picked = chosen.is_chosen(agent.id);
             let evidence = if state.version.is_empty() {
                 format!("{}: not installed in isolation", agent.display_name)

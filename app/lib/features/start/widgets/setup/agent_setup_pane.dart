@@ -141,6 +141,7 @@ class AgentSetupPane extends ConsumerWidget {
         // geht verloren.
         for (final Diagnostic finding in uncoveredFindings(
           state.target.findings,
+          fromDepot: depot?.source == AgentSource.depot,
         ))
           Padding(
             padding: EdgeInsets.only(bottom: tokens.spacing.x3),
