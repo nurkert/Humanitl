@@ -17,15 +17,57 @@ section here and list their commits instead.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-22
+
+The way from a fresh install to a signed-in agent works again: a sign-in code
+from the browser reaches the agent, OpenCode 2 installs and signs in, and a
+rejected code says what to do next. `humanitl doctor` reports only what
+matters for the agents in use. The protocol moves from minor 74 to 75, so this
+is a minor version.
+
 ### Changed
 
+- `humanitl doctor` reports what matters for the agents in use: the default
+  agent, the last one started and those with their own source. Findings about
+  other agents are notices, not failures, and a missing model server is fine
+  for an agent that brings its own cloud provider (#265). In the app such
+  notices are quiet rows without a fix button (#289).
+- The titles of all diagnostics, in every command and in `--json`, are English
+  like their reasons; many were German before (#265).
+- The settings use the same words as the rest of Humanitl: "Background
+  service" instead of "Daemon", "Decision deadline" instead of "Hold timeout",
+  "Working copy" instead of "Disposable". The settings search still finds
+  these old English words. A setting locked by a company policy now says "your
+  company fixes this to …" (#258, #284).
 - The boot animation of `humanitl go` shows a new fist: a lit, raised fist
   with knuckles, finger joints and a thumb across, instead of the flat logo
-  turned in space. Its model and colours stand in one file that the app reads
-  too (#275).
+  turned in space. Its model and colours stand in one file, shared with a
+  widget of the app that no screen shows yet (#275).
+- The guide for agent profiles describes how OpenCode 2 receives the settings
+  Humanitl relies on. It no longer reads seven of the adapter's environment
+  variables; the managed configuration Humanitl already writes covers what
+  still applies, including the denied web search. The shell tool of
+  OpenCode 2 moves a command to the background after 120 seconds, so a
+  request that waits for a decision keeps waiting; the briefing now tells
+  every agent not to start such a command again (#277).
 
 ### Fixed
 
+- In the first-run flow of the app, a sign-in code pasted from the browser
+  reaches the agent. Claude Code took a long code sent together with Enter as
+  pasted text and never submitted it, so nothing happened. The agent's row now
+  shows that the code is being checked and, if the sign-in ends without a
+  login, says why and offers a new one (#264).
+- When Claude Code rejects a pasted sign-in code, Humanitl says why and what
+  to do next. The app and `humanitl agents status` say whether to paste the
+  whole code again or to start a new sign-in; `humanitl agents login` and
+  `humanitl setup` say it once the sign-in has ended and offer a new one.
+  Other agents are not covered yet (#268).
+- When no agent is set, the plan preview and the cloud check pick the same
+  default agent as the start: the last one used, else the first one that is
+  ready. The cloud check does not yet read an agent saved for a project
+  folder. A start with a command of its own no longer changes which agent was
+  used last (#214).
 - The session token file appears complete or not at all. The background
   service wrote it in two steps, so the app started together with the
   service, or `humanitl` right after a socket-activated start, could read an
@@ -38,18 +80,6 @@ section here and list their commits instead.
   `no OpenCode 1 version`. A version Humanitl does not support yet now says
   which version it found and that 1.x and 2.x are supported, and suggests no
   command that would fail the same way (#266).
-- OpenCode 2 sessions keep the settings Humanitl relies on. OpenCode 2 no
-  longer reads seven of the adapter's environment variables; each now has a
-  documented counterpart there: the top-level permissions, including the denied web
-  search, come from the managed configuration file on Linux and from the
-  explicit configuration with the project's configuration off on macOS;
-  session sharing and language-server downloads no longer exist in
-  OpenCode 2. Its shell tool has no setting for its 120-second limit, but
-  moves a command that is still running to the background instead of
-  stopping it, so a request that waits for a decision keeps waiting; the
-  briefing now tells every agent that a command moved to the background
-  keeps running and must not be started again. The variables stay set for
-  OpenCode 1 (#277).
 - Signing in to OpenCode 2 in isolation stores the login. OpenCode 2 keeps
   its logins in its own database, so the login run now exports them and
   Humanitl stores them as the `auth.json` every session imports; a second
@@ -76,6 +106,24 @@ section here and list their commits instead.
   ones, and those of versions before 0.6.0, stay until the retention period
   or `humanitl projects clean` removes them. The recording database now
   overwrites what it deletes instead of leaving it in free pages (#281).
+
+### Upgrade notes
+
+- Restart the background service after upgrading:
+  `systemctl --user restart humanitld.service`, `humanitl daemon install`
+  for archive and AppImage installs, or `humanitl daemon restart` after
+  replacing the macOS app.
+- The recording database is migrated on the first start of the background
+  service. After that, 0.9.0 and older refuse to open it (`RECORDER_001`) and
+  their background service does not start. To keep a way back, stop the
+  background service and copy its data directory before you upgrade.
+- Scripts that read diagnostics should compare the `code`, not the `title`:
+  the titles changed from German to English. In `humanitl doctor --json`, a
+  line with `status` `ok` can now carry a `diagnostic` with severity `info`.
+- The next update of an OpenCode 1 installed in isolation moves it to
+  OpenCode 2; with `agents.auto_update = "install"` this happens without a
+  question. To stay on OpenCode 1, set `agents.opencode.auto_update` to `off`
+  and name a 1.x release with `--version` when you install or update.
 
 ## [0.9.0] - 2026-12-18
 
