@@ -86,7 +86,7 @@ aus welcher dieser Quellen er kam, damit der Satz dich nie zu einer
 
 ```text
 $ cd ~ && humanitl sandbox run
-error[SANDBOX_006]: Mount verboten
+error[SANDBOX_006]: Mount not allowed
   why: the project directory from the current directory names /home/u: /home/u contains /home/u/.config/humanitl, Humanitl's own configuration directory …; choose the folder of a single project instead, such as ~/projects/xyz
   fix: choose a project folder: humanitl config set sandbox.work_dir <dir>
   docs: https://github.com/nurkert/Humanitl/blob/main/docs/DIAGNOSTICS.md#sandbox_006
@@ -967,9 +967,12 @@ der App und nicht im `PATH`:
 Daneben sagt die Zeile `agent_install`, ob die Programme dieses Rechners da sind, die eine
 Installation eines Agenten in Isolation braucht (`humanitl agents install`): `curl`, `tar` mit
 `gzip` oder `unzip`, und `sha256sum`, gesucht im Suchpfad der Sandbox über die Ordner dieses
-Rechners, die die Sandbox sieht, und `gpg`, wo ein Hersteller signiert. Fehlt eines, ist die Zeile
-`warn` mit `AGENT_021` und, wo `/etc/os-release` das System nennt, dem Installationsbefehl seines
-Paketverwalters. Startet die Sandbox aus einem Abbild und nicht aus den Ordnern dieses Rechners,
+Rechners, die die Sandbox sieht, und `gpg`, wo ein Hersteller signiert. Fehlt eines, trägt die
+Zeile `AGENT_021`, nennt nur die Agenten, deren Installation es braucht, und, wo `/etc/os-release`
+das System nennt, den Installationsbefehl seines Paketverwalters. `warn` ist sie nur, wo ein
+gewählter Agent das Programm braucht: der Agent der Vorgabe, der zuletzt benutzte oder einer mit
+eigenem `agents.<id>.source`, der aus der isolierten Installation kommen soll und dort noch nicht
+installiert ist. Für jeden anderen Agenten ist sie `ok` mit dem Befund als Hinweis. Startet die Sandbox aus einem Abbild und nicht aus den Ordnern dieses Rechners,
 sind die Programme einer Installation die des Abbilds: Die Zeile ist dann `warn` mit `DOCTOR_012`
 und „not measured", und genannt wird nur ein fehlendes `gpg`, weil der Hintergrunddienst es auf
 diesem Rechner startet. Die Zeile ist nie `fail`: Keine Session braucht diese Programme. Unter
@@ -983,6 +986,13 @@ Vorschlag; die Blöcke stehen unter der Tabelle, einer pro Zeile und nicht nur f
 die erste. Die Codes sind `DOCTOR_001` bis `DOCTOR_013`
 (`docs/DIAGNOSTICS.md`).
 
+Eine Zeile, die `ok` ist, kann einen Hinweis tragen: eine `Diagnostic` mit der
+Schwere `info` für etwas, das nichts von dir braucht, etwa ein Agent, den
+niemand gewählt hat und der nicht in Isolation installiert ist, oder der eigene
+Anbieter des Agenten der Vorgabe in der Zeile `inference`. Die Tabelle markiert
+eine solche Zeile mit `[info]`, und `--json` zeigt sie samt `diagnostic`; der
+`status` bleibt `ok`, und der Exit-Code ändert sich nicht.
+
 **`ok` heißt nachgesehen und in Ordnung, nie „ich konnte nicht nachsehen".**
 Eine Prüfung, die sich nicht durchführen ließ, etwa eine Datei, die es auf
 diesem Kernel nicht gibt, oder ein Programm, das nicht antwortet, ist `warn` mit
@@ -993,7 +1003,10 @@ Befehl, den der Doctor versucht hat, damit ein Mensch selbst nachsehen kann.
 
 `humanitl doctor` öffnet von sich aus keine einzige Verbindung. Die Zeile `llm`
 trägt deshalb ohne weitere Optionen `DOCTOR_013`, „nicht angesprochen", und als
-Vorschlag den Befehl, der es täte.
+Vorschlag den Befehl, der es täte. Ohne `llm.endpoint` gibt es nichts
+anzusprechen: Die Zeile ist `ok`, wenn der Agent der Vorgabe seine Inferenz an
+seinen eigenen Anbieter schickt, und `warn` mit `DOCTOR_008`, wenn er einen
+Modellserver braucht; `--probe-llm` lässt sie, wie sie ist.
 
 Mit `--probe-llm` wird gemessen. Vorher sagt eine Zeile auf `stderr`, wohin es
 geht und was gesendet wird, **bevor** die Verbindung geöffnet wird; sie lässt
@@ -1054,7 +1067,7 @@ Ein Wert auf `stdout`, die Schlüssel in alphabetischer Reihenfolge (so schreibt
         "docs": "…/docs/DIAGNOSTICS.md#doctor_013",
         "fix": { "command": "humanitl doctor --probe-llm", "kind": "copy_command" },
         "severity": "warning",
-        "title": "Sprachmodell nicht angesprochen",
+        "title": "Language model not contacted",
         "why": "http://192.168.1.50:11434 was not contacted; …"
       },
       "evidence": "http://192.168.1.50:11434 was not contacted",
@@ -1599,7 +1612,7 @@ genannte Datei), über denselben Schreiber, den der Hintergrunddienst für `SetC
 
 ```
 $ humanitl config set hold.ask_mode banana
-error[CONFIG_003]: Wert außerhalb des Bereichs
+error[CONFIG_003]: Value out of range
   why: banana is not a value of hold.ask_mode; it takes one of ui, terminal, none
   fix: humanitl config set hold.ask_mode ui
   docs: https://github.com/nurkert/Humanitl/blob/main/docs/DIAGNOSTICS.md#config_003
@@ -1732,7 +1745,7 @@ hmac key:    not checked
 anchors:     not checked
 warnings:    no HMAC key (file mode); no anchors (file mode)
 checked by:  file:audit.jsonl
-error[AUDIT_001]: Hash-Kette gebrochen
+error[AUDIT_001]: Tamper-evident log broken
   why: audit.jsonl: hash_mismatch at seq 4012; 4011 records before it hold
   fix: mv audit.jsonl audit.jsonl.broken-$(date -u +%Y%m%dT%H%M%SZ)
   docs: https://github.com/nurkert/Humanitl/blob/main/docs/DIAGNOSTICS.md#audit_001

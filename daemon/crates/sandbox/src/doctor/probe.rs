@@ -179,6 +179,7 @@ pub struct Probe<'a> {
     timeout: Duration,
     adapter: String,
     agent_command: Option<String>,
+    agent_isolated: bool,
     sandbox_view: SandboxView,
     sandbox_path: Option<String>,
 }
@@ -198,6 +199,7 @@ impl<'a> Probe<'a> {
                 .map(|adapter| adapter.id().to_owned())
                 .unwrap_or_default(),
             agent_command: None,
+            agent_isolated: false,
             sandbox_view: SandboxView::default(),
             sandbox_path: None,
         }
@@ -228,6 +230,18 @@ impl<'a> Probe<'a> {
     pub fn with_agent(mut self, adapter: impl Into<String>, command: Option<String>) -> Self {
         self.adapter = adapter.into();
         self.agent_command = command;
+        self
+    }
+
+    /// Legt fest, ob das Programm des Agenten aus der isolierten
+    /// Installation kommt (`agents.<id>.source = "depot"`, GitHub #265).
+    ///
+    /// Dann wird es weder in der Sandbox noch auf diesem Rechner gesucht
+    /// und nicht gestartet: Die Zeile `agent` sagt, woher es kommt, und die
+    /// Zeile des Agenten in der isolierten Installation, ob es dort liegt.
+    #[must_use]
+    pub const fn with_isolated_agent(mut self, isolated: bool) -> Self {
+        self.agent_isolated = isolated;
         self
     }
 
@@ -267,7 +281,12 @@ impl<'a> Probe<'a> {
         // beide etwas haben, ist die Fassung der Sandbox die, die startet. Ein
         // Wrapper unter `~/.local/bin` hat auf dem Host Vorrang und ist
         // drinnen nicht da; der Doctor nennte sonst seine Fassung (HUM-139).
-        let in_sandbox = self.find_in_sandbox(&agent_command);
+        // Ein isoliert installierter Agent wird nirgends gesucht (GitHub
+        // #265): Der Start nimmt nie ein Programm dieses Rechners für ihn.
+        let searched = !self.agent_isolated;
+        let in_sandbox = searched
+            .then(|| self.find_in_sandbox(&agent_command))
+            .flatten();
         // Without a sandbox view (the daemon's own `Doctor` RPC passes none)
         // the doctor cannot tell what the sandbox reaches; a hit in the host
         // PATH stays a statement about the host, as before HUM-278. With a
@@ -275,13 +294,13 @@ impl<'a> Probe<'a> {
         // it, so a wrapper script outside the mounts is not reported green.
         // The view decides, not the sandbox PATH: a valid profile may omit
         // PATH and still have mounts.
-        let on_host = (in_sandbox.is_none() && self.sandbox_view.mounts.is_empty())
+        let on_host = (searched && in_sandbox.is_none() && self.sandbox_view.mounts.is_empty())
             .then(|| self.find_executable(&agent_command))
             .flatten();
         // Then the search the start uses: the daemon's PATH and the per-user
         // bin directories, with the owner and ELF rules (HUM-278).
-        let host_search =
-            (in_sandbox.is_none() && on_host.is_none()).then(|| self.host_search(&agent_command));
+        let host_search = (searched && in_sandbox.is_none() && on_host.is_none())
+            .then(|| self.host_search(&agent_command));
         let agent_program = in_sandbox
             .or(on_host)
             .or_else(|| host_search.as_ref().and_then(|search| search.found.clone()));
@@ -335,15 +354,21 @@ impl<'a> Probe<'a> {
                 searched: self.path().to_owned(),
             },
             daemon,
-            agent: agent_facts(
-                &self.adapter,
-                &agent_command,
-                agent_program.as_deref(),
-                agent_version,
-                &self.agent_searched(),
-                host_search.as_ref(),
-                self.path(),
-            ),
+            agent: if searched {
+                agent_facts(
+                    &self.adapter,
+                    &agent_command,
+                    agent_program.as_deref(),
+                    agent_version,
+                    &self.agent_searched(),
+                    host_search.as_ref(),
+                    self.path(),
+                )
+            } else {
+                AgentFacts::Isolated {
+                    adapter: self.adapter.clone(),
+                }
+            },
             llm,
             tray: self.tray(),
             renderer: self.renderer(),
@@ -1436,6 +1461,40 @@ mod tests {
         };
         assert_eq!(command, "my-agent");
         assert_eq!(version, Reading::Found("9.9.9".to_owned()));
+    }
+
+    /// GitHub #265: Ein Agent aus der isolierten Installation wird weder
+    /// gesucht noch gestartet, und kein `DOCTOR_007` nennt den `PATH` dieses
+    /// Rechners; ein Agent von diesem Rechner wird weiter gesucht.
+    ///
+    /// Mutationsbeweis: Ohne `searched` in `collect` (immer
+    /// `agent_facts`) ist der erste Fall `Missing` und dieser Test fällt.
+    #[test]
+    fn an_isolated_agent_is_not_looked_for_on_this_computer() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = env_with(&[("PATH", &dir.path().display().to_string())]);
+        let (daemon, llm) = nothing();
+        let facts = probe(&env)
+            .with_agent("claude", None)
+            .with_isolated_agent(true)
+            .collect(daemon.clone(), llm.clone());
+        assert_eq!(
+            facts.agent,
+            super::AgentFacts::Isolated {
+                adapter: "claude".to_owned()
+            }
+        );
+        let report = crate::doctor::run(&facts);
+        let line = report.get(crate::doctor::CheckId::Agent).unwrap();
+        assert_eq!(line.status(), crate::doctor::CheckStatus::Ok, "{line:?}");
+        assert!(line.diagnostic().is_none(), "{line:?}");
+
+        let facts = probe(&env).with_agent("claude", None).collect(daemon, llm);
+        assert!(
+            matches!(facts.agent, super::AgentFacts::Missing { .. }),
+            "the control: from this computer it is looked for: {:?}",
+            facts.agent
+        );
     }
 
     /// Liegt der Agent auf beiden Seiten, gilt die Fassung der Sandbox

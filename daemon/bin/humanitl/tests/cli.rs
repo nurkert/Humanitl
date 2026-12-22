@@ -292,7 +292,21 @@ fn doctor_without_a_daemon_is_a_report_and_not_exit_two() {
 fn json_shape_stable() {
     let harness = Harness::new();
     let (report, exit) = doctor_json(&harness, &[]);
+    assert_json_shape(&report, exit);
 
+    // Dieselbe Form, wenn der Agent der Vorgabe seine Inferenz an den
+    // eigenen Anbieter schickt (GitHub #265): Dann tragen grüne Zeilen
+    // einen Hinweis, und die Form bleibt dieselbe.
+    let cloud = Harness::new();
+    let file = config_file(&cloud);
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the config directory");
+    std::fs::write(&file, "[agent]\nadapter = \"claude\"\n").expect("the config");
+    let (report, exit) = doctor_json(&cloud, &[]);
+    assert_json_shape(&report, exit);
+}
+
+/// Die Form des Berichts aus `humanitl doctor --json`.
+fn assert_json_shape(report: &serde_json::Value, exit: i32) {
     let top: Vec<&str> = report
         .as_object()
         .expect("an object")
@@ -332,9 +346,12 @@ fn json_shape_stable() {
             "{id} has no evidence"
         );
         if status == "ok" {
+            // Höchstens ein Hinweis (GitHub #265).
             assert!(
-                check.get("diagnostic").is_none(),
-                "{id} is green with a finding"
+                check
+                    .get("diagnostic")
+                    .is_none_or(|found| found["severity"] == "info"),
+                "{id} is green with a finding above a notice"
             );
             continue;
         }
@@ -426,6 +443,47 @@ fn doctor_with_probe_llm_and_no_daemon_measures_nothing_and_says_so() {
     // Die Probe lebt im Daemon (ADR-018). Ohne ihn wird nicht gemessen, und
     // das ist etwas anderes als ein Endpunkt, der schweigt.
     assert_eq!(doctor_code(&report, "llm"), "DOCTOR_012", "{report}");
+}
+
+/// GitHub #265 with `--probe-llm`: Claude Code isolated, nothing else
+/// chosen and no `llm.endpoint`. Without an endpoint the probe asks nothing,
+/// and the line `llm` stays the one of the report: green, because Claude
+/// Code sends its inference to its own provider. `DOCTOR_008` does not come
+/// back through the flag.
+///
+/// Mutation proof: building the line again from `LlmFacts::from_config`
+/// without `for_agent`, as before, turns it into `DOCTOR_008` and this test
+/// fails.
+#[test]
+fn doctor_with_probe_llm_and_no_endpoint_keeps_the_own_provider_green() {
+    let harness = Harness::new();
+    let file = config_file(&harness);
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the config directory");
+    std::fs::write(
+        &file,
+        "[agent]\nadapter = \"claude\"\n\n[agents]\nsource = \"depot\"\n\n\
+         [agents.claude]\nsource = \"depot\"\n",
+    )
+    .expect("the config");
+    for extra in [&[][..], &["--probe-llm"][..]] {
+        let (report, _) = doctor_json(&harness, extra);
+        let llm = report["checks"]
+            .as_array()
+            .expect("checks is an array")
+            .iter()
+            .find(|check| check["id"] == "llm")
+            .expect("the llm line")
+            .clone();
+        assert_eq!(llm["status"], "ok", "{extra:?}: {llm}");
+        assert!(llm.get("diagnostic").is_none(), "{extra:?}: {llm}");
+        assert!(
+            llm["evidence"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("own provider"),
+            "{extra:?}: {llm}"
+        );
+    }
 }
 
 #[test]

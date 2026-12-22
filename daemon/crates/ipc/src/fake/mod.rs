@@ -866,7 +866,11 @@ impl DaemonApi for FakeDaemon {
         // Der Fake hat kein Sandbox-Profil, in dem er die Programme für eine
         // Installation in Isolation suchen könnte (GitHub #188); die Zeile
         // sagt, dass nichts gemessen ist.
-        crate::agent_install::insert_doctor_line(&mut report, None);
+        crate::agent_install::insert_doctor_line(
+            &mut report,
+            None,
+            &crate::doctor_agents::DoctorAgents::default(),
+        );
         report
     }
 

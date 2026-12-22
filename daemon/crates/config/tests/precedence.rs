@@ -1342,7 +1342,7 @@ fn the_old_key_names_still_work() {
     for diagnostic in &resolved.diagnostics {
         assert_eq!(diagnostic.code.as_str(), "CONFIG_005");
         assert_eq!(diagnostic.severity, Severity::Info);
-        assert_eq!(diagnostic.title, "Veralteter Schlüssel");
+        assert_eq!(diagnostic.title, "Outdated key");
     }
     // Der Vorschlag schreibt denselben Wert unter den heutigen Namen.
     let body_cap = resolved
@@ -1373,7 +1373,7 @@ fn the_current_name_beats_the_alias_in_the_same_file() {
     };
     assert_eq!(diagnostic.code.as_str(), "CONFIG_006");
     assert_eq!(diagnostic.severity, Severity::Warning);
-    assert_eq!(diagnostic.title, "Alter und neuer Schlüssel gesetzt");
+    assert_eq!(diagnostic.title, "Old and new key both set");
     assert!(
         diagnostic.why.contains("hold.body_cap_bytes"),
         "{}",

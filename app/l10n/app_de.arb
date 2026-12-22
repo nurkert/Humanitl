@@ -1742,7 +1742,7 @@
   "diagSANDBOX036Why": "Das Sandbox-Profil verlangt ein anderes Backend als das in den Einstellungen gewählte. Keins von beiden übergeht das andere, deshalb startet die Session nicht.",
   "diagSANDBOX048Title": "Sandbox-Backend noch nicht zugelassen",
   "diagSANDBOX048Why": "Das gewählte Sandbox-Backend ist noch nicht zugelassen. Wählbar wird ein Backend erst, wenn die Ausbruchstests gegen es bestehen; bis dahin startet keine Session damit. Stelle das Backend auf auto, um das Backend dieses Systems zu nutzen.",
-  "diagSANDBOX037Title": "Podman zu alt oder ohne crun",
+  "diagSANDBOX037Title": "Podman zu alt oder ohne nötige Fähigkeit",
   "diagSANDBOX037Why": "Das Podman-Backend braucht Podman 4.9 oder neuer mit der OCI-Laufzeit crun. Das installierte Podman ist älter, nutzt eine andere Laufzeit oder hat nicht geantwortet, deshalb startet die Session nicht.",
   "diagSANDBOX038Title": "Podman nicht rootless oder nicht lokal",
   "diagSANDBOX038Why": "Die Sandbox braucht rootless Podman auf diesem Rechner, gestartet von Humanitl selbst. Das gefundene Podman läuft als root oder spricht mit einem entfernten Dienst wie einer Podman-Maschine.",

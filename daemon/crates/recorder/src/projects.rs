@@ -277,6 +277,23 @@ pub fn last_started_agent(conn: &Connection) -> Result<Option<String>, RecorderE
     .and_then(|row| row.last_agent))
 }
 
+/// `last_started_agent` aus der Datenbank an `db`, auf einer eigenen
+/// Nur-Lese-Verbindung: für einen Leser ohne laufenden Recorder, etwa
+/// `humanitl doctor` ohne Hintergrunddienst (GitHub #265). Fehlt die Datei,
+/// gab es noch keinen Start, und die Antwort ist `None`.
+///
+/// # Errors
+///
+/// [`RecorderError::Open`], wenn sich die Datei nicht öffnen lässt;
+/// [`RecorderError::Storage`] bei einem Fehler der Datenbank.
+pub fn last_started_agent_in(db: &std::path::Path) -> Result<Option<String>, RecorderError> {
+    if !db.exists() {
+        return Ok(None);
+    }
+    let conn = crate::schema::open_read(db)?;
+    last_started_agent(&conn)
+}
+
 /// Die Sitzungen eines Projekts, die jüngste zuerst; ausgewählt über
 /// `project_id`, nie über den Pfad.
 ///

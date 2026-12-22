@@ -206,6 +206,14 @@ pub fn unconfirmed(found: &CloudInference) -> Diagnostic {
 /// Dazu der wirksame Wert von `llm.cloud` und die Ebene, von der er kommt
 /// (`cloud_from`, GitHub #113). Gilt `block` und ginge die Inferenz hinaus,
 /// ist die Zeile `FAIL` mit `LLM_014`: Der nächste Start scheitert daran.
+///
+/// Ohne `llm.endpoint` geht die Inferenz an den eigenen Anbieter des
+/// Agenten, etwa bei Claude Code an seinen Hersteller: Das hat der Mensch
+/// mit dem Agenten gewählt, und kein Modellserver ist falsch eingestellt.
+/// Die Zeile ist dann `OK` und trägt `LLM_010` als Hinweis (GitHub #265);
+/// Schild, Startzeile und Bestätigung beim ersten Start bleiben, wie sie
+/// sind. `config` trägt den Agenten der Vorgabe
+/// ([`crate::doctor_agents::DoctorAgents::config`]).
 #[must_use]
 pub fn doctor_line(config: &Config, cloud_from: Option<&Origin>) -> v1::DoctorCheck {
     let lock = format!(
@@ -238,6 +246,20 @@ pub fn doctor_line(config: &Config, cloud_from: Option<&Origin>) -> v1::DoctorCh
                 false,
             ))),
         },
+        Some(found) if config.llm.endpoint.is_none() => {
+            let mut notice = found.notice();
+            notice.severity = Severity::Info;
+            v1::DoctorCheck {
+                id: DOCTOR_ID.to_owned(),
+                status: v1::CheckStatus::Ok.into(),
+                evidence: format!(
+                    "{}: {}, its own provider; {lock}",
+                    found.agent,
+                    found.short_line()
+                ),
+                diagnostic: Some(convert::diagnostic_to_proto(&notice)),
+            }
+        }
         Some(found) => v1::DoctorCheck {
             id: DOCTOR_ID.to_owned(),
             status: v1::CheckStatus::Warn.into(),
@@ -621,6 +643,30 @@ mod tests {
             "{answer:?}"
         );
         assert!(!paths.cloud_inference_path().exists());
+    }
+
+    /// GitHub #265: Ohne `llm.endpoint` geht die Inferenz eines Agenten mit
+    /// eigenem Anbieter dorthin, weil der Mensch diesen Agenten gewählt hat.
+    /// Die Zeile ist `OK` und trägt `LLM_010` als Hinweis; ein Modellserver
+    /// außerhalb warnt weiter, die Sperre scheitert weiter.
+    ///
+    /// Mutationsbeweis: Ohne den Arm `Some(found) if
+    /// config.llm.endpoint.is_none()` warnt die erste Zeile und dieser Test
+    /// fällt.
+    #[test]
+    fn the_own_provider_of_the_chosen_agent_is_a_notice() {
+        let mut own = Config::default();
+        "claude".clone_into(&mut own.agent.adapter);
+        let line = doctor_line(&own, None);
+        assert_eq!(line.status, v1::CheckStatus::Ok as i32, "{line:?}");
+        let notice = line.diagnostic.expect("the notice stays on the line");
+        assert_eq!(notice.code, "LLM_010");
+        assert_eq!(notice.severity, v1::Severity::Info as i32);
+        assert!(line.evidence.starts_with("claude: "), "{}", line.evidence);
+
+        own.llm.cloud = LlmCloud::Block;
+        let line = doctor_line(&own, None);
+        assert_eq!(line.status, v1::CheckStatus::Fail as i32, "{line:?}");
     }
 
     #[test]

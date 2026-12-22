@@ -779,6 +779,15 @@ pub enum AgentFacts {
         /// Was `--version` gesagt hat.
         version: Reading<String>,
     },
+    /// Das Programm kommt aus der isolierten Installation (GitHub #265).
+    ///
+    /// Der `PATH` dieses Rechners sagt über ein solches Programm nichts, also
+    /// wird dort auch nicht gesucht: Ob es installiert und angemeldet ist,
+    /// sagt die Zeile des Agenten in der isolierten Installation.
+    Isolated {
+        /// Der Name des Adapters.
+        adapter: String,
+    },
 }
 
 /// Was über das Sprachmodell bekannt ist.
@@ -788,6 +797,16 @@ pub enum AgentFacts {
 pub enum LlmFacts {
     /// `llm.endpoint` ist nicht gesetzt.
     NoEndpoint,
+    /// `llm.endpoint` ist nicht gesetzt, und der Agent braucht ihn nicht: Er
+    /// schickt seine Inferenz an seinen eigenen Anbieter außerhalb dieses
+    /// Rechners (GitHub #265). Dass sie hinausgeht, sagt die Zeile
+    /// `inference`; ein fehlender Modellserver ist hier kein Befund.
+    OwnProvider {
+        /// Die Kennung des Adapters, etwa `claude`.
+        agent: String,
+        /// Der Host des Anbieters, etwa `api.anthropic.com`.
+        provider: String,
+    },
     /// Gesetzt, und niemand hat den Endpunkt angesprochen.
     NotContacted {
         /// Die Adresse, wie sie in der Konfiguration steht.
@@ -889,6 +908,27 @@ impl LlmFacts {
             };
         }
         Self::not_contacted(endpoint, command)
+    }
+
+    /// [`LlmFacts::NoEndpoint`] wird [`LlmFacts::OwnProvider`], wenn der
+    /// Agent von `config` (`agent.adapter`, der Agent der Vorgabe) seine
+    /// Inferenz ohne `llm.endpoint` an einen Anbieter schickt (GitHub #265):
+    /// Claude Code an seinen Hersteller, ein Agent mit
+    /// `agents.<id>.inference = "own"` an seine eigenen Provider. Jede andere
+    /// Tatsache bleibt, wie sie ist.
+    #[must_use]
+    pub fn for_agent(self, config: &humanitl_config::Config) -> Self {
+        match self {
+            Self::NoEndpoint => {
+                crate::agent::cloud::cloud_inference(config).map_or(Self::NoEndpoint, |found| {
+                    Self::OwnProvider {
+                        agent: found.agent,
+                        provider: found.provider,
+                    }
+                })
+            }
+            other => other,
+        }
     }
 }
 

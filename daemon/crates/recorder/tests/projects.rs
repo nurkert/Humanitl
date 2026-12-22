@@ -690,3 +690,36 @@ async fn the_migration_keeps_the_last_used_agent() {
         Some("codex")
     );
 }
+
+/// `humanitl doctor` ohne Hintergrunddienst liest den zuletzt benutzten
+/// Agenten selbst, nur lesend (GitHub #265): ohne Datei keiner, nach einem
+/// Start dessen Agent, und eine Datei, die keine Datenbank ist, ist ein
+/// Fehler statt eines „keiner", damit der Doctor vorsichtig bleibt.
+///
+/// Mutationsbeweis: Gäbe `last_started_agent_in` bei jedem Fehler `None`
+/// zurück, wird der letzte Fall rot.
+#[tokio::test]
+async fn the_last_started_agent_can_be_read_without_the_recorder() {
+    let data = data();
+    assert_eq!(
+        humanitl_recorder::last_started_agent_in(&data.db).unwrap(),
+        None
+    );
+    let recorder = open(&data);
+    let first = session(&recorder, at(0));
+    recorder
+        .register_project_start(start(first, "/home/u/alpha", 11, "codex", at(10)))
+        .await
+        .unwrap();
+    assert_eq!(
+        humanitl_recorder::last_started_agent_in(&data.db)
+            .unwrap()
+            .as_deref(),
+        Some("codex")
+    );
+    drop(recorder);
+
+    let broken = data.db.with_file_name("broken.db");
+    std::fs::write(&broken, b"this is not a database").unwrap();
+    assert!(humanitl_recorder::last_started_agent_in(&broken).is_err());
+}

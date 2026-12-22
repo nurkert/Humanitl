@@ -1509,7 +1509,7 @@ mod tests {
         assert_eq!(err.diagnostic().code, SANDBOX_012);
         assert!(
             err.to_string()
-                .starts_with("SANDBOX_012: Kommandozeile des Starters ungültig: "),
+                .starts_with("SANDBOX_012: Invalid launcher command line: "),
             "{err}"
         );
     }
@@ -1534,7 +1534,7 @@ mod tests {
         );
         assert!(
             err.to_string()
-                .starts_with("SANDBOX_010: Argumentliste des Starters unerwartet: the shim bind"),
+                .starts_with("SANDBOX_010: Unexpected launcher arguments: the shim bind"),
             "{err}"
         );
 
@@ -1548,7 +1548,7 @@ mod tests {
         );
         assert!(
             err.to_string()
-                .starts_with("SANDBOX_011: Platzhalter nicht anlegbar: cannot create "),
+                .starts_with("SANDBOX_011: Placeholder cannot be created: cannot create "),
             "{err}"
         );
         let err = make_file(&file.join("sub").join("ca.crt"), b"")

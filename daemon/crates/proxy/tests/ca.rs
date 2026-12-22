@@ -408,7 +408,7 @@ fn a_corrupt_key_is_tls_005_with_a_remove_fix() {
 
     let err = CaStore::load_or_create(&dir).expect_err("garbage is no key");
     assert_eq!(err.code, TLS_005);
-    assert_eq!(err.title, "CA-Dateien unbrauchbar");
+    assert_eq!(err.title, "CA files unusable");
     assert!(err.why.contains("ca.key"), "{}", err.why);
     let Some(FixAction::CopyCommand(command)) = err.fix else {
         panic!("a remove command is the fix: {err:?}");
@@ -490,7 +490,7 @@ fn an_unwritable_parent_is_tls_004_with_a_mkdir_fix() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
     assert_eq!(err.code, TLS_004);
-    assert_eq!(err.title, "CA-Verzeichnis nicht beschreibbar");
+    assert_eq!(err.title, "CA directory not writable");
     assert!(err.why.contains(&dir.display().to_string()), "{}", err.why);
     let Some(FixAction::CopyCommand(command)) = err.fix else {
         panic!("a mkdir command is the fix: {err:?}");

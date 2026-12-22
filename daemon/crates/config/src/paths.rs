@@ -581,7 +581,7 @@ mod tests {
             panic!("the tmp fallback must carry a diagnostic");
         };
         assert_eq!(diagnostic.code.as_str(), "CONFIG_004");
-        assert_eq!(diagnostic.title, "Laufzeitverzeichnis ist ein Ersatz");
+        assert_eq!(diagnostic.title, "Runtime directory is a fallback");
         assert_eq!(diagnostic.severity, Severity::Info);
         assert!(diagnostic.why.contains("/run/user/1000"));
         assert!(diagnostic.why.contains("/tmp/humanitl-1000"));

@@ -893,6 +893,9 @@ mod tests {
         let decoded = diagnostic_from_status(&status).expect("details must decode");
         assert_eq!(decoded.code, "IPC_002");
         assert_eq!(decoded.why, "two flow ids");
-        assert_eq!(decoded.title, "AllowEdited nur für genau einen Flow");
+        assert_eq!(
+            decoded.title,
+            "Sending an edited version needs exactly one request"
+        );
     }
 }

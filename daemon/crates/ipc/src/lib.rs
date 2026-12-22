@@ -455,6 +455,7 @@ pub mod config_rpc;
 pub mod convert;
 mod deadline;
 pub mod disposable;
+pub mod doctor_agents;
 pub mod domains;
 pub mod egress;
 pub mod exec;

@@ -81,7 +81,7 @@ nothing:
 
 ```text
 $ cd ~ && humanitl sandbox run
-error[SANDBOX_006]: Mount verboten
+error[SANDBOX_006]: Mount not allowed
   why: the project folder from the current directory names /home/u: /home/u contains /home/u/.config/humanitl, Humanitl's own configuration directory …; choose the folder of a single project instead, such as ~/projects/xyz
   fix: choose a project folder: humanitl config set sandbox.work_dir <dir>
   docs: https://github.com/nurkert/Humanitl/blob/main/docs/DIAGNOSTICS.md#sandbox_006
@@ -1093,9 +1093,12 @@ Beside these, the line `agent_install` says whether the programs of this compute
 installing an agent in isolation needs (`humanitl agents install`): `curl`, `tar` with `gzip` or
 `unzip`, and `sha256sum`, or `npm` and `node` for an agent its vendor ships as an npm package,
 looked up in the search path of the sandbox over the folders of this computer the sandbox sees,
-and `gpg` where a vendor signs. A missing one is `warn` with `AGENT_021`, names only the agents
-whose installation needs it, and, where `/etc/os-release` names the system, carries the install
-command of its package manager. Where
+and `gpg` where a vendor signs. A missing one carries `AGENT_021`, names only the agents whose
+installation needs it, and, where `/etc/os-release` names the system, carries the install command
+of its package manager. The line is `warn` only where a chosen agent needs the program: the default
+agent, the last used one or one with its own `agents.<id>.source`, which is to come from the
+isolated installation and is not installed there yet. For every other agent it is `ok` with the
+finding as a notice. Where
 the sandbox starts from an image and not from the folders of this computer, the programs an install
 needs are the image's: the line is then `warn` with `DOCTOR_012` and "not measured", and only a
 missing `gpg` is named, because the background service starts it on this computer. The line is
@@ -1109,6 +1112,13 @@ suggestion; the blocks stand below the table, one per line and not just for
 the first. The codes are `DOCTOR_001` to `DOCTOR_013`
 (`docs/DIAGNOSTICS.md`).
 
+An `ok` line can carry a notice: a `Diagnostic` with severity `info` for
+something that needs nothing from you, for example an agent nobody chose that
+is not installed in isolation, or the own provider of the default agent in the
+line `inference`. The table marks such a line `[info]`, and `--json` shows it
+with its `diagnostic`, while the `status` stays `ok` and the exit code does not
+change.
+
 **`ok` means looked at and in order, never "I could not look".**
 A check that could not be carried out — a file that does not exist on this
 kernel, a program that does not answer — is `warn` with `DOCTOR_012`; its
@@ -1119,7 +1129,10 @@ doctor tried, so that a human can look for themselves.
 
 `humanitl doctor` does not open a single connection on its own. The line
 `llm` therefore carries `DOCTOR_013` without further options — "not
-contacted" — and as its suggestion the command that would do it.
+contacted" — and as its suggestion the command that would do it. Without
+`llm.endpoint` there is nothing to contact: the line is `ok` when the default
+agent sends its inference to its own provider, and `warn` with `DOCTOR_008`
+when it needs a model server; `--probe-llm` leaves it as it is.
 
 With `--probe-llm` it is measured. Beforehand a line on `stderr` says where it
 goes and what is sent, **before** the connection is opened; it can be switched
@@ -1180,7 +1193,7 @@ One value on `stdout`, the keys in alphabetical order (that is how
         "docs": "…/docs/DIAGNOSTICS.md#doctor_013",
         "fix": { "command": "humanitl doctor --probe-llm", "kind": "copy_command" },
         "severity": "warning",
-        "title": "Sprachmodell nicht angesprochen",
+        "title": "Language model not contacted",
         "why": "http://192.168.1.50:11434 was not contacted; …"
       },
       "evidence": "http://192.168.1.50:11434 was not contacted",
@@ -1726,7 +1739,7 @@ file named there), through the same writer the background service uses for
 
 ```
 $ humanitl config set hold.ask_mode banana
-error[CONFIG_003]: Wert außerhalb des Bereichs
+error[CONFIG_003]: Value out of range
   why: banana is not a value of hold.ask_mode; it takes one of ui, terminal, none
   fix: humanitl config set hold.ask_mode ui
   docs: https://github.com/nurkert/Humanitl/blob/main/docs/DIAGNOSTICS.md#config_003
@@ -1861,7 +1874,7 @@ hmac key:    not checked
 anchors:     not checked
 warnings:    no HMAC key (file mode); no anchors (file mode)
 checked by:  file:audit.jsonl
-error[AUDIT_001]: Hash-Kette gebrochen
+error[AUDIT_001]: Tamper-evident log broken
   why: audit.jsonl: hash_mismatch at seq 4012; 4011 records before it hold
   fix: mv audit.jsonl audit.jsonl.broken-$(date -u +%Y%m%dT%H%M%SZ)
   docs: https://github.com/nurkert/Humanitl/blob/main/docs/DIAGNOSTICS.md#audit_001

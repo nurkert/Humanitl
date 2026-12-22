@@ -45,6 +45,7 @@ use humanitl_sandbox::agent::depot::{
 };
 use humanitl_sandbox::{AdapterRegistry, AgentAdapter, AgentCapabilities};
 
+use crate::doctor_agents::DoctorAgents;
 use crate::{convert, v1};
 
 /// Answers one request.
@@ -636,17 +637,25 @@ pub fn with_startable(status: &mut v1::AgentsStatus, startable: bool) {
 
 /// One doctor line per agent with the source `depot`: version and login, or
 /// what is missing. Behind the line `egress`, or at the end.
+///
+/// Only an agent of `chosen` (the default agent and those the person picked,
+/// GitHub #265) gets `WARN` or `FAIL`. Every other line is `OK`, and its
+/// worst finding stays on it as a notice (`Severity::Info`): an agent nobody
+/// picked is not a problem of this computer, even where `agents.source`
+/// sends every agent to the isolated installation.
 pub fn insert_doctor_lines(
     report: &mut v1::DoctorReport,
     paths: &Paths,
     config: &Config,
     lock: &SourceLock,
+    chosen: &DoctorAgents,
 ) {
     let lines: Vec<v1::DoctorCheck> = known_agents()
         .iter()
         .filter(|agent| effective_source(agent.id, config, lock).is_depot())
         .map(|agent| {
             let state = agent_status(paths, config, lock, None, agent);
+            let picked = chosen.is_chosen(agent.id);
             let evidence = if state.version.is_empty() {
                 format!("{}: not installed in isolation", agent.display_name)
             } else {
@@ -661,17 +670,26 @@ pub fn insert_doctor_lines(
                     }
                 )
             };
-            let worst = state
+            let mut worst = state
                 .diagnostics
                 .iter()
                 .max_by_key(|found| found.severity)
                 .cloned();
-            let status = match &worst {
+            let status = match &mut worst {
                 None => v1::CheckStatus::Ok,
+                Some(found) if !picked => {
+                    found.severity = v1::Severity::Info.into();
+                    v1::CheckStatus::Ok
+                }
                 Some(found) if found.severity == v1::Severity::Warning as i32 => {
                     v1::CheckStatus::Warn
                 }
                 Some(_) => v1::CheckStatus::Fail,
+            };
+            let evidence = if picked || worst.is_none() {
+                evidence
+            } else {
+                format!("{evidence}; not chosen, so nothing to do")
             };
             v1::DoctorCheck {
                 id: format!("agent-depot-{}", agent.id),

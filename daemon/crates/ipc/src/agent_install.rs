@@ -9,7 +9,10 @@
 //! reads the sandbox profile and looks at files; it starts nothing.
 //!
 //! `WARN` and never `FAIL`: no session needs these programs, only an install
-//! or update in isolation. A sandbox profile that cannot be read is `WARN`
+//! or update in isolation. And `WARN` only where an agent the person chose
+//! and that is not installed yet needs the missing program; otherwise the
+//! line is `OK` with `AGENT_021` as a notice (GitHub #265,
+//! [`crate::doctor_agents`]). A sandbox profile that cannot be read is `WARN`
 //! with `DOCTOR_012`, never `OK`: nothing was looked at. The same holds where
 //! the configured backend starts a session from an image and not from the
 //! system folders of this computer ([`humanitl_sandbox::sees_host_system`]):
@@ -17,11 +20,12 @@
 //! "not measured" with that reason.
 
 use humanitl_config::SandboxRef;
-use humanitl_core::FixAction;
+use humanitl_core::{FixAction, Severity};
 use humanitl_sandbox::SandboxProfile;
 use humanitl_sandbox::agent::depot::host_programs::{self, HostSearch};
 use humanitl_sandbox::agent::depot::{known_agents, maintenance, verify};
 
+use crate::doctor_agents::DoctorAgents;
 use crate::{convert, v1};
 
 /// The identifier of the line.
@@ -46,9 +50,10 @@ pub fn host_search(sandbox: &SandboxRef, profile: &SandboxProfile) -> HostSearch
 
 /// The line for a maintenance run that looks with `search`
 /// ([`host_search`]); `None` when the sandbox profile of the configuration
-/// cannot be read.
+/// cannot be read. `agents` says which agents the person chose and which
+/// are installed ([`DoctorAgents::stake`]).
 #[must_use]
-pub fn doctor_line(search: Option<&HostSearch>) -> v1::DoctorCheck {
+pub fn doctor_line(search: Option<&HostSearch>, agents: &DoctorAgents) -> v1::DoctorCheck {
     let Some(search) = search else {
         return to_check(&host_programs::unmeasured(
             "the sandbox profile of the configuration cannot be read",
@@ -57,8 +62,12 @@ pub fn doctor_line(search: Option<&HostSearch>) -> v1::DoctorCheck {
             )),
         ));
     };
+    let weighed: Vec<_> = known_agents()
+        .iter()
+        .map(|agent| (*agent, agents.stake(agent)))
+        .collect();
     let line = host_programs::doctor_line(
-        known_agents(),
+        &weighed,
         maintenance::host_platform(),
         search,
         verify::host_gpg().as_deref(),
@@ -67,8 +76,13 @@ pub fn doctor_line(search: Option<&HostSearch>) -> v1::DoctorCheck {
     to_check(&line)
 }
 
+/// `WARN` for a warning, `OK` for a notice or nothing (GitHub #265).
 fn to_check(line: &host_programs::DoctorLine) -> v1::DoctorCheck {
-    let status = if line.warning.is_some() {
+    let status = if line
+        .finding
+        .as_ref()
+        .is_some_and(|found| found.severity >= Severity::Warning)
+    {
         v1::CheckStatus::Warn
     } else {
         v1::CheckStatus::Ok
@@ -77,7 +91,7 @@ fn to_check(line: &host_programs::DoctorLine) -> v1::DoctorCheck {
         id: DOCTOR_ID.to_owned(),
         status: status.into(),
         evidence: line.evidence.clone(),
-        diagnostic: line.warning.as_ref().map(convert::diagnostic_to_proto),
+        diagnostic: line.finding.as_ref().map(convert::diagnostic_to_proto),
     }
 }
 
@@ -85,8 +99,12 @@ fn to_check(line: &host_programs::DoctorLine) -> v1::DoctorCheck {
 /// installation; without them behind `rules`, else `inference`, else
 /// `egress`, else at the end. The place is the same whichever of those lines
 /// the caller inserted before.
-pub fn insert_doctor_line(report: &mut v1::DoctorReport, search: Option<&HostSearch>) {
-    let line = doctor_line(search);
+pub fn insert_doctor_line(
+    report: &mut v1::DoctorReport,
+    search: Option<&HostSearch>,
+    agents: &DoctorAgents,
+) {
+    let line = doctor_line(search, agents);
     let after = |id: &str| report.checks.iter().position(|check| check.id == id);
     let at = report
         .checks
@@ -103,8 +121,8 @@ pub fn insert_doctor_line(report: &mut v1::DoctorReport, search: Option<&HostSea
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+    use humanitl_core::Diagnostic;
     use humanitl_core::diagnostics::codes::AGENT_021;
-    use humanitl_core::{Diagnostic, Severity};
 
     use super::*;
 
@@ -133,7 +151,7 @@ mod tests {
             .build();
         let line = to_check(&host_programs::DoctorLine {
             evidence: "curl missing for installing Stand-in in isolation".to_owned(),
-            warning: Some(warning),
+            finding: Some(warning),
         });
         assert_eq!(line.id, "agent_install");
         assert_eq!(line.status, i32::from(v1::CheckStatus::Warn));
@@ -141,7 +159,7 @@ mod tests {
 
         let fine = to_check(&host_programs::DoctorLine {
             evidence: "curl found for installing Stand-in in isolation".to_owned(),
-            warning: None,
+            finding: None,
         });
         assert_eq!(fine.status, i32::from(v1::CheckStatus::Ok));
         assert_eq!(fine.diagnostic, None);
@@ -151,7 +169,7 @@ mod tests {
     /// looked at, and the line says so.
     #[test]
     fn a_profile_that_cannot_be_read_is_not_measured_never_ok() {
-        let line = doctor_line(None);
+        let line = doctor_line(None, &DoctorAgents::default());
         assert_eq!(line.status, i32::from(v1::CheckStatus::Warn));
         assert!(
             line.evidence.starts_with("not measured: "),
@@ -176,7 +194,7 @@ mod tests {
             "agent-depot-codex",
             "tray",
         ]);
-        insert_doctor_line(&mut report, None);
+        insert_doctor_line(&mut report, None, &DoctorAgents::default());
         assert_eq!(
             ids(&report),
             [
@@ -217,7 +235,7 @@ mod tests {
             (&[], &["agent_install"]),
         ] {
             let mut report = report_of(before);
-            insert_doctor_line(&mut report, None);
+            insert_doctor_line(&mut report, None, &DoctorAgents::default());
             assert_eq!(ids(&report), expected);
         }
     }
@@ -231,7 +249,7 @@ mod tests {
         let profile: SandboxProfile = toml::from_str(text).unwrap();
         let search = host_search(&SandboxRef::default(), &profile);
         assert!(search.measures());
-        let line = doctor_line(Some(&search));
+        let line = doctor_line(Some(&search), &DoctorAgents::default());
         assert_ne!(line.status, i32::from(v1::CheckStatus::Fail));
         assert!(line.evidence.contains("curl"), "{}", line.evidence);
         assert!(line.evidence.ends_with("in isolation"), "{}", line.evidence);
@@ -267,7 +285,7 @@ mod tests {
         assert_eq!(from_image.len(), 1, "{from_image:?}");
         let search = host_search(&from_image[0], &profile);
         assert!(!search.measures());
-        let line = doctor_line(Some(&search));
+        let line = doctor_line(Some(&search), &DoctorAgents::default());
         assert_eq!(line.status, i32::from(v1::CheckStatus::Warn));
         assert!(!line.evidence.contains("curl"), "{}", line.evidence);
         let found = line.diagnostic.expect("never an OK");

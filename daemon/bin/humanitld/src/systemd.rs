@@ -503,7 +503,7 @@ pub async fn serve(
     config_watch.abort();
     let result = outcome.map_err(|error| {
         Diagnostic::builder(codes::DAEMON_001, Severity::Blocking)
-            .title("gRPC-Server abgebrochen")
+            .title("gRPC server aborted")
             .why(format!("serving {} failed: {error}", path.display()))
             .build()
     });

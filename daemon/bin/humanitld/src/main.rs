@@ -2507,7 +2507,7 @@ fn check_private_dir(dir: &Path, uid: u32) -> Result<(), Diagnostic> {
         .map_err(|error| io_diagnostic("read the socket directory", dir, &error))?;
     let refuse = |why: String| {
         Diagnostic::builder(codes::DAEMON_004, Severity::Blocking)
-            .title("Socket-Verzeichnis nicht privat")
+            .title("Socket directory not private")
             .why(why)
     };
     if !metadata.is_dir() {
@@ -2556,7 +2556,7 @@ fn check_sun_path(socket: &Path, owner: DirOwner) -> Result<(), Diagnostic> {
         return Ok(());
     }
     let diagnostic = Diagnostic::builder(codes::CONFIG_003, Severity::Blocking)
-        .title("Socket-Pfad zu lang")
+        .title("Socket path too long")
         .why(format!(
             "the socket path is {len} bytes, a unix socket allows {}: {}",
             SUN_PATH_MAX - 1,
@@ -2683,7 +2683,7 @@ async fn serve_listener(
         .await
         .map_err(|error| {
             Diagnostic::builder(codes::DAEMON_001, Severity::Blocking)
-                .title("gRPC-Server abgebrochen")
+                .title("gRPC server aborted")
                 .why(format!(
                     "serving {} failed: {error}",
                     paths.socket.display()
@@ -2850,7 +2850,7 @@ mod tests {
         let error = Runtime::at(dir.path().join("d.sock"), DirOwner::User).unwrap_err();
 
         assert_eq!(error.code.as_str(), "DAEMON_004");
-        assert_eq!(error.title, "Socket-Verzeichnis nicht privat");
+        assert_eq!(error.title, "Socket directory not private");
         assert!(error.why.contains("0755"), "{}", error.why);
         assert!(error.why.contains("0700"), "{}", error.why);
         assert_eq!(
@@ -3051,7 +3051,7 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let error = free_socket(&socket, ADVICE_DAEMON_SOCKET).unwrap_err();
         assert_eq!(error.code.as_str(), "DAEMON_003");
-        assert_eq!(error.title, "Socket bereits belegt");
+        assert_eq!(error.title, "Socket already in use");
         assert!(error.why.contains("--socket"), "{}", error.why);
         assert!(socket.exists(), "a living socket is left alone");
 
@@ -3071,10 +3071,7 @@ mod tests {
         let error = Runtime::at(file.join("sub").join("d.sock"), DirOwner::User).unwrap_err();
 
         assert_eq!(error.code.as_str(), "DAEMON_004");
-        assert_eq!(
-            error.title,
-            "Laufzeitverzeichnis oder Socket nicht anlegbar"
-        );
+        assert_eq!(error.title, "Runtime directory or socket cannot be created");
         assert!(
             error.why.contains("create the runtime directory"),
             "{}",

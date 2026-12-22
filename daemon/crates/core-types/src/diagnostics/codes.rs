@@ -19,6 +19,13 @@ pub struct CodeInfo {
     /// Der Bereich in Kleinbuchstaben, zum Beispiel `sandbox`.
     pub area: &'static str,
     /// Der feste Teil der Meldung. Der veränderliche Teil ist `why`.
+    ///
+    /// Englisch wie `why` (GitHub #265): Titel und Grund eines Befunds
+    /// stehen in derselben Sprache. Die Kommandozeile übersetzt keinen von
+    /// beiden, und die App nimmt Titel und Grund aus ARB, wo sie den Code
+    /// kennt; wo nicht, bleiben beide Englisch. Die älteren deutschen Titel
+    /// sind seither die englischen ARB-Titel ihres Codes (`diag<CODE>Title`
+    /// in `app_en.arb`).
     pub title: &'static str,
     /// Anker in `docs/DIAGNOSTICS.md`, immer `#` plus Code in Kleinbuchstaben.
     pub docs_anchor: &'static str,
@@ -264,19 +271,19 @@ macro_rules! registry {
 
 registry! {
     /// Der Hintergrunddienst läuft nicht oder der Socket antwortet nicht.
-    DAEMON_001 => "daemon", "Hintergrunddienst nicht erreichbar", "#daemon_001",
+    DAEMON_001 => "daemon", "Background service not reachable", "#daemon_001",
         "Der Client findet keinen Socket oder kein Token unter dem Laufzeitpfad, oder die Verbindung dorthin scheitert. Oder Laufzeitverzeichnis und Token gehören nicht dem eigenen Konto, sind ein Symlink oder für Gruppe und Andere offen; dann liest der Client das Token nicht (HUM-212).",
         "Ohne Unit richtet `InstallService` sie ein (`humanitl daemon install`); mit der Unit aus `daemon install` startet `CopyCommand` sie (`systemctl --user start humanitld.service`), mit dem Paket (Dienst und Socket, nicht aus einem `AppImage`) seinen Socket (`systemctl --user start humanitld.socket`); liegen Paket und Unit des Nutzers zugleich da, verdeckt diese das Paket, und `InstallService` räumt es auf. `humanitld` im Vordergrund ist der Weg für die Fehlersuche und steht in der Dokumentation, nicht im Vorschlag (HUM-189). Bei offenen Rechten `CopyCommand` mit `chmod go-rwx`; bei fremdem Besitzer oder Symlink kein Fix. Nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Anmeldung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung.";
     /// Client und Hintergrunddienst sprechen unterschiedliche Fassungen der Proto-Datei.
-    DAEMON_002 => "daemon", "Proto-Version inkompatibel", "#daemon_002",
+    DAEMON_002 => "daemon", "Incompatible protocol version", "#daemon_002",
         "Der Hintergrunddienst meldet eine andere Hauptversion des Vertrags als die Kommandozeile spricht.",
         "`CopyCommand`: beide Seiten auf denselben Stand bringen.";
     /// Der Socket des Hintergrunddienstes ist bereits belegt (zweite Instanz oder verwaister Socket).
-    DAEMON_003 => "daemon", "Socket bereits belegt", "#daemon_003",
+    DAEMON_003 => "daemon", "Socket already in use", "#daemon_003",
         "Auf dem Socket lauscht schon ein Hintergrunddienst, oder eine verwaiste Datei liegt darauf.",
         "Kein Fix-Knopf: Der Text nennt die laufende Instanz und den Pfad.";
     /// Laufzeitverzeichnis oder Socket-Datei konnte nicht angelegt werden.
-    DAEMON_004 => "daemon", "Laufzeitverzeichnis oder Socket nicht anlegbar", "#daemon_004",
+    DAEMON_004 => "daemon", "Runtime directory or socket cannot be created", "#daemon_004",
         "Das Laufzeitverzeichnis fehlt, ist nicht privat, lässt sich nicht anlegen, oder der Socket-Pfad ist länger als `sun_path` erlaubt.",
         "Meist ohne Fix — der Text nennt Pfad und Grund; beim zu langen Pfad `SetEnv` für ein kürzeres `XDG_RUNTIME_DIR`. Gehört das Laufzeitverzeichnis einem anderen Konto oder ist es ein Symlink (HUM-212), ohne Fix; nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Anmeldung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung.";
     // HUM-044: `humanitl daemon install`. Der Befehl schreibt eine Datei auf
@@ -292,7 +299,7 @@ registry! {
     /// Vorschlag ist, sie beiseitezulegen (HUM-044). Dasselbe gilt, wenn das
     /// Paket seine Units mitbringt und eine fremde Datei unter
     /// `~/.config/systemd/user` sie verdeckt (HUM-211).
-    DAEMON_005 => "daemon", "Fremde Unit-Datei wird nicht überschrieben", "#daemon_005",
+    DAEMON_005 => "daemon", "A foreign unit file is not overwritten", "#daemon_005",
         "Unter dem Unit-Pfad liegt eine Datei, deren erste Zeile nicht die Marke von Humanitl trägt, oder etwas anderes als eine gewöhnliche Datei; mit dem Paket verdeckt sie dessen Unit. Oder die eigene Unit änderte sich zwischen Ansage und Verschieben (dann liegt sie womöglich unter `.bak`, der Befund sagt es).",
         "`CopyCommand`, das die fremde Datei unter einen freien Namen beiseitelegt (`mv -n -- … .bak`); ein `--force` gibt es mit Absicht nicht.";
     /// Die Unit-Datei ließ sich nicht schreiben.
@@ -302,7 +309,7 @@ registry! {
     /// `rename`, also bleibt im Fehlerfall entweder die alte Fassung stehen
     /// oder gar keine — nie eine halbe (HUM-044). Auch, wenn eine eigene
     /// ältere Unit sich nicht lesen oder beiseitelegen lässt (HUM-211).
-    DAEMON_006 => "daemon", "Unit-Datei nicht schreibbar", "#daemon_006",
+    DAEMON_006 => "daemon", "Unit file cannot be written", "#daemon_006",
         "Die Unit-Datei lässt sich nicht lesen, schreiben oder beiseitelegen (Rechte, Verzeichnis, Dateisystem, kein freier Name).",
         "`CopyCommand` mit dem Pfad, sonst der Verweis auf die Dokumentation.";
     /// Neben der laufenden Kommandozeile liegt kein `humanitld`.
@@ -311,7 +318,7 @@ registry! {
     /// dieses Pfades, nie aus `PATH` und nie aus einem Konfigurationswert: Was
     /// beim Anmelden startet, soll dieselbe Fassung sein wie das Programm, das
     /// die Unit geschrieben hat (HUM-044).
-    DAEMON_007 => "daemon", "humanitld liegt nicht neben humanitl", "#daemon_007",
+    DAEMON_007 => "daemon", "humanitld is not next to humanitl", "#daemon_007",
         "Neben der laufenden Kommandozeile liegt kein `humanitld`, das die Unit starten könnte — oder der eigene Pfad ist gar nicht zu ermitteln.",
         "`CopyCommand` mit `ls -l` auf den erwarteten Pfad; im zweiten Fall kein Fix.";
     /// systemd hat die geschriebene Unit nicht übernommen.
@@ -327,21 +334,21 @@ registry! {
     /// Kommandozeile, die sie geschrieben hat. Der Satz nennt dann beide
     /// Verzeichnisse, und der Vorschlag ist `systemctl --user show -p UnitPath`
     /// (HUM-217).
-    DAEMON_008 => "daemon", "systemd hat die Unit nicht übernommen", "#daemon_008",
+    DAEMON_008 => "daemon", "systemd did not take the unit", "#daemon_008",
         "`systemctl --user` hat die geschriebene Unit nicht übernommen oder nicht gestartet, oder die Unit wird aus einem anderen Verzeichnis geladen als dem, in das `humanitl` sie geschrieben hat.",
         "`CopyCommand` mit `systemctl --user status humanitld`, dem Aufruf, der sagt, was systemd stört; wird die Unit aus einem anderen Verzeichnis geladen, `systemctl --user show -p UnitPath`.";
 
     /// Das Token aus `$XDG_RUNTIME_DIR/humanitl/token` fehlt oder passt nicht.
-    IPC_001 => "ipc", "Ungültiges Token", "#ipc_001",
+    IPC_001 => "ipc", "Invalid token", "#ipc_001",
         "Das Session-Token fehlt, ist unlesbar oder passt nicht zu dem des Hintergrunddienstes.",
         "In der Kommandozeile `CopyCommand` mit `humanitld`, der das Token neu schreibt; im Hintergrunddienst ohne Fix.";
     /// `AllowEdited` kam für mehr als einen Flow; eine bearbeitete Anfrage gilt
     /// immer genau einem.
-    IPC_002 => "ipc", "AllowEdited nur für genau einen Flow", "#ipc_002",
+    IPC_002 => "ipc", "Sending an edited version needs exactly one request", "#ipc_002",
         "`AllowEdited` kam mit keiner oder mehr als einer Flow-Id.",
         "Kein Fix: Ein bearbeiteter Anfrage-Rumpf gehört zu genau einem Fluss.";
     /// Der Flow wartet nicht mehr; die Entscheidung kommt zu spät.
-    IPC_003 => "ipc", "Flow nicht mehr gehalten", "#ipc_003",
+    IPC_003 => "ipc", "Request no longer waits for a decision", "#ipc_003",
         "Der genannte Fluss wartet nicht mehr: entschieden, abgelaufen oder nie gehalten.",
         "Kein Fix: Die Warteschlange zeigt den aktuellen Stand.";
     /// Die `Decide`-Anfrage lässt sich so nicht ausführen: keine Flow-Id, keine
@@ -349,14 +356,14 @@ registry! {
     /// sich nicht lesen lässt oder über `limits.hold_body_cap_bytes` liegt. Der
     /// Grund steht im Befund. Fehlt die Entscheidung, wird sie nie zu `Allow`
     /// ergänzt.
-    IPC_004 => "ipc", "Decide-Anfrage ungültig", "#ipc_004",
+    IPC_004 => "ipc", "Invalid decision", "#ipc_004",
         "Eine `Decide`-Anfrage ist in sich widersprüchlich, etwa ohne Entscheidung oder mit unbekanntem Fluss.",
         "Kein Fix: Der Text nennt das Feld, das nicht stimmt.";
     /// Die `Rules`-Anfrage lässt sich so nicht ausführen: keine Operation, eine
     /// fehlende oder unlesbare Regel, eine unbekannte Regel-Id, oder der Hintergrunddienst
     /// läuft ohne Regelspeicher. Eine abgelehnte Anfrage ändert nichts
     /// (HUM-027).
-    IPC_005 => "ipc", "Rules-Anfrage ungültig", "#ipc_005",
+    IPC_005 => "ipc", "Invalid rules request", "#ipc_005",
         "Eine `Rules`-Anfrage verlangt etwas, das der Regelspeicher nicht tun kann, etwa eine mitgelieferte Regel zu löschen.",
         "Kein Fix: Der Text nennt die Regel und den Grund.";
     /// Den RPC gibt es, aber dieser Hintergrunddienst hat nicht, was er dafür braucht:
@@ -370,61 +377,61 @@ registry! {
     /// Sie bekäme keinen geordneten Abschied, sondern nur noch das `SIGKILL`
     /// am Ende des Hintergrunddienstes. Das ist kein `CLI_005`, denn es läuft nichts, was
     /// im Weg stünde.
-    IPC_006 => "ipc", "Fähigkeit in diesem Hintergrunddienst nicht verfügbar", "#ipc_006",
+    IPC_006 => "ipc", "Not available in this background service", "#ipc_006",
         "Dieser Hintergrunddienst hat die Fähigkeit nicht, nach der gefragt wurde — keine Sandbox, keine Aufzeichnung, keine Endpunkt-Probe; oder er endet gerade und startet deshalb keine Sandbox mehr.",
         "Kein Fix: Es ist eine Aussage über diesen Hintergrunddienst, nicht über die Anfrage. Endet er gerade, hilft ein neuer Start, sobald er wieder läuft.";
 
     /// `config.toml` ließ sich nicht lesen.
-    CONFIG_001 => "config", "Config-Datei ungültig", "#config_001",
+    CONFIG_001 => "config", "Invalid configuration file", "#config_001",
         "Eine Konfigurations- oder Profildatei ist nicht lesbar oder kein gültiges TOML.",
         "Meist ohne Fix — der Text nennt Datei und Parserfehler; beim Start `ChangeSetting` auf das Vorgabeprofil.";
     /// Ein Schlüssel steht nicht im Schema.
-    CONFIG_002 => "config", "Unbekannter Schlüssel", "#config_002",
+    CONFIG_002 => "config", "Unknown key", "#config_002",
         "Ein Schlüssel, ein Block oder ein Pfad steht in der Datei, den das Schema nicht kennt.",
         "`ChangeSetting` auf den ähnlichsten Schlüssel, wenn es einen gibt und `humanitl config set` den Wert dort nimmt (HUM-507); sonst ohne Fix.";
     /// Ein Wert liegt außerhalb des erlaubten Bereichs.
-    CONFIG_003 => "config", "Wert außerhalb des Bereichs", "#config_003",
+    CONFIG_003 => "config", "Value out of range", "#config_003",
         "Ein Wert liegt außerhalb seines Bereichs, hat den falschen Typ, ein Profil hat die falsche Form, oder das Profil aus dem Repository setzt einen Schlüssel, der ihm nicht gehört.",
         "`ChangeSetting` auf die Vorgabe, oder `-` für ein Feld ohne Vorgabe, wo es einen Schreibweg gibt und `humanitl config set` den Schlüssel kennt (HUM-507); beim Profil aus dem Repository bewusst keiner, ebenso bei einer Linker-Variablen in `sandbox.env` oder `[env]`: der Text nennt die Variable, die wegmuss.";
     /// `$XDG_RUNTIME_DIR` fehlt; ein Ersatzverzeichnis unter `/run/user` oder `$TMPDIR` wird genutzt (Info).
-    CONFIG_004 => "config", "Laufzeitverzeichnis ist ein Ersatz", "#config_004",
+    CONFIG_004 => "config", "Runtime directory is a fallback", "#config_004",
         "`XDG_RUNTIME_DIR` fehlt, und der Hintergrunddienst weicht auf ein geteiltes Verzeichnis aus.",
         "`SetEnv` für `XDG_RUNTIME_DIR`.";
     /// Ein veralteter Schlüssel ist in Gebrauch: als Alias, dann steht der
     /// kanonische Name im Befund (Info), oder ersatzlos entfallen, dann nennt
     /// der Befund das Issue und der Wert wird übergangen (Warning, HUM-101).
-    CONFIG_005 => "config", "Veralteter Schlüssel", "#config_005",
+    CONFIG_005 => "config", "Outdated key", "#config_005",
         "Ein Schlüssel steht in der Datei, der veraltet ist: entweder entfallen (`alias::RETIRED`) oder unter seinem alten Namen geschrieben.",
         "Beim alten Namen `ChangeSetting` auf den heutigen; beim entfallenen kein Fix — es gibt keinen Nachfolger, die Zeile wird gelöscht.";
     /// Alter und neuer Schlüssel sind gleichzeitig gesetzt; der kanonische gewinnt (Warning).
-    CONFIG_006 => "config", "Alter und neuer Schlüssel gesetzt", "#config_006",
+    CONFIG_006 => "config", "Old and new key both set", "#config_006",
         "Alter und neuer Name desselben Schlüssels stehen zugleich in der Datei.",
         "Kein Fix: Der Text nennt beide; der neue gilt.";
     /// Das Projekt-Profil liegt in einer Datei, die einem anderen Konto gehört (Warning, HUM-066).
-    CONFIG_007 => "config", "Profil aus dem Repository gehört einem anderen Konto", "#config_007",
+    CONFIG_007 => "config", "Profile from the repository belongs to another account", "#config_007",
         "Das Profil aus dem Repository gehört einem anderen Konto als dem, das den Hintergrunddienst fährt.",
         "Kein Fix: Es gilt weiter nur, was ein Projekt setzen darf.";
     /// Ein eigenes Profil verdeckt ein mitgeliefertes mit demselben Namen; die Datei gewinnt (Info, HUM-066).
-    CONFIG_008 => "config", "Eigenes Profil verdeckt ein mitgeliefertes", "#config_008",
+    CONFIG_008 => "config", "Your profile hides a bundled one", "#config_008",
         "Ein eigenes Profil verdeckt ein mitgeliefertes gleichen Namens und weicht davon ab.",
         "`CopyCommand`, um beide zu vergleichen.";
     /// Das Projekt-Profil nennt ein Profil, das nicht gilt: ein Projekt darf nur ein
     /// mitgeliefertes wählen, und die Kommandozeile geht vor (Warning, HUM-066).
-    CONFIG_009 => "config", "Profilwunsch des Projekts gilt nicht", "#config_009",
+    CONFIG_009 => "config", "The project's profile choice does not apply", "#config_009",
         "Das Projekt wünscht ein Profil, das es nicht wählen darf; ein anderes gilt.",
         "`CopyCommand`, das den Wunsch des Projekts als Kommandozeilen-Schalter setzt — die Entscheidung bleibt beim Menschen.";
     /// `resolver.test_ca` zeigt auf eine Datei, aus der sich kein Zertifikat lesen
     /// lässt: sie fehlt, ist unlesbar oder enthält keinen PEM-Block. Mit
     /// `--allow-test-ca` startet der Hintergrunddienst dann nicht, statt still nichts zu
     /// vertrauen (Error, HUM-087).
-    CONFIG_010 => "config", "Test-Wurzel nicht verwendbar", "#config_010",
+    CONFIG_010 => "config", "Test root not usable", "#config_010",
         "`resolver.test_ca` zeigt auf etwas, das keine brauchbare Wurzel ist.",
         "`CopyCommand` zum Prüfen der Datei.";
     /// Flag und Schlüssel passen nicht zusammen: `resolver.test_ca` ist gesetzt,
     /// aber der Hintergrunddienst läuft ohne `--allow-test-ca` (die Wurzel gilt nicht), oder
     /// das Flag steht ohne den Schlüssel (es bewirkt nichts). Beide Hälften
     /// gehören zusammen (Warning, HUM-087).
-    CONFIG_011 => "config", "Test-Wurzel ohne Flag oder Flag ohne Test-Wurzel", "#config_011",
+    CONFIG_011 => "config", "Test root and its flag do not match", "#config_011",
         "Test-Wurzel ohne Flag oder Flag ohne Test-Wurzel: die beiden gehören zusammen.",
         "Fehlt das Flag, `CopyCommand` mit dem Start samt `--allow-test-ca`; fehlt der Schlüssel, kein Fix, der Text nennt ihn mit einem Beispiel für den Pfad (HUM-507).";
     /// `resolver.test_ca` trägt keinen absoluten Pfad. Ein relativer würde gegen
@@ -433,7 +440,7 @@ registry! {
     /// dem Lesen (Error, HUM-087), seit HUM-562 schon beim Laden der
     /// Konfiguration, mit und ohne `--allow-test-ca`, und damit auch von
     /// `humanitl config set`.
-    CONFIG_012 => "config", "Test-Wurzel ohne absoluten Pfad", "#config_012",
+    CONFIG_012 => "config", "Test root without an absolute path", "#config_012",
         "`resolver.test_ca` ist kein absoluter Pfad und hinge damit am Startverzeichnis des Hintergrunddienstes; schon das Laden der Konfiguration und `humanitl config set` lehnen ihn ab.",
         "Kein Fix: Der Text verlangt einen absoluten Pfad und nennt ein Beispiel; den Pfad kennt nur der Mensch (HUM-507).";
     /// Es wurde kein Projektordner gewählt. Der Agent arbeitet in genau einem
@@ -450,109 +457,109 @@ registry! {
     /// des Hintergrunddienstes ist. Er steht trotzdem hier, damit Anwendung und
     /// `docs/DIAGNOSTICS.md` denselben Titel und denselben Anker nennen — wer
     /// den erhebenden Pfad im Hintergrunddienst sucht, sucht vergeblich.
-    CONFIG_013 => "config", "Kein Projektordner gewählt", "#config_013",
+    CONFIG_013 => "config", "No project folder chosen", "#config_013",
         "Niemand hat einen Projektordner gewählt; der Client meldet es, nicht der Hintergrunddienst.",
         "Kein Fix-Knopf: Der Ordner wird im Setup gewählt.";
 
     /// `bwrap` ist nicht installiert oder liegt nicht im Pfad.
-    SANDBOX_001 => "sandbox", "bwrap nicht gefunden", "#sandbox_001",
+    SANDBOX_001 => "sandbox", "Sandbox tool not found", "#sandbox_001",
         "`bwrap` liegt nicht im `PATH` des Hintergrunddienstes.",
         "`CopyCommand` mit dem Installationsbefehl.";
     /// Die gefundene `bwrap`-Version kann nicht alles, was das Profil verlangt.
-    SANDBOX_002 => "sandbox", "bwrap-Version zu alt", "#sandbox_002",
+    SANDBOX_002 => "sandbox", "Sandbox tool too old", "#sandbox_002",
         "Das gefundene `bwrap` ist älter als die Mindestversion des Starters.",
         "`CopyCommand` mit dem Installationsbefehl.";
     /// Der Kernel erlaubt keine unprivilegierten User-Namespaces.
-    SANDBOX_003 => "sandbox", "User-Namespaces nicht erlaubt", "#sandbox_003",
+    SANDBOX_003 => "sandbox", "User namespaces not allowed", "#sandbox_003",
         "Unprivilegierte User-Namespaces sind auf diesem Kernel abgeschaltet.",
         "`CopyCommand` mit dem `sysctl`-Aufruf.";
     /// Eine der drei Garantien ließ sich in der laufenden Sandbox nicht zeigen.
-    SANDBOX_004 => "sandbox", "Isolation-Check fehlgeschlagen", "#sandbox_004",
+    SANDBOX_004 => "sandbox", "Isolation check failed", "#sandbox_004",
         "Der Isolations-Check ist fehlgeschlagen; welche der drei Garantien, sagt sein eigener Code.",
         "Kein Fix: Der Start wird abgebrochen.";
     /// Der Projektordner ist nicht beschreibbar, obwohl `work_mode = "rw"` gilt.
-    SANDBOX_005 => "sandbox", "Projektordner nicht beschreibbar", "#sandbox_005",
+    SANDBOX_005 => "sandbox", "Project folder not writable", "#sandbox_005",
         "Der Projektordner fehlt, ist kein Verzeichnis, ist kein absoluter Pfad, oder er ist bei `rw` nicht beschreibbar.",
         "Beim nicht beschreibbaren Ordner `RemountReadOnly`; sonst kein Fix.";
     /// Ein Mount im Profil zeigt auf eine Host-Quelle, die nie in die Sandbox darf.
-    SANDBOX_006 => "sandbox", "Mount verboten", "#sandbox_006",
+    SANDBOX_006 => "sandbox", "Mount not allowed", "#sandbox_006",
         "Ein Profil, der Proxy-Socket oder ein Agent-Adapter will einen Pfad einhängen, den die Mount-Regeln verbieten.",
         "Beim Projektordner `EditSetting` auf `sandbox.work_dir` (bis HUM-507 ein `ChangeSetting` mit leerem Wert), die Oberfläche bietet die Ordnerauswahl an; sonst kein Fix, der Text nennt Pfad und Regel.";
     /// Eine Bridge im Profil hat eine Richtung, die es nicht gibt.
-    SANDBOX_007 => "sandbox", "Bridge-Richtung unbekannt", "#sandbox_007",
+    SANDBOX_007 => "sandbox", "Unknown bridge direction", "#sandbox_007",
         "Ein Profil nennt eine Brücken-Richtung, die es nicht gibt.",
         "Kein Fix: Erlaubt ist heute nur `in`.";
     /// Die Argumentliste des Starters hat nicht die von HUM-010 erzeugte Form.
-    SANDBOX_010 => "sandbox", "Argumentliste des Starters unerwartet", "#sandbox_010",
+    SANDBOX_010 => "sandbox", "Unexpected launcher arguments", "#sandbox_010",
         "Die Argumentliste des Starters passt nicht zu dem, was der Launcher erwartet.",
         "`ChangeSetting` auf ein Profil, dessen Argumentliste passt; im Escape-Starter ohne Fix.";
     /// Platzhalter für Socket, CA oder Shim konnten nicht angelegt werden.
-    SANDBOX_011 => "sandbox", "Platzhalter nicht anlegbar", "#sandbox_011",
+    SANDBOX_011 => "sandbox", "Placeholder cannot be created", "#sandbox_011",
         "Ein Platzhalter oder Verzeichnis für die Session lässt sich nicht anlegen, oder der Schnappschuss des Projekts kann nicht gelesen werden.",
         "Meist ohne Fix — der Text nennt Pfad und Fehler; fehlt der Shim, `CopyCommand` zum Bauen.";
     /// Die Kommandozeile des Starters ist ungültig.
-    SANDBOX_012 => "sandbox", "Kommandozeile des Starters ungültig", "#sandbox_012",
+    SANDBOX_012 => "sandbox", "Invalid launcher command line", "#sandbox_012",
         "Die Kommandozeile des Starters ist ungültig, ein Plan wurde zweimal gestartet, oder der wartende Thread ist gescheitert.",
         "Kein Fix: Der Fehler liegt im Starter oder im Plan, nicht in einer Einstellung.";
     /// Isolation-Check: der Shim hat keinen Prüfbericht geliefert.
-    SANDBOX_013 => "sandbox", "Isolation-Check ohne Bericht", "#sandbox_013",
+    SANDBOX_013 => "sandbox", "Isolation check without a report", "#sandbox_013",
         "Der Shim hat keinen vollständigen Bericht geliefert; die drei Garantien sind damit unbelegt.",
         "Kein Fix: Der Start wird abgebrochen.";
     /// Isolation-Check 1 fehlgeschlagen: ein Netzwerk-Interface außer `lo` existiert.
-    SANDBOX_014 => "sandbox", "Isolation-Check 1: Netzwerk-Interface vorhanden", "#sandbox_014",
+    SANDBOX_014 => "sandbox", "Isolation check 1: a network interface exists", "#sandbox_014",
         "Check 1: In der Sandbox steht mehr als `lo` als Netzwerkschnittstelle.",
         "Kein Fix: Der Hintergrunddienst beendet die Sandbox.";
     /// Isolation-Check 2 fehlgeschlagen: mehr als ein Socket erreichbar.
-    SANDBOX_015 => "sandbox", "Isolation-Check 2: mehr als eine Tür", "#sandbox_015",
+    SANDBOX_015 => "sandbox", "Isolation check 2: more than one socket", "#sandbox_015",
         "Check 2: In der Sandbox steht mehr als der eine erlaubte Unix-Socket.",
         "Kein Fix: Der Hintergrunddienst beendet die Sandbox.";
     /// Isolation-Check 3 fehlgeschlagen: seccomp nicht aktiv oder Familien nicht gesperrt.
-    SANDBOX_016 => "sandbox", "Isolation-Check 3: seccomp unwirksam", "#sandbox_016",
+    SANDBOX_016 => "sandbox", "Isolation check 3: seccomp not in effect", "#sandbox_016",
         "Check 3: Der seccomp-Filter ist nicht aktiv oder lässt zu viel durch.",
         "Kein Fix: Der Hintergrunddienst beendet die Sandbox.";
     /// Eine Pflicht-Maske oder eine andere Maske unter `/work` wurde per
     /// `mounts.unmask` freigegeben; der Agent kann die Datei lesen und
     /// beschreiben (Warning, HUM-043).
-    SANDBOX_020 => "sandbox", "Maskierter Pfad freigegeben", "#sandbox_020",
+    SANDBOX_020 => "sandbox", "Masked path released", "#sandbox_020",
         "Ein Profil hebt eine Maske auf; der Agent darf den Pfad lesen und schreiben.",
         "Kein Fix: Es ist eine Aussage über das gewählte Profil.";
     /// Der Kernel kennt `openat2` nicht; der Lauf über das Projektverzeichnis
     /// nimmt den Weg über `openat` je Bestandteil (Info, HUM-043).
-    SANDBOX_021 => "sandbox", "Kernel ohne openat2", "#sandbox_021",
+    SANDBOX_021 => "sandbox", "Kernel without openat2", "#sandbox_021",
         "Der Kernel kennt `openat2` nicht; der Projektordner wird mit `openat` und `O_NOFOLLOW` gelesen.",
         "Kein Fix: Die Prüfung läuft, nur langsamer und mit weniger Garantie.";
     /// Der Agent hat einen Symlink angelegt, dessen Ziel außerhalb von `/work`
     /// liegt (Warning, HUM-043).
-    SANDBOX_022 => "sandbox", "Symlink zeigt aus dem Projekt hinaus", "#sandbox_022",
+    SANDBOX_022 => "sandbox", "Symlink points out of the project", "#sandbox_022",
         "Der Agent hat einen Symlink angelegt, der aus dem Projekt hinauszeigt.",
         "Kein Fix: Der Bericht nennt Ziel und Quelle.";
     /// Im Diff des Sandbox-Laufs stecken mögliche Geheimnisse (Warning,
     /// HUM-043).
-    SANDBOX_023 => "sandbox", "Mögliche Geheimnisse im Projekt", "#sandbox_023",
+    SANDBOX_023 => "sandbox", "Possible secrets in the project", "#sandbox_023",
         "Im Projekt stehen nach der Session Zeichenketten, die wie Geheimnisse aussehen.",
         "Kein Fix: Der Bericht nennt Datei und Fundzahl.";
     /// Ein Budget hat gegriffen: Der Schnappschuss des Projektverzeichnisses
     /// ist unvollständig (Info, HUM-043).
-    SANDBOX_024 => "sandbox", "Schnappschuss abgeschnitten", "#sandbox_024",
+    SANDBOX_024 => "sandbox", "Snapshot cut short", "#sandbox_024",
         "Ein Budget hat den Schnappschuss des Projekts vorzeitig beendet.",
         "Kein Fix: Der Bericht sagt, welcher Teil gekürzt ist.";
     /// Der Agent hat unter einem Pfad geschrieben, den das Profil überdeckt,
     /// den es aber im Projekt nicht gab: Ohne vorhandenen Mountpoint hängt
     /// `bwrap` kein `tmpfs` und keine Maske darüber (Warning, HUM-043).
-    SANDBOX_025 => "sandbox", "Ohne Maske ins Projekt geschrieben", "#sandbox_025",
+    SANDBOX_025 => "sandbox", "Written into the project without a mask", "#sandbox_025",
         "Der Agent hat unter einen maskierten Pfad geschrieben, der im Projekt nicht existierte.",
         "Kein Fix: Der Bericht nennt die Dateien.";
     /// Der Lauf hat eine Datei hinterlassen, die dieser Rechner von selbst
     /// ausführt: ein Git-Hook, ein `Makefile`, ein `package.json` mit
     /// `postinstall`, eine Workflow-Datei. Nicht geblockt, sondern gelistet
     /// (Warning, HUM-043).
-    SANDBOX_026 => "sandbox", "Datei im Projekt, die der Rechner ausführt", "#sandbox_026",
+    SANDBOX_026 => "sandbox", "A file in the project that this computer runs", "#sandbox_026",
         "Der Agent hat Dateien geschrieben, die dieser Rechner von sich aus ausführt (Hooks, Build-Dateien).",
         "Kein Fix: Der Bericht nennt die erste davon.";
     /// Zu dieser Sandbox-Kennung liegt keine Zusammenfassung vor: Der Lauf ist
     /// älter als die Aufzeichnung, endete ohne Zusammenfassung, oder die
     /// Kennung gehört zu keinem Lauf dieses Rechners (Error, HUM-043).
-    SANDBOX_027 => "sandbox", "Keine Zusammenfassung zu dieser Session", "#sandbox_027",
+    SANDBOX_027 => "sandbox", "No summary for this session", "#sandbox_027",
         "Zu dieser Sandbox ist keine Zusammenfassung aufgezeichnet.",
         "Kein Fix: Entweder lief sie hier nie, oder die Session hat keine hinterlassen.";
     /// Der Lauf hat Dateien geändert, in die der Fundscan nicht gesehen hat:
@@ -560,16 +567,16 @@ registry! {
     /// wurde nichts gefunden, weil in ihnen nichts gesucht wurde — wie groß
     /// eine Datei ist und welche Rechte sie trägt, bestimmt der Agent
     /// (Warning, HUM-043).
-    SANDBOX_028 => "sandbox", "Geänderte Datei nicht durchsucht", "#sandbox_028",
+    SANDBOX_028 => "sandbox", "Changed file not scanned", "#sandbox_028",
         "Geänderte Dateien wurden nicht nach Geheimnissen durchsucht, weil ein Budget zuschlug.",
         "Kein Fix: Der Bericht nennt Zahl und erste Datei.";
 
     /// Der Body ist größer als `limits.hold_body_cap_bytes`.
-    PROXY_001 => "proxy", "Body über Cap", "#proxy_001",
+    PROXY_001 => "proxy", "Body over the limit", "#proxy_001",
         "Reserviert für einen Rumpf über der Grenze, bis zu der Humanitl ihn hält oder aufzeichnet. Heute baut diesen Befund niemand: Die Grenzen aus `limits.*` greifen ohne eigene Meldung, gekürzt wird mit Vermerk am Fluss.",
         "Kein Fix: Solange nichts den Code baut, erscheint er nirgends.";
     /// Der `Host`-Header widerspricht dem Ziel des TLS-Handschlags.
-    PROXY_002 => "proxy", "Authority-Mismatch", "#proxy_002",
+    PROXY_002 => "proxy", "Target mismatch", "#proxy_002",
         "Ziel des `CONNECT`, SNI und `Host` beziehungsweise `:authority` passen nicht zusammen (Domain Fronting).",
         "Kein Fix: Die Anfrage wird blockiert.";
     /// Die Verbindung zum Ziel scheiterte (Auflösung, TCP, TLS, private Adresse
@@ -579,18 +586,18 @@ registry! {
     /// Scheitert der TLS-Handschlag daran, dass das Zertifikat des Ziels von
     /// einer Stelle stammt, der dieser Rechner nicht vertraut, steht der Befund
     /// am Fluss, mit dieser Ursache im `why` und dem nächsten Schritt (HUM-257).
-    PROXY_003 => "proxy", "Upstream-Verbindung fehlgeschlagen", "#proxy_003",
+    PROXY_003 => "proxy", "Upstream connection failed", "#proxy_003",
         "Die Verbindung zum Ziel kommt nicht zustande, oder es ist keine Adresse angeheftet. Am Fluss: das Zertifikat des Ziels stammt von einer Stelle, der dieser Rechner nicht vertraut.",
         "Bei unbekannter Stelle `CopyCommand` mit `sudo update-ca-certificates` (die CA vorher als `.crt` nach `/usr/local/share/ca-certificates/`), bei `tls.trust_system_store = false` `ChangeSetting` auf `true`; sonst kein Fix, der Text nennt Ziel und Ursache.";
     /// Der Zustandsautomat hat einen Übergang abgelehnt, den der Proxy versucht
     /// hat: ein Fehler im Hintergrunddienst, kein Zustand des Clients. Der Flow wird
     /// fail-closed mit `Block` beendet und der Befund geht in den Ereignisstrom
     /// (HUM-016).
-    PROXY_005 => "proxy", "Ungültiger Übergang im Flow", "#proxy_005",
+    PROXY_005 => "proxy", "Invalid state change of a request", "#proxy_005",
         "Ein Fluss soll einen Übergang nehmen, den sein Zustand nicht erlaubt.",
         "Kein Fix: Die Anfrage wird blockiert statt in einem unklaren Zustand fortgesetzt.";
     /// Der Client verlangt HTTP/2; in M1 bietet der Proxy nur `http/1.1` an.
-    PROXY_007 => "proxy", "HTTP/2 nicht verfügbar", "#proxy_007",
+    PROXY_007 => "proxy", "HTTP/2 not available", "#proxy_007",
         "Reserviert für den Fall, dass HTTP/2 nach oben verlangt, aber nicht verfügbar ist. Heute baut ihn niemand — der Proxy spricht nach oben HTTP/1.1, und `experimental.h2_upstream` hat keinen Leser im Weg dorthin (HUM-108).",
         "Kein Fix: Der Code wartet auf den Weg, den er beschreiben soll.";
     /// Die aufgelöste Zieladresse liegt in einem privaten Netz (RFC 1918,
@@ -615,19 +622,19 @@ registry! {
     /// Antwort an den Client und nie in einer Kopfzeile: Die Sandbox hat keinen
     /// Resolver, und die Zuordnung von Name zu privater Adresse wäre für den
     /// Agenten neue Information über das lokale Netz.
-    PROXY_008 => "proxy", "Private Zieladresse abgelehnt", "#proxy_008",
+    PROXY_008 => "proxy", "Private target address refused", "#proxy_008",
         "Das Ziel löst auf eine private Adresse auf, und keine Regel erlaubt das.",
         "`AddRule` mit `allow_private` für genau diesen Host.";
 
     /// Der Client vertraut der mitgelieferten CA nicht.
-    TLS_001 => "tls", "Client hat Humanitl-CA abgelehnt", "#tls_001",
+    TLS_001 => "tls", "Client refused the Humanitl CA", "#tls_001",
         "Ein Client in der Sandbox hat die Humanitl-CA abgelehnt (`unknown_ca` oder `bad_certificate`).",
         "`SetEnv` mit der CA-Variablen, die dieses Werkzeug liest.";
     /// Ein Client in der Sandbox bricht den TLS-Handschlag zu demselben Host
     /// wiederholt ab (dreimal in zehn Sekunden), ohne einen Alert zu schicken,
     /// der die CA nennt. Das deutet auf Certificate Pinning oder auf ein
     /// Werkzeug, das die CA-Umgebungsvariablen nicht liest (HUM-045).
-    TLS_002 => "tls", "Client bricht den Handschlag wiederholt ab", "#tls_002",
+    TLS_002 => "tls", "Client keeps aborting the handshake", "#tls_002",
         "Ein Client bricht den Handschlag zu demselben Host wiederholt ab.",
         "`AddRule`: den Host blocken, damit der Agent schnell scheitert statt zu hängen.";
     /// Der Client hat im `ClientHello` keinen Namen genannt (keine SNI),
@@ -643,15 +650,15 @@ registry! {
     /// und es werden meist mehrere. Der Proxy schickt ihn deshalb mit
     /// `flow_id = None` in den Ereignisstrom. Wer `DiagnosticScope` baut
     /// (HUM-068), trägt hier `Session` ein und nicht `Flow`.
-    TLS_003 => "tls", "Client ohne SNI", "#tls_003",
+    TLS_003 => "tls", "Client without SNI", "#tls_003",
         "Ein Client hat ohne SNI verbunden; nichts bindet den Handschlag dann an den Host des Tunnels.",
         "Kein Fix: Die Verbindung wird abgewiesen, weil ihre Anfragen keinem Ziel zuzuordnen wären.";
     /// Das CA-Verzeichnis oder eine Datei darin ließ sich nicht anlegen, schreiben oder umbenennen (HUM-014).
-    TLS_004 => "tls", "CA-Verzeichnis nicht beschreibbar", "#tls_004",
+    TLS_004 => "tls", "CA directory not writable", "#tls_004",
         "Das CA-Verzeichnis ist nicht beschreibbar.",
         "`CopyCommand` mit dem Pfad.";
     /// `ca.key` oder `ca.crt` fehlt, ist unlesbar, passt nicht zusammen oder hat unsichere Rechte (HUM-014).
-    TLS_005 => "tls", "CA-Dateien unbrauchbar", "#tls_005",
+    TLS_005 => "tls", "CA files unusable", "#tls_005",
         "Die CA-Dateien sind unbrauchbar: Zertifikat oder Schlüssel lassen sich nicht lesen.",
         "Bei verdorbenem Material `CopyCommand`, das das CA-Verzeichnis löscht, damit es neu entsteht; sonst kein Fix.";
 
@@ -664,7 +671,7 @@ registry! {
     /// Durchreiche freigab, an Name, Verbindung, TLS oder Frist scheitert: Er
     /// steht dann als Fehler in `SandboxEvent.Status.llm`, bis wieder eine
     /// Durchreiche eine Antwort bekommt (HUM-251).
-    LLM_001 => "llm", "LLM-Endpoint nicht erreichbar", "#llm_001",
+    LLM_001 => "llm", "LLM endpoint not reachable", "#llm_001",
         "Der Endpunkt antwortet nicht, löst nicht auf, die Frist läuft ab, oder sein Zertifikat stammt von einer Stelle, der dieser Rechner nicht vertraut.",
         "Bei der Probe `CopyCommand` mit einem `curl`, das dasselbe versucht; bei unbekannter Stelle wie `PROXY_003`. In der Session `ChangeSetting` auf `llm.endpoint` mit der geltenden Adresse, ohne sie `EditSetting` auf das Feld (HUM-507).";
     /// Der LLM-Endpunkt antwortet, verlangt aber eine Anmeldung (`401` oder
@@ -679,28 +686,28 @@ registry! {
     /// wiederverwendet: bis HUM-039 hat sie kein Codepfad je ausgegeben, es
     /// gibt also keine ältere Meldung, keinen Screenshot und keine Zeile in
     /// `audit.jsonl`, die etwas anderes bedeuten könnte.
-    LLM_002 => "llm", "LLM-Endpoint verlangt eine Anmeldung", "#llm_002",
+    LLM_002 => "llm", "LLM endpoint asks for a login", "#llm_002",
         "Der Endpunkt verlangt eine Anmeldung (`401` oder `403`), ohne Schlüssel oder mit einem, den er ablehnt.",
         "`EditSetting` auf `llm.api_key_ref` (bis HUM-507 ein `ChangeSetting` mit leerem Wert): in der Oberfläche ein Knopf, der die Einstellungen am Feld „Zugangsschlüssel“ öffnet; auf der Kommandozeile `humanitl llm key set`.";
     /// Die Verbindung steht, aber die Modellliste des Endpunkts antwortet
     /// nicht als bekannte API (an der Wurzel eines Servers zuvor auch
     /// `/api/tags` nicht). Meist zeigt die Adresse auf eine Oberfläche statt
     /// auf die Basis der API (HUM-039, HUM-261).
-    LLM_003 => "llm", "LLM-Endpoint antwortet nicht als bekannte API", "#llm_003",
+    LLM_003 => "llm", "LLM endpoint is not a known API", "#llm_003",
         "Die Verbindung steht, aber die Modellliste des Endpunkts antwortet nicht als bekannte API.",
         "`ChangeSetting` auf die Basis-Adresse der OpenAI-kompatiblen API.";
 
     /// `rules.yaml` ließ sich nicht lesen: die Datei fehlt, ist nicht lesbar,
     /// ist kein gültiges YAML oder passt nicht zum Schema. Der Befund nennt
     /// `Zeile:Spalte` und den Feldpfad.
-    RULES_001 => "rules", "Regel-Datei ungültig", "#rules_001",
+    RULES_001 => "rules", "Invalid rules file", "#rules_001",
         "Die Regeldatei ist unlesbar, kein gültiges YAML, oder eine Regel überlebt den Umlauf nicht.",
         "Kein Fix: Der Text nennt die Stelle.";
     /// Ein Host-Muster sieht nach einem Fehler oder nach Täuschung aus: ein
     /// Punycode-Literal (`xn--`), das ein anderer Name sein könnte als der
     /// gemeinte, oder eine IP-Adresse an der Stelle eines Host-Globs. Das ist
     /// eine Warnung; die Regel bleibt gültig (HUM-022).
-    RULES_002 => "rules", "Host-Muster verdächtig (xn--, IP in Host-Glob)", "#rules_002",
+    RULES_002 => "rules", "Suspicious host pattern", "#rules_002",
         "Ein Host-Muster sieht verdächtig aus: eine IP im Glob oder ein `xn--`-Label.",
         "Kein Fix: Der Text nennt die Schreibweise, die wirklich passt.";
     // RULES_004 bleibt frei: `backlog/sprint-2.md` führt darunter die Warnung
@@ -710,27 +717,27 @@ registry! {
     /// Ein Host-Muster ließ sich nicht lesen: ein Stern steht nicht als ganzes
     /// Label (`*foo.com`), ein Label ist leer (`foo..com`) oder das Muster ist
     /// kein Host, kein Glob und keine Adresse (HUM-022).
-    RULES_003 => "rules", "Host-Muster ungültig", "#rules_003",
+    RULES_003 => "rules", "Invalid host pattern", "#rules_003",
         "Ein Host-Muster ist ungültig und passt auf nichts.",
         "Kein Fix: Der Text nennt den Fehler im Muster.";
     /// Ein Pfadmuster ließ sich nicht übersetzen: der reguläre Ausdruck hinter
     /// `~` ist ungültig oder überschreitet die Größengrenze, oder der Glob ist
     /// kein gültiges Muster (HUM-022).
-    RULES_005 => "rules", "Pfadmuster ungültig", "#rules_005",
+    RULES_005 => "rules", "Invalid path pattern", "#rules_005",
         "Ein Pfadmuster ist ungültig, etwa ohne führenden Schrägstrich.",
         "Kein Fix: Der Text nennt die Form, die gilt.";
     /// `version` fehlt in `rules.yaml` oder ist nicht `1`.
-    RULES_006 => "rules", "Version der Regel-Datei unbekannt", "#rules_006",
+    RULES_006 => "rules", "Unknown rules file version", "#rules_006",
         "Die Regeldatei nennt eine Version, die es nicht gibt.",
         "Kein Fix: Es gibt genau eine Version.";
     /// Zwei Regeln tragen dieselbe `id`.
-    RULES_007 => "rules", "Doppelte Regel-Id", "#rules_007",
+    RULES_007 => "rules", "Duplicate rule id", "#rules_007",
         "Zwei Regeln tragen dieselbe Id.",
         "Kein Fix: Jede Regel braucht ihre eigene.";
     /// Eine Regel erlaubt mehr, als sie vermutlich soll: `host: "**"` ohne
     /// weitere Einschränkung zusammen mit `action: allow` hebt die Moderation
     /// für jeden DNS-Host auf. Das ist eine Warnung, keine Ablehnung.
-    RULES_008 => "rules", "Regel wirkt zu breit", "#rules_008",
+    RULES_008 => "rules", "Rule is too broad", "#rules_008",
         "Eine Regel wirkt so breit, dass sie mehr erlaubt, als der Mensch vermutlich meint.",
         "Kein Fix: Der Text nennt, worauf sie zusätzlich passt.";
     /// `rules.yaml` ließ sich nicht schreiben: das Verzeichnis fehlt, die
@@ -738,27 +745,27 @@ registry! {
     /// unangetastet, weil der Regelsatz erst in eine Nebendatei geht und dann
     /// umbenannt wird; die Änderung gilt deshalb auch im Speicher nicht
     /// (HUM-027).
-    RULES_009 => "rules", "Regel-Datei nicht schreibbar", "#rules_009",
+    RULES_009 => "rules", "Rules file not writable", "#rules_009",
         "Die Regeldatei lässt sich nicht schreiben; der Satz auf der Platte bleibt unverändert.",
         "Kein Fix: Der Text nennt Pfad und Grund.";
     /// Eine mitgelieferte Regel (`bundled: true`) soll gelöscht oder geändert
     /// werden. Mitgelieferte Regeln gehören nicht dem Nutzer; wer sie
     /// aufheben will, legt davor eine eigene Regel mit demselben Muster an
     /// (HUM-027).
-    RULES_010 => "rules", "Mitgelieferte Regel ist unveränderlich", "#rules_010",
+    RULES_010 => "rules", "Bundled rule cannot be changed", "#rules_010",
         "Eine mitgelieferte Regel soll geändert oder gelöscht werden.",
         "Kein Fix: Mitgelieferte Regeln werden deaktiviert, nicht entfernt.";
     /// Der Regelsatz wurde aus `rules.yaml` neu geladen. Der Befund nennt,
     /// was sich dabei geändert hat; er ist eine Information, kein Fehler
     /// (HUM-027).
-    RULES_011 => "rules", "Regelsatz neu geladen", "#rules_011",
+    RULES_011 => "rules", "Rules reloaded", "#rules_011",
         "Der Regelsatz wurde neu geladen; die Zahl der Regeln steht im Text.",
         "Kein Fix: Es ist eine Meldung, kein Fehler.";
     /// Der Probelauf konnte die aufgezeichneten Flows nicht lesen. Die
     /// Antwort trägt dann keine Treffer und keine geprüfte Zeile; ohne diesen
     /// Befund läse der Regel-Bildschirm eine gezählte Null, hinter der man
     /// Grün vermuten könnte (`backlog/CONVENTIONS.md` 4.13, HUM-033).
-    RULES_012 => "rules", "Probelauf konnte die Aufzeichnung nicht lesen", "#rules_012",
+    RULES_012 => "rules", "Dry run could not read the recording", "#rules_012",
         "Der Probelauf fand keine Aufzeichnung, gegen die er die Regel prüfen könnte.",
         "Kein Fix: Ohne Verkehr gibt es nichts zu prüfen.";
 
@@ -766,7 +773,7 @@ registry! {
     /// oder eines seiner Muster nicht übersetzen. Das ist ein Fehler im
     /// Hintergrunddienst, kein Zustand der Anfrage: ohne Regel-Set gibt es keine Suche
     /// nach Secrets, und die Suche wird nicht stillschweigend übersprungen.
-    FINDINGS_001 => "findings", "Detektor-Regeln unbrauchbar", "#findings_001",
+    FINDINGS_001 => "findings", "Detector rules unusable", "#findings_001",
         "Das eingebaute Regelwerk der Detektoren ist unbrauchbar; das ist ein Fehler im Bau.",
         "Kein Fix: Der Text nennt die Datei und den Parserfehler.";
     /// Die Anfrage wurde nur teilweise durchsucht: der Body liegt über
@@ -774,7 +781,7 @@ registry! {
     /// `limits.max_decompress_ratio`, oder der Body trägt eine Kodierung, für
     /// die es keinen Entpacker gibt, beziehungsweise einen beschädigten Strom.
     /// Angezeigte Funde sind dann unvollständig.
-    FINDINGS_002 => "findings", "Scan unvollständig", "#findings_002",
+    FINDINGS_002 => "findings", "Scan incomplete", "#findings_002",
         "Der Scan war unvollständig: Der Rumpf war größer als die Vorschau-Grenze oder das Entpacken lief gegen die Verhältnis-Grenze.",
         "`ChangeSetting` auf `limits.preview_cap_bytes` beziehungsweise `limits.max_decompress_ratio`.";
     /// In der Notiz, die ein Mensch beim Blocken an den Agenten gerichtet hat,
@@ -787,7 +794,7 @@ registry! {
     /// Eine Warnung, keine Sperre: Die Notiz ist der Wille des Menschen, und
     /// wer ein Geheimnis darin abschicken will, darf das. Die Entscheidung
     /// fällt unverändert.
-    FINDINGS_003 => "findings", "Fund in einer Notiz", "#findings_003",
+    FINDINGS_003 => "findings", "Finding in a note", "#findings_003",
         "In der Notiz an den Agenten steckt ein möglicher Geheimniswert; sie geht trotzdem hinaus.",
         "Kein Fix: Die Entscheidung steht. Wer den Wert nicht senden will, blockt erneut mit einer anderen Notiz.";
 
@@ -796,7 +803,7 @@ registry! {
     /// das kein Name und kein Label-Glob ist. Der Hintergrunddienst läuft dann mit einem
     /// leeren Katalog weiter; jede Domain steht als unbekannt da, und keine
     /// wird als bekannt ausgegeben (HUM-031).
-    CATALOG_001 => "catalog", "Domain-Katalog nicht lesbar", "#catalog_001",
+    CATALOG_001 => "catalog", "Domain catalogue unreadable", "#catalog_001",
         "Der mitgelieferte Domain-Katalog ist nicht lesbar.",
         "Kein Fix: Ohne Katalog fehlen nur die Namen, nicht die Entscheidung.";
     /// `catalog/tranco-top100k.csv.gz` fehlt oder lässt sich nicht lesen:
@@ -804,19 +811,19 @@ registry! {
     /// überschreitet die Grenzen für entpackte Größe und Zeilenzahl. Der
     /// Hintergrunddienst läuft dann ohne Ränge weiter; das Panel zeigt „unranked" statt
     /// einer geratenen Zahl (HUM-031).
-    CATALOG_002 => "catalog", "Rangliste nicht lesbar", "#catalog_002",
+    CATALOG_002 => "catalog", "Ranking unreadable", "#catalog_002",
         "Die Rangliste der Domains ist nicht lesbar.",
         "Kein Fix: Die Sortierung fällt auf die Reihenfolge der Funde zurück.";
 
     /// Es gibt bereits einen schreibenden Terminal-Client.
-    TERM_001 => "terminal", "Zweiter schreibender Terminal-Client abgelehnt", "#term_001",
+    TERM_001 => "terminal", "A second writing terminal client was refused", "#term_001",
         "Ein zweiter schreibender Terminal-Client meldet sich an derselben Session an.",
         "`CopyCommand` mit `humanitl sandbox attach --read-only`: zusehen geht, schreiben nicht.";
     /// Das Terminal der Sandbox nimmt weder Eingabe noch Geometrie an: Die
     /// Sitzung läuft ohne Pseudoterminal, oder der Agent hat sich beendet und
     /// der Kernel meldet `EIO`. Wer zusieht, verliert dabei nichts; wer
     /// schreibt, erfährt, dass es niemanden mehr gibt, der liest (HUM-042).
-    TERM_002 => "terminal", "Terminal der Sandbox nicht erreichbar", "#term_002",
+    TERM_002 => "terminal", "Sandbox terminal not reachable", "#term_002",
         "Das Terminal der Sandbox ist nicht erreichbar; die Session hat keines oder es ist schon zu.",
         "Kein Fix: Der Text nennt die Session.";
 
@@ -824,24 +831,24 @@ registry! {
     /// Blob-Speicher ist nicht anlegbar, die Datenbankdatei nicht lesbar oder
     /// beschreibbar, oder eine Migration schlug fehl. Ohne Aufzeichnung gilt
     /// die Zusage „alles wird aufgezeichnet" nicht mehr (HUM-026).
-    RECORDER_001 => "recorder", "Aufzeichnung nicht verfügbar", "#recorder_001",
+    RECORDER_001 => "recorder", "Recording not available", "#recorder_001",
         "Die Aufzeichnung ist nicht verfügbar: Datenbank fehlt, ist gesperrt oder unlesbar — oder dieser Hintergrunddienst läuft ohne Aufzeichnung.",
         "Wo es einen gibt, nennt der Fix den Pfad der Datenbank.";
     /// Ein Filterausdruck für `ListFlows` ließ sich nicht lesen: unbekannter
     /// Schlüssel, fehlender Wert, unbrauchbare Zahl oder Zeitangabe. Der Befund
     /// nennt den beanstandeten Term und die gültigen Schlüssel (HUM-026).
-    RECORDER_002 => "recorder", "Filter ungültig", "#recorder_002",
+    RECORDER_002 => "recorder", "Invalid filter", "#recorder_002",
         "Ein Filter der Historie ist ungültig.",
         "Kein Fix: Der Text nennt das Feld.";
     /// Ein Schreibvorgang der Aufzeichnung schlug fehl. Der Schreib-Thread
     /// lebt weiter, der betroffene Datensatz fehlt aber; der Befund geht in
     /// den Ereignisstrom, damit die Lücke sichtbar ist (HUM-026).
-    RECORDER_003 => "recorder", "Aufzeichnung konnte nicht schreiben", "#recorder_003",
+    RECORDER_003 => "recorder", "Recording could not write", "#recorder_003",
         "Die Aufzeichnung konnte nicht schreiben; der Fluss bleibt unvollständig.",
         "Wo der Schreiber steht, `CopyCommand` zum Neustart des Hintergrunddienstes; sonst nennt der Text nur den Fehler.";
     /// Ein Body ließ sich nicht in den Blob-Speicher schreiben oder von dort
     /// lesen: fehlende Datei, falsche Rechte, volle Platte (HUM-026).
-    RECORDER_004 => "recorder", "Blob-Speicher nicht benutzbar", "#recorder_004",
+    RECORDER_004 => "recorder", "Blob store not usable", "#recorder_004",
         "Der Blob-Speicher ist nicht benutzbar; große Rümpfe können nicht abgelegt werden.",
         "`CopyCommand` mit `ls -ld` und `df -h` auf das Verzeichnis — Rechte oder Platz.";
 
@@ -855,13 +862,13 @@ registry! {
     /// bauen, das `verify` ohnehin verwirft. Dazu kommt der Export, wenn eine
     /// Zeile gar kein Record ist; eine Kette, deren Records nur nicht
     /// zusammenpassen, exportiert er unverändert (HUM-214).
-    AUDIT_001 => "audit", "Manipulationserkennbares Protokoll gebrochen", "#audit_001",
+    AUDIT_001 => "audit", "Tamper-evident log broken", "#audit_001",
         "Die Prüfung von `audit.jsonl` findet einen Record, der nicht zu Vorgänger, Hash, MAC oder Anker passt, oder die Datei endet vor einem Anker; beim Start ist es der letzte Record, hinter den der Schreiber den nächsten setzt. Beim Export steht im Log eine Zeile, die kein Record ist, auch eine leere; der Export bricht dann ab und schreibt nichts. Ein Log, dessen Records nicht zusammenpassen, exportiert er dagegen unverändert, den Bruch meldet erst die Prüfung.",
         "`CopyCommand`, der die Datei samt Zeitstempel beiseitelegt; sie bleibt als Beleg liegen, und das Protokoll beginnt neu. Beim Export ein `CopyCommand` mit `humanitl audit verify --file` auf das Log.";
 
     /// Der Hintergrunddienst hat geantwortet, aber den Aufruf abgelehnt: der Aufruf
     /// selbst passt nicht zum Zustand des Hintergrunddienstes.
-    CLI_001 => "cli", "Aufruf am Hintergrunddienst abgelehnt", "#cli_001",
+    CLI_001 => "cli", "Call refused by the background service", "#cli_001",
         "Ein Aufruf ist am Hintergrunddienst gescheitert, oder eine Ausgabe ließ sich nicht schreiben.",
         "Kein Fix: Der Text nennt den Aufruf und den Grund.";
     /// `--ask terminal` steht für diesen Lauf nicht zur Verfügung.
@@ -872,22 +879,22 @@ registry! {
     /// verwehrt, weil die Frage dort nicht zu sehen wäre
     /// (`backlog/CONVENTIONS.md` 4.10). Der Befund schlägt in beiden Fällen
     /// `--ask ui` und `--ask none` vor.
-    CLI_002 => "cli", "`--ask terminal` ist hier nicht möglich", "#cli_002",
+    CLI_002 => "cli", "Terminal questions are not possible here", "#cli_002",
         "`--ask terminal` ist für diese Session nicht möglich, etwa bei einem Vollbild-Agenten.",
         "Kein Fix: Der Text nennt die beiden Modi, die gehen.";
     /// Das Unterkommando steht im Vertrag, aber noch nicht in diesem Binary.
-    CLI_003 => "cli", "Unterkommando noch nicht verfügbar", "#cli_003",
+    CLI_003 => "cli", "Subcommand not available yet", "#cli_003",
         "Ein Unterkommando gibt es noch nicht; das Issue dazu steht im Text.",
         "`OpenUrl` auf das Issue.";
     /// Die Kommandozeile ließ sich nicht lesen: unbekanntes Unterkommando, fehlendes oder unlesbares Argument (HUM-064).
-    CLI_004 => "cli", "Aufruf ungültig", "#cli_004",
+    CLI_004 => "cli", "Invalid call", "#cli_004",
         "Der Aufruf ist ungültig: unbekanntes Unterkommando, fehlendes Argument, widersprüchliche Schalter.",
         "`CopyCommand` mit der Form, die gilt.";
     /// Die Kommandozeile konnte nicht einmal anfangen: Die Laufzeit, die jeder
     /// Aufruf braucht, liess sich auf diesem Rechner nicht bauen (keine
     /// Threads, kein `epoll`). Kein Fehler des Aufrufers und keiner des
     /// Hintergrunddienstes, deshalb ein eigener Code statt `CLI_004` oder `CLI_001`.
-    CLI_006 => "cli", "Die Laufzeit liess sich nicht starten", "#cli_006",
+    CLI_006 => "cli", "The runtime could not start", "#cli_006",
         "Die Kommandozeile konnte ihre Laufzeit nicht bauen; der Grund des Betriebssystems steht im Text.",
         "Kein Fix: Der Text nennt, was das Betriebssystem gemeldet hat.";
     /// Die Arbeitsumgebung bietet keinen Platz fuer ein Anzeigesymbol
@@ -896,7 +903,7 @@ registry! {
     /// Erweiterung (HUM-034). Unter macOS steht der Eintrag in der Menueleiste
     /// immer; dort meldet die App denselben Code, wenn das System ihr keine
     /// Mitteilungen erlaubt (HUM-373).
-    UI_002 => "ui", "Kein Platz für das Anzeigesymbol", "#ui_002",
+    UI_002 => "ui", "No room for the tray icon", "#ui_002",
         "Die Arbeitsumgebung bietet keinen Platz für das Anzeigesymbol im Systembereich, oder macOS erlaubt der App keine Mitteilungen.",
         "`OpenUrl` zur AppIndicator-Erweiterung, unter macOS `CopyCommand` zu den Mitteilungs-Einstellungen. Das Fenster bleibt der Weg zur Warteschlange.";
 
@@ -906,14 +913,14 @@ registry! {
     /// Das Kommando des Agenten ist auf diesem Rechner nicht zu finden: weder
     /// im `$PATH` des Hosts noch als `agent.command`. Ohne Kommando gibt es
     /// nichts zu starten, deshalb ist der Befund blockierend (HUM-037).
-    AGENT_001 => "agent", "Agent-Kommando nicht gefunden", "#agent_001",
+    AGENT_001 => "agent", "Agent command not found", "#agent_001",
         "Das Agent-Kommando ist weder im `PATH`, in `~/.opencode/bin`, `~/.local/bin`, `~/bin` noch über `agent.command` gesetzt (HUM-278).",
         "`CopyCommand` mit `humanitl config set agent.command`, der Pfad ist ein Platzhalter, und der Installationsbefehl steht im Text; bei einem Adapter, dessen Programm ein Skript ist (pi, HUM-274), der Installationsbefehl des Adapters selbst, weil der Hintergrunddienst ein Skript nie einbindet.";
     /// `agent.command` zeigt auf eine Datei, die es nicht gibt oder die nicht
     /// ausführbar ist. Die Sandbox startet trotzdem, weil der Pfad in der
     /// Sandbox ein anderer sein kann als auf dem Host; scheitert das `exec`,
     /// meldet der Shim es mit seinem eigenen Exit-Code (HUM-037).
-    AGENT_002 => "agent", "Agent-Kommando nicht ausführbar", "#agent_002",
+    AGENT_002 => "agent", "Agent command not executable", "#agent_002",
         "`agent.command` zeigt auf etwas, das auf diesem Rechner nicht ausführbar ist.",
         "`ChangeSetting` zurück auf das Standardkommando des Adapters.";
     /// Eine mitgelieferte Vorlage des Adapters (`opencode.json.tmpl`,
@@ -921,21 +928,21 @@ registry! {
     /// die der Adapter erwartet. Das ist ein Fehler im Build, keine
     /// Nutzereingabe: die Dateien liegen unter `agents/` und werden
     /// einkompiliert (HUM-037).
-    AGENT_003 => "agent", "Gebündelte Agenten-Vorlage unbrauchbar", "#agent_003",
+    AGENT_003 => "agent", "Bundled agent template unusable", "#agent_003",
         "Eine mitgelieferte Vorlage des Adapters ist unbrauchbar; das ist ein Fehler im Bau.",
         "Kein Fix: Der Text nennt die Datei.";
     /// Es ist kein Modell konfiguriert (`llm.models` ist leer). Der Adapter
     /// trägt ein Platzhalter-Modell in die Konfiguration des Agenten ein,
     /// damit er überhaupt startet; ob der LLM-Server dieses Modell kennt, weiß
     /// Humanitl nicht (HUM-037, HUM-039).
-    LLM_004 => "llm", "Kein Modell konfiguriert", "#llm_004",
+    LLM_004 => "llm", "No model configured", "#llm_004",
         "`llm.models` ist leer; der Agent bekommt einen Platzhalter statt eines Modells.",
         "`ChangeSetting` auf `llm.endpoint` oder `CopyCommand` mit einem `curl` auf `/models` — erst fragen, dann eintragen.";
     /// Das Kommando des Agenten liegt auf dem Host, aber an einer Stelle, die
     /// die Sandbox nicht einhängt. In der Sandbox scheitert dann das `exec`,
     /// und zwar erst nach dem Start. Der Befund nennt den gefundenen Pfad und
     /// einen Ort, an dem er erreichbar wäre (HUM-037).
-    AGENT_004 => "agent", "Agent-Kommando in der Sandbox nicht erreichbar", "#agent_004",
+    AGENT_004 => "agent", "Agent command not reachable in the sandbox", "#agent_004",
         "Gesucht wird zuerst in der Sandbox: ihr Suchpfad (`sandbox.env` vor `[env]` des Profils), ihre Einhängungen und die Verweise des Profils, relative Einträge gegen `[mounts].work.dst`. Erst wenn dort nichts liegt, gilt der Host, und der Befund nennt beides. Zwei Fälle: das Kommando liegt unter keiner Einhängung, oder es liegt unter einer, deren Verzeichnis der Suchpfad nicht nennt. Was sich nicht entscheiden lässt, erzeugt keinen Befund (HUM-139).",
         "`CopyCommand`, das es an eine eingehängte Stelle installiert; steht die Einhängung und fehlt nur der Suchpfad, kein Fix, der Text nennt die Zeile `PATH` für `[sandbox.env]` in `config.toml`, denn `humanitl config set` schreibt keinen Eintrag dieser Tabelle (HUM-507).";
 
@@ -950,7 +957,7 @@ registry! {
     /// in diesem Lauf am selben Endpunkt noch nicht oder vor mindestens
     /// fünfzehn Minuten gewarnt wurde; jeder Fund bleibt trotzdem am Fluss und
     /// in der Aufzeichnung.
-    LLM_005 => "llm", "Funde in einer durchgereichten Anfrage", "#llm_005",
+    LLM_005 => "llm", "Findings in a passthrough request", "#llm_005",
         "Eine durchgereichte Anfrage an das Sprachmodell trägt Funde, vor denen in dieser Session am selben Endpunkt noch nicht oder vor mindestens 15 Minuten gewarnt wurde: Geheimnisse oder personenbezogene Daten. Funde, vor denen kürzlich gewarnt wurde, lösen keine neue Warnung aus, stehen aber weiter an jeder Anfrage in der Aufzeichnung.",
         "Kein Fix: Die Anfrage ist bereits gesendet; der Befund macht es sichtbar.";
     /// Der Endpunkt aus `llm.endpoint` liegt nicht in einem privaten Netz.
@@ -966,7 +973,7 @@ registry! {
     /// Der Befund ist erlaubt und nur ein Hinweis, aber ein wichtiger: Er
     /// heißt, dass der Verkehr an der Warteschlange vorbei den Rechner und das
     /// eigene Netz verlässt (HUM-039).
-    LLM_006 => "llm", "LLM-Endpunkt liegt nicht in einem privaten Netz", "#llm_006",
+    LLM_006 => "llm", "LLM endpoint is not on a private network", "#llm_006",
         "Der Endpunkt liegt nicht in einem privaten Netz.",
         "`ChangeSetting` auf `llm.endpoint`, wo die Probe ihn baut; der Verkehr dorthin geht an der Warteschlange vorbei.";
     /// Die Adresse in `llm.endpoint` lässt sich gar nicht als HTTP-Adresse
@@ -974,7 +981,7 @@ registry! {
     /// überhaupt keine URL. Es wurde nichts gemessen und nichts verbunden —
     /// deshalb nicht `LLM_001` und nicht `LLM_003`, die beide eine Beobachtung
     /// am Endpunkt behaupten würden (HUM-039).
-    LLM_007 => "llm", "LLM-Endpunkt ist keine lesbare HTTP-Adresse", "#llm_007",
+    LLM_007 => "llm", "LLM endpoint is not a readable HTTP address", "#llm_007",
         "`llm.endpoint` ist keine lesbare HTTP-Adresse.",
         "`ChangeSetting` auf eine absolute `http`- oder `https`-Adresse.";
     /// Die Suche nach LLM-Servern im eigenen Netz kann nicht stattfinden.
@@ -986,7 +993,7 @@ registry! {
     /// Knopf verspricht, dass die Suche im eigenen `/24` bleibt, und ein `/16`
     /// wären 65 534 Verbindungsversuche in ein Netz, das dem Menschen
     /// vielleicht nicht gehört (HUM-076).
-    LLM_008 => "llm", "Die Suche im Netz kann nicht stattfinden", "#llm_008",
+    LLM_008 => "llm", "The network search cannot run", "#llm_008",
         "Die Suche im Netz kann nicht stattfinden: keine Vorgaberoute, keine lesbare Routing-Tabelle, oder ein Netz jenseits des eigenen `/24`.",
         "Kein Fix: Der Text nennt beide Netze und die Grenze.";
 
@@ -1000,7 +1007,7 @@ registry! {
     /// go` in ihrem Ordner hängt sich an, statt zu starten, `humanitl sandbox
     /// attach` von überall. Einen Befehl, der eine fremde Sitzung beendet,
     /// nennt er nicht — wer sie gestartet hat, beendet sie dort (HUM-067).
-    CLI_005 => "cli", "Es läuft schon eine Session", "#cli_005",
+    CLI_005 => "cli", "A session is already running", "#cli_005",
         "In diesem Hintergrunddienst läuft schon eine Session.",
         "`CopyCommand` `humanitl go --dir ORDNER` mit dem Ordner der laufenden Session, sonst `humanitl sandbox attach`: Beide hängen sich an sie an. Beendet wird sie, wo sie gestartet wurde.";
 
@@ -1015,7 +1022,7 @@ registry! {
     /// Stünde er jeder Anfrage offen, wäre er ein Weg am Menschen vorbei. Der
     /// Befund ist deshalb ein Fehler im Hintergrunddienst und keine Eingabe eines Nutzers;
     /// er trägt kein `fix`, weil nichts einzustellen ist (HUM-103).
-    PROXY_009 => "proxy", "Anfrage ist keine Meta-Anfrage", "#proxy_009",
+    PROXY_009 => "proxy", "Not a meta request", "#proxy_009",
         "Ein Fluss soll als vom Proxy selbst beantwortet gelten, ging aber nicht an `humanitl.internal`.",
         "Kein Fix: Es ist ein Fehler im Hintergrunddienst, keine Eingabe des Nutzers.";
 
@@ -1036,7 +1043,7 @@ registry! {
     /// `limits.event_buffer` Plätze, und wer ihn überläuft, nimmt dem Menschen
     /// die Sicht auf die Flüsse, die es wirklich gibt. Die Grenze schützt den
     /// Host, und ihre Meldung darf ihn nicht an anderer Stelle wieder öffnen.
-    PROXY_010 => "proxy", "Verbindungsgrenze erreicht", "#proxy_010",
+    PROXY_010 => "proxy", "Connection limit reached", "#proxy_010",
         "Die Zahl gleichzeitiger Verbindungen aus der Sandbox hat `limits.max_client_connections` erreicht.",
         "`ChangeSetting` auf die doppelte Grenze, höchstens die Obergrenze der Prüfung; steht sie schon dort, kein Fix (HUM-507).";
     /// Der Client hat den Kopf seiner Anfrage vollständig geschickt und im
@@ -1051,7 +1058,7 @@ registry! {
     /// ein Mensch sehen könnte, und genau das war die Lücke: Die Verbindung
     /// blieb stehen, ohne dass irgendetwas davon sichtbar wurde. Er wird wie
     /// [`PROXY_010`] zusammengefasst gemeldet, aus demselben Grund.
-    PROXY_011 => "proxy", "Anfrage-Rumpf ist stehengeblieben", "#proxy_011",
+    PROXY_011 => "proxy", "Request body stalled", "#proxy_011",
         "Ein Anfrage-Rumpf ist stehengeblieben und hat die Frist überschritten.",
         "`ChangeSetting` auf die doppelte Frist, höchstens die Obergrenze der Prüfung; steht sie schon dort, kein Fix (HUM-507).";
     // HUM-075: `humanitl doctor`. Ein Code je Prüfung, damit eine Zeile der
@@ -1063,7 +1070,7 @@ registry! {
     /// behebt; welcher von beiden vorliegt, sagt das `why` und der Beleg der
     /// Zeile. Ohne `bwrap` gibt es keine Sandbox, deshalb blockierend
     /// (HUM-075).
-    DOCTOR_001 => "doctor", "bubblewrap fehlt oder ist zu alt", "#doctor_001",
+    DOCTOR_001 => "doctor", "Sandbox tool missing or too old", "#doctor_001",
         "Die Prüfung dieses Rechners fand kein `bubblewrap` oder ein zu altes.",
         "`CopyCommand` mit dem Installationsbefehl.";
     /// Ein unprivilegierter Nutzer-Namensraum ließ sich nicht aufmachen.
@@ -1075,7 +1082,7 @@ registry! {
     /// `/proc/sys/kernel/unprivileged_userns_clone` dazu sagen, und
     /// unterscheidet dabei eine Datei, die es nicht gibt, von einer mit
     /// unbrauchbarem Wert (HUM-075).
-    DOCTOR_002 => "doctor", "Nutzer-Namensräume nicht verfügbar", "#doctor_002",
+    DOCTOR_002 => "doctor", "User namespaces not available", "#doctor_002",
         "Unprivilegierte Namensräume stehen auf diesem Rechner nicht zur Verfügung.",
         "`CopyCommand` mit dem `sysctl`-Aufruf.";
     /// Der Kernel taugt nicht für den seccomp-Filter des Shims.
@@ -1084,7 +1091,7 @@ registry! {
     /// Dann ist der Kernel ohne `CONFIG_SECCOMP` gebaut, und der Shim kann
     /// seinen Filter nicht laden. Eine Warnung, wenn der Kernel älter ist als
     /// die Fassung, gegen die der Filter gemessen wurde (HUM-075).
-    DOCTOR_003 => "doctor", "Kernel ohne brauchbares seccomp", "#doctor_003",
+    DOCTOR_003 => "doctor", "Kernel without usable seccomp", "#doctor_003",
         "Der Kernel hat kein brauchbares seccomp; die dritte Garantie wäre nicht zu halten.",
         "`OpenUrl` auf die Dokumentation zu seccomp — ohne den Kernel hilft keine Einstellung.";
     /// `$XDG_RUNTIME_DIR` fehlt, gehört einem anderen oder steht offen.
@@ -1093,7 +1100,7 @@ registry! {
     /// Verzeichnis, in das Gruppe oder Welt hineindarf, wäre der bequemste Weg
     /// an jeder Entscheidung vorbei; eines, das einem anderen Nutzer gehört,
     /// ebenso (HUM-075).
-    DOCTOR_004 => "doctor", "Laufzeitverzeichnis fehlt oder ist nicht privat", "#doctor_004",
+    DOCTOR_004 => "doctor", "Runtime directory missing or not private", "#doctor_004",
         "Das Laufzeitverzeichnis fehlt oder ist nicht privat.",
         "`SetEnv` oder der Hinweis auf die Rechte.";
     /// Es gibt keine brauchbare systemd-Nutzersitzung.
@@ -1101,7 +1108,7 @@ registry! {
     /// Nur eine Warnung: Ohne systemd startet man `humanitld` von Hand, und
     /// alles Weitere läuft genauso. Was fehlt, ist der Start beim Anmelden
     /// (HUM-075).
-    DOCTOR_005 => "doctor", "Keine systemd-Nutzersitzung", "#doctor_005",
+    DOCTOR_005 => "doctor", "No systemd user session", "#doctor_005",
         "Es gibt keine systemd-Nutzersitzung, in der der Hintergrunddienst starten könnte.",
         "`CopyCommand` je nach Lage: `humanitld` von Hand, `systemctl --user --failed` oder `loginctl enable-linger`.";
     /// Der Hintergrunddienst antwortet nicht oder spricht einen anderen Vertrag.
@@ -1114,7 +1121,7 @@ registry! {
     /// but another version than the client is a warning as well, with the
     /// restart as fix: a package upgrade leaves the running user background service in
     /// place (HUM-277).
-    DOCTOR_006 => "doctor", "Hintergrunddienst nicht erreichbar oder anderer Vertrag", "#doctor_006",
+    DOCTOR_006 => "doctor", "Background service not reachable or on another protocol", "#doctor_006",
         "Der Hintergrunddienst antwortet nicht oder spricht einen anderen Vertrag.",
         "`CopyCommand` mit dem Startbefehl.";
     /// Das Kommando des Agenten liegt nicht im `PATH` des Hosts.
@@ -1122,16 +1129,16 @@ registry! {
     /// Eine Warnung und kein Fehler: Der Pfad in der Sandbox kann ein anderer
     /// sein als der auf dem Host, und ob das `exec` gelingt, entscheidet der
     /// Shim. Ohne das Kommando läuft der Agent aber nicht (HUM-075, HUM-037).
-    DOCTOR_007 => "doctor", "Agent-Kommando nicht im PATH", "#doctor_007",
-        "Das Agent-Kommando liegt weder im `PATH` des Hintergrunddienstes noch in `~/.opencode/bin`, `~/.local/bin` oder `~/bin` (HUM-278).",
+    DOCTOR_007 => "doctor", "Agent command not on PATH", "#doctor_007",
+        "Das Agent-Kommando liegt weder im `PATH` des Hintergrunddienstes noch in `~/.opencode/bin`, `~/.local/bin` oder `~/bin` (HUM-278). Geprüft wird nur ein Agent, dessen Programm von diesem Rechner kommt; ein isoliert installierter hat seine eigene Zeile (GitHub #265).",
         "`CopyCommand` mit `humanitl config set agent.command`, der Pfad ist ein Platzhalter, und der Installationsbefehl steht im Text; bei einem Adapter, dessen Programm ein Skript ist (pi, HUM-274), der Installationsbefehl des Adapters selbst, weil der Hintergrunddienst ein Skript nie einbindet.";
     /// Der Endpunkt des Sprachmodells fehlt oder hat nicht geantwortet.
     ///
     /// Steht nur nach einer Messung. Der Befund der Endpunkt-Probe steht mit
     /// seinem Code im `why`. Wurde gar nicht gemessen, ist es `DOCTOR_013`
     /// (HUM-075, HUM-039).
-    DOCTOR_008 => "doctor", "Sprachmodell nicht erreichbar", "#doctor_008",
-        "Das Sprachmodell war nicht erreichbar, als jemand danach gefragt hat — oder es ist gar keines eingetragen.",
+    DOCTOR_008 => "doctor", "Language model not reachable", "#doctor_008",
+        "Das Sprachmodell war nicht erreichbar, als jemand danach gefragt hat — oder es ist gar keines eingetragen und der Agent braucht eines. Ein Agent mit eigenem Anbieter, etwa Claude Code, braucht ohne `llm.endpoint` keines; dann ist die Zeile in Ordnung (GitHub #265).",
         "`CopyCommand` mit dem `curl` auf den Endpunkt; ohne Eintrag `ChangeSetting` auf `llm.endpoint`.";
     /// Die Arbeitsumgebung hat keinen Platz für das Anzeigesymbol.
     ///
@@ -1140,7 +1147,7 @@ registry! {
     /// die AppIndicator-Erweiterung braucht. Die Anwendung läuft weiter; der
     /// Zähler der wartenden Anfragen steht dann im Fenstertitel (HUM-075,
     /// HUM-034).
-    DOCTOR_009 => "doctor", "Kein Platz für das Anzeigesymbol", "#doctor_009",
+    DOCTOR_009 => "doctor", "No room for the tray icon", "#doctor_009",
         "Die Arbeitsumgebung bietet keinen Platz für das Anzeigesymbol.",
         "`CopyCommand` für das fehlende Portal oder die Erweiterung; ohne sie bleibt das Fenster der Weg.";
     /// Renderer und Grafiktreiber vertragen sich voraussichtlich nicht.
@@ -1148,7 +1155,7 @@ registry! {
     /// Der bekannte Fall ist Impeller auf einem geladenen NVIDIA-Modul unter
     /// Wayland: Die Oberfläche startet und bleibt schwarz. Der Befund nennt
     /// den Schalter, mit dem sie ohne Impeller startet (HUM-075).
-    DOCTOR_010 => "doctor", "Renderer und Grafiktreiber vertragen sich nicht", "#doctor_010",
+    DOCTOR_010 => "doctor", "Renderer and graphics driver do not agree", "#doctor_010",
         "Renderer und Grafiktreiber vertragen sich nicht; das Fenster bliebe schwarz.",
         "`OpenUrl` auf die Dokumentation zu Impeller und dem Software-Renderer.";
     /// Im Datenverzeichnis ist wenig Platz.
@@ -1157,7 +1164,7 @@ registry! {
     /// kürzere Aufbewahrung, nicht das Abschalten der Aufzeichnung: Ohne sie
     /// gilt die Zusage „alles wird aufgezeichnet" nicht mehr (HUM-075,
     /// HUM-026).
-    DOCTOR_011 => "doctor", "Wenig Platz im Datenverzeichnis", "#doctor_011",
+    DOCTOR_011 => "doctor", "Little space in the data directory", "#doctor_011",
         "Im Datenverzeichnis ist wenig Platz; Aufzeichnung und Blobs wachsen dort.",
         "`ChangeSetting` auf eine kürzere `recorder.retention_days` — oder Platz schaffen.";
     /// Eine Prüfung ließ sich auf diesem Rechner nicht durchführen.
@@ -1166,7 +1173,7 @@ registry! {
     /// ist: Eine Prüfung, die nicht nachsehen konnte, ist nicht grün. Das `why`
     /// nennt die Prüfung und den Grund, der `fix` den Befehl, den der Doctor
     /// versucht hat und den ein Mensch von Hand nachfahren kann (HUM-075).
-    DOCTOR_012 => "doctor", "Prüfung nicht durchführbar", "#doctor_012",
+    DOCTOR_012 => "doctor", "Check could not run", "#doctor_012",
         "Eine Prüfung ließ sich auf diesem Rechner nicht durchführen; niemand hat sie bestanden oder verfehlt.",
         "Der Fix nennt den Befehl, der sie ausführen würde.";
     /// Der Endpunkt des Sprachmodells wurde nicht angesprochen.
@@ -1176,7 +1183,7 @@ registry! {
     /// hinter der eine Verbindung stünde, und sie läuft nie als Nebenwirkung
     /// eines anderen Befehls oder beim Öffnen eines Bildschirms. Der `fix`
     /// nennt den Befehl, der sie auslöst (HUM-075, HUM-039).
-    DOCTOR_013 => "doctor", "Sprachmodell nicht angesprochen", "#doctor_013",
+    DOCTOR_013 => "doctor", "Language model not contacted", "#doctor_013",
         "Das Sprachmodell wurde nicht angesprochen, weil niemand darum gebeten hat.",
         "`CopyCommand` mit `humanitl doctor --probe-llm`.";
     /// `SetConfig` nimmt diesen Schlüssel oder diesen Wert nicht an.
@@ -1187,7 +1194,7 @@ registry! {
     /// `sandbox.work_dir`, `llm.endpoint`, `llm.models`) und eine Variable
     /// unter `sandbox.env`, deren Wert das Zertifikat ist, das Humanitl in der
     /// Sandbox einhängt. Alles andere steht von Hand in `config.toml`.
-    CONFIG_014 => "config", "Einstellung nicht über den Hintergrunddienst setzbar", "#config_014",
+    CONFIG_014 => "config", "Setting cannot be changed through the background service", "#config_014",
         "`SetConfig` bekommt einen Schlüssel außerhalb des Formulars oder eine Variable unter `sandbox.env`, deren Wert nicht das Zertifikat in der Sandbox ist.",
         "Kein Fix: Der Text nennt, was angenommen wird; alles andere steht von Hand in `config.toml` (`humanitl config edit`).";
     /// `config.toml` wurde nicht geschrieben.
@@ -1196,7 +1203,7 @@ registry! {
     /// nicht ändern lässt, ohne mehr als den einen Wert zu ändern, oder die
     /// Datei ließ sich nicht anlegen oder ersetzen. In beiden Fällen ist die
     /// Datei unberührt (HUM-151).
-    CONFIG_015 => "config", "config.toml nicht geschrieben", "#config_015",
+    CONFIG_015 => "config", "config.toml not written", "#config_015",
         "`config.toml` ließ sich nicht ändern, ohne mehr als den einen Wert zu ändern, oder nicht schreiben; sie ist unberührt.",
         "Kein Fix: Der Text nennt die Zeile, die von Hand in den Block `[sandbox.env]` gehört.";
     /// Die letzte Zeile von `audit.jsonl` war unvollständig und liegt jetzt
@@ -1208,7 +1215,7 @@ registry! {
     /// vollständigen Record fort. Es entsteht keine Lücke; der verlorene
     /// Record fehlt, und das ist die dokumentierte Grenze „nie geschriebene
     /// Ereignisse" (HUM-050).
-    AUDIT_002 => "audit", "Unvollständige letzte Zeile beiseitegelegt", "#audit_002",
+    AUDIT_002 => "audit", "Incomplete last line set aside", "#audit_002",
         "Beim Start endet `audit.jsonl` nicht mit einem Zeilenumbruch; der Rest hinter dem letzten vollständigen Record wurde in eine eigene Datei verschoben.",
         "Kein Fix nötig: Der Text nennt die Datei mit dem Rest, und das Protokoll läuft weiter.";
     /// Ein Record trug Daten, die sich nicht kanonisch schreiben lassen.
@@ -1217,7 +1224,7 @@ registry! {
     /// Booleans und Listen davon. Im Debug-Build hält der Schreiber an, im
     /// Release-Build schreibt er den Record mit `data: {"error":"non_canonical"}`,
     /// damit die Kette keine Lücke bekommt (HUM-050).
-    AUDIT_003 => "audit", "Audit-Daten nicht kanonisch", "#audit_003",
+    AUDIT_003 => "audit", "Audit data not canonical", "#audit_003",
         "Die Daten eines Records enthielten eine Zahl, die keine Ganzzahl ist; geschrieben wurde der Record mit einem Platzhalter statt der Daten.",
         "Kein Fix für Nutzer: ein Programmfehler; der Text nennt die Art des Records.";
     /// Ein anderer Prozess hält die Sperre auf `audit.jsonl`.
@@ -1225,7 +1232,7 @@ registry! {
     /// Zwei Hintergrunddienste dürfen nie in dieselbe Kette schreiben: Beide hielten
     /// `seq` und Hash des Endes im Speicher, und die Zeilen des einen hingen
     /// an einem Ende, das der andere schon überschrieben hat (HUM-050).
-    AUDIT_004 => "audit", "Audit-Log von einem anderen Hintergrunddienst belegt", "#audit_004",
+    AUDIT_004 => "audit", "Audit log in use by another background service", "#audit_004",
         "Beim Start hält ein anderer Prozess die exklusive Sperre auf `audit.jsonl`.",
         "`CopyCommand` mit `humanitl daemon status`: den laufenden Hintergrunddienst finden und beenden.";
     /// Der HMAC-Schlüssel des Audit-Logs ist nicht benutzbar.
@@ -1233,12 +1240,12 @@ registry! {
     /// Bis HUM-048 den Keyring bringt, liegt er als Datei im Datenverzeichnis
     /// und wird geprüft wie der Schlüssel der CA: reguläre Datei, `0600`, dem
     /// Nutzer gehörend, genau 32 Bytes (HUM-050).
-    AUDIT_005 => "audit", "Audit-Schlüssel unbrauchbar", "#audit_005",
+    AUDIT_005 => "audit", "Audit key unusable", "#audit_005",
         "Die Schlüsseldatei ist ein Symlink oder keine reguläre Datei, trägt Rechte für Gruppe oder Andere, gehört einem anderen Nutzer, hat nicht genau 32 Bytes oder lässt sich nicht anlegen.",
         "`CopyCommand`: `rm` für einen verbrannten Schlüssel, sonst `ls -ln` auf die Datei oder `mkdir`/`chmod` auf das Verzeichnis.";
     /// `audit.jsonl` oder die Anker-Tabelle lässt sich nicht öffnen, lesen,
     /// schreiben oder synchronisieren (HUM-050).
-    AUDIT_006 => "audit", "Audit-Log nicht schreibbar", "#audit_006",
+    AUDIT_006 => "audit", "Audit log not writable", "#audit_006",
         "Datei, Verzeichnis oder Anker-Tabelle des Audit-Logs lassen sich nicht öffnen, lesen, schreiben oder auf die Platte bringen.",
         "`CopyCommand` mit `ls -ld` und `df -h` auf das Verzeichnis — Rechte oder Platz.";
     /// Das Audit-Log endete beim Start vor einem Anker; die Kette läuft hinter
@@ -1249,7 +1256,7 @@ registry! {
     /// startet trotzdem: Er schreibt `audit.resumed` unter der Nummer hinter dem
     /// letzten Anker, mit dessen Hash als Vorgänger. Die Lücke bleibt für
     /// `verify` ein Bruch, und die Anker bleiben als Beleg liegen (HUM-050).
-    AUDIT_007 => "audit", "Manipulationserkennbares Protokoll hinter dem letzten Anker fortgesetzt", "#audit_007",
+    AUDIT_007 => "audit", "Tamper-evident log continued past the last anchor", "#audit_007",
         "Beim Start endet `audit.jsonl` vor einem Anker aus `audit_anchors`; das Protokoll läuft hinter diesem Anker weiter, und die Prüfung meldet die Lücke weiter als Bruch.",
         "Kein Fix nötig: Der Text nennt, wo das Log endete und hinter welchem Anker das Protokoll weiterläuft.";
     /// Die Tabelle `resolver.overrides` ist nicht leer.
@@ -1259,7 +1266,7 @@ registry! {
     /// ist ein Testhebel; der Start sagt es, damit er nicht unbemerkt in einem
     /// Alltagslauf steht, so wie `CONFIG_011` es für `resolver.test_ca` tut
     /// (HUM-024).
-    CONFIG_016 => "config", "Feste Namenszuordnungen gesetzt", "#config_016",
+    CONFIG_016 => "config", "Fixed name mappings set", "#config_016",
         "`resolver.overrides` beantwortet die genannten Namen aus der Konfiguration, statt zu fragen; der Verkehr geht an die Adresse, die dort steht.",
         "`ChangeSetting` auf eine leere Tabelle (`{}`), wenn die festen Adressen nicht gemeint waren.";
     /// Die Sandbox ging erst auf `SIGKILL`, oder danach lag kein Exit-Status
@@ -1278,7 +1285,7 @@ registry! {
     /// geschlossen: Nur wenn er noch da ist, ist der Befund blockierend und
     /// nennt den Befehl, der seinen Zustand zeigt; sonst bleibt es bei einer
     /// Warnung über den fehlenden Status (HUM-142).
-    SANDBOX_029 => "sandbox", "Sandbox erst nach der Frist beendet", "#sandbox_029",
+    SANDBOX_029 => "sandbox", "Sandbox ended only after the deadline", "#sandbox_029",
         "Der Agent hat `SIGTERM` nicht beantwortet, und nach der Frist folgte `SIGKILL`; oder danach lag kein Exit-Status vor.",
         "Kein Fix, wenn `SIGKILL` gewirkt hat oder nur der Status ausblieb; lebt der Prozess weiter, nennt der Text `ps -o stat= -p <pid>`.";
     /// Der Hintergrunddienst hat seine Aufgaben beim Abschied abgebrochen, statt weiter
@@ -1288,7 +1295,7 @@ registry! {
     /// befristet auf seine eigenen Aufgaben. Wer nach der Frist noch läuft,
     /// wird fallen gelassen: Ein Abschied ohne Frist ist kein Abschied,
     /// sondern ein Hänger ohne Meldung (HUM-142).
-    DAEMON_009 => "daemon", "Aufgaben beim Abschied abgebrochen", "#daemon_009",
+    DAEMON_009 => "daemon", "Tasks cancelled on shutdown", "#daemon_009",
         "Beim Beenden liefen nach der Frist noch Aufgaben des Hintergrunddienstes; der Prozess endet trotzdem.",
         "Kein Fix für Nutzer: Der Text nennt die Frist; ein Bericht mit dem Log dieses Starts hilft weiter.";
     // HUM-047: Die bearbeitete Anfrage. Jede dieser Prüfungen steht zwischen
@@ -1300,15 +1307,15 @@ registry! {
     /// Hintergrunddienst steht und nicht im gesperrten Eingabefeld der Oberfläche: Ein
     /// Client, der die Oberfläche nicht ist, darf eine freigegebene Anfrage
     /// nicht umlenken.
-    EDIT_001 => "edit", "Ziel der bearbeiteten Anfrage weicht ab", "#edit_001",
+    EDIT_001 => "edit", "Target of the edited request differs", "#edit_001",
         "Host, Port oder Schema der bearbeiteten Anfrage weichen nach der Normalisierung von der wartenden ab.",
         "Kein Fix: Wer ein anderes Ziel will, stellt eine neue Anfrage; über diese hier hat niemand für dieses Ziel entschieden.";
     /// Die Methode der bearbeiteten Anfrage ist kein Token.
-    EDIT_002 => "edit", "Methode der bearbeiteten Anfrage ungültig", "#edit_002",
+    EDIT_002 => "edit", "Invalid method in the edited request", "#edit_002",
         "Die Methode ist leer, länger als 16 Zeichen oder enthält etwas anderes als Großbuchstaben.",
         "Kein Fix-Knopf: Der Text nennt die abgelehnte Methode; die Oberfläche schreibt sie in Großbuchstaben.";
     /// Pfad und Query der bearbeiteten Anfrage sind keine Origin-Form.
-    EDIT_003 => "edit", "Pfad der bearbeiteten Anfrage ungültig", "#edit_003",
+    EDIT_003 => "edit", "Invalid path in the edited request", "#edit_003",
         "Der Pfad beginnt nicht mit `/`, oder er enthält ein Leerzeichen oder ein Steuerzeichen.",
         "Kein Fix-Knopf: Der Text nennt die Stelle; Query-Werte gehören URL-kodiert.";
     /// Der bearbeitete Body liegt über der Grenze, gegen die gepuffert wurde.
@@ -1319,7 +1326,7 @@ registry! {
     /// `edit.locked_header_dropped` vermerkt, weil der Hintergrunddienst diese Werte
     /// ohnehin selbst setzt. Ein Code, den niemand auslöst, wäre eine falsche
     /// Aussage über den Vertrag (`backlog/CONVENTIONS.md` 4.13).
-    EDIT_005 => "edit", "Bearbeiteter Body über der Grenze", "#edit_005",
+    EDIT_005 => "edit", "Edited body over the limit", "#edit_005",
         "Der Body der bearbeiteten Anfrage ist größer als die Grenze, gegen die der Hold gepuffert hat (`limits.hold_body_cap_bytes`).",
         "`ChangeSetting` auf `limits.hold_body_cap_bytes`, oder weniger schicken.";
     // HUM-070: `humanitl config`, `humanitl audit` und `humanitl daemon`.
@@ -1336,7 +1343,7 @@ registry! {
     /// die Sitzung wirklich gebraucht hätte: `daemon install` bricht damit ab,
     /// bevor es etwas schreibt, und ebenso, wenn `systemctl` den Bus der
     /// Sitzung nicht findet.
-    DAEMON_010 => "daemon", "Keine systemd-Nutzersitzung", "#daemon_010",
+    DAEMON_010 => "daemon", "No systemd user session", "#daemon_010",
         "`XDG_RUNTIME_DIR` fehlt, oder `systemctl --user` findet den Bus der Nutzersitzung nicht, und der Befehl braucht die Nutzersitzung.",
         "`CopyCommand`: `loginctl enable-linger $USER`, damit die Nutzersitzung auch ohne Anmeldung steht.";
     /// Die Binaries aus einem `AppImage` ließen sich nicht nach
@@ -1346,14 +1353,14 @@ registry! {
     /// sich nicht schreiben, oder im Bild fehlen Domain-Katalog oder
     /// Sandbox-Profil (HUM-165). Die Unit ist dann nicht geschrieben und der
     /// Verweis `current` zeigt, wohin er vorher zeigte (HUM-070).
-    DAEMON_011 => "daemon", "AppImage-Kopie nicht ablegbar", "#daemon_011",
+    DAEMON_011 => "daemon", "Programs from the AppImage cannot be stored", "#daemon_011",
         "`daemon install` aus einem `AppImage` kann Hintergrunddienst, Shim, Katalog und Profil nicht nach `~/.local/lib/humanitl/<version>.<stempel>/` kopieren oder `current` nicht umhängen, oder Katalog oder Profil fehlen im Bild.",
         "`CopyCommand` mit `ls -ln` auf das Verzeichnis; der Text nennt den Grund. Fehlen Katalog oder Profil im Bild, `OpenUrl` auf die Veröffentlichungen: Nur ein vollständiges `AppImage` hilft.";
     /// `journalctl` liegt nicht im `PATH`.
     ///
     /// Das ist kein Fehler der Sitzung, sondern ein fehlendes Programm; der
     /// Vorschlag ist deshalb das Paket und nicht `loginctl` (HUM-070).
-    DAEMON_012 => "daemon", "journalctl nicht gefunden", "#daemon_012",
+    DAEMON_012 => "daemon", "journalctl not found", "#daemon_012",
         "`humanitl daemon logs` findet kein `journalctl` im `PATH`.",
         "`CopyCommand`: `sudo apt-get install systemd`, das Paket, das `journalctl` mitbringt.";
     /// Der Audit-Export ließ sich nicht schreiben.
@@ -1363,17 +1370,17 @@ registry! {
     /// Beleg, und ein `--force` gibt es aus demselben Grund nicht wie bei
     /// `daemon install`. Ein gescheiterter Export lässt keine halbe Datei
     /// liegen (HUM-070).
-    AUDIT_008 => "audit", "Audit-Export nicht schreibbar", "#audit_008",
+    AUDIT_008 => "audit", "Audit export not writable", "#audit_008",
         "Die Zieldatei von `humanitl audit export` liegt schon da, ihr Verzeichnis fehlt, oder das Schreiben scheitert.",
         "`CopyCommand`, das die vorhandene Datei beiseitelegt; sonst nennt der Text den Pfad und den Grund.";
     /// `humanitl config edit` findet keinen Editor oder kann ihn nicht
     /// starten (HUM-070).
-    CONFIG_017 => "config", "Kein Editor gefunden", "#config_017",
+    CONFIG_017 => "config", "No editor found", "#config_017",
         "Weder `$VISUAL` noch `$EDITOR` ist gesetzt und weder `nano` noch `vi` liegt im `PATH`, oder der genannte Editor startet nicht.",
         "`SetEnv`: `EDITOR=nano`.";
     /// Ein Schlüssel, der eine Gruppe von Einstellungen benennt, soll einen
     /// Wert bekommen (HUM-070).
-    CONFIG_018 => "config", "Schlüssel ist eine Gruppe", "#config_018",
+    CONFIG_018 => "config", "Key is a group", "#config_018",
         "`humanitl config set` bekommt einen Pfad wie `hold`, unter dem weitere Schlüssel stehen, statt eines einzelnen Werts.",
         "`CopyCommand`: `humanitl config get <gruppe>` zeigt die Schlüssel darunter.";
     /// Eine `Audit`-Anfrage lässt sich so nicht ausführen (HUM-156).
@@ -1382,7 +1389,7 @@ registry! {
     /// der nicht absolut ist, eine verlangte Host-Schwärzung, die es noch nicht
     /// gibt, oder ein Zeitpunkt oder Cursor, der sich nicht lesen lässt. Eine
     /// abgelehnte Anfrage prüft nichts und schreibt nichts.
-    AUDIT_009 => "audit", "Audit-Anfrage ungültig", "#audit_009",
+    AUDIT_009 => "audit", "Invalid audit request", "#audit_009",
         "Eine `Audit`-Anfrage nennt keine Operation, ein unbekanntes Exportformat, einen relativen Zielpfad, eine Host-Schwärzung oder einen unlesbaren Zeitpunkt oder Cursor.",
         "`CopyCommand` mit `humanitl audit --help`; der Text nennt das Feld, das nicht stimmt.";
     // HUM-049: Die harte Sperre für bestätigte Geheimnisse.
@@ -1398,7 +1405,7 @@ registry! {
     /// Fassung, die nach dem erneuten Scan ein solches Geheimnis noch trägt.
     /// Nummern 001 bis 003 sind nicht vergeben;
     /// der Name stand so in der Spezifikation und in der Oberfläche fest.
-    HOLD_004 => "hold", "Bestätigtes Geheimnis gesperrt", "#hold_004",
+    HOLD_004 => "hold", "Confirmed secret locked", "#hold_004",
         "Die Anfrage oder ihre bearbeitete Fassung trägt einen prüfsummen-bestätigten Fund der Art IBAN, Kreditkarte, API-Schlüssel oder JWT, und `hold.hard_block_checksum_secrets` ist an.",
         "`ChangeSetting` auf `hold.hard_block_checksum_secrets = false`; sonst geht die Anfrage nur ohne den Wert hinaus, im Editor ersetzt oder vom Agenten neu gestellt.";
     // HUM-053: Socket-Aktivierung durch `humanitld.socket`.
@@ -1410,7 +1417,7 @@ registry! {
     /// die Clients suchen. Der Hintergrunddienst
     /// startet dann nicht: Ein Dienst, der auf einem Socket lauscht, den
     /// niemand findet, wäre der Fehler, den ein Paket am spätesten zeigt.
-    DAEMON_013 => "daemon", "Übergebener Socket unbrauchbar", "#daemon_013",
+    DAEMON_013 => "daemon", "Handed-over socket unusable", "#daemon_013",
         "systemd übergibt per Socket-Aktivierung mehr als einen Socket, eine Nummer 3, die nicht offen ist, keinen lauschenden Unix-Stream-Socket, oder einen an einem anderen Pfad als `$XDG_RUNTIME_DIR/humanitl/daemon.sock`.",
         "`CopyCommand`: `systemctl --user cat humanitld.socket` zeigt, worauf `ListenStream` zeigt.";
     // HUM-137: Ein Agent, den es nicht gibt, fällt nicht mehr lautlos aus.
@@ -1427,7 +1434,7 @@ registry! {
     /// beendet (`--version`), ist kein Fall dieses Codes. Fehler und nicht
     /// blockierend: Die Sandbox ist auch ohne Agenten eine gültige Sitzung
     /// (HUM-137).
-    AGENT_005 => "agent", "Agent startete nicht", "#agent_005",
+    AGENT_005 => "agent", "Agent did not start", "#agent_005",
         "Der Shim meldet auf dem Berichtskanal `EXEC fail`, oder das Kommando endet ohne dieses Signal mit Exit-Code `127` oder `126`, ohne ein einziges Byte geschrieben zu haben. Der Befund nennt das Kommando und den `PATH` der Sandbox; den `PATH` hält er zurück, wenn ein Mensch ihn geschrieben hat (`sandbox.env` oder ein eigenes Profil), wie die Umgebungstabelle.",
         "`CopyCommand` mit `humanitl sandbox run -- /bin/sh -c 'command -v …'`: fragt dieselbe Sandbox, wo das Kommando liegt. Was eingehängt wird, entscheidet das Profil.";
     // HUM-077: `humanitl daemon uninstall`.
@@ -1439,7 +1446,7 @@ registry! {
     /// einem `AppImage`), ließ sich nicht entfernen, dann nennt der Befund jede,
     /// die stehen blieb. Ein halb entfernter Dienst wird gemeldet und nicht
     /// verschwiegen (HUM-077).
-    DAEMON_014 => "daemon", "Deinstallation unvollständig", "#daemon_014",
+    DAEMON_014 => "daemon", "Uninstall incomplete", "#daemon_014",
         "`humanitl daemon uninstall` konnte den Dienst nicht abmelden oder eine Datei, die `daemon install` angelegt hat, nicht entfernen.",
         "`CopyCommand` mit dem genauen `systemctl`-Aufruf, der scheiterte, sonst `ls -ld` auf den Pfad, der stehen blieb.";
     // HUM-138: Verweigerte Versuche außerhalb von HTTP werden sichtbar.
@@ -1454,7 +1461,7 @@ registry! {
     /// Anzeige nicht als „der Agent hat nichts versucht" gelesen wird. Die
     /// Nummer ist die dritte der freien 017 bis 019 (Nachtrag vom 2026-09-12
     /// in `backlog/sprint-3.md`).
-    SANDBOX_019 => "sandbox", "Verweigerte Verbindungsversuche werden nicht gemeldet", "#sandbox_019",
+    SANDBOX_019 => "sandbox", "Refused connection attempts are not reported", "#sandbox_019",
         "Der Kernel hat dem Filter des Agenten keinen Zuhörer gegeben; verweigert wird weiter mit `EPERM`, gezählt und gemeldet wird nichts.",
         "Kein Fix-Knopf: Der Text nennt den errno; `EBUSY` heißt, dass Humanitl selbst in einer Umgebung mit eigenem seccomp-Zuhörer läuft.";
     // HUM-069 und HUM-140: Modell-Endpunkt und Zugangsschlüssel im Formular.
@@ -1468,7 +1475,7 @@ registry! {
     /// fehlt, ist offen für andere oder gehört einem anderen Konto. Ein Start
     /// bricht dann ab, statt den Agenten ohne den Schlüssel loszuschicken, den
     /// der Mensch eingetragen hat; die Probe schickt dann keinen (HUM-140).
-    LLM_009 => "llm", "Zugangsschlüssel nicht verfügbar", "#llm_009",
+    LLM_009 => "llm", "Access key not available", "#llm_009",
         "`llm.api_key_ref` ist gesetzt, aber der Schlüsselbund oder die Datei unter `$XDG_DATA_HOME/humanitl/keys` liefert keinen Schlüssel dazu.",
         "`CopyCommand`: `humanitl llm key set` hinterlegt ihn neu; bei offenen Rechten der Datei ein `chmod 600`.";
     /// Der Zugangsschlüssel liegt in einer Datei und nicht im Schlüsselbund.
@@ -1481,7 +1488,7 @@ registry! {
     /// Datei mit `0600` unter `$XDG_DATA_HOME/humanitl/keys`. Eine Warnung, kein
     /// Fehler: Der Schlüssel wirkt, nur schützt ihn auf dieser Maschine das
     /// Dateisystem und nicht der Schlüsselbund (HUM-140).
-    CONFIG_019 => "config", "Zugangsschlüssel nicht im Schlüsselbund", "#config_019",
+    CONFIG_019 => "config", "Access key not in the system keyring", "#config_019",
         "Beim Hinterlegen des Zugangsschlüssels antwortet der Schlüsselbund des Systems nicht (Secret Service, unter macOS das Keychain über `/usr/bin/security`), und der Schlüssel liegt im `0600`-Rückfall unter `$XDG_DATA_HOME/humanitl/keys`.",
         "`CopyCommand`: unter Linux bringt `sudo apt-get install libsecret-tools` das Programm `secret-tool`, unter macOS entsperrt `security unlock-keychain` den Schlüsselbund; danach `humanitl llm key set` erneut. Taugt der Schlüssel selbst nicht für `security`, gibt es keinen Vorschlag.";
     /// Der Zugangsschlüssel wurde nicht hinterlegt oder nicht entfernt.
@@ -1490,7 +1497,7 @@ registry! {
     /// Steuerzeichen, oder weder der Schlüsselbund noch die Datei ließ sich
     /// schreiben, oder ein vorhandener Eintrag ließ sich nicht löschen. Die
     /// Konfiguration bleibt dann, wie sie war (HUM-140).
-    CONFIG_020 => "config", "Zugangsschlüssel nicht gespeichert", "#config_020",
+    CONFIG_020 => "config", "Access key not stored", "#config_020",
         "`LlmKey(Set)` oder `LlmKey(Clear)` bekommt einen Schlüssel, der keiner ist (leer, kürzer als 16 Zeichen, länger als 4096 Bytes, mit Leerraum), eine Anfrage ohne Operation, oder weder Schlüsselbund noch Datei lassen sich schreiben oder löschen.",
         "Bei einem zu kurzen Schlüssel `openssl rand -hex 24` zum Kopieren, für einen lokalen Server mit selbst gewähltem Schlüssel; sonst nennt der Text den Grund, und ein Schlüssel ohne Leerraum oder ein beschreibbares Datenverzeichnis behebt ihn.";
     // HUM-057: Ressourcen-Limits. Jede Grenze aus `limits.*`, die eine Anfrage
@@ -1507,7 +1514,7 @@ registry! {
     /// Regel mit `action: ask` und `stream: true` für genau diese Anfrage
     /// (HUM-057). Unter `hold.hard_block_checksum_secrets` greift `stream: true`
     /// nie, und der `fix` zeigt auf das Cap.
-    LIMIT_001 => "limits", "Rumpf über der Größengrenze für Entscheidungen", "#limit_001",
+    LIMIT_001 => "limits", "Request body over the size limit for a decision", "#limit_001",
         "Eine Anfrage ist größer als `limits.hold_body_cap_bytes`: angekündigt über `Content-Length` oder beim Puffern bemerkt.",
         "`AddRule` mit `action: ask` und `stream: true` für Host, Methode und Pfad der Anfrage; ohne wirksame Regel oder unter `hold.hard_block_checksum_secrets` (dort greift `stream: true` nie) `ChangeSetting` auf `limits.hold_body_cap_bytes`, doppelt so hoch, höchstens so hoch, wie die Prüfung annimmt; darüber kein Fix (HUM-507).";
     /// Die Warteschlange ist voll: `limits.hold_max_flows` gehaltene Flüsse
@@ -1515,7 +1522,7 @@ registry! {
     /// `503` geblockt (`BlockReason::HoldMaxFlows` oder `HoldMemory`); keine
     /// wartende wird verdrängt. Der `why` nennt, wie viele Flüsse mit wie
     /// vielen Bytes gerade warten (HUM-057).
-    LIMIT_002 => "limits", "Warteschlange voll", "#limit_002",
+    LIMIT_002 => "limits", "Queue full", "#limit_002",
         "Eine neue Anfrage müsste auf eine Entscheidung warten, während die Warteschlange schon `limits.hold_max_flows` Flüsse oder `limits.hold_max_bytes` Bytes hält, oder ein Rumpf passt beim Puffern nicht mehr in `limits.hold_max_bytes`.",
         "Kein Fix-Knopf: Die Warteschlange abarbeiten. Eine höhere Grenze hilft nur, wenn die wartenden Anfragen wirklich gebraucht werden.";
     /// Das Entpacken eines Rumpfs für die Suche lief gegen
@@ -1523,7 +1530,7 @@ registry! {
     /// entpackte entstanden, als das Verhältnis erlaubt. Abgebrochen wird
     /// während des Entpackens, nicht danach; durchsucht ist nur der Anfang.
     /// Der `why` nennt das Verhältnis (HUM-057).
-    LIMIT_003 => "limits", "Entpack-Verhältnis überschritten", "#limit_003",
+    LIMIT_003 => "limits", "Decompression ratio exceeded", "#limit_003",
         "Ein gepackter Rumpf hätte beim Entpacken mehr als `limits.max_decompress_ratio` mal so viele Bytes ergeben, wie er gepackt groß ist.",
         "Kein Fix: Ein solches Verhältnis ist das Merkmal einer Entpack-Bombe, und eine höhere Grenze wäre der falsche Rat.";
     /// Ein gestreamter Antwort-Rumpf des Ziels hat länger als
@@ -1531,7 +1538,7 @@ registry! {
     /// Client sieht eine abgeschnittene Antwort, und die Aufzeichnung vermerkt
     /// sie als gekürzt. Gemessen wird die Stille zwischen zwei Stücken, nie
     /// die Gesamtdauer (HUM-057, Spanne aus HUM-120).
-    LIMIT_004 => "limits", "Antwort des Ziels verstummt", "#limit_004",
+    LIMIT_004 => "limits", "Response of the target went silent", "#limit_004",
         "Das Ziel hat nach den Antwort-Kopfzeilen länger als `limits.body_timeout_secs` kein Stück des Rumpfs mehr geschickt, oder bei einem gestreamten Upload kein Stück mehr angenommen (`limits.body_timeout_secs`) beziehungsweise nach dem ganzen Rumpf keine Kopfzeilen geschickt (`limits.header_timeout_secs`).",
         "`ChangeSetting` auf die Grenze, die ablief, mit dem doppelten Wert, höchstens der Obergrenze der Prüfung; steht sie schon dort, kein Fix (HUM-507).";
     /// Ein Client der Sandbox hat seinen Anfrage-Kopf nicht innerhalb von
@@ -1540,7 +1547,7 @@ registry! {
     /// Befund steht nur in der Protokollzeile des Hintergrunddienstes, nicht im
     /// Ereignisstrom: Ein Ereignis je stummer Verbindung wäre ein Hebel gegen
     /// die Oberfläche (HUM-057).
-    LIMIT_005 => "limits", "Anfrage-Kopf zu spät", "#limit_005",
+    LIMIT_005 => "limits", "Request head too late", "#limit_005",
         "Ein Client hat eine Verbindung geöffnet und den Kopf seiner Anfrage nicht innerhalb von `limits.header_timeout_secs` geschickt.",
         "Kein Fix-Knopf: `limits.header_timeout_secs` nur erhöhen, wenn ein Werkzeug auf einer langsamen Leitung wirklich so lange braucht.";
     /// Ein Abonnent des Ereignisstroms war langsamer als der Proxy und hat
@@ -1548,7 +1555,7 @@ registry! {
     /// `Lagged` und lädt mit `ListFlows` nach; der Proxy hat auf ihn nicht
     /// gewartet, keine Anfrage wurde verzögert. Nur `Info`, und nur in der
     /// Protokollzeile (HUM-057).
-    LIMIT_006 => "limits", "Ereignis-Puffer übergelaufen", "#limit_006",
+    LIMIT_006 => "limits", "Event buffer overflowed", "#limit_006",
         "Ein Abonnent des Ereignisstroms hat mehr als `limits.event_buffer` Ereignisse nicht abgeholt.",
         "Kein Fix: Die Oberfläche lädt über `ListFlows` nach.";
 
@@ -1557,7 +1564,7 @@ registry! {
     /// Clients, dass die Hinweise „wird nicht aufgezeichnet" fallen können,
     /// und erinnert daran, dass die Flows dazwischen in der History fehlen
     /// (HUM-250).
-    RECORDER_005 => "recorder", "Aufzeichnung läuft wieder", "#recorder_005",
+    RECORDER_005 => "recorder", "Recording works again", "#recorder_005",
         "Der Schreib-Thread hat nach einer gemeldeten Störung wieder eine Transaktion ohne Fehler geschrieben.",
         "Kein Fix: Was während der Störung geschah, fehlt in der History und wird nicht nachgetragen.";
 
@@ -1565,7 +1572,7 @@ registry! {
     /// Linux meist ein fehlendes oder gestörtes XDG-Desktop-Portal. Gebaut im
     /// Client, nicht im Hintergrunddienst: Nur die Oberfläche fragt nach dem Dialog. Ein
     /// abgebrochener Dialog ist kein Befund (HUM-282).
-    UI_003 => "ui", "Ordnerdialog nicht verfügbar", "#ui_003",
+    UI_003 => "ui", "The folder dialog did not open", "#ui_003",
         "Die Arbeitsumgebung konnte den Dialog zur Wahl des Projektordners nicht öffnen; der Grund des Portals steht im Text.",
         "`CopyCommand` mit `humanitl run`, im Projektordner auszuführen.";
 
@@ -1588,7 +1595,7 @@ registry! {
     /// oder einem Profil nennt keinen gespeicherten Server. Beim Laden eine
     /// Warnung, ohne Endpunkt und Schlüssel; der Start einer Sitzung lehnt
     /// damit als Fehler ab, statt auf `llm.active` zurückzufallen.
-    CONFIG_021 => "config", "Modellserver nicht geändert", "#config_021",
+    CONFIG_021 => "config", "Model servers not changed", "#config_021",
         "`LlmServers` oder `humanitl llm server` bekommt einen ungültigen, doppelten oder unbekannten Namen, einen Endpunkt, der keiner ist, oder soll den aktiven Server ohne Nachfolger oder während einer Session entfernen; `LlmKey` trifft einen Server, der sich beim Ablegen geändert hat oder dessen Verweis ein anderer trägt; `SetConfig` nennt einen Server, der nicht mehr aktiv ist; oder beim Laden gibt es keinen gültigen aktiven Server, einen geteilten Verweis oder einen Endpunkt, der nicht vom aktiven Server kommt; oder `llm.server` aus Session, Projekt oder Profil nennt einen Server, der nicht gespeichert ist, und die Session startet nicht (HUM-400).",
         "`CopyCommand`: `humanitl llm server ls` zeigt die Namen; beim Entfernen des aktiven Servers `--use NAME` mit dem Nachfolger; bei einem nicht gespeicherten `llm.server` `humanitl llm server add NAME URL`, oder den Schlüssel an der genannten Stelle entfernen.";
 
@@ -1683,7 +1690,7 @@ registry! {
         "No automatic fix; the sentence names the step and the path. Try again, or `OpenUrl` on the releases page for the manual download.";
     /// Eine `Intercept`-Anfrage nennt keine Operation (HUM-407). Sie ändert
     /// nichts; die Pause bleibt, wie sie war.
-    IPC_007 => "ipc", "Pause-Anfrage ohne Operation", "#ipc_007",
+    IPC_007 => "ipc", "Pause request without an operation", "#ipc_007",
         "Eine `Intercept`-Anfrage nennt weder `status` noch `pause` noch `resume`; meist ein Client, der älter oder neuer ist als der Hintergrunddienst.",
         "`CopyCommand` mit `humanitl intercept status`, das den Stand liest; sonst ohne Fix.";
     /// Das Projekt-Profil wählt mit `llm.server` einen gespeicherten Server,
@@ -1693,7 +1700,7 @@ registry! {
     /// Start lehnt deshalb ab, bis die Wahl einmal bestätigt ist. Gemerkt
     /// wird die Bestätigung je Projektordner und Servername im
     /// Datenverzeichnis des Hintergrunddienstes, nie im Projekt.
-    CONFIG_022 => "config", "Server des Projekts nicht bestätigt", "#config_022",
+    CONFIG_022 => "config", "Server of the project not confirmed", "#config_022",
         "`.humanitl/profile.toml` im Projektordner nennt mit `llm.server` einen gespeicherten Server, der nicht der Standard ist, und für diesen Ordner und diesen Server liegt keine Bestätigung vor. Die Session startet nicht; kein Endpunkt bekommt einen Schlüssel.",
         "`CopyCommand` mit `humanitl llm server confirm NAME --project ORDNER`; die App fragt beim Start einmal nach. Wer den Server nicht will, entfernt `llm.server` aus `.humanitl/profile.toml`.";
     // HUM-431: the choice of the sandbox backend and its isolation floor.
@@ -1764,7 +1771,7 @@ registry! {
     /// the start did not succeed or one of the guarantees from the five
     /// `CHECK` lines did not hold. The `why` carries the code and the sentence
     /// of the inner finding (HUM-436).
-    DOCTOR_014 => "doctor", "Probe start of the sandbox backend failed", "#doctor_014",
+    DOCTOR_014 => "doctor", "Probe start failed", "#doctor_014",
         "`humanitl doctor --probe` started an empty sandbox with the shim and `true` under an admitted backend, and either the start failed or one of the three guarantees from the shim's five `CHECK` lines did not hold. A real session under this backend would be refused the same way.",
         "The fix of the inner finding when it has one (an install command, a setting); otherwise `OpenUrl` on this page.";
     // HUM-437: the mount table and the checked folders, under every backend.
@@ -1821,7 +1828,7 @@ registry! {
     /// The host-side check of the virtual machine monitor failed: a process
     /// of the session sees more than `lo`, the monitor holds a descriptor or
     /// a socket that the plan does not explain (HUM-464, built by HUM-444).
-    SANDBOX_047 => "sandbox", "Host check of the VM monitor failed", "#sandbox_047",
+    SANDBOX_047 => "sandbox", "Host check of the virtual machine failed", "#sandbox_047",
         "After the start the background service checks the processes of the session from the host: each sees only `lo`, the monitor holds only the descriptors of the plan, and the runtime directory of the session holds only the declared sockets. One of these did not hold; the session was stopped.",
         "No automatic fix; the sentence names what was found. `ChangeSetting` on `sandbox.backend` = `auto` and report the sentence.";
     /// The probe start of `humanitl doctor --probe` under the kernel level
@@ -1909,7 +1916,7 @@ registry! {
     /// model; Humanitl isolates the system and holds every other connection,
     /// and the inference itself is deliberately allowed (HUM-516).
     LLM_010 => "llm", "Inference goes to a provider outside this machine", "#llm_010",
-        "The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service.",
+        "The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service. In `humanitl doctor` it is a warning for a model server outside this machine (`llm.endpoint`) and a notice for the agent's own provider without `llm.endpoint` (GitHub #265).",
         "No fix needed; to keep inference on this machine or in your network, set `llm.endpoint` to a local server, or mark a saved server of your own network with `llm.servers.NAME.local = true`.";
     /// A start whose agent sends its inference to a provider outside this
     /// machine, for a combination of agent and provider nobody confirmed,
@@ -1929,14 +1936,14 @@ registry! {
     /// version: no `current` link, or one whose version directory or
     /// `manifest.json` is missing. Blocking: the start never falls back to a
     /// program of the host (HUM-518).
-    AGENT_008 => "agent", "Agent not installed in the isolated installation", "#agent_008",
-        "The source of this agent is the copy installed in isolation, and the isolated installation holds no installed version of it: there is no `current` link, or the version it names has no directory or no `manifest.json`. A session never falls back to a program on the host.",
+    AGENT_008 => "agent", "Agent not installed in isolation", "#agent_008",
+        "The source of this agent is the copy installed in isolation, and the isolated installation holds no installed version of it: there is no `current` link, or the version it names has no directory or no `manifest.json`. A session never falls back to a program on the host. In `humanitl doctor` it fails only for a chosen agent: the default agent, the last used one and the agents with their own `agents.<id>.source`, and every agent where the last used one cannot be read; for every other agent it is a notice (GitHub #265).",
         "`CopyCommand` with `humanitl agents install <id>` (HUM-519); or, without a company lock, `CopyCommand` with `humanitl agents source <id> host`.";
     /// The depot holds the agent but no login for it: `credentials/` holds no
     /// credential file. A warning, the agent asks for a login itself; the
     /// login run of HUM-520 stores one for every session (HUM-518).
     AGENT_009 => "agent", "Agent installed in isolation not logged in", "#agent_009",
-        "The isolated installation of this agent holds an installed version and no stored login. The agent starts and asks for a login itself; a login made in a session goes back into the isolated installation only through the guard of the write-back, and only where the adapter declares the format of its credential file. `humanitl agents login <id>` logs in once for every session.",
+        "The isolated installation of this agent holds an installed version and no stored login. The agent starts and asks for a login itself; a login made in a session goes back into the isolated installation only through the guard of the write-back, and only where the adapter declares the format of its credential file. `humanitl agents login <id>` logs in once for every session. In `humanitl doctor` it is a warning only for a chosen agent (the default agent, the last used one and the agents with their own `agents.<id>.source`) and a notice for every other (GitHub #265).",
         "`CopyCommand` with `humanitl agents login <id>` (HUM-520).";
     /// The source of the agent is fixed to `depot` by a company policy, and
     /// something asked for `host`: a start with a program of the host, or a
@@ -1946,7 +1953,7 @@ registry! {
     /// is deliberately no fix that goes around it (HUM-518). The same code
     /// refuses a write of any key a company policy fixes to one value, through
     /// `SetConfig` or `humanitl config set` (HUM-534).
-    AGENT_010 => "agent", "Agent source fixed by a company lock", "#agent_010",
+    AGENT_010 => "agent", "Agent source fixed by your company", "#agent_010",
         "A company lock fixes the source of this agent to the isolated installation. Starting the program on this computer and setting its source back to `host` (on this computer) are refused, on every way: a start, `humanitl agents source`, `humanitl config set`, the settings of the app and `ChangeSetting`. A lock may only name the isolated installation; one that names the source on this computer is refused itself. The same code refuses a write of any other setting a company lock fixes to one value, through `SetConfig` or `humanitl config set`; such a setting is read only in every client, and the sentence names the key and the lock.",
         "None. Your company decides; ask whoever manages its settings.";
     /// The depot of the agent cannot be used: a directory or file of it is
@@ -1963,7 +1970,7 @@ registry! {
     /// program's name in the depot, its configuration directory), or the
     /// backend has no way to bind the depot into the session yet (the kernel
     /// level, HUM-518).
-    AGENT_015 => "agent", "Adapter or backend without support for installing in isolation", "#agent_015",
+    AGENT_015 => "agent", "Agent or sandbox without installing in isolation", "#agent_015",
         "The source of this agent is the copy installed in isolation, and either its adapter declares no recipe for installing in isolation yet, or the chosen sandbox backend cannot bind the isolated installation into a session. The setting is valid and kept; loading the configuration says so as a notice, and a start stops here.",
         "`CopyCommand` with `humanitl agents source <id> host` when no company lock fixes the source; or `ChangeSetting` on `sandbox.backend` = `auto` when the backend is the reason.";
     /// The command of the session names a program of the host although the
@@ -1972,7 +1979,7 @@ registry! {
     /// as its agent (`claude`, `codex`, `agy`, ...), or a bind of such a
     /// program. One guard checks the final plan request in the sandbox crate
     /// before any backend plans, for every start path (HUM-518).
-    AGENT_017 => "agent", "Command names a host program of an agent installed in isolation", "#agent_017",
+    AGENT_017 => "agent", "Command names an agent of your computer", "#agent_017",
         "The source of this agent is the copy installed in isolation, or a company lock fixes it there, and the command of the session names a program of the host: a path on the host, a wrapper or a symbolic link whose target an adapter recognises as its agent, or a bind of such a program. A command may add arguments and may name the program installed in isolation by its bare name (`claude --model x`); nothing else of that agent starts.",
         "`ChangeSetting` on `agent.command` with the bare program name, or `CopyCommand` with `humanitl run -- <name>`; without a company lock also `CopyCommand` with `humanitl agents source <id> host`.";
     /// `humanitl agents remove` while the running session has this depot
@@ -2146,7 +2153,7 @@ registry! {
     /// background service looks for it. `humanitl doctor` says the same as a
     /// warning in its line `agent_install`.
     AGENT_021 => "agent", "Program for installing an agent is missing", "#agent_021",
-        "Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`, or `npm` and `node` for an agent its vendor ships as an npm package), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each, and in `humanitl doctor` only the agents whose installation needs it. Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.",
+        "Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`, or `npm` and `node` for an agent its vendor ships as an npm package), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each, and in `humanitl doctor` only the agents whose installation needs it: a warning that names the chosen agents (the default agent, the last used one and those with their own `agents.<id>.source`) that are to come from the isolated installation and are not installed yet, otherwise a notice (GitHub #265). Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.",
         "`CopyCommand` with the install command of the system's package manager (`sudo apt install …`, `sudo dnf install …`, `sudo pacman -S …`, `sudo zypper install …`, on macOS `brew install …`) where `/etc/os-release` names the family, on macOS where Homebrew is installed, and the package of every missing program is known; otherwise none, and the sentence says why: install the named programs with the system's own package manager, then run the install again.";
     // GitHub #199: the own key of an agent.
     /// A session's agent has its own key (`agents.<id>.api_key_ref`) and
@@ -2278,8 +2285,68 @@ mod tests {
         let Some(info) = lookup(DAEMON_001) else {
             panic!("DAEMON_001 must be registered");
         };
-        assert_eq!(info.title, "Hintergrunddienst nicht erreichbar");
+        assert_eq!(info.title, "Background service not reachable");
         assert_eq!(lookup_str("DAEMON_001"), Some(info));
         assert_eq!(lookup_str("DAEMON_999"), None);
+    }
+
+    /// Deutsche Funktionswörter und Wörter alter Titel, die in keinem
+    /// englischen Titel vorkommen.
+    const GERMAN: &[&str] = &[
+        "nicht",
+        "kein",
+        "keine",
+        "ist",
+        "der",
+        "die",
+        "das",
+        "und",
+        "oder",
+        "mit",
+        "ohne",
+        "für",
+        "ungültig",
+        "fehlt",
+        "zu",
+        "zur",
+        "zum",
+        "im",
+        "ein",
+        "eine",
+        "bereits",
+        "belegt",
+        "abgebrochen",
+        "fehlgeschlagen",
+    ];
+
+    /// Das Wort, an dem ein Titel deutsch liest, oder `None`. Eine Näherung:
+    /// Umlaute, ß und die Wörter aus [`GERMAN`].
+    fn german_in(title: &str) -> Option<String> {
+        if let Some(letter) = title.chars().find(|c| "äöüßÄÖÜ".contains(*c)) {
+            return Some(letter.to_string());
+        }
+        title
+            .split(|c: char| !c.is_alphanumeric())
+            .find(|word| GERMAN.contains(&word.to_lowercase().as_str()))
+            .map(ToOwned::to_owned)
+    }
+
+    /// GitHub #265: Titel und Grund eines Befunds stehen in derselben
+    /// Sprache, und der Grund (`why`) ist Englisch. Ein deutscher Titel
+    /// stünde in `humanitl doctor` über einem englischen Satz.
+    ///
+    /// Mutationsbeweis: der alte Titel „Agent-Kommando nicht im PATH" für
+    /// `DOCTOR_007` lässt diesen Test fallen.
+    #[test]
+    fn every_title_is_english_like_its_why() {
+        for info in CODES {
+            assert_eq!(
+                german_in(info.title),
+                None,
+                "{}: {} reads German",
+                info.code,
+                info.title
+            );
+        }
     }
 }
