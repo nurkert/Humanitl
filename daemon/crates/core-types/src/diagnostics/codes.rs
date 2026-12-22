@@ -1928,10 +1928,11 @@ registry! {
     /// the depot, a version directory holds something else than regular files,
     /// directories and relative links inside it, `manifest.json` cannot be
     /// read, or the copy for the session would exceed its cap of 64 MiB
-    /// (HUM-518).
+    /// (HUM-518). Also: what the person stored in `config/` cannot be
+    /// combined with the files Humanitl manages (GitHub #303).
     AGENT_013 => "agent", "Isolated agent installation unusable", "#agent_013",
-        "The background service checks the isolated installation each time it opens it: owner (this user or root), no write permission for other users, no symbolic link out of the isolated installation, in a version directory only regular files, directories and relative links inside it, a readable `manifest.json`, and at most 64 MiB of configuration and credentials to copy into a session. The sentence names the first path that failed.",
-        "`CopyCommand` with `humanitl agents remove <id>` and a new install, or with `chmod go-w` on the named path when only its mode is wrong.";
+        "The background service checks the isolated installation each time it opens it: owner (this user or root), no write permission for other users, no symbolic link out of the isolated installation, in a version directory only regular files, directories and relative links inside it, a readable `manifest.json`, and at most 64 MiB of configuration and credentials to copy into a session. At a start it also reads the stored configuration files Humanitl lays its own settings over, at most 1 MiB each and never through a link out of the isolated installation, and prepares the places of its own files: a file that cannot be read or is no valid TOML, or a link or directory in the way, stops the start. The sentence names the first path that failed, never the content.",
+        "`CopyCommand` with `humanitl agents remove <id>` and a new install, or with `chmod go-w` on the named path when only its mode is wrong; for a stored configuration file, `mv` that sets it aside and keeps it.";
     /// The source of the agent is `depot`, and the adapter or the sandbox
     /// backend cannot carry it: the adapter declares no depot recipe (the
     /// program's name in the depot, its configuration directory), or the

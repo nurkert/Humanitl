@@ -28,6 +28,7 @@ static PACKAGE: KnownAgent = KnownAgent {
     program: "pkgtool",
     host_installs: &["/usr/bin/pkgtool"],
     recipe: Some(DepotRecipe {
+        config_run: crate::agent::depot::ConfigRun::PLAIN,
         program: "pkgtool",
         config_env: Some("PKG_CONFIG_DIR"),
         update_off: &[],

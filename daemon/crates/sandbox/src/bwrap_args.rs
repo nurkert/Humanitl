@@ -1761,6 +1761,7 @@ mod tests {
             content: Vec::new(),
             mode: 0o444,
             secret: false,
+            text: true,
         }];
         ctx.agent_program = Some(crate::agent::AgentProgram::new(
             PathBuf::from("/home/u/.local/bin/opencode"),

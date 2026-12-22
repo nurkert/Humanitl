@@ -68,6 +68,7 @@ const LOGIN: LoginRecipe = LoginRecipe {
 };
 
 const RECIPE: DepotRecipe = DepotRecipe {
+    config_run: crate::agent::depot::ConfigRun::PLAIN,
     program: "standin",
     config_env: Some("STANDIN_CONFIG_DIR"),
     update_off: &[],
@@ -1315,4 +1316,40 @@ fn a_planted_path_never_receives_the_export() {
         // The copy goes with the run, and with it the planted path.
         assert!(std::fs::symlink_metadata(&path).is_err(), "{planted}");
     }
+}
+
+/// GitHub #303: a configuration run starts its program with the recipe's
+/// words, a login does not; what the recipe leaves out never gets into the
+/// proposal, not even a socket or more bytes than the cap.
+///
+/// Mutation proofs: without `config_run.args` in `command`, or without
+/// `leave_out` in `stage_config`, this turns red.
+#[test]
+fn a_configuration_run_takes_its_words_and_leaves_state_behind() {
+    const RUNS: KnownAgent = KnownAgent {
+        recipe: Some(DepotRecipe {
+            config_run: crate::agent::depot::ConfigRun {
+                args: &["-c", "server=false"],
+                leave_out: &["packages", "control"],
+            },
+            ..RECIPE
+        }),
+        ..STANDIN
+    };
+    let fixture = Fixture::new();
+    let login = fixture.run(&RUNS, MaintenanceTask::Login).command();
+    assert!(!login.contains(&"server=false".into()), "{login:?}");
+    let run = fixture.run(&RUNS, MaintenanceTask::Config);
+    assert_eq!(run.command()[1..], ["-c", "server=false"]);
+    let copy = run.mount().scratch.unwrap();
+    std::fs::create_dir_all(copy.join("packages/server")).unwrap();
+    std::fs::File::create(copy.join("packages/server/big"))
+        .and_then(|file| file.set_len(SCRATCH_CAP_BYTES + 1))
+        .unwrap();
+    std::fs::create_dir(copy.join("control")).unwrap();
+    std::os::unix::fs::symlink("nowhere", copy.join("control/sock")).unwrap();
+    std::fs::write(copy.join("own.toml"), "a = 1").unwrap();
+    let proposal = run.finish_config(true).unwrap();
+    let paths: Vec<&str> = proposal.changes.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(paths, ["own.toml"]);
 }

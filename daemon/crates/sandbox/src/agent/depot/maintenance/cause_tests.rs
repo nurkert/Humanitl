@@ -36,6 +36,7 @@ exit 7
 
 const fn stand_in(install: &InstallRecipe) -> DepotRecipe {
     DepotRecipe {
+        config_run: crate::agent::depot::ConfigRun::PLAIN,
         program: "standin",
         config_env: Some("STANDIN_CONFIG_DIR"),
         update_off: &[],

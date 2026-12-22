@@ -1702,9 +1702,9 @@ Agent source fixed by your company
 
 Isolated agent installation unusable
 
-**Auslöser.** The background service checks the isolated installation each time it opens it: owner (this user or root), no write permission for other users, no symbolic link out of the isolated installation, in a version directory only regular files, directories and relative links inside it, a readable `manifest.json`, and at most 64 MiB of configuration and credentials to copy into a session. The sentence names the first path that failed.
+**Auslöser.** The background service checks the isolated installation each time it opens it: owner (this user or root), no write permission for other users, no symbolic link out of the isolated installation, in a version directory only regular files, directories and relative links inside it, a readable `manifest.json`, and at most 64 MiB of configuration and credentials to copy into a session. At a start it also reads the stored configuration files Humanitl lays its own settings over, at most 1 MiB each and never through a link out of the isolated installation, and prepares the places of its own files: a file that cannot be read or is no valid TOML, or a link or directory in the way, stops the start. The sentence names the first path that failed, never the content.
 
-**Fix.** `CopyCommand` with `humanitl agents remove <id>` and a new install, or with `chmod go-w` on the named path when only its mode is wrong.
+**Fix.** `CopyCommand` with `humanitl agents remove <id>` and a new install, or with `chmod go-w` on the named path when only its mode is wrong; for a stored configuration file, `mv` that sets it aside and keeps it.
 
 #### AGENT_015
 

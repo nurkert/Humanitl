@@ -689,9 +689,11 @@ impl BwrapBackend {
     /// schreibt nicht in ein Repository, das ihm nicht gehört — oder wenn sie
     /// ein Ziel belegt, das die Sandbox selbst setzt (Proxy-Socket, CA, Shim,
     /// Identitätsdateien, `/proc`, `/sys`, `/dev`, `/run/humanitl`).
-    /// `SANDBOX_011`, wenn ein memfd nicht anzulegen ist.
+    /// `SANDBOX_011`, wenn ein memfd nicht anzulegen ist. `AGENT_013`, wenn in
+    /// der Kopie aus dem Depot ein Verweis oder Verzeichnis im Weg liegt.
     fn agent_file_fds(session: &SessionContext) -> Result<AgentFileFds, Diagnostic> {
         Self::check_agent_files(session)?;
+        session.agent_depot.clear_targets(&session.files)?;
         let fds = session
             .files
             .iter()
@@ -719,7 +721,8 @@ impl BwrapBackend {
 
     /// Wohin die Dateien des Agent-Adapters wollen, für jedes Backend gleich
     /// (HUM-433): nie unter `/work` und nie auf ein Ziel, das die Sandbox
-    /// selbst setzt.
+    /// selbst setzt. Erlaubt ist allein das Innere der Kopie der Konfiguration
+    /// aus dem Depot, wenn diese Sitzung eine hat (GitHub #303).
     ///
     /// # Errors
     ///
@@ -735,8 +738,10 @@ impl BwrapBackend {
                 ))
                 .build());
         }
-        let reserved = crate::agent::files_on_reserved_targets(&session.files);
-        if let Some(first) = reserved.first() {
+        let reserved = crate::agent::files_on_reserved_targets(&session.files)
+            .into_iter()
+            .find(|dst| !session.agent_depot.in_copy(dst));
+        if let Some(first) = reserved {
             return Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
                 .why(format!(
                     "the agent adapter wants to put a file at {}, a target the sandbox sets \

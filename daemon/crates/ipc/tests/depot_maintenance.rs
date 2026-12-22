@@ -121,6 +121,7 @@ static STAND_IN: [KnownAgent; 1] = [KnownAgent {
     program: "claude",
     host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
     recipe: Some(DepotRecipe {
+        config_run: humanitl_sandbox::agent::depot::ConfigRun::PLAIN,
         program: "claude",
         config_env: Some("CLAUDE_CONFIG_DIR"),
         update_off: &[("DISABLE_UPDATES", "1")],
@@ -518,6 +519,7 @@ static STAND_IN_LOGIN: [KnownAgent; 1] = [KnownAgent {
     program: "claude",
     host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
     recipe: Some(DepotRecipe {
+        config_run: humanitl_sandbox::agent::depot::ConfigRun::PLAIN,
         program: "claude",
         config_env: Some("CLAUDE_CONFIG_DIR"),
         update_off: &[("DISABLE_UPDATES", "1")],
@@ -1245,6 +1247,7 @@ const fn stand_in_with(script: &'static str, host_programs: &'static [HostProgra
         program: "claude",
         host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
         recipe: Some(DepotRecipe {
+            config_run: humanitl_sandbox::agent::depot::ConfigRun::PLAIN,
             program: "claude",
             config_env: Some("CLAUDE_CONFIG_DIR"),
             update_off: &[("DISABLE_UPDATES", "1")],
@@ -1658,6 +1661,7 @@ static VENDOR_STAND_IN: [KnownAgent; 1] = [KnownAgent {
     program: "claude",
     host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
     recipe: Some(DepotRecipe {
+        config_run: humanitl_sandbox::agent::depot::ConfigRun::PLAIN,
         program: "claude",
         config_env: Some("CLAUDE_CONFIG_DIR"),
         update_off: &[("DISABLE_UPDATES", "1")],
@@ -1994,6 +1998,7 @@ static STAND_IN_SIGN_IN: [KnownAgent; 1] = [KnownAgent {
     program: "claude",
     host_installs: &["/usr/bin/claude", "/usr/local/bin/claude"],
     recipe: Some(DepotRecipe {
+        config_run: humanitl_sandbox::agent::depot::ConfigRun::PLAIN,
         program: "claude",
         config_env: Some("CLAUDE_CONFIG_DIR"),
         update_off: &[("DISABLE_UPDATES", "1")],

@@ -255,6 +255,37 @@ pub struct AgentContext {
     /// adapter of this session, GitHub #112). Read it through
     /// [`AgentContext::model_server`].
     pub inference: AgentInference,
+    /// The files [`AgentAdapter::stored_files`] names, as the person stored
+    /// them in the isolated installation (GitHub #303); empty for an agent
+    /// of this computer. Read one through [`AgentContext::stored`].
+    pub stored_config: Vec<StoredFile>,
+}
+
+/// A configuration file the person stored in the agent's isolated
+/// installation, for the adapter that lays its own settings over it
+/// (GitHub #303).
+///
+/// It may hold secrets: no finding quotes it, `Debug` names its length only,
+/// and a sandbox file made from it is a [`SandboxFile::private_text`].
+#[derive(Clone, PartialEq, Eq)]
+pub struct StoredFile {
+    /// The agent it belongs to.
+    pub agent: String,
+    /// Its name in the configuration directory.
+    pub name: &'static str,
+    /// Its path on the host, for a finding.
+    pub path: PathBuf,
+    /// Its content.
+    pub content: zeroize::Zeroizing<Vec<u8>>,
+}
+
+impl std::fmt::Debug for StoredFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoredFile")
+            .field("path", &self.path)
+            .field("content", &format_args!("<{} bytes>", self.content.len()))
+            .finish_non_exhaustive()
+    }
 }
 
 /// Der Zugangsschlüssel des Modells, so weit ihn ein Adapter sehen darf
@@ -325,7 +356,23 @@ impl AgentContext {
             trust: None,
             options: BTreeMap::new(),
             inference: AgentInference::default(),
+            stored_config: Vec::new(),
         }
+    }
+
+    /// Sets what the person stored in the isolated installation
+    /// (GitHub #303).
+    #[must_use]
+    pub fn with_stored_config(mut self, files: Vec<StoredFile>) -> Self {
+        self.stored_config = files;
+        self
+    }
+
+    /// The stored file `name`, when the session's agent is installed in
+    /// isolation and the person stored one.
+    #[must_use]
+    pub fn stored(&self, name: &str) -> Option<&StoredFile> {
+        self.stored_config.iter().find(|file| file.name == name)
     }
 
     /// Sets the user's home on the host, for the per-user bin directories
@@ -686,6 +733,10 @@ pub struct SandboxFile {
     /// Ob der Inhalt ein Geheimnis ist (HUM-140). Eine solche Datei zeigt
     /// keine Oberfläche mit Inhalt, und ein Test findet sie daran.
     pub secret: bool,
+    /// Whether the content is text whose sandbox paths a backend without a
+    /// mount table maps to their real places (macOS). False for a key, whose
+    /// bytes must stay as they are.
+    pub text: bool,
 }
 
 impl Drop for SandboxFile {
@@ -705,6 +756,7 @@ impl std::fmt::Debug for SandboxFile {
             .field("content", &format_args!("<{} bytes>", self.content.len()))
             .field("mode", &format_args!("{:o}", self.mode))
             .field("secret", &self.secret)
+            .field("text", &self.text)
             .finish()
     }
 }
@@ -718,7 +770,19 @@ impl SandboxFile {
             content: content.into(),
             mode: MODE_READ_ONLY,
             secret: false,
+            text: true,
         }
+    }
+
+    /// A read-only text file that carries what the person wrote and may
+    /// therefore hold a secret (GitHub #303): treated like
+    /// [`SandboxFile::secret`] everywhere, its paths mapped like those of
+    /// [`SandboxFile::read_only`].
+    #[must_use]
+    pub fn private_text(dst: impl Into<PathBuf>, content: impl Into<Vec<u8>>) -> Self {
+        let mut file = Self::read_only(dst, content);
+        file.secret = true;
+        file
     }
 
     /// Eine nur lesbare Datei mit einem Geheimnis.
@@ -734,6 +798,7 @@ impl SandboxFile {
             content: content.into(),
             mode: MODE_READ_ONLY,
             secret: true,
+            text: false,
         }
     }
 
@@ -830,6 +895,23 @@ pub trait AgentAdapter: Send + Sync {
     /// Nutzereingabe: die Vorlagen liegen unter `agents/` und sind
     /// einkompiliert.
     fn files(&self, ctx: &AgentContext) -> Result<Vec<SandboxFile>, Diagnostic>;
+
+    /// The variable whose directory [`AgentAdapter::files`] lays the managed
+    /// configuration under, for an adapter that does so (GitHub #303). When
+    /// it is the one the recipe points at the session's copy
+    /// ([`depot::DepotRecipe::config_env`]), the files go there with it.
+    /// `None`, the default: the managed files lie elsewhere and never move.
+    fn managed_dir_env(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The files at the top of that directory which
+    /// [`AgentAdapter::files`] combines with what the person stored in the
+    /// isolated installation; it finds them through
+    /// [`AgentContext::stored`]. Empty for almost every adapter.
+    fn stored_files(&self, _ctx: &AgentContext) -> &'static [&'static str] {
+        &[]
+    }
 
     /// Der mitgelieferte Regelsatz des Adapters, im Format von `rules.yaml`.
     ///

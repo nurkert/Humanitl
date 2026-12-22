@@ -4762,8 +4762,8 @@ impl Inner {
         Ok(AgentContribution {
             command,
             program,
+            files: (depot.session).adapter_files(adapter, &ctx, &mut warnings)?,
             env: adapter.env(&ctx),
-            files: adapter.files(&ctx)?,
             warnings,
             depot: depot.session,
             scratch: depot.scratch,
@@ -8433,6 +8433,7 @@ mod tests {
             content: b"{}".to_vec(),
             mode: 0o444,
             secret: false,
+            text: true,
         }];
         prepared.session.agent_program = Some(humanitl_sandbox::agent::AgentProgram::new(
             PathBuf::from("/home/u/.local/bin/opencode"),

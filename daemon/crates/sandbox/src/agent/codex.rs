@@ -35,7 +35,33 @@
 //! `config.toml` lies there, so the directory exists. The host's `~/.codex`
 //! is never mounted. With `agents.codex.source = "depot"` the depot sets the
 //! variable to the session's copy of its configuration, and that value wins
-//! (`SandboxProfile::effective_env`).
+//! (`SandboxProfile::effective_env`); `config.toml` goes with it, read-only
+//! inside the writable copy (`DepotSession::adapter_files`, GitHub #303).
+//!
+//! **The person's own `config.toml`** (GitHub #303). Codex reads one user
+//! file, so what the person stored in the isolated installation is the base
+//! and [`config_table`] is laid over it, table by table ([`over_stored`]).
+//! Three of the person's settings would defeat a key of Humanitl without
+//! having its name (sources read 2026-12-22):
+//!
+//! - `profile` with `[profiles.<name>]`: older versions lay that table over
+//!   the top level, `model_provider` included; the commit above refuses to
+//!   start with "legacy `profile = …` config is no longer supported"
+//!   (`codex-rs/core/src/config/mod.rs`). The chosen table is laid over the
+//!   top level here, below Humanitl's keys, and the selector goes: the
+//!   person's settings hold in both versions.
+//! - `[model_providers.humanitl]`: with an own provider the person's table of
+//!   that name goes as a whole; a header or token in it would otherwise
+//!   travel to the configured model server.
+//! - `default_permissions`: "competing selectors" in one file end with this
+//!   one before `sandbox_mode`
+//!   (`codex-rs/config/src/permission_config.rs`), which would start Codex's
+//!   own sandbox again.
+//!
+//! An entry of `[projects]` for the project's real path goes too: it would be
+//! the same table twice once macOS maps Humanitl's entry to that path.
+//!
+//! Everything else stays, `model` too when `llm.models` names none.
 //!
 //! **`config.toml`** (<https://learn.chatgpt.com/docs/config-file/config-reference>):
 //! `check_for_update_on_startup = false`, `analytics.enabled = false`
@@ -121,8 +147,11 @@ use url::Url;
 
 use crate::agent::common::{DEFAULT_RULES, broken, command_preflight};
 use crate::agent::depot::recipe::{self, KnownAgent};
+use crate::agent::depot::session_config::unusable_config;
 use crate::agent::passthrough::{self, Route, Target};
-use crate::agent::{AgentAdapter, AgentContext, AgentDescriptor, SandboxFile, briefing, skill};
+use crate::agent::{
+    AgentAdapter, AgentContext, AgentDescriptor, SandboxFile, StoredFile, briefing, skill,
+};
 
 /// The id of the adapter as it stands in `agent.adapter`.
 pub const ADAPTER_ID: &str = "codex";
@@ -192,6 +221,20 @@ pub const MODELS_PATH: &str = "/models";
 /// Humanitl's (module documentation).
 pub const SANDBOX_MODE: &str = "danger-full-access";
 
+/// The feature that starts Codex's background app server before the terminal
+/// view, set to false in `config.toml` (GitHub #303). The view reaches that
+/// server through a Unix socket, which the sandbox refuses, and ended with
+/// "app server did not become ready". Off, the view runs its server inside
+/// its own process, and the daemon's package (about 186 MB below
+/// `CODEX_HOME`) is never laid down: both happen in one branch behind this
+/// feature (`codex-rs/tui/src/startup_orchestration.rs`, tags `rust-v0.157.0`,
+/// the first with the default on, and `rust-v0.179.0`). A setting and not
+/// `--no-daemon`: a version that does not know the flag refuses to start, one
+/// that does not know the feature only logs "unknown feature key in config"
+/// (`codex-rs/features/src/lib.rs`), and the user's arguments stay as they are.
+/// `codex agents` starts the server regardless and needs `--no-daemon`.
+pub const FEATURE_DAEMON: &str = "daemon_auto_start";
+
 /// The trust of the project in `config.toml` (`projects.<path>.trust_level`):
 /// "Untrusted projects skip project-scoped `.codex/` layers, including
 /// project-local config, hooks, and rules" (config reference). Set, so Codex
@@ -227,6 +270,12 @@ pub const OUTER_BOUNDARY_DE: &str = "Codex: Deine eigene Sandbox ist aus (sandbo
 \"danger-full-access\"), weil sie in dieser nicht starten kann; die äußere Grenze ist diese \
 Sandbox, und ihre Netzregeln gelten für jeden Befehl.";
 
+/// The name of Codex's user configuration under [`ENV_CODEX_HOME`].
+const CONFIG_FILE: &str = "config.toml";
+
+/// The name of the user's instructions there.
+const AGENTS_FILE: &str = "AGENTS.md";
+
 /// `CODEX_HOME` under a home: `~/.codex`, the documented default.
 #[must_use]
 pub fn codex_home(home: &Path) -> PathBuf {
@@ -236,7 +285,7 @@ pub fn codex_home(home: &Path) -> PathBuf {
 /// Where the adapter's `config.toml` lies.
 #[must_use]
 pub fn config_dst(home: &Path) -> PathBuf {
-    codex_home(home).join("config.toml")
+    codex_home(home).join(CONFIG_FILE)
 }
 
 /// Where the skill `humanitl` (HUM-364) lies: an admin skill under Linux, a
@@ -255,7 +304,7 @@ pub fn skill_dst(home: &Path) -> PathBuf {
 /// it stands in [`REQUIREMENTS_DST`].
 #[must_use]
 pub fn agents_md_dst(home: &Path) -> PathBuf {
-    codex_home(home).join("AGENTS.md")
+    codex_home(home).join(AGENTS_FILE)
 }
 
 /// The files the adapter creates, as paths, without the key file:
@@ -376,6 +425,9 @@ pub fn config_table(ctx: &AgentContext) -> toml::Table {
     table.insert("sandbox_mode".into(), SANDBOX_MODE.into());
     table.insert("analytics".into(), enabled(false));
     table.insert("feedback".into(), enabled(false));
+    let mut features = toml::Table::new();
+    features.insert(FEATURE_DAEMON.into(), false.into());
+    table.insert("features".into(), features.into());
     let mut trust = toml::Table::new();
     trust.insert("trust_level".into(), PROJECT_TRUST.into());
     let mut projects = toml::Table::new();
@@ -403,6 +455,69 @@ pub fn config_table(ctx: &AgentContext) -> toml::Table {
         }
     }
     table
+}
+
+/// `managed` laid over the `config.toml` the person stored (module
+/// documentation, "The person's own `config.toml`"). `project` is the
+/// project's place on the host.
+///
+/// # Errors
+///
+/// `AGENT_013` when the stored file is no valid TOML, with its path and the
+/// place of the error; never with its text, which may hold a secret.
+pub fn over_stored(
+    stored: &StoredFile,
+    managed: toml::Table,
+    project: &Path,
+) -> Result<toml::Table, Diagnostic> {
+    let bad = |what: &str| unusable_config(&stored.agent, &stored.path, what);
+    let text = std::str::from_utf8(&stored.content).map_err(|_| bad("is not UTF-8 text"))?;
+    let mut table: toml::Table = toml::from_str(text).map_err(|err| {
+        let before = err.span().and_then(|span| text.get(..span.start));
+        bad(&before.map_or_else(
+            || "is not valid TOML".to_owned(),
+            |before| format!("is not valid TOML in line {}", before.split('\n').count()),
+        ))
+    })?;
+    let chosen = table
+        .get("profile")
+        .and_then(toml::Value::as_str)
+        .and_then(|name| table.get("profiles")?.get(name)?.as_table().cloned());
+    if let Some(chosen) = chosen {
+        lay_over(&mut table, chosen);
+        // After the table, which may name a `profile` of its own.
+        table.remove("profile");
+    }
+    // Under macOS the entry of Humanitl for the project gets the project's
+    // real path. An entry the person stored under that path would then be
+    // the same table twice, which is no valid TOML.
+    if let Some(toml::Value::Table(projects)) = table.get_mut("projects") {
+        let real = project.canonicalize().ok();
+        projects.retain(|key, _| {
+            let key = Path::new(key);
+            key != project && Some(key) != real.as_deref()
+        });
+    }
+    table.remove("default_permissions");
+    if managed.contains_key("model_provider")
+        && let Some(toml::Value::Table(providers)) = table.get_mut("model_providers")
+    {
+        providers.remove(PROVIDER_ID);
+    }
+    lay_over(&mut table, managed);
+    Ok(table)
+}
+
+/// Lays `over` on `base`: two tables key by key, anything else replaced.
+fn lay_over(base: &mut toml::Table, over: toml::Table) {
+    for (key, value) in over {
+        match (base.get_mut(&key), value) {
+            (Some(toml::Value::Table(below)), toml::Value::Table(above)) => lay_over(below, above),
+            (_, value) => {
+                base.insert(key, value);
+            }
+        }
+    }
 }
 
 /// The managed requirements under Linux: update check, credential store and
@@ -545,10 +660,14 @@ impl AgentAdapter for CodexAdapter {
         if ctx.llm_key.is_some() {
             files.push(SandboxFile::secret(API_KEY_DST, ctx.llm_key.file_content()));
         }
-        files.push(SandboxFile::read_only(
-            config_dst(&ctx.home),
-            render(&config_table(ctx), "config.toml")?,
-        ));
+        let (dst, managed) = (config_dst(&ctx.home), config_table(ctx));
+        files.push(match ctx.stored(CONFIG_FILE) {
+            Some(own) => SandboxFile::private_text(
+                dst,
+                render(&over_stored(own, managed, &ctx.work_dir_host)?, CONFIG_FILE)?,
+            ),
+            None => SandboxFile::read_only(dst, render(&managed, CONFIG_FILE)?),
+        });
         // `agent.briefing.enabled = false` leaves out briefing and skill, no
         // text of Humanitl in the agent at all (HUM-364).
         let briefing = if ctx.briefing.enabled {
@@ -575,9 +694,10 @@ impl AgentAdapter for CodexAdapter {
         };
         if cfg!(target_os = "macos") {
             if let Some((text, _)) = &briefing {
-                files.push(SandboxFile::read_only(
+                files.push(briefing::user_memory(
                     agents_md_dst(&ctx.home),
-                    text.clone().into_bytes(),
+                    text,
+                    ctx.stored(AGENTS_FILE),
                 ));
             }
         } else {
@@ -596,6 +716,20 @@ impl AgentAdapter for CodexAdapter {
             ));
         }
         Ok(files)
+    }
+
+    fn managed_dir_env(&self) -> Option<&'static str> {
+        Some(ENV_CODEX_HOME)
+    }
+
+    /// `config.toml`, and under macOS, where the briefing takes its place,
+    /// `AGENTS.md`.
+    fn stored_files(&self, ctx: &AgentContext) -> &'static [&'static str] {
+        if cfg!(target_os = "macos") && ctx.briefing.enabled {
+            &[CONFIG_FILE, AGENTS_FILE]
+        } else {
+            &[CONFIG_FILE]
+        }
     }
 
     fn default_rules(&self) -> &'static str {

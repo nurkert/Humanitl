@@ -81,6 +81,19 @@ section here and list their commits instead.
   success. Installing and starting now share one limit of 16 MiB, and an
   install beyond it fails with the reason. A pi that is already installed works
   without installing it again (#302).
+- Codex installed in isolation uses the configured model server instead of
+  showing its sign-in screen. Humanitl wrote its `config.toml` into a directory
+  Codex does not read in such a session. It now lies, read-only, where Codex
+  reads it, beside the stored sign-in: the settings you stored with
+  `humanitl agents config codex` still apply, and where both set the same key,
+  Humanitl's wins. On macOS the briefing and the skill of Claude Code installed
+  in isolation had the same fault; a `CLAUDE.md` or `AGENTS.md` of your own now
+  stands below the briefing (#303).
+- Codex's terminal view no longer ends at the first prompt with "app server did
+  not become ready". Current versions start a background server behind a Unix
+  socket, which the sandbox refuses. Humanitl switches it off in every session,
+  for Codex from your computer and installed in isolation alike, and in the
+  configuration run `humanitl agents config codex` (#303).
 
 ## [0.10.0] - 2026-12-22
 

@@ -28,6 +28,7 @@ const HOSTS: &[InstallHost] = &[InstallHost {
 
 const fn recipe(vendor: VendorInstaller) -> DepotRecipe {
     DepotRecipe {
+        config_run: crate::agent::depot::ConfigRun::PLAIN,
         program: "tool",
         config_env: None,
         update_off: &[("TOOL_NO_UPDATE", "1")],
