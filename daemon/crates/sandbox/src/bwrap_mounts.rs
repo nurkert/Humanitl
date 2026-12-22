@@ -181,9 +181,8 @@ pub(crate) fn expected(
                 }
             }
             PolicyMode::Dev => dev(target, &mut out)?,
-            // Ein Abbild als Wurzel gibt es unter bwrap nicht (HUM-439); die
-            // Wurzel oben bleibt das tmpfs.
-            PolicyMode::Symlink | PolicyMode::Denied | PolicyMode::Image => {}
+            // Ein Symlink und ein verweigerter Pfad sind keine Einhängung.
+            PolicyMode::Symlink | PolicyMode::Denied => {}
         }
     }
     Ok(out)

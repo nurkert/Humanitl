@@ -9,11 +9,8 @@
 //!
 //! Die Liste startet keine Sandbox. Sie fragt jedes Backend wie die Suche vor
 //! jedem Start ([`crate::Backend::detect`], ohne die Zulassung): unter bwrap
-//! `bwrap --version` und den Nutzer-Namensraum, unter der Container-Engine
-//! seit ihrer Zulassung (HUM-448) Programm, Fassung, `info`, untergeordnete
-//! IDs und `SELinux`, je mit der Frist der Suche; vor der Zulassung einer
-//! Stufe nur, ob das Programm da ist. Unter dem VM-Backend der Kernel-Stufe
-//! nur seine Voraussetzungen (HUM-464): Gerät, Programme und ihre Hilfe,
+//! `bwrap --version` und den Nutzer-Namensraum, unter dem VM-Backend der
+//! Kernel-Stufe nur seine Voraussetzungen (HUM-464): Gerät, Programme und ihre Hilfe,
 //! Kernel und Module. Den Probestart macht `doctor` (HUM-436).
 //!
 //! `available` heißt nie, dass ein anderes Backend einspringt: Ein nicht
@@ -21,51 +18,38 @@
 
 use std::time::Instant;
 
-use humanitl_config::{HostResources, Paths, PodmanRuntime, SandboxRef};
-use humanitl_core::diagnostics::codes::SANDBOX_034;
-use humanitl_core::{Diagnostic, FixAction, Severity};
+use humanitl_config::{HostResources, Paths, SandboxRef};
+use humanitl_core::Diagnostic;
 
 use crate::backend::{
-    BWRAP_BACKEND, Backend, BackendChoice, PODMAN_BACKEND, SEATBELT_BACKEND, VM_BACKEND, admitted,
-    backend_name, below_floor, beyond_host, isolation_of, profile_requires_another,
-    required_by_profile, resolve,
+    BWRAP_BACKEND, Backend, BackendChoice, SEATBELT_BACKEND, VM_BACKEND, admitted, backend_name,
+    below_floor, beyond_host, isolation_of, profile_requires_another, required_by_profile, resolve,
 };
 use crate::backend_search::{BackendSearches, Ticket, Waited, still_searching};
 use crate::launcher::IsolationLevel;
 
 /// Die Backends, die es auf dieser Art System geben kann, in der Reihenfolge
-/// der Liste: unter macOS Seatbelt, sonst bwrap und Podman, unter Linux auf
-/// x86-64 dazu das VM-Backend der Kernel-Stufe (HUM-464). Podman unter macOS
-/// liefe in einer Podman-Maschine, die `SANDBOX_038` ablehnt (HUM-433); es
-/// steht dort deshalb gar nicht erst zur Wahl.
+/// der Liste: unter macOS Seatbelt, sonst bwrap, unter Linux auf x86-64 dazu
+/// das VM-Backend der Kernel-Stufe (HUM-464).
 pub const LISTED_BACKENDS: &[&str] = if cfg!(target_os = "macos") {
     &[SEATBELT_BACKEND]
 } else if cfg!(target_arch = "x86_64") {
-    &[BWRAP_BACKEND, PODMAN_BACKEND, VM_BACKEND]
+    &[BWRAP_BACKEND, VM_BACKEND]
 } else {
-    &[BWRAP_BACKEND, PODMAN_BACKEND]
+    &[BWRAP_BACKEND]
 };
-
-/// Die Laufzeiten unter Podman, in der Reihenfolge der Liste. Seit HUM-464
-/// nur noch die des geteilten Kerns; die Kernel-Stufe ist ein eigenes Backend.
-const PODMAN_RUNTIMES: [PodmanRuntime; 1] = [PodmanRuntime::Crun];
-
-/// Der Suchpfad, wenn die Umgebung keinen hat; derselbe wie bei bwrap.
-const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
 
 /// Ein Backend der Liste und was ihm fehlt.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BackendEntry {
     /// Der Name in `sandbox.backend`.
     pub name: &'static str,
-    /// Die Stufe; unter Podman die der gewählten Laufzeit.
+    /// Die Stufe.
     pub isolation: IsolationLevel,
     /// Ob `sandbox.backend` dieses Backend wählt (`auto` aufgelöst).
     pub selected: bool,
     /// Was einem Start im Weg steht; leer, wenn er ginge.
     pub diagnostics: Vec<Diagnostic>,
-    /// Die Laufzeiten, unter Podman `crun`; sonst leer.
-    pub runtimes: Vec<RuntimeEntry>,
 }
 
 impl BackendEntry {
@@ -76,32 +60,12 @@ impl BackendEntry {
     }
 }
 
-/// Eine Laufzeit unter Podman und was ihr fehlt.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RuntimeEntry {
-    /// `crun`.
-    pub runtime: PodmanRuntime,
-    /// Die Stufe mit dieser Laufzeit.
-    pub isolation: IsolationLevel,
-    /// Ob `sandbox.podman.runtime` diese Laufzeit wählt.
-    pub selected: bool,
-    /// Was einem Start mit dieser Laufzeit im Weg steht.
-    pub diagnostics: Vec<Diagnostic>,
-}
-
-impl RuntimeEntry {
-    /// Ob ein Start mit dieser Laufzeit durchginge.
-    #[must_use]
-    pub const fn available(&self) -> bool {
-        self.diagnostics.is_empty()
-    }
-}
-
 /// Die Backends dieses Systems mit ihrer Stufe, ihrer Verfügbarkeit und
 /// dem, was fehlt (HUM-432).
 ///
 /// `sandbox` ist die aufgelöste Gruppe `sandbox` ohne Projekt: Ihr Backend
-/// ist das gewählte, ihre Untergrenze die, an der jeder Eintrag gemessen
+/// ist das gewählte (keines, solange sie noch die entfallene Stufe mit Podman
+/// nennt, GitHub #297), ihre Untergrenze die, an der jeder Eintrag gemessen
 /// wird. `profile_backend` ist das Feld `[sandbox] backend` des
 /// Sandbox-Profils aus `sandbox.profile`. Die Befunde je Eintrag, in dieser
 /// Reihenfolge: was dem System fehlt (`SANDBOX_034`, unter bwrap
@@ -149,22 +113,22 @@ pub fn list_backends_within(
 ) -> Vec<BackendEntry> {
     // Erst jede Suche starten, dann warten: So laufen sie nebeneinander, und
     // die Frist gilt für alle zusammen.
-    let started: Vec<(&'static str, SystemSearch)> = LISTED_BACKENDS
+    let started: Vec<(&'static str, Search)> = LISTED_BACKENDS
         .iter()
-        .map(|&name| (name, start_search(name, sandbox, paths, searches)))
+        .map(|&name| (name, searches.detect(name, sandbox, paths)))
         .collect();
     list_backends_with(sandbox, profile_backend, |name| {
         started
             .iter()
             .find(|(listed, _)| *listed == name)
-            .and_then(|(_, search)| search.missing(name, deadline))
+            .and_then(|(_, search)| missing_until(search, name, deadline))
     })
 }
 
 /// Wie [`list_backends`], mit einer anderen Frage an das System: `missing`
 /// nennt je Backend, was ihm auf dem System fehlt, oder nichts. Der Fake des
 /// Daemons spielt damit ein System, auf dem alles installiert ist, und
-/// bekommt Untergrenze, Zulassung und Laufzeiten aus derselben Liste wie der
+/// bekommt Untergrenze und Zulassung aus derselben Liste wie der
 /// echte Daemon (HUM-432). Die Obergrenzen kommen von diesem Rechner.
 #[must_use]
 pub fn list_backends_with(
@@ -189,91 +153,41 @@ pub(crate) fn entries(
         .iter()
         .map(|&name| {
             let selected = chosen == Some(name);
-            let missing: Vec<Diagnostic> = missing(name)
+            let diagnostics = missing(name)
                 .into_iter()
                 .chain(profile_refusal(&required, name))
                 .chain(beyond_host(name, sandbox, host))
+                .chain(stage_refusals(name, floor))
                 .collect();
-            if name == PODMAN_BACKEND {
-                podman_entry(sandbox, &missing, floor, selected)
-            } else {
-                let diagnostics = missing
-                    .into_iter()
-                    .chain(stage_refusals(name, None, floor))
-                    .collect();
-                BackendEntry {
-                    name,
-                    isolation: isolation_of(name, None),
-                    selected,
-                    diagnostics,
-                    runtimes: Vec::new(),
-                }
+            BackendEntry {
+                name,
+                isolation: isolation_of(name),
+                selected,
+                diagnostics,
             }
         })
         .collect()
 }
 
-/// Was die Liste das System über ein Backend fragt: entschieden ohne Suche,
-/// oder die Suche, die jeder Start macht.
-enum SystemSearch {
-    /// Ohne Suche entschieden: das, was fehlt, oder nichts.
-    Settled(Option<Diagnostic>),
-    /// Die Suche läuft oder ist fertig.
-    Searching(Ticket<Result<Backend, Diagnostic>>),
-}
+/// Eine Suche der Liste: dieselbe, die jeder Start macht
+/// (`crate::backend::detect_in_build`), über das Gedächtnis der Suchen.
+type Search = Ticket<Result<Backend, Diagnostic>>;
 
-impl SystemSearch {
-    /// Was dem System fehlt, bis `deadline`; eine Suche, die dann noch
-    /// läuft, ist `DOCTOR_012` mit dem Befehl, der ohne Frist wartet.
-    fn missing(&self, name: &'static str, deadline: Option<Instant>) -> Option<Diagnostic> {
-        match self {
-            Self::Settled(missing) => missing.clone(),
-            Self::Searching(ticket) => match ticket.wait(deadline) {
-                Waited::Done(found) => found.err(),
-                Waited::Pending(running) => Some(still_searching(
-                    name,
-                    running,
-                    &["humanitl", "sandbox", "backends"],
-                )),
-            },
-        }
-    }
-}
-
-/// Startet, was die Liste das System über dieses Backend fragt: die Suche,
-/// die jeder Start macht (`crate::backend::detect_in_build`), über das
-/// Gedächtnis `searches`.
-///
-/// Unter dem VM-Backend der Kernel-Stufe ist das die Prüfung seiner
-/// Voraussetzungen (`SANDBOX_045`), mit der die Suche eines Starts den
-/// Adapter (HUM-444) baut.
-///
-/// Unter der Container-Engine zuerst, ob es das Programm gibt, mit dem Weg
-/// zurück im Text. Danach, wenn ihre gemeinsame Stufe zugelassen ist, die
-/// Suche mit dieser Stufe (HUM-448): Die Liste nennt ein Backend nie
-/// verfügbar, dessen Start schon an der Suche scheiterte. Gefragt wird die
-/// gemeinsame Stufe, gleich welche Laufzeit eingestellt ist: Was das System
-/// der Engine schuldig bleibt, fehlt jeder Laufzeit; was einer Stufe fehlt,
-/// sagen Untergrenze und Zulassung je Laufzeit.
-fn start_search(
+/// Was dem System für dieses Backend fehlt, bis `deadline`; eine Suche, die
+/// dann noch läuft, ist `DOCTOR_012` mit dem Befehl, der ohne Frist wartet.
+fn missing_until(
+    search: &Search,
     name: &'static str,
-    sandbox: &SandboxRef,
-    paths: &Paths,
-    searches: &BackendSearches,
-) -> SystemSearch {
-    if name != PODMAN_BACKEND {
-        return SystemSearch::Searching(searches.detect(name, sandbox, paths));
+    deadline: Option<Instant>,
+) -> Option<Diagnostic> {
+    match search.wait(deadline) {
+        Waited::Done(found) => found.err(),
+        Waited::Pending(running) => Some(still_searching(
+            name,
+            running,
+            &["humanitl", "sandbox", "backends"],
+        )),
     }
-    if let Some(missing) = podman_missing(sandbox, paths) {
-        return SystemSearch::Settled(Some(missing));
-    }
-    let shared = PodmanRuntime::Crun;
-    if admitted(name, Some(shared)).is_err() {
-        return SystemSearch::Settled(None);
-    }
-    let mut shared_stage = sandbox.clone();
-    shared_stage.podman.runtime = shared;
-    SystemSearch::Searching(searches.detect(name, &shared_stage, paths))
 }
 
 /// `SANDBOX_036`, wenn das Sandbox-Profil ein anderes Backend verlangt, oder
@@ -289,102 +203,21 @@ fn profile_refusal(
     }
 }
 
-/// Der Eintrag für Podman: Das Programm fehlt oder nicht, dazu je Laufzeit
-/// Untergrenze und Zulassung. Das Backend selbst trägt die Befunde der
-/// gewählten Laufzeit.
-fn podman_entry(
-    sandbox: &SandboxRef,
-    missing: &[Diagnostic],
-    floor: IsolationLevel,
-    selected: bool,
-) -> BackendEntry {
-    let runtimes: Vec<RuntimeEntry> = PODMAN_RUNTIMES
-        .into_iter()
-        .map(|runtime| {
-            let diagnostics = missing
-                .iter()
-                .cloned()
-                .chain(stage_refusals(PODMAN_BACKEND, Some(runtime), floor))
-                .collect();
-            RuntimeEntry {
-                runtime,
-                isolation: isolation_of(PODMAN_BACKEND, Some(runtime)),
-                selected: runtime == sandbox.podman.runtime,
-                diagnostics,
-            }
-        })
-        .collect();
-    let chosen = runtimes
-        .iter()
-        .find(|entry| entry.selected)
-        .map_or_else(Vec::new, |entry| entry.diagnostics.clone());
-    BackendEntry {
-        name: PODMAN_BACKEND,
-        isolation: isolation_of(PODMAN_BACKEND, Some(sandbox.podman.runtime)),
-        selected,
-        diagnostics: chosen,
-        runtimes,
-    }
-}
-
 /// Untergrenze und Zulassung einer Stufe, wie [`crate::choose_backend`] sie
 /// prüft, aber beide statt nur der ersten.
-fn stage_refusals(
-    name: &'static str,
-    runtime: Option<PodmanRuntime>,
-    floor: IsolationLevel,
-) -> Vec<Diagnostic> {
+fn stage_refusals(name: &'static str, floor: IsolationLevel) -> Vec<Diagnostic> {
     let choice = BackendChoice {
         name,
-        runtime,
-        isolation: isolation_of(name, runtime),
+        isolation: isolation_of(name),
     };
     let mut refusals = Vec::new();
     if choice.isolation < floor {
         refusals.push(below_floor(&choice, floor));
     }
-    if let Err(refused) = admitted(name, runtime) {
+    if let Err(refused) = admitted(name) {
         refusals.push(refused);
     }
     refusals
-}
-
-/// `SANDBOX_034`, wenn es das Programm von Podman nicht gibt: das aus
-/// `sandbox.podman.program`, sonst das erste im `PATH` des Daemons. Mehr
-/// fragt die Liste nicht; Fassung, rootless und Laufzeit prüft der Adapter
-/// (HUM-433).
-fn podman_missing(sandbox: &SandboxRef, paths: &Paths) -> Option<Diagnostic> {
-    let (found, looked) = if let Some(program) = sandbox.podman.program.as_deref() {
-        (
-            crate::agent::is_executable_file(program),
-            format!(
-                "sandbox.podman.program = {:?}",
-                program.display().to_string()
-            ),
-        )
-    } else {
-        let path = paths.env().non_empty("PATH").unwrap_or(DEFAULT_PATH);
-        let found = std::env::split_paths(path)
-            .filter(|dir| !dir.as_os_str().is_empty())
-            .any(|dir| crate::agent::is_executable_file(&dir.join(PODMAN_BACKEND)));
-        (found, format!("PATH={path}"))
-    };
-    if found {
-        return None;
-    }
-    Some(
-        Diagnostic::builder(SANDBOX_034, Severity::Blocking)
-            .why(format!(
-                "sandbox.backend = \"{PODMAN_BACKEND}\" needs the program {PODMAN_BACKEND}, and \
-                 there is no executable one at {looked}; the start does not switch to another \
-                 backend on its own. Install Podman, or start with --backend {BWRAP_BACKEND}"
-            ))
-            .fix(FixAction::ChangeSetting {
-                key: "sandbox.backend".to_owned(),
-                value: crate::AUTO_BACKEND.to_owned(),
-            })
-            .build(),
-    )
 }
 
 // Jeder Fall unten fragt Linux-Backends ab; unter macOS bliebe das Modul
@@ -400,8 +233,7 @@ mod tests {
     use super::*;
 
     /// Pfade mit `PATH` auf genau diesen Ordner und dem Laufzeitverzeichnis
-    /// in `dir`: Die Suche der Engine legt dort ihre Dateien an, nie im
-    /// Laufzeitverzeichnis des Menschen am Rechner.
+    /// in `dir`, nie dem des Menschen am Rechner.
     fn paths_with(dir: &Path, bin: &Path) -> Paths {
         Paths::new(Env::from_pairs([
             ("HOME", dir.to_string_lossy().into_owned()),
@@ -413,27 +245,6 @@ mod tests {
         ]))
     }
 
-    /// Eine Attrappe der Engine in `bin`, die jede Frage mit Exit 99
-    /// beantwortet: Sie ist da, und ihre Suche scheitert.
-    fn fake_podman(bin: &Path) {
-        fake_engine(bin, "exit 99\n");
-    }
-
-    /// Eine Attrappe der Engine in `bin` mit diesem Rumpf eines Skripts.
-    fn fake_engine(bin: &Path, body: &str) {
-        std::fs::create_dir_all(bin).expect("bin");
-        crate::test_support::write_program(
-            &bin.join(PODMAN_BACKEND),
-            &format!("#!/bin/sh\n{body}"),
-        );
-    }
-
-    /// Der Befund, mit dem die Suche eines Starts die gemeinsame Stufe auf
-    /// diesen Pfaden ablehnt, oder keiner.
-    fn search_of_a_start(paths: &Paths) -> Option<Diagnostic> {
-        crate::Backend::detect(PODMAN_BACKEND, paths.clone(), &SandboxRef::default()).err()
-    }
-
     fn codes(diagnostics: &[Diagnostic]) -> Vec<&str> {
         diagnostics.iter().map(|d| d.code.as_str()).collect()
     }
@@ -442,91 +253,6 @@ mod tests {
         list.iter()
             .find(|entry| entry.name == name)
             .unwrap_or_else(|| panic!("{name} is not listed: {list:?}"))
-    }
-
-    /// Seit HUM-448 fragt die Liste die Engine wie die Suche jedes Starts:
-    /// Eine Attrappe, die da ist und auf jede Frage scheitert, ist nicht
-    /// verfügbar, mit dem Befund der Suche samt `why` und `fix`; ihre eine
-    /// Laufzeit ebenso.
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn an_engine_whose_search_fails_is_listed_with_the_finding_of_the_search() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let bin = dir.path().join("bin");
-        fake_podman(&bin);
-        let paths = paths_with(dir.path(), &bin);
-        let searched = search_of_a_start(&paths).expect("the fake fails every question");
-        let list = list_backends(&SandboxRef::default(), "auto", &paths);
-        let engine = entry(&list, PODMAN_BACKEND);
-        assert!(!engine.available() && !engine.selected, "{engine:?}");
-        assert_eq!(engine.isolation, IsolationLevel::Namespaces);
-        assert_eq!(engine.diagnostics, std::slice::from_ref(&searched));
-        assert!(
-            !searched.why.is_empty() && searched.fix.is_some(),
-            "{searched:?}"
-        );
-        assert_ne!(searched.code.as_str(), "SANDBOX_048");
-        let shared = searched.code.as_str();
-        assert_eq!(engine.runtimes.len(), 1, "{engine:?}");
-        assert_eq!(codes(&engine.runtimes[0].diagnostics), [shared]);
-    }
-
-    /// Verfügbar heißt: Die Suche eines Starts besteht. Eine Attrappe, die
-    /// Fassung und `info` richtig beantwortet, ist genau dann verfügbar, wenn
-    /// die Suche auf diesem Rechner mit ihr besteht (untergeordnete IDs und
-    /// `SELinux` sind die des Rechners), und sonst steht derselbe Befund da.
-    /// Gestartet wird dabei nichts: Die Attrappe kennt nur diese zwei Fragen.
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn the_list_says_available_exactly_when_the_search_of_a_start_does() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let bin = dir.path().join("bin");
-        fake_engine(
-            &bin,
-            "case \" $* \" in\n\
-             *' version '*) echo 5.4.0 ;;\n\
-             *' info '*) echo 'true|false|crun|v2|[cpu memory pids]' ;;\n\
-             *) exit 99 ;;\n\
-             esac\n",
-        );
-        let paths = paths_with(dir.path(), &bin);
-        let searched = search_of_a_start(&paths);
-        let list = list_backends(&SandboxRef::default(), "auto", &paths);
-        let engine = entry(&list, PODMAN_BACKEND);
-        assert_eq!(engine.diagnostics, Vec::from_iter(searched.clone()));
-        assert_eq!(engine.available(), searched.is_none(), "{engine:?}");
-        assert_eq!(engine.runtimes[0].available(), searched.is_none());
-    }
-
-    /// Ohne `podman` im `PATH` steht zusätzlich `SANDBOX_034` mit `fix`, und
-    /// der Weg zurück steht im Text.
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn a_missing_podman_adds_sandbox_034_with_a_fix() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let bin = dir.path().join("empty-bin");
-        std::fs::create_dir_all(&bin).expect("bin");
-        let list = list_backends(
-            &SandboxRef::default(),
-            "auto",
-            &paths_with(dir.path(), &bin),
-        );
-        let podman = entry(&list, "podman");
-        assert_eq!(codes(&podman.diagnostics), ["SANDBOX_034"]);
-        let missing = &podman.diagnostics[0];
-        assert!(missing.fix.is_some(), "{missing:?}");
-        assert!(missing.why.contains("--backend bwrap"), "{}", missing.why);
-        assert_eq!(codes(&podman.runtimes[0].diagnostics), ["SANDBOX_034"]);
-        // Ein ausdrücklich genanntes Programm, das es nicht gibt, ebenso.
-        let mut sandbox = SandboxRef::default();
-        sandbox.podman.program = Some(dir.path().join("nope").join("podman"));
-        fake_podman(&dir.path().join("bin"));
-        let list = list_backends(
-            &sandbox,
-            "auto",
-            &paths_with(dir.path(), &dir.path().join("bin")),
-        );
-        assert_eq!(codes(&entry(&list, "podman").diagnostics), ["SANDBOX_034"]);
     }
 
     /// bwrap steht da wie vor HUM-432: gewählt unter `auto`, mit dem Befund
@@ -546,36 +272,28 @@ mod tests {
             list.iter().map(|e| e.name).collect::<Vec<_>>(),
             LISTED_BACKENDS
         );
-        assert_eq!(LISTED_BACKENDS[..2], ["bwrap", "podman"]);
+        assert_eq!(LISTED_BACKENDS[0], "bwrap");
         let bwrap = entry(&list, "bwrap");
         assert!(bwrap.selected);
         assert_eq!(bwrap.isolation, IsolationLevel::Namespaces);
         assert_eq!(codes(&bwrap.diagnostics), ["SANDBOX_001"]);
-        assert!(bwrap.runtimes.is_empty());
         assert_eq!(list.iter().filter(|e| e.selected).count(), 1);
     }
 
-    /// Die Untergrenze `kernel` macht bwrap und Podman unverfügbar
-    /// (`SANDBOX_035`); das VM-Backend liegt nicht darunter und scheitert nur
-    /// an der Zulassung.
+    /// Die Untergrenze `kernel` macht bwrap unverfügbar (`SANDBOX_035`); das
+    /// VM-Backend liegt nicht darunter.
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn a_floor_above_a_backend_is_named_in_its_entry() {
         let sandbox = SandboxRef {
-            backend: SandboxBackendName::Podman,
+            backend: SandboxBackendName::Bubblewrap,
             min_isolation: MinIsolation::Kernel,
             ..SandboxRef::default()
         };
         let list = list_backends_with(&sandbox, "auto", |_| None);
         let bwrap = entry(&list, "bwrap");
-        assert!(!bwrap.selected);
-        assert!(
-            codes(&bwrap.diagnostics).contains(&"SANDBOX_035"),
-            "{bwrap:?}"
-        );
-        let podman = entry(&list, "podman");
-        assert!(podman.selected);
-        assert_eq!(codes(&podman.diagnostics), ["SANDBOX_035"]);
+        assert!(bwrap.selected);
+        assert_eq!(codes(&bwrap.diagnostics), ["SANDBOX_035"]);
         if cfg!(target_arch = "x86_64") {
             let kernel = entry(&list, VM_BACKEND);
             assert!(
@@ -586,7 +304,7 @@ mod tests {
     }
 
     /// Das VM-Backend der Kernel-Stufe steht in der Liste (HUM-464): Stufe
-    /// `kernel`, ohne Laufzeiten, und seit HUM-449 verfügbar, wenn dem Rechner
+    /// `kernel`, und seit HUM-449 verfügbar, wenn dem Rechner
     /// nichts fehlt, auch unter der Untergrenze `kernel`. Fehlt etwas, steht
     /// allein `SANDBOX_045` mit dem ersten Fehlenden da, kein `SANDBOX_048`;
     /// hier fehlt jedes Programm im leeren `PATH`.
@@ -602,7 +320,6 @@ mod tests {
         let kernel = entry(&installed, VM_BACKEND);
         assert!(kernel.selected && kernel.available(), "{kernel:?}");
         assert_eq!(kernel.isolation, IsolationLevel::Kernel);
-        assert!(kernel.runtimes.is_empty());
 
         let dir = tempfile::tempdir().expect("tempdir");
         let bin = dir.path().join("empty-bin");
@@ -659,25 +376,43 @@ mod tests {
         assert!(!entry(&third, BWRAP_BACKEND).available());
     }
 
-    /// Ein Sandbox-Profil, das Podman verlangt, macht das gewählte Backend
-    /// des Systems unverfügbar (`SANDBOX_036`), wie der Start es ablehnte;
-    /// Podman selbst trägt den Befund nicht.
-    #[cfg(not(target_os = "macos"))]
+    /// Ein Sandbox-Profil, das die Kernel-Stufe verlangt, macht das gewählte
+    /// Backend des Systems unverfügbar (`SANDBOX_036`), wie der Start es
+    /// ablehnte; das verlangte trägt den Befund nicht.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn a_profile_requiring_another_backend_is_named_in_the_entry() {
-        let list = list_backends_with(&SandboxRef::default(), "podman", |_| None);
+        let list = list_backends_with(&SandboxRef::default(), VM_BACKEND, |_| None);
         let system = entry(&list, crate::PLATFORM_BACKEND_NAME);
         assert!(system.selected && !system.available(), "{system:?}");
         assert_eq!(codes(&system.diagnostics), ["SANDBOX_036"]);
-        let podman = entry(&list, "podman");
-        assert!(
-            !codes(&podman.diagnostics).contains(&"SANDBOX_036"),
-            "{podman:?}"
-        );
-        for runtime in &podman.runtimes {
-            assert!(!codes(&runtime.diagnostics).contains(&"SANDBOX_036"));
-        }
+        assert!(entry(&list, VM_BACKEND).available());
         let auto = list_backends_with(&SandboxRef::default(), "auto", |_| None);
         assert!(entry(&auto, crate::PLATFORM_BACKEND_NAME).available());
+    }
+
+    /// Solange die entfallene Stufe gespeichert ist, ist kein Eintrag
+    /// gewählt, und keiner springt für sie ein; die Liste selbst bleibt
+    /// lesbar, damit jemand neu wählen kann (GitHub #297). Verlangt das
+    /// Sandbox-Profil sie, startet nichts, und jeder Eintrag sagt es.
+    #[test]
+    fn a_saved_removed_level_selects_no_entry() {
+        let saved = SandboxRef {
+            backend: SandboxBackendName::Removed,
+            ..SandboxRef::default()
+        };
+        let list = list_backends_with(&saved, "auto", |_| None);
+        assert!(list.iter().all(|entry| !entry.selected), "{list:?}");
+        assert!(entry(&list, crate::PLATFORM_BACKEND_NAME).available());
+        assert!(
+            !list
+                .iter()
+                .any(|entry| entry.name == crate::REMOVED_BACKEND)
+        );
+
+        let required = list_backends_with(&SandboxRef::default(), crate::REMOVED_BACKEND, |_| None);
+        for entry in &required {
+            assert_eq!(codes(&entry.diagnostics), ["SANDBOX_057"], "{entry:?}");
+        }
     }
 }

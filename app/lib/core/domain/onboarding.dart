@@ -186,6 +186,7 @@ final class OnboardingStatus {
     List<OnboardingAgentState> agents = const <OnboardingAgentState>[],
     this.finished,
     this.agentUpdates,
+    this.removedLevel,
   }) : agents = List<OnboardingAgentState>.unmodifiable(agents);
 
   /// The isolation levels of this computer, as `SandboxBackends` answers.
@@ -205,6 +206,12 @@ final class OnboardingStatus {
   /// null from a background service before contract 1.73, and then the
   /// flow does not ask.
   final OnboardingAgentUpdates? agentUpdates;
+
+  /// `SANDBOX_057` while the configuration still names the isolation level
+  /// that was removed (GitHub #297); `finish` then needs a level the person
+  /// chose. Null otherwise, and from a background service before contract
+  /// 1.76.
+  final Diagnostic? removedLevel;
 }
 
 /// What `Onboarding` is asked to do.
@@ -222,7 +229,12 @@ enum OnboardingOpKind {
 /// One request to `Onboarding`.
 @immutable
 final class OnboardingOp {
-  const OnboardingOp._(this.kind, [this.level, this.light = false]);
+  const OnboardingOp._(
+    this.kind, [
+    this.level,
+    this.light = false,
+    this.levelChosen = false,
+  ]);
 
   /// Reads the state; with [level], the agents are measured against that
   /// level, the one the person looks at. The background service measures
@@ -242,8 +254,13 @@ final class OnboardingOp {
   /// Records that the flow ran with [level]. Raises the lowest isolation
   /// level when [level] is stronger, never lowers it; a level that does not
   /// start here is refused (`SANDBOX_056`).
-  const OnboardingOp.finish(IsolationLevel level)
-    : this._(OnboardingOpKind.finish, level);
+  ///
+  /// [chosen] says that the person chose [level] in this walk, instead of
+  /// the app taking the one of today. While the configuration names the
+  /// removed isolation level, the background service refuses a `finish`
+  /// without it (`SANDBOX_057`, GitHub #297).
+  const OnboardingOp.finish(IsolationLevel level, {bool chosen = false})
+    : this._(OnboardingOpKind.finish, level, false, chosen);
 
   /// Forgets that the flow ran. Changes no setting.
   const OnboardingOp.reset() : this._(OnboardingOpKind.reset);
@@ -257,4 +274,7 @@ final class OnboardingOp {
   /// Whether [OnboardingOpKind.status] asks for the light form
   /// ([OnboardingOp.poll]).
   final bool light;
+
+  /// Whether the person chose the level of [OnboardingOpKind.finish].
+  final bool levelChosen;
 }

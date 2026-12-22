@@ -98,11 +98,10 @@ hat entschieden, diesem Host zu vertrauen" und macht diese Entscheidung sichtbar
   Rechners später ausführen oder ein Mensch hinaustragen.
 - **Das Fenster und die Kommandozeile** sitzen auf der Seite des Rechners. Sie können die Sandbox
   nicht schwächen, aber sie zeigen dem Menschen, worüber er entscheidet.
-- **Der Hintergrunddienst und der Dienstverwalter des Nutzers (HUM-434).** Unter seiner gehärteten
-  Nutzer-Unit läuft der Hintergrunddienst in einem eigenen Nutzer-Namensraum, in dem rootless Podman seine
-  Kennungen nicht abbilden kann. Statt diese Härtung zu lockern, startet der Hintergrunddienst jeden Aufruf
-  von Podman als vorübergehende Unit `humanitl-*` des Dienstverwalters des Nutzers
-  (`systemd-run --user`), außerhalb seiner eigenen Unit. Ein übernommener Hintergrunddienst gewinnt damit
+- **Der Hintergrunddienst und der Dienstverwalter des Nutzers (HUM-434).** Die Hilfsprozesse der Stufe
+  „Eigener Kernel" laufen nicht als Kinder des Hintergrunddienstes, sondern als eine vorübergehende Unit
+  `humanitl-*` des Dienstverwalters des Nutzers (`systemd-run --user`), außerhalb der gehärteten Unit des
+  Hintergrunddienstes und mit eigener Härtung. Ein übernommener Hintergrunddienst gewinnt damit
   **„eine vorübergehende Unit des Nutzers starten"**: jedes Programm als derselbe Nutzer, ohne
   die Einschränkungen von `humanitld.service`. Das Konto konnte das vorher schon, der gehärtete
   Hintergrunddienst nicht. Der Code baut nur Unit-Namen mit dem Präfix `humanitl-` und eine feste Zeile
@@ -148,9 +147,9 @@ Fünf weitere Kanäle vervollständigen das Modell:
 | K-15 | das Zeitfenster zwischen `exec` und `SIGKILL` | b | hoch | Bericht sofort gelesen, `SIGKILL` ohne Schonfrist | open | - |
 | K-16 | Ausfall der Aufzeichnung | a, b, c | mittel | Ausfall an jeden Client einmal je Ursache gemeldet, Karten als „Wird nicht aufgezeichnet" markiert, erste Freigabe pausiert | declared | Health-Tests in `daemon/crates/recorder`, Golden-Test `states_recorder_failure` |
 | K-18 | die Tür für weitere Shells (`humanitl sandbox exec`) | b | hoch | unbenanntes Socket-Paar, das nur der Hintergrunddienst und PID 1 halten; der Shim forkt die Shell von innen mit dem Filter des Agenten obendrauf, belegt durch ein verweigertes `AF_UNIX` und ein verweigertes `AF_VSOCK`; höchstens vier; stirbt mit der Sandbox; im Strom-Modus (K-29) ist die Anfrage ein Rahmen auf dem Steuerkanal, und der Shim öffnet das Pseudo-Terminal der Shell selbst, unter denselben Grenzen | mitigated | `daemon/crates/ipc/tests/terminal.rs` (HUM-299), `daemon/crates/ipc/tests/terminal_stream.rs` (HUM-443) |
-| K-24 | die Sandbox mit Arbeitskopie: die obere Schicht und der Weg zurück ins Projekt (`humanitl sandbox apply`) | b | hoch | Projektordner nur lesbar als untere Schicht eines Overlays, obere Schicht im RAM unter dem Laufzeitverzeichnis des Hintergrunddienstes mit Größengrenze, `mounts.extra_rw` nur lesbar; übernommen nur auf Wahl eines Menschen, geprüft vor dem ersten Schreiben, nie durch einen oder als einen Symlink aus dem Projekt hinaus, kein Gerät, kein FIFO, kein Socket, kein setuid-Bit, nichts auf, unter oder über einer Maske des Profils (HUM-446), kein Überschreiben einer Datei, die der Mensch seit dem Start geändert hat, außer diese Änderung ist einzeln bestätigt (`ApplyChanges.overwrite_ids` aus der App, HUM-351) oder jede ausgewählte Änderung ist es (`--overwrite`); ein Backend mit Container-Engine lehnt `disposable` ab (`SANDBOX_030`), weil sich seine untere Schicht nicht an den geprüften Ordner binden lässt, und `auto` läuft dort direkt (HUM-438); die Stufe „Eigener Kernel" baut das Overlay im Gast über dem nur lesbaren Projekt und einer Schicht, die sie als Deskriptor bekommt, und der Hintergrunddienst liest diese Schicht als vom Angreifer geschrieben (K-34, HUM-446) | mitigated | `daemon/crates/sandbox/src/disposable/tests.rs`, `daemon/crates/sandbox/tests/launcher.rs`, `daemon/crates/ipc/tests/sandbox_start.rs` (HUM-350); `daemon/crates/sandbox/src/podman/tests.rs`, `daemon/crates/sandbox/tests/escape_worktree.rs` (HUM-438) |
-| K-27 | die Container-Engine unter Podman (Podman, `conmon`, `crun`, der Container-Speicher des Nutzers, `containers.conf`) | b, d | hoch | in der gemeinsamen Stufe (`crun`) erst zugelassen, als die Escape-Suite gegen sie auf `main` grün war (HUM-448), die Stufe „Eigener Kernel" (Backend `qemu`, ADR-0021) ein eigenes Backend (K-30 bis K-34, zugelassen mit HUM-449), `auto` nie Podman; jede Konfigurationsquelle, die der Hintergrunddienst nicht schreibt, abgeschnitten; feste Flags ohne Schlüssel; die Umgebung nur über den versiegelten memfd; beendet über die Engine und die Lebensleine; Reste beim Start des Hintergrunddienstes entfernt (`SANDBOX_041`) | mitigated | ESC-1, ESC-2, ESC-5 (`escape-tests-podman`, HUM-435); `daemon/crates/sandbox/src/podman/` (HUM-433) |
-| K-28 | das Abbild als Wurzel der Sandbox unter Podman und das Ziehen (Herkunft, Digest, das Netz beim Ziehen) | b, d | hoch | mit Digest festgelegt, vor jedem Start geprüft, von keinem Start gezogen (`SANDBOX_043`); gezogen nur auf Wunsch, von der Engine direkt und nicht durch den Proxy, bei der Registry, die der Name nennt, und vorher gesagt; Zugangsdaten zur Registry nur aus der eigenen Datei des Adapters, der Engine als private Kopie gereicht, ein Credential-Helfer darin oder in einer Ergänzung zur `registries.conf` abgelehnt (HUM-456); Projekt, Tür, CA, Shim und Dateien der Session vom Host, nie aus dem Abbild; Nutzer, Einstiegspunkt, Volumes und Gesundheitsprüfung des Abbilds aufgehoben, ein Abbild mit `HUMANITL_*` abgelehnt | open | ESC-2 `ca_is_the_hosts` (`HUMANITL_ESCAPE_IMAGE`); `daemon/crates/sandbox/src/podman/image.rs` (HUM-439) |
+| K-24 | die Sandbox mit Arbeitskopie: die obere Schicht und der Weg zurück ins Projekt (`humanitl sandbox apply`) | b | hoch | Projektordner nur lesbar als untere Schicht eines Overlays, obere Schicht im RAM unter dem Laufzeitverzeichnis des Hintergrunddienstes mit Größengrenze, `mounts.extra_rw` nur lesbar; übernommen nur auf Wahl eines Menschen, geprüft vor dem ersten Schreiben, nie durch einen oder als einen Symlink aus dem Projekt hinaus, kein Gerät, kein FIFO, kein Socket, kein setuid-Bit, nichts auf, unter oder über einer Maske des Profils (HUM-446), kein Überschreiben einer Datei, die der Mensch seit dem Start geändert hat, außer diese Änderung ist einzeln bestätigt (`ApplyChanges.overwrite_ids` aus der App, HUM-351) oder jede ausgewählte Änderung ist es (`--overwrite`); die Stufe „Eigener Kernel" baut das Overlay im Gast über dem nur lesbaren Projekt und einer Schicht, die sie als Deskriptor bekommt, und der Hintergrunddienst liest diese Schicht als vom Angreifer geschrieben (K-34, HUM-446) | mitigated | `daemon/crates/sandbox/src/disposable/tests.rs`, `daemon/crates/sandbox/tests/launcher.rs`, `daemon/crates/ipc/tests/sandbox_start.rs` (HUM-350); `daemon/crates/sandbox/tests/escape_worktree.rs` (HUM-438) |
+| K-27 | mit der Isolationsstufe entfernt (ADR-0031): die Container-Engine; es bleibt eine gespeicherte Wahl dieser Stufe | b, d | mittel | die Wahl lädt, wird bei jedem Start und jeder Vorschau abgelehnt (`SANDBOX_057`) und lässt sich nicht neu speichern (`CONFIG_023`); `sandbox.min_isolation` behält seine Bedeutung | mitigated | `daemon/crates/sandbox/src/removed_level.rs`, `daemon/crates/ipc/tests/session_config.rs` (#297) |
+| K-28 | mit der Isolationsstufe entfernt (ADR-0031): das Abbild als Wurzel der Sandbox und das Ziehen | b, d | niedrig | kein Teil von Humanitl nutzt oder zieht ein Abbild | mitigated | - |
 | K-29 | der Steuerkanal der Terminals (der Strom-Modus: die Stufe „Eigener Kernel" immer, bwrap, wenn ein Aufrufer ihn verlangt) | b | hoch | ein Strom-Socket, den nur der Hintergrunddienst und PID 1 halten, geöffnet vor dem Filter des Agenten, der `AF_VSOCK` und `AF_UNIX` verweigert; im Gast öffnet ihn der Host als zweite Verbindung am einen lauschenden Port des Shims, der Gast öffnet keine; nur Terminal-Bytes und Steuerung, nie ein Byte an den Proxy oder von ihm; Rahmen von höchstens 16 KiB, übergroße Rahmen, unbekannte Arten und unbekannte Kennungen verwerfen beide Seiten, ohne den Strom zu beenden; sein Ende ist eine Lebensleine | mitigated | ESC-1 `socket_af_vsock` in `daemon/crates/ipc/tests/terminal_stream.rs`, Fuzz-Target `control_stream_reader` mit `daemon/crates/sandbox/tests/regressions/`, `daemon/crates/sandbox/src/qemu/kvm_tests.rs` (HUM-443) |
 | K-30 | der Monitor der virtuellen Maschine der Stufe „Eigener Kernel" (QEMU `microvm`) | b | hoch | erst zugelassen, als `kvm-tests` und `escape-tests-qemu` auf `main` grün waren (HUM-449), gewählt nur von einem Menschen und nie von `auto`; kein Netzgerät, keine Konsole, kein Monitor, keine Anzeige; volles `-sandbox`; in einem bubblewrap-Gefängnis ohne Fähigkeiten nur mit `/dev/kvm` und der Kernel-Datei; in einer gehärteten vorübergehenden Unit des Nutzers mit `PrivateNetwork`; der Host prüft nach dem Start seine Deskriptoren und seine eigene Startzeile (`SANDBOX_047`) | mitigated | `daemon/crates/sandbox/src/qemu/host_check.rs`, `daemon/crates/sandbox/src/qemu/kvm_tests.rs` (HUM-444); CI-Jobs `kvm-tests` und `escape-tests-qemu` (ESC-1 bis ESC-5 und `tests/escape/guest-root.sh` mit Root im Gast, HUM-445, HUM-449) |
 | K-31 | die vsock-Tür der Stufe „Eigener Kernel" | b | hoch | ein vsock-Geräteprozess je Session mit einem Gerät und eigener Gruppe, nie `--forward-cid`; auf dem Host genau ein Lauscher `<uds>_5000`, weitergereicht an den Proxy-Socket der Session; jeder andere Port findet keinen Lauscher; höchstens 64 offene Verbindungen über die Tür je Session, eine darüber sofort geschlossen und die erste davon im Beleg von `single_socket` vermerkt (HUM-467) und im Audit-Log als `sandbox.door_capped` (HUM-477); die Host-Prüfung lehnt jeden weiteren Socket im Laufzeitverzeichnis und ein zweites Gerät ab | mitigated | `daemon/crates/sandbox/src/qemu/kvm_tests.rs` (`an_extra_listener_beside_the_door_turns_the_host_check_red`, HUM-444); `daemon/crates/sandbox/src/qemu/session.rs` (`the_connection_above_the_cap_is_closed_and_the_others_keep_working`, HUM-467); CI-Jobs `kvm-tests` und `escape-tests-qemu` (ESC-1 bis ESC-5 und `tests/escape/guest-root.sh` mit Root im Gast, HUM-445, HUM-449) |
@@ -179,12 +178,11 @@ lesbaren Datei aus einem versiegelten memfd (vollständige Liste in
 Rechner läuft. Der Projektordner und `mounts.extra_ro`/`mounts.extra_rw` werden einmal als
 Deskriptoren geöffnet, an dem Ort geprüft, den `/proc/self/fd/N` nennt, und über den Deskriptor
 eingebunden (HUM-263); ein Verzeichnis zwischen Prüfung und Mount gegen einen Symlink zu
-tauschen, funktioniert also nicht mehr. Der Deskriptor erreicht den Agenten nie. Unter Podman, das
-keinen Deskriptor als Quelle eines Einhängens nimmt, erreicht ein solcher Tausch den Container:
-Bevor es den Agenten gibt, vergleicht der Shim unter jedem Backend Gerät und Inode von `/work`,
+tauschen, funktioniert also nicht mehr. Der Deskriptor erreicht den Agenten nie. Als zweite Prüfung vergleicht der Shim,
+bevor es den Agenten gibt, unter jedem Backend Gerät und Inode von `/work`,
 jedem Eintrag aus `mounts.ro`, `mounts.extra_ro` und `mounts.extra_rw` und dem Agentenprogramm mit
 dem Paar, das der Starter beim Öffnen der Quelle sah, und lehnt den Start mit `SANDBOX_042` ab
-(HUM-437). Unter Podman wird der Tausch damit erkannt und abgelehnt, unter bubblewrap verhindert.
+(HUM-437).
 *Restrisiko:* Der
 Agent kann im Projekt Daten umordnen, tarnen oder unterbringen, die ein Mensch später hinausträgt;
 Humanitl sieht das nur, wenn der Mensch den Diff liest.
@@ -290,7 +288,7 @@ Endpunkt wie der Hinweis nach seinem Namen: Ein öffentlicher Name, der ins eige
 als außerhalb (der Start wird abgelehnt, nichts fließt ab), und ein Server mit `local = true` gilt
 für seine eigene Herkunft als lokal, auf das Wort dessen, der ihn markiert hat. Die eigenen
 Verbindungen von Humanitl (die Update-Prüfung, `update.check`, seit GitHub #204 als Vorgabe aus; auf Wunsch die Probe des Endpunkts,
-die Suche im Netz, die Prüfung des Entscheidungs-Proxys, ein Update und das Ziehen eines Abbilds)
+die Suche im Netz, die Prüfung des Entscheidungs-Proxys und ein Update)
 sind keine Inferenz und nicht erfasst; sie tragen nichts, was der Agent gelesen hat.
 
 ### K-03 Das Socket-Verzeichnis des Proxys
@@ -351,8 +349,7 @@ das steuernde Terminal einer Session ist, lässt sich ohne `CAP_SYS_ADMIN` im ur
 User-Namespace nicht übernehmen. PID 1 ist der Shim
 (HUM-203), der verwaiste Prozesse einsammelt und `SIGTERM` und `SIGHUP` weiterreicht; er ist nicht
 dumpbar, also sind `/proc/1/environ` und `/proc/1/mem` für den Agenten nicht lesbar. Wo ein
-Backend die Sandbox vom Hintergrunddienst abgekoppelt startet und `--die-with-parent` kein Gegenstück hat
-(Podman, dessen Container unter `conmon` weiterläuft, wenn der Client getötet wird), tritt die
+Backend die Sandbox vom Hintergrunddienst abgekoppelt startet und `--die-with-parent` kein Gegenstück hat, tritt die
 Lebensleine des Shims an seine Stelle (HUM-430): das Leseende einer Pipe, deren einziges
 Schreibende der Hintergrunddienst mit `CLOEXEC` hält; endet der Hintergrunddienst, auch durch `SIGKILL`, sieht PID 1
 `POLLHUP` und beendet die Sandbox wie bei `SIGTERM`, nach `KILL_GRACE` mit `SIGKILL` an jeden
@@ -445,8 +442,8 @@ eine `allow`-Regel leitet ohne Menschen weiter, die Durchleitung reicht durch. I
 `SANDBOX_015` ist der zweite Socket, den die Prüfung bemängelt, in diesem Zeitfenster benutzbar. Der
 Hintergrunddienst liest den Bericht sofort und beendet ohne Schonfrist; die Obergrenze liegt bei 10 s im
 Hintergrunddienst mit bubblewrap oder Seatbelt und 15 s für `humanitl sandbox run` und `escape-launch`. Auf
-der Stufe „Eigener Kernel" und mit dem Container-Backend ist das Budget 40 s und etwa 95 s, die Summe der
-Fristen ihrer Befehle; eine Obergrenze ist es nicht, denn ein `systemctl`- oder Engine-Befehl im
+der Stufe „Eigener Kernel" ist das Budget 40 s, die Summe der
+Fristen ihrer Befehle; eine Obergrenze ist es nicht, denn ein `systemctl`-Befehl im
 ununterbrechbaren Schlaf verlängert es
 ([`SECURITY.md`](SECURITY.md#the-window-between-exec-and-sigkill)). Jede Anfrage, über die keine Regel
 entscheidet, wartet weiterhin auf einen Menschen. Das Fenster zu schließen hieße, dass der Proxy
@@ -670,93 +667,23 @@ Konfliktprüfung vergleicht Typ, Größe, `mtime` und Modus, nicht den Inhalt: E
 den Menschen, die alle vier beibehält, fällt nicht auf. Ein Hintergrunddienst, der endet, verwirft eine
 ausstehende Schicht; ihre Änderungen gehen dann verloren, und die Aufzeichnung sagt das.
 
-*Podman (HUM-438).* Das Overlay-Volume der Engine mit eigener oberer Schicht ist eine zweite Form
-der oberen Schicht, gemessen und nicht verwendet. Es nimmt das Projekt als Pfad, den die Engine
-später auflöst; ein Deskriptor ist keine Quelle (HUM-292 P13, und P10 mit `/proc/self/fd/N` als
-untere Schicht), und im Container lässt sich das Overlay nicht über Gerät und Inode mit dem
-geprüften Ordner verbinden. Ein Angreifer der Art (b), ein Prozess desselben Nutzers, oder alles andere, was den Ordner
-umbenennen kann, könnte ihn
-zwischen Prüfung und Einhängen tauschen und einen ungeprüften Ordner zur unteren Schicht machen.
-Unter Podman lehnt `disposable` deshalb mit `SANDBOX_030` ab, und `auto` läuft direkt mit
-`SANDBOX_033`; eine solche Session hat keine der Schutzmaßnahmen dieses Abschnitts. ESC-5 prüft die
-Ablehnung unter Podman.
+### K-27 Die Container-Engine (entfernt)
 
-### K-27 Die Container-Engine
+Der Kanal gehörte zur Isolationsstufe mit Podman, die entfernt ist (ADR-0031, GitHub #297,
+[SECURITY.md Abschnitt 13](SECURITY.md#13-linux-podman-removed)). Keine Container-Engine, kein
+Container-Speicher und keine Engine-Konfiguration gehört mehr zur vertrauenswürdigen Basis. Es bleibt
+das Risiko, dass eine gespeicherte Wahl der Stufe still zu einer anderen wird, mit anderen Eigenschaften,
+als der Mensch gewählt hat. Die Bindung: Der Wert lädt, damit sich die Einstellungen beheben lassen, und
+jeder Start und jede Vorschau lehnt ihn mit `SANDBOX_057` ab, bevor etwas entsteht; neu speichern
+lässt er sich nicht (`CONFIG_023`), und die erste Einrichtung und die Projekteinstellungen ersetzen
+ihn nur durch eine Stufe, die ein Mensch gewählt hat; `sandbox.min_isolation` behält seine Bedeutung, und der angebotene Fix
+liegt nie darunter. Geprüft von den Tests um `daemon/crates/sandbox/src/removed_level.rs`, in
+`daemon/crates/ipc/tests/session_config.rs` und `daemon/bin/humanitl/tests/cli.rs`.
 
-Unter dem Podman-Backend (HUM-433, [SECURITY.md Abschnitt 13](SECURITY.md#13-linux-podman)) ist
-die Sandbox ein rootless Container, und die Engine, die ihn baut, gehört zur vertrauenswürdigen
-Basis: Podman, `conmon`, das Elternprozess des Containers bleibt, die OCI-Laufzeit `crun`, der
-Container-Speicher des Nutzers unter `~/.local/share/containers` und die Konfiguration, die Podman
-liest. Ein Agent (Angreifer b), der in einem davon eine Schwäche fände, verließe die Sandbox wie
-über eine Schwäche von bubblewrap; ein Prozess desselben Nutzers (Angreifer d) könnte dessen
-eigene `containers.conf`, `mounts.conf` oder Hooks ändern und jedem Container ein Einhängen, ein
-Gerät, ein Netz oder einen Hook hinzufügen. Die Konfigurationsquellen von Podman sind
-`containers.conf` in jeder Ebene (`/usr/share/containers`, `/etc/containers`,
-`~/.config/containers`, `CONTAINERS_CONF_OVERRIDE`), `mounts.conf` an denselben drei Orten und über
-`--default-mounts-file`, die Verzeichnisse der OCI-Hooks, `storage.conf`, `registries.conf`,
-`policy.json` und die entfernten Verbindungen (`CONTAINER_HOST`, `CONTAINER_CONNECTION`). Die
-Bindung: Der Hintergrunddienst startet Podman mit eigener
-`containers.conf`, `storage.conf` und `registries.conf` und einem leeren Hook-Verzeichnis, mit
-leerer Umgebung außer `HOME`, dem `XDG_RUNTIME_DIR` des Nutzers, `PATH`, dem Session-Bus des Nutzers und diesen drei Pfaden; die Zeile trägt
-jedes Flag, auf dem die drei Garantien ruhen, ohne Schlüssel, der es ändert; die Umgebung des
-Agenten geht nur durch den versiegelten memfd und nie in die gespeicherte Konfiguration des
-Containers; die Deskriptoren des Shims (Bericht, Lebensleine, Umgebung, Mounttabelle, Tür zu
-weiteren Shells, Terminal) erreichen ihn über einen Socket der Session, der genau eine Verbindung
-mit der Kennung des Hintergrunddienstes und einem Einmal-Zeichen annimmt und geschlossen ist, bevor der Agent
-startet, sodass der Client der Engine sie nie hält (HUM-434); unter der gehärteten Unit des
-Hintergrunddienstes läuft jeder Aufruf von Podman als vorübergehende Unit `humanitl-*` des Dienstverwalters
-des Nutzers, und das Beenden einer Session stoppt auch ihre Unit; der Container endet über die
-Engine beim Namen und, wenn der Hintergrunddienst stirbt, über die Lebensleine; was eine Konfigurationsquelle trotzdem hinzufügt, findet der Shim in der
-Mounttabelle, bevor der Agent startet, und lehnt es mit `SANDBOX_049` ab, ob es einen Socket trägt
-oder nicht (HUM-437). *Restrisiko:* Die gemeinsame Stufe teilt den Kern des Hosts wie bubblewrap;
-eingehängt wird über Pfade, ein getauschter Pfad wird von der Prüfung von Gerät und Inode durch den
-Shim nach dem Einhängen erkannt und abgelehnt (`SANDBOX_042`, HUM-437), nicht verhindert; die
-eigenen Dateien der Engine `/run/.containerenv` und `/etc/hostname` werden über Einhängepunkt,
-Typ, Modus und Flags erkannt, nicht über ihre Quelle (die Masken unter `/proc` und die
-Gerätedateien sind über Gerät und Inode an `/dev/null` und die Geräte des Rechners gebunden);
-Podman liest `/etc/containers/policy.json` und den Speicher, den es mit dem Nutzer teilt. HUM-448 hat die Stufe zugelassen, nachdem der CI-Job unten auf `main` grün war; ein Mensch startet sie nur, wenn er sie wählt, und `auto` bleibt bubblewrap; die Stufe „Eigener Kernel" ist ein eigenes Backend (K-30 bis K-34), zugelassen mit HUM-449. Geprüft von ESC-1, ESC-2 und ESC-5 im CI-Job
-`escape-tests-podman` (HUM-435): dieselben Proben wie unter bubblewrap, dazu ein leeres
-`/run/.containerenv`, kein Socket von `conmon` oder der Engine, der Shim als PID 1 mit dem Filter,
-und ein Eintrag in `mounts.conf`, ein Volume und ein Hook in der eigenen Engine-Konfiguration des
-Runners, die einen gewöhnlichen Container erreichen und die Sandbox nicht.
+### K-28 Das Abbild als Wurzel der Sandbox (entfernt)
 
-### K-28 Das Abbild als Wurzel der Sandbox
-
-Unter Podman mit `rootfs = "image"` (HUM-439, [SECURITY.md Abschnitt 13](SECURITY.md#an-image-as-the-root-hum-439))
-ist die Wurzel der Sandbox ein OCI-Abbild, und mit ihm kommen drei Dinge. **Herkunft:** Das Abbild
-ist Code, den jemand anderes gebaut hat, wie eine Abhängigkeit (Angreifer b), und es läuft als der
-Agent; wer seine Registry oder seinen Namen beherrscht, bestimmt, was ein späteres Ziehen bringt.
-**Digest:** Ein Name kann morgen auf ein anderes Abbild zeigen; ein Start, der den Namen nähme,
-führte etwas aus, das niemand gewählt hat. **Das Netz beim Ziehen:** Die Engine holt die Schichten
-selbst, über das Netz des Hintergrunddienstes, am Proxy, seinen Regeln und seiner Aufzeichnung vorbei. Die
-Bindung: Ein Abbild wird nur mit Digest genannt (`name@sha256:...`, sonst `CONFIG_003`); vor jedem
-Start fragt der Plan die Engine nach genau diesem Digest und lehnt ein fehlendes Abbild oder einen
-anderen Digest unter demselben Namen mit `SANDBOX_043` ab; kein Start zieht (`--pull=never`); nur
-`humanitl sandbox image pull` zieht, auf Wunsch eines Menschen, und Kommandozeile und Oberfläche
-sagen vorher, dass das Netz dabei direkt genutzt wird; ein Name ohne Registry wird abgelehnt, und
-die eigene `registries.conf` des Hintergrunddienstes hat keine Suchliste und keinen Spiegel; Projektordner,
-Tür, CA-Zertifikat und Bundle, Shim, die Dateien des Adapters und das Session-Verzeichnis kommen
-vom Host, nie aus dem Abbild, also steht eine CA, ein Schlüssel oder ein Session-Verzeichnis nie in
-einem Abbild; die Zeile setzt Nutzer, Einstiegspunkt, `--image-volume=ignore` und
-`--no-healthcheck` selbst, und ein Abbild, dessen Umgebung einen Namen mit `HUMANITL_` setzt, der
-in der Engine über die Variablen des Shims ginge, wird abgelehnt. Zugangsdaten zur Registry kommen
-beim Ziehen nur aus `<config>/humanitl/podman/auth.json`: Der Hintergrunddienst öffnet sie, ohne einem Link
-zu folgen, prüft Besitzer und Rechte an der offenen Datei, lehnt `credHelpers` und `credsStore` ab
-und reicht der Engine unter `--authfile` eine private Kopie, die nach dem Ziehen gelöscht wird;
-eine Ergänzung zur `registries.conf`, die `credential-helpers` setzt, lehnt das Ziehen ab
-(HUM-456). *Restrisiko:* Die Signaturregel
-nimmt jedes Abbild an, der Digest ist der einzige Anker; die Prüfung der Ergänzungen läuft, bevor
-die Engine sie liest, also könnte ein Prozess desselben Kontos dazwischen eine anlegen, aber ein
-solcher Prozess liest Schlüsselbund und Zugangsdateien auch direkt, und die Prüfung schützt vor
-einem versehentlich eingerichteten Helfer; die Prüfung des Digests liest die
-Metadaten der Engine und rechnet die entpackten Schichten nicht neu nach, also kann ein Prozess
-desselben Kontos (Angreifer d), der in den Container-Speicher des Nutzers schreibt, den Inhalt
-unter unverändertem Digest ändern; die Annotationen des Abbilds erreichen die Engine; das Ziehen
-selbst zeichnet nicht der Proxy auf, nur das Protokoll des Hintergrunddienstes. Geprüft von ESC-2
-`ca_is_the_hosts` (die CA in der Sandbox ist die Datei des Hintergrunddienstes, nach Gerät und Inode), das
-unter jedem Backend läuft und mit `HUMANITL_ESCAPE_IMAGE` unter einem Abbild, und von den Unit- und
-Live-Tests in `daemon/crates/sandbox/src/podman/` (ein anderer Digest unter demselben Namen
-abgelehnt, nichts gezogen).
+Der Kanal gehörte zu derselben Stufe (`sandbox.podman.rootfs = "image"`) und ging mit ihr. Die Wurzel
+jeder Sandbox kommt vom Host, und kein Teil von Humanitl zieht Abbilder.
 
 ### K-29 Der Steuerkanal der Terminals
 
@@ -949,7 +876,7 @@ oder ein zweites bubblewrap an der Stelle eines Helfers ist ein Fund (`SANDBOX_0
 beschreibbaren Orten im Gefängnis des Emulators, daneben in der Unit und nach der Zulassung noch einmal aus einem
 Prozess, der im Gefängnis wartet.
 *Restrisiko:* Ein übernommener
-Hintergrunddienst kann solche Units starten (wie unter Podman, siehe Vertrauensgrenzen); ein Fehler in einem
+Hintergrunddienst kann solche Units starten (siehe Vertrauensgrenzen); ein Fehler in einem
 Dateisystemdienst erreicht, was er ausliefert, die nur lesbare Wurzel des Gasts oder den
 Projektordner; Root im Gast kann die Deskriptoren eines Dienstes für die eigene Session
 erschöpfen, nie über die Grenze hinaus. Die Liste der Programme bindet Dateien des Hosts; Code,
@@ -1087,12 +1014,7 @@ gewinnt die letzte passende Regel. **Grenze der Sperre:** Die Sperre verhindert,
 Agenten des Hosts startet oder in die Sandbox bringt; gegen einen Nutzer, der ein Agentenprogramm
 absichtlich an einen ungelisteten Ort kopiert, schützt sie nicht, auf seinem eigenen Rechner
 bestimmt er das. *Restrisiko:* Andere Prozesse desselben Nutzers können die isolierte Installation lesen und ändern
-wie jede Datei unter dem Datenordner; die Stufe „Eigener Kernel" trägt isoliert installierte Agenten noch nicht (`AGENT_015`); unter Podman, das per Pfad einhängt, wird
-eine Einhängung der Session oder eine Erweiterung des Profils (`mounts.extra_ro`,
-`mounts.extra_rw`) über einen Symlink eines Nutzers (nicht von root) abgelehnt, der Projektordner und `mounts.ro` des Profils
-dagegen an ihrem aufgelösten Ort geprüft, und bei jeder Einhängung könnte ein Teil des Pfades zwischen
-Prüfung und Einhängen der Engine noch von jemandem ersetzt werden, der dessen Elternordner schreiben
-darf.
+wie jede Datei unter dem Datenordner; die Stufe „Eigener Kernel" trägt isoliert installierte Agenten noch nicht (`AGENT_015`).
 
 **Wartungsläufe (zweiter Teil, HUM-519, HUM-563).** *Angreifer:* ein Host des Anbieters oder ein
 Netzweg, der etwas anderes ausliefert als die Fassung des Anbieters, und der heruntergeladene
@@ -1464,6 +1386,7 @@ Gegen diese Angreifer gibt es keine Abwehr, und Humanitl behauptet das auch nich
 | 2026-12-13 | K-36: isoliert installierte Agenten auf Wunsch aktuell gehalten (`agents.auto_update`, Vorgabe `off`, im Profil im Repository gesperrt): Der Hintergrunddienst fragt einen Anbieter höchstens einmal am Tag nach seiner Version und nur, wenn der Mensch es eingeschaltet hat, und startet mit `install` denselben Wartungslauf wie `agents update`, nur solange keine Session läuft; eine Session, die währenddessen startet, behält die alte Version; die Anfrage steht in SECURITY.md | GitHub #203 |
 | 2026-12-13 | K-36: eine Anmeldung, die ein Token ist, keine Datei (Claude Code mit Abo, `claude setup-token`): genau ein Token der erklärten Form aus der Ausgabe des Anmeldelaufs vor jedem anderen Leser genommen und für sie maskiert, im Schlüsselbund des Systems unter eigenem Eintrag gehalten, einer Session als Datei gegeben, die der Starter in `CLAUDE_CODE_OAUTH_TOKEN` legt, nur ohne Gateway oder gespeicherten Schlüssel, entfernt mit `agents logout`; Restrisiko: ein Jahr gültig und in jeder Session in der Hand des Agenten | GitHub #191 |
 | 2026-12-21 | K-36: die Anmeldung von OpenCode 2 (#266), das seine Anmeldungen in einer Datenbank hält: Der Wächter lässt in einem Anmeldelauf eine Shell zu, den konstanten Starter des Rezepts, gebunden an den Namen des Programms, das Programm und die Anmeldewörter; der Starter legt den Export der Zugänge exklusiv mit Modus `0600` an und nie über das Terminal, der Hintergrunddienst liest ihn einmal ohne Folgen eines Links und nur als private Datei mit einem Link und höchstens 1 MiB, löscht ihn vor dem Beurteilen, wandelt ihn in `auth.json` um und lässt den Wächter das wie bisher prüfen; ein Eintrag, den die Datei nicht tragen kann, behält den gespeicherten Eintrag seines Providers oder lässt die Anmeldung scheitern; zurück geht nur die Zugangsdatei | #266 |
+| 2026-12-22 | K-27 und K-28: Die Isolationsstufe mit Podman ist entfernt (ADR-0031), und mit ihr die Container-Engine, ihre Konfigurationsquellen, ihr Speicher und Abbilder als Teil der vertrauenswürdigen Basis; eine gespeicherte Wahl der Stufe wird mit `SANDBOX_057` abgelehnt und nie zu einer anderen; die Vertrauensgrenze „eine vorübergehende Unit des Nutzers starten" bleibt für die Stufe „Eigener Kernel" | #297 |
 
 Jede sicherheitsrelevante Änderung am Shim, an der Mount-Erlaubnisliste, am Filter oder an der
 Durchleitung bekommt hier eine Zeile. Schwachstellen werden gemeldet, wie in

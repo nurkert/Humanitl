@@ -97,7 +97,7 @@ pub const REPORT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Wie lange dieser Befehl mit `--probe` auf `Doctor()` wartet (HUM-436).
 ///
 /// Je Backend ein Start samt der Frist des Shim-Berichts und dem Ende von
-/// `true`; unter einer Container-Engine dazu ihr erster Start. Zwei Minuten
+/// `true`; in der Kernel-Stufe dazu der Start ihres Kerns. Zwei Minuten
 /// begrenzen das, ohne einen langsamen ersten Start abzuschneiden.
 pub const PROBE_REPORT_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -362,12 +362,12 @@ async fn local(
     // Und die Zeile der Regel-Datei (HUM-561).
     humanitl_ipc::rules_doctor::insert_doctor_line(&mut report, &ctx.paths.rules_path());
     // Die Programme dieses Rechners für eine Installation in Isolation
-    // (GitHub #188), gesucht im selben Sandbox-Profil wie vor einem Lauf,
-    // und nur, wenn das gewählte Backend die Sitzung aus den Systemordnern
-    // des Rechners startet.
+    // (GitHub #188), gesucht im selben Sandbox-Profil wie vor einem Lauf.
     let search = sandbox_profile(ctx, config)
-        .map(|profile| humanitl_ipc::agent_install::host_search(&config.sandbox, &profile));
+        .map(|profile| humanitl_ipc::agent_install::host_search(&profile));
     humanitl_ipc::agent_install::insert_doctor_line(&mut report, search.as_ref(), &chosen);
+    // Eine gespeicherte Wahl der entfallenen Isolationsstufe (GitHub #297).
+    humanitl_ipc::removed_level::insert_doctor_line(&mut report, resolved);
     report.backends = local_backends(ctx, config, probe).await;
     report
 }

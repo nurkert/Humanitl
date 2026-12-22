@@ -414,6 +414,167 @@ async fn a_kernel_floor_makes_the_shared_kernel_unavailable_with_a_reason() {
     );
 }
 
+/// While the removed isolation level is still chosen (GitHub #297), the field
+/// has no default and the choice of the defaults names no level: "Start"
+/// cannot replace it by another one. The proposal carries `SANDBOX_057` once,
+/// and an option names its backend, so choosing one is enough to start.
+///
+/// Mutation proof: with a default for the field (`removed` false) the choice
+/// of the defaults writes a backend nobody chose.
+#[tokio::test]
+async fn a_saved_removed_level_leaves_the_isolation_unchosen() {
+    let fixture = Fixture::new(&format!(
+        "[sandbox]\nbackend = {:?}\n",
+        humanitl_sandbox::REMOVED_BACKEND
+    ));
+    let dir = fixture.folder("repo");
+    let proposal = propose(
+        fixture.context(PolicyLocks::none(), nothing_missing),
+        ask(&dir, &[]),
+    )
+    .await;
+
+    let isolation = field(&proposal, ISOLATION);
+    assert_eq!(isolation.value, "", "{isolation:?}");
+    assert!(
+        proposal
+            .choice
+            .iter()
+            .all(|pair| !pair.key.starts_with("sandbox.backend")
+                && pair.key != "sandbox.min_isolation"),
+        "{:?}",
+        proposal.choice
+    );
+    let shown = codes(&proposal.diagnostics);
+    assert_eq!(
+        shown.iter().filter(|code| **code == "SANDBOX_057").count(),
+        1,
+        "{shown:?}"
+    );
+    let shared = option(isolation, SYSTEM_LEVEL);
+    assert!(shared.available, "{shared:?}");
+    assert!(
+        pairs(shared).contains(&("sandbox.backend", humanitl_sandbox::PLATFORM_BACKEND_NAME)),
+        "{shared:?}"
+    );
+}
+
+/// A project whose saved choice still names the removed isolation level
+/// (GitHub #297) can choose again: the proposal comes with its fields, the
+/// isolation unchosen, the choice's own minimum kept and `SANDBOX_057` with
+/// the way to this project. Its choice cannot be saved as it is, neither by
+/// id nor by folder; with a named backend it can, and then nothing is left.
+///
+/// Mutation proof: without `without_removed_level` the first proposal is
+/// `SANDBOX_057` alone; without `keep_removed_level` the choice of the
+/// defaults replaces the level without a word.
+#[tokio::test]
+async fn a_project_with_the_removed_level_can_choose_again() {
+    let fixture = Fixture::new("");
+    let row = fixture.known("a repo", None).await;
+    let dir = std::path::PathBuf::from(&row.path);
+    let stored = humanitl_config::ProjectChoice::from_pairs([
+        ("sandbox.backend", humanitl_sandbox::REMOVED_BACKEND),
+        (MIN_ISOLATION_KEY, "kernel"),
+        ("hold.ask_mode", "none"),
+    ])
+    .unwrap()
+    .to_json();
+    fixture
+        .recorder
+        .save_project_choice(row.id, Some(stored.clone()))
+        .await
+        .unwrap();
+    let context = || fixture.context(PolicyLocks::none(), nothing_missing);
+    let refusals = |proposal: &v1::StartProposal| {
+        proposal
+            .diagnostics
+            .iter()
+            .filter(|found| found.code == "SANDBOX_057")
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+
+    let proposal = propose(context(), ask(&dir, &[])).await;
+    assert_eq!(field(&proposal, ISOLATION).value, "");
+    let kept = |key: &str| {
+        proposal
+            .choice
+            .iter()
+            .find(|pair| pair.key == key)
+            .map(|pair| pair.value.as_str())
+    };
+    assert_eq!(kept("sandbox.backend"), None);
+    assert_eq!(kept(MIN_ISOLATION_KEY), Some("kernel"));
+    assert_eq!(kept("hold.ask_mode"), Some("none"));
+    let found = refusals(&proposal);
+    assert_eq!(found.len(), 1, "{:?}", proposal.diagnostics);
+    let fix = format!("{:?}", found[0].fix);
+    assert!(
+        fix.contains("humanitl settings --project '") && fix.contains("a repo"),
+        "{fix}"
+    );
+
+    let save = |by_id: bool, values: Vec<v1::ChoiceValue>| v1::ProjectsRequest {
+        op: Some(v1::projects_request::Op::SaveChoice(
+            v1::projects_request::SaveChoice {
+                project_id: if by_id {
+                    row.id.to_string()
+                } else {
+                    String::new()
+                },
+                path: if by_id {
+                    String::new()
+                } else {
+                    row.path.clone()
+                },
+                values,
+            },
+        )),
+    };
+    for by_id in [true, false] {
+        let refused = answer(context(), save(by_id, proposal.choice.clone()))
+            .await
+            .expect_err("the level is not replaced in passing");
+        assert_eq!(refused.code.as_str(), "SANDBOX_057");
+    }
+    let unchanged = fixture.recorder.get_project(row.id).await.unwrap().unwrap();
+    assert_eq!(unchanged.choice.as_deref(), Some(stored.as_str()));
+
+    // Chosen again: the pairs of the option of the shared level.
+    let shared = option(field(&proposal, ISOLATION), SYSTEM_LEVEL).clone();
+    let again = propose(
+        context(),
+        ask(
+            &dir,
+            &shared
+                .choice
+                .iter()
+                .map(|pair| (pair.key.as_str(), pair.value.as_str()))
+                .collect::<Vec<_>>(),
+        ),
+    )
+    .await;
+    assert!(refusals(&again).is_empty(), "{:?}", again.diagnostics);
+    answer(context(), save(false, again.choice))
+        .await
+        .expect("a named backend saves");
+    let row = fixture.recorder.get_project(row.id).await.unwrap().unwrap();
+    let (resolved, found) = crate::projects::resolve_for(
+        &fixture.paths(),
+        &PolicyLocks::none(),
+        &humanitl_config::agents::SourceLock::none(),
+        &row,
+    );
+    assert!(found.is_none(), "{found:?}");
+    let resolved = resolved.unwrap();
+    assert_eq!(
+        humanitl_sandbox::backend_name(resolved.config.sandbox.backend),
+        humanitl_sandbox::PLATFORM_BACKEND_NAME
+    );
+    humanitl_sandbox::refuse_removed_level(&resolved).expect("the start goes on");
+}
+
 /// The host search finds a program in the user's program folders and names
 /// a missing one with `AGENT_001`.
 #[test]
@@ -651,6 +812,7 @@ fn a_server_name_that_is_not_saved_stays_the_default_and_says_why() {
     });
     let built = build(&Inputs {
         resolved: &resolved,
+        removed: humanitl_sandbox::refuse_removed_level(&resolved).err(),
         locks: &PolicyLocks::none(),
         plan: super::assumed_plan(&resolved.config),
         backends: &[],

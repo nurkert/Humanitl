@@ -470,14 +470,6 @@ class GrpcDaemonClient implements DaemonClient {
           case pb.SandboxEvent_Event.changesOutcome:
             // The answer to apply or discard (HUM-350).
             yield SandboxUpdate.changesOutcome(event.changesOutcome.toDomain());
-          case pb.SandboxEvent_Event.imagePulled:
-            // The answer to `image_pull` (HUM-439); [pullImage] reads it
-            // itself and never through this stream.
-            break;
-          case pb.SandboxEvent_Event.imagePullCancelled:
-            // The answer to `cancel_image_pull` (HUM-457); only
-            // [cancelImagePull] reads it.
-            break;
           case pb.SandboxEvent_Event.cloudInferenceAcknowledged:
             // The answer to `acknowledge_cloud_inference` (HUM-516); only
             // [acknowledgeCloudInference] reads it.
@@ -1069,88 +1061,6 @@ class GrpcDaemonClient implements DaemonClient {
     } on IOException catch (error) {
       throw DaemonException(_unreachable('$error'));
     }
-  }
-
-  @override
-  Future<PulledImage> pullImage({
-    String reference = '',
-    String pullId = '',
-    String? backend,
-  }) async {
-    // Kein Zeitlimit: Ein Ziehen dauert so lange, wie das Netz braucht; der
-    // Daemon bricht es selbst nach einer halben Stunde ab (HUM-439), und der
-    // Mensch kann es über [cancelImagePull] abbrechen (HUM-457).
-    final CallOptions options = await _options(timeout: null);
-    try {
-      await for (final pb.SandboxEvent event in _stub.sandbox(
-        pb.SandboxRequest()
-          ..imagePull = (pb.SandboxRequest_ImagePull()
-            ..reference = reference
-            ..pullId = pullId
-            // Derselbe Plan wie für den Schnappschuss (HUM-500): Der Daemon
-            // zieht mit dem Backend eines Starts dieser App.
-            ..plan = _plan(null, null, backend: backend)),
-        options: options,
-      )) {
-        switch (event.whichEvent()) {
-          case pb.SandboxEvent_Event.imagePulled:
-            return event.imagePulled.toDomain();
-          case pb.SandboxEvent_Event.diagnostic:
-            throw DaemonException(event.diagnostic.toDomain());
-          default:
-            // Ein Daemon vor Minor 36 kennt die Operation nicht und
-            // antwortet mit einer Momentaufnahme; die zählt nicht.
-            break;
-        }
-      }
-    } on GrpcError catch (error) {
-      throw DaemonException(_translate(error));
-    } on IOException catch (error) {
-      throw DaemonException(_unreachable('$error'));
-    }
-    throw DaemonException(
-      _unreachable('the daemon ended Sandbox(ImagePull) without an image'),
-    );
-  }
-
-  @override
-  Future<ImagePullCancelAnswer> cancelImagePull(String pullId) async {
-    // Kein Zeitlimit des Clients: Der Daemon antwortet erst, wenn kein
-    // Prozess des Ziehens mehr läuft, und begrenzt das Warten selbst
-    // (HUM-457).
-    final CallOptions options = await _options(timeout: null);
-    try {
-      await for (final pb.SandboxEvent event in _stub.sandbox(
-        pb.SandboxRequest()
-          ..cancelImagePull = (pb.SandboxRequest_CancelImagePull()
-            ..pullId = pullId),
-        options: options,
-      )) {
-        switch (event.whichEvent()) {
-          case pb.SandboxEvent_Event.imagePullCancelled:
-            return ImagePullCancelAnswer(
-              cancelled: event.imagePullCancelled.cancelled,
-              stillRunning: event.imagePullCancelled.stillRunning,
-            );
-          case pb.SandboxEvent_Event.diagnostic:
-            throw DaemonException(event.diagnostic.toDomain());
-          default:
-            // Ein Daemon vor Minor 37 kennt die Operation nicht und
-            // antwortet mit einer Momentaufnahme; die zählt nicht.
-            break;
-        }
-      }
-    } on GrpcError catch (error) {
-      throw DaemonException(_translate(error));
-    } on IOException catch (error) {
-      throw DaemonException(_unreachable('$error'));
-    }
-    throw DaemonException(
-      _unreachable(
-        'the daemon ended Sandbox(CancelImagePull) without saying whether '
-        'the pull ended',
-      ),
-    );
   }
 
   @override

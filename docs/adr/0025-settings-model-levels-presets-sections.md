@@ -171,8 +171,8 @@ Exactly four settings can be chosen for one session:
   values carries none, whatever an earlier client chose.
 - **The other start parameters are not settings.** The agent (`go AGENT`,
   `agent.adapter`), the project folder (`sandbox.work_dir`), `-- CMD`
-  (`agent.command`), `--llm URL` (`llm.endpoint`), `--hold-timeout-secs`
-  and `--podman-runtime` keep travelling with `Start` as today
+  (`agent.command`), `--llm URL` (`llm.endpoint`) and `--hold-timeout-secs`
+  keep travelling with `Start` as today
   (`SESSION_OVERRIDE_KEYS` is not narrowed), but they are not offered as a
   session level in any view. Where they win, the row shows
   "overridden by flag".
@@ -500,7 +500,7 @@ names the groups; the exceptions are listed under it.
 | 1 | Start and session / Start und Session | `preset`, `agent.adapter`, `agent.command`, `sandbox.work_dir`, `sandbox.mode`, `sandbox.work_mode`, `terminal.on_close` |
 | 2 | Agents / Agenten | `agent.briefing.enabled`, `agent.pi.*`, `agents.*` |
 | 3 | Model servers / Modellserver | `llm.*` |
-| 4 | Isolation and reach / Isolation und Reichweite | `sandbox.min_isolation`, `sandbox.backend`, `sandbox.profile`, `sandbox.env`, `sandbox.podman.*`, `sandbox.qemu.*` |
+| 4 | Isolation and reach / Isolation und Reichweite | `sandbox.min_isolation`, `sandbox.backend`, `sandbox.profile`, `sandbox.env`, `sandbox.qemu.*` |
 | 5 | Network and rules / Netz und Regeln | `hold.ask_mode`, `hold.timeout_secs`, `rules.templates`, `egress.*`, `tls.*`, `resolver.*`, `limits.connect_timeout_secs`, `limits.header_timeout_secs`, `limits.body_timeout_secs`, `limits.max_client_connections`, `limits.hold_body_cap_bytes`, `limits.hold_max_bytes`, `limits.hold_max_flows`, and a row that opens the rules |
 | 6 | Content and secrets / Inhalt und Secrets | `findings.*`, `hold.hard_block_checksum_secrets`, `pseudonyms.*`, `limits.preview_cap_bytes`, `limits.max_decompress_ratio` |
 | 7 | Recording, storage and proof / Aufzeichnung, Speicher und Nachweis | `audit.*`, `recorder.*`, `limits.recorder_max_body_bytes`, `limits.registry_max_finished_flows` |

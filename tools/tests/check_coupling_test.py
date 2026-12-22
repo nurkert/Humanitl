@@ -62,9 +62,9 @@ def test_bwrap_counts_outside_the_adapter_only() -> None:
            f"{counts['bwrap']}")
 
 
-def test_podman_names_count_outside_their_adapter_only() -> None:
+def test_names_of_the_removed_level_count_outside_its_refusal_only() -> None:
     root = tree({
-        "daemon/crates/sandbox/src/podman/mod.rs": "// podman crun conmon\n",
+        "daemon/crates/sandbox/src/removed_level.rs": "// podman crun conmon\n",
         "daemon/crates/sandbox/src/backend.rs": "// Podman(PodmanBackend), libkrun, krun\n",
         "daemon/crates/ipc/src/sandbox.rs": "let runtime = PodmanRuntime::Crun; // conmon\n",
     })
@@ -72,7 +72,7 @@ def test_podman_names_count_outside_their_adapter_only() -> None:
     expect(counts["podman"] == {
         "daemon/crates/sandbox/src/backend.rs": 4,
         "daemon/crates/ipc/src/sandbox.rs": 3,
-    }, f"podman, crun, krun, libkrun and conmon count outside src/podman/ only, the sandbox "
+    }, f"podman, crun, krun, libkrun and conmon count outside removed_level.rs only, the sandbox "
        f"crate included, libkrun once: {counts['podman']}")
 
 

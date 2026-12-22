@@ -744,21 +744,6 @@ pub fn backend_list_to_proto(
                 available: entry.available(),
                 selected: entry.selected,
                 diagnostics: entry.diagnostics.iter().map(diagnostic_to_proto).collect(),
-                runtimes: entry
-                    .runtimes
-                    .iter()
-                    .map(|runtime| v1::SandboxRuntime {
-                        name: runtime.runtime.as_str().to_owned(),
-                        isolation_level: isolation_level_to_proto(runtime.isolation).into(),
-                        available: runtime.available(),
-                        selected: runtime.selected,
-                        diagnostics: runtime
-                            .diagnostics
-                            .iter()
-                            .map(diagnostic_to_proto)
-                            .collect(),
-                    })
-                    .collect(),
             })
             .collect(),
         min_isolation: isolation_level_to_proto(floor).into(),

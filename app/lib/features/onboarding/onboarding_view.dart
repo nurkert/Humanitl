@@ -420,6 +420,7 @@ final class OnboardingView {
     required this.isolation,
     List<OnboardingAgent> agents = const <OnboardingAgent>[],
     this.refusal,
+    this.levelBlocked = false,
     this.busy = false,
     this.updates,
   }) : agents = List<OnboardingAgent>.unmodifiable(agents);
@@ -439,6 +440,12 @@ final class OnboardingView {
   /// on the isolation screen, a refused source on the agents screen. Null
   /// when nothing was refused.
   final Diagnostic? refusal;
+
+  /// True while the configuration names the removed isolation level in a
+  /// place `finish` does not write, such as the environment of the
+  /// background service (GitHub #297): the isolation screen then shows the
+  /// step of [refusal], and its primary action is off.
+  final bool levelBlocked;
 
   /// True while the flow waits for the background service after a step;
   /// the primary action of the screen is off meanwhile.

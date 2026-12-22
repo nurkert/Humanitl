@@ -682,15 +682,12 @@ pub struct SandboxRef {
     /// Zusätzliche Umgebungsvariablen für die Sandbox; sie überschreiben gleichnamige Einträge aus dem `[env]` des Profils. Der Schlüssel lässt sich aus der Umgebung des Prozesses setzen und ist damit nur so vertrauenswürdig wie die Shell, aus der Humanitl startet; die Variablen des dynamischen Linkers (`LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH`) werden deshalb abgelehnt, sie liefen vor dem seccomp-Filter des Shims.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub env: BTreeMap<String, String>,
-    /// Welches Sandbox-Backend startet. `auto`, die Vorgabe, ist bubblewrap unter Linux und Seatbelt unter macOS. Ein gewähltes Backend fällt nie auf ein anderes zurück: Gibt es es auf diesem System nicht, lehnt der Start mit `SANDBOX_034` ab; liegt es unter `sandbox.min_isolation`, mit `SANDBOX_035`; verlangt das Sandbox-Profil ein anderes, mit `SANDBOX_036`. `qemu`, die Stufe „Eigener Kernel" unter Linux auf x86-64, ist seit HUM-449 zugelassen: Ein Start damit läuft in einer Micro-VM mit eigenem Gastkern, und fehlt eine ihrer Voraussetzungen, lehnt er mit `SANDBOX_045` ab; unter macOS gibt es sie nicht. Im Profil im Repository gesperrt; ein Client darf den Schlüssel für eine Session setzen (`cli_overrides`), die Untergrenze gilt auch dann.
+    /// Welches Sandbox-Backend startet. `auto`, die Vorgabe, ist bubblewrap unter Linux und Seatbelt unter macOS. Ein gewähltes Backend fällt nie auf ein anderes zurück: Gibt es es auf diesem System nicht, lehnt der Start mit `SANDBOX_034` ab; liegt es unter `sandbox.min_isolation`, mit `SANDBOX_035`; verlangt das Sandbox-Profil ein anderes, mit `SANDBOX_036`. `qemu`, die Stufe „Eigener Kernel" unter Linux auf x86-64, ist seit HUM-449 zugelassen: Ein Start damit läuft in einer Micro-VM mit eigenem Gastkern, und fehlt eine ihrer Voraussetzungen, lehnt er mit `SANDBOX_045` ab; unter macOS gibt es sie nicht. Die Stufe mit Podman aus früheren Versionen ist entfernt: Ein gespeichertes `podman` lädt noch, und jeder Start lehnt es mit `SANDBOX_057` ab, bis neu gewählt ist. Im Profil im Repository gesperrt; ein Client darf den Schlüssel für eine Session setzen (`cli_overrides`), die Untergrenze gilt auch dann.
     #[schemars(extend("x-tier" = "basic", "x-project-scope" = "denied"))]
     pub backend: SandboxBackendName,
-    /// Die schwächste Isolationsstufe, mit der eine Session starten darf: `policy` (Kernel-Richtlinie, Seatbelt), `namespaces` (Namensräume über dem geteilten Kernel des Hosts, bubblewrap und Podman) oder `kernel` (ein eigener Gastkern in einer Micro-VM, das Backend `qemu`). Liegt das gewählte Backend darunter, lehnt der Start mit `SANDBOX_035` ab, statt ein anderes zu nehmen. Über alle Ebenen gilt der strengste Wert, nicht der oberste: Ein Profil im Repository darf die Untergrenze heben, und weder ein Projekt noch die Umgebung noch die Kommandozeile senkt sie unter das, was eine andere Ebene verlangt.
+    /// Die schwächste Isolationsstufe, mit der eine Session starten darf: `policy` (Kernel-Richtlinie, Seatbelt), `namespaces` (Namensräume über dem geteilten Kernel des Hosts, bubblewrap) oder `kernel` (ein eigener Gastkern in einer Micro-VM, das Backend `qemu`). Liegt das gewählte Backend darunter, lehnt der Start mit `SANDBOX_035` ab, statt ein anderes zu nehmen. Über alle Ebenen gilt der strengste Wert, nicht der oberste: Ein Profil im Repository darf die Untergrenze heben, und weder ein Projekt noch die Umgebung noch die Kommandozeile senkt sie unter das, was eine andere Ebene verlangt.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "allowed"))]
     pub min_isolation: MinIsolation,
-    /// Einstellungen der Container-Engine als Backend (HUM-433). Sie wirken, wenn `sandbox.backend` die Engine wählt; ihre Stufe ist `namespaces` und zugelassen. Die Stufe `kernel` ist ein eigenes Backend mit der Gruppe `sandbox.qemu`.
-    #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
-    pub podman: PodmanConfig,
     /// Einstellungen der Stufe „Eigener Kernel", einer Micro-VM mit eigenem Gastkern (HUM-464, ADR-0021). Sie wirken, wenn `sandbox.backend` sie wählt; die Stufe ist seit HUM-449 zugelassen, und die Liste der Backends und `humanitl doctor` prüfen, ob ihre Voraussetzungen da sind.
     #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
     pub qemu: QemuConfig,
@@ -706,7 +703,6 @@ impl Default for SandboxRef {
             env: BTreeMap::new(),
             backend: SandboxBackendName::Auto,
             min_isolation: MinIsolation::Policy,
-            podman: PodmanConfig::default(),
             qemu: QemuConfig::default(),
         }
     }
@@ -731,24 +727,34 @@ pub enum SandboxBackendName {
     /// bubblewrap, unter Linux.
     #[serde(rename = "bwrap")]
     Bubblewrap,
-    /// Rootless Podman, unter Linux.
-    Podman,
     /// Seatbelt mit `sandbox-exec`, unter macOS.
     Seatbelt,
     /// Die Stufe „Eigener Kernel": eine Micro-VM mit eigenem Gastkern, unter Linux auf
     /// x86-64 (HUM-464, ADR-0021).
     Qemu,
+    /// Die entfallene Stufe mit Podman (GitHub #297, ADR-0031). Kein Wert,
+    /// den jemand wählen kann: Er steht weder im Schema noch in
+    /// [`Self::ALL`], und `config set` lehnt ihn mit `CONFIG_023` ab. Es gibt
+    /// ihn, damit eine gespeicherte Wahl das Laden überlebt und der Start sie
+    /// mit `SANDBOX_057` ablehnt, statt still eine andere Stufe zu nehmen.
+    #[serde(rename = "podman")]
+    #[schemars(skip)]
+    Removed,
 }
 
 impl SandboxBackendName {
-    /// Alle Namen, in der Reihenfolge des Schemas.
-    pub const ALL: [Self; 5] = [
-        Self::Auto,
-        Self::Bubblewrap,
-        Self::Podman,
-        Self::Seatbelt,
-        Self::Qemu,
-    ];
+    /// Alle Namen, die jemand wählen kann, in der Reihenfolge des Schemas.
+    pub const ALL: [Self; 4] = [Self::Auto, Self::Bubblewrap, Self::Seatbelt, Self::Qemu];
+
+    /// Das Backend, das `auto` auf diesem System meint.
+    #[must_use]
+    pub const fn platform() -> Self {
+        if cfg!(target_os = "macos") {
+            Self::Seatbelt
+        } else {
+            Self::Bubblewrap
+        }
+    }
 }
 
 /// Die Untergrenze der Isolation in `sandbox.min_isolation` (HUM-431),
@@ -790,91 +796,10 @@ impl MinIsolation {
     }
 }
 
-/// Die Einstellungen des Backends `podman` (HUM-431).
-///
-/// Keiner der Werte schwächt eine der drei Garantien: Netz, Einhängungen,
-/// Fähigkeiten und Filter legt der Adapter fest, nicht die Konfiguration.
-/// Hier stehen nur Programm, Laufzeit, Wurzel und die Grenzen der Ressourcen;
-/// was eine Garantie lockern würde (`--network`, `--privileged`, ein
-/// zusätzlicher Bind), hat keinen Schlüssel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default, deny_unknown_fields)]
-pub struct PodmanConfig {
-    /// Das Programm `podman`, als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes.
-    #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
-    pub program: Option<PathBuf>,
-    /// Die OCI-Laufzeit: `crun`, die den Kern des Hosts teilt (Stufe `namespaces`). Einen eigenen Gastkern startet nicht Podman, sondern das Backend `qemu`; die frühere Laufzeit dafür lehnt das Laden mit `CONFIG_023` ab.
-    #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
-    pub runtime: PodmanRuntime,
-    /// Die Wurzel der Sandbox: `host` ist ein leeres, nur lesbares Verzeichnis mit den Einhängungen des Sandbox-Profils, `image` ein lokales OCI-Abbild aus `sandbox.podman.image`, das ein Start nie zieht.
-    #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
-    pub rootfs: PodmanRootfs,
-    /// Das Abbild für `rootfs = "image"`, immer mit Digest (`name@sha256:` und 64 Hex-Ziffern); bei `rootfs = "image"` Pflicht. Vor jedem Start prüft der Hintergrunddienst, dass genau dieser Digest im lokalen Speicher liegt (sonst `SANDBOX_043`); ein Start zieht nie, das tut nur `humanitl sandbox image pull`, und das Ziehen nutzt das Netz direkt, nicht durch den Proxy.
-    #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
-    pub image: Option<String>,
-    /// Arbeitsspeicher der Sandbox in MiB, mindestens 256 und höchstens der Arbeitsspeicher des Hosts. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden: Ein Wert über diesem Rechner hält kein anderes Backend auf. Leer heißt: der Start leitet ihn vom Host ab (die Hälfte seines Arbeitsspeichers, höchstens 4096), damit die Vorgabe auf jedem Rechner gilt.
-    #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
-    pub memory_mib: Option<u64>,
-    /// Zahl der CPUs der Sandbox, mindestens 1 und höchstens die Zahl der CPUs, die der Hintergrunddienst nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).
-    #[schemars(extend("x-tier" = "advanced", "x-project-scope" = "denied"))]
-    pub cpus: Option<u32>,
-    /// Größte Zahl von Prozessen und Threads in der Sandbox, mindestens 64.
-    #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
-    pub pids_limit: u64,
-    /// Sekunden, die ein Start auf die laufende Sandbox wartet, bevor er abbricht, 1 bis 600.
-    #[schemars(extend("x-tier" = "expert", "x-project-scope" = "denied"))]
-    pub start_timeout_secs: u64,
-}
-
-impl Default for PodmanConfig {
-    fn default() -> Self {
-        Self {
-            program: None,
-            runtime: PodmanRuntime::Crun,
-            rootfs: PodmanRootfs::Host,
-            image: None,
-            memory_mib: None,
-            cpus: None,
-            pids_limit: 4096,
-            start_timeout_secs: 30,
-        }
-    }
-}
-
-/// Die OCI-Laufzeit unter Podman (HUM-431).
-///
-/// Seit HUM-464 nur noch die des geteilten Kerns: Die Stufe „Eigener Kernel" ist ein
-/// eigenes Backend (`sandbox.backend = "qemu"`, ADR-0021). Den früheren Wert
-/// lehnt das Laden mit `CONFIG_023` ab.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PodmanRuntime {
-    /// Namensräume über dem geteilten Kern des Hosts.
-    #[default]
-    Crun,
-}
-
-impl PodmanRuntime {
-    /// Der Name, wie er in `config.toml` steht.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Crun => "crun",
-        }
-    }
-}
-
-/// Der Wert von `sandbox.podman.runtime`, den es bis HUM-464 gab: die
-/// Laufzeit der Stufe „Eigener Kernel" unter Podman. Das Laden lehnt ihn aus jeder
-/// Ebene mit `CONFIG_023` ab und nennt den Weg zum Backend der Stufe „Eigener Kernel",
-/// statt ihn als unbekannten Wert (`CONFIG_003`) abzutun.
-pub(crate) const RETIRED_KERNEL_RUNTIME: &str = "krun";
-
 /// Die Einstellungen der Stufe „Eigener Kernel", Backend `qemu` (HUM-464, ADR-0021).
 ///
-/// Wie unter [`PodmanConfig`] schwächt keiner der Werte eine der drei
-/// Garantien: Netz, Geräte, Gefängnisse der Hilfsprozesse und die eine Tür
-/// legt der Adapter fest (HUM-444), nicht die Konfiguration. Hier stehen nur
+/// Keiner der Werte schwächt eine der drei Garantien: Netz, Geräte,
+/// Gefängnisse der Hilfsprozesse und die eine Tür legt der Adapter fest (HUM-444), nicht die Konfiguration. Hier stehen nur
 /// die Grenzen der Ressourcen, der Kernel des Gasts und wo die Programme
 /// liegen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -943,17 +868,6 @@ impl Default for QemuConfig {
             vhost_device_vsock: None,
         }
     }
-}
-
-/// Die Wurzel einer Podman-Sandbox (HUM-431).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum PodmanRootfs {
-    /// Ein leeres, nur lesbares Verzeichnis mit den Einhängungen des Profils.
-    #[default]
-    Host,
-    /// Ein lokales OCI-Abbild mit Digest.
-    Image,
 }
 
 /// Wohin die Änderungen des Agenten am Projektordner gehen (HUM-350).

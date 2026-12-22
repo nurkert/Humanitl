@@ -15,7 +15,9 @@ use humanitl_config::agents::AgentSource;
 use humanitl_config::isolation_levels::level_words;
 use humanitl_config::{AskMode, MinIsolation, PolicyLocks, Resolved, SandboxMode, WorkMode};
 use humanitl_core::block::sanitize_note;
-use humanitl_core::diagnostics::codes::{CONFIG_003, SANDBOX_034, SANDBOX_035, SANDBOX_045};
+use humanitl_core::diagnostics::codes::{
+    CONFIG_003, SANDBOX_034, SANDBOX_035, SANDBOX_045, SANDBOX_057,
+};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::{BackendEntry, IsolationLevel};
 
@@ -136,6 +138,10 @@ pub struct ProfileFacts {
 pub struct Inputs<'a> {
     /// Die Auflösung mit Projektwahl und Teilwahl.
     pub resolved: &'a Resolved,
+    /// `SANDBOX_057`, solange eine Ebene noch die entfallene Isolationsstufe
+    /// wählt (GitHub #297), auch die Projektwahl, die [`Self::resolved`] dann
+    /// nicht mehr trägt.
+    pub removed: Option<Diagnostic>,
     /// Die Sperren der Firmenvorgabe.
     pub locks: &'a PolicyLocks,
     /// Der Plan des Sandbox-Dienstes, oder warum er nicht entstand.
@@ -201,12 +207,18 @@ pub fn build(inputs: &Inputs<'_>) -> Built {
     for found in &inputs.resolved.diagnostics {
         add(&convert::diagnostic_to_proto(found));
     }
+    // Der Befund mit dem Ort der Wahl, statt dem des Plans, der ihn nicht
+    // kennt (GitHub #297).
+    if let Some(removed) = &inputs.removed {
+        add(&convert::diagnostic_to_proto(removed));
+    }
     match &inputs.plan {
         Ok(plan) => {
             if let Some(notice) = &plan.mode_notice {
                 add(&convert::diagnostic_to_proto(notice));
             }
         }
+        Err(refused) if inputs.removed.is_some() && refused.code == SANDBOX_057 => {}
         Err(refused) => add(&convert::diagnostic_to_proto(refused)),
     }
     for field in &fields {
@@ -667,9 +679,16 @@ const fn folder_value(mode: SandboxMode, work: WorkMode) -> &'static str {
 fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
     let sandbox = &inputs.resolved.config.sandbox;
     let configured = humanitl_sandbox::backend_name(sandbox.backend);
+    // Nennt die Konfiguration noch die entfallene Stufe, hat das Feld keine
+    // Vorgabe: Gewählt wird neu, von einem Menschen (GitHub #297).
+    let removed = inputs.removed.is_some();
     // Die gemeinsame Stufe ist das Backend, das die Konfiguration nennt,
     // solange es eines über dem geteilten Kern ist; sonst das des Systems.
-    let shared = if configured == humanitl_sandbox::VM_BACKEND {
+    // Wo die entfallene Stufe steht, mit Namen statt `auto`: Neu gewählt ist
+    // erst mit einem Backend, das die Datei nennt.
+    let shared = if removed {
+        humanitl_sandbox::PLATFORM_BACKEND_NAME
+    } else if configured == humanitl_sandbox::VM_BACKEND {
         humanitl_sandbox::AUTO_BACKEND
     } else {
         configured
@@ -716,7 +735,9 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
     // Die Vorgabe liegt nie unter der wirksamen Untergrenze, auch wenn der
     // Plan scheiterte und die Stufe nur geschätzt ist.
     let level = level.max(IsolationLevel::from(sandbox.min_isolation));
-    let value = if level >= IsolationLevel::Kernel {
+    let value = if removed {
+        ""
+    } else if level >= IsolationLevel::Kernel {
         KERNEL
     } else {
         shared_level.as_str()

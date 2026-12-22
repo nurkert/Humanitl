@@ -206,7 +206,12 @@ abstract final class ProtoVersion {
   /// Raised to 75 with the rejection of a pasted code: the first-run flow
   /// and the agent run panel read `AgentMaintenance.sign_in_rejection` and
   /// name the reason with a working next step (GitHub #268).
-  static const int minor = 75;
+  /// Raised to 76 with the end of the container isolation level: `image_pull`,
+  /// `cancel_image_pull` and `SandboxBackend.runtimes` are gone, and a saved
+  /// choice of it is refused with `SANDBOX_057` (GitHub #297). The first-run
+  /// flow reads `OnboardingStatus.removed_level` and says with
+  /// `Finish.level_chosen` whether the person chose the level.
+  static const int minor = 76;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

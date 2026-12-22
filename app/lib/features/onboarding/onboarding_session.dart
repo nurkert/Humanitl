@@ -224,7 +224,7 @@ final class OnboardingSession {
     handOverRefusals: handOverRefusals ?? this.handOverRefusals,
     relogin: relogin ?? this.relogin,
     starting: starting ?? this.starting,
-    refusal: clearRefusal ? null : (refusal ?? this.refusal),
+    refusal: refusal ?? (clearRefusal ? null : this.refusal),
     busy: busy ?? this.busy,
     finished: finished ?? this.finished,
     updates: updates ?? this.updates,
@@ -233,6 +233,14 @@ final class OnboardingSession {
         ? null
         : (updatesRefusal ?? this.updatesRefusal),
   );
+
+  /// True while no level chosen here can replace the removed one (GitHub
+  /// #297): its finding offers another step than a setting, so `finish`
+  /// would refuse every choice.
+  bool get levelBlocked {
+    final Diagnostic? removed = status.removedLevel;
+    return removed != null && removed.fix is! FixActionChangeSetting;
+  }
 
   /// What the screens draw: the answer as `onboardingViewOf` reads it, with
   /// the choices of the person laid over it.
@@ -248,7 +256,12 @@ final class OnboardingSession {
       agents: <OnboardingAgent>[
         for (final OnboardingAgent agent in base.agents) _overlay(agent),
       ],
-      refusal: refusal,
+      // Der Grund bleibt stehen, solange er sperrt, auch nach dem Klick auf
+      // eine andere Karte.
+      refusal: step == OnboardingStep.isolation && levelBlocked
+          ? status.removedLevel
+          : refusal,
+      levelBlocked: levelBlocked,
       busy: busy,
       updates: switch (base.updates) {
         final OnboardingUpdates answer => OnboardingUpdates(

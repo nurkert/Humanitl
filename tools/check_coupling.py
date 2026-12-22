@@ -15,9 +15,11 @@ Six rules:
 * `bwrap` -- the string, in any case, outside the sandbox crate and the shim,
   inside identifiers (`BwrapBackend`) and comments included.
 * `podman` -- `podman`, `crun`, `krun`, `libkrun` and `conmon`, in any case,
-  outside the Podman adapter `daemon/crates/sandbox/src/podman/` (HUM-433),
-  counted like `bwrap`: identifiers and comments included. The rest of the
-  sandbox crate is not exempt; the port speaks of a container engine.
+  the names of the isolation level that was removed with GitHub #297
+  (ADR-0031), counted like `bwrap`: identifiers and comments included. Its
+  adapter is gone; the names stand where an old choice is still read and
+  refused: `removed_level.rs` of the sandbox and the ipc crate and the list
+  of retired keys in `daemon/crates/config/src/alias.rs`.
 * `qemu` -- `qemu`, `virtiofsd`, `vhost-device-vsock` (also with
   underscores) and `microvm`, in any case, outside the adapter of the kernel
   level `daemon/crates/sandbox/src/qemu/` (HUM-464, ADR-0021), counted like
@@ -70,12 +72,16 @@ RULES: dict[str, Rule] = {
         ("daemon/crates/sandbox/", "daemon/bin/humanitl-shim/"),
         "bubblewrap is one SandboxBackend; outside it, name the neutral concept",
     ),
-    # The second sandbox backend (HUM-433). Alternation order matters for
+    # The removed isolation level (GitHub #297). Alternation order matters for
     # `findall`: `libkrun` is one mention, not one `libkrun` plus one `krun`.
     "podman": Rule(
         re.compile(r"podman|conmon|libkrun|krun|crun", re.IGNORECASE),
-        ("daemon/crates/sandbox/src/podman/",),
-        "Podman is one SandboxBackend; outside its adapter, name the neutral concept",
+        (
+            "daemon/crates/sandbox/src/removed_level.rs",
+            "daemon/crates/ipc/src/removed_level.rs",
+            "daemon/crates/config/src/alias.rs",
+        ),
+        "the Podman level is gone; take REMOVED_BACKEND where an old choice has to be named",
     ),
     # The VM backend of the kernel level (HUM-464). `vhost.device.vsock` takes
     # the hyphen of the program and the underscore of its setting alike.

@@ -20,8 +20,7 @@
 //!
 //! - `admitted`: `warn` mit `SANDBOX_048`.
 //! - Die Voraussetzungen, die sich ohne einen Start des Programms prüfen
-//!   lassen, etwa `program`, `subordinate_ids` und `selinux`; welche das
-//!   sind, weiß der Adapter (`crate::backend::static_checks`).
+//!   lassen, etwa `kvm` und `emulator`; welche das sind, weiß der Adapter (`crate::backend::static_checks`).
 //! - `probe`, nur mit [`ProbeMode::Start`]: `warn` mit `SANDBOX_048`. Es
 //!   startet nichts, nicht einmal das Programm, um seine Fassung zu lesen.
 //!
@@ -46,8 +45,7 @@ use super::probe_cache::{ProbeCache, ProbeKey};
 use super::probe_start::{ProbeOutcome, probe_start};
 use super::{CheckOutcome, DIAGNOSTICS_URL};
 use crate::backend::{
-    Backend, admitted, backend_name, beyond_host, resolve, runtime_of, search_files,
-    stage as stage_name, static_checks,
+    Backend, admitted, backend_name, beyond_host, resolve, search_files, static_checks,
 };
 use crate::backend_list::LISTED_BACKENDS;
 use crate::backend_search::{
@@ -64,14 +62,6 @@ pub enum BackendCheckId {
     Admitted,
     /// Besteht das Backend die Suche vor jedem Start?
     Available,
-    /// Gibt es das Programm? Nur für eine Stufe, die nicht zugelassen ist.
-    Program,
-    /// Hat das Konto untergeordnete IDs? Nur für eine Stufe, die nicht
-    /// zugelassen ist.
-    SubordinateIds,
-    /// Erzwingt `SELinux` Etiketten? Nur für eine Stufe, die nicht zugelassen
-    /// ist.
-    Selinux,
     /// Hat der Probestart bestanden?
     Probe,
     /// Kernel-Stufe (HUM-444): Ist `/dev/kvm` nutzbar?
@@ -99,9 +89,6 @@ impl BackendCheckId {
         match self {
             Self::Admitted => "admitted",
             Self::Available => "available",
-            Self::Program => "program",
-            Self::SubordinateIds => "subordinate_ids",
-            Self::Selinux => "selinux",
             Self::Probe => "probe",
             Self::Kvm => "kvm",
             Self::Emulator => "emulator",
@@ -162,7 +149,7 @@ impl<I> From<Result<String, Diagnostic>> for StaticLine<I> {
 pub struct BackendGroup {
     /// Der Name in `sandbox.backend`, zum Beispiel `bwrap`.
     pub name: &'static str,
-    /// Die Stufe: das Backend, mit seiner Laufzeit, falls es eine hat.
+    /// Die Stufe; heute immer der Name des Backends.
     pub stage: String,
     /// Ob `sandbox.backend` dieses Backend wählt (`auto` aufgelöst).
     pub selected: bool,
@@ -305,7 +292,7 @@ fn search(
     paths: &Paths,
     detected: impl FnOnce() -> Result<Backend, Diagnostic>,
 ) -> DoctorSearch {
-    match admitted(name, runtime_of(name, sandbox)) {
+    match admitted(name) {
         Err(refused) => DoctorSearch::Unadmitted {
             refused,
             statics: static_lines(name, paths, sandbox),
@@ -347,8 +334,7 @@ fn finish_group(
     cache: &ProbeCache,
     searched: Waited<DoctorSearch>,
 ) -> BackendGroup {
-    let runtime = runtime_of(name, sandbox);
-    let stage = stage_name(name, runtime).into_owned();
+    let stage = name.to_owned();
     let selected = resolve(backend_name(sandbox.backend)).ok() == Some(name);
     let mut checks = match searched {
         Waited::Done(DoctorSearch::Unadmitted { refused, statics }) => {
@@ -360,7 +346,7 @@ fn finish_group(
         Waited::Done(DoctorSearch::Missing { missing, statics }) => {
             missing_lines(&stage, &missing, statics, mode)
         }
-        Waited::Pending(running) => pending_lines(name, &stage, admitted(name, runtime), running),
+        Waited::Pending(running) => pending_lines(name, &stage, admitted(name), running),
     };
     if !selected {
         checks = checks.into_iter().map(CheckOutcome::at_most_warn).collect();
@@ -1137,9 +1123,6 @@ mod tests {
         let ids = [
             BackendCheckId::Admitted,
             BackendCheckId::Available,
-            BackendCheckId::Program,
-            BackendCheckId::SubordinateIds,
-            BackendCheckId::Selinux,
             BackendCheckId::Probe,
             BackendCheckId::Kvm,
             BackendCheckId::Emulator,

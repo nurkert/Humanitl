@@ -1,6 +1,6 @@
 ---
 source: adr/0015-ports-and-adapters.md
-source-sha256: de3b7265196a207bbc8bd02ecba383123139ef076223d146c29e69093e4a8515
+source-sha256: 96df3cc25c7bbf6182884998cf014fdf27532d25ac4b0500235ea878861f95c1
 lang: de
 ---
 # ADR-0015 · Ports und Adapter mit maschinell erzwungener Abhängigkeitsrichtung
@@ -49,7 +49,7 @@ Implementierung:
 
 | Port | Definiert in | MVP-Adapter | Spätere Adapter |
 |---|---|---|---|
-| `SandboxBackend` | sandbox | bwrap | seatbelt (macOS, ADR-0019), podman (Linux, Laufzeit `crun`, ADR-0020), qemu (Linux, Kernel-Stufe, ADR-0021) |
+| `SandboxBackend` | sandbox | bwrap | seatbelt (macOS, ADR-0019), qemu (Linux, Kernel-Stufe, ADR-0021) |
 | `AgentAdapter` | core | opencode | aider, codex, claude-code |
 | `Detector` | findings | regex/checksum | presidio-grpc, wasm |
 | `FlowStore` | recorder | sqlite | postgres (Team) |
@@ -200,6 +200,14 @@ zählt der Abschnitt `[qemu]` in `tools/coupling-baseline.toml` die Namen
 Zahl darf sinken, nie steigen (HUM-145); einen Port hat der Adapter nicht
 hinzugefügt. Seit HUM-449 sind alle vier Adapter zugelassen: bwrap und
 Seatbelt, Podman mit `crun` seit HUM-448 und `qemu` seit HUM-449.
+
+## Nachtrag 2026-12-22: `podman` ist kein Adapter mehr (GitHub #297)
+
+ADR-0031 hat den Adapter `podman` entfernt; `SandboxBackend` hat `bwrap`,
+`seatbelt` und `qemu`. Der Name steht nur noch dort, wo eine gespeicherte Wahl
+der Stufe erkannt und abgelehnt wird
+(`daemon/crates/sandbox/src/removed_level.rs`), und
+`tools/coupling-baseline.toml` zählt ihn weiter, damit er nicht zurückkommt.
 
 ## Nachtrag 2026-12-12: Eine Beschreibung je Agent (GitHub #197)
 

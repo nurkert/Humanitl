@@ -71,8 +71,7 @@ pub(crate) const HELPER_TASKS: u64 = 128;
 /// Die cgroup-Controller, ohne die die Grenzen der Unit nichts binden.
 const CONTROLLERS: [&str; 2] = ["memory", "pids"];
 
-/// Der Eintrag, der die Controller an die Sitzungen der Nutzer delegiert;
-/// derselbe wie beim Container-Backend (`SANDBOX_040`).
+/// Der Eintrag, der die Controller an die Sitzungen der Nutzer delegiert.
 const DELEGATE_COMMAND: &str = "sudo mkdir -p /etc/systemd/system/user@.service.d && printf \
      '[Service]\\nDelegate=cpu cpuset io memory pids\\n' | sudo tee \
      /etc/systemd/system/user@.service.d/delegate.conf && sudo systemctl daemon-reload";
@@ -120,9 +119,8 @@ impl UnitLimits {
     /// auslagerbar; auf einem kleinen Rechner, auf dem die Maschine die Hälfte
     /// des Speichers bekommt, verdrängte eine ruhende Sitzung dann alle anderen
     /// Programme, und unter Druck beendete der Kernel eher die Sitzung, als
-    /// eine Seite des Gasts auszulagern. Gleich groß wie der Speicher ist auch
-    /// die Vorgabe der Container-Engine für eine Speichergrenze ohne eigene
-    /// Grenze des Swaps.
+    /// eine Seite des Gasts auszulagern. Darum ist der Swap so groß
+    /// wie der Speicher.
     pub(crate) fn properties(self) -> [String; 3] {
         [
             format!("MemoryMax={}M", self.memory_max_mib),

@@ -1,28 +1,19 @@
 //! Programme als vorübergehende Unit des Dienstverwalters des Nutzers
-//! (HUM-434, ADR-0010 Nachtrag).
+//! (HUM-434, HUM-444, ADR-0010 Nachtrag).
 //!
-//! Unter seiner gehärteten Nutzer-Unit läuft der Daemon in einem eigenen
-//! Nutzer-Namensraum (`PrivateUsers=yes`, und jede Eigenschaft mit eigenem
-//! Mount-Namensraum zieht in einer Nutzer-Unit einen nach sich). Dort kann
-//! `newuidmap` keine untergeordneten Kennungen abbilden (HUM-292 Messung P8:
-//! `write to uid_map failed`), und eine Container-Engine ohne Root startet
-//! nicht. Statt die Härtung zu lockern, startet der Daemon den Client der
-//! Engine über den Dienstverwalter des Nutzers als vorübergehende Unit, die
-//! außerhalb seines Namensraums läuft, mit `systemd-run --user`.
+//! Die Stufe „Eigener Kernel" läuft je Sitzung als eine Unit mit mehreren
+//! Prozessen, außerhalb der gehärteten Nutzer-Unit des Daemons: Statt deren
+//! Härtung zu lockern, startet der Daemon die Sitzung mit
+//! `systemd-run --user`.
 //!
 //! **Feste Zeile, geprüfte Werte.** Jede Unit heißt `humanitl-<kennung>`
 //! ([`UNIT_PREFIX`], [`UnitName`]); einen anderen Namen baut dieser Code
-//! nicht. Die Zeile von `systemd-run` ist fest ([`UserUnits::argv`]):
+//! nicht. Die Flags von `systemd-run` sind fest ([`SESSION_FLAGS`]), dazu
+//! kommen die Eigenschaften, die die Kernel-Stufe setzt:
 //! `--pipe --wait` reichen die drei Standardströme des Daemons durch und
 //! warten auf das Ende, mit dem Exit-Status des Programms;
 //! `--collect` räumt die Unit danach weg, auch nach einem Fehlschlag;
-//! `--expand-environment=no` (systemd 254) lässt `$` in Pfaden stehen;
-//! `KillMode=mixed` und `TimeoutStopSec` gleich [`crate::KILL_GRACE`]
-//! beenden sie beim Stopp wie der Daemon eine Sandbox. `Delegate=yes`
-//! gibt der Engine die cgroup-Controller, die der Nutzer hat: Ohne meldet
-//! sie in einer transienten Unit nur `memory pids`, und eine Sandbox mit
-//! `--cpus` startet nicht (gemessen 2026-11-13, systemd 262, `SANDBOX_040`). Eine Sitzung hat
-//! keine Laufzeitgrenze; eine Frage an die Engine bekommt `RuntimeMaxSec`.
+//! `--expand-environment=no` (systemd 254) lässt `$` in Pfaden stehen.
 //! Gestartet wird das Programm über `/usr/bin/env -i` mit genau der
 //! Umgebung, die der Daemon ihm gibt: Die Umgebung des Dienstverwalters
 //! (alles, was `systemctl --user import-environment` je hineintrug)
@@ -33,11 +24,8 @@
 //! /bin/echo 'x%ny' 'p%%q'` gibt `x%ny p%%q` aus); maskiert wird deshalb
 //! nichts.
 //!
-//! **Wann.** Nur wenn der Daemon nicht im ersten Nutzer-Namensraum läuft
-//! ([`needs_user_manager`]), also unter seiner Unit. Aus einem Terminal, in
-//! der CI und in den Tests startet der Client weiter als Kind
-//! ([`ClientStart::Direct`]). Keine Unit bleibt nach dem Abmelden: Der
-//! Daemon schaltet kein `linger` ein.
+//! Keine Unit bleibt nach dem Abmelden: Der Daemon schaltet kein `linger`
+//! ein.
 //!
 //! **Was ein übernommener Daemon dadurch gewinnt**: Er kann vorübergehende
 //! Units des Nutzers starten, also Programme außerhalb seiner Härtung. Das
@@ -71,31 +59,8 @@ pub(crate) const MIN_SYSTEMD_VERSION: u32 = 254;
 /// So lang darf ein Name höchstens sein (systemd erlaubt 255 mit Endung).
 const MAX_NAME: usize = 200;
 
-/// So viel länger als ihre Frist darf eine Frage an die Engine als Unit
-/// leben, bevor der Dienstverwalter sie selbst beendet.
-const RUNTIME_SLACK: Duration = Duration::from_secs(5);
-
 /// Der Befehl, mit dem ein Mensch nachsieht, was der Dienstverwalter sagt.
 const STATUS_COMMAND: &str = "systemctl --user status";
-
-/// Wie der Client einer Engine startet.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) enum ClientStart {
-    /// Als Kind des Daemons, mit geerbten Deskriptoren.
-    #[default]
-    Direct,
-    /// Als vorübergehende Unit des Dienstverwalters des Nutzers.
-    UserUnit(UserUnits),
-}
-
-/// Wie lange eine Unit leben darf.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Lifetime {
-    /// Eine Sitzung: so lange sie läuft.
-    Session,
-    /// Eine Frage an die Engine: höchstens so lange, und etwas Luft.
-    Bounded(Duration),
-}
 
 /// Der Name einer Unit, geprüft: `humanitl-`, dann `a-z`, `0-9` und `-`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -179,17 +144,6 @@ impl UserUnits {
         })
     }
 
-    /// Ohne Suche, mit festen Pfaden: für Tests, die die Zeile prüfen.
-    #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn fixed(run: &Path, ctl: &Path, env: Vec<(String, String)>) -> Self {
-        Self {
-            run: run.to_path_buf(),
-            ctl: ctl.to_path_buf(),
-            env,
-            prefix: UNIT_PREFIX.to_owned(),
-        }
-    }
-
     /// Dieselben Programme mit einem anderen Anfang der Namen, der selbst mit
     /// [`UNIT_PREFIX`] beginnt (für die Live-Tests: `humanitl-test-`).
     #[cfg(test)]
@@ -218,55 +172,17 @@ impl UserUnits {
         UnitName::new(&format!("{}{id}", self.prefix))
     }
 
-    /// Eine neue Unit für eine Frage an die Engine.
-    pub(crate) fn query_unit(&self) -> UnitName {
-        let id = uuid::Uuid::now_v7().simple().to_string();
-        // Präfix und 32 Hex-Ziffern: immer gültig, solange es das Präfix ist.
-        UnitName(format!("{}q-{id}", self.prefix))
-    }
-
-    /// Die Zeile, die `program` mit `args` und genau `env` als Unit `unit`
-    /// startet; `argv[0]` ist `systemd-run`.
-    ///
-    /// # Errors
-    ///
-    /// Ein Satz, wenn ein Argument oder Wert kein UTF-8 ist, ein Schlüssel
-    /// anderes als `A-Z`, `0-9` und `_` trägt, oder das Programm kein
-    /// absoluter Pfad ohne `=` ist (`env` hielte es sonst für eine
-    /// Zuweisung).
-    pub(crate) fn argv(
-        &self,
-        unit: &UnitName,
-        lifetime: Lifetime,
-        program: &Path,
-        args: &[OsString],
-        env: &[(String, String)],
-    ) -> Result<Vec<OsString>, String> {
-        let mut flags: Vec<String> = FIXED_FLAGS.iter().map(|flag| (*flag).to_owned()).collect();
-        flags.push(format!(
-            "--property=TimeoutStopSec={}s",
-            crate::KILL_GRACE.as_secs()
-        ));
-        if let Lifetime::Bounded(limit) = lifetime {
-            flags.push(format!(
-                "--property=RuntimeMaxSec={}s",
-                limit.saturating_add(RUNTIME_SLACK).as_secs().max(1)
-            ));
-        }
-        self.argv_with(&flags, unit, program, args, env)
-    }
-
     /// Die Zeile einer Sitzung mit eigenen Eigenschaften (HUM-444): die
     /// Flags aus [`SESSION_FLAGS`], `description`, dann jede Eigenschaft als
-    /// `--property=`, sonst wie [`Self::argv`].
+    /// `--property=`. `argv[0]` ist `systemd-run`; die Unit startet `program`
+    /// mit `args` und genau `env`.
     ///
     /// # Errors
     ///
-    /// Wie [`Self::argv`], dazu eine Eigenschaft mit Zeilenumbruch.
-    #[cfg_attr(
-        not(all(target_os = "linux", target_arch = "x86_64")),
-        allow(dead_code, reason = "only the kernel level, Linux on x86-64, uses it")
-    )]
+    /// Ein Satz, wenn eine Eigenschaft einen Zeilenumbruch trägt, ein
+    /// Argument oder Wert kein UTF-8 ist, ein Schlüssel anderes als `A-Z`,
+    /// `0-9` und `_` trägt, oder das Programm kein absoluter Pfad ohne `=`
+    /// ist (`env` hielte es sonst für eine Zuweisung).
     pub(crate) fn session_argv(
         &self,
         description: &str,
@@ -290,7 +206,8 @@ impl UserUnits {
         self.argv_with(&flags, unit, program, args, env)
     }
 
-    /// [`Self::argv`] und [`Self::session_argv`] mit ihren Flags.
+    /// Der Teil von [`Self::session_argv`] nach den Flags: Name der Unit,
+    /// `env -i`, Umgebung, Programm und Argumente.
     fn argv_with(
         &self,
         flags: &[String],
@@ -332,43 +249,6 @@ impl UserUnits {
         Ok(line)
     }
 
-    /// `command` als Unit: Programm, Argumente und die gesetzte Umgebung von
-    /// `command` (es muss mit `env_clear` gebaut sein) wandern in die Zeile
-    /// von [`Self::argv`]; `systemd-run` selbst startet mit [`Self::own_env`].
-    ///
-    /// # Errors
-    ///
-    /// `InvalidInput` mit dem Satz von [`Self::argv`].
-    pub(crate) fn wrap(
-        &self,
-        command: &Command,
-        unit: &UnitName,
-        lifetime: Lifetime,
-    ) -> std::io::Result<Command> {
-        let env: Vec<(String, String)> = command
-            .get_envs()
-            .filter_map(|(key, value)| Some((key, value?)))
-            .map(|(key, value)| Ok((utf8(key)?.to_owned(), utf8(value)?.to_owned())))
-            .collect::<Result<_, String>>()
-            .map_err(invalid)?;
-        let engine_args: Vec<OsString> = command.get_args().map(OsStr::to_owned).collect();
-        let line = self
-            .argv(
-                unit,
-                lifetime,
-                Path::new(command.get_program()),
-                &engine_args,
-                &env,
-            )
-            .map_err(invalid)?;
-        let mut wrapped = Command::new(&self.run);
-        wrapped
-            .env_clear()
-            .envs(self.env.iter().map(|(key, value)| (key, value)))
-            .args(&line[1..]);
-        Ok(wrapped)
-    }
-
     /// `systemctl --user stop <unit>`: mit `wait` wartet es, bis die Unit
     /// gestoppt ist, sonst (`--no-block`) stößt es den Stopp nur an, und
     /// `KillMode` und `TimeoutStopSec` der Unit tun den Rest.
@@ -399,10 +279,6 @@ impl UserUnits {
 
     /// `systemctl --user show --property=<property> --value <unit>`: ein Wert
     /// der Unit, etwa ihre `ControlGroup` für die Host-Prüfung (HUM-444).
-    #[cfg_attr(
-        not(all(target_os = "linux", target_arch = "x86_64")),
-        allow(dead_code, reason = "only the kernel level, Linux on x86-64, uses it")
-    )]
     pub(crate) fn show_command(&self, unit: &UnitName, property: &str) -> Command {
         let mut command = Command::new(&self.ctl);
         command
@@ -436,27 +312,9 @@ impl UserUnits {
     }
 }
 
-/// Die Flags, die jede Zeile von `systemd-run` trägt, in dieser Reihenfolge.
-const FIXED_FLAGS: &[&str] = &[
-    "--user",
-    "--quiet",
-    "--collect",
-    "--pipe",
-    "--wait",
-    "--service-type=exec",
-    "--expand-environment=no",
-    "--description=Humanitl sandbox engine client",
-    "--property=KillMode=mixed",
-    "--property=Delegate=yes",
-];
-
-/// Die Flags jeder Sitzung der Kernel-Stufe (HUM-444): wie [`FIXED_FLAGS`]
-/// ohne `Delegate` und mit `KillMode=control-group`, damit jeder Prozess der
+/// Die Flags jeder Sitzung der Kernel-Stufe (HUM-444), in dieser
+/// Reihenfolge. `KillMode=control-group`, damit jeder Prozess der
 /// Unit beim Stopp sofort `SIGTERM` bekommt.
-#[cfg_attr(
-    not(all(target_os = "linux", target_arch = "x86_64")),
-    allow(dead_code, reason = "only the kernel level, Linux on x86-64, uses it")
-)]
 const SESSION_FLAGS: &[&str] = &[
     "--user",
     "--quiet",
@@ -547,11 +405,12 @@ fn read_in_background<R: std::io::Read + Send + 'static>(
     receiver
 }
 
-/// Ob dieser Prozess den Client einer Engine über den Dienstverwalter
-/// starten muss: wenn er nicht im ersten Nutzer-Namensraum läuft, dessen
-/// `/proc/self/uid_map` die ganze Abbildung `0 0 4294967295` trägt. Eine
+/// Ob dieser Prozess nicht im ersten Nutzer-Namensraum läuft, dessen
+/// `/proc/self/uid_map` die ganze Abbildung `0 0 4294967295` trägt: So
+/// belegt der Test der gehärteten Unit, dass er wirklich in ihr läuft. Eine
 /// leere oder unlesbare Datei (kein Linux) heißt: nein.
-pub(crate) fn needs_user_manager(uid_map: &str) -> bool {
+#[cfg(test)]
+pub(crate) fn outside_first_user_namespace(uid_map: &str) -> bool {
     let initial = uid_map
         .lines()
         .any(|line| line.split_whitespace().collect::<Vec<_>>() == ["0", "0", "4294967295"]);
@@ -592,7 +451,7 @@ pub(crate) fn check_probe(
     match digits.parse::<u32>() {
         Ok(version) if version >= MIN_SYSTEMD_VERSION => Ok(version),
         Ok(version) => Err(unreachable_manager(&format!(
-            "the user's service manager is systemd {version}, and starting the engine as a \
+            "the user's service manager is systemd {version}, and starting the sandbox as a \
              unit needs {MIN_SYSTEMD_VERSION} or newer"
         ))),
         Err(_) => Err(unreachable_manager(&format!(
@@ -603,13 +462,13 @@ pub(crate) fn check_probe(
 }
 
 /// `SANDBOX_050`: Der Dienstverwalter des Nutzers ist nicht erreichbar oder
-/// zu alt, und unter der gehärteten Unit startet die Engine nur über ihn.
+/// zu alt, und die Kernel-Stufe startet nur über ihn.
 pub(crate) fn unreachable_manager(why: &str) -> Diagnostic {
     Diagnostic::builder(SANDBOX_050, Severity::Blocking)
         .why(format!(
-            "under its hardened unit the background service starts the container engine through the user's \
-             service manager (systemd-run --user), and {why}. The background service's hardening stays as \
-             it is; the start stops and never takes another backend"
+            "the isolation level \"Own kernel\" starts the sandbox through the user's service manager \
+             (systemd-run --user), outside the hardened unit of the background service, and {why}. The \
+             hardening stays as it is; the start stops and never takes another backend"
         ))
         .fix(FixAction::CopyCommand(STATUS_COMMAND.to_owned()))
         .build()
@@ -622,10 +481,6 @@ fn utf8(value: &OsStr) -> Result<&str, String> {
             value.to_string_lossy()
         )
     })
-}
-
-fn invalid(why: String) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidInput, why)
 }
 
 #[cfg(test)]
@@ -716,9 +571,6 @@ mod tests {
         assert_eq!(unit.as_str(), format!("humanitl-{session}"));
         assert_eq!(unit.service(), format!("humanitl-{session}.service"));
         assert!(units().named("../x").is_err());
-        let query = units().query_unit();
-        assert!(UnitName::new(query.as_str()).is_ok(), "{query:?}");
-        assert!(query.as_str().starts_with("humanitl-q-"));
         let test = units().with_prefix("humanitl-test-");
         assert!(
             test.named("abc")
@@ -728,23 +580,21 @@ mod tests {
         );
     }
 
-    /// Die Zeile einer Sitzung ist genau diese: feste Flags, keine
-    /// Laufzeitgrenze, `env -i` mit genau der gegebenen Umgebung, dann
+    /// Die Zeile einer Sitzung ist genau diese: feste Flags, die gegebenen
+    /// Eigenschaften, keine Laufzeitgrenze, `env -i` mit genau der gegebenen Umgebung, dann
     /// Programm und Argumente unverändert, auch mit `$` und `%`.
     #[test]
     fn the_session_line_is_built_exactly() {
         let unit = UnitName::new("humanitl-abc").unwrap();
         let argv = units()
-            .argv(
+            .session_argv(
+                "Humanitl sandbox",
+                &["TasksMax=9".to_owned()],
                 &unit,
-                Lifetime::Session,
-                Path::new("/usr/bin/engine"),
+                Path::new("/usr/bin/sh"),
+                &[OsString::from("-c"), OsString::from("cd /home/u/$HOME%n,x")],
                 &[
-                    OsString::from("run"),
-                    OsString::from("--mount=type=bind,source=/home/u/$HOME%n,destination=/work"),
-                ],
-                &[
-                    ("CONTAINERS_CONF".to_owned(), "/run/x=y/c.conf".to_owned()),
+                    ("BRIDGES".to_owned(), "/run/x=y/c.conf".to_owned()),
                     ("HOME".to_owned(), "/home/u".to_owned()),
                 ],
             )
@@ -760,51 +610,21 @@ mod tests {
                 "--wait",
                 "--service-type=exec",
                 "--expand-environment=no",
-                "--description=Humanitl sandbox engine client",
-                "--property=KillMode=mixed",
-                "--property=Delegate=yes",
-                "--property=TimeoutStopSec=5s",
+                "--property=KillMode=control-group",
+                "--description=Humanitl sandbox",
+                "--property=TasksMax=9",
                 "--unit=humanitl-abc.service",
                 "--",
                 "/usr/bin/env",
                 "-i",
                 "--",
-                "CONTAINERS_CONF=/run/x=y/c.conf",
+                "BRIDGES=/run/x=y/c.conf",
                 "HOME=/home/u",
-                "/usr/bin/engine",
-                "run",
-                "--mount=type=bind,source=/home/u/$HOME%n,destination=/work",
+                "/usr/bin/sh",
+                "-c",
+                "cd /home/u/$HOME%n,x",
             ]
         );
-    }
-
-    #[test]
-    fn a_query_is_bounded_and_a_session_is_not() {
-        let unit = units().query_unit();
-        let argv = strings(
-            &units()
-                .argv(
-                    &unit,
-                    Lifetime::Bounded(Duration::from_secs(30)),
-                    Path::new("/usr/bin/engine"),
-                    &[],
-                    &[],
-                )
-                .unwrap(),
-        );
-        assert!(argv.contains(&"--property=RuntimeMaxSec=35s".to_owned()));
-        let session = strings(
-            &units()
-                .argv(
-                    &unit,
-                    Lifetime::Session,
-                    Path::new("/usr/bin/engine"),
-                    &[],
-                    &[],
-                )
-                .unwrap(),
-        );
-        assert!(!session.iter().any(|arg| arg.contains("RuntimeMaxSec")));
     }
 
     #[test]
@@ -817,7 +637,7 @@ mod tests {
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                 .collect();
-            units().argv(&unit, Lifetime::Session, Path::new(program), &args, &env)
+            units().session_argv("x", &[], &unit, Path::new(program), &args, &env)
         };
         assert!(line("engine", vec![], &[]).is_err(), "relative program");
         assert!(
@@ -829,57 +649,18 @@ mod tests {
         assert!(line("/usr/bin/engine", vec![], &[("A=B", "x")]).is_err());
         assert!(line("/usr/bin/engine", vec![], &[("", "x")]).is_err());
         assert!(line("/usr/bin/engine", vec![], &[("PATH", "/usr/bin")]).is_ok());
-    }
-
-    /// Eine Frage an die Engine wandert ganz in die Unit: Programm,
-    /// Argumente, ihre Umgebung; `systemd-run` selbst bekommt nur die eigene.
-    #[test]
-    fn a_wrapped_command_carries_its_program_args_and_env_into_the_unit() {
-        let mut command = Command::new("/usr/bin/engine");
-        command.env_clear().env("CONTAINERS_CONF", "/c").args([
-            "container",
-            "exists",
-            "humanitl-x",
-        ]);
-        let unit = units().query_unit();
-        let wrapped = units()
-            .wrap(&command, &unit, Lifetime::Bounded(Duration::from_secs(10)))
-            .unwrap();
-        assert_eq!(wrapped.get_program(), "/usr/bin/systemd-run");
-        let args: Vec<String> = wrapped
-            .get_args()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
-        let tail = args.iter().position(|arg| arg == "/usr/bin/env").unwrap();
-        assert_eq!(
-            args[tail..],
-            [
-                "/usr/bin/env",
-                "-i",
-                "--",
-                "CONTAINERS_CONF=/c",
-                "/usr/bin/engine",
-                "container",
-                "exists",
-                "humanitl-x",
-            ]
-        );
-        assert!(args.contains(&format!("--unit={}", unit.service())));
-        let env: Vec<(String, Option<String>)> = wrapped
-            .get_envs()
-            .map(|(k, v)| {
-                (
-                    k.to_string_lossy().into_owned(),
-                    v.map(|v| v.to_string_lossy().into_owned()),
+        assert!(
+            units()
+                .session_argv(
+                    "x",
+                    &["A=b\nC=d".to_owned()],
+                    &unit,
+                    Path::new("/bin/sh"),
+                    &[],
+                    &[]
                 )
-            })
-            .collect();
-        assert_eq!(
-            env,
-            [(
-                "XDG_RUNTIME_DIR".to_owned(),
-                Some("/run/user/1000".to_owned())
-            )]
+                .is_err(),
+            "a line break would start another property"
         );
     }
 
@@ -899,13 +680,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_process_outside_the_first_user_namespace_needs_the_manager() {
-        assert!(!needs_user_manager("         0          0 4294967295\n"));
-        assert!(needs_user_manager(
+    fn a_process_outside_the_first_user_namespace_is_seen() {
+        assert!(!outside_first_user_namespace(
+            "         0          0 4294967295\n"
+        ));
+        assert!(outside_first_user_namespace(
             "         0          0          1\n      1000       1000          1\n"
         ));
-        assert!(needs_user_manager("      1000       1000          1\n"));
-        assert!(!needs_user_manager(""));
+        assert!(outside_first_user_namespace(
+            "      1000       1000          1\n"
+        ));
+        assert!(!outside_first_user_namespace(""));
     }
 
     fn output(code: i32, stdout: &str, stderr: &str) -> std::io::Result<Output> {

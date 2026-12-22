@@ -36,7 +36,7 @@ use rustix::termios::{Winsize, tcsetwinsize};
 
 use crate::bridge_env::{CHECK_NAMES, ExecFailure, ShimCheck};
 use crate::bwrap::{is_userns_failure, userns_diagnostic};
-use crate::launcher::{ContainerStop, REPORT_TIMEOUT, Teardown};
+use crate::launcher::{REPORT_TIMEOUT, Teardown};
 use crate::refusals::{RefusalLine, Refusals};
 
 /// Wie lange [`SandboxHandle::kill`] nach `SIGTERM` wartet, bevor `SIGKILL` folgt.
@@ -45,38 +45,6 @@ pub const KILL_GRACE: Duration = Duration::from_secs(5);
 /// Wie lange [`SandboxHandle::interrupt`] nach `SIGINT` auf das Ende der
 /// Sandbox wartet, bevor der Aufrufer eskaliert.
 pub const INTERRUPT_GRACE: Duration = Duration::from_secs(5);
-
-/// Wie lange ein Stopp oder das Ende der Sitzung höchstens darauf wartet, dass
-/// das Entfernen eines Containers nach dem Ende seines Clients fertig ist
-/// (HUM-452). Länger als die Befehle der Engine dafür zusammen; der Adapter
-/// prüft das beim Übersetzen.
-pub(crate) const REMOVAL_BOUND: Duration = Duration::from_secs(40);
-
-/// Wer einen Container entfernt, wenn sein Client endet (HUM-452).
-///
-/// Genau einer tut es: ein Stopp ([`SandboxHandle::terminate`]) oder, wenn
-/// keiner angefordert war, das Ende des Clients. Wer zuerst kommt, nimmt den
-/// Zustand unter einem Schloss, und der andere entfernt nichts mehr.
-#[derive(Debug, Default)]
-enum Removal {
-    /// Kein Container (Prozess-Backends), oder noch keiner bekannt.
-    #[default]
-    None,
-    /// Der Container ist bekannt, und noch hat niemand das Entfernen
-    /// übernommen.
-    Armed(ContainerStop),
-    /// Ein Stopp hat es übernommen; das Ende des Clients entfernt nichts.
-    ByStop,
-    /// Der Client endete ohne Stopp, und ein eigener Faden entfernt den
-    /// Container über die Engine.
-    AfterExit,
-    /// Das Entfernen nach dem Ende ist gelungen.
-    Done,
-    /// Das Entfernen nach dem Ende scheiterte (`SANDBOX_041`); ein späterer
-    /// Stopp darf es noch einmal versuchen, weil niemand mehr gleichzeitig
-    /// entfernt.
-    Failed,
-}
 
 /// Wie lange nach dem Ende von `bwrap` auf die letzte Zeile der Status-Pipe
 /// gewartet wird, bevor der Befund gefällt wird. Die Pipe schließt mit
@@ -314,16 +282,10 @@ pub(crate) struct Shared {
     /// Das Schreibende der Lebensleine (HUM-430), solange die Sandbox läuft.
     /// Es wird nie beschrieben; es zu halten ist sein ganzer Zweck.
     lifeline: Mutex<Option<crate::shim_fds::Lifeline>>,
-    /// Was beim Beenden über die Engine schiefging (HUM-433): ein Container,
-    /// den es danach womöglich noch gibt.
-    teardown_warnings: Mutex<Vec<Diagnostic>>,
-    /// Wer den Container nach dem Ende seines Clients entfernt (HUM-452).
-    removal: Mutex<Removal>,
-    removal_changed: Condvar,
     /// Ob der Bericht des Shims beweist, dass der Befehl startete, weil das
-    /// Programm keine Status-Pipe hat (HUM-433): Eine Engine meldet kein
+    /// Programm keine Status-Pipe hat (HUM-433): `systemd-run` meldet kein
     /// `{"exit-code": N}`. Eine `CHECK`-Zeile kommt erst aus dem Shim in der
-    /// Sandbox; ohne sie hat die Engine den Container nie gestartet.
+    /// Sandbox; ohne sie ist die Sandbox nie so weit gekommen.
     start_by_report: Mutex<bool>,
     /// Warum der Shim seine Deskriptoren nicht über den Socket der Übergabe
     /// bekam (HUM-434); ohne sie gibt es keinen Bericht, und der Befund
@@ -496,10 +458,10 @@ impl Shared {
     }
 
     pub(crate) fn set_exit(self: &Arc<Self>, status: ExitStatus) {
-        // Der gestartete Prozess ist zu Ende. Unter einer Container-Engine ist
-        // das nur der Client; der Container kann ihn überleben (HUM-292 P7).
-        // Die Lebensleine geht deshalb jetzt zu, und der Shim beendet den
-        // Container binnen `KILL_GRACE`, auch wenn niemand mehr `kill` ruft.
+        // Der gestartete Prozess ist zu Ende. Unter der Kernel-Stufe ist das
+        // nur `systemd-run`; die Unit kann ihn überleben. Die Lebensleine
+        // geht deshalb jetzt zu, und der Shim beendet die Sandbox binnen
+        // `KILL_GRACE`, auch wenn niemand mehr `kill` ruft.
         self.close_lifeline();
         // Before the directories go: a hook still reads what the session left
         // in them (HUM-520).
@@ -518,147 +480,15 @@ impl Shared {
         }
         *lock(&self.exit) = Some(status);
         self.exited.notify_all();
-        // Ohne angeforderten Stopp gehört der beendete Container niemandem
-        // mehr: `--rm` lag beim Client. Er wird jetzt entfernt (HUM-452).
-        self.remove_after_exit();
-        self.release_held_if_settled();
+        self.release_held_if_ended();
     }
 
     /// Gibt die gehaltenen Deskriptoren frei (HUM-518: die Reservierung des
-    /// Agent-Depots), sobald die Sandbox wirklich weg ist: der Prozess zu
-    /// Ende und, unter einer Container-Engine, der Container entfernt. Endet
-    /// nur der Client, während der Container noch entfernt wird, bleibt die
-    /// Reservierung; ein gescheitertes Entfernen hält sie, bis ein Stopp es
-    /// schafft oder das Handle verschwindet.
-    fn release_held_if_settled(&self) {
-        // One lock at a time: `wait_removal` takes `removal` before `exit`.
-        let removed = matches!(*lock(&self.removal), Removal::None | Removal::Done);
+    /// Agent-Depots), sobald der gestartete Prozess zu Ende ist.
+    fn release_held_if_ended(&self) {
         let ended = lock(&self.exit).is_some();
-        if removed && ended {
+        if ended {
             drop(std::mem::take(&mut *lock(&self.held)));
-        }
-    }
-
-    /// Merkt den Container vor, der nach dem Ende seines Clients entfernt
-    /// wird, wenn bis dahin kein Stopp das übernommen hat (HUM-452).
-    pub(crate) fn arm_removal(self: &Arc<Self>, stop: ContainerStop) {
-        {
-            let mut removal = lock(&self.removal);
-            if !matches!(*removal, Removal::None) {
-                return;
-            }
-            *removal = Removal::Armed(stop);
-        }
-        // Der Client kann schon vor diesem Aufruf geendet haben.
-        if lock(&self.exit).is_some() {
-            self.remove_after_exit();
-        }
-    }
-
-    /// Entfernt den vorgemerkten Container auf einem eigenen Faden, wenn
-    /// noch niemand das Entfernen übernommen hat; sonst nichts.
-    fn remove_after_exit(self: &Arc<Self>) {
-        let stop = {
-            let mut removal = lock(&self.removal);
-            match std::mem::take(&mut *removal) {
-                Removal::Armed(stop) => {
-                    *removal = Removal::AfterExit;
-                    stop
-                }
-                other => {
-                    *removal = other;
-                    return;
-                }
-            }
-        };
-        self.removal_changed.notify_all();
-        let shared = Arc::clone(self);
-        let fallback = stop.clone();
-        let spawned = std::thread::Builder::new()
-            .name("container-removal".to_owned())
-            .spawn(move || shared.finish_removal(stop.remove_after_exit()));
-        // Ohne Faden wird hier entfernt: lieber ein später gesetzter Status
-        // als ein Container, der liegen bleibt.
-        if spawned.is_err() {
-            self.finish_removal(fallback.remove_after_exit());
-        }
-    }
-
-    fn finish_removal(&self, warning: Option<Diagnostic>) {
-        let state = if warning.is_some() {
-            Removal::Failed
-        } else {
-            Removal::Done
-        };
-        if let Some(warning) = warning {
-            lock(&self.teardown_warnings).push(warning);
-        }
-        *lock(&self.removal) = state;
-        self.removal_changed.notify_all();
-        self.release_held_if_settled();
-    }
-
-    /// Ein Stopp hat den Container über die Engine beendet und entfernt.
-    fn finish_stop(&self) {
-        {
-            let mut removal = lock(&self.removal);
-            if matches!(*removal, Removal::ByStop) {
-                *removal = Removal::Done;
-            }
-        }
-        self.removal_changed.notify_all();
-        self.release_held_if_settled();
-    }
-
-    /// Übernimmt das Entfernen für einen Stopp. `true`: Der Stopp beendet und
-    /// entfernt selbst. `false`: Das Ende des Clients hat es schon
-    /// übernommen; dann ist hier nichts mehr zu tun, und gewartet wird
-    /// höchstens [`REMOVAL_BOUND`], bis es fertig ist.
-    fn claim_removal_for_stop(&self) -> bool {
-        {
-            let mut removal = lock(&self.removal);
-            match &*removal {
-                Removal::None | Removal::ByStop => return true,
-                Removal::Armed(_) | Removal::Failed => {
-                    *removal = Removal::ByStop;
-                    drop(removal);
-                    self.removal_changed.notify_all();
-                    return true;
-                }
-                Removal::AfterExit | Removal::Done => {}
-            }
-        }
-        let _ = self.wait_removal(REMOVAL_BOUND);
-        false
-    }
-
-    /// Wartet höchstens `timeout`, bis kein Entfernen nach dem Ende mehr
-    /// läuft; `false`, wenn es danach noch läuft.
-    fn wait_removal(&self, timeout: Duration) -> bool {
-        let deadline = Instant::now() + timeout;
-        let mut removal = lock(&self.removal);
-        loop {
-            // Vorgemerkt bei schon gesetztem Status heißt: `set_exit` hat den
-            // Status gesetzt und die Wartenden geweckt, aber das Entfernen
-            // noch nicht übernommen. Es kommt gleich und wird abgewartet,
-            // damit sein Befund nicht am Ereignis `Exit` vorbeigeht.
-            let pending = match &*removal {
-                Removal::AfterExit => true,
-                Removal::Armed(_) => lock(&self.exit).is_some(),
-                _ => false,
-            };
-            if !pending {
-                return true;
-            }
-            let now = Instant::now();
-            if now >= deadline {
-                return false;
-            }
-            removal = self
-                .removal_changed
-                .wait_timeout(removal, deadline - now)
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
         }
     }
 
@@ -737,11 +567,11 @@ impl Shared {
     }
 
     /// Schließt das Schreibende der Lebensleine, wenn es eines gibt: Der
-    /// gestartete Prozess ist zu Ende, und der Shim soll den Container nicht
-    /// überleben lassen (HUM-433). Der wartende Faden ruft es gleich nach
-    /// dem Ende des Prozesses, noch vor dem Einsammeln der Leser: Der Client
-    /// einer Engine kann enden, während der Container lebt (HUM-292 P7), und
-    /// der Shim hält dann noch Terminal oder Pipes, auf die die Leser warten.
+    /// gestartete Prozess ist zu Ende, und der Shim soll die Sandbox nicht
+    /// weiterlaufen lassen (HUM-433). Der wartende Faden ruft es gleich nach
+    /// dem Ende des Prozesses, noch vor dem Einsammeln der Leser:
+    /// `systemd-run` kann enden, während die Unit lebt, und der Shim hält
+    /// dann noch Terminal oder Pipes, auf die die Leser warten.
     /// Unter bwrap und `sandbox-exec` gibt es keine Lebensleine.
     pub(crate) fn close_lifeline(&self) {
         drop(lock(&self.lifeline).take());
@@ -1023,7 +853,7 @@ impl Shared {
             return Ok(status);
         }
         // Ohne Deskriptoren schrieb der Shim keinen Bericht; der Grund steht
-        // dann hier, nicht in der Ausgabe der Engine (HUM-434).
+        // dann hier, nicht in der Ausgabe des Programms (HUM-434).
         if let Some(diagnostic) = self.handover_failure() {
             return Err(diagnostic);
         }
@@ -1034,7 +864,7 @@ impl Shared {
         }
         let mut why = if by_report {
             format!(
-                "the container engine exited with code {code} before the shim in the sandbox \
+                "the program of the sandbox exited with code {code} before the shim in the sandbox \
                  reported a single check, so the command never started"
             )
         } else {
@@ -1120,7 +950,7 @@ impl SandboxHandle {
     /// an agent depot); after the end it is closed at once.
     pub fn hold_until_exit(&self, fd: std::os::fd::OwnedFd) {
         lock(&self.shared.held).push(fd);
-        self.shared.release_held_if_settled();
+        self.shared.release_held_if_ended();
     }
 
     pub(crate) fn new(id: SandboxId, pid: u32, argv_display: String, shared: Arc<Shared>) -> Self {
@@ -1139,9 +969,6 @@ impl SandboxHandle {
 
     /// Setzt, was der Plan über das Beenden und die Frist des Berichts sagt.
     pub(crate) fn with_launch(mut self, teardown: Teardown, report_timeout: Duration) -> Self {
-        if let Teardown::Container(stop) = &teardown {
-            self.shared.arm_removal(stop.clone());
-        }
         self.teardown = teardown;
         self.report_timeout = report_timeout;
         self
@@ -1275,12 +1102,12 @@ impl SandboxHandle {
     }
 
     /// `SIGKILL` an den gestarteten Prozess, sofort, ohne zu warten und ohne
-    /// Befehl an einen Dienstverwalter oder eine Engine.
+    /// Befehl an einen Dienstverwalter.
     ///
     /// Der erste Griff eines Notfalls, der die Ereignisschleife nicht
     /// blockieren darf. Unter bwrap endet mit dem Prozess der ganze
-    /// PID-Namensraum (`--die-with-parent`); bei einer Unit oder einem
-    /// Container trifft das Signal nur den Client, und das Beenden über das
+    /// PID-Namensraum (`--die-with-parent`); bei einer Unit
+    /// trifft das Signal nur `systemd-run`, und das Beenden über das
     /// Backend bleibt [`SandboxHandle::terminate`].
     ///
     /// Nach dem Einsammeln des Prozesses geht kein Signal mehr hinaus: Seine
@@ -1305,47 +1132,6 @@ impl SandboxHandle {
     /// er ist die Messung für den, der sie nennen muss.
     #[allow(clippy::must_use_candidate)]
     pub fn terminate(&self, grace: Duration) -> Termination {
-        // Zuerst der Anspruch, dann die Signale (HUM-452): Endet der Client
-        // durch diesen Stopp, entfernt sein Ende den Container nicht noch
-        // einmal. Hat ein ungeplantes Ende ihn schon übernommen, ist der
-        // Client weg, und hier bleibt nichts zu tun.
-        if !self.shared.claim_removal_for_stop() {
-            return self.terminate_process(grace);
-        }
-        let termination = self.terminate_process(grace);
-        // Das Ende des Clients sagt nichts über den Container (HUM-292 P7):
-        // Er wird über die Engine beendet und entfernt, gleich wie der Client
-        // endete. Einen, den es nicht mehr gibt, nimmt die Engine stumm hin.
-        if let Teardown::Container(stop) = &self.teardown {
-            match stop.send(Signal::KILL) {
-                Some(warning) => lock(&self.shared.teardown_warnings).push(warning),
-                None => self.shared.finish_stop(),
-            }
-        }
-        termination
-    }
-
-    /// Wartet, bis ein Container, dessen Client ohne Stopp endete, über die
-    /// Engine entfernt ist (HUM-452), höchstens 40 Sekunden; `false`, wenn
-    /// das Entfernen danach noch läuft. Ein Scheitern steht danach in
-    /// [`SandboxHandle::take_teardown_warnings`]. Ohne Container kehrt es
-    /// sofort zurück.
-    #[allow(clippy::must_use_candidate)]
-    pub fn wait_teardown(&self) -> bool {
-        self.shared.wait_removal(REMOVAL_BOUND)
-    }
-
-    /// Was beim Beenden über die Engine schiefging (HUM-433): je Fall ein
-    /// `SANDBOX_041` als Warnung, wenn der Container danach womöglich noch
-    /// da ist. Leer unter bwrap und Seatbelt. Jede Warnung kommt genau einmal
-    /// heraus; wer sie nimmt, meldet sie.
-    #[must_use]
-    pub fn take_teardown_warnings(&self) -> Vec<Diagnostic> {
-        std::mem::take(&mut *lock(&self.shared.teardown_warnings))
-    }
-
-    /// [`SandboxHandle::terminate`] für den gestarteten Prozess.
-    fn terminate_process(&self, grace: Duration) -> Termination {
         if self.try_wait().is_some() {
             return Termination::AlreadyEnded;
         }
@@ -1363,23 +1149,9 @@ impl SandboxHandle {
     }
 
     /// Ein Schritt des Beendens, nach [`Teardown`].
-    ///
-    /// Ein Container lebt abgekoppelt vom gestarteten Client der Engine
-    /// (HUM-292 P7): Das Signal geht deshalb über die Engine an den
-    /// Container, und mit `SIGKILL` wird er außerdem entfernt und der Client
-    /// selbst beendet, damit der wartende Faden seinen Status bekommt. Dass
-    /// der Container auch ohne den Daemon endet, trägt die Lebensleine.
     fn tear_down(&self, signal: Signal) {
         match &self.teardown {
             Teardown::Process => self.signal(signal),
-            Teardown::Container(stop) => {
-                // Ein gescheitertes Entfernen meldet `terminate`, das danach
-                // ohnehin noch einmal fragt.
-                let _ = stop.send(signal);
-                if signal == Signal::KILL {
-                    self.signal(signal);
-                }
-            }
             // Die Unit endet über den Dienstverwalter; mit ihr endet
             // `systemd-run`. Mit `SIGKILL` geht es auch an `systemd-run`,
             // damit der wartende Faden seinen Status bekommt (HUM-444).
@@ -1401,15 +1173,8 @@ impl SandboxHandle {
     pub(crate) const fn unit(&self) -> Option<&crate::launcher::UnitStop> {
         match &self.teardown {
             Teardown::Unit(stop) => Some(stop),
-            Teardown::Process | Teardown::Container(_) => None,
+            Teardown::Process => None,
         }
-    }
-
-    /// Setzt die PID des Init-Prozesses der Sandbox auf dem Host, wenn das
-    /// Backend sie nicht über eine Status-Pipe meldet, sondern nach dem
-    /// Start erfragt (HUM-433).
-    pub(crate) fn set_sandbox_pid(&self, pid: u32) {
-        self.shared.set_child_pid(pid);
     }
 
     fn signal(&self, signal: Signal) {
@@ -2247,217 +2012,14 @@ mod tests {
         assert_eq!(handle.terminate(grace), Termination::AlreadyEnded);
     }
 
-    /// Eine Attrappe der Engine: Sie schreibt jeden Aufruf nach `calls`, und
-    /// `container exists` sagt „da", solange `still-there` liegt. Mit
-    /// `client` beendet `kill` diesen Prozess, wie die echte Engine mit dem
-    /// Container auch seinen Client beendet.
-    #[cfg(target_os = "linux")]
-    fn fake_engine(dir: &std::path::Path, client: Option<u32>) -> crate::launcher::ContainerStop {
-        let program = dir.join("engine");
-        let on_kill = client.map_or_else(String::new, |pid| {
-            format!("if [ \"$1\" = kill ]; then kill -9 {pid}; fi\n")
-        });
-        crate::test_support::write_program(
-            &program,
-            &format!(
-                "#!/bin/sh\necho \"$*\" >> {}\n{on_kill}\
-                 if [ \"$1\" = container ]; then test -e {}; exit $?; fi\n",
-                dir.join("calls").display(),
-                dir.join("still-there").display()
-            ),
-        );
-        crate::launcher::ContainerStop {
-            program,
-            name: "humanitl-probe".to_owned(),
-            env: Vec::new(),
-            start: crate::user_unit::ClientStart::Direct,
-            unit: None,
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    fn calls(dir: &std::path::Path) -> String {
-        std::fs::read_to_string(dir.join("calls")).unwrap_or_default()
-    }
-
-    /// HUM-452: Endet der Client der Engine, ohne dass ein Stopp angefordert
-    /// war, geht die Lebensleine zu, und der Daemon entfernt den beendeten
-    /// Container selbst: `wait`, dann `rm`, genau einmal. Ein späteres `kill`
-    /// entfernt nichts zum zweiten Mal.
-    #[cfg(target_os = "linux")]
+    /// HUM-518: the depot's reservation lives exactly as long as the started
+    /// process. Mutation proof: without `release_held_if_ended` in `set_exit`
+    /// the depot stays in use.
     #[test]
-    fn a_client_ending_without_a_stop_removes_its_container_once() {
-        use crate::launcher::Teardown;
-
-        let dir = tempfile::tempdir().unwrap();
-        let shared = Arc::new(Shared::default());
-        let (lifeline, read) = crate::shim_fds::Lifeline::new().unwrap();
-        shared.hold_lifeline(lifeline);
-        let handle = SandboxHandle::new(
-            SandboxId::new(),
-            u32::MAX,
-            String::new(),
-            Arc::clone(&shared),
-        )
-        .with_launch(
-            Teardown::Container(fake_engine(dir.path(), None)),
-            Duration::from_secs(1),
-        );
-        assert!(calls(dir.path()).is_empty(), "nothing before the end");
-
-        // Der Client endet von selbst; niemand hat einen Stopp verlangt.
-        shared.set_exit(ExitStatus::from_raw(9));
-        // Nicht blockierend: Ein offenes Schreibende hieße `EAGAIN`, ein
-        // geschlossenes `EOF`. Kurz wiederholt: Ein Kind, das ein anderer
-        // Test gerade startet, hält das Schreibende zwischen `fork` und
-        // `exec` womöglich noch einen Augenblick (`CLOEXEC` greift erst dort).
-        rustix::fs::fcntl_setfl(&read, rustix::fs::OFlags::NONBLOCK).unwrap();
-        let mut buffer = [0u8; 8];
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        let closed = loop {
-            let read = rustix::io::read(&read, &mut buffer[..]);
-            if read == Ok(0) || std::time::Instant::now() > deadline {
-                break read;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        assert_eq!(closed, Ok(0), "the lifeline is closed once the client ends");
-        assert!(handle.wait_teardown(), "the removal finished");
-        let after_exit = calls(dir.path());
-        assert_eq!(
-            after_exit.lines().collect::<Vec<_>>(),
-            [
-                "wait humanitl-probe",
-                "rm --force --time 0 --ignore humanitl-probe",
-                "container exists humanitl-probe",
-            ],
-            "{after_exit}"
-        );
-        assert!(
-            handle.take_teardown_warnings().is_empty(),
-            "the container is gone"
-        );
-
-        // Ein Stopp danach findet nichts mehr zu tun und fragt die Engine
-        // nicht noch einmal.
-        assert_eq!(handle.kill(), Termination::AlreadyEnded);
-        assert_eq!(calls(dir.path()), after_exit, "no second removal");
-    }
-
-    /// Bleibt der Container nach dem ungeplanten Ende liegen, sagt das genau
-    /// eine Warnung `SANDBOX_041` mit dem Befehl, der ihn von Hand entfernt.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_container_left_after_an_unplanned_end_is_sandbox_041() {
-        use crate::launcher::Teardown;
-
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("still-there"), b"").unwrap();
-        let shared = Arc::new(Shared::default());
-        let handle = SandboxHandle::new(
-            SandboxId::new(),
-            u32::MAX,
-            String::new(),
-            Arc::clone(&shared),
-        )
-        .with_launch(
-            Teardown::Container(fake_engine(dir.path(), None)),
-            Duration::from_secs(1),
-        );
-        shared.set_exit(ExitStatus::from_raw(9));
-        assert!(handle.wait_teardown());
-        let warnings = handle.take_teardown_warnings();
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert_eq!(warnings[0].code.as_str(), "SANDBOX_041");
-        assert_eq!(warnings[0].severity, humanitl_core::Severity::Warning);
-        assert!(
-            warnings[0].why.contains("without a stop"),
-            "{}",
-            warnings[0].why
-        );
-        assert!(warnings[0].fix.is_some());
-        // Nach dem gescheiterten Entfernen versucht ein ausdrücklicher Stopp
-        // es noch einmal über die Engine; gleichzeitig entfernt niemand mehr.
-        let before = calls(dir.path());
-        let _ = handle.kill();
-        let retried = calls(dir.path());
-        assert!(
-            retried.len() > before.len() && retried[before.len()..].contains("rm "),
-            "a kill after a failed removal retries it: {retried}"
-        );
-    }
-
-    /// Endete der Client schon, bevor das Handle den Container kannte, wird
-    /// er trotzdem entfernt.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_client_that_ended_before_the_handle_knew_its_container_is_removed() {
-        use crate::launcher::Teardown;
-
-        let dir = tempfile::tempdir().unwrap();
-        let shared = Arc::new(Shared::default());
-        shared.set_exit(ExitStatus::from_raw(9));
-        let handle = SandboxHandle::new(
-            SandboxId::new(),
-            u32::MAX,
-            String::new(),
-            Arc::clone(&shared),
-        )
-        .with_launch(
-            Teardown::Container(fake_engine(dir.path(), None)),
-            Duration::from_secs(1),
-        );
-        assert!(handle.wait_teardown());
-        let seen = calls(dir.path());
-        assert!(
-            seen.contains("rm --force --time 0 --ignore humanitl-probe"),
-            "{seen}"
-        );
-    }
-
-    /// Ein Stopp, der den Client beendet, entfernt den Container selbst; das
-    /// Ende des Clients, das er auslöst, entfernt nichts zum zweiten Mal
-    /// (HUM-452, Fallstrick).
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_stop_and_the_end_it_causes_remove_only_once() {
-        use crate::launcher::Teardown;
-
-        let child = deaf_child("while :; do sleep 0.05; done");
-        settle();
-        let dir = tempfile::tempdir().unwrap();
-        let handle = SandboxHandle::new(
-            SandboxId::new(),
-            child.pid,
-            String::new(),
-            Arc::clone(&child.shared),
-        )
-        .with_launch(
-            Teardown::Container(fake_engine(dir.path(), Some(child.pid))),
-            Duration::from_secs(1),
-        );
-
-        assert_eq!(handle.terminate(Duration::from_secs(5)), Termination::Term);
-        // Läge das Entfernen nach dem Ende doch noch an, wäre es hier fertig.
-        assert!(handle.wait_teardown());
-        let seen = calls(dir.path());
-        assert!(
-            !seen.lines().any(|line| line.starts_with("wait ")),
-            "the end caused by the stop removes nothing: {seen}"
-        );
-        let removals = seen.lines().filter(|line| line.starts_with("rm ")).count();
-        assert_eq!(removals, 1, "{seen}");
-        assert!(handle.take_teardown_warnings().is_empty());
-    }
-
-    /// HUM-518: the depot's reservation stays while a container is still
-    /// being removed after its client ended, and goes when the removal is
-    /// done. Mutation proof: releasing at the client's end turns this red.
-    #[test]
-    fn the_depot_reservation_outlives_the_client_until_the_container_is_gone() {
+    fn the_depot_reservation_goes_with_the_end_of_the_process() {
         use std::os::unix::process::ExitStatusExt as _;
 
-        use super::{Arc, ExitStatus, Removal, Shared, lock};
+        use super::{Arc, ExitStatus, Shared, lock};
         let dir = tempfile::tempdir().unwrap();
         let depot = crate::agent::depot::Depot::at(
             dir.path().join("agents/claude"),
@@ -2466,12 +2028,10 @@ mod tests {
         );
         std::fs::create_dir_all(depot.root()).unwrap();
         let shared = Arc::new(Shared::default());
-        *lock(&shared.removal) = Removal::AfterExit;
         lock(&shared.held).push(depot.reserve_for_session().unwrap().into_fd().unwrap());
-        shared.set_exit(ExitStatus::from_raw(0));
-        assert!(depot.in_use(), "the container is still being removed");
+        assert!(depot.in_use(), "the session runs");
         assert_eq!(depot.remove().unwrap_err().code.as_str(), "AGENT_018");
-        shared.finish_removal(None);
+        shared.set_exit(ExitStatus::from_raw(0));
         assert!(!depot.in_use());
         depot.remove().unwrap();
     }

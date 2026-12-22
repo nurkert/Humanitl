@@ -547,44 +547,6 @@ abstract class DaemonClient {
   /// that does not start here.
   Future<OnboardingStatus?> onboarding(OnboardingOp op);
 
-  /// `Sandbox(ImagePull)`: pulls the image a sandbox starts from, on the
-  /// explicit request of a person (HUM-439). [reference] is
-  /// `name@sha256:<hex>` with the registry in the name, empty for the
-  /// configured one.
-  ///
-  /// Pulling uses the network of the daemon directly, not through the proxy:
-  /// the caller says so before it calls (`sandboxImagePullNetwork`). No start
-  /// ever pulls. Throws a [DaemonException] with the daemon's diagnostic:
-  /// `CONFIG_003` for a reference without digest or registry, `SANDBOX_043`
-  /// when the pull fails, `SANDBOX_048` while the backend with images is not
-  /// admitted, `SANDBOX_034` for a backend without images.
-  ///
-  /// [pullId] makes the pull cancellable (HUM-457): a UUID the caller
-  /// chooses, so it can call [cancelImagePull] before the daemon answered.
-  /// Empty means not cancellable. A cancelled pull throws `SANDBOX_043`.
-  ///
-  /// The request carries the plan of this app's snapshots (HUM-500), as
-  /// [sandboxBackends] does, with [backend] as the backend of the session:
-  /// the daemon pulls with the backend a start of this app would take, not
-  /// only the one of the setting. A daemon before 1.40 pulls with the
-  /// setting.
-  Future<PulledImage> pullImage({
-    String reference = '',
-    String pullId = '',
-    String? backend,
-  });
-
-  /// `Sandbox(CancelImagePull)`: cancels the pull started with [pullId]
-  /// (HUM-457). The daemon kills the process group of the pull and answers
-  /// once the pull has returned.
-  ///
-  /// [ImagePullCancelAnswer.cancelled] only when the daemon really
-  /// interrupted the engine; false when no pull runs under the id (yet, or
-  /// any more) or it finished on its own, which is no error. Throws a
-  /// [DaemonException] with `IPC_005` for an id that is not a UUID, and with
-  /// a `SANDBOX_043` warning when the pull did not end in time.
-  Future<ImagePullCancelAnswer> cancelImagePull(String pullId);
-
   /// `Sandbox(AcknowledgeCloudInference)`: the person confirmed the notice on
   /// cloud inference for [agent] and [provider] (HUM-516). The daemon keeps
   /// it in its data directory, never the app; afterwards
@@ -650,26 +612,6 @@ abstract class DaemonClient {
 
 /// How many audit records one page asks for. The wire default of `Query`.
 const int auditPageSize = 200;
-
-/// The daemon's answer to `Sandbox(CancelImagePull)`, mirror of
-/// `SandboxEvent.ImagePullCancelled` (HUM-457).
-final class ImagePullCancelAnswer {
-  /// Creates the answer.
-  const ImagePullCancelAnswer({required this.cancelled, this.stillRunning = 0});
-
-  /// Nothing was interrupted: no pull runs under the id, or it ended on its
-  /// own.
-  static const ImagePullCancelAnswer notRunning = ImagePullCancelAnswer(
-    cancelled: false,
-  );
-
-  /// True when the daemon interrupted the container engine.
-  final bool cancelled;
-
-  /// With [cancelled]: how many processes of the pull still ran after the
-  /// kill; zero means nothing of it runs any more.
-  final int stillRunning;
-}
 
 /// Which of the two documents an audit export writes.
 enum AuditExportFormat {

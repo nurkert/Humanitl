@@ -73,8 +73,7 @@ Agent läuft darin, und `humanitl run` endet mit dem Exit-Code des Agenten.
 | `--ask ui\|terminal\|none` | `hold.ask_mode` | Wo über eine wartende Anfrage entschieden wird. Siehe unten. |
 | `--llm URL` | `llm.endpoint` | Das Sprachmodell dieser Session. Daraus entsteht die erklärte Durchleitung: eine Regel auf Rang 1, die nie auf eine Entscheidung wartet und deine eigenen Blockierregeln überholt, für die Inferenzpfade dieses einen Hosts. Sie steht als eigene Regel in der Liste, unter `http://humanitl.internal/` und in der Aufzeichnung. Liegt die Adresse ihrem Namen nach nicht in deinem eigenen Netz, meldet der Start `LLM_006`; die Session startet trotzdem. Aufgelöst wird dafür nichts. |
 | `--llm NAME` | `llm.server` | Einer der gespeicherten Modellserver für diese Session (HUM-400): Ein Wert ohne `://` ist ein Name, keine Adresse, und dasselbe wie `--llm-server NAME`. Er geht dem Server vor, den das Profil im Repository, ein Profil oder `llm.active` wählt, und nur dieser Server ist die Durchleitung und bekommt seinen gespeicherten Schlüssel. Ein Name, der nicht gespeichert ist, lehnt den Start mit `CONFIG_021` ab; einen Rückfall auf den aktiven Server gibt es nicht. Ein Hintergrunddienst vor Vertrag 1.28 kann die Wahl nicht annehmen und bekommt `CLI_004` statt eines Starts mit einem anderen Server. Beim Start gibt `humanitl run` den Server der Session aus und woher die Wahl kommt (`[humanitl] llm server: work (chosen by the project profile …)`). |
-| `--backend auto\|bwrap\|podman\|seatbelt\|qemu` | `sandbox.backend` | Das Sandbox-Backend dieser Session (HUM-432), der Kurzname von `--sandbox-backend`. `auto` ist bubblewrap unter Linux und Seatbelt unter macOS; `qemu` ist die Stufe „Eigener Kernel", eine Micro-VM mit eigenem Gastkern, unter Linux auf x86-64. Ein gewähltes Backend fällt nie auf ein anderes zurück. Siehe „Das Sandbox-Backend wählen". |
-| `--podman-runtime crun` | `sandbox.podman.runtime` | Die OCI-Laufzeit unter Podman für diese Session, der Kurzname von `--sandbox-podman-runtime`. Sie braucht Podman als Backend; mit jedem anderen Backend endet der Start mit `SANDBOX_034`, statt auf einer anderen Isolationsstufe zu laufen als der verlangten. Die Stufe „Eigener Kernel" ist keine Laufzeit von Podman mehr, sondern das Backend `qemu`; den früheren Wert `krun` lehnt das Laden der Konfiguration ab (`CONFIG_023`). |
+| `--backend auto\|bwrap\|seatbelt\|qemu` | `sandbox.backend` | Das Sandbox-Backend dieser Session (HUM-432), der Kurzname von `--sandbox-backend`. `auto` ist bubblewrap unter Linux und Seatbelt unter macOS; `qemu` ist die Stufe „Eigener Kernel", eine Micro-VM mit eigenem Gastkern, unter Linux auf x86-64. Ein gewähltes Backend fällt nie auf ein anderes zurück. Der entfernte Wert `podman` wird mit `SANDBOX_057` abgelehnt. Siehe „Das Sandbox-Backend wählen". |
 | `-- CMD...` | `agent.command` | Der Befehl in der Sandbox, statt des Agenten aus der Konfiguration. `-- bash` ist der Weg, sich die Sandbox von innen anzusehen und den Agenten dort von Hand zu starten (siehe „Eine Shell für den Agenten"). |
 
 ****Woher der Projektordner kommt (HUM-293).** `humanitl run`,
@@ -127,9 +126,9 @@ den Hintergrunddienst und liest die Erklärung weiter aus der Datei, die es nenn
 
 Jedes andere Konfigurations-Flag (`--hold-timeout-secs`, `--findings-enabled`
 und so weiter) gehört zur Konfiguration und nicht zu einer Session. Der Hintergrunddienst
-nimmt vom Client nur fünf Pfade an, `llm.endpoint`, `hold.timeout_secs`,
-`sandbox.backend`, `sandbox.podman.runtime` und `sandbox.min_isolation`, und
-beantwortet jeden anderen mit `CONFIG_003`; für die beiden Pfade des Backends
+nimmt vom Client nur vier Pfade an, `llm.endpoint`, `hold.timeout_secs`,
+`sandbox.backend` und `sandbox.min_isolation`, und
+beantwortet jeden anderen mit `CONFIG_003`; für das Backend
 gelten trotzdem `sandbox.min_isolation` und die Zulassung, und die Untergrenze
 selbst steigt nur. Der Grund steht in
 `backlog/CONVENTIONS.md` 4.26: Ein Client, der jeden Schlüssel setzen könnte,
@@ -310,20 +309,34 @@ dem Ende keine Schicht: Es listet die Änderungen auf und verwirft sie.
 
 ### Das Sandbox-Backend wählen
 
-Unter Linux gibt es drei Sandbox-Backends, bubblewrap (`bwrap`), Podman ohne
-Root (`podman`) und auf x86-64 die Stufe „Eigener Kernel" in einer Micro-VM (`qemu`);
+Unter Linux gibt es zwei Sandbox-Backends, bubblewrap (`bwrap`) und auf x86-64 die Stufe „Eigener Kernel" in einer Micro-VM (`qemu`);
 unter macOS gibt es Seatbelt (`seatbelt`). Welches startet, sagt
 `sandbox.backend`, als Vorgabe `auto`: bubblewrap unter Linux, Seatbelt unter
-macOS. Podman und `qemu` laufen nur, wenn du sie wählst, in `config.toml`, in
+macOS. `qemu` läuft nur, wenn du es wählst, in `config.toml`, in
 einem Profil, mit `HUMANITL_SANDBOX__BACKEND` oder für einen Start mit
-`--backend podman` oder `--backend qemu`; ein Profil im Repository kann das Backend
+`--backend qemu`; ein Profil im Repository kann das Backend
 nicht wählen, nur eines verlangen.
-`--backend` und `--podman-runtime` wirken auf `humanitl run`, das sie mit dem
+`--backend` wirkt auf `humanitl run`, das es mit dem
 Start an den Hintergrunddienst schickt, und auf `humanitl sandbox run`, `sandbox argv`
 und `sandbox check`, die im Prozess des Befehls planen. Eine Wahl aus der
 Umgebung des Befehls reist auf demselben Weg zum Hintergrunddienst, damit ein Hintergrunddienst, der
-als Nutzer-Unit ohne diese Variablen läuft, nicht stattdessen sein eigenes
+als Nutzer-Unit ohne diese Variable läuft, nicht stattdessen sein eigenes
 Backend startet.
+
+Podman ohne Root war bis 0.9.0 eine dritte Wahl und ist entfernt (ADR-0031). Ein
+gespeichertes `sandbox.backend = "podman"` lädt weiter, also laufen `humanitl
+config` und `humanitl doctor`, aber kein Start und keine Vorschau macht daraus
+ein anderes Backend: Beide enden mit `SANDBOX_057`, bis du neu wählst, mit
+`humanitl config set sandbox.backend bwrap` für dieselbe Isolationsstufe oder
+`humanitl config set sandbox.backend qemu` für „Eigener Kernel". Steht die alte
+Wahl in den Projekteinstellungen, ist es `humanitl settings --project ORDNER`,
+in der Zeile des Sandbox-Backends, oder der erste Start des Projekts in der App; die übrigen
+Projekteinstellungen bleiben, und keine davon wird gespeichert, bis das Backend
+neu gewählt ist. `humanitl setup` ohne `--level` endet mit demselben Befund und
+schreibt nichts. Kommt die alte Wahl aus der Variablen
+`HUMANITL_SANDBOX__BACKEND`, ändere oder entferne die Variable, und starte den
+Hintergrunddienst neu, falls sie dort gesetzt war. `humanitl doctor` zeigt ihn
+in der Zeile `isolation_level`.
 
 ```text
 $ humanitl sandbox backends
@@ -335,8 +348,6 @@ Namespaces (shared kernel)
   The agent gets its own view of the files and no network of its own, but shares your computer's kernel.
   BACKEND  AVAILABLE  SELECTED
   bwrap    yes        *
-  podman   yes
-    crun   yes        *
 
 Own kernel
   The agent runs on its own kernel in a micro-VM; this costs extra packages, more memory and a longer start.
@@ -349,12 +360,9 @@ nichts. Die Liste ist nach Isolationsstufen gruppiert, von der schwächsten zur
 stärksten; über jeder Gruppe stehen der Name der Stufe und der eine Satz aus
 dem Glossar, der sagt, wogegen sie schützt und was sie kostet (#156). Darunter
 nennt jede Zeile ein Backend dieser Stufe, ob ein Start damit durchginge, und
-mit `*` das, welches `sandbox.backend` wählt. Unter Podman stehen eingerückt
-seine Laufzeiten, mit `*` an der, die `sandbox.podman.runtime` wählt. Unter der
-Tabelle einer Stufe steht für jedes Backend und
-jede Laufzeit, die nicht verfügbar ist, der Befund, der sie aufhält, mit seinem
-Fix: ein fehlendes oder zu altes Programm (`SANDBOX_034`, `SANDBOX_037`),
-fehlende untergeordnete IDs (`SANDBOX_039`), die erste fehlende Voraussetzung
+mit `*` das, welches `sandbox.backend` wählt. Unter der
+Tabelle einer Stufe steht für jedes Backend, das nicht verfügbar ist, der
+Befund, der es aufhält, mit seinem Fix: ein fehlendes Programm (`SANDBOX_001`), die erste fehlende Voraussetzung
 der Stufe „Eigener Kernel" (`SANDBOX_045`), eine Stufe unter der Untergrenze
 (`SANDBOX_035`). Die Untergrenze `sandbox.min_isolation` geht als Hinweis nach
 `stderr`. Mit `--json` ist die Liste ein Wert mit denselben Feldern, und
@@ -362,10 +370,8 @@ der Stufe „Eigener Kernel" (`SANDBOX_045`), eine Stufe unter der Untergrenze
 
 Die Isolationsstufen:
 
-- `namespaces`: bubblewrap und Podman mit der Laufzeit `crun`. Namensräume
-  von Linux und der seccomp-Filter des Shims über dem geteilten Kern des
-  Hosts; beide tragen dieselben drei Garantien, geprüft vom selben Shim
-  ([`SECURITY.md` Abschnitt 13](SECURITY.md#13-linux-podman)).
+- `namespaces`: bubblewrap. Namensräume von Linux und der seccomp-Filter des
+  Shims über dem geteilten Kern des Hosts.
 - `policy`: Seatbelt unter macOS, wo der Kern den Prozess an einem Profil
   festhält ([`SECURITY.md` Abschnitt 12](SECURITY.md#12-macos-seatbelt-instead-of-bubblewrap)).
 - `kernel`: das Backend `qemu`, ein eigener Gastkern in einer Micro-VM, unter
@@ -402,26 +408,15 @@ den Projekteinstellungen, der Sperre der Firma und dem Start, also senkt
 Hintergrunddienst vor Vertrag 1.49 kennt die Untergrenze nicht als Schlüssel der Session,
 und `humanitl run` endet dann mit `CLI_004`, statt ohne sie zu starten. Steht
 die Untergrenze auf `kernel`, startet nur `qemu`; jedes andere Backend endet
-mit `SANDBOX_035`, statt darunter zu laufen. `humanitl sandbox plan`,
-`humanitl projects proposal` und `humanitl sandbox image pull` schicken
-dieselben Werte mit (HUM-559, HUM-567): Die Vorschau zeigt dann den Start mit
-ihnen, der Vorschlag ist dieser Start, und das Ziehen geht an das Backend, das
-er nähme. Alle drei lösen wie `Sandbox(Argv)` über den gespeicherten
-Projekteinstellungen des Ordners auf; das Ziehen schickt den Ordner, in dem `humanitl
-run` desselben Aufrufs startete. Ein Ordner, den der Start ablehnt, hält das
-Ziehen mit demselben `SANDBOX_006` auf, außer er ist nur das aktuelle
-Verzeichnis (etwa das Heimatverzeichnis selbst): Dann wählt er kein Projekt,
-und das Ziehen nimmt wie bisher den eingestellten Ordner. Die Wahl zum
+mit `SANDBOX_035`, statt darunter zu laufen. `humanitl sandbox plan` und
+`humanitl projects proposal` schicken dieselben Werte mit (HUM-559, HUM-567):
+Die Vorschau zeigt dann den Start mit ihnen, und der Vorschlag ist dieser
+Start. Beide lösen wie `Sandbox(Argv)` über den gespeicherten
+Projekteinstellungen des Ordners auf. Die Wahl zum
 Speichern im Vorschlag (`StartProposal.choice`) bleibt die ohne die Werte der
 Session; sie gelten für eine Session, nicht für das Projekt. Gegen einen Hintergrunddienst
 vor Vertrag 1.57 rechnet der Vorschlag ohne diese Werte, und der Befehl sagt
-das in einer Warnung (`CLI_004`), die sie nennt; das Ziehen endet dann mit
-`CLI_004`, wenn die gespeicherte Wahl des Ordners einen Schlüssel `sandbox.*`
-setzt, den ein solcher Hintergrunddienst nicht sähe. Den Ordner schickt es trotzdem, damit
-sein Profil im Repository gilt, außer er ist nur ein aktuelles Verzeichnis, das der
-Start ablehnt. Ein Ziehen mit
-Untergrenze oder Laufzeit unter Podman endet gegen einen Hintergrunddienst vor 1.55 mit
-`CLI_004`, statt für ein anderes Backend zu ziehen, als der Start nimmt.
+das in einer Warnung (`CLI_004`), die sie nennt.
 
 **Was `humanitl doctor` zur Stufe „Eigener Kernel" sagt.** In der Gruppe der
 Stufe „Eigener Kernel" gibt der Doctor eine Zeile je Voraussetzung: `kvm` (`/dev/kvm`),
@@ -436,76 +431,6 @@ daneben, die sich lesen ließe, also ist `virtio_fs` dann `not measured`
 die Zeile `kernel` zu beheben ist. Rot werden ihre Zeilen nur, wenn
 `sandbox.backend` `qemu` wählt; sonst hält, was ihr fehlt, keinen Start auf und
 ist höchstens eine Warnung.
-
-### Ein Abbild als Wurzel der Sandbox
-
-Unter dem Backend der Container-Engine kann die Wurzel der Sandbox ein Abbild
-sein statt `/usr` und `/etc` des Hosts (`sandbox.podman.rootfs = "image"`,
-HUM-439), für einen Agenten mit vorinstallierten Werkzeugen. Das Abbild steht
-immer mit Digest in `sandbox.podman.image` (`registry/name@sha256:` und 64
-Hex-Ziffern). Kein Start zieht es: Vor jedem Start fragt der Hintergrunddienst die Engine
-nach genau diesem Digest, und ein fehlendes Abbild oder ein anderer Digest
-unter demselben Namen lehnt den Start mit `SANDBOX_043` ab. Das Ziehen ist ein
-eigener Schritt:
-
-```text
-$ humanitl sandbox image pull docker.io/library/debian@sha256:7378…
-Pulling downloads the image from the registry its name names, directly over the network of the daemon: not through the Humanitl proxy, without its rules and its record, and without the proxy variables of this shell. Only the digest decides which image is accepted.
-Pull docker.io/library/debian@sha256:7378…? [y/N] y
-pulled docker.io/library/debian@sha256:7378…
-  digest  sha256:7378…
-  id      …
-```
-
-Ohne Verweis zieht der Befehl das eingestellte Abbild. Der Hinweis geht jedes
-Mal nach `stderr`, auch mit `--yes`. `Ctrl+C` während des Ziehens bricht es ab
-(HUM-457): Der Befehl bittet den Hintergrunddienst, genau sein eigenes Ziehen abzubrechen,
-der Hintergrunddienst beendet die Prozessgruppe des Ziehens (die Container-Engine und
-jeden Prozess, den sie dafür startete), und der Befehl endet mit 130. Liefen
-danach noch Prozesse des Ziehens, sagt eine Warnung, wie viele. Gestartet wird
-nichts, und das Abbild ist noch nicht da. War das Ziehen gerade von selbst
-fertig, gilt und erscheint sein Ergebnis. Die Grenze ist die Prozessgruppe:
-Ein Prozess, der sich mit `setsid` aus ihr löst, etwa der Pausen-Prozess, den
-die Engine ohne Root mit allen ihren Befehlen teilt, gehört nicht zum Ziehen
-und wird nicht beendet. Ein Name ohne Registry wird abgelehnt
-(`CONFIG_003`), im Befehl wie in der Konfiguration. Das Ziehen nimmt das
-Backend aus der Konfigurationsdatei (`sandbox.backend`); das `--backend`
-eines einzelnen Starts gilt dafür nicht. Projektordner, Tür, CA, Shim und die Dateien der Session
-kommen weiter vom Host, nie aus dem Abbild; die Einhängungen des
-Sandbox-Profils unter `mounts.ro` gelten in einem Abbild nicht. Unter der
-Stufe „Eigener Kernel" wird nichts gezogen: Die Micro-VM nimmt kein Abbild, und das
-Ziehen lehnt mit `SANDBOX_034` ab (mit `SANDBOX_045`, solange eine
-Voraussetzung der Stufe fehlt).
-
-Zugangsdaten zur Registry kommen beim Ziehen aus genau einer Datei,
-`~/.config/humanitl/podman/auth.json` (unter `$XDG_CONFIG_HOME`, wenn es
-gesetzt ist), im Format, das `podman login` schreibt (HUM-456). Ohne diese
-Datei zieht der Befehl anonym. Die eigenen Dateien der Engine liest er nie:
-nicht `$XDG_RUNTIME_DIR/containers/auth.json`, nicht
-`~/.config/containers/auth.json`, nicht `~/.docker/config.json`, und weder
-`REGISTRY_AUTH_FILE` noch `DOCKER_CONFIG` lenken das Ziehen um. Der Hintergrunddienst
-prüft die Datei und reicht der Engine für die Dauer des Ziehens eine private
-Kopie, nie die Datei selbst. Sie muss eine reguläre Datei sein, kein
-symbolischer Link, dir gehören und nur für dich lesbar und schreibbar sein
-(sonst `SANDBOX_043` mit der Abhilfe `chmod 600`). Sie muss ein JSON-Objekt
-ohne `credHelpers` und `credsStore` sein, denn mit einem davon fragte die
-Engine zuerst einen Helfer oder den Schlüsselbund; eine solche Datei lehnt
-das Ziehen mit `SANDBOX_043` ab und nennt den Schlüssel, nie einen Wert. Die
-Ergänzungen in `/etc/containers/registries.conf.d` und
-`~/.config/containers/registries.conf.d` liest die Engine trotzdem; setzt eine
-ihrer `*.conf`-Dateien `credential-helpers` oder lässt sie sich nicht lesen
-oder parsen, lehnt das Ziehen mit `SANDBOX_043` ab und nennt die Datei.
-Abhilfe: die Datei beiseitelegen oder den Schlüssel entfernen. Diese Prüfung
-läuft unmittelbar vor dem Ziehen: Sie schützt vor einem versehentlich
-eingerichteten Helfer, nicht vor einem Programm deines eigenen Kontos, das
-dazwischen eine Ergänzung anlegen könnte, aber ebenso gut deinen
-Schlüsselbund und deine Zugangsdateien direkt lesen kann. Einrichten für eine
-Registry:
-
-```sh
-mkdir -p -m 700 ~/.config/humanitl/podman
-podman login --authfile ~/.config/humanitl/podman/auth.json registry.example
-```
 
 ### Terminal, Eingabe und Signale
 

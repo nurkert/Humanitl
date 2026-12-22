@@ -150,9 +150,6 @@ pub async fn run(ctx: &Context, cmd: &SandboxCmd) -> Result<u8, Failure> {
             yes,
         } => crate::cmd::changes::apply(ctx, ids, *overwrite, *yes).await,
         SandboxCmd::Discard { yes } => crate::cmd::changes::discard(ctx, *yes).await,
-        SandboxCmd::Image {
-            cmd: crate::cli::ImageCmd::Pull { reference, yes },
-        } => crate::cmd::image::pull(ctx, reference.as_deref(), *yes).await,
     }
 }
 
@@ -297,7 +294,6 @@ fn preview_rules_json(rows: &[humanitl_sandbox::PolicyRow]) -> serde_json::Value
                     PolicyMode::Symlink => "symlink",
                     PolicyMode::Proc => "proc",
                     PolicyMode::Dev => "dev",
-                    PolicyMode::Image => "image",
                 },
                 "profile_paths": rule.names,
             })
@@ -1135,6 +1131,9 @@ fn prepare(
     wiring: Wiring,
     command: &[OsString],
 ) -> Result<Setup, Failure> {
+    // Die entfallene Stufe lehnt der Aufruf vor allem anderen ab, mit dem Ort
+    // der Wahl (GitHub #297): Kein anderer Befund steht davor.
+    humanitl_sandbox::refuse_removed_level(resolved).map_err(Failure::new)?;
     let config = &resolved.config;
     let paths = wiring.paths(ctx);
     let policy = MountPolicy::from_paths(&paths);
@@ -1246,13 +1245,6 @@ fn prepare(
     // anderes als das gewählte.
     let choice = humanitl_sandbox::choose_backend(&config.sandbox, &profile.sandbox.backend)
         .map_err(Failure::new)?;
-    // `--podman-runtime` ohne Podman: kein stiller Start mit einer anderen
-    // Stufe (HUM-432).
-    humanitl_sandbox::runtime_fits_backend(
-        &config.sandbox,
-        resolved.origin("sandbox.podman.runtime"),
-    )
-    .map_err(Failure::new)?;
     let backend = match Backend::detect(choice.name, paths.clone(), &config.sandbox) {
         Ok(backend) => backend,
         // Die Vorschau braucht kein Sandbox-Backend; der Start schon.

@@ -326,7 +326,7 @@ fn a_named_profile_sets_nothing_under_sandbox() {
     }
     assert!(checked.contains(&"sandbox.backend"), "{checked:?}");
     // Die Einstellungen der Backends liegen eine Ebene tiefer, je Backend in
-    // einer eigenen Gruppe; mindestens zwei davon sind dabei.
+    // einer eigenen Gruppe; sie sind dabei.
     let groups: std::collections::BTreeSet<&str> = checked
         .iter()
         .filter_map(|path| {
@@ -334,7 +334,7 @@ fn a_named_profile_sets_nothing_under_sandbox() {
             (parts.len() == 3).then(|| parts[1])
         })
         .collect();
-    assert!(groups.len() >= 2, "{checked:?}");
+    assert!(!groups.is_empty(), "{checked:?}");
 }
 
 /// Wählt der Mensch `--profile work`, gilt `work` ganz, samt dem Backend,

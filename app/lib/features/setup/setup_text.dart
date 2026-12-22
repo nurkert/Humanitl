@@ -130,6 +130,7 @@ String doctorCheckTitle(
   DoctorCheckId.inference => l10n.doctorCheckInference,
   DoctorCheckId.rules => l10n.doctorCheckRules,
   DoctorCheckId.agentInstall => l10n.doctorCheckAgentInstall,
+  DoctorCheckId.isolationLevel => l10n.doctorCheckIsolationLevel,
   DoctorCheckId.tray => l10n.doctorCheckTray,
   DoctorCheckId.renderer => l10n.doctorCheckRenderer,
   DoctorCheckId.diskSpace => l10n.doctorCheckDiskSpace,
@@ -143,10 +144,6 @@ String doctorBackendCheckTitle(AppLocalizations l10n, String id) =>
     switch (id) {
       DoctorBackendCheckId.admitted => l10n.doctorBackendCheckAdmitted,
       DoctorBackendCheckId.available => l10n.doctorBackendCheckAvailable,
-      DoctorBackendCheckId.program => l10n.doctorBackendCheckProgram,
-      DoctorBackendCheckId.subordinateIds =>
-        l10n.doctorBackendCheckSubordinateIds,
-      DoctorBackendCheckId.selinux => l10n.doctorBackendCheckSelinux,
       DoctorBackendCheckId.probe => l10n.doctorBackendCheckProbe,
       DoctorBackendCheckId.kvm => l10n.doctorBackendCheckKvm,
       DoctorBackendCheckId.emulator => l10n.doctorBackendCheckEmulator,

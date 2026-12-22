@@ -25,7 +25,7 @@ use humanitl_core::{Diagnostic, FixAction, Severity};
 use crate::agents::AgentsConfig;
 use crate::model::{
     AgentRef, AuditConfig, Config, DetachKeys, EgressConfig, FindingsConfig, Limits, LlmConfig,
-    PodmanRootfs, RecorderConfig, ResolverConfig, SandboxRef, TerminalConfig,
+    RecorderConfig, ResolverConfig, SandboxRef, TerminalConfig,
 };
 use crate::schema;
 
@@ -727,73 +727,6 @@ fn mem_total_mib(meminfo: &str) -> Option<u64> {
     Some(kib / 1024)
 }
 
-/// Die Länge eines SHA-256-Digests in Hex-Ziffern.
-const SHA256_HEX: usize = 64;
-
-/// Die Gruppe `sandbox.podman` (HUM-431).
-///
-/// Jeder gesetzte Wert wird beim Laden gegen seine festen Grenzen geprüft,
-/// gleich welches Backend gewählt ist. Die Obergrenzen aus dem Host für
-/// Arbeitsspeicher und CPUs prüft erst der Start dieses Backends
-/// ([`resources_within_host`], HUM-501): Eine Konfiguration von einem
-/// größeren Rechner oder ein Prozess mit weniger CPUs machte sonst jeden
-/// Befehl unbenutzbar, auch unter einem anderen Backend. Arbeitsspeicher und
-/// CPUs sind ohne Vorgabe: Leer leitet der Start sie vom Host ab, und eine
-/// feste Vorgabe könnte auf einem kleinen Rechner über dem Host liegen.
-fn podman_is_well_formed(sandbox: &SandboxRef) -> Result<(), Diagnostic> {
-    let podman = &sandbox.podman;
-    if let Some(program) = &podman.program
-        && !program.is_absolute()
-    {
-        return Err(out_of_range(
-            "sandbox.podman.program",
-            &program.display().to_string(),
-            "an absolute path, or no value for the search in PATH",
-        ));
-    }
-    resources_are_well_formed("sandbox.podman", podman.memory_mib, podman.cpus)?;
-    at_least("sandbox.podman.pids_limit", podman.pids_limit, 64)?;
-    between(
-        "sandbox.podman.start_timeout_secs",
-        podman.start_timeout_secs,
-        1,
-        600,
-    )?;
-    if let Some(image) = &podman.image {
-        let allowed = if !image_pinned_by_digest(image) {
-            Some("a reference pinned by digest, NAME@sha256: and 64 hex digits")
-        } else if !image_names_registry(image) {
-            Some(
-                "a name that starts with its registry, for example \
-                 docker.io/library/debian@sha256:...",
-            )
-        } else {
-            None
-        };
-        if let Some(allowed) = allowed {
-            return Err(out_of_range(
-                "sandbox.podman.image",
-                &format!("{image:?}"),
-                allowed,
-            ));
-        }
-    }
-    if podman.rootfs == PodmanRootfs::Image && podman.image.is_none() {
-        return Err(Diagnostic::builder(CONFIG_003, Severity::Error)
-            .why(
-                "sandbox.podman.rootfs = \"image\" needs sandbox.podman.image, a local image \
-                 pinned by digest (NAME@sha256:...); without it there is no root to start from"
-                    .to_owned(),
-            )
-            .fix(FixAction::ChangeSetting {
-                key: "sandbox.podman.rootfs".to_owned(),
-                value: "host".to_owned(),
-            })
-            .build());
-    }
-    Ok(())
-}
-
 /// Der kleinste Arbeitsspeicher einer Sandbox, in MiB.
 const MIN_MEMORY_MIB: u64 = 256;
 
@@ -801,7 +734,7 @@ const MIN_MEMORY_MIB: u64 = 256;
 const MIN_CPUS: u64 = 1;
 
 /// Arbeitsspeicher und CPUs einer Sandbox unter `group` (die Gruppe der
-/// Container-Engine oder der Kernel-Stufe) beim Laden: nur die feste
+/// Kernel-Stufe) beim Laden: nur die feste
 /// Untergrenze. Die Obergrenze aus dem Host prüft der Start
 /// ([`resources_within_host`]).
 fn resources_are_well_formed(
@@ -863,9 +796,8 @@ const KERNEL_LEVEL: &str = "sandbox.qemu";
 
 /// Die Gruppe [`KERNEL_LEVEL`] der Kernel-Stufe (HUM-464).
 ///
-/// Wie die Gruppe der Container-Engine: geprüft beim Laden gegen die festen
-/// Grenzen, gleich welches Backend gewählt ist, gegen den Host erst beim
-/// Start dieses Backends; Arbeitsspeicher und CPUs ohne feste Vorgabe. Jeder
+/// Geprüft beim Laden gegen die festen Grenzen, gleich welches Backend
+/// gewählt ist, gegen den Host erst beim Start dieses Backends; Arbeitsspeicher und CPUs ohne feste Vorgabe. Jeder
 /// Pfad ist absolut oder leer; ein relativer hinge vom Arbeitsverzeichnis des
 /// Daemons ab. Ob es die Dateien gibt, sagt erst die Prüfung der
 /// Voraussetzungen (`SANDBOX_045`), denn eine Datei darf auf jedem Rechner
@@ -923,45 +855,6 @@ fn within_host(key: &str, value: u64, min: u64, max: u64, what: &str) -> Result<
         .build())
 }
 
-/// Ob ein Verweis auf ein Abbild einen Digest trägt: ein Name, `@sha256:` und
-/// genau 64 Hex-Ziffern in Kleinbuchstaben. Ein Name ohne Digest könnte unter
-/// demselben Namen morgen ein anderes Abbild sein. Der Name besteht nur aus
-/// den Zeichen eines OCI-Verweises (Buchstaben, Ziffern, `.`, `_`, `-`, `/`,
-/// `:`) und beginnt nicht mit `-`, damit er unverändert in einem Befehl zum
-/// Kopieren stehen kann, ohne dass eine Shell darin etwas ausführt, und
-/// keiner Kommandozeile als Option gilt.
-///
-/// Dieselbe Regel gilt für das Abbild der Sandbox beim Laden und für den
-/// Verweis, den `humanitl sandbox image pull` nennt (HUM-439).
-#[must_use]
-pub fn image_pinned_by_digest(image: &str) -> bool {
-    let Some((name, digest)) = image.rsplit_once("@sha256:") else {
-        return false;
-    };
-    !name.is_empty()
-        && !name.starts_with('-')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | ':'))
-        && digest.len() == SHA256_HEX
-        && digest
-            .chars()
-            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
-}
-
-/// Ob der Name eines Verweises mit einer Registry beginnt: Der erste Teil vor
-/// dem ersten `/` enthält einen Punkt oder einen Port oder ist `localhost`.
-/// Einen Kurznamen wie `debian` löst Podman über eine Suchliste auf, die der
-/// Daemon nicht schreibt; er stünde also je nach Rechner für ein anderes
-/// Abbild (HUM-439).
-#[must_use]
-pub fn image_names_registry(image: &str) -> bool {
-    let name = image.rsplit_once('@').map_or(image, |(name, _)| name);
-    name.split_once('/').is_some_and(|(first, _)| {
-        first.contains('.') || first.contains(':') || first == "localhost"
-    })
-}
-
 impl Config {
     /// Prüft alle Wertebereiche und Beziehungen zwischen Feldern.
     ///
@@ -995,7 +888,6 @@ impl Config {
         llm_is_well_formed(&self.llm)?;
         findings_are_well_formed(&self.findings)?;
         sandbox_is_well_formed(&self.sandbox)?;
-        podman_is_well_formed(&self.sandbox)?;
         kernel_level_is_well_formed(&self.sandbox)?;
         terminal_is_well_formed(&self.terminal)?;
         agent_is_well_formed(&self.agent)?;
@@ -1437,65 +1329,33 @@ mod tests {
         cpus: Some(2),
     };
 
-    fn podman_why(config: &Config) -> String {
-        let err = config
-            .validate()
-            .expect_err("the podman setting is out of range");
+    /// Die Gruppe der Kernel-Stufe, für alle Tests dieses Moduls.
+    fn group(config: &mut Config) -> &mut crate::QemuConfig {
+        &mut config.sandbox.qemu
+    }
+
+    fn refused_why(config: &Config) -> String {
+        let err = config.validate().expect_err("the setting is out of range");
         assert_eq!(err.code.as_str(), "CONFIG_003", "{}", err.why);
         err.why
     }
 
-    #[test]
-    fn podman_lower_bounds_hold_whatever_the_backend() {
-        type Case = (&'static str, fn(&mut Config));
-        let cases: [Case; 5] = [
-            ("sandbox.podman.memory_mib", |c| {
-                c.sandbox.podman.memory_mib = Some(255);
-            }),
-            ("sandbox.podman.cpus", |c| c.sandbox.podman.cpus = Some(0)),
-            ("sandbox.podman.pids_limit", |c| {
-                c.sandbox.podman.pids_limit = 63;
-            }),
-            ("sandbox.podman.start_timeout_secs", |c| {
-                c.sandbox.podman.start_timeout_secs = 0;
-            }),
-            ("sandbox.podman.program", |c| {
-                c.sandbox.podman.program = Some(PathBuf::from("bin/podman"));
-            }),
-        ];
-        for (key, set) in cases {
-            let mut config = Config::default();
-            set(&mut config);
-            assert!(podman_why(&config).contains(key), "{key}");
-        }
-        // Die Grenzen selbst sind erlaubt.
-        let mut config = Config::default();
-        config.sandbox.podman.memory_mib = Some(256);
-        config.sandbox.podman.cpus = Some(1);
-        config.sandbox.podman.pids_limit = 64;
-        config.sandbox.podman.start_timeout_secs = 600;
-        config.validate().expect("the bounds are inside");
-    }
-
     /// Kein Wert über dem Host macht die Konfiguration unladbar, gleich
     /// welches Backend gewählt ist (HUM-501): Arbeitsspeicher und CPUs über
-    /// jedem Rechner laden, für beide Gruppen. Mutationsbeweis: prüft das
-    /// Laden die Obergrenzen aus dem Host wieder, wird dieser Test rot.
+    /// jedem Rechner laden. Mutationsbeweis: prüft das Laden die Obergrenzen
+    /// aus dem Host wieder, wird dieser Test rot.
     #[test]
     fn resources_over_any_host_load_whatever_the_backend() {
         // TOML trägt höchstens `i64::MAX`; das liegt über jedem Rechner.
-        let text = ["sandbox.podman", super::KERNEL_LEVEL]
-            .map(|group| {
-                format!(
-                    "[{group}]\nmemory_mib = {}\ncpus = {}\n",
-                    i64::MAX,
-                    u32::MAX
-                )
-            })
-            .concat();
+        let text = format!(
+            "[{}]\nmemory_mib = {}\ncpus = {}\n",
+            super::KERNEL_LEVEL,
+            i64::MAX,
+            u32::MAX
+        );
         for backend in crate::SandboxBackendName::ALL {
             let mut config: Config = toml::from_str(&text).expect("the schema");
-            assert_eq!(config.sandbox.podman.cpus, Some(u32::MAX));
+            assert_eq!(group(&mut config).cpus, Some(u32::MAX));
             config.sandbox.backend = backend;
             config
                 .validate()
@@ -1558,66 +1418,10 @@ mod tests {
         .expect("no bound without a readable host");
     }
 
-    #[test]
-    fn an_image_must_be_pinned_by_digest_and_is_required_for_rootfs_image() {
-        let digest = "a".repeat(64);
-        let mut config = Config::default();
-        config.sandbox.podman.rootfs = crate::PodmanRootfs::Image;
-        assert!(podman_why(&config).contains("sandbox.podman.image"));
-        // Der Fix setzt die Wurzel des Rechners, ohne Anführungszeichen, so,
-        // wie `humanitl config set` ihn nimmt (HUM-503).
-        let err = config.validate().expect_err("an image root without image");
-        let Some(humanitl_core::diagnostics::FixAction::ChangeSetting { key, value }) = err.fix
-        else {
-            panic!("no ChangeSetting fix: {:?}", err.fix);
-        };
-        assert!(key.ends_with(".rootfs"), "{key}");
-        assert_eq!(value, "host");
-        let field = crate::schema::field(&key).expect("a leaf");
-        let parsed = crate::value::parse_value(field, &value).expect("the fix parses");
-        crate::value::check_value(field, &parsed).expect("the fix is a valid value");
-        for unsafe_name in [
-            format!("docker.io/$(id)/x@sha256:{digest}"),
-            format!("docker.io/x;id@sha256:{digest}"),
-            format!("docker.io/x`id`@sha256:{digest}"),
-            format!("docker.io/x y@sha256:{digest}"),
-            format!("--authfile=a.b/x@sha256:{digest}"),
-        ] {
-            assert!(
-                !super::image_pinned_by_digest(&unsafe_name),
-                "{unsafe_name}"
-            );
-        }
-        // Ein Kurzname liefe über die Suchliste der Engine; eine
-        // eingestellte Wurzel nennt ihre Registry. `None` heißt angenommen.
-        for (image, refused_for) in [
-            ("docker.io/library/alpine:3.20".to_owned(), Some("sha256")),
-            (format!("alpine@sha256:{}", "a".repeat(63)), Some("sha256")),
-            (format!("alpine@sha256:{}", "A".repeat(64)), Some("sha256")),
-            (format!("@sha256:{digest}"), Some("sha256")),
-            (format!("alpine@sha512:{digest}"), Some("sha256")),
-            (format!("a@b@sha256:{digest}"), Some("sha256")),
-            (format!("alpine@sha256:{digest}"), Some("registry")),
-            (format!("library/alpine@sha256:{digest}"), Some("registry")),
-            (format!("docker.io/library/alpine@sha256:{digest}"), None),
-            (format!("localhost:5000/alpine@sha256:{digest}"), None),
-        ] {
-            config.sandbox.podman.image = Some(image.clone());
-            match refused_for {
-                Some(word) => assert!(podman_why(&config).contains(word), "{image}"),
-                None => config.validate().expect(&image),
-            }
-        }
-    }
-
-    /// Die Gruppe der Kernel-Stufe hat dieselben festen Grenzen wie die der
-    /// Engine, gleich welches Backend gewählt ist, und nur absolute Pfade
-    /// (HUM-464). Die Obergrenzen aus dem Host prüft der Start (HUM-501).
+    /// Die Gruppe der Kernel-Stufe hat feste Grenzen, gleich welches Backend
+    /// gewählt ist, und nur absolute Pfade (HUM-464). Die Obergrenzen aus dem Host prüft der Start (HUM-501).
     #[test]
     fn kernel_level_bounds_and_paths_hold_whatever_the_backend() {
-        fn group(config: &mut Config) -> &mut crate::QemuConfig {
-            &mut config.sandbox.qemu
-        }
         type Case = (&'static str, fn(&mut Config));
         let cases: [Case; 6] = [
             ("memory_mib", |c| group(c).memory_mib = Some(255)),
@@ -1642,7 +1446,7 @@ mod tests {
                 config.sandbox.backend = backend;
                 set(&mut config);
                 let key = format!("{}.{field}", super::KERNEL_LEVEL);
-                assert!(podman_why(&config).contains(&key), "{key}");
+                assert!(refused_why(&config).contains(&key), "{key}");
             }
         }
         let mut config = Config::default();
@@ -1664,8 +1468,7 @@ mod tests {
 
     /// Jeder `ChangeSetting`-Fix setzt einen Wert, den `humanitl config set`
     /// so annimmt, wie er dasteht (HUM-503), hier für einen ungültigen Namen
-    /// eines Sandbox-Profils; die Wurzel der Container-Engine prüft
-    /// `an_image_must_be_pinned_by_digest_and_is_required_for_rootfs_image`.
+    /// eines Sandbox-Profils.
     /// Mutationsbeweis: mit Anführungszeichen scheitert die Prüfung des
     /// Werts.
     #[test]

@@ -240,9 +240,9 @@ Config-Schlüssel (Auszug, verbindlich): `llm.endpoint` (URL), `llm.passthrough_
 ### 3.8 CLI (`humanitl`)
 
 ```
-humanitl run [--profile NAME] [--work DIR] [--ask ui|terminal|none] [--llm URL] [--backend NAME] [--podman-runtime crun] [-- CMD...]
+humanitl run [--profile NAME] [--work DIR] [--ask ui|terminal|none] [--llm URL] [--backend NAME] [-- CMD...]
 humanitl go [AGENT] [--dir PATH] [--disposable|--rw|--ro] [--kernel] [--yes] [--profile NAME] [--backend NAME] [-- CMD...]
-humanitl sandbox run [--profile NAME] [--backend NAME] [--podman-runtime crun] -- CMD...
+humanitl sandbox run [--profile NAME] [--backend NAME] -- CMD...
 humanitl sandbox argv [--profile NAME]
 humanitl sandbox check
 humanitl sandbox backends [--json]
@@ -491,7 +491,7 @@ Entscheidungen, die beim Bauen fielen und ab jetzt gelten. Wo 3.x anderes sagt, 
 - ADR-Dateien heißen `NNNN-kebab-titel.md`, Status `Accepted | Superseded by ADR-NNNN | Deprecated`, zitiert als `ADR-0007`; die dreistellige Form `ADR-007` in BACKLOG.md, ARCHITECTURE.md und hier meint dieselbe Datei. `docs/adr/check.sh` läuft in `scripts/ci/lint-docs.sh`.
 - Sicherheitsdokumente bleiben bis HUM-086 deutsch; dann wird die englische Fassung verbindlich.
 - Sandbox-Profil, Nachtrag aus dem Review von HUM-010: `SandboxProfile::load_validated(path, &MountPolicy)` ist der Einstieg für HUM-011; die Politik entsteht mit `MountPolicy::from_paths(&humanitl_config::Paths)` (schützt `$HOME`, das ganze `$XDG_RUNTIME_DIR` samt Ersatzverzeichnis, `$XDG_CONFIG_HOME/humanitl`, `$XDG_DATA_HOME/humanitl`), nie aus dem Heimatverzeichnis allein. Jede Bind-Quelle (`ro`, `extra_ro`, `extra_rw`) wird mit `SANDBOX_006` abgelehnt, wenn sie ein Unix-Socket ist oder eine begrenzte Breitensuche (Tiefe 3, 2000 Einträge, Symlinks nicht verfolgt) einen darunter findet; der einzige Socket in der Sandbox ist der vom Launcher eingehängte Proxy-Socket. `die_with_parent`, `new_session`, `hostname = "sandbox"`, `tmpfs ⊇ {/tmp, /dev/shm}` und die Pflicht-Masken `/work/.envrc`, `/work/.git/config` sind nicht abschaltbar; `deny_syscalls` wird mit der Grundliste vereinigt; `unshare` wird in fester Reihenfolge gerendert.
-- Konfiguration, Nachtrag aus dem Review von HUM-062 (Codex): Das Projekt-Profil `<projekt>/.humanitl/profile.toml` liegt im geklonten Repository und ist damit Angreifer-beeinflusst. Vertrauensrelevante Schlüssel dürfen deshalb nur aus eingebauten Defaults, globaler Config, globalem Profil, Umgebung oder Kommandozeile kommen, nie aus dem Projekt-Profil: `llm.*` außer `llm.server` und `llm.cloud` (`llm.cloud` seit GitHub #113: über alle Ebenen gilt der strengste Wert, ein Projekt kann die Sperre der Cloud-Inferenz nur einschalten, nie ein `block` einer anderen Ebene aufheben; `llm.server` seit HUM-400: Der Name wählt nur einen der Server, die der Nutzer selbst unter `llm.servers` gespeichert hat, und legt weder Endpunkt noch Modelle noch Schlüssel fest; ein Name ohne Eintrag lässt den Start ablehnen. Die Erweiterung ist gewollt und benannt: Ein feindliches Repository kann den Modellverkehr seiner eigenen Session an einen anderen gespeicherten Server lenken, nie einen Schlüssel an einen fremden Origin; die Wahl steht mit ihrer Herkunft im Kopf der Sandbox und in `humanitl sandbox plan`, siehe `docs/SECURITY.md` 5.1 und `docs/THREAT-MODEL.md` K-02; seit HUM-405 startet eine Wahl, die nicht der Standard ist, erst nach einer Bestätigung je Projektordner und Servername, die der Daemon außerhalb des Projekts ablegt, `CONFIG_022`), `sandbox.work_dir`, `sandbox.work_mode`, `sandbox.mode` (seit HUM-350: ein Projekt, das von `disposable` auf `direct` zurückstellt, gäbe dem Agenten den Schreibweg ins Projekt zurück, den der Mensch abgewählt hat; seit HUM-357 gilt dasselbe für die Vorgabe `auto`, und ein Projekt, das ein ausdrückliches `disposable` zu `auto` machte, ließe den Lauf still auf `direct` zurückfallen), `sandbox.profile`, `sandbox.env`, `sandbox.backend`, `sandbox.podman.*` und `sandbox.qemu.*` (seit HUM-431, die Gruppe der Kernel-Stufe seit HUM-464: ein Projekt wählt das Backend nicht und stellt es nicht ein; `sandbox.min_isolation` dagegen ist erlaubt, denn über alle Ebenen gilt dort der strengste Wert, und ein Projekt kann die Untergrenze nur heben, nie senken), `agent.adapter`, `agent.command`, `agent.pi.web_access` (seit HUM-309: ein Projekt, das ihn einschaltet, lädt fremden Code in den Agenten, den der Nutzer nicht gewählt hat), `agents.*` (seit HUM-518: ein Projekt, das die Quelle eines Agenten umstellt, holte ihn am Depot vorbei vom Host oder schöbe ihm ein Depot unter, das der Nutzer nicht gewählt hat; seit GitHub #112 auch `agents.<id>.inference`: ein Projekt, das `own` wählt, schickte Prompts und Dateien an den Anbieter des Agenten, ohne dass der Nutzer es gewählt hat), `hold.ask_mode`, `hold.hard_block_checksum_secrets` (seit HUM-208: ein Projekt, das die harte Sperre für Geheimnisse mit Prüfsumme abschaltet, lässt IBAN und Kartennummer ungefragt über eine vorhandene Freigabe hinaus), `findings.enabled`, `findings.ignored_hashes`, `findings.email_allow_domains`, `pseudonyms.*`, `resolver.*`, `tls.*` (seit HUM-257), `egress.*` (seit HUM-511: ein Projekt, das `egress.proxy` setzt, schickte den entschlüsselten Verkehr des Agenten an einen Rechner seiner Wahl, und eines, das `egress.proxy_resolve` umstellt, verschöbe die Prüfung auf private Adressen), `experimental.*`, `recorder.retention_days`, `limits.recorder_max_body_bytes` (seit HUM-209: der Wert bestimmt, wie viel die Aufzeichnung belegt, und was der Mensch beim Halten sieht; ein Projekt, das ihn auf 1 KiB senkt, zeigt beim Halten nur diesen Rest, während `Allow` den ganzen Body schickt; `limits.registry_max_finished_flows` (seit HUM-556: der Wert begrenzt den Speicher des Daemons über eine lange Sitzung; ein Projekt, das ihn auf eine Million hebt, nimmt der Grenze ihre Wirkung), die Gruppe `limits` bleibt sonst `allowed`), `audit.*` (seit HUM-050: ein Projekt, das den Abstand der Anker oder der Synchronisation vergrößert, vergrößert das Fenster, in dem ein gekürztes Audit-Log unbemerkt bleibt), `terminal.*` (seit HUM-279: ein Projekt, das die Taste zum Abhängen ändert oder mit `none` abschaltet, hielte den Menschen in einem angehängten Terminal fest oder machte ein Tastenpaar, das er gewohnt ist, zu einem anderen), `ui.status_fields` (seit GitHub #146: ein Repository, das Felder der Statuszeile herausnimmt, verbärge dem Menschen etwa den Modellserver oder die Isolationsstufe seiner Sitzung). Jedes Schema-Feld trägt dafür `x-project-scope: allowed | denied`; der Loader lehnt ein Projekt-Profil mit gesperrtem Schlüssel mit `CONFIG_003` ab und nennt Schlüssel und Ebene. Zusätzlich: `llm.endpoint` nur mit Schema `http` oder `https`; `sandbox.work_dir` muss absolut sein, wird kanonisiert und muss ein existierendes Verzeichnis sein; `..`-Segmente sind `CONFIG_003`.
+- Konfiguration, Nachtrag aus dem Review von HUM-062 (Codex): Das Projekt-Profil `<projekt>/.humanitl/profile.toml` liegt im geklonten Repository und ist damit Angreifer-beeinflusst. Vertrauensrelevante Schlüssel dürfen deshalb nur aus eingebauten Defaults, globaler Config, globalem Profil, Umgebung oder Kommandozeile kommen, nie aus dem Projekt-Profil: `llm.*` außer `llm.server` und `llm.cloud` (`llm.cloud` seit GitHub #113: über alle Ebenen gilt der strengste Wert, ein Projekt kann die Sperre der Cloud-Inferenz nur einschalten, nie ein `block` einer anderen Ebene aufheben; `llm.server` seit HUM-400: Der Name wählt nur einen der Server, die der Nutzer selbst unter `llm.servers` gespeichert hat, und legt weder Endpunkt noch Modelle noch Schlüssel fest; ein Name ohne Eintrag lässt den Start ablehnen. Die Erweiterung ist gewollt und benannt: Ein feindliches Repository kann den Modellverkehr seiner eigenen Session an einen anderen gespeicherten Server lenken, nie einen Schlüssel an einen fremden Origin; die Wahl steht mit ihrer Herkunft im Kopf der Sandbox und in `humanitl sandbox plan`, siehe `docs/SECURITY.md` 5.1 und `docs/THREAT-MODEL.md` K-02; seit HUM-405 startet eine Wahl, die nicht der Standard ist, erst nach einer Bestätigung je Projektordner und Servername, die der Daemon außerhalb des Projekts ablegt, `CONFIG_022`), `sandbox.work_dir`, `sandbox.work_mode`, `sandbox.mode` (seit HUM-350: ein Projekt, das von `disposable` auf `direct` zurückstellt, gäbe dem Agenten den Schreibweg ins Projekt zurück, den der Mensch abgewählt hat; seit HUM-357 gilt dasselbe für die Vorgabe `auto`, und ein Projekt, das ein ausdrückliches `disposable` zu `auto` machte, ließe den Lauf still auf `direct` zurückfallen), `sandbox.profile`, `sandbox.env`, `sandbox.backend` und `sandbox.qemu.*` (seit HUM-431, die Gruppe der Kernel-Stufe seit HUM-464: ein Projekt wählt das Backend nicht und stellt es nicht ein; `sandbox.min_isolation` dagegen ist erlaubt, denn über alle Ebenen gilt dort der strengste Wert, und ein Projekt kann die Untergrenze nur heben, nie senken), `agent.adapter`, `agent.command`, `agent.pi.web_access` (seit HUM-309: ein Projekt, das ihn einschaltet, lädt fremden Code in den Agenten, den der Nutzer nicht gewählt hat), `agents.*` (seit HUM-518: ein Projekt, das die Quelle eines Agenten umstellt, holte ihn am Depot vorbei vom Host oder schöbe ihm ein Depot unter, das der Nutzer nicht gewählt hat; seit GitHub #112 auch `agents.<id>.inference`: ein Projekt, das `own` wählt, schickte Prompts und Dateien an den Anbieter des Agenten, ohne dass der Nutzer es gewählt hat), `hold.ask_mode`, `hold.hard_block_checksum_secrets` (seit HUM-208: ein Projekt, das die harte Sperre für Geheimnisse mit Prüfsumme abschaltet, lässt IBAN und Kartennummer ungefragt über eine vorhandene Freigabe hinaus), `findings.enabled`, `findings.ignored_hashes`, `findings.email_allow_domains`, `pseudonyms.*`, `resolver.*`, `tls.*` (seit HUM-257), `egress.*` (seit HUM-511: ein Projekt, das `egress.proxy` setzt, schickte den entschlüsselten Verkehr des Agenten an einen Rechner seiner Wahl, und eines, das `egress.proxy_resolve` umstellt, verschöbe die Prüfung auf private Adressen), `experimental.*`, `recorder.retention_days`, `limits.recorder_max_body_bytes` (seit HUM-209: der Wert bestimmt, wie viel die Aufzeichnung belegt, und was der Mensch beim Halten sieht; ein Projekt, das ihn auf 1 KiB senkt, zeigt beim Halten nur diesen Rest, während `Allow` den ganzen Body schickt; `limits.registry_max_finished_flows` (seit HUM-556: der Wert begrenzt den Speicher des Daemons über eine lange Sitzung; ein Projekt, das ihn auf eine Million hebt, nimmt der Grenze ihre Wirkung), die Gruppe `limits` bleibt sonst `allowed`), `audit.*` (seit HUM-050: ein Projekt, das den Abstand der Anker oder der Synchronisation vergrößert, vergrößert das Fenster, in dem ein gekürztes Audit-Log unbemerkt bleibt), `terminal.*` (seit HUM-279: ein Projekt, das die Taste zum Abhängen ändert oder mit `none` abschaltet, hielte den Menschen in einem angehängten Terminal fest oder machte ein Tastenpaar, das er gewohnt ist, zu einem anderen), `ui.status_fields` (seit GitHub #146: ein Repository, das Felder der Statuszeile herausnimmt, verbärge dem Menschen etwa den Modellserver oder die Isolationsstufe seiner Sitzung). Jedes Schema-Feld trägt dafür `x-project-scope: allowed | denied`; der Loader lehnt ein Projekt-Profil mit gesperrtem Schlüssel mit `CONFIG_003` ab und nennt Schlüssel und Ebene. Zusätzlich: `llm.endpoint` nur mit Schema `http` oder `https`; `sandbox.work_dir` muss absolut sein, wird kanonisiert und muss ein existierendes Verzeichnis sein; `..`-Segmente sind `CONFIG_003`.
 
 ### 4.12 Aus der Umsetzung von Sprint 1 (2026-09-03)
 
@@ -2551,31 +2551,20 @@ Backend hält die drei Garantien, sonst stünde es nicht auf der Liste. Die
 Untergrenze selbst steht seit HUM-489 auf der Liste (unten): Über alle Ebenen
 gilt dort der strengste Wert, und ein Wunsch über den Start kann sie nur heben.
 
-Seit HUM-432 steht `sandbox.podman.runtime` als vierter Schlüssel darauf
-(`humanitl run --podman-runtime crun`). Die Laufzeit macht aus Podman eine
-Stufe (`podman/crun`), und `choose_backend` misst genau diese Stufe an der
-Untergrenze und an `ADMITTED_BACKENDS`; jede zugelassene Stufe hält die drei
-Garantien. Seit HUM-464 hat Podman nur noch diese eine Laufzeit: Die
-Kernel-Stufe ist ein eigenes Backend (`sandbox.backend = "qemu"`, ADR-0021),
-und den früheren Wert der Laufzeit lehnt das Laden mit `CONFIG_023` ab. Was
-die Stufe schützt, sind Untergrenze und Zulassung, nicht die Richtung des
+Von HUM-432 bis GitHub #297 stand auch die Laufzeit der entfallenen
+Isolationsstufe mit Containern darauf; seit 4.71 ist sie dort `CONFIG_003`.
+Was die Stufe schützt, sind Untergrenze und Zulassung, nicht die Richtung des
 Wunsches: Ohne Untergrenze kann ein Wunsch über den Start das Backend, das der
 Mensch in `config.toml` gewählt hat, auch gegen eines mit schwächerer Stufe
 tauschen. Wer die Kernel-Stufe verlangt, setzt
 `sandbox.min_isolation = "kernel"`; dann ist jedes andere Backend
-`SANDBOX_035`. Eine
-Laufzeit, die ein Lauf wünscht (Kommandozeile, Umgebung, `cli_overrides`),
-obwohl das Backend nicht Podman ist, lehnt der Start mit `SANDBOX_034` ab
-(`humanitl_sandbox::runtime_fits_backend`), statt still eine andere Stufe zu
-starten. Weil der Daemon mit seiner eigenen Umgebung läuft, schickt
+`SANDBOX_035`. Weil der Daemon mit seiner eigenen Umgebung läuft, schickt
 `humanitl run` die Wahl aus der Umgebung des Aufrufs
-(`HUMANITL_SANDBOX__BACKEND`, `HUMANITL_SANDBOX__PODMAN__RUNTIME`) als
-`cli_overrides` mit; ein Flag gewinnt über sie. Am Socket ist sie damit ein
-Wert der Kommandozeile und wird geprüft wie ein Flag. Die übrigen Schlüssel von `sandbox.podman` (Programm, Wurzel,
-Abbild, Grenzen) bleiben gesperrt: Sie bestimmen, welches Programm startet
-und was es sieht.
+(`HUMANITL_SANDBOX__BACKEND`) als `cli_overrides` mit; ein Flag gewinnt über
+sie. Am Socket ist sie damit ein Wert der Kommandozeile und wird geprüft wie
+ein Flag.
 
-Seit HUM-489 steht `sandbox.min_isolation` als fünfter Schlüssel darauf
+Seit HUM-489 steht `sandbox.min_isolation` als vierter Schlüssel darauf
 (`humanitl run --sandbox-min-isolation kernel`, ebenso `humanitl go`). Er
 vergrößert nichts: Beim Mischen gilt für ihn der strengste Wert aller Ebenen
 (Konfiguration, Profile, Projektwahl, Firmenvorgabe, Kommandozeile), nicht der
@@ -4819,3 +4808,61 @@ Anmeldung nimmt die Zeile wieder weg.
 endet weiter mit 0, auch nach einer Ablehnung: So legt es 4.64 (#236) fest
 und `docs/cli.md` beschreibt es; geändert wird das nur mit einem eigenen
 Issue.
+
+### 4.71 Aus dem Entfernen der Isolationsstufe mit Podman (#297, ADR-0031, 2026-12-22)
+
+**Zwei Stufen unter Linux.** `sandbox.backend` kennt `auto`, `bwrap`, `qemu`
+und unter macOS `seatbelt`. Der Adapter, `sandbox.podman.*`, das Ziehen von
+Abbildern samt `humanitl sandbox image`, `--podman-runtime` und die
+Diagnosen `SANDBOX_037` bis `SANDBOX_040`, `SANDBOX_043` und `SANDBOX_044`
+sind entfallen; ihre Nummern werden nicht wieder vergeben.
+
+**Lesen ja, starten nie, schreiben nie.** `podman` ist
+`SandboxBackendName::Removed`: Es lädt aus jeder Ebene, damit Einstellungen,
+App und Doctor aufgehen. Jeder Start und jede Vorschau endet mit
+`SANDBOX_057`, bevor etwas entsteht (`humanitl_sandbox::refuse_removed_level`,
+im Daemon und in den Befehlen, die selbst planen); `config set`, `SetConfig`
+und die Projektwahl lehnen den Wert ab. Die Liste der Backends antwortet
+weiter und wählt keines, der Vorschlag eines Starts lässt das Feld Isolation
+leer, und der Doctor trägt die rote Zeile `isolation_level`.
+
+**Der Fix rät nie.** Er schreibt den Namen eines Backends, nie `auto`: das
+Backend des Systems, oder `qemu`, sobald `sandbox.min_isolation = "kernel"`
+gilt oder ein Rest `runtime = "krun"` eine Kernel-Grenze verlangte. Hält eine
+Umgebungsvariable den Wert, ist er ein `SetEnv`, hält ihn die Projektwahl, der
+Befehl `humanitl settings --project ORDNER`. Verlangt etwas einen eigenen Kern,
+den es auf dem System nicht gibt, nennt er keinen Wert. `CONFIG_023` folgt
+derselben Regel (`value::fix_above_minimum`).
+
+**Ersetzt wird nur durch eine Wahl.** `Projects.proposal` löst eine Projektwahl
+mit der entfallenen Stufe ohne `sandbox.backend` auf, lässt das Feld Isolation
+leer, behält `sandbox.min_isolation` der Wahl und trägt `SANDBOX_057`;
+`save_choice` lehnt mit demselben Befund ab, solange die gespeicherte Wahl die
+Stufe nennt und die neue kein Backend. `Onboarding.finish` lehnt ohne
+`level_chosen` ab, vor jeder anderen Prüfung, und schreibt mit einer Wahl das
+Backend beim Namen (`onboarding::plan_finish`). Clients raten nicht:
+„Überspringen", `setup --skip` und das Bereitmachen vor `humanitl <agent>`
+schicken das Feld nicht.
+
+**Reste unter `sandbox.podman`** sind abgelöste Schlüssel (`alias::RETIRED`,
+`CONFIG_005`). Nur die Laufzeit konnte eine Stufe verlangen: `krun` aus jeder
+Ebene des Menschen und jeder Wert aus der Umgebung ist `SANDBOX_057`, solange
+`sandbox.backend` auf `auto` steht. `krun` aus Umgebung oder Kommandozeile
+gilt für genau diesen Start und wird auch neben einem genannten Backend ohne
+eigenen Kern abgelehnt. Als Schlüssel eines Starts ist sie
+`CONFIG_003`.
+
+**`sandbox.min_isolation` ist unverändert.** Seine Werte nennen eine Grenze,
+kein Programm. Podman erfüllte `policy` und `namespaces`, nie `kernel`; kein
+gespeichertes Minimum erfüllt jetzt etwas Schwächeres als vorher.
+
+**Protokoll 1.76.** `SandboxRequest` 11 und 12, `SandboxEvent` 13 und 14,
+`SandboxBackend` 6 und `MountMode` 9 sind `reserved`; neu sind
+`OnboardingRequest.Finish.level_chosen` (2) und `OnboardingStatus.removed_level`
+(6). Das ist die zweite
+Ausnahme der Regel 2 in `docs/PROTOCOL.md` 4. Eine ältere App bekommt auf das
+Ziehen eine Momentaufnahme und auf die Wahl der Stufe `SANDBOX_057`; eine
+neue App an einem älteren Dienst zeigt den fremden Namen ohne eigene Karte.
+
+**Kopplung.** Die Regel `podman` in `tools/check_coupling.py` bleibt: Sie
+zählt den Namen jetzt außerhalb der Stellen, die eine alte Wahl ablehnen.

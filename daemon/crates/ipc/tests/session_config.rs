@@ -1153,20 +1153,6 @@ fn failed(events: &[v1::SandboxEvent]) -> bool {
     })
 }
 
-/// Der Name der Container-Engine in `sandbox.backend`.
-const ENGINE: &str = humanitl_sandbox::PODMAN_BACKEND;
-
-/// Die `config.toml` des Nutzers, deren Container-Engine diese Zeilen und
-/// ein Programm hat, das es nicht gibt: Kein Test startet so die Engine des
-/// Rechners, auf dem er läuft.
-fn engine_absent(fixture: &Fixture, lines: &str) {
-    let absent = fixture.config_home.join("absent").join("engine");
-    fixture.user_config(&format!(
-        "[sandbox.podman]\n{lines}program = {:?}\n",
-        absent.display().to_string()
-    ));
-}
-
 /// Die Gruppe des VM-Backends der Kernel-Stufe in `config.toml` mit einer
 /// Attrappe des Emulators, die es nicht gibt: Kein Test fragt die Programme
 /// des Rechners oder startet eine Maschine (HUM-449).
@@ -1188,65 +1174,14 @@ const KERNEL_LEVEL_MISSING: &str = if cfg!(all(target_os = "linux", target_arch 
     "SANDBOX_034"
 };
 
-/// Seit HUM-448 kommt die gemeinsame Stufe über einen Wunsch beim Start
-/// (`cli_overrides`, HUM-431) an der Zulassung vorbei: Der Start plant mit
-/// der Engine aus `config.toml`, einer Attrappe, die es nicht gibt, und
-/// scheitert erst an der Tür, die dieser Test nicht bindet. Das VM-Backend
-/// der Kernel-Stufe ist seit HUM-449 zugelassen: Aus `config.toml`, auch mit
-/// der Untergrenze `kernel`, kommt es beim Start, in der Vorschau und beim
-/// Ziehen eines Abbilds an der Zulassung vorbei und scheitert an der
-/// Attrappe seines Emulators (`SANDBOX_045`); den Wunsch über den Start
-/// prüft
-/// `the_start_takes_backend_and_runtime_and_measures_them_against_the_floor`.
-/// Die frühere Laufzeit der Kernel-Stufe unter der Engine lädt seit HUM-464 gar
-/// nicht mehr (`CONFIG_023`). Nie startet stattdessen das Backend des
-/// Systems.
+/// Das VM-Backend der Kernel-Stufe ist seit HUM-449 zugelassen: Aus
+/// `config.toml`, auch mit der Untergrenze `kernel`, kommt es beim Start und
+/// in der Vorschau an der Zulassung vorbei und scheitert an der Attrappe
+/// seines Emulators (`SANDBOX_045`); den Wunsch über den Start prüft
+/// `the_start_takes_a_backend_and_measures_it_against_the_floor`. Nie startet
+/// stattdessen das Backend des Systems.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_shared_stage_and_the_kernel_level_pass_admission_on_every_path() {
-    let fixture = Fixture::live();
-    engine_absent(&fixture, "");
-    let seen = fixture.run(with_override("sandbox.backend", ENGINE)).await;
-    let found = codes(&seen);
-    assert!(!found.contains(&"SANDBOX_048".to_owned()), "{found:?}");
-    // Der Start plant mit der Engine: ihre Zeile mit dem Programm aus
-    // `config.toml` und die gemeinsame Stufe, bevor er an der fehlenden Tür
-    // dieses Tests scheitert.
-    let absent = fixture.config_home.join("absent").join("engine");
-    let starting = seen
-        .iter()
-        .find_map(|event| match &event.event {
-            Some(v1::sandbox_event::Event::Status(status))
-                if status.state == v1::SandboxState::Starting as i32 =>
-            {
-                Some(status)
-            }
-            _ => None,
-        })
-        .expect("the start gets as far as its plan");
-    assert_eq!(starting.backend, ENGINE, "{starting:?}");
-    assert_eq!(
-        starting.isolation_level,
-        v1::IsolationLevel::Namespaces as i32
-    );
-    assert!(
-        starting
-            .argv_preview
-            .starts_with(&absent.display().to_string()),
-        "{}",
-        starting.argv_preview
-    );
-    assert!(failed(&seen), "{seen:?}");
-
-    let fixture = Fixture::live();
-    fixture.user_config("[sandbox]\nbackend = \"podman\"\n[sandbox.podman]\nruntime = \"krun\"\n");
-    let seen = fixture.run(v1::sandbox_request::Start::default()).await;
-    assert!(
-        codes(&seen).contains(&"CONFIG_023".to_owned()),
-        "{:?}",
-        codes(&seen)
-    );
-    assert!(failed(&seen), "{seen:?}");
-
+async fn the_kernel_level_passes_admission_on_every_path() {
     let fixture = Fixture::live();
     fixture.user_config(&format!(
         "[sandbox]\nbackend = \"{}\"\nmin_isolation = \"kernel\"\n{}",
@@ -1267,75 +1202,10 @@ async fn the_shared_stage_and_the_kernel_level_pass_admission_on_every_path() {
         v1::SandboxState::Failed as i32,
         "{planned:?}"
     );
-    // Ein Abbild zu ziehen fragt dasselbe Backend (HUM-439): genau ein
-    // Befund und kein Ergebnis, gezogen wird nichts, ob mit Verweis oder mit
-    // dem eingestellten.
-    for reference in [
-        String::new(),
-        format!("docker.io/library/alpine@sha256:{}", "b".repeat(64)),
-    ] {
-        let mut stream = fixture.service.stream(v1::SandboxRequest {
-            op: Some(v1::sandbox_request::Op::ImagePull(
-                v1::sandbox_request::ImagePull {
-                    reference,
-                    ..Default::default()
-                },
-            )),
-        });
-        let mut pulled = Vec::new();
-        while let Some(event) = stream.next().await {
-            pulled.push(event);
-        }
-        assert_eq!(codes(&pulled), [KERNEL_LEVEL_MISSING], "{pulled:?}");
-        assert_eq!(pulled.len(), 1, "{pulled:?}");
-    }
 }
 
-/// Die Obergrenzen aus dem Host für die Container-Engine gelten auch für die
-/// Konfiguration, die ein Wunsch über den Start mit `config.toml`
-/// zusammenführt, nicht nur für die, die der Daemon beim Laden las
-/// (HUM-448). Der Dienst hat ohne `config.toml` geladen; sie entsteht erst
-/// danach, mit Werten über jedem Host. Seit HUM-501 lädt sie trotzdem, und
-/// der Plan der Engine, die der Wunsch `sandbox.backend` wählt, lehnt sie mit
-/// `CONFIG_003` ab, bevor er etwas anlegt oder startet; die Sitzung läuft
-/// nie.
-#[cfg(target_os = "linux")]
-#[tokio::test(flavor = "multi_thread")]
-async fn a_wished_backend_meets_the_host_limits_of_the_merged_configuration() {
-    for (key, line) in [
-        ("memory_mib", "memory_mib = 1099511627776\n"),
-        ("cpus", "cpus = 4294967295\n"),
-    ] {
-        let fixture = Fixture::live();
-        engine_absent(&fixture, line);
-        let seen = fixture.run(with_override("sandbox.backend", ENGINE)).await;
-        let refused: Vec<&v1::Diagnostic> = seen
-            .iter()
-            .filter_map(|event| match &event.event {
-                Some(v1::sandbox_event::Event::Diagnostic(diagnostic)) => Some(diagnostic),
-                _ => None,
-            })
-            .collect();
-        assert!(
-            refused
-                .iter()
-                .any(|d| d.code == "CONFIG_003" && d.why.contains(key)),
-            "{key}: {refused:?}"
-        );
-        assert!(
-            !seen.iter().any(|event| matches!(
-                &event.event,
-                Some(v1::sandbox_event::Event::Status(status))
-                    if status.state == v1::SandboxState::Running as i32
-            )),
-            "{key}: the session never ran: {seen:?}"
-        );
-        assert!(failed(&seen), "{seen:?}");
-    }
-}
-
-/// Arbeitsspeicher und CPUs über jedem Host in den Gruppen der
-/// Container-Engine und der Kernel-Stufe halten ein anderes Backend nicht
+/// Arbeitsspeicher und CPUs über jedem Host in der Gruppe der Kernel-Stufe
+/// halten ein anderes Backend nicht
 /// auf (HUM-501): Die Konfiguration lädt, und der Start mit dem Backend des
 /// Systems plant ohne `CONFIG_003`, bis er an der fehlenden Tür dieses Tests
 /// scheitert. Mutationsbeweis: prüft das Laden die Obergrenzen aus dem Host
@@ -1346,7 +1216,7 @@ async fn resources_over_this_host_hold_up_no_other_backend() {
     let fixture = Fixture::live();
     let vm = humanitl_sandbox::VM_BACKEND;
     let over = "memory_mib = 1099511627776\ncpus = 4294967295\n";
-    fixture.user_config(&format!("[sandbox.{ENGINE}]\n{over}[sandbox.{vm}]\n{over}"));
+    fixture.user_config(&format!("[sandbox.{vm}]\n{over}"));
     let seen = fixture
         .run(with_override(
             "sandbox.backend",
@@ -1562,24 +1432,23 @@ fn with_overrides(pairs: &[(&str, &str)]) -> v1::sandbox_request::Start {
     }
 }
 
-/// Die Erlaubnisliste des Start-RPC trägt für das Backend genau
-/// `sandbox.backend` und `sandbox.podman.runtime` (HUM-432). Ein Wunsch nach
-/// Podman unter der Untergrenze `kernel` ist `SANDBOX_035`, bevor die
-/// Zulassung gefragt wird; das VM-Backend der Kernel-Stufe liegt nicht
-/// darunter, ist seit HUM-449 zugelassen und scheitert erst an der Attrappe
-/// seines Emulators (`SANDBOX_045`), nie an der Zulassung. Die frühere
-/// Laufzeit der Kernel-Stufe kommt als Wunsch an und lädt nicht
-/// (`CONFIG_023`, HUM-464). Jeder andere Schlüssel von `sandbox.podman`
-/// bleibt `CONFIG_003`.
+/// Ein Wunsch nach dem Backend des Systems unter der Untergrenze `kernel` ist
+/// `SANDBOX_035`, bevor die Zulassung gefragt wird; das VM-Backend der
+/// Kernel-Stufe liegt nicht darunter, ist seit HUM-449 zugelassen und
+/// scheitert erst an der Attrappe seines Emulators (`SANDBOX_045`), nie an der
+/// Zulassung.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_start_takes_backend_and_runtime_and_measures_them_against_the_floor() {
+async fn the_start_takes_a_backend_and_measures_it_against_the_floor() {
     let fixture = Fixture::live();
     fixture.user_config(&format!(
         "[sandbox]\nmin_isolation = \"kernel\"\n{}",
         emulator_absent(&fixture)
     ));
     let seen = fixture
-        .run(with_overrides(&[("sandbox.backend", "podman")]))
+        .run(with_override(
+            "sandbox.backend",
+            humanitl_sandbox::PLATFORM_BACKEND_NAME,
+        ))
         .await;
     assert!(
         codes(&seen).contains(&"SANDBOX_035".to_owned()),
@@ -1610,22 +1479,9 @@ async fn the_start_takes_backend_and_runtime_and_measures_them_against_the_floor
     );
     assert!(failed(&seen), "{seen:?}");
 
-    let seen = fixture
-        .run(with_overrides(&[
-            ("sandbox.backend", ENGINE),
-            ("sandbox.podman.runtime", "krun"),
-        ]))
-        .await;
-    assert!(
-        codes(&seen).contains(&"CONFIG_023".to_owned()),
-        "{:?}",
-        codes(&seen)
-    );
-    assert!(failed(&seen), "{seen:?}");
-
     for path in [
         "sandbox.podman.program",
-        "sandbox.podman.rootfs",
+        "sandbox.podman.runtime",
         "sandbox.min_isolation",
     ] {
         let seen = fixture.run(with_override(path, "x")).await;
@@ -1656,193 +1512,64 @@ async fn a_chosen_backend_that_is_not_there_fails_the_start_with_sandbox_034() {
     assert!(failed(&seen), "{seen:?}");
 }
 
-/// Eine Laufzeit über den Start-RPC, ohne dass das Backend Podman ist: Der
-/// Start lehnt mit `SANDBOX_034` ab, statt still das Backend des Systems mit
-/// geteiltem Kern zu starten (HUM-432). `humanitl run --podman-runtime`
-/// schickt genau diesen Wunsch.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_podman_runtime_wished_without_podman_refuses_the_start() {
-    let fixture = Fixture::live();
-    let seen = fixture
-        .run(with_override("sandbox.podman.runtime", "crun"))
-        .await;
-    assert!(
-        codes(&seen).contains(&"SANDBOX_034".to_owned()),
-        "{:?}",
-        codes(&seen)
-    );
-    assert!(failed(&seen), "{seen:?}");
-    // Die frühere Laufzeit der Kernel-Stufe lädt gar nicht, mit oder ohne
-    // die Engine (HUM-464): `CONFIG_023` mit dem Weg zum VM-Backend, kein
-    // `SANDBOX_034` und kein `SANDBOX_048`.
-    for overrides in [
-        &[("sandbox.podman.runtime", "krun")][..],
-        &[
-            ("sandbox.backend", ENGINE),
-            ("sandbox.podman.runtime", "krun"),
-        ][..],
-    ] {
-        let fixture = Fixture::live();
-        let seen = fixture.run(with_overrides(overrides)).await;
-        let found = codes(&seen);
-        assert!(found.contains(&"CONFIG_023".to_owned()), "{found:?}");
-        assert!(
-            !found.contains(&"SANDBOX_034".to_owned())
-                && !found.contains(&"SANDBOX_048".to_owned()),
-            "{found:?}"
-        );
-        assert!(failed(&seen), "{seen:?}");
-    }
-}
-
-#[cfg(target_os = "linux")]
-/// Was ein Ziehen eines Abbilds auf dem Strom antwortet, mit diesem Plan
-/// (HUM-500) oder ohne.
-async fn pull_events(
-    fixture: &Fixture,
-    plan: Option<v1::sandbox_request::Plan>,
-) -> Vec<v1::SandboxEvent> {
-    let mut stream = fixture.service.stream(v1::SandboxRequest {
-        op: Some(v1::sandbox_request::Op::ImagePull(
-            v1::sandbox_request::ImagePull {
-                reference: format!("docker.io/library/alpine@sha256:{}", "c".repeat(64)),
-                plan,
-                ..Default::default()
-            },
-        )),
-    });
-    let mut events = Vec::new();
-    while let Some(event) = stream.next().await {
-        events.push(event);
-    }
-    events
-}
-
-#[cfg(target_os = "linux")]
-/// Der Plan einer Sitzung in diesem Projekt mit diesem Backend, wie die App
-/// und `humanitl sandbox image pull --backend` ihn schicken.
-fn session_plan(fixture: &Fixture, backend: &str) -> v1::sandbox_request::Plan {
-    v1::sandbox_request::Plan {
-        work_dir: fixture.work.clone(),
-        backend: backend.to_owned(),
-        ..v1::sandbox_request::Plan::default()
-    }
-}
-
-/// Das Ziehen nimmt das Backend der Sitzung (HUM-500): Die Konfiguration
-/// sagt `auto`, die Sitzung wählt die Container-Engine, und das Ziehen geht
-/// an die Engine, deren Programm aus `config.toml` dieser Test nicht hat.
-/// Ihr Befund nennt dieses Programm; das Ziehen ohne Plan geht wie vorher an
-/// das Backend des Systems, und dessen Befund nennt es nicht. Ein Name, den
-/// das Schema nicht kennt, ist `CONFIG_003` wie beim Start, und eine
-/// Untergrenze aus dem Projekt gilt wie beim Start (`SANDBOX_035`).
+/// Eine gespeicherte Wahl der entfallenen Stufe (GitHub #297) startet nichts,
+/// gleich aus welcher Ebene: `SANDBOX_057` mit einem Vorschlag, nie das
+/// Backend des Systems an ihrer Stelle. Vorschau und Start sagen dasselbe, die
+/// Untergrenze `kernel` lenkt den Vorschlag auf den eigenen Kern, und eine
+/// neue Wahl startet wieder.
 ///
-/// Mutation proof: `image_pull` mit `pull_backend(None)` statt
-/// `request.plan` lässt die erste Zusicherung scheitern; das Ziehen mit der
-/// Wahl der Sitzung geht dann an das Backend des Systems.
-#[cfg(target_os = "linux")]
+/// Mutationsbeweis: `choose_backend` und `refuse_removed_level`, die
+/// `Removed` wie `auto` nehmen, lassen jeden Fall bis zur fehlenden Tür
+/// dieses Tests kommen, ohne `SANDBOX_057`.
 #[tokio::test(flavor = "multi_thread")]
-async fn an_image_pull_takes_the_backend_of_the_session() {
-    let fixture = Fixture::live();
-    engine_absent(&fixture, "");
-    let absent = fixture
-        .config_home
-        .join("absent")
-        .join("engine")
-        .display()
-        .to_string();
-    let mentions_engine = |events: &[v1::SandboxEvent]| {
+async fn a_saved_removed_level_refuses_the_start_and_is_never_replaced() {
+    let removed = humanitl_sandbox::REMOVED_BACKEND;
+    let finding = |events: &[v1::SandboxEvent]| {
+        events.iter().find_map(|event| match &event.event {
+            Some(v1::sandbox_event::Event::Diagnostic(found)) if found.code == "SANDBOX_057" => {
+                Some(found.clone())
+            }
+            _ => None,
+        })
+    };
+    let started = |events: &[v1::SandboxEvent]| {
         events.iter().any(|event| {
             matches!(
                 &event.event,
-                Some(v1::sandbox_event::Event::Diagnostic(diagnostic))
-                    if diagnostic.why.contains(&absent)
+                Some(v1::sandbox_event::Event::Status(status))
+                    if status.state == v1::SandboxState::Starting as i32
+                        || status.state == v1::SandboxState::Running as i32
             )
         })
     };
+    let saved = format!("[sandbox]\nbackend = {removed:?}\n");
+    let runtime = "[sandbox.podman]\nruntime = \"krun\"\n".to_owned();
+    let strict = format!("{saved}min_isolation = \"kernel\"\n");
+    for text in [&saved, &runtime, &strict] {
+        let fixture = Fixture::live();
+        fixture.user_config(text);
+        let seen = fixture.run(v1::sandbox_request::Start::default()).await;
+        let found = finding(&seen).unwrap_or_else(|| panic!("{text}: {:?}", codes(&seen)));
+        assert!(found.fix.is_some(), "{found:?}");
+        assert!(failed(&seen) && !started(&seen), "{text}: {seen:?}");
+        let planned = fixture.plan("").await;
+        assert_eq!(planned.state, v1::SandboxState::Failed as i32, "{text}");
 
-    let chosen = pull_events(&fixture, Some(session_plan(&fixture, ENGINE))).await;
-    assert_eq!(chosen.len(), 1, "{chosen:?}");
-    assert!(mentions_engine(&chosen), "{chosen:?}");
-    assert!(
-        !codes(&chosen).contains(&"SANDBOX_048".to_owned()),
-        "{chosen:?}"
-    );
-
-    // Ohne Plan, und mit einem Plan ohne Wahl: das Backend der Einstellung.
-    for plan in [None, Some(session_plan(&fixture, ""))] {
-        let setting = pull_events(&fixture, plan.clone()).await;
-        assert_eq!(setting.len(), 1, "{plan:?}: {setting:?}");
-        assert_eq!(codes(&setting).len(), 1, "{plan:?}: {setting:?}");
-        assert!(!mentions_engine(&setting), "{plan:?}: {setting:?}");
+        // Neu gewählt: Der alte Rest hält nichts mehr auf.
+        let chosen = with_override("sandbox.backend", humanitl_sandbox::PLATFORM_BACKEND_NAME);
+        let seen = fixture.run(chosen).await;
+        assert!(finding(&seen).is_none(), "{text}: {:?}", codes(&seen));
+        assert_eq!(
+            codes(&seen).contains(&"SANDBOX_035".to_owned()),
+            text == &strict,
+            "the floor stays as strict as it was: {:?}",
+            codes(&seen)
+        );
     }
 
-    let unknown = pull_events(&fixture, Some(session_plan(&fixture, "nonsense"))).await;
-    assert_eq!(codes(&unknown), ["CONFIG_003"], "{unknown:?}");
-
-    fixture.project_profile("[config.sandbox]\nmin_isolation = \"kernel\"\n");
-    let below = pull_events(&fixture, Some(session_plan(&fixture, ENGINE))).await;
-    assert_eq!(codes(&below), ["SANDBOX_035"], "{below:?}");
-}
-
-/// Ein Sandbox-Profil, das sich nicht lesen lässt, hält das Ziehen auf wie
-/// den Start (HUM-500): Seine Anforderung an das Backend ist unbekannt, und
-/// das Ziehen nennt den Befund des Profils, statt mit irgendeinem Backend
-/// zu ziehen.
-///
-/// Mutation proof: `pull_backend` mit `ProfileRead::Tolerant` statt
-/// `ProfileRead::Strict` zieht mit der Engine, und die Zusicherung auf den
-/// Befund des Profils scheitert.
-#[cfg(target_os = "linux")]
-#[tokio::test(flavor = "multi_thread")]
-async fn an_unreadable_sandbox_profile_stops_the_pull() {
+    // Aus einem Client, der die Stufe noch kennt.
     let fixture = Fixture::live();
-    let absent = fixture.config_home.join("absent").join("engine");
-    fixture.user_config(&format!(
-        "[sandbox]\nprofile = \"missing\"\n[sandbox.{ENGINE}]\nprogram = {:?}\n",
-        absent.display().to_string()
-    ));
-    let pulled = pull_events(&fixture, Some(session_plan(&fixture, ENGINE))).await;
-    assert_eq!(codes(&pulled), ["CONFIG_001"], "{pulled:?}");
-    assert!(
-        !pulled.iter().any(|event| matches!(
-            &event.event,
-            Some(v1::sandbox_event::Event::Diagnostic(diagnostic))
-                if diagnostic.why.contains(&absent.display().to_string())
-        )),
-        "the engine was asked: {pulled:?}"
-    );
-}
-
-/// Ein Sandbox-Profil, das ein anderes Backend verlangt als die Wahl der
-/// Sitzung, lehnt das Ziehen ab wie den Start (`SANDBOX_036`, HUM-500).
-///
-/// Mutation proof: `pull_backend` mit `AUTO_BACKEND` statt der Anforderung
-/// des Profils fragt die Engine, und die Zusicherung scheitert.
-#[cfg(target_os = "linux")]
-#[tokio::test(flavor = "multi_thread")]
-async fn a_sandbox_profile_requiring_another_backend_refuses_the_pull() {
-    let fixture = Fixture::live();
-    let dir = fixture.config_home.join("humanitl/profiles/sandbox");
-    std::fs::create_dir_all(&dir).expect("the profile directory");
-    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../profiles/sandbox/default.toml");
-    let text = std::fs::read_to_string(shipped).expect("the shipped profile");
-    assert!(text.contains("backend = \"auto\""), "{text}");
-    std::fs::write(
-        dir.join("pinned.toml"),
-        text.replacen(
-            "backend = \"auto\"",
-            &format!("backend = \"{}\"", humanitl_sandbox::PLATFORM_BACKEND_NAME),
-            1,
-        ),
-    )
-    .expect("pinned.toml");
-    let absent = fixture.config_home.join("absent").join("engine");
-    fixture.user_config(&format!(
-        "[sandbox]\nprofile = \"pinned\"\n[sandbox.{ENGINE}]\nprogram = {:?}\n",
-        absent.display().to_string()
-    ));
-    let pulled = pull_events(&fixture, Some(session_plan(&fixture, ENGINE))).await;
-    assert_eq!(codes(&pulled), ["SANDBOX_036"], "{pulled:?}");
+    let seen = fixture.run(with_override("sandbox.backend", removed)).await;
+    assert!(finding(&seen).is_some(), "{:?}", codes(&seen));
+    assert!(failed(&seen) && !started(&seen), "{seen:?}");
 }

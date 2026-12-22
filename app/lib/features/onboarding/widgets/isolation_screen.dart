@@ -11,6 +11,7 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ui/fix_control.dart';
 import '../../../core/ui/isolation_level_cards.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
@@ -26,6 +27,7 @@ class IsolationScreen extends StatelessWidget {
     required this.isolation,
     required this.callbacks,
     this.refusal,
+    this.blocked = false,
     this.busy = false,
     super.key,
   });
@@ -39,6 +41,10 @@ class IsolationScreen extends StatelessWidget {
   /// Why `finish` was refused, as one calm line above the cards (GitHub
   /// #234); null when nothing was refused.
   final Diagnostic? refusal;
+
+  /// True when no level chosen here can replace the removed one (GitHub
+  /// #297): the step of [refusal] stands under it, and "Continue" is off.
+  final bool blocked;
 
   /// True while the flow waits for the background service.
   final bool busy;
@@ -66,7 +72,7 @@ class IsolationScreen extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final IsolationLevel? chosen = _chosen;
-    final VoidCallback? next = chosen == null || busy
+    final VoidCallback? next = chosen == null || busy || blocked
         ? null
         : callbacks.onContinue;
     final Diagnostic? refusal = this.refusal;
@@ -108,6 +114,27 @@ class IsolationScreen extends StatelessWidget {
                   key: const Key('onboarding-isolation-none'),
                   style: tokens.typography.ui13.tinted(tokens.colors.fg1),
                 ),
+              ),
+            ),
+          if (blocked && refusal != null)
+            Padding(
+              padding: EdgeInsets.only(bottom: tokens.spacing.x4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  FixControl(
+                    key: const Key('onboarding-isolation-fix'),
+                    fix: refusal.fix,
+                    diagnosticCode: refusal.code,
+                    wrapText: true,
+                  ),
+                  SizedBox(height: tokens.spacing.x2),
+                  Text(
+                    l10n.onboardingIsolationBlocked,
+                    key: const Key('onboarding-isolation-blocked'),
+                    style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+                  ),
+                ],
               ),
             ),
           if ((refusal != null || noneStarts) && without != null)

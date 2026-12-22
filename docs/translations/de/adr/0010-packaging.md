@@ -116,6 +116,15 @@ Installationsschritt für den Daemon und kommt deshalb zuletzt.
 - Die Deinstallation muss Unit und Binaries wieder entfernen, sonst bleibt ein Dienst
   zurück, der auf einen fehlenden Socket zeigt.
 
+## Nachtrag 2026-12-22: Kein Paket nennt Podman mehr (GitHub #297)
+
+ADR-0031 entfernt das Podman-Backend; das `.deb` empfiehlt `podman` und
+`uidmap` nicht mehr, das RPM empfiehlt `podman` nicht mehr, und das AUR-Paket
+führt es nicht mehr auf. Die Nachträge vom 2026-11-13 bleiben als Geschichte.
+Die vorübergehenden Units des Dienstverwalters des Nutzers, die sie
+eingeführt haben, tragen jetzt die Kernel-Stufe, die Unit des Daemons bleibt
+also so gehärtet, wie sie war.
+
 ## Betroffene Issues
 
 `HUM-053` (Paketierung: `.deb` und AppImage über fastforge, systemd-User-Unit,

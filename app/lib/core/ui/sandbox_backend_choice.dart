@@ -64,7 +64,18 @@ List<HSegmentOption<String>> sandboxBackendOptions(
 /// macOS the daemon lists Seatbelt alone, and a choice between `auto` and
 /// the one backend `auto` means would be no choice. Only the segments hang
 /// on this; the lines of [SandboxBackendLines] stand either way.
-bool offersBackendChoice(SandboxBackendList list) => list.offered.length > 1;
+///
+/// The exception is a [written] value that is neither `auto` nor listed, such
+/// as an isolation level a later version removed (GitHub #297): every start
+/// refuses it, so the one backend there is stays a choice.
+bool offersBackendChoice(SandboxBackendList list, {String written = ''}) =>
+    list.offered.length > 1 ||
+    (list.offered.isNotEmpty &&
+        written.isNotEmpty &&
+        written != FormKeys.sandboxBackendAuto &&
+        list.offered.every(
+          (SandboxBackendInfo backend) => backend.name != written,
+        ));
 
 /// The segments of [sandboxBackendOptions] for [list], as the settings row
 /// and the isolation tab both show them (HUM-560).

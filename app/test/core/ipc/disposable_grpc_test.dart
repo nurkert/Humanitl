@@ -12,6 +12,7 @@ import 'package:humanitl/core/ipc/convert.dart';
 import 'package:humanitl/core/ipc/generated/humanitl/v1/humanitl.pb.dart' as pb;
 import 'package:humanitl/core/ipc/generated/humanitl/v1/humanitl.pbgrpc.dart'
     as pbgrpc;
+import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/ipc/grpc_daemon_client.dart';
 
 /// Eine Änderung je Art, wie der Daemon sie schreibt.
@@ -150,7 +151,7 @@ void main() {
     // `sandbox.backend` in `cli_overrides`; ohne Wahl steht dort nichts.
     test('the start sends the chosen backend as its one override', () async {
       await client
-          .startSandbox(backend: 'podman')
+          .startSandbox(backend: FakeSandboxBackends.kernelBackendName)
           .toList()
           .timeout(const Duration(seconds: 20));
       await client.startSandbox().toList().timeout(const Duration(seconds: 20));
@@ -159,7 +160,7 @@ void main() {
           daemon.requests[0].start.cliOverrides;
       expect(chosen, hasLength(1));
       expect(chosen.single.path, FormKeys.sandboxBackend);
-      expect(chosen.single.value, 'podman');
+      expect(chosen.single.value, FakeSandboxBackends.kernelBackendName);
       expect(daemon.requests[1].start.cliOverrides, isEmpty);
     });
 

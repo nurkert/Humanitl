@@ -42,6 +42,7 @@ class OnboardingFlow extends StatelessWidget {
       isolation: view.isolation,
       callbacks: callbacks,
       refusal: view.refusal,
+      blocked: view.levelBlocked,
       busy: view.busy,
     ),
     OnboardingStep.agents => AgentsScreen(view: view, callbacks: callbacks),

@@ -49,25 +49,12 @@
 //!   `sandbox.min_isolation` (`SANDBOX_035`), eine, die das Sandbox-Profil
 //!   nicht verlangt (`SANDBOX_036`), und eine nicht zugelassene
 //!   (`SANDBOX_048`) ablehnt; jedes zugelassene Backend hält die drei
-//!   Garantien. Die Untergrenze selbst steht seit HUM-489 auf der Liste
+//!   Garantien. `humanitl run` schickt auch die Wahl aus der Umgebung des
+//!   Aufrufs (`HUMANITL_SANDBOX__BACKEND`) über diese Liste; hier ist sie ein
+//!   Wert der Kommandozeile wie ein Flag. Die entfallene Stufe mit Podman
+//!   lehnt [`SessionResolver::resolve`] aus jeder Ebene mit `SANDBOX_057` ab
+//!   (GitHub #297). Die Untergrenze selbst steht seit HUM-489 auf der Liste
 //!   (unten), und über alle Ebenen gilt dort ohnehin der strengste Wert.
-//! - `sandbox.podman.runtime` (HUM-432, `--podman-runtime`) wählt die
-//!   Laufzeit unter Podman und damit die Stufe; seit HUM-464 gibt es nur
-//!   noch `podman/crun`, die Kernel-Stufe ist ein eigenes Backend, und den
-//!   früheren Wert lehnt schon das Laden mit `CONFIG_023` ab.
-//!   [`humanitl_sandbox::choose_backend`] misst die Stufe an der Untergrenze
-//!   und an der Zulassung, und jede zugelassene Stufe hält die drei
-//!   Garantien. Die Stufe schützen Untergrenze und Zulassung, nicht die
-//!   Richtung des Wunsches: Ohne Untergrenze kann der Wunsch das Backend aus
-//!   `config.toml` auch gegen eines mit schwächerer Stufe tauschen. Eine
-//!   gewünschte Laufzeit ohne Podman lehnt
-//!   [`SessionResolver::resolve`] mit `SANDBOX_034` ab
-//!   ([`humanitl_sandbox::runtime_fits_backend`]). `humanitl run` schickt
-//!   auch die Wahl aus der Umgebung des Aufrufs (`HUMANITL_SANDBOX__BACKEND`,
-//!   `HUMANITL_SANDBOX__PODMAN__RUNTIME`) über diese Liste; hier ist sie ein
-//!   Wert der Kommandozeile wie ein Flag. Die übrigen Schlüssel von
-//!   `sandbox.podman` bestimmen Programm, Wurzel und Grenzen und bleiben
-//!   gesperrt.
 //! - `sandbox.min_isolation` (HUM-489, `--sandbox-min-isolation`) hebt die
 //!   Untergrenze der Isolation für diese Sitzung. Er vergrößert nichts: Beim
 //!   Mischen der Ebenen gewinnt für diesen Schlüssel der strengste Wert, nicht
@@ -130,7 +117,6 @@ pub const SESSION_OVERRIDE_KEYS: &[&str] = &[
     "llm.endpoint",
     "hold.timeout_secs",
     SANDBOX_BACKEND_KEY,
-    "sandbox.podman.runtime",
     SANDBOX_MIN_ISOLATION_KEY,
     AGENT_ADAPTER_KEY,
     LLM_CLOUD_KEY,
@@ -261,6 +247,7 @@ impl SessionResolver {
                     profiles: Vec::new(),
                     diagnostics: Vec::new(),
                     beneath: std::collections::BTreeMap::new(),
+                    removed_runtime: None,
                 },
             )
         }
@@ -320,15 +307,12 @@ impl SessionResolver {
     /// `CONFIG_003` für einen Pfad außerhalb von [`SESSION_OVERRIDE_KEYS`]
     /// und für einen Wert außerhalb seines Bereichs, `CONFIG_001` für ein
     /// Profil, das es nicht gibt, `CONFIG_002` für einen unbekannten
-    /// Schlüssel, `SANDBOX_034` für eine gewünschte Laufzeit ohne Podman.
+    /// Schlüssel, `SANDBOX_057` für die entfallene Isolationsstufe.
     pub fn resolve(&self, request: &SessionRequest) -> Result<Resolved, Diagnostic> {
         let resolved = self.resolve_unchecked(request)?;
-        // Eine Laufzeit, die dieser Lauf wünscht, bei einem Backend ohne
-        // Laufzeiten: kein stiller Start mit einer anderen Stufe (HUM-432).
-        humanitl_sandbox::runtime_fits_backend(
-            &resolved.config.sandbox,
-            resolved.origin("sandbox.podman.runtime"),
-        )?;
+        // Eine Wahl der entfallenen Stufe, gleich aus welcher Ebene: kein
+        // stiller Start mit einer anderen (GitHub #297).
+        humanitl_sandbox::refuse_removed_level(&resolved)?;
         // Ein Projekt, ein Profil oder der Lauf nennt einen Server, den es
         // nicht gibt: Die Sitzung startet nicht, statt still `llm.active` zu
         // nehmen (HUM-400).
@@ -893,27 +877,28 @@ mod tests {
         // vergrößert.
         assert_eq!(
             SESSION_OVERRIDE_KEYS.len(),
-            7,
+            6,
             "a client sets llm.endpoint, hold.timeout_secs, sandbox.backend, \
-             sandbox.podman.runtime, sandbox.min_isolation, agent.adapter and llm.cloud, and \
-             nothing else: {SESSION_OVERRIDE_KEYS:?}"
+             sandbox.min_isolation, agent.adapter and llm.cloud, and nothing else: {SESSION_OVERRIDE_KEYS:?}"
         );
         for key in SESSION_OVERRIDE_KEYS {
             assert!(check_override_key(key).is_ok(), "{key} should be allowed");
         }
         // Genau die Schlüssel, mit denen ein Client die Sandbox aufmachen
         // würde. Jeder einzelne ist ein eigener Weg hinaus. Die Einstellungen
-        // von Podman außer der Laufzeit gehören dazu (HUM-432): Ein Wunsch
-        // über den Start bestimmte sonst Programm, Wurzel und Grenzen von
-        // Podman. Die Untergrenze der Isolation steht seit HUM-489 auf der
-        // Liste; dass ein Wunsch sie nur hebt, prüft
+        // der Kernel-Stufe gehören dazu: Ein Wunsch über den Start bestimmte
+        // sonst ihre Programme und Grenzen. Die Untergrenze der Isolation
+        // steht seit HUM-489 auf der Liste; dass ein Wunsch sie nur hebt, prüft
         // `a_session_floor_only_raises`. Der Adapter steht seit #8 darauf,
         // der Befehl des Agenten nie.
+        let of_backend = |backend: &str, key: &str| format!("sandbox.{backend}.{key}");
+        let kernel_program = of_backend(humanitl_sandbox::VM_BACKEND, "kernel");
+        let kernel_memory = of_backend(humanitl_sandbox::VM_BACKEND, "memory_mib");
+        let removed_runtime = of_backend(humanitl_sandbox::REMOVED_BACKEND, "runtime");
         for key in [
-            "sandbox.podman.program",
-            "sandbox.podman.rootfs",
-            "sandbox.podman.image",
-            "sandbox.podman.memory_mib",
+            kernel_program.as_str(),
+            kernel_memory.as_str(),
+            removed_runtime.as_str(),
             "sandbox.profile",
             "sandbox.work_dir",
             "sandbox.env",

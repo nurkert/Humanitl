@@ -1252,8 +1252,6 @@ fn handle(ctx: &Context, event: v1::SandboxEvent, minor: u32) -> Option<Failure>
         Event::Exit(_)
         | Event::Retire(_)
         | Event::ChangesOutcome(_)
-        | Event::ImagePulled(_)
-        | Event::ImagePullCancelled(_)
         | Event::CloudInferenceAcknowledged(_)
         | Event::CloudInferenceCheck(_) => None,
     }
@@ -1512,15 +1510,42 @@ fn refuse_terminal_ask(config: &Config, args: &RunArgs, on_terminal: bool) -> Re
 /// # Errors
 ///
 /// `CLI_004` aus [`floor_reaches_the_daemon`], wenn der Daemon `minor` zu alt
-/// für die Untergrenze ist.
+/// für die Untergrenze ist; `SANDBOX_057` aus [`refuse_the_removed_level`].
 fn session_overrides(
     ctx: &Context,
     resolved: &Resolved,
     minor: u32,
 ) -> Result<Vec<v1::sandbox_request::CliOverride>, Failure> {
+    refuse_the_removed_level(ctx, resolved)?;
     let overrides = floor_reaches_the_daemon(client_overrides(ctx, resolved), minor)?;
     agent_reaches_the_daemon(&overrides, minor)?;
     Ok(overrides)
+}
+
+/// Lehnt eine Wahl der entfallenen Isolationsstufe ab, die nur der Client
+/// sieht (GitHub #297): eine Laufzeit von ihr in seiner Umgebung, für die es
+/// keinen Schlüssel mehr gibt, der zum Daemon reiste, `sandbox.backend` aus
+/// derselben Umgebung, das als Wert der Kommandozeile zum Daemon reiste
+/// ([`environment_backend_choice`]) und dort seine Variable verlöre, und jede
+/// in einer Datei aus `--config`. Ein `--backend` liegt über der Umgebung und
+/// gewinnt. Jede andere lehnt der Daemon selbst ab; er kennt auch die Wahl des
+/// Projekts, die darüber liegt.
+///
+/// # Errors
+///
+/// `SANDBOX_057`.
+pub(crate) fn refuse_the_removed_level(ctx: &Context, resolved: &Resolved) -> Result<(), Failure> {
+    let variable =
+        |origin: &humanitl_config::Origin| matches!(origin, humanitl_config::Origin::Env(_));
+    let from_environment = resolved.origin("sandbox.backend").is_some_and(variable)
+        || resolved
+            .removed_runtime
+            .as_ref()
+            .is_some_and(|runtime| variable(&runtime.origin));
+    if from_environment || ctx.config_file.is_some() {
+        humanitl_sandbox::refuse_removed_level(resolved).map_err(Failure::new)?;
+    }
+    Ok(())
 }
 
 /// Die Werte der Sitzung, die dieser Aufruf einem Start schicken würde, ohne
@@ -1604,10 +1629,10 @@ fn merge_overrides(
                 && path != LLM_CLOUD_KEY
         })
         .collect();
-    for (path, value) in environment_backend_choice(resolved) {
-        if !pairs.iter().any(|(given, _)| *given == path) {
-            pairs.push((path, value));
-        }
+    if let Some((path, value)) = environment_backend_choice(resolved)
+        && !pairs.iter().any(|(given, _)| *given == path)
+    {
+        pairs.push((path, value));
     }
     pairs
         .into_iter()
@@ -1615,44 +1640,23 @@ fn merge_overrides(
         .collect()
 }
 
-/// Das Backend, das dieser Aufruf als `sandbox.backend` in
-/// `Start.cli_overrides` schicken würde: `--backend` vor
-/// `HUMANITL_SANDBOX__BACKEND`, `None` ohne beides (HUM-500). So wählt
-/// `humanitl sandbox image pull` dasselbe Backend wie `humanitl run`.
-pub(crate) fn session_backend(
-    cli_pairs: Vec<(String, String)>,
-    resolved: &Resolved,
-) -> Option<String> {
-    merge_overrides(cli_pairs, resolved)
-        .into_iter()
-        .find(|pair| pair.path == "sandbox.backend")
-        .map(|pair| pair.value)
-}
-
-/// `sandbox.backend` und `sandbox.podman.runtime`, wo sie in der Auflösung
-/// dieses Aufrufs aus der Umgebung kommen (`HUMANITL_SANDBOX__BACKEND`,
-/// `HUMANITL_SANDBOX__PODMAN__RUNTIME`, HUM-432). Die Untergrenze aus der
+/// `sandbox.backend`, wo es in der Auflösung dieses Aufrufs aus der Umgebung
+/// kommt (`HUMANITL_SANDBOX__BACKEND`, HUM-432). Die Untergrenze aus der
 /// Umgebung reist über [`client_floor`].
 ///
 /// Der Daemon läuft mit seiner eigenen Umgebung, meist als Nutzer-Unit ohne
-/// diese Variablen. Bliebe die Wahl hier, startete er still sein Backend
-/// statt des gewünschten, und ein `SANDBOX_034` oder `SANDBOX_048` fiele
+/// diese Variable. Bliebe die Wahl hier, startete er still sein Backend
+/// statt des gewünschten, und ein `SANDBOX_048` oder `SANDBOX_057` fiele
 /// unter den Tisch. Über `cli_overrides` kommt sie als Wert der
-/// Kommandozeile an, und der Daemon prüft sie wie ein Flag:
-/// Untergrenze, Zulassung und `runtime_fits_backend`.
-fn environment_backend_choice(resolved: &Resolved) -> Vec<(String, String)> {
-    let sandbox = &resolved.config.sandbox;
-    [
+/// Kommandozeile an, und der Daemon prüft sie wie ein Flag.
+fn environment_backend_choice(resolved: &Resolved) -> Option<(String, String)> {
+    const KEY: &str = "sandbox.backend";
+    matches!(resolved.origin(KEY), Some(humanitl_config::Origin::Env(_))).then(|| {
         (
-            "sandbox.backend",
-            humanitl_sandbox::backend_name(sandbox.backend),
-        ),
-        ("sandbox.podman.runtime", sandbox.podman.runtime.as_str()),
-    ]
-    .into_iter()
-    .filter(|(path, _)| matches!(resolved.origin(path), Some(humanitl_config::Origin::Env(_))))
-    .map(|(path, value)| (path.to_owned(), value.to_owned()))
-    .collect()
+            KEY.to_owned(),
+            humanitl_sandbox::backend_name(resolved.config.sandbox.backend).to_owned(),
+        )
+    })
 }
 
 /// Ab dieser Minor nimmt der Daemon `sandbox.min_isolation` in
@@ -2393,7 +2397,7 @@ mod tests {
     /// Start, als Wert der Kommandozeile, und ein Flag gewinnt über sie
     /// (HUM-432). Ein Daemon, der ohne diese Variablen läuft, lehnt dann ab,
     /// was der Client verlangt hat, statt still sein Backend zu starten:
-    /// `SANDBOX_034` für eine Laufzeit ohne Podman, `SANDBOX_048` für Podman.
+    /// `SANDBOX_057` für die entfallene Stufe (GitHub #297).
     #[test]
     fn the_backend_choice_of_the_client_environment_reaches_the_daemon() {
         use humanitl_ipc::session::{SessionRequest, SessionResolver};
@@ -2432,25 +2436,27 @@ mod tests {
             })
         };
 
-        let runtime = client(&[("HUMANITL_SANDBOX__PODMAN__RUNTIME", "crun")]);
-        let sent = super::merge_overrides(Vec::new(), &runtime);
+        let vm = humanitl_sandbox::VM_BACKEND;
+        let backend = client(&[("HUMANITL_SANDBOX__BACKEND", vm)]);
+        let sent = super::merge_overrides(Vec::new(), &backend);
         assert_eq!(sent.len(), 1, "{sent:?}");
         assert_eq!(
             (sent[0].path.as_str(), sent[0].value.as_str()),
-            ("sandbox.podman.runtime", "crun")
+            ("sandbox.backend", vm)
         );
-        let refused = start(sent).expect_err("a runtime without podman");
-        assert_eq!(refused.code.as_str(), "SANDBOX_034", "{}", refused.why);
-
-        let backend = client(&[("HUMANITL_SANDBOX__BACKEND", "podman")]);
-        let sent = super::merge_overrides(Vec::new(), &backend);
         let resolved = start(sent).expect("the wish resolves");
-        let chosen = humanitl_sandbox::choose_backend(
-            &resolved.config.sandbox,
-            humanitl_sandbox::AUTO_BACKEND,
-        )
-        .expect("the shared stage is admitted (HUM-448)");
-        assert_eq!(chosen.name, humanitl_sandbox::PODMAN_BACKEND);
+        assert_eq!(
+            humanitl_sandbox::backend_name(resolved.config.sandbox.backend),
+            vm
+        );
+
+        let removed = client(&[(
+            "HUMANITL_SANDBOX__BACKEND",
+            humanitl_sandbox::REMOVED_BACKEND,
+        )]);
+        let refused = start(super::merge_overrides(Vec::new(), &removed))
+            .expect_err("the removed level never starts as another one");
+        assert_eq!(refused.code.as_str(), "SANDBOX_057", "{}", refused.why);
 
         // Ein Flag gewinnt über die Umgebung, und nichts kommt doppelt.
         let sent = super::merge_overrides(
@@ -2461,7 +2467,6 @@ mod tests {
         assert_eq!(sent[0].value, "auto");
         // Ohne Variable reist nichts mit, was der Daemon nicht ohnehin hat.
         assert!(super::merge_overrides(Vec::new(), &client(&[])).is_empty());
-        assert!(SESSION_OVERRIDE_KEYS.contains(&"sandbox.podman.runtime"));
     }
 
     /// The environment of client and daemon in `home`, the client's with

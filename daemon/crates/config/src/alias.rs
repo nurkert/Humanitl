@@ -134,6 +134,23 @@ impl Retired {
     }
 }
 
+/// Das Issue, das die Isolationsstufe mit Podman entfernt hat.
+const REMOVED_ENGINE_SINCE: &str = "GitHub #297";
+
+/// Warum ihre Einstellungen weg sind; derselbe Satz für jeden Schlüssel.
+const REMOVED_ENGINE_WHY: &str =
+    "it tuned the Podman isolation level, which this version no longer has";
+
+/// Der entfallene Schlüssel, der eine Stufe verlangen konnte: Eine Laufzeit
+/// aus Umgebung oder Kommandozeile hielt den Start an, wenn das Backend nicht
+/// dazu passte (HUM-432), und [`REMOVED_KERNEL_RUNTIME`] verlangte aus jeder
+/// Ebene einen eigenen Kern (HUM-464). [`crate::Resolved::removed_runtime`]
+/// hält einen solchen Rest fest.
+pub(crate) const REMOVED_RUNTIME: &str = "sandbox.podman.runtime";
+
+/// Der Wert von [`REMOVED_RUNTIME`], der einen eigenen Gastkern verlangte.
+pub(crate) const REMOVED_KERNEL_RUNTIME: &str = "krun";
+
 /// Alle entfallenen Pfade, sortiert.
 ///
 /// Wer einen Schlüssel entfernt, hängt hier eine Zeile an. Ohne sie wird aus
@@ -156,6 +173,54 @@ pub static RETIRED: &[Retired] = &[
         path: "limits.idle_timeout_secs",
         since: "HUM-101",
         why: "it described the same span as limits.header_timeout_secs, the one idle clock of the connection to the agent",
+        shape: RetiredShape::Scalar,
+    },
+    Retired {
+        path: "sandbox.podman.cpus",
+        since: REMOVED_ENGINE_SINCE,
+        why: REMOVED_ENGINE_WHY,
+        shape: RetiredShape::Scalar,
+    },
+    Retired {
+        path: "sandbox.podman.image",
+        since: REMOVED_ENGINE_SINCE,
+        why: REMOVED_ENGINE_WHY,
+        shape: RetiredShape::Scalar,
+    },
+    Retired {
+        path: "sandbox.podman.memory_mib",
+        since: REMOVED_ENGINE_SINCE,
+        why: REMOVED_ENGINE_WHY,
+        shape: RetiredShape::Scalar,
+    },
+    Retired {
+        path: "sandbox.podman.pids_limit",
+        since: REMOVED_ENGINE_SINCE,
+        why: REMOVED_ENGINE_WHY,
+        shape: RetiredShape::Scalar,
+    },
+    Retired {
+        path: "sandbox.podman.program",
+        since: REMOVED_ENGINE_SINCE,
+        why: REMOVED_ENGINE_WHY,
+        shape: RetiredShape::Scalar,
+    },
+    Retired {
+        path: "sandbox.podman.rootfs",
+        since: REMOVED_ENGINE_SINCE,
+        why: REMOVED_ENGINE_WHY,
+        shape: RetiredShape::Scalar,
+    },
+    Retired {
+        path: "sandbox.podman.runtime",
+        since: REMOVED_ENGINE_SINCE,
+        why: REMOVED_ENGINE_WHY,
+        shape: RetiredShape::Scalar,
+    },
+    Retired {
+        path: "sandbox.podman.start_timeout_secs",
+        since: REMOVED_ENGINE_SINCE,
+        why: REMOVED_ENGINE_WHY,
         shape: RetiredShape::Scalar,
     },
     Retired {

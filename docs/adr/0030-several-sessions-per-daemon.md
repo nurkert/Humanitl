@@ -170,10 +170,8 @@ isolation level, resolved through all setting levels at its start, with
 
 - bubblewrap: one `bwrap` with its own namespaces, its own runtime directory
   and its own socket file;
-- Podman: one container in its own transient unit `humanitl-*` of the
-  user's service manager, with a unit and container name unique per
-  sandbox;
-- QEMU: one micro-VM with its own vsock device process, group and door, the
+- QEMU: one micro-VM in its own transient unit `humanitl-*` of the user's
+  service manager, with a unit name unique per sandbox and its own vsock device process, group and door, the
   door forwarding to that session's socket; the cap of 64 connections stays
   per session;
 - Seatbelt on macOS: one generated profile per session that names only its

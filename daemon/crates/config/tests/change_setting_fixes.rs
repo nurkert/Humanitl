@@ -99,9 +99,10 @@ const SITES: &[Site] = &[
     },
     Site {
         file: "crates/config/src/load.rs",
-        body: "key: BACKEND.to_owned(), value: KERNEL_LEVEL_BACKEND.to_owned(),",
+        body: "key: path.to_owned(), value: backend_text(SandboxBackendName::platform()),",
         samples: &[("sandbox.backend", ANY_ALLOWED)],
-        why: "Konstanten",
+        why: "der einzige Schlüssel mit entfallenen Werten (retired_values), mit dem Backend des \
+              Systems beim Namen",
     },
     Site {
         file: "crates/findings/src/decode.rs",
@@ -127,6 +128,18 @@ const SITES: &[Site] = &[
         body: "key: \"sandbox.backend\".to_owned(), value: required.to_owned(),",
         samples: &[("sandbox.backend", ANY_ALLOWED)],
         why: "das Backend, das ein Profil verlangt, nur wenn es zugelassen ist",
+    },
+    Site {
+        file: "crates/sandbox/src/removed_level.rs",
+        body: "key: BACKEND_KEY.to_owned(), value: value.to_owned(),",
+        samples: &[("sandbox.backend", ANY_ALLOWED)],
+        why: "das Backend des Systems oder die Kernel-Stufe, statt der entfallenen (GitHub #297)",
+    },
+    Site {
+        file: "crates/sandbox/src/removed_level.rs",
+        body: "key: \"sandbox.profile\".to_owned(), value: \"default\".to_owned(),",
+        samples: &[("sandbox.profile", "default")],
+        why: "das mitgelieferte Sandbox-Profil",
     },
     Site {
         file: "crates/sandbox/src/agent/common.rs",

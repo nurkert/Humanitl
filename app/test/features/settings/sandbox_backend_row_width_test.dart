@@ -1,7 +1,7 @@
 // Grund und Befehl eines fehlenden Backends in voller Breite (HUM-494).
 //
-// Mit vier Segmenten (automatisch, das Backend des Systems, die Container-Engine und das
-// VM-Backend) blieb der Textspalte neben der Wahl etwa ein Drittel der Zeile:
+// Mit vier Segmenten (automatisch, das Backend des Systems, ein erfundenes
+// zweites und das VM-Backend) blieb der Textspalte neben der Wahl etwa ein Drittel der Zeile:
 // Der Grund einer fehlenden Voraussetzung lief über ein Dutzend Zeilen, der
 // Befehl zum Kopieren neben seinem Knopf schrumpfte auf einen Streifen. Seit
 // HUM-494 stehen die Zeilen der Backends unter Hilfe und Wahl, so breit wie
@@ -42,51 +42,47 @@ const String longCommand =
 
 const String kernel = FakeSandboxBackends.kernelBackendName;
 
-/// Die Container-Engine, wie sie die Liste des Fakes nennt; ihr Name steht
-/// so nur an einer Stelle der App (HUM-145).
-final String engine =
-    FakeSandboxBackends.defaultSandboxBackends.backends[1].name;
+/// Ein erfundenes weiteres Backend: Die Zeile urteilt über keinen Namen, und
+/// ein weiteres Segment macht den Platz so eng, wie er werden kann.
+const String engine = 'engine';
 
-/// Das Backend des Systems, die Container-Engine ohne Programm und das VM-Backend ohne
+/// Das Backend des Systems, das erfundene ohne Programm und das VM-Backend ohne
 /// Zugriff auf das KVM-Gerät: vier Segmente, zwei Gründe mit Befehl. Mit
 /// [kernelCommand] trägt der Grund des VM-Backends diesen Befehl.
-FakeDaemonClient client({String? kernelCommand}) =>
-    everything()
-      ..sandboxBackendList = SandboxBackendList(
-        minIsolation: IsolationLevel.namespaces,
-        backends: <SandboxBackendInfo>[
-          FakeSandboxBackends.defaultSandboxBackends.backends.first,
-          SandboxBackendInfo(
-            name: engine,
-            isolation: IsolationLevel.namespaces,
-            diagnostics: <Diagnostic>[
-              Diagnostic(
-                code: 'SANDBOX_034',
-                severity: Severity.blocking,
-                why: 'the container engine was not found on PATH.',
-                fix: FixAction.copyCommand(
-                  command: 'sudo apt install container-engine',
-                ),
-              ),
-            ],
+FakeDaemonClient client({String? kernelCommand}) => everything()
+  ..sandboxBackendList = SandboxBackendList(
+    minIsolation: IsolationLevel.namespaces,
+    backends: <SandboxBackendInfo>[
+      FakeSandboxBackends.defaultSandboxBackends.backends.first,
+      const SandboxBackendInfo(
+        name: engine,
+        isolation: IsolationLevel.namespaces,
+        diagnostics: <Diagnostic>[
+          Diagnostic(
+            code: 'SANDBOX_034',
+            severity: Severity.blocking,
+            why: 'the engine was not found on PATH.',
+            fix: FixAction.copyCommand(command: 'sudo apt install some-engine'),
           ),
-          if (kernelCommand == null)
-            FakeSandboxBackends.kernelBackendUnavailable
-          else
-            SandboxBackendInfo(
-              name: kernel,
-              isolation: IsolationLevel.kernel,
-              diagnostics: <Diagnostic>[
-                Diagnostic(
-                  code: FakeSandboxBackends.kernelPrerequisiteMissing.code,
-                  severity: Severity.blocking,
-                  why: FakeSandboxBackends.kernelPrerequisiteMissing.why,
-                  fix: FixAction.copyCommand(command: kernelCommand),
-                ),
-              ],
-            ),
         ],
-      );
+      ),
+      if (kernelCommand == null)
+        FakeSandboxBackends.kernelBackendUnavailable
+      else
+        SandboxBackendInfo(
+          name: kernel,
+          isolation: IsolationLevel.kernel,
+          diagnostics: <Diagnostic>[
+            Diagnostic(
+              code: FakeSandboxBackends.kernelPrerequisiteMissing.code,
+              severity: Severity.blocking,
+              why: FakeSandboxBackends.kernelPrerequisiteMissing.why,
+              fix: FixAction.copyCommand(command: kernelCommand),
+            ),
+          ],
+        ),
+    ],
+  );
 
 double widthOf(WidgetTester tester, Finder finder) =>
     tester.renderObject<RenderBox>(finder).size.width;

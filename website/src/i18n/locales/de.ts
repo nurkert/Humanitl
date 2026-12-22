@@ -512,11 +512,11 @@ const de = {
       steps: [
         {
           title: 'Im Kasten',
-          text: 'Der Agent schickt eine Anfrage. Unter Linux läuft er standardmäßig in bubblewrap mit `--unshare-all`: eigene Namespaces für user, pid, net, ipc, uts und cgroup. Wählst du stattdessen Podman, läuft er in rootless Podman mit `crun`: dieselben Namespaces, dieselbe Isolationsstufe, dieselben drei Garantien. `HTTP_PROXY`, `HTTPS_PROXY` und `ALL_PROXY` zeigen auf `127.0.0.1:3128`, `NO_PROXY` ist leer.',
+          text: 'Der Agent schickt eine Anfrage. Unter Linux läuft er standardmäßig in bubblewrap mit `--unshare-all`: eigene Namespaces für user, pid, net, ipc, uts und cgroup. Wer mehr will, wählt „Eigener Kernel“: eine Micro-VM mit eigenem Kernel, für die dieselben drei Garantien gelten. `HTTP_PROXY`, `HTTPS_PROXY` und `ALL_PROXY` zeigen auf `127.0.0.1:3128`, `NO_PROXY` ist leer.',
           mono: 'POST https://api.github.com/…',
           src: [
             { label: 'SECURITY.md §3', href: '/docs/security/#3-guarantee-2-exactly-one-door' },
-            { label: 'SECURITY.md §13', href: '/docs/security/#13-linux-podman' },
+            { label: 'SECURITY.md §14', href: '/docs/security/#14-linux-qemu-micro-vm-own-kernel' },
           ],
         },
         {
@@ -598,7 +598,7 @@ const de = {
         {
           title: 'Keine Netzwerkschnittstelle. Der Verkehr hat kein Ziel.',
           mechanism:
-            'Ein leerer Netz-Namespace, der nur `lo` enthält. Unter bubblewrap `--cap-drop ALL` und `--disable-userns`, unter Podman `--network=none`, `--cap-drop=all` und `no-new-privileges`: kein `CAP_NET_ADMIN`, kein neues Gerät. Auch abstrakte Unix-Sockets bleiben im leeren Namespace.',
+            'Ein leerer Netz-Namespace, der nur `lo` enthält. Mit `--cap-drop ALL` und `--disable-userns` gibt es kein `CAP_NET_ADMIN`, kein neues Gerät. Auch abstrakte Unix-Sockets bleiben im leeren Namespace.',
           manual: ['nur lo', 'leer', 'nur Kopfzeile', '`Current: =`'],
           note: '',
           mac: 'Hier lautet der Satz „kein Weg nach draußen“. Die Interfaces existieren, aber das Profil lässt `connect`, `bind` und `sendto` mit `EPERM` enden, außer zur Tür. Eine Namensauflösung gibt es nicht. Gemessen: TCP zu einer öffentlichen IPv4- und einer IPv6-Adresse sowie ein UDP-Datagramm, alle verweigert.',
@@ -611,7 +611,7 @@ const de = {
         {
           title: 'Genau eine Tür: ein Socket, der zu Humanitl führt.',
           mechanism:
-            'Eingebunden wird die Socket-Datei, nie ihr Verzeichnis. Alles Weitere steht auf einer Positivliste; eine Sperrliste weist `$XDG_RUNTIME_DIR`, `/run`, `/home`, `~/.ssh`, X11, Wayland, D-Bus und Docker mit `SANDBOX_006` ab. Es gibt kein `/etc/resolv.conf`, und unter bubblewrap sind Projektordner und Zusatz-Mounts per Deskriptor festgenagelt. Podman bindet über den Pfad ein. Der Shim vergleicht nach dem Einhängen Gerät und Inode; ein vertauschter Ordner lässt den Start mit `SANDBOX_042` scheitern, bevor der Agent überhaupt startet.',
+            'Eingebunden wird die Socket-Datei, nie ihr Verzeichnis. Alles Weitere steht auf einer Positivliste; eine Sperrliste weist `$XDG_RUNTIME_DIR`, `/run`, `/home`, `~/.ssh`, X11, Wayland, D-Bus und Docker mit `SANDBOX_006` ab. Es gibt kein `/etc/resolv.conf`, und Projektordner und Zusatz-Mounts sind per Deskriptor festgenagelt. Der Shim vergleicht zusätzlich nach dem Einhängen Gerät und Inode; ein vertauschter Ordner lässt den Start mit `SANDBOX_042` scheitern, bevor der Agent überhaupt startet.',
           manual: ['genau eine Zeile: `/run/humanitl/proxy.sock`', '`sandbox`'],
           note: '`-xtype s`, weil bwrap den Socket über eine leere Datei bindet; kein `-xdev`, weil `/work`, `/tmp`, `/dev/shm` und `/home/agent` eigene Mounts sind.',
           mac: 'Erlaubt sind der Proxy-Socket des Daemons, der Loopback-Port der Sitzung und ein zweiter, zufälliger Port für den eigenen Server des Agenten. Gemessen: Die Tür antwortet, `/var/run/syslog` und ein fremder Loopback-Port nicht.',

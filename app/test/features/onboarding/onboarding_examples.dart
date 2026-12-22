@@ -14,7 +14,6 @@ final SandboxBackendList linuxWithoutKernel = SandboxBackendList(
   autoBackend: DoctorCheckId.sandboxTool,
   backends: <SandboxBackendInfo>[
     FakeSandboxBackends.defaultSandboxBackends.backends[0],
-    FakeSandboxBackends.defaultSandboxBackends.backends[1],
     FakeSandboxBackends.kernelBackendUnavailable,
   ],
 );

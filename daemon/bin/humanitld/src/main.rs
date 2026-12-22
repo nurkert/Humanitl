@@ -407,7 +407,7 @@ async fn run_daemon(cli: &Cli, passed: Option<systemd::Passed>) -> Result<(), Di
         "proxy session started"
     );
 
-    sweep_disposable_layers(&xdg, &config.sandbox);
+    sweep_disposable_layers(&xdg);
 
     // Der Dienst bleibt hier greifbar: Der Abschied unten braucht ihn, um die
     // Sandbox zu beenden, bevor der Daemon selbst geht (HUM-142). Er ist
@@ -2748,8 +2748,8 @@ fn shutdown_signal() -> impl Future<Output = &'static str> + Send + 'static {
 ///
 /// Davor die Sandboxen einer früheren Sitzung, die außerhalb der Prozesse des
 /// Daemons lebten ([`sweep_left_sandboxes`]).
-fn sweep_disposable_layers(paths: &XdgPaths, sandbox: &humanitl_config::SandboxRef) {
-    sweep_left_sandboxes(paths, sandbox);
+fn sweep_disposable_layers(paths: &XdgPaths) {
+    sweep_left_sandboxes(paths);
     let swept = humanitl_sandbox::disposable::sweep(&paths.runtime_dir().path);
     if swept.removed > 0 {
         tracing::warn!(
@@ -2770,10 +2770,10 @@ fn sweep_disposable_layers(paths: &XdgPaths, sandbox: &humanitl_config::SandboxR
 /// Die Bestandsaufnahme läuft hier, begrenzt, bevor der Daemon einen Start
 /// annimmt; das Entfernen genau dieser läuft in einem eigenen Faden, und
 /// jeder Fund ist eine Warnung mit `SANDBOX_041`.
-fn sweep_left_sandboxes(paths: &XdgPaths, sandbox: &humanitl_config::SandboxRef) {
+fn sweep_left_sandboxes(paths: &XdgPaths) {
     // Die Bestandsaufnahme jetzt, bevor der Daemon einen Start annimmt; das
     // Entfernen nimmt nur, was sie fand, und darf deshalb nebenher laufen.
-    let left = humanitl_sandbox::LeftSandboxes::find(paths, sandbox);
+    let left = humanitl_sandbox::LeftSandboxes::find(paths);
     let spawned = std::thread::Builder::new()
         .name("sandbox-sweep".to_owned())
         .spawn(move || {
@@ -3112,6 +3112,7 @@ mod tests {
             config,
             origins: std::collections::BTreeMap::new(),
             beneath: std::collections::BTreeMap::new(),
+            removed_runtime: None,
             profiles: Vec::new(),
             diagnostics: Vec::new(),
         };

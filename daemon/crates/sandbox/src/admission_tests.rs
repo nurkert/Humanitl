@@ -36,15 +36,6 @@ use crate::{ADMITTED_BACKENDS, Backend, backend_name, choose_backend};
 struct Stage {
     backend: SandboxBackendName,
     name: String,
-    /// Hat die Stufe eine Laufzeit, ist sie die der Container-Engine.
-    #[cfg_attr(
-        target_os = "macos",
-        allow(
-            dead_code,
-            reason = "nur der Listen-Test liest es, unter macOS ohne Engine"
-        )
-    )]
-    has_runtime: bool,
 }
 
 /// Die Gruppe `sandbox` mit diesem Backend, ohne Untergrenze.
@@ -56,20 +47,24 @@ fn sandbox(backend: SandboxBackendName) -> SandboxRef {
     }
 }
 
-/// Jede Stufe, die ein Name des Schemas außer `auto` wählt, mit der vollen
-/// Liste der Zulassung. Jede steht in der Liste: Sonst wäre die Wahl schon
+/// Jede Stufe, die ein Name des Schemas außer `auto` und der entfallenen Stufe
+/// (GitHub #297) wählt, mit der vollen Liste der Zulassung. Jede steht in der Liste: Sonst wäre die Wahl schon
 /// hier gescheitert.
 fn stages() -> Vec<Stage> {
     let stages: Vec<Stage> = SandboxBackendName::ALL
         .into_iter()
-        .filter(|&backend| backend != SandboxBackendName::Auto)
+        .filter(|&backend| {
+            !matches!(
+                backend,
+                SandboxBackendName::Auto | SandboxBackendName::Removed
+            )
+        })
         .map(|backend| {
             let choice = choose_backend(&sandbox(backend), "auto")
                 .unwrap_or_else(|err| panic!("{backend:?}: {}: {}", err.code, err.why));
             Stage {
                 backend,
-                name: choice.stage().into_owned(),
-                has_runtime: choice.runtime.is_some(),
+                name: choice.name.to_owned(),
             }
         })
         .collect();
@@ -206,45 +201,26 @@ fn a_profile_requiring_an_unadmitted_backend_offers_no_button_to_it() {
 }
 
 /// Die Liste der Backends nennt eine Stufe, die nicht zugelassen ist, mit
-/// `SANDBOX_048` und nicht verfügbar. Die Container-Engine fragt sie dann gar
-/// nicht erst: Eine Attrappe ihres Programms, die auf jede Frage scheitert und
-/// jeden Aufruf in eine Datei schreibt, bleibt unberührt, und ihr Eintrag
-/// trägt allein `SANDBOX_048`. Geprüft wird jede Stufe, die die Liste auf
-/// diesem System führt.
+/// `SANDBOX_048` und nicht verfügbar. Geprüft wird jede Stufe, die die Liste
+/// auf diesem System führt.
 #[cfg(not(target_os = "macos"))]
 #[test]
-fn the_list_names_an_unadmitted_stage_and_does_not_search_its_engine() {
+fn the_list_names_an_unadmitted_stage() {
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = dir.path().join("bin");
     let paths = paths_with(dir.path(), &bin);
-    let calls = dir.path().join("calls");
     let codes = |diagnostics: &[Diagnostic]| -> Vec<String> {
         diagnostics
             .iter()
             .map(|d| d.code.as_str().to_owned())
             .collect()
     };
-    let stages = stages();
-    let engine = stages
-        .iter()
-        .find(|stage| stage.has_runtime)
-        .expect("the container engine is a stage");
-    crate::test_support::write_program(
-        &bin.join(backend_name(engine.backend)),
-        &format!(
-            "#!/bin/sh\necho \"$0 $@\" >> '{}'\nexit 99\n",
-            calls.display()
-        ),
-    );
-    for stage in &stages {
+    for stage in &stages() {
         let name = backend_name(stage.backend);
         // Die Liste führt nur die Backends dieses Systems.
         if !crate::LISTED_BACKENDS.contains(&name) {
             continue;
         }
-        // Die Attrappe zählt nur für diese Stufe: Ist die Engine zugelassen,
-        // fragt die Liste sie zu Recht.
-        let _ = std::fs::remove_file(&calls);
         let listed = || list_backends(&SandboxRef::default(), "auto", &paths);
         let list = with_admitted(without(stage), listed);
         let entry = list
@@ -252,20 +228,9 @@ fn the_list_names_an_unadmitted_stage_and_does_not_search_its_engine() {
             .find(|entry| entry.name == name)
             .unwrap_or_else(|| panic!("{name} is not listed: {list:?}"));
         assert!(!entry.available(), "{entry:?}");
-        if stage.has_runtime {
-            assert_eq!(codes(&entry.diagnostics), ["SANDBOX_048"], "{entry:?}");
-            assert_eq!(entry.runtimes.len(), 1, "{entry:?}");
-            assert_eq!(codes(&entry.runtimes[0].diagnostics), ["SANDBOX_048"]);
-            assert!(
-                !calls.exists(),
-                "the engine was asked: {}",
-                std::fs::read_to_string(&calls).unwrap_or_default()
-            );
-        } else {
-            assert!(
-                codes(&entry.diagnostics).contains(&"SANDBOX_048".to_owned()),
-                "{entry:?}"
-            );
-        }
+        assert!(
+            codes(&entry.diagnostics).contains(&"SANDBOX_048".to_owned()),
+            "{entry:?}"
+        );
     }
 }

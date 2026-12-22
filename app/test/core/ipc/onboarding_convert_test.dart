@@ -129,6 +129,12 @@ void main() {
     ).toProto();
     expect(finish.hasFinish(), isTrue);
     expect(finish.finish.level, pb.IsolationLevel.ISOLATION_LEVEL_NAMESPACES);
+    expect(finish.finish.levelChosen, isFalse);
+    final pb.OnboardingRequest chosen = const OnboardingOp.finish(
+      IsolationLevel.namespaces,
+      chosen: true,
+    ).toProto();
+    expect(chosen.finish.levelChosen, isTrue);
     expect(const OnboardingOp.reset().toProto().hasReset(), isTrue);
   });
 

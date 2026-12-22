@@ -298,8 +298,8 @@ mod tests {
         }
     }
 
-    /// Eine andere Fassung des Programms, etwa nach einem Update der
-    /// Container-Engine, macht den gespeicherten Probestart ungültig.
+    /// Eine andere Fassung des Programms, etwa nach einem Update des
+    /// Backends, macht den gespeicherten Probestart ungültig.
     ///
     /// Mutationsbeweis: Ohne die Fassung in [`ProbeKey::id`] fände der
     /// Zwischenspeicher den Eintrag von 5.0.0 auch für 5.1.0, und dieser Test

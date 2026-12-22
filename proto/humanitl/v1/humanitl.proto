@@ -85,8 +85,7 @@ service Humanitl {
   rpc Intercept(InterceptRequest) returns (InterceptStatus);
   // Die Sandbox-Backends dieses Systems (HUM-432): je Backend die
   // Isolationsstufe, ob ein Start damit ginge, ob die Konfiguration es waehlt,
-  // und was fehlt, als `Diagnostic`; unter Podman dazu die Laufzeit `crun`
-  // mit eigener Verfuegbarkeit, unter Linux auf x86-64 dazu das VM-Backend der
+  // und was fehlt, als `Diagnostic`; unter Linux auf x86-64 dazu das VM-Backend der
   // Kernel-Stufe (seit Minor 39). Die Antwort fragt das System wie
   // die Suche vor einem Start und startet nichts; den Probestart macht
   // `Doctor` (HUM-436). Oberflaeche und Kommandozeile pruefen nichts selbst
@@ -1073,6 +1072,13 @@ enum IsolationCheck {
 
 // Eine Operation auf der Sandbox.
 message SandboxRequest {
+  // 11 und 12 zogen ein Abbild als Wurzel und brachen das ab (HUM-439,
+  // HUM-457), entfallen mit der Stufe mit Podman in Minor 76 (GitHub #297,
+  // docs/PROTOCOL.md 4). Ein aelterer Client, der sie noch schickt, bekommt
+  // eine Momentaufnahme wie auf `status`.
+  reserved 11, 12;
+  reserved "image_pull", "cancel_image_pull";
+
   oneof op {
     Start start = 1;
     google.protobuf.Empty stop = 2;
@@ -1109,30 +1115,6 @@ message SandboxRequest {
     // Verwirft alle wartenden Aenderungen (HUM-350). Die Antwort ist ein
     // `SandboxEvent.changes_outcome` mit `outcome = "discarded"`.
     DiscardChanges discard_changes = 10;
-    // Zieht ein Abbild als Wurzel der Sandbox in den lokalen Speicher der
-    // Container-Engine, auf ausdruecklichen Wunsch (HUM-439). Kein Start
-    // zieht je; nur diese Operation tut es. Das Ziehen nutzt das Netz des
-    // Daemons direkt, nicht durch den Proxy, und ein Client sagt das, bevor
-    // er sie schickt. Die Antwort ist genau ein `SandboxEvent.image_pulled`,
-    // oder ein `Diagnostic`: `CONFIG_003` fuer einen Verweis ohne Digest oder
-    // ohne Registry, `SANDBOX_043`, wenn das Ziehen scheitert oder danach
-    // nicht genau dieser Digest vorliegt, `SANDBOX_048`, solange das Backend
-    // mit Abbildern nicht zugelassen ist, `SANDBOX_034` fuer ein Backend ohne
-    // Abbilder. Mit `ImagePull.plan` zieht das Backend, das ein Start mit
-    // diesem Plan bekaeme (HUM-500). Ein Daemon vor Minor 36 antwortet mit
-    // einer Momentaufnahme wie auf `status`.
-    ImagePull image_pull = 11;
-    // Bricht ein laufendes Ziehen ab (HUM-457): das mit dieser
-    // `ImagePull.pull_id`. Der Daemon beendet die Prozessgruppe des Ziehens
-    // mit `SIGKILL` und antwortet, wenn das Ziehen zurueckgekehrt ist, mit
-    // genau einem `SandboxEvent.image_pull_cancelled`. Das abgebrochene
-    // Ziehen selbst endet auf seinem eigenen Strom mit `SANDBOX_043`.
-    // Laeuft kein Ziehen mit dieser Kennung, oder endete es von selbst, ohne
-    // dass die Engine unterbrochen wurde, ist die Antwort
-    // `cancelled = false` und kein Fehler; dann gilt das Ergebnis des
-    // Ziehens. Eine leere oder unlesbare Kennung ist `IPC_005`. Ein Daemon
-    // vor Minor 37 antwortet mit einer Momentaufnahme wie auf `status`.
-    CancelImagePull cancel_image_pull = 12;
     // Merkt die Bestaetigung des Hinweises auf Cloud-Inferenz fuer genau
     // diesen Agenten und Anbieter (HUM-516), im Datenverzeichnis des Daemons,
     // nie im Projekt. Die Antwort ist genau ein
@@ -1161,45 +1143,12 @@ message SandboxRequest {
     Plan argv_plan = 15;
   }
 
-  // Welches Abbild gezogen wird (HUM-439).
-  message ImagePull {
-    // `name@sha256:<64 hex>`, mit der Registry im Namen. Leer heisst: das
-    // eingestellte Abbild der Sandbox.
-    string reference = 1;
-    // Die Kennung dieses Ziehens, eine UUID, die der Client waehlt
-    // (HUM-457). Er kennt sie so, bevor der Daemon antwortet, und kann
-    // abbrechen, sobald er geschickt hat. Leer heisst: nicht abbrechbar,
-    // wie vor Minor 37. Eine unlesbare Kennung, oder eine, unter der gerade
-    // ein anderes Ziehen laeuft, ist `IPC_005`, und nichts wird gezogen.
-    string pull_id = 2;
-    // Der Plan des Starts, fuer den gezogen wird, wie
-    // `SandboxBackendsRequest.plan` (HUM-500). Das Backend des Ziehens ist
-    // dann das, das ein Start mit diesem Plan bekaeme: `Plan.backend` als
-    // Wahl der Sitzung, Projekt-Profil, Untergrenze, Zulassung und das
-    // Backend, das das Sandbox-Profil verlangt; waehrend eine Sitzung
-    // laeuft, deren Konfiguration. Ein Name, den das Schema nicht kennt, ist
-    // `CONFIG_003` wie beim Start, und nichts wird gezogen. Fehlt der Plan,
-    // gilt `sandbox.backend` der gespeicherten Konfiguration, wie vor
-    // Minor 40. Ein Daemon vor Minor 40 kennt das Feld nicht und zieht mit
-    // der Einstellung. `Plan.cli_overrides` gilt seit Minor 55 wie beim
-    // `Plan`, die gespeicherte Projektwahl des Ordners seit Minor 57
-    // (HUM-567): Eine Wahl, die nicht mehr laedt, ist `CONFIG_024` wie beim
-    // Start, und nichts wird gezogen.
-    Plan plan = 3;
-  }
-
-  // Welches Ziehen abgebrochen wird (HUM-457).
   // Welche Kombination aus Agent und Anbieter bestaetigt ist (HUM-516).
   message AcknowledgeCloudInference {
     // Wie `CloudInference.agent`, etwa `opencode`.
     string agent = 1;
     // Wie `CloudInference.provider`, etwa `api.anthropic.com`.
     string provider = 2;
-  }
-
-  message CancelImagePull {
-    // Die `ImagePull.pull_id` des Ziehens.
-    string pull_id = 1;
   }
 
   // Welche Aenderungen einer Wegwerf-Sandbox uebernommen werden (HUM-350).
@@ -1424,6 +1373,11 @@ message WorkDirSource {
 // Wie ein Pfad in der Sandbox eingehaengt ist. Die Mode-Angabe kommt aus der
 // Kommandozeile selbst, nicht aus einer zweiten Buchfuehrung daneben.
 enum MountMode {
+  // 9 war ein Abbild als Wurzel (HUM-439), entfallen in Minor 76 (GitHub
+  // #297, docs/PROTOCOL.md 4).
+  reserved 9;
+  reserved "MOUNT_MODE_IMAGE";
+
   MOUNT_MODE_UNSPECIFIED = 0;
   // `--ro-bind`: der Host-Pfad, nur lesbar.
   MOUNT_MODE_RO = 1;
@@ -1443,10 +1397,6 @@ enum MountMode {
   // Unter Seatbelt: Das Profil verbietet Lesen und Schreiben. Ein Pfad ohne
   // Einhaengung, nur eine Regel (HUM-376).
   MOUNT_MODE_DENIED = 8;
-  // Die Wurzel ist ein Abbild der Container-Engine (HUM-439). `Mount.src`
-  // traegt den Verweis samt Digest (`name@sha256:...`), keinen Pfad auf dem
-  // Rechner. Ein Client vor Minor 36 kennt den Wert nicht.
-  MOUNT_MODE_IMAGE = 9;
 }
 
 // Woher ein Mount oder eine Umgebungsvariable stammt.
@@ -1522,6 +1472,10 @@ enum OutputStream {
 
 // Ein Ereignis der Sandbox.
 message SandboxEvent {
+  // 13 und 14 beantworteten die beiden (GitHub #297, docs/PROTOCOL.md 4).
+  reserved 13, 14;
+  reserved "image_pulled", "image_pull_cancelled";
+
   oneof event {
     Status status = 1;
     CheckResult check = 2;
@@ -1554,10 +1508,6 @@ message SandboxEvent {
     // Was mit den Aenderungen geschehen ist, als Antwort auf
     // `apply_changes` und `discard_changes` (HUM-350).
     DisposableOutcome changes_outcome = 12;
-    // Die Antwort auf `SandboxRequest.image_pull` (HUM-439).
-    ImagePulled image_pulled = 13;
-    // Die Antwort auf `SandboxRequest.cancel_image_pull` (HUM-457).
-    ImagePullCancelled image_pull_cancelled = 14;
     // Die Antwort auf `SandboxRequest.acknowledge_cloud_inference` (HUM-516).
     CloudInferenceAcknowledged cloud_inference_acknowledged = 15;
     // Die Antwort auf `SandboxRequest.check_cloud_inference` (HUM-516).
@@ -1576,29 +1526,6 @@ message SandboxEvent {
   // wenn sie lokal bliebe.
   message CloudInferenceCheck {
     CloudInference cloud_inference = 1;
-  }
-
-  message ImagePullCancelled {
-    // Wahr: Der Daemon hat die Engine unterbrochen, und das Ziehen ist
-    // beendet. Falsch: Unterbrochen wurde nichts; es lief kein Ziehen unter
-    // der Kennung, oder es endete von selbst.
-    bool cancelled = 1;
-    // Nur mit `cancelled`: wie viele Prozesse der Prozessgruppe des Ziehens
-    // nach dem `SIGKILL` noch liefen (ein Zombie zaehlt nicht). Null heisst:
-    // Von diesem Ziehen laeuft nichts mehr. Ein Prozess, der sich mit
-    // `setsid` aus der Gruppe loeste, wird weder beendet noch gezaehlt.
-    uint32 still_running = 2;
-  }
-
-  // Ein Abbild, das gezogen und danach mit genau seinem Digest im lokalen
-  // Speicher gefunden wurde (HUM-439).
-  message ImagePulled {
-    // Der Verweis, wie er gezogen wurde: `name@sha256:<hex>`.
-    string reference = 1;
-    // Der Digest, `sha256:<hex>`.
-    string digest = 2;
-    // Die Kennung des Abbilds in der Container-Engine.
-    string image_id = 3;
   }
 
   // Ob der Daemon sich verabschiedet (HUM-284).
@@ -1878,10 +1805,10 @@ enum IsolationLevel {
   // sieht (Seatbelt unter macOS).
   ISOLATION_LEVEL_POLICY = 1;
   // Eigene Namensraeume ueber dem geteilten Kern des Hosts (das Backend des
-  // Systems unter Linux, Podman mit `crun`).
+  // Systems unter Linux).
   ISOLATION_LEVEL_NAMESPACES = 2;
   // Ein eigener Gastkern in einer Micro-VM (das VM-Backend der Kernel-Stufe,
-  // seit Minor 39; davor Podman mit einer zweiten Laufzeit, nie zugelassen).
+  // seit Minor 39).
   ISOLATION_LEVEL_KERNEL = 3;
 }
 
@@ -1900,8 +1827,8 @@ message SandboxBackendsRequest {
 // Die Antwort von `SandboxBackends`.
 message SandboxBackendList {
   // Die Backends, die es auf dieser Art System geben kann, in fester
-  // Reihenfolge: unter Linux das Backend des Systems und `podman`, auf x86-64
-  // seit Minor 39 dazu das VM-Backend der Kernel-Stufe, unter macOS nur das
+  // Reihenfolge: unter Linux das Backend des Systems, auf x86-64 seit
+  // Minor 39 dazu das VM-Backend der Kernel-Stufe, unter macOS nur das
   // Backend des Systems. Ein Client zeigt einen Namen, den er nicht kennt,
   // mit seiner Stufe und seinen Befunden, statt ihn zu verwerfen.
   repeated SandboxBackend backends = 1;
@@ -1917,10 +1844,14 @@ message SandboxBackendList {
 
 // Ein Sandbox-Backend und was ihm auf diesem System fehlt.
 message SandboxBackend {
+  // 6 waren die Laufzeiten der Stufe mit Podman (HUM-432), entfallen mit ihr
+  // in Minor 76 (GitHub #297, docs/PROTOCOL.md 4).
+  reserved 6;
+  reserved "runtimes";
+
   // Der Name, wie ihn `sandbox.backend` schreibt, ohne `auto`.
   string name = 1;
-  // Die Stufe, die das Backend bietet; unter Podman die der gewaehlten
-  // Laufzeit (`sandbox.podman.runtime`).
+  // Die Stufe, die das Backend bietet.
   IsolationLevel isolation_level = 2;
   // Ob ein Start mit diesem Backend die Wahl bestuende, gemessen an der
   // Konfiguration der Anfrage (siehe `SandboxBackends`): Es ist zugelassen, auf dem System vorhanden, liegt nicht unter
@@ -1930,7 +1861,8 @@ message SandboxBackend {
   bool available = 3;
   // Ob `sandbox.backend` dieser Konfiguration dieses Backend waehlt, mit
   // Plan samt `Plan.backend`; `auto` ist `SandboxBackendList.auto_backend`.
-  // Hoechstens eines.
+  // Hoechstens eines, und keines, solange die Konfiguration noch die
+  // entfallene Stufe mit Podman nennt (`SANDBOX_057`).
   bool selected = 4;
   // Was einem Start im Weg steht, mit `why` und, wo es einen gibt, `fix`:
   // `SANDBOX_034` (nicht vorhanden), `SANDBOX_036` (das Sandbox-Profil
@@ -1938,24 +1870,6 @@ message SandboxBackend {
   // `SANDBOX_048` (noch nicht zugelassen) oder der Befund der Suche des
   // Backends (`SANDBOX_001` bis `SANDBOX_003`, beim VM-Backend `SANDBOX_045`
   // mit der ersten fehlenden Voraussetzung). Leer, wenn `available`.
-  repeated Diagnostic diagnostics = 5;
-  // Die Laufzeiten des Backends, wo es welche waehlt: unter Podman `crun`,
-  // bis Minor 38 auch eine zweite der Kernel-Stufe, die nie zugelassen war.
-  // Leer bei einem Backend ohne Laufzeit.
-  repeated SandboxRuntime runtimes = 6;
-}
-
-// Eine Laufzeit eines Backends (`sandbox.podman.runtime`).
-message SandboxRuntime {
-  // `crun`.
-  string name = 1;
-  // Die Stufe mit dieser Laufzeit.
-  IsolationLevel isolation_level = 2;
-  // Wie `SandboxBackend.available`, fuer genau diese Laufzeit.
-  bool available = 3;
-  // Ob `sandbox.podman.runtime` diese Laufzeit waehlt.
-  bool selected = 4;
-  // Wie `SandboxBackend.diagnostics`, fuer genau diese Laufzeit.
   repeated Diagnostic diagnostics = 5;
 }
 
@@ -2566,8 +2480,7 @@ message DoctorRequest {
 message DoctorBackend {
   // Der Name, wie ihn `sandbox.backend` schreibt, ohne `auto`.
   string name = 1;
-  // Die Stufe: der Name, mit der Laufzeit des Backends, falls es eine hat
-  // (`<name>/<laufzeit>`).
+  // Die Stufe; heute immer der Name.
   string stage = 2;
   // Ob `sandbox.backend` dieses Backend waehlt; `auto` ist das Backend des
   // Systems. Nur die Zeilen des gewaehlten Backends koennen `FAIL` sein; die
@@ -2576,7 +2489,7 @@ message DoctorBackend {
   // Die Zeilen in Anzeigereihenfolge. `id` ist `admitted` (`SANDBOX_048`,
   // solange die Stufe nicht zugelassen ist), `available` (die Suche vor jedem
   // Start), fuer eine nicht zugelassene Stufe ihre Voraussetzungen ohne
-  // Start des Programms (`program`, `subordinate_ids`, `selinux`), und
+  // Start des Programms (etwa `kvm`, `emulator`), und
   // `probe` nach einem Probestart (`DOCTOR_014`, wenn er scheiterte).
   repeated DoctorCheck checks = 4;
 }
@@ -4232,6 +4145,12 @@ message OnboardingRequest {
   // Festhalten, dass die Strecke lief, mit der gewaehlten Stufe.
   message Finish {
     IsolationLevel level = 1;
+    // Dass ein Mensch diese Stufe in diesem Durchgang gewaehlt hat, statt
+    // dass der Client die heutige oder die empfohlene nimmt (GitHub #297,
+    // PROTO_MINOR 76). Nennt die Konfiguration noch die entfallene Stufe,
+    // lehnt `finish` ohne diese Wahl mit `SANDBOX_057` ab, auch von einem
+    // Client, der das Feld nicht kennt.
+    bool level_chosen = 2;
   }
   // Vergessen, dass sie lief.
   message Reset {}
@@ -4365,4 +4284,8 @@ message OnboardingStatus {
   // Antwort mit `SetConfig` (`agents.auto_update`), nie von `finish`. Fehlt
   // bei einem Daemon vor Minor 73.
   OnboardingAgentUpdates agent_updates = 5;
+  // `SANDBOX_057`, solange die Konfiguration noch die entfallene
+  // Isolationsstufe nennt (GitHub #297, PROTO_MINOR 76): Kein Start laeuft,
+  // und `finish` braucht eine gewaehlte Stufe (`Finish.level_chosen`).
+  Diagnostic removed_level = 6;
 }

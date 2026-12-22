@@ -116,6 +116,14 @@ daemon and therefore comes last.
 - Uninstalling must remove unit and binaries again, otherwise a
   service remains that points to a missing socket.
 
+## Addendum 2026-12-22: No package names Podman any more (GitHub #297)
+
+ADR-0031 removes the Podman backend, so the `.deb` no longer recommends
+`podman` and `uidmap`, the RPM no longer recommends `podman`, and the AUR
+package no longer lists it. The addenda of 2026-11-13 stay as history. The
+transient units of the user's service manager they introduced carry the
+kernel level now, so the unit of the daemon stays as hardened as it was.
+
 ## Affected issues
 
 `HUM-053` (packaging: `.deb` and AppImage via fastforge, systemd user unit,

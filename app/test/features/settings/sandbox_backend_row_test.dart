@@ -15,6 +15,7 @@ import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/config_providers.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/ipc/sandbox_backends_feed.dart';
+import 'package:humanitl/core/ui/sandbox_backend_choice.dart';
 import 'package:humanitl/core/ui/ui.dart';
 
 import '../../harness/app_harness.dart';
@@ -112,6 +113,54 @@ void main() {
     expect(client.configWrites.last, (FormKeys.sandboxBackend, 'container'));
     expect(tester.widget<HSegmented<String>>(row).selected, 'container');
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  // Ein gespeicherter Name, den der Daemon nicht mehr führt (die entfallene
+  // Isolationsstufe, GitHub #297): Kein Segment gibt sich als Wahl aus, nichts
+  // wird von selbst geschrieben, und ein Tipp wählt neu.
+  testWidgets('a saved backend this version no longer has selects no segment '
+      'and is only replaced by a tap', (WidgetTester tester) async {
+    final FakeDaemonClient client = clientWith(written: 'gone');
+    await openSettings(tester, client);
+
+    final HSegmented<String> segmented = tester.widget<HSegmented<String>>(row);
+    expect(
+      segmented.options.map((HSegmentOption<String> o) => o.value),
+      isNot(contains(segmented.selected)),
+    );
+    expect(client.configWrites, isEmpty);
+
+    await tapSegment(tester, control, DoctorCheckId.sandboxTool);
+    expect(client.configWrites.last, (
+      FormKeys.sandboxBackend,
+      DoctorCheckId.sandboxTool,
+    ));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  // GitHub #297: Der Knopf des Befunds führt hierher, auch wo es nur ein
+  // Backend gibt.
+  testWidgets('one backend is still a choice while the saved one is gone', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = clientWith(
+      container: null,
+      written: 'gone',
+    );
+    client.sandboxBackendList = SandboxBackendList(
+      minIsolation: IsolationLevel.policy,
+      autoBackend: DoctorCheckId.sandboxTool,
+      backends: <SandboxBackendInfo>[
+        FakeSandboxBackends.defaultSandboxBackends.backends.first,
+      ],
+    );
+    await openSettings(tester, client);
+    await tapSegment(tester, control, DoctorCheckId.sandboxTool);
+    expect(client.configWrites, hasLength(1));
+    expect(offersBackendChoice(client.sandboxBackendList), isFalse);
+    expect(
+      offersBackendChoice(client.sandboxBackendList, written: 'auto'),
+      isFalse,
+    );
+  });
 
   testWidgets('a backend that cannot start is not selectable and names the '
       "daemon's reason and fix", (WidgetTester tester) async {

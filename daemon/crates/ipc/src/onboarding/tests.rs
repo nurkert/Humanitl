@@ -9,12 +9,12 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use humanitl_config::agents::SourceLock;
-use humanitl_config::{LlmConfig, PolicyLocks};
+use humanitl_config::{LlmConfig, PolicyLocks, RemovedRuntime, SandboxBackendName};
 use humanitl_core::rule::Rule;
 use humanitl_sandbox::agent::depot::KnownAgent;
 use humanitl_sandbox::agent::depot::seal::CredentialKeys;
 use humanitl_sandbox::{
-    AgentContext, AgentDescriptor, PLATFORM_BACKEND_NAME, SandboxFile, VM_BACKEND,
+    AgentContext, AgentDescriptor, PLATFORM_BACKEND_NAME, REMOVED_BACKEND, SandboxFile, VM_BACKEND,
 };
 
 use super::*;
@@ -60,7 +60,6 @@ fn backend(
                 ..v1::Diagnostic::default()
             })
             .collect(),
-        runtimes: Vec::new(),
     }
 }
 
@@ -115,17 +114,17 @@ fn native(path: &Path) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-fn config_with(paths: &Paths, text: &str) -> Config {
+fn config_with(paths: &Paths, text: &str) -> Resolved {
     let file = paths.config_path();
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, text).unwrap();
-    crate::agents::configured(paths).unwrap()
+    crate::agents::resolved(paths).unwrap()
 }
 
 struct Fixture {
     registry: AdapterRegistry,
     paths: Paths,
-    config: Config,
+    resolved: Resolved,
     backends: v1::SandboxBackendList,
     agents: v1::AgentsStatus,
     locks: PolicyLocks,
@@ -134,17 +133,22 @@ struct Fixture {
 
 impl Fixture {
     fn new(paths: Paths, backends: v1::SandboxBackendList) -> Self {
-        let config = crate::agents::configured(&paths).unwrap();
-        Self::with(paths, config, backends)
+        let resolved = crate::agents::resolved(&paths).unwrap();
+        Self::with(paths, resolved, backends)
     }
 
-    fn with(paths: Paths, config: Config, backends: v1::SandboxBackendList) -> Self {
-        let agents =
-            crate::agents::status(&paths, &config, &SourceLock::none(), None, &no_keyring());
+    fn with(paths: Paths, resolved: Resolved, backends: v1::SandboxBackendList) -> Self {
+        let agents = crate::agents::status(
+            &paths,
+            &resolved.config,
+            &SourceLock::none(),
+            None,
+            &no_keyring(),
+        );
         Self {
             registry: AdapterRegistry::builtin(),
             paths,
-            config,
+            resolved,
             backends,
             agents,
             locks: PolicyLocks::none(),
@@ -156,7 +160,7 @@ impl Fixture {
         Context {
             registry: &self.registry,
             paths: &self.paths,
-            config: &self.config,
+            resolved: &self.resolved,
             backends: &self.backends,
             agents: &self.agents,
             locks: &self.locks,
@@ -175,11 +179,20 @@ impl Fixture {
     }
 
     fn finish(&self, level: v1::IsolationLevel) -> Result<v1::OnboardingStatus, Diagnostic> {
+        self.finish_with(level, false)
+    }
+
+    fn finish_with(
+        &self,
+        level: v1::IsolationLevel,
+        level_chosen: bool,
+    ) -> Result<v1::OnboardingStatus, Diagnostic> {
         answer(
             &self.context(),
             Some(v1::onboarding_request::Op::Finish(
                 v1::onboarding_request::Finish {
                     level: level as i32,
+                    level_chosen,
                 },
             )),
         )
@@ -859,6 +872,7 @@ fn only_a_status_with_light_is_light() {
     assert!(!asks_light(Some(&full)));
     let finish = v1::onboarding_request::Op::Finish(v1::onboarding_request::Finish {
         level: v1::IsolationLevel::Policy as i32,
+        level_chosen: false,
     });
     assert!(!asks_light(Some(&finish)));
     assert!(!asks_light(None));
@@ -953,4 +967,124 @@ fn finish_leaves_the_agent_updates_alone() {
     assert_eq!(done.agent_updates.unwrap().mode, "off");
     let written = std::fs::read_to_string(paths.config_path()).unwrap_or_default();
     assert!(!written.contains("auto_update"), "{written}");
+}
+
+/// While the configuration still names the removed isolation level (GitHub
+/// #297), the flow never replaces it by itself: without a level the person
+/// chose, `finish` is `SANDBOX_057` and writes neither a setting nor the
+/// record, whatever the level is. The status carries the same finding. A
+/// chosen level is written with its backend by name, never as `auto`.
+///
+/// Mutation proof: without the check of `chosen` in [`plan_finish`] the
+/// first `finish` writes a backend nobody chose.
+#[test]
+fn finish_never_replaces_the_removed_level_without_a_choice() {
+    let saved = format!("[sandbox]\nbackend = {REMOVED_BACKEND:?}\n");
+    let policy = format!("{saved}min_isolation = \"policy\"\n");
+    for text in [&saved, &policy, &String::new()] {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let mut resolved = config_with(&paths, text);
+        let mut list = linux(true, v1::IsolationLevel::Policy);
+        list.backends[0].selected = text.is_empty();
+        if text.is_empty() {
+            // Only its runtime is left in the file.
+            resolved.removed_runtime = Some(RemovedRuntime {
+                origin: Origin::Global,
+                own_kernel: true,
+            });
+        }
+        let fixture = Fixture::with(paths, resolved, list);
+        assert_eq!(fixture.status().removed_level.unwrap().code, "SANDBOX_057");
+        for level in [
+            v1::IsolationLevel::Policy,
+            v1::IsolationLevel::Namespaces,
+            v1::IsolationLevel::Kernel,
+        ] {
+            let refused = fixture.finish(level).unwrap_err();
+            assert_eq!(refused.code.as_str(), "SANDBOX_057", "{text}: {level:?}");
+        }
+        assert_eq!(
+            &std::fs::read_to_string(fixture.paths.config_path()).unwrap(),
+            text
+        );
+        assert!(record(&fixture.paths).is_none());
+
+        if text.is_empty() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            // The runtime asked for an own kernel, which this system does not
+            // offer: no weaker value is written in its place.
+            let refused = fixture
+                .finish_with(v1::IsolationLevel::Namespaces, true)
+                .unwrap_err();
+            assert_eq!(refused.code.as_str(), "SANDBOX_057");
+            continue;
+        }
+        fixture
+            .finish_with(v1::IsolationLevel::Namespaces, true)
+            .unwrap();
+        let written = std::fs::read_to_string(fixture.paths.config_path()).unwrap();
+        assert!(
+            written.contains(&format!("backend = \"{PLATFORM_BACKEND_NAME}\"")),
+            "{written}"
+        );
+        let after = crate::agents::resolved(&fixture.paths).unwrap();
+        humanitl_sandbox::refuse_removed_level(&after).unwrap();
+        assert_eq!(after.config.sandbox.min_isolation, MinIsolation::Namespaces);
+        assert_eq!(
+            record(&fixture.paths).unwrap().level,
+            MinIsolation::Namespaces
+        );
+    }
+}
+
+/// A chosen level below the minimum takes the minimum, with a backend that
+/// has it; nothing is weakened on the way out of the removed level.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn a_choice_after_the_removed_level_keeps_the_minimum() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let text = format!("[sandbox]\nbackend = {REMOVED_BACKEND:?}\nmin_isolation = \"kernel\"\n");
+    let resolved = config_with(&paths, &text);
+    let mut list = linux(true, v1::IsolationLevel::Kernel);
+    list.backends[0].selected = false;
+    let fixture = Fixture::with(paths, resolved, list);
+    fixture
+        .finish_with(v1::IsolationLevel::Namespaces, true)
+        .unwrap();
+    let after = crate::agents::configured(&fixture.paths).unwrap();
+    assert_eq!(
+        humanitl_sandbox::backend_name(after.sandbox.backend),
+        VM_BACKEND
+    );
+    assert_eq!(after.sandbox.min_isolation, MinIsolation::Kernel);
+}
+
+/// Where `config.toml` cannot end it, because the environment names the
+/// removed level or asks for an own kernel, even a chosen level is refused
+/// and nothing is written.
+#[test]
+fn a_choice_the_environment_overrides_is_refused() {
+    for own_kernel in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fixture = Fixture::new(paths(dir.path()), linux(true, v1::IsolationLevel::Policy));
+        if own_kernel {
+            fixture.resolved.removed_runtime = Some(RemovedRuntime {
+                origin: Origin::Env("RUNTIME".to_owned()),
+                own_kernel,
+            });
+        } else {
+            fixture.resolved.config.sandbox.backend = SandboxBackendName::Removed;
+            fixture
+                .resolved
+                .origins
+                .insert(BACKEND_KEY.to_owned(), Origin::Env("BACKEND".to_owned()));
+        }
+        let refused = fixture
+            .finish_with(v1::IsolationLevel::Namespaces, true)
+            .unwrap_err();
+        assert_eq!(refused.code.as_str(), "SANDBOX_057", "{own_kernel}");
+        assert!(!fixture.paths.config_path().exists(), "{own_kernel}");
+        assert!(record(&fixture.paths).is_none(), "{own_kernel}");
+    }
 }

@@ -401,26 +401,6 @@ class TestDaemonClient implements DaemonClient {
   @override
   Future<AgentsStatus> agents(AgentsOp op) async => AgentsStatus.none;
 
-  // Das Ziehen eines Abbilds gehört dem Sandbox-Bildschirm (HUM-439); dieser
-  // Client zieht nichts und sagt das.
-  @override
-  Future<PulledImage> pullImage({
-    String reference = '',
-    String pullId = '',
-    String? backend,
-  }) async => throw const DaemonException(
-    Diagnostic(
-      code: 'SANDBOX_034',
-      severity: Severity.blocking,
-      why: 'the test client has no images',
-    ),
-  );
-
-  // Ohne Ziehen läuft nie eines, das ein Abbruch treffen könnte (HUM-457).
-  @override
-  Future<ImagePullCancelAnswer> cancelImagePull(String pullId) async =>
-      ImagePullCancelAnswer.notRunning;
-
   // Kein Agent dieses Clients schickt Inferenz hinaus (HUM-516).
   @override
   Future<void> acknowledgeCloudInference(String agent, String provider) async {}

@@ -63,8 +63,8 @@ use toml::Value as TomlValue;
 
 use crate::alias;
 use crate::env::Env;
-use crate::model::{Config, RETIRED_KERNEL_RUNTIME};
-use crate::origin::{Origin, Resolved};
+use crate::model::{Config, SandboxBackendName};
+use crate::origin::{Origin, RemovedRuntime, Resolved};
 use crate::policy::PolicyLocks;
 use crate::profile::{ConfigOverlay, DEFAULT_PROFILE, Profile, ProfileSource, builtin_text};
 use crate::project_choice::{ProjectChoice, is_choice_key};
@@ -249,23 +249,7 @@ pub fn load(sources: &Sources) -> Result<Resolved, Diagnostic> {
         }
         profiles.push(project);
     }
-    // Die Grenze des Projekt-Profils an dem Profil, das es mit `name` wählt.
-    // Sie deckt auch das Backend (HUM-431): `sandbox.backend` und jeder
-    // Schlüssel der Container-Engine und der Kernel-Stufe sind auf der
-    // Projekt-Ebene gesperrt und bleiben deshalb auch aus diesem Profil
-    // draußen. Wählt der Mensch das Profil selbst, gilt es ganz, auch wenn das
-    // Projekt-Profil denselben Namen trägt.
-    if let (Some(name), Some(project)) = (&sources.project_named, &sources.profile_project) {
-        for profile in &mut profiles {
-            if !matches!(profile.source, ProfileSource::Project(_))
-                && profile.source.name() == *name
-            {
-                notes.extend(crate::named_profile::hold_to_project_scope(
-                    profile, project,
-                ));
-            }
-        }
-    }
+    hold_named_profile(sources, &mut profiles, &mut notes);
     for profile in &profiles {
         layers.push((
             entries_from_overlay(&profile.overlay, &profile.source.origin()),
@@ -292,6 +276,7 @@ pub fn load(sources: &Sources) -> Result<Resolved, Diagnostic> {
         canonical_uses,
         beneath,
         set_aside,
+        removed_runtime,
     } = merge;
 
     let mut diagnostics = notes;
@@ -342,7 +327,27 @@ pub fn load(sources: &Sources) -> Result<Resolved, Diagnostic> {
         profiles,
         diagnostics,
         beneath,
+        removed_runtime,
     })
+}
+
+/// Die Grenze des Projekt-Profils an dem Profil, das es mit `name` wählt.
+/// Sie deckt auch das Backend (HUM-431): `sandbox.backend` und jeder
+/// Schlüssel der Kernel-Stufe sind auf der Projekt-Ebene gesperrt und bleiben
+/// deshalb auch aus diesem Profil draußen. Wählt der Mensch das Profil selbst,
+/// gilt es ganz, auch wenn das Projekt-Profil denselben Namen trägt.
+fn hold_named_profile(sources: &Sources, profiles: &mut [Profile], notes: &mut Vec<Diagnostic>) {
+    if let (Some(name), Some(project)) = (&sources.project_named, &sources.profile_project) {
+        for profile in profiles {
+            if !matches!(profile.source, ProfileSource::Project(_))
+                && profile.source.name() == *name
+            {
+                notes.extend(crate::named_profile::hold_to_project_scope(
+                    profile, project,
+                ));
+            }
+        }
+    }
 }
 
 fn read_table(path: &Path) -> Result<toml::Table, Diagnostic> {
@@ -605,9 +610,33 @@ struct Merge {
     /// Ein beiseitegelegter Endpunkt aus der Umgebung lässt den des Eintrags
     /// darunter nicht wieder durch (HUM-289).
     set_aside: BTreeMap<String, usize>,
+    /// Ein Rest der entfallenen Stufe, der den Start anhält
+    /// ([`Resolved::removed_runtime`]).
+    removed_runtime: Option<RemovedRuntime>,
 }
 
 impl Merge {
+    /// Hält eine Laufzeit der entfallenen Stufe fest, die eine Stufe
+    /// verlangte und nicht nur einstellte: aus Umgebung oder Kommandozeile
+    /// jede, aus einer Datei nur die mit eigenem Gastkern. Der Schlüssel
+    /// selbst wird übergangen wie jeder entfallene; ob der Rest den Start
+    /// anhält, entscheidet [`Resolved::removed_runtime`]. Ein Projekt-Profil
+    /// aus dem Repository verlangt hier nichts, es durfte den Schlüssel nie
+    /// setzen.
+    fn note_removed_runtime(&mut self, entry: &Entry) {
+        if entry.path != alias::REMOVED_RUNTIME || matches!(entry.origin, Origin::ProfileProject(_))
+        {
+            return;
+        }
+        let own_kernel = entry.value.as_str() == Some(alias::REMOVED_KERNEL_RUNTIME);
+        if own_kernel || matches!(entry.origin, Origin::Env(_) | Origin::Cli) {
+            self.removed_runtime = Some(RemovedRuntime {
+                origin: entry.origin.clone(),
+                own_kernel,
+            });
+        }
+    }
+
     /// Merkt sich vor einem Wert aus Umgebung oder Kommandozeile die
     /// Herkunft darunter; die erste solche Ebene bestimmt sie, eine zweite
     /// darüber (Kommandozeile über Umgebung) ändert sie nicht. Jede andere
@@ -640,6 +669,7 @@ impl Merge {
             canonical_uses: BTreeMap::new(),
             beneath: BTreeMap::new(),
             set_aside: BTreeMap::new(),
+            removed_runtime: None,
         }
     }
 
@@ -727,6 +757,7 @@ impl Merge {
             // gemeldet, aber er bricht den Start nicht ab
             // (`backlog/CONVENTIONS.md` 4.25).
             if let Some(gone) = alias::retired(&entry.path) {
+                self.note_removed_runtime(&entry);
                 self.diagnostics.push(retired_key(&entry, gone));
                 continue;
             }
@@ -797,19 +828,17 @@ impl Merge {
                 continue;
             }
 
-            // Ein Wert, den es früher gab, ist kein Tippfehler: Er bekommt
-            // seinen eigenen Code mit dem Weg zu dem, was ihn ersetzt
-            // (HUM-464), statt eines `CONFIG_003`, das nur die übrigen Werte
-            // nennt. Aus jeder Ebene ein Abbruch, wie jeder Wert dieser Gruppe.
-            if let Some(retired) = retired_value(
-                &entry.path,
-                entry.value.as_str(),
-                &format!("{} [{}]", entry.written_as, entry.origin.label()),
-            ) {
-                return Err(retired);
-            }
-
-            if let Err(diagnostic) = check_value(field, &entry) {
+            // Ein Wert, den eine frühere Fassung gespeichert hat und den es
+            // nicht mehr gibt (GitHub #297), bricht das Laden nicht ab: Sonst
+            // öffneten weder die App noch `humanitl config` noch der Doctor,
+            // und niemand könnte neu wählen. Er gilt als das, was er ist, und
+            // der Start lehnt ihn ab (`SANDBOX_057`); übergangen oder ersetzt
+            // wird er nie.
+            let removed = entry
+                .value
+                .as_str()
+                .is_some_and(|value| retired_values(&entry.path).contains(&value));
+            if !removed && let Err(diagnostic) = check_value(field, &entry) {
                 // Die Wahl des Backends und die Untergrenze brechen das Laden
                 // aus jeder Ebene ab, auch aus der Umgebung (HUM-431): Ein
                 // übergangener Wert ließe den Start mit dem der Ebene darunter
@@ -872,64 +901,64 @@ const LLM_CLOUD: &str = crate::floor::LLM_CLOUD;
 /// Der Schlüssel, der das Sandbox-Backend wählt (HUM-431).
 const BACKEND: &str = "sandbox.backend";
 
-/// Die Gruppe des Backends `podman` (HUM-431).
-const PODMAN_PREFIX: &str = "sandbox.podman.";
-
 /// Die Gruppe der Kernel-Stufe (HUM-464).
 const KERNEL_LEVEL_PREFIX: &str = "sandbox.qemu.";
 
-/// Die Laufzeit der Container-Engine (HUM-431), seit HUM-464 nur noch die des
-/// geteilten Kerns.
-pub(crate) const ENGINE_RUNTIME: &str = "sandbox.podman.runtime";
-
-/// Der Wert von `sandbox.backend`, der die Kernel-Stufe wählt (HUM-464); der
-/// Weg, den `CONFIG_023` nennt.
-pub(crate) const KERNEL_LEVEL_BACKEND: &str = "qemu";
+/// Der Wert von `sandbox.backend`, den eine frühere Fassung annahm: die
+/// Isolationsstufe mit Podman (GitHub #297, ADR-0031).
+const REMOVED_BACKEND: &str = "podman";
 
 /// Die Werte eines Schlüssels, die eine frühere Fassung annahm und die es
-/// nicht mehr gibt (HUM-464). Eine Kommandozeile, die nur die Werte des
-/// Schemas annimmt, lässt sie trotzdem durch, verborgen, damit das Laden sie
-/// mit `CONFIG_023` und dem Weg zu ihrem Ersatz ablehnt statt mit einem
-/// Fehler des Parsers, der nur die übrigen Werte nennt.
+/// nicht mehr gibt (HUM-464, GitHub #297). Eine Kommandozeile, die nur die
+/// Werte des Schemas annimmt, lässt sie trotzdem durch, verborgen, damit der
+/// Start sie mit dem Weg zu ihrem Ersatz ablehnt statt mit einem Fehler des
+/// Parsers, der nur die übrigen Werte nennt. Das Laden nimmt sie an, das
+/// Setzen lehnt sie ab (`CONFIG_023`).
 #[must_use]
 pub fn retired_values(path: &str) -> &'static [&'static str] {
-    if path == ENGINE_RUNTIME {
-        &[RETIRED_KERNEL_RUNTIME]
+    if path == BACKEND {
+        &[REMOVED_BACKEND]
     } else {
         &[]
     }
 }
 
-/// `CONFIG_023` für einen Wert, den eine frühere Fassung annahm und den es
-/// nicht mehr gibt (HUM-464): die Laufzeit der Kernel-Stufe unter der
-/// Container-Engine.
-/// Die Kernel-Stufe ist seitdem ein eigenes Backend, und der Befund nennt es
-/// als Weg. Nie still ersetzt: Ein Start mit der übrigen Laufzeit hätte
-/// einen geteilten Kern, wo der Mensch einen eigenen verlangt hat.
+/// `CONFIG_023`, wenn eine Einstellung auf einen Wert aus [`retired_values`]
+/// gesetzt werden soll (`humanitl config set`, `SetConfig`, über
+/// [`crate::value::check_value`]): Sonst nennte das Setzen den Wert
+/// unbekannt. Beim Laden gilt das nicht; was schon gespeichert ist, lehnt
+/// erst der Start ab.
 ///
-/// Dieselbe Prüfung gilt beim Laden und beim Setzen einer Einstellung
-/// (`humanitl config set`, `SetConfig`, über [`crate::value::check_value`]):
-/// Sonst nennte das Setzen den Wert unbekannt und schlüge die Laufzeit des
-/// geteilten Kerns vor. `shown` ist, wie der Befund den Schlüssel nennt,
-/// beim Laden mit seiner Ebene.
-pub(crate) fn retired_value(path: &str, value: Option<&str>, shown: &str) -> Option<Diagnostic> {
-    if path != ENGINE_RUNTIME || value != Some(RETIRED_KERNEL_RUNTIME) {
-        return None;
-    }
+/// Der Vorschlag nennt das Backend des Systems beim Namen, dieselbe Stufe wie
+/// die entfallene; der eigene Kern steht im Text. Wer die Untergrenze kennt,
+/// passt ihn mit [`crate::value::fix_above_minimum`] an.
+pub(crate) fn retired_value(path: &str, value: Option<&str>) -> Option<Diagnostic> {
+    let value = value.filter(|value| retired_values(path).contains(value))?;
     Some(
         Diagnostic::builder(CONFIG_023, Severity::Error)
             .why(format!(
-                "{shown} = {RETIRED_KERNEL_RUNTIME:?} is gone: the isolation level \"Own kernel\" is \
-                 no runtime of the container engine any more but a backend of its own, \
-                 sandbox.backend = \"qemu\" (ADR-0021). Remove {path}, and choose that backend \
-                 where a guest kernel of its own is wanted"
+                "{path} = {value:?} is gone: this version has no Podman isolation level any more. \
+                 Choose the backend of this system, or {:?} for the isolation level \"Own \
+                 kernel\" on Linux. Nothing was written",
+                backend_text(OWN_KERNEL)
             ))
             .fix(FixAction::ChangeSetting {
-                key: BACKEND.to_owned(),
-                value: KERNEL_LEVEL_BACKEND.to_owned(),
+                key: path.to_owned(),
+                value: backend_text(SandboxBackendName::platform()),
             })
             .build(),
     )
+}
+
+/// Das Backend der Stufe „Eigener Kernel", nur unter Linux auf x86-64.
+pub(crate) const OWN_KERNEL: SandboxBackendName = SandboxBackendName::Qemu;
+
+/// Ein Backend, wie es in `config.toml` steht.
+pub(crate) fn backend_text(backend: SandboxBackendName) -> String {
+    serde_json::to_value(backend)
+        .ok()
+        .and_then(|value| value.as_str().map(ToOwned::to_owned))
+        .unwrap_or_default()
 }
 
 /// Schlüssel, deren ungültiger Wert das Laden aus jeder Ebene abbricht, statt
@@ -941,7 +970,6 @@ fn never_skipped(path: &str) -> bool {
     path == BACKEND
         || path == MIN_ISOLATION
         || path == LLM_CLOUD
-        || path.starts_with(PODMAN_PREFIX)
         || path.starts_with(KERNEL_LEVEL_PREFIX)
 }
 

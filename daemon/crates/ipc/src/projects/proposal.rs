@@ -200,8 +200,16 @@ fn resolve_with_session(
     path: &str,
     choice: &ProjectChoice,
     overrides: &[(String, String)],
+    left_open: bool,
 ) -> Result<Resolved, Diagnostic> {
-    let checked = check_for(
+    // Fehlt das Backend, weil es die entfallene Stufe war, gälte die
+    // Untergrenze der Wahl gegen eines, das niemand gewählt hat.
+    let check = if left_open {
+        super::check_layers
+    } else {
+        check_for
+    };
+    let checked = check(
         &ctx.paths,
         &ctx.locks,
         &ctx.proposal.source_lock,
@@ -212,6 +220,33 @@ fn resolve_with_session(
         return Ok(checked);
     }
     super::resolve_at_with(&ctx.paths, &ctx.locks, path, Some(choice), overrides)
+}
+
+/// Die Wahl ohne die entfallene Isolationsstufe, mit dem Befund dazu (GitHub
+/// #297): Der Vorschlag soll die Felder zeigen, in denen neu gewählt wird,
+/// statt an der alten Wahl zu scheitern. Gespeichert und gestartet wird sie
+/// weiter nicht ([`check_for`]).
+///
+/// # Errors
+///
+/// Die Befunde des Ladens.
+fn without_removed_level(
+    ctx: &Context,
+    path: &str,
+    choice: &ProjectChoice,
+) -> Result<(ProjectChoice, Option<Diagnostic>), Diagnostic> {
+    if !super::names_removed_level(choice) {
+        return Ok((choice.clone(), None));
+    }
+    let with = super::resolve_at(&ctx.paths, &ctx.locks, path, Some(choice))?;
+    let found = humanitl_sandbox::refuse_removed_level(&with).err();
+    let rest = ProjectChoice::from_pairs(
+        choice
+            .iter()
+            .filter(|(key, _)| *key != super::BACKEND_KEY)
+            .map(|(key, value)| (key.to_owned(), value.to_owned())),
+    )?;
+    Ok((rest, found))
 }
 
 /// Der Ordner und, wenn das Register ihn kennt, seine Zeile.
@@ -310,7 +345,11 @@ fn propose(
     overrides: &[(String, String)],
 ) -> Result<v1::StartProposal, Diagnostic> {
     let (row, path) = (asked.row, asked.path);
-    let mut resolved = resolve_with_session(ctx, path, choice, overrides)?;
+    let given = choice;
+    let (choice, removed) = without_removed_level(ctx, path, given)?;
+    let choice = &choice;
+    let mut resolved = resolve_with_session(ctx, path, choice, overrides, removed.is_some())?;
+    let removed = removed.or_else(|| humanitl_sandbox::refuse_removed_level(&resolved).err());
     // Die Tatsachen der Agenten hängen nicht am gewählten Adapter (jeder
     // wird mit seiner eigenen Kennung gemessen); aus ihnen und dem letzten
     // Start wählt die Vorgabe den Agenten, wenn keine Ebene ihn setzt
@@ -362,6 +401,7 @@ fn propose(
     let outer_floor = outer_floor(ctx, path, choice, overrides, &resolved);
     let inputs = Inputs {
         resolved: &resolved,
+        removed: removed.clone(),
         locks: &ctx.locks,
         plan,
         backends: &backends,
@@ -383,14 +423,14 @@ fn propose(
         cloud: crate::cloud::status(&ctx.paths, config),
     };
     let mut built = build(&inputs);
-    keep_unedited(&mut built, choice);
+    keep_unedited(&mut built, choice, removed.is_some());
     // Die Wahl zum Speichern kommt ohne die Werte der Sitzung (HUM-567):
     // Sie gelten für einen Lauf, nicht für das Projekt. Ein Client, der die
     // Vorgaben speichert, schriebe sonst etwa das Backend dieses Aufrufs in
     // die Projektwahl. Die Felder zeigen den Start mit ihnen.
     if !overrides.is_empty() {
         let shown = source_pair_of(&built, &config.agent.adapter);
-        built.choice = propose(ctx, asked, choice, &[])?.choice;
+        built.choice = propose(ctx, asked, given, &[])?.choice;
         // Der Agent eines Aufrufs (`humanitl go claude`) gilt nur für diesen
         // Start, seine Quelle aber für das Projekt (#15): Ohne ihr Paar
         // startete die gespeicherte Wahl ihn aus der wirksamen Quelle, nicht
@@ -436,12 +476,15 @@ fn outer_floor(
 
 /// Schlüssel der Wahl, die kein Feld des Bildschirms schreibt (heute
 /// `sandbox.min_isolation`), bleiben in der Wahl der Vorgaben: Wer die
-/// Vorgaben unverändert speichert, verliert sie sonst still.
-fn keep_unedited(built: &mut Built, choice: &ProjectChoice) {
+/// Vorgaben unverändert speichert, verliert sie sonst still. Dasselbe gilt für
+/// die Untergrenze, solange das Feld der Isolation wegen der entfallenen Stufe
+/// keine Vorgabe hat (`left_open`).
+fn keep_unedited(built: &mut Built, choice: &ProjectChoice, left_open: bool) {
     let edited: Vec<String> = built
         .fields
         .iter()
         .flat_map(|field| field.keys.iter().cloned())
+        .filter(|key| !(left_open && key == MIN_ISOLATION_KEY))
         .collect();
     built.choice.extend(
         choice
@@ -674,7 +717,8 @@ fn servers(
             // Mit dem Agenten der Vorgabe wie die Felder (GitHub #200): Ob
             // die Inferenz hinausgeht, hängt auch am Agenten.
             let with = ProjectChoice::from_pairs(pairs)
-                .and_then(|with| resolve_with_session(ctx, path, &with, overrides))
+                // Geprüft ist die Wahl schon; hier zählt nur der Server.
+                .and_then(|with| resolve_with_session(ctx, path, &with, overrides, true))
                 .ok()
                 .map(|mut with| {
                     default_agent::apply(&mut with, pick);

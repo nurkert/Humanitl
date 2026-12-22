@@ -2,9 +2,8 @@
 //! (HUM-502).
 //!
 //! `Doctor` und `SandboxBackends` fragen jedes Backend wie die Suche vor
-//! einem Start. Unter der Container-Engine sind das bis zu drei Programme mit
-//! je 30 s Frist, unter der Kernel-Stufe bis zu fünf Fragen nach der Hilfe
-//! mit je 5 s. Nacheinander und bei jedem Aufruf neu reichte das nie für die
+//! einem Start. Unter der Kernel-Stufe sind das bis zu fünf Fragen nach der
+//! Hilfe mit je 5 s. Nacheinander und bei jedem Aufruf neu reichte das nie für die
 //! Frist der Oberfläche (5 s je Aufruf).
 //!
 //! # Wie die Suche läuft

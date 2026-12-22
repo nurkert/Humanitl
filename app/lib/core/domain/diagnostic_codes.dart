@@ -160,14 +160,7 @@ abstract final class DiagnosticCodes {
   /// `humanitl sandbox changes` (HUM-357, HUM-419).
   static const String disposableRefused = 'SANDBOX_030';
 
-  /// The image the sandbox starts from is missing, holds another digest
-  /// than the one it was chosen by, or cannot be the root. Raised by the
-  /// daemon before a start, which never pulls; the fix
-  /// `humanitl sandbox image pull <reference>` is the step that does
-  /// (HUM-439).
-  static const String sandboxImage = 'SANDBOX_043';
-
-  /// A sandbox backend or runtime is valid in the schema but not admitted
+  /// A sandbox backend is valid in the schema but not admitted
   /// yet: a start with it fails, and no surface offers it as a choice.
   /// Raised by the daemon (`SandboxBackends`, every start; HUM-431,
   /// HUM-440).

@@ -13,13 +13,8 @@
 //! and that is not installed yet needs the missing program; otherwise the
 //! line is `OK` with `AGENT_021` as a notice (GitHub #265,
 //! [`crate::doctor_agents`]). A sandbox profile that cannot be read is `WARN`
-//! with `DOCTOR_012`, never `OK`: nothing was looked at. The same holds where
-//! the configured backend starts a session from an image and not from the
-//! system folders of this computer ([`humanitl_sandbox::sees_host_system`]):
-//! the programs of an install script are then the image's, and the line says
-//! "not measured" with that reason.
+//! with `DOCTOR_012`, never `OK`: nothing was looked at.
 
-use humanitl_config::SandboxRef;
 use humanitl_core::{FixAction, Severity};
 use humanitl_sandbox::SandboxProfile;
 use humanitl_sandbox::agent::depot::host_programs::{self, HostSearch};
@@ -36,16 +31,11 @@ pub const DOCTOR_ID: &str = host_programs::DOCTOR_ID;
 const DEPOT_LINE_PREFIX: &str = "agent-depot-";
 
 /// Where a maintenance run of this configuration looks for the programs of
-/// an install script: in `profile`, the sandbox profile of the configuration,
-/// and only when the backend that `sandbox` and the profile choose starts a
-/// session from the system folders of this computer. The same search as
-/// before a run.
+/// an install script: in `profile`, the sandbox profile of the configuration.
+/// The same search as before a run.
 #[must_use]
-pub fn host_search(sandbox: &SandboxRef, profile: &SandboxProfile) -> HostSearch {
-    HostSearch::of_profile(profile).seeing_host_system(humanitl_sandbox::sees_host_system(
-        sandbox,
-        &profile.sandbox.backend,
-    ))
+pub fn host_search(profile: &SandboxProfile) -> HostSearch {
+    HostSearch::of_profile(profile)
 }
 
 /// The line for a maintenance run that looks with `search`
@@ -247,65 +237,10 @@ mod tests {
     fn the_line_of_the_bundled_profile_names_the_programs() {
         let text = include_str!("../../../../profiles/sandbox/default.toml");
         let profile: SandboxProfile = toml::from_str(text).unwrap();
-        let search = host_search(&SandboxRef::default(), &profile);
-        assert!(search.measures());
+        let search = host_search(&profile);
         let line = doctor_line(Some(&search), &DoctorAgents::default());
         assert_ne!(line.status, i32::from(v1::CheckStatus::Fail));
         assert!(line.evidence.contains("curl"), "{}", line.evidence);
         assert!(line.evidence.ends_with("in isolation"), "{}", line.evidence);
-    }
-
-    /// Review of GitHub #188: where the configured backend starts a session
-    /// from an image, `/usr` of this computer says nothing about an install
-    /// run. The line is then "not measured" with that reason (or names a
-    /// missing `gpg`, which the daemon runs here), never `OK` and never a
-    /// word about a program of the script.
-    ///
-    /// Mutation proof: a `host_search` that leaves out the question to the
-    /// backend gives the ordinary line with `curl` in it, and this fails.
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_backend_that_starts_from_an_image_is_not_measured() {
-        const IMAGE: &str = "registry.test/base@sha256:\
-             0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        let text = include_str!("../../../../profiles/sandbox/default.toml");
-        let profile: SandboxProfile = toml::from_str(text).unwrap();
-        // Every backend this build admits, each with an image named as its
-        // root: exactly one of them takes it, and none does without it.
-        let mut from_image = Vec::new();
-        for stage in humanitl_sandbox::ADMITTED_BACKENDS {
-            let name = stage.split('/').next().unwrap();
-            let sandbox: SandboxRef = toml::from_str(&format!("backend = \"{name}\"")).unwrap();
-            assert!(host_search(&sandbox, &profile).measures(), "{name}");
-            let with_image = humanitl_sandbox::with_image_root(&sandbox, IMAGE);
-            if !host_search(&with_image, &profile).measures() {
-                from_image.push(with_image);
-            }
-        }
-        assert_eq!(from_image.len(), 1, "{from_image:?}");
-        let search = host_search(&from_image[0], &profile);
-        assert!(!search.measures());
-        let line = doctor_line(Some(&search), &DoctorAgents::default());
-        assert_eq!(line.status, i32::from(v1::CheckStatus::Warn));
-        assert!(!line.evidence.contains("curl"), "{}", line.evidence);
-        let found = line.diagnostic.expect("never an OK");
-        if verify::host_gpg().is_some() {
-            assert_eq!(
-                line.evidence,
-                format!(
-                    "{}: {}",
-                    humanitl_sandbox::doctor::NOT_MEASURED,
-                    host_programs::NOT_FROM_HOST
-                )
-            );
-            assert_eq!(found.code, "DOCTOR_012");
-        } else {
-            assert!(
-                line.evidence.starts_with("gpg missing for installing "),
-                "{}",
-                line.evidence
-            );
-            assert_eq!(found.code, "AGENT_021");
-        }
     }
 }

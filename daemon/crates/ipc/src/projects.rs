@@ -57,6 +57,9 @@ pub const DEFAULT_LIMIT: u32 = 50;
 /// Mehr hat eine Seite nie.
 pub const MAX_LIMIT: u32 = 500;
 
+/// The key of the isolation backend in a project choice.
+pub(crate) const BACKEND_KEY: &str = "sandbox.backend";
+
 /// A folder as the register recognises it: canonical path, device and
 /// inode.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,7 +241,8 @@ pub fn resolve_for(
 ///
 /// # Errors
 ///
-/// `CONFIG_024` für eine Wahl, die nicht gilt, und die Befunde des Ladens.
+/// `CONFIG_024` für eine Wahl, die nicht gilt, `SANDBOX_057` für eine, die die
+/// entfallene Isolationsstufe nennt, und die Befunde des Ladens.
 pub fn check_for(
     paths: &Paths,
     locks: &PolicyLocks,
@@ -246,12 +250,14 @@ pub fn check_for(
     path: &str,
     choice: &ProjectChoice,
 ) -> Result<Resolved, Diagnostic> {
-    let below = resolve_at(paths, locks, path, None)?;
-    check_choice(choice, &below.config, locks)?;
-    check_source_lock(choice, source_lock)?;
-    let with = resolve_at(paths, locks, path, Some(choice))?;
+    let with = check_layers(paths, locks, source_lock, path, choice)?;
+    // Eine Wahl, die noch die entfallene Stufe nennt (GitHub #297): beim
+    // Speichern wie beim Start derselbe Befund, mit dem Weg zu einer neuen.
+    if names_removed_level(choice) {
+        humanitl_sandbox::refuse_removed_level(&with)?;
+    }
     let touches_level =
-        choice.get("sandbox.backend").is_some() || choice.get("sandbox.min_isolation").is_some();
+        choice.get(BACKEND_KEY).is_some() || choice.get("sandbox.min_isolation").is_some();
     if touches_level
         && let Err(found) =
             humanitl_sandbox::choose_backend(&with.config.sandbox, humanitl_sandbox::AUTO_BACKEND)
@@ -265,6 +271,45 @@ pub fn check_for(
             .build());
     }
     Ok(with)
+}
+
+/// Die Schritte 1 und 2 von [`check_for`]: die Wahl gegen die Ebenen darunter
+/// und die Sperren, dann die Auflösung mit ihr.
+fn check_layers(
+    paths: &Paths,
+    locks: &PolicyLocks,
+    source_lock: &SourceLock,
+    path: &str,
+    choice: &ProjectChoice,
+) -> Result<Resolved, Diagnostic> {
+    let below = resolve_at(paths, locks, path, None)?;
+    check_choice(choice, &below.config, locks)?;
+    check_source_lock(choice, source_lock)?;
+    resolve_at(paths, locks, path, Some(choice))
+}
+
+/// Ob die Wahl noch die entfallene Isolationsstufe nennt (GitHub #297).
+fn names_removed_level(choice: &ProjectChoice) -> bool {
+    choice.get(BACKEND_KEY) == Some(humanitl_sandbox::REMOVED_BACKEND)
+}
+
+/// Eine gespeicherte Wahl der entfallenen Stufe verschwindet nicht nebenbei
+/// (GitHub #297): Eine neue Wahl, die kein Backend nennt, ließe dieses Projekt
+/// still mit dem der Ebenen darunter starten. Blockierend: liest Dateien.
+fn keep_removed_level(
+    paths: &Paths,
+    locks: &PolicyLocks,
+    path: &str,
+    stored: Option<&str>,
+    new: &ProjectChoice,
+) -> Result<(), Diagnostic> {
+    let Some(Ok(stored)) = stored.map(ProjectChoice::from_json) else {
+        return Ok(());
+    };
+    if new.get(BACKEND_KEY).is_some() || !names_removed_level(&stored) {
+        return Ok(());
+    }
+    humanitl_sandbox::refuse_removed_level(&resolve_at(paths, locks, path, Some(&stored))?)
 }
 
 async fn page(
@@ -361,7 +406,9 @@ async fn save_choice(
     )?;
     let (paths, locks, path) = (ctx.paths.clone(), ctx.locks.clone(), row.path.clone());
     let (checked, source_lock) = (choice.clone(), ctx.proposal.source_lock.clone());
+    let before = row.choice.clone();
     blocking("Projects", move || {
+        keep_removed_level(&paths, &locks, &path, before.as_deref(), &checked)?;
         check_for(&paths, &locks, &source_lock, &path, &checked).map(|_resolved| ())
     })
     .await??;
@@ -406,12 +453,25 @@ async fn save_folder_choice(
     let (paths, locks, path) = (ctx.paths.clone(), ctx.locks.clone(), identity.path_text());
     let (checked, folder) = (choice.clone(), PathBuf::from(asked));
     let source_lock = ctx.proposal.source_lock.clone();
+    // Dieselbe Zeile, die `save_folder_choice` gleich ersetzt; ein anderer
+    // Ordner am alten Pfad ist ein neues Projekt ohne Wahl.
+    let before = recorder
+        .current_project_at(identity.path_text(), Some((identity.dev, identity.ino)))
+        .await
+        .map_err(humanitl_recorder::RecorderError::into_diagnostic)?
+        .filter(|row| {
+            row.dev
+                .zip(row.ino)
+                .is_none_or(|known| known == (identity.dev, identity.ino))
+        })
+        .and_then(|row| row.choice);
     blocking("Projects", move || {
         // Derselbe Ordner-Test wie beim Start (`check_work_dir`): Das
         // Heimatverzeichnis selbst, was darüber liegt, die Verzeichnisse von
         // Humanitl und alles außerhalb der Projekte kommen nicht ins
         // Register, auch nicht ohne Start.
         check_project_folder(&paths, &locks, &folder)?;
+        keep_removed_level(&paths, &locks, &path, before.as_deref(), &checked)?;
         check_for(&paths, &locks, &source_lock, &path, &checked).map(|_resolved| ())
     })
     .await??;

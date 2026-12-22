@@ -2,7 +2,7 @@
 
 Applies to: Humanitl 0.1
 
-Status: Accepted
+Status: Superseded by ADR-0031
 Date: 2026-11-11
 
 ## Context

@@ -226,6 +226,15 @@ the threats of its components are K-30 to K-34 in
 `virtiofsd` and `vhost-device-vsock` only under `Suggests` (ADR-0010
 addendum of HUM-447).
 
+## Addendum 2026-12-22: The only choice beside bubblewrap (GitHub #297)
+
+ADR-0031 removes the Podman level this decision still counted on for "plain
+level" next to bubblewrap. Nothing changes for this backend: it stays the
+only one that meets `sandbox.min_isolation = "kernel"`, and `auto` never
+chooses it. A leftover `sandbox.podman.runtime = "krun"` no longer stops the
+configuration from loading; the start refuses it with `SANDBOX_057`, whose fix
+names `sandbox.backend = "qemu"`.
+
 ## Affected issues
 
 `HUM-442` (the spike and this decision), `HUM-443` to `HUM-449`

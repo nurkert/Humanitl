@@ -17,40 +17,12 @@ enum IsolationLevel {
   policy,
 
   /// Own namespaces over the shared kernel of the host (the backend of the
-  /// system on Linux, Podman with `crun`).
+  /// system on Linux).
   namespaces,
 
   /// An own guest kernel in a micro VM (the VM backend of the kernel level,
   /// HUM-464).
   kernel,
-}
-
-/// One runtime of a backend (`sandbox.podman.runtime`), mirror of
-/// `SandboxRuntime`.
-final class SandboxRuntimeInfo {
-  /// Creates a runtime entry.
-  const SandboxRuntimeInfo({
-    required this.name,
-    this.isolation,
-    this.available = false,
-    this.selected = false,
-    this.diagnostics = const <Diagnostic>[],
-  });
-
-  /// `crun`.
-  final String name;
-
-  /// The level with this runtime; null for a value this app does not know.
-  final IsolationLevel? isolation;
-
-  /// Whether a start with this runtime would pass.
-  final bool available;
-
-  /// Whether `sandbox.podman.runtime` chooses this runtime.
-  final bool selected;
-
-  /// What stands in the way of a start with this runtime.
-  final List<Diagnostic> diagnostics;
 }
 
 /// One sandbox backend and what it lacks on this system, mirror of
@@ -63,13 +35,12 @@ final class SandboxBackendInfo {
     this.available = false,
     this.selected = false,
     this.diagnostics = const <Diagnostic>[],
-    this.runtimes = const <SandboxRuntimeInfo>[],
   });
 
   /// The name as `sandbox.backend` writes it, never `auto`.
   final String name;
 
-  /// The level the backend offers; under Podman that of the chosen runtime.
+  /// The level the backend offers; null for a value this app does not know.
   final IsolationLevel? isolation;
 
   /// Whether a start with this backend would pass. False never means that
@@ -82,9 +53,6 @@ final class SandboxBackendInfo {
   /// What stands in the way of a start, each with `why` and where there is
   /// one a `fix`; empty when [available].
   final List<Diagnostic> diagnostics;
-
-  /// The runtimes of the backend where it chooses one (Podman).
-  final List<SandboxRuntimeInfo> runtimes;
 
   /// Whether the daemon admits this backend at all (HUM-440).
   ///

@@ -160,7 +160,7 @@ fn a_global_switch_against_the_word_or_a_folder_switch_is_cli_004() {
     assert_eq!(server.starts().len(), 1, "{:?}", server.starts());
 }
 
-/// Vorschau, Ziehen und Vorschlag schicken einem Daemon vor 1.61 keinen
+/// Vorschau, Start und Vorschlag schicken einem Daemon vor 1.61 keinen
 /// Agenten, den er mit `CONFIG_003` ablehnte: `CLI_004` mit der Fassung,
 /// bevor etwas gesendet wird.
 ///
@@ -173,14 +173,6 @@ fn an_old_daemon_gets_no_agent_in_any_request() {
 
     for args in [
         &["--agent-adapter", "claude", "sandbox", "plan"][..],
-        &[
-            "--agent-adapter",
-            "claude",
-            "sandbox",
-            "image",
-            "pull",
-            "--yes",
-        ],
         &["--agent-adapter", "claude", "projects", "proposal"],
         &["go", "claude"],
     ] {

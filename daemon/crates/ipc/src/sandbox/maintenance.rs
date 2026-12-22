@@ -28,10 +28,7 @@
 //!   [`humanitl_sandbox::agent::depot::host_programs`]). Fehlt eines, steht
 //!   `AGENT_021` als Ablehnung im Plan: Sie kommt nach den Ablehnungen des
 //!   Backends (`AGENT_015` unter macOS bleibt die erste), und keine Sandbox
-//!   startet. Startet das Backend die Sitzung nicht aus den Systemordnern
-//!   des Rechners (`Backend::sees_host_system`), sagt der Rechner nichts
-//!   über die Programme des Skripts; gesucht wird dann nur `gpg`, das der
-//!   Daemon selbst startet ([`host_search`]).
+//!   startet.
 //! - **Nach dem Ende** übernimmt `MaintenanceRun::commit` das Ergebnis, nur
 //!   wenn der Lauf mit 0 endete und die Garantien grün waren. Das Ergebnis
 //!   steht danach in [`Inner::maintenance`] und in `Agents.status`.
@@ -651,11 +648,9 @@ impl Inner {
 }
 
 /// Wo ein Lauf mit dieser Sitzung die Programme seines Skripts sucht
-/// (GitHub #188): im Profil der Sitzung, und nur, wenn ihr Backend sie aus
-/// den Systemordnern des Rechners startet.
+/// (GitHub #188): im Profil der Sitzung.
 fn host_search(prepared: &Prepared) -> HostSearch {
     HostSearch::of_profile(&prepared.profile)
-        .seeing_host_system(prepared.backend.sees_host_system())
 }
 
 /// Ein vorbereiteter Lauf samt Sitzung, bereit zum Start.
@@ -1497,85 +1492,6 @@ mod tests {
                 assert_eq!(end.output, RunOutput::NotKept);
                 assert_eq!(end.cause(), "the maintenance run ended with exit status 3");
             }
-        }
-
-        /// Review von GitHub #188: Die Suche vor einem Lauf fragt das Backend
-        /// seiner Sitzung. Mit der Container-Engine und der Wurzel des Rechners
-        /// misst sie, mit einem Abbild als Wurzel nicht: Dann sagt `/usr` dieses
-        /// Rechners nichts über den Lauf, und kein Programm des Skripts wird
-        /// gesucht.
-        ///
-        /// Mutationsbeweis: Lässt [`host_search`] die Frage an das Backend weg,
-        /// misst die Suche auch unter dem Abbild, und der Test ist rot.
-        #[test]
-        fn the_search_before_a_run_asks_the_backend_of_its_session() {
-            const IMAGE: &str = "registry.test/base@sha256:\
-                 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-            let dir = tempfile::tempdir().unwrap();
-            let home = dir.path().canonicalize().unwrap();
-            let paths = paths_in(&home);
-            let profiles = paths.profiles_dir().join("sandbox");
-            std::fs::create_dir_all(&profiles).unwrap();
-            std::fs::write(
-                profiles.join("default.toml"),
-                include_str!("../../../../../profiles/sandbox/default.toml"),
-            )
-            .unwrap();
-            let run_home = home.join("run-home");
-            std::fs::create_dir_all(&run_home).unwrap();
-
-            let service = SandboxService::new(
-                SessionResolver::for_config(paths, Config::default()),
-                SessionId::new(),
-                SandboxPorts::none(),
-            );
-            // `None` for a backend this system cannot build: it prepares no
-            // session, so there is nothing to ask.
-            let search_of = |config: &Config| {
-                let prepared = service
-                    .inner
-                    .run_session(
-                        config,
-                        &RunShape {
-                            home: &run_home,
-                            agent: &known_agents()[0],
-                            command: vec!["/bin/sh".into()],
-                            env: Vec::new(),
-                            mount: None,
-                        },
-                    )
-                    .ok()?;
-                assert_eq!(
-                    prepared.backend.sees_host_system(),
-                    humanitl_sandbox::sees_host_system(
-                        &config.sandbox,
-                        &prepared.profile.sandbox.backend
-                    ),
-                    "the built backend and the configuration agree"
-                );
-                Some(host_search(&prepared))
-            };
-            // Every backend this build admits, each with an image named as
-            // its root: without the image every search measures, and with it
-            // exactly one backend starts from the image.
-            let mut from_image = Vec::new();
-            for stage in humanitl_sandbox::ADMITTED_BACKENDS {
-                let name = stage.split('/').next().unwrap();
-                let mut config = Config {
-                    sandbox: toml::from_str(&format!("backend = \"{name}\"")).unwrap(),
-                    ..Config::default()
-                };
-                let Some(search) = search_of(&config) else {
-                    continue;
-                };
-                assert!(search.measures(), "{name}");
-                config.sandbox = humanitl_sandbox::with_image_root(&config.sandbox, IMAGE);
-                let search = search_of(&config).expect("the same backend prepares again");
-                if !search.measures() {
-                    from_image.push(name);
-                }
-            }
-            assert_eq!(from_image.len(), 1, "{from_image:?}");
         }
 
         /// Review von GitHub #188: `HostSearch::of_profile` liest `[env].PATH`

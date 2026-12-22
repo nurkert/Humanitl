@@ -68,8 +68,7 @@ agent runs inside it, and `humanitl run` ends with the agent's exit code.
 | `--ask ui\|terminal\|none` | `hold.ask_mode` | Where a request that waits for a decision is decided. See below. |
 | `--llm URL` | `llm.endpoint` | The language model of this session. From it comes the declared passthrough: a rule in rank 1 that never waits for a decision and overtakes your own block rules, for the inference paths of this one host. It stands as a rule of its own in the list, under `http://humanitl.internal/` and in the recording. If the address is not in your own network according to its name, the start reports `LLM_006`; the session starts anyway. Nothing is resolved for this. |
 | `--llm NAME` | `llm.server` | One of the saved model servers for this session (HUM-400): a value without `://` is a name, not an address, and is the same as `--llm-server NAME`. It beats the server the profile in the repository, a profile or `llm.active` chooses, and only this server is the passthrough and gets its stored key. A name that is not saved refuses the start with `CONFIG_021`; there is no fallback to the active server. A background service before contract 1.28 cannot take the choice and gets `CLI_004` instead of a start with another server. At the start `humanitl run` prints the server of the session and where the choice comes from (`[humanitl] llm server: work (chosen by the project profile …)`). |
-| `--backend auto\|bwrap\|podman\|seatbelt\|qemu` | `sandbox.backend` | The sandbox backend of this session (HUM-432), the short name of `--sandbox-backend`. `auto` is bubblewrap on Linux and Seatbelt on macOS; `qemu` is the isolation level "Own kernel", a micro-VM with a guest kernel of its own, on Linux on x86-64. A chosen backend never falls back to another one. See "Choosing the sandbox backend". |
-| `--podman-runtime crun` | `sandbox.podman.runtime` | The OCI runtime under Podman for this session, the short name of `--sandbox-podman-runtime`. It needs Podman as the backend; with any other backend the start ends with `SANDBOX_034` instead of running at another isolation level than the one asked for. The isolation level "Own kernel" is no runtime of Podman any more but the backend `qemu`; the earlier value `krun` is refused when the configuration loads (`CONFIG_023`). |
+| `--backend auto\|bwrap\|seatbelt\|qemu` | `sandbox.backend` | The sandbox backend of this session (HUM-432), the short name of `--sandbox-backend`. `auto` is bubblewrap on Linux and Seatbelt on macOS; `qemu` is the isolation level "Own kernel", a micro-VM with a guest kernel of its own, on Linux on x86-64. A chosen backend never falls back to another one. The removed value `podman` is refused with `SANDBOX_057`. See "Choosing the sandbox backend". |
 | `-- CMD...` | `agent.command` | The command in the sandbox, instead of the agent from the configuration. `-- bash` is the way to look at the sandbox from the inside, and to start the agent by hand there (see "A shell for the agent"). |
 
 **Where the project folder comes from (HUM-293).** `humanitl run`,
@@ -120,9 +119,9 @@ and keeps reading the declaration from the file it names.
 
 Every other configuration flag (`--hold-timeout-secs`, `--findings-enabled`
 and so on) belongs to the configuration and not to a session. The background service
-accepts only five paths from the client — `llm.endpoint`, `hold.timeout_secs`,
-`sandbox.backend`, `sandbox.podman.runtime` and `sandbox.min_isolation` — and
-answers every other one with `CONFIG_003`; for the two backend paths it still
+accepts only four paths from the client — `llm.endpoint`, `hold.timeout_secs`,
+`sandbox.backend` and `sandbox.min_isolation` — and
+answers every other one with `CONFIG_003`; for the backend it still
 applies `sandbox.min_isolation` and the admission, and the floor itself only
 rises. The reason is in
 `backlog/CONVENTIONS.md` 4.26: a client that could set any key would thereby
@@ -334,19 +333,33 @@ their results from `/work`.
 
 ### Choosing the sandbox backend
 
-On Linux there are three sandbox backends, bubblewrap (`bwrap`), rootless
-Podman (`podman`) and, on x86-64, the isolation level "Own kernel" in a micro-VM (`qemu`);
+On Linux there are two sandbox backends, bubblewrap (`bwrap`) and, on x86-64, the isolation level "Own kernel" in a micro-VM (`qemu`);
 on macOS there is Seatbelt (`seatbelt`). Which one starts is
 `sandbox.backend`, by default `auto`: bubblewrap on Linux, Seatbelt on
-macOS. Podman and `qemu` run only when you choose them, in `config.toml`, in
+macOS. `qemu` runs only when you choose it, in `config.toml`, in
 a profile, with `HUMANITL_SANDBOX__BACKEND` or for one start with
-`--backend podman` or `--backend qemu`; a profile in the repository cannot choose the
-backend, only require one. `--backend` and
-`--podman-runtime` act on `humanitl run`, which sends them to the background service with
+`--backend qemu`; a profile in the repository cannot choose the
+backend, only require one. `--backend`
+acts on `humanitl run`, which sends it to the background service with
 the start, and on `humanitl sandbox run`, `sandbox argv` and `sandbox check`,
 which plan in the process of the command. A choice from the environment of
 the command travels to the background service the same way, so a background service running as a user
-unit without these variables does not start its own backend instead.
+unit without this variable does not start its own backend instead.
+
+Rootless Podman was a third choice up to 0.9.0 and is gone (ADR-0031). A saved
+`sandbox.backend = "podman"` still loads, so `humanitl config` and
+`humanitl doctor` work, but no start and no preview turns it into another
+backend: both end with `SANDBOX_057` until you choose again, with
+`humanitl config set sandbox.backend bwrap` for the same isolation level or
+`humanitl config set sandbox.backend qemu` for "Own kernel". When the settings
+of a project hold the old choice, that is `humanitl settings --project FOLDER`,
+in the row of the sandbox backend, or the first start of the project in the app; the
+other settings of the project stay, and none of them is saved until the backend is
+chosen again. `humanitl setup` without `--level` ends with the same finding and
+writes nothing. When the old choice comes from the variable
+`HUMANITL_SANDBOX__BACKEND`, change or remove the variable, and restart the
+background service if it was set there. `humanitl doctor` shows it in the line
+`isolation_level`.
 
 ```text
 $ humanitl sandbox backends
@@ -358,8 +371,6 @@ Namespaces (shared kernel)
   The agent gets its own view of the files and no network of its own, but shares your computer's kernel.
   BACKEND  AVAILABLE  SELECTED
   bwrap    yes        *
-  podman   yes
-    crun   yes        *
 
 Own kernel
   The agent runs on its own kernel in a micro-VM; this costs extra packages, more memory and a longer start.
@@ -373,21 +384,17 @@ strongest; each group is headed by the name of its level and the one
 sentence of the glossary that says what it protects against and what it
 costs (#156). Under it each row names a backend of that level, whether a
 start with it would pass, and with `*` the one `sandbox.backend` chooses.
-Under Podman the indented rows are its runtimes, with `*` at the one
-`sandbox.podman.runtime` chooses. Below the table of a level stands, for every backend
-and runtime that is not available, the finding that stops it with its fix:
-a missing or too old program (`SANDBOX_034`, `SANDBOX_037`), missing
-subordinate IDs (`SANDBOX_039`), the first missing prerequisite of the kernel
+Below the table of a level stands, for every backend
+that is not available, the finding that stops it with its fix:
+a missing program (`SANDBOX_001`), the first missing prerequisite of the kernel
 level (`SANDBOX_045`), a level below the floor (`SANDBOX_035`). The floor
 `sandbox.min_isolation` goes to `stderr` as a note. With `--json` the list is one value with the same fields, and
 `levels` names each level with its `name` and its `level_sentence`.
 
 The isolation levels:
 
-- `namespaces`: bubblewrap, and Podman with the runtime `crun`. Linux
-  namespaces and the shim's seccomp filter over the shared host kernel; both
-  carry the same three guarantees, checked by the same shim
-  ([`SECURITY.md` section 13](SECURITY.md#13-linux-podman)).
+- `namespaces`: bubblewrap. Linux namespaces and the shim's seccomp filter
+  over the shared host kernel.
 - `policy`: Seatbelt on macOS, where the kernel holds the process to a
   profile ([`SECURITY.md` section 12](SECURITY.md#12-macos-seatbelt-instead-of-bubblewrap)).
 - `kernel`: the backend `qemu`, a guest kernel of its own in a micro-VM,
@@ -432,23 +439,13 @@ same floor; a background service older than contract 1.55 sees only the backend 
 values (`Plan.backend`), and a preview with any other ends with `CLI_004`
 instead of showing a plan the start would not get. `humanitl sessions` sends
 none of them.
-`humanitl projects proposal` and `humanitl sandbox image pull` send the same
-values too (HUM-567): the proposal is then the start with them, and the pull
-goes to the backend that start would take. Both, like `Sandbox(Argv)`, resolve
-over the saved project settings of the folder; the pull sends the folder in which
-`humanitl run` of the same call would start. A folder the start refuses stops
-the pull with the same `SANDBOX_006`, unless it is only the current directory
-(the home directory itself, for example): then it chooses no project, and the
-pull goes to the configured folder as before. The values to save in the
+`humanitl projects proposal` sends the same values too (HUM-567): the proposal
+is then the start with them. Like `Sandbox(Argv)` it resolves over the saved
+project settings of the folder. The values to save in the
 proposal (`StartProposal.choice`) stay those without the session values; they
 apply to a run, not to the project. Against a background service older than contract 1.57
 the proposal is computed without these values and the command says so in a
-warning (`CLI_004`) that names them, and the pull ends with `CLI_004` when the
-saved choice of the folder sets a `sandbox.*` key, which such a background service would
-not see; it still sends the folder, so its profile in the repository applies, unless the
-folder is only a current directory the start refuses; a pull with a floor or a Podman runtime ends with
-`CLI_004` against a background service older than 1.55, instead of pulling for another
-backend than the start takes.
+warning (`CLI_004`) that names them.
 
 **What `humanitl doctor` says about the isolation level "Own kernel".** In the group of the
 isolation level "Own kernel" the doctor gives one line per prerequisite: `kvm` (`/dev/kvm`),
@@ -463,74 +460,6 @@ without a kernel image there is no configuration beside it to read, so
 needs and says to fix the line `kernel` first.
 Its lines turn red only when `sandbox.backend` chooses `qemu`;
 otherwise what it lacks stops no start and is at most a warning.
-
-### An image as the root of the sandbox
-
-Under the container engine backend the root of the sandbox can be an image
-instead of the host's `/usr` and `/etc` (`sandbox.podman.rootfs = "image"`,
-HUM-439), for an agent and its tools that come preinstalled. The image is
-always named with its digest in `sandbox.podman.image`
-(`registry/name@sha256:` and 64 hex digits). No start ever pulls it: before
-every start the background service asks the engine for exactly that digest, and a missing
-image, or another digest under the same name, refuses the start with
-`SANDBOX_043`. Pulling is a step of its own:
-
-```text
-$ humanitl sandbox image pull docker.io/library/debian@sha256:7378…
-Pulling downloads the image from the registry its name names, directly over the network of the daemon: not through the Humanitl proxy, without its rules and its record, and without the proxy variables of this shell. Only the digest decides which image is accepted.
-Pull docker.io/library/debian@sha256:7378…? [y/N] y
-pulled docker.io/library/debian@sha256:7378…
-  digest  sha256:7378…
-  id      …
-```
-
-Without a reference the configured image is pulled. The note goes to
-`stderr` every time, also with `--yes`. `Ctrl+C` during the pull cancels it
-(HUM-457): the command asks the background service to cancel exactly its own pull, the
-background service kills the process group of the pull (the container engine and every
-process it started for the pull), and the command exits with 130. If
-processes of the pull still ran after the kill, a warning says how many.
-Nothing is started, and the image is not there yet. If the pull had just
-finished on its own, its result stands and is shown. The boundary is the
-process group: a process that leaves it with `setsid`, such as the pause
-process the engine shares between all its commands without root, is not
-part of the pull and is not ended. A name without a registry is refused
-(`CONFIG_003`), in the command and in the configuration. The pull uses the
-backend of the configuration file (`sandbox.backend`); the `--backend` of a
-single start does not apply to it. The project folder, the door, the CA, the shim and the files
-of the session still come from the host, never from the image; the mounts of
-the sandbox profile under `mounts.ro` do not apply in an image. Under the
-isolation level "Own kernel" nothing is pulled: the micro-VM takes no image, and the pull is
-refused with `SANDBOX_034` (with `SANDBOX_045` while a prerequisite of the
-level is missing).
-
-Registry credentials for a pull come from one file only,
-`~/.config/humanitl/podman/auth.json` (under `$XDG_CONFIG_HOME` when it is
-set), in the format `podman login` writes (HUM-456). Without that file the
-pull is anonymous. The engine's own credential files are never read:
-not `$XDG_RUNTIME_DIR/containers/auth.json`, not
-`~/.config/containers/auth.json`, not `~/.docker/config.json`, and neither
-`REGISTRY_AUTH_FILE` nor `DOCKER_CONFIG` redirects the pull. The background service
-checks the file and hands the engine a private copy of it for the length of
-the pull, never the file itself. The file must be a regular file, not a
-symbolic link, belong to you and be readable and writable by you alone
-(otherwise `SANDBOX_043` with the fix `chmod 600`). It must be a JSON object
-without `credHelpers` and `credsStore`, since with either the engine would
-ask a helper or the keyring first; such a file is refused with
-`SANDBOX_043`, naming the key, never a value. The engine still reads the
-registry drop-ins in `/etc/containers/registries.conf.d` and
-`~/.config/containers/registries.conf.d`; if one of their `*.conf` files sets
-`credential-helpers`, or cannot be read or parsed, the pull is refused with
-`SANDBOX_043`, naming the file. Move that file aside or remove the key. This
-check runs just before the pull: it guards against a helper set up by
-accident, not against a program of your own account, which could add a
-drop-in in between but could just as well read your keyring and credential
-files directly. To set it up for a registry:
-
-```sh
-mkdir -p -m 700 ~/.config/humanitl/podman
-podman login --authfile ~/.config/humanitl/podman/auth.json registry.example
-```
 
 ### Terminal, input and signals
 
@@ -919,7 +848,7 @@ arguments (`humanitl go claude -- --resume`). Without a word,
 `-- CMD` replaces the agent. A company lock of `agent.adapter` wins
 over the word: the company level is the topmost layer of the resolution, and the
 session starts the locked agent. A background service before contract 1.61 does not take
-the agent of a start; `go`, `sandbox plan`, `sandbox image pull` and
+the agent of a start; `go`, `sandbox plan` and
 `projects proposal` then say `CLI_004` with the version before they send
 anything. Resolving the profile, the start, the three
 guarantees and the signals are the same code as for `run`, and every

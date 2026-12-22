@@ -6880,23 +6880,13 @@ fn flows_list_passthrough_shows_the_model_traffic_and_show_takes_the_printed_end
 /// (`SANDBOX_045`; ohne Linux auf x86-64 hat der Build die Stufe nicht,
 /// `SANDBOX_034`), und keine Zeile eines anderen Backends steht stattdessen
 /// da (HUM-431). Der Emulator zeigt dafür ins Leere, damit kein Test die
-/// Programme des Rechners fragt. Die frühere Laufzeit der Kernel-Stufe unter
-/// der Engine lädt gar nicht (`CONFIG_023`). Die gemeinsame Stufe ist seit
-/// HUM-448 zugelassen: Die Vorschau zeigt ihre Zeile, auch wenn es ihr
-/// Programm nicht gibt. Das Programm zeigt in jedem Fall ins Leere, damit
-/// kein Test die Engine des Rechners fragt.
+/// Programme des Rechners fragt.
 #[test]
 fn sandbox_argv_takes_every_admitted_backend_and_never_another() {
-    const ENGINE: &str = "podman";
     const KERNEL_LEVEL: &str = humanitl_sandbox::VM_BACKEND;
     let harness = Harness::new();
     let config = harness.path("config").join("humanitl");
     std::fs::create_dir_all(&config).expect("the config directory");
-    let absent = harness.path("absent").join("engine");
-    let engine = format!(
-        "[sandbox.{ENGINE}]\nprogram = {:?}\n",
-        absent.display().to_string()
-    );
     let emulator = format!(
         "[sandbox.{KERNEL_LEVEL}]\n{KERNEL_LEVEL} = {:?}\n",
         harness
@@ -6917,7 +6907,7 @@ fn sandbox_argv_takes_every_admitted_backend_and_never_another() {
         assert!(stdout(output).trim().is_empty(), "{}", stdout(output));
     };
 
-    write(&format!("{engine}{emulator}"));
+    write(&emulator);
     let output = harness
         .command()
         .env("HUMANITL_SANDBOX__BACKEND", KERNEL_LEVEL)
@@ -6928,7 +6918,7 @@ fn sandbox_argv_takes_every_admitted_backend_and_never_another() {
     let output = harness.run(["--sandbox-backend", KERNEL_LEVEL, "sandbox", "argv"]);
     refused(&output, missing);
     write(&format!(
-        "[sandbox]\nbackend = {KERNEL_LEVEL:?}\nmin_isolation = \"kernel\"\n{engine}{emulator}"
+        "[sandbox]\nbackend = {KERNEL_LEVEL:?}\nmin_isolation = \"kernel\"\n{emulator}"
     ));
     let output = harness.run(["sandbox", "argv"]);
     refused(&output, missing);
@@ -6936,32 +6926,6 @@ fn sandbox_argv_takes_every_admitted_backend_and_never_another() {
         !stderr(&output).contains("SANDBOX_048"),
         "{}",
         stderr(&output)
-    );
-    write(&format!(
-        "[sandbox]\nbackend = {ENGINE:?}\n{engine}runtime = \"krun\"\n"
-    ));
-    let output = harness.run(["sandbox", "argv"]);
-    refused(&output, "CONFIG_023");
-    assert!(
-        stderr(&output).contains(&format!("sandbox.backend = {KERNEL_LEVEL:?}")),
-        "{}",
-        stderr(&output)
-    );
-
-    // Die gemeinsame Stufe: die Zeile der Engine, deren Programm es nicht
-    // gibt, und kein `SANDBOX_048`.
-    write(&format!("[sandbox]\nbackend = {ENGINE:?}\n{engine}"));
-    let output = harness.run(["sandbox", "argv"]);
-    assert_eq!(code(&output), 0, "{}", stderr(&output));
-    assert!(
-        !stderr(&output).contains("SANDBOX_048"),
-        "{}",
-        stderr(&output)
-    );
-    assert!(
-        stdout(&output).starts_with(&absent.display().to_string()),
-        "{}",
-        stdout(&output)
     );
 }
 
@@ -6994,9 +6958,8 @@ fn sandbox_argv_refuses_a_backend_below_the_floor() {
 /// `humanitl sandbox backends` ist ein dünner Client der RPC
 /// `SandboxBackends` (HUM-432): Die Liste kommt aus dem Fake, mit Stufe,
 /// Verfügbarkeit und Wahl. Der Fake spielt einen Rechner, auf dem alles
-/// installiert ist: Die gemeinsame Stufe der Container-Engine ist seit
-/// HUM-448 verfügbar, unter Linux auf x86-64 das VM-Backend der Kernel-Stufe
-/// seit HUM-449 ebenso (HUM-464), ohne Befund.
+/// installiert ist: Unter Linux auf x86-64 ist das VM-Backend der
+/// Kernel-Stufe seit HUM-449 verfügbar (HUM-464), ohne Befund.
 #[test]
 fn sandbox_backends_prints_the_list_of_the_daemon() {
     let harness = Harness::new();
@@ -7044,18 +7007,10 @@ fn sandbox_backends_prints_the_list_of_the_daemon() {
         return;
     }
     assert_eq!(backends[0]["isolation_level"], "namespaces", "{value}");
-    assert_eq!(backends[1]["available"], true, "{value}");
-    assert_eq!(backends[1]["runtimes"][0]["available"], true, "{value}");
-    assert_eq!(backends[1]["runtimes"][0]["name"], "crun", "{value}");
-    assert_eq!(
-        backends[1]["runtimes"].as_array().map(Vec::len),
-        Some(1),
-        "{value}"
-    );
     if cfg!(not(target_arch = "x86_64")) {
         return;
     }
-    let kernel = &backends[2];
+    let kernel = &backends[1];
     assert_eq!(kernel["name"], humanitl_sandbox::VM_BACKEND, "{value}");
     assert_eq!(kernel["isolation_level"], "kernel", "{value}");
     assert_eq!(kernel["available"], true, "{value}");
@@ -7097,96 +7052,116 @@ fn sandbox_backends_prints_the_list_of_the_daemon() {
     }
 }
 
-/// Die Laufzeit der Engine ohne die Engine: Die Vorschau lehnt mit
-/// `SANDBOX_034` ab, statt still eine Zeile des Backends des Systems zu
-/// zeigen; dasselbe aus der Umgebung. Eine Laufzeit in `config.toml` ist eine
-/// Vorgabe für später und hält nichts auf (HUM-432). Die frühere Laufzeit der
-/// Kernel-Stufe endet als Flag und mit `config set` im selben Befund wie beim
-/// Laden, `CONFIG_023` mit dem Weg zum VM-Backend (HUM-464); `config set`
-/// schreibt dann nichts.
+/// Die entfallene Isolationsstufe (GitHub #297), gleich woher sie kommt: Die
+/// Vorschau lehnt mit `SANDBOX_057` ab und zeigt nie die Zeile eines anderen
+/// Backends; eine Laufzeit von ihr in der Umgebung ebenso. `config set`
+/// nimmt sie nicht mehr an und schreibt nichts, `config get` liest die alte
+/// Datei weiter, und eine neue Wahl startet wieder.
 #[test]
-fn a_podman_runtime_without_podman_refuses_instead_of_starting_another_level() {
-    const SHARED: &str = "crun";
-    const RETIRED: &str = "krun";
-    let engine = humanitl_sandbox::PODMAN_BACKEND;
-    let flag = format!("--{engine}-runtime");
-    let key = format!("sandbox.{engine}.runtime");
+fn the_removed_level_is_refused_from_every_source_and_the_config_still_opens() {
+    let removed = humanitl_sandbox::REMOVED_BACKEND;
     let harness = Harness::new();
     let file = harness.path("config/humanitl/config.toml");
-    let retired = |output: &std::process::Output| {
-        let shown = stderr(output);
-        assert_eq!(code(output), 1, "{shown}");
-        assert!(shown.starts_with("error[CONFIG_023]: "), "{shown}");
+    let refused = |output: &std::process::Output| {
+        assert_ne!(code(output), 0, "{}", stdout(output));
         assert!(
-            shown.contains(&format!("sandbox.backend {}", humanitl_sandbox::VM_BACKEND)),
-            "{shown}"
+            stderr(output).matches("blocking[").count() == 1
+                && stderr(output).contains("blocking[SANDBOX_057]"),
+            "{}",
+            stderr(output)
         );
         assert!(stdout(output).trim().is_empty(), "{}", stdout(output));
     };
-    retired(&harness.run([flag.as_str(), RETIRED, "sandbox", "argv"]));
-    retired(&harness.run(["config", "set", key.as_str(), RETIRED]));
-    assert!(!file.exists(), "nothing is written for a retired value");
+    refused(&harness.run(["--backend", removed, "sandbox", "argv"]));
+    for (variable, value) in [
+        ("HUMANITL_SANDBOX__BACKEND", removed),
+        ("HUMANITL_SANDBOX__PODMAN__RUNTIME", "crun"),
+    ] {
+        let output = harness
+            .command()
+            .env(variable, value)
+            .args(["sandbox", "argv"])
+            .output()
+            .expect("the binary runs");
+        refused(&output);
+    }
 
-    let output = harness.run([flag.as_str(), SHARED, "sandbox", "argv"]);
-    assert_ne!(code(&output), 0, "{}", stdout(&output));
-    assert!(
-        stderr(&output).contains("SANDBOX_034"),
-        "{}",
-        stderr(&output)
-    );
-    assert!(stdout(&output).trim().is_empty(), "{}", stdout(&output));
+    let set = harness.run(["config", "set", "sandbox.backend", removed]);
+    assert_eq!(code(&set), 1, "{}", stderr(&set));
+    assert!(stderr(&set).contains("CONFIG_023"), "{}", stderr(&set));
+    assert!(!file.exists(), "nothing is written for a removed level");
 
-    let output = harness
-        .command()
-        .env(
-            format!("HUMANITL_SANDBOX__{}__RUNTIME", engine.to_uppercase()),
-            SHARED,
-        )
-        .args(["sandbox", "argv"])
-        .output()
-        .expect("the binary runs");
-    assert!(
-        stderr(&output).contains("SANDBOX_034"),
-        "{}",
-        stderr(&output)
-    );
-
-    let set = harness.run(["config", "set", key.as_str(), SHARED]);
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the config directory");
+    std::fs::write(
+        &file,
+        format!("[sandbox]\nbackend = {removed:?}\n[sandbox.podman]\nruntime = \"crun\"\n"),
+    )
+    .expect("config");
+    refused(&harness.run(["sandbox", "argv"]));
+    let get = harness.run(["config", "get", "sandbox.backend"]);
+    assert_eq!(code(&get), 0, "{}", stderr(&get));
+    assert!(stdout(&get).contains(removed), "{}", stdout(&get));
+    let set = harness.run(["config", "set", "sandbox.backend", "auto"]);
     assert_eq!(code(&set), 0, "{}", stderr(&set));
-    assert!(file.exists(), "the remaining runtime is written");
     let output = harness.run(["sandbox", "argv"]);
+    assert_eq!(code(&output), 0, "{}", stderr(&output));
     assert!(
-        !stderr(&output).contains("SANDBOX_034"),
+        !stderr(&output).contains("SANDBOX_057"),
         "{}",
         stderr(&output)
     );
 }
 
-/// Ohne Terminal fragt `sandbox image pull` nicht und schlägt einen Befehl
-/// vor, der genau dieses Ziehen wiederholt: mit `--yes`, dem Backend und
-/// der Referenz, die der Mensch nannte (HUM-505). Mutationsbeweis: der
-/// feste Befehl von früher nennt die Referenz nicht.
+/// Die entfallene Stufe aus der Umgebung des Clients (GitHub #297), mit einem
+/// Daemon: `run`, `go` und `sandbox plan` lehnen selbst ab, der Befund nennt
+/// die Umgebung, und sein Schritt ist die Variable. Als Wert der Kommandozeile
+/// beim Daemon hieße sie dort „from the command line". `--backend` gewinnt.
+///
+/// Mutationsbeweis: ohne `resolved.origin("sandbox.backend")` in
+/// `refuse_the_removed_level` startet der Fake-Daemon die Sitzung.
 #[test]
-fn a_pull_without_a_terminal_proposes_the_same_pull_with_yes() {
+fn the_removed_level_from_the_environment_names_its_variable_before_a_start() {
+    const VARIABLE: &str = "HUMANITL_SANDBOX__BACKEND";
     let harness = Harness::new();
-    let reference = format!("docker.io/library/debian@sha256:{}", "a".repeat(64));
-    let output = harness.run([
-        "--json",
-        "sandbox",
-        "image",
-        "pull",
+    let _server = FakeServer::start(&harness);
+    let call = |args: &[&str]| {
+        harness
+            .command()
+            .env(VARIABLE, humanitl_sandbox::REMOVED_BACKEND)
+            .args(args)
+            .output()
+            .expect("the binary runs")
+    };
+    for args in [
+        &["run", "--disposable", "--", "sh", "-c", "exit 0"][..],
+        &["go", "--disposable", "--", "sh", "-c", "exit 0"],
+        &["sandbox", "plan"],
+    ] {
+        let output = call(args);
+        let said = stderr(&output);
+        assert_ne!(code(&output), 0, "{args:?}: {said}");
+        assert!(said.contains("blocking[SANDBOX_057]"), "{args:?}: {said}");
+        assert!(
+            said.contains(&format!("export {VARIABLE}=")),
+            "{args:?}: {said}"
+        );
+        assert!(!said.contains("command line"), "{args:?}: {said}");
+        assert!(!said.contains("sandbox backends"), "{args:?}: {said}");
+    }
+    let output = call(&[
         "--backend",
-        "auto",
-        reference.as_str(),
+        humanitl_sandbox::PLATFORM_BACKEND_NAME,
+        "run",
+        "--disposable",
+        "--",
+        "sh",
+        "-c",
+        "exit 0",
     ]);
-    let text = stdout(&output);
-    let value: serde_json::Value = serde_json::from_str(text.trim()).expect("one JSON value");
-    assert_eq!(value["code"], "CLI_004", "{text}");
     assert!(
-        text.contains(&format!(
-            "humanitl sandbox image pull --yes --backend auto {reference}"
-        )),
-        "{text}"
+        !stderr(&output).contains("SANDBOX_057"),
+        "{}",
+        stderr(&output)
     );
 }
 
@@ -7828,6 +7803,90 @@ fn setup_without_flags_takes_the_recommended_level_and_a_second_run_asks_again()
         .expect("and finishes");
     assert!(reset < last_finish, "{calls:?}");
     assert_eq!(finishes(&calls), 2, "{calls:?}");
+}
+
+/// Nennt die Konfiguration noch die entfallene Isolationsstufe (GitHub #297),
+/// wählt `setup` ohne `--level` keine andere, auch nicht mit `--skip`:
+/// `SANDBOX_057`, und nichts ist geschrieben oder installiert. Mit `--level`
+/// ist es die Wahl des Menschen, und `finish` sagt das.
+///
+/// Mutationsbeweis: ohne die Prüfung in `unattended` steht die Quelle schon
+/// geschrieben da, wenn `finish` ablehnt.
+#[test]
+fn setup_never_replaces_the_removed_isolation_level_by_itself() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            removed_level: true,
+            ..SetupTweaks::default()
+        },
+    );
+    for args in [
+        &["setup", "--json", "--skip"][..],
+        &["setup", "--json", "--agent", "claude"],
+    ] {
+        let output = harness
+            .run_bounded(args.iter().copied(), PATIENCE)
+            .expect("setup ends");
+        assert_ne!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+        let said = format!("{}{}", stdout(&output), stderr(&output));
+        assert!(said.contains("SANDBOX_057"), "{said}");
+    }
+    let calls = setup_state(&fake).calls.clone();
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.starts_with("agents.set_source")
+                && !call.starts_with("agents.install")
+                && !call.starts_with("onboarding.finish")),
+        "{calls:?}"
+    );
+
+    // Unter macOS hat die Stufe `namespaces` kein Backend; dort lehnt `setup`
+    // sie zu Recht ab, bevor `finish` gefragt ist.
+    if cfg!(target_os = "linux") {
+        let output = harness
+            .run_bounded(["setup", "--json", "--level", "namespaces"], PATIENCE)
+            .expect("setup ends");
+        assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+        assert_eq!(setup_state(&fake).chosen, [true]);
+    }
+}
+
+/// Steht die entfallene Stufe in der Umgebung des Dienstes (GitHub #297),
+/// lehnt `finish` jede Wahl ab; `setup --level` sagt es vor dem ersten
+/// Schreiben, mit dem Schritt, der die Variable nennt.
+///
+/// Mutationsbeweis: ohne `plan::level_blocked` in `refuse_unchosen` steht die
+/// Quelle schon geschrieben da, wenn `finish` ablehnt.
+#[test]
+fn setup_with_a_level_writes_nothing_while_the_service_environment_names_the_removed_one() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            removed_by_environment: true,
+            ..SetupTweaks::default()
+        },
+    );
+    let output = harness
+        .run_bounded(
+            ["setup", "--level", "namespaces", "--agent", "claude"],
+            PATIENCE,
+        )
+        .expect("setup ends");
+    assert_ne!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let said = stderr(&output);
+    assert!(said.contains("SANDBOX_057"), "{said}");
+    assert!(said.contains("HUMANITL_SANDBOX__BACKEND"), "{said}");
+    let calls = setup_state(&fake).calls.clone();
+    assert!(
+        calls
+            .iter()
+            .all(|call| call.starts_with("onboarding.status") || call.starts_with("agents.status")),
+        "{calls:?}"
+    );
 }
 
 /// Ein nacktes `humanitl` ohne Terminal: die Hilfe wie vorher, derselbe

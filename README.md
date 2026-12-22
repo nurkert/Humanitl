@@ -119,14 +119,6 @@ report on both systems. What macOS gives less than Linux is listed under
 [Where macOS gives less than Linux](#where-macos-gives-less-than-linux) and in
 [`docs/SECURITY.md` section 12](docs/SECURITY.md#12-macos-seatbelt-instead-of-bubblewrap).
 
-### On Linux, by choice: Podman
-
-On Linux you can choose rootless Podman with the runtime `crun` as a second sandbox backend
-(`--backend podman` or `sandbox.backend = "podman"`; `auto` stays bubblewrap): the same shim checks
-the same three guarantees, at the same isolation level as bubblewrap, `namespaces` over the shared
-host kernel ([`docs/SECURITY.md` section 13](docs/SECURITY.md#13-linux-podman)).
-`humanitl sandbox backends` lists each backend with its level and what it lacks.
-
 ### On Linux, by choice: a kernel of its own
 
 On Linux on x86-64 you can choose the isolation level "Own kernel", the backend `qemu` (`--backend qemu` or
@@ -540,8 +532,8 @@ guarantees and five escape tests in CI; the decision queue with allow, block, ed
 OpenCode and pi agents against a model in your network, with terminal and isolation check; history,
 export and a hash-chained audit log; pseudonymisation in the editor; settings, German and English;
 a `.deb` and a tarball. Since then: macOS with a Seatbelt sandbox, a launchd agent and a disk image
-in every release (M12), and on Linux rootless Podman with `crun` and the isolation level "Own kernel" in a micro-VM
-(backend `qemu`) as backends to choose. Not in it: holding responses or WebSocket frames, HTTP/2 to
+in every release (M12), and on Linux the isolation level "Own kernel" in a micro-VM
+(backend `qemu`) as a backend to choose. Not in it: holding responses or WebSocket frames, HTTP/2 to
 the destination, a Docker backend, a browser for the agent. What comes after the MVP is
 listed in [`BACKLOG.md` section 9](BACKLOG.md#9-nach-dem-mvp-priorisiert).
 

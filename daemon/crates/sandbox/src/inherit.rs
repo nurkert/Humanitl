@@ -26,7 +26,9 @@
 
 #![allow(unsafe_code)]
 
-use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd as _, IntoRawFd as _, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd as _, BorrowedFd, OwnedFd, RawFd};
+#[cfg(test)]
+use std::os::fd::{FromRawFd as _, IntoRawFd as _};
 use std::os::unix::process::CommandExt as _;
 use std::process::Command;
 
@@ -108,13 +110,12 @@ pub(crate) fn inherit_in_child(
 /// Wie [`inherit_in_child`], aber das Kind bekommt die Deskriptoren
 /// fortlaufend ab 3, in der Reihenfolge von `fds` (HUM-433).
 ///
-/// Eine Container-Engine reicht nur einen Block ab 3 an den Container weiter
-/// (`--preserve-fds N`: 3 bis 3 + N - 1); die Nummern des Daemons sind
-/// beliebig. Im Kind, zwischen `fork` und `exec`, kopiert der Hook zuerst
-/// jede Quelle, die im Zielbereich liegt, hinter ihn (mit `FD_CLOEXEC`, die
-/// Kopie verfällt beim `exec`), und legt dann jede Quelle mit `dup2` auf ihr
-/// Ziel; `dup2` setzt `FD_CLOEXEC` am Ziel nicht. So überschreibt kein Schritt
-/// eine Quelle, die noch gebraucht wird.
+/// Nur der Startweg der Tests der Kernel-Stufe braucht das: Dort nennt die
+/// Zeile des Dateidienstes die Nummer 3. Im Kind, zwischen `fork` und `exec`,
+/// kopiert der Hook zuerst jede Quelle, die im Zielbereich liegt, hinter ihn
+/// (mit `FD_CLOEXEC`, die Kopie verfällt beim `exec`), und legt dann jede
+/// Quelle mit `dup2` auf ihr Ziel; `dup2` setzt `FD_CLOEXEC` am Ziel nicht. So
+/// überschreibt kein Schritt eine Quelle, die noch gebraucht wird.
 ///
 /// Die Standardbibliothek legt für `spawn` selbst eine Pipe an, über die das
 /// Kind einen Fehler vor dem `exec` meldet; läge sie im Zielbereich, legte der
@@ -126,6 +127,7 @@ pub(crate) fn inherit_in_child(
 ///
 /// `InvalidInput`, wenn einer auf 0, 1 oder 2 liegt oder es zu viele sind;
 /// der Fehler von `open(2)` für die Platzhalter.
+#[cfg(test)]
 pub(crate) fn inherit_renumbered(
     command: &mut Command,
     fds: &[BorrowedFd<'_>],

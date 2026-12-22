@@ -183,7 +183,10 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     if (now == null || now.busy) {
       return;
     }
-    final bool taken = await _finish(todayLevel(now.status.backends));
+    final bool taken = await _finish(
+      todayLevel(now.status.backends),
+      chosen: false,
+    );
     if (taken && ref.mounted) {
       leave();
     }
@@ -199,6 +202,12 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       case OnboardingStep.welcome:
         setUp();
       case OnboardingStep.isolation:
+        if (now.levelBlocked) {
+          return;
+        }
+        // "Continue" under the cards takes the marked one: from here on it is
+        // the person's choice, and `finish` says so (GitHub #297).
+        state = now.copyWith(level: now.chosenLevel);
         await _measure();
       case OnboardingStep.agents:
         await _writeSources();
@@ -589,10 +598,33 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   }
 
   /// Picks up the install screen after a reconnect: the running run comes
-  /// from the answer.
+  /// from the answer. On the isolation screen, while the removed level holds
+  /// it, a restart of the background service may have lifted that (GitHub
+  /// #297): the state is read again.
   void resume() {
-    if (state?.step == OnboardingStep.install) {
+    final OnboardingSession? now = state;
+    if (now?.step == OnboardingStep.install) {
       unawaited(_tick());
+    } else if (now?.step == OnboardingStep.isolation && now!.levelBlocked) {
+      unawaited(_readLevelAgain());
+    }
+  }
+
+  /// Reads whether the removed level still holds the isolation screen; a
+  /// refused read leaves it as it is.
+  Future<void> _readLevelAgain() async {
+    final OnboardingStatus? status;
+    try {
+      status = await _client.onboarding(OnboardingOp.status(null));
+    } on DaemonException {
+      return;
+    }
+    if (status == null || !ref.mounted) {
+      return;
+    }
+    _update((OnboardingSession s) => s.copyWith(status: status));
+    if (state?.step == OnboardingStep.isolation) {
+      _show(OnboardingStep.isolation);
     }
   }
 
@@ -602,7 +634,15 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       return;
     }
     _stop();
-    state = now.copyWith(step: step, clearRefusal: true);
+    state = now.copyWith(
+      step: step,
+      clearRefusal: true,
+      // Warum hier neu gewählt wird, solange die entfallene Stufe in der
+      // Konfiguration steht (GitHub #297).
+      refusal: step == OnboardingStep.isolation
+          ? now.status.removedLevel
+          : null,
+    );
     if (step == OnboardingStep.install) {
       unawaited(_tick());
     }
@@ -673,14 +713,17 @@ class OnboardingController extends Notifier<OnboardingSession?> {
 
   /// `finish` with [level]; taken, the ready screen, refused, screen 2 with
   /// the reason. True when taken.
-  Future<bool> _finish(IsolationLevel level) async {
+  ///
+  /// [chosen] is false for "Skip", which takes the level of today: the
+  /// background service then never replaces the removed isolation level.
+  Future<bool> _finish(IsolationLevel level, {bool chosen = true}) async {
     final OnboardingSession now = state!;
     _stop();
     state = now.copyWith(busy: true, clearRefusal: true);
     try {
       requireLive(ref);
       final OnboardingStatus? status = await _client.onboarding(
-        OnboardingOp.finish(level),
+        OnboardingOp.finish(level, chosen: chosen),
       );
       if (!ref.mounted) {
         return true;

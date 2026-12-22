@@ -115,7 +115,7 @@ class SandboxBackendRow extends ConsumerWidget {
           pending: pending,
         ),
       ],
-      child: offersBackendChoice(list)
+      child: offersBackendChoice(list, written: written)
           // Das Neuladen nach dem Schreiben sperrt die Segmente; wer eben mit
           // der Tastatur gewählt hat, behält den Fokus (HUM-510, HUM-560).
           ? SandboxBackendSegments(

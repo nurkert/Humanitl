@@ -3,8 +3,8 @@
 # esc-2/swapped_folder and esc-2/unplanned_mount.
 #
 # The plan opens and checks every folder it mounts. bwrap mounts the opened
-# descriptor; a container engine takes a path and resolves it later (HUM-292,
-# P13), and its own configuration can add a mount to every container. Before
+# descriptor; a backend that takes a path would resolve it later, in another
+# process, and a tool can add mounts of its own. Before
 # the agent exists, the shim compares the mount table with the one the plan
 # expects and the device and inode of every checked folder with what the
 # launcher opened (docs/SECURITY.md section 3). Both cases need something done
@@ -34,10 +34,6 @@ MOUNT_PROOF_COMMAND='test -e /work/HUMANITL_SWAPPED_FOLDER && echo MOUNT-PROOF-S
 
 # One start through escape-launch with one test flag; the log gets stdout and
 # stderr, the exit code is the launcher's.
-#
-# Ohne --image, auch wenn der Lauf HUMANITL_ESCAPE_IMAGE hat (HUM-455): Beide
-# Fälle prüfen den Abgleich zwischen Plan und Start, nicht die Wurzel, und die
-# Wurzel unter einem Abbild prüfen esc-1 bis esc-3 im selben Lauf.
 mount_proof_run() {
     mpr_log="$1"
     mpr_flag="$2"

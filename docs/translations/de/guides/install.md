@@ -99,7 +99,6 @@ in der App.
 | GTK 3, GLib, EGL und GLES 2 | die Desktop-App | das `.deb`, das `.rpm` und das AUR-Paket ziehen sie nach |
 | `libayatana-appindicator3-1` (optional) | das Tray-Symbol; ohne sie läuft die App, und der Fenstertitel trägt die Zahl der Anfragen, die auf Entscheidung warten | `humanitl doctor`, Zeile `tray` |
 | `libsecret-tools` (empfohlen) | bewahrt einen Zugangsschlüssel für den Modellserver im Schlüsselbund des Systems auf; ohne es liegt der Schlüssel in einer Datei mit Modus `0600` | `command -v secret-tool` |
-| `podman` 4.9.0 oder neuer und `uidmap` (empfohlen) | Podman als zweites Sandbox-Backend, nur wenn du es wählst (`sandbox.backend = "podman"` oder `--backend podman`); ohne Root braucht es dazu 65536 untergeordnete IDs für dein Konto in `/etc/subuid` und `/etc/subgid`. bubblewrap bleibt die Vorgabe und läuft ohne beide | `humanitl sandbox backends` |
 | `curl` und `gpg` (empfohlen; das Paket heißt `gpg` oder `gnupg` unter Debian und Ubuntu, `gnupg2` unter Fedora, `gpg2` unter openSUSE, `gnupg` unter Arch) | einen Agenten in Isolation installieren (`humanitl agents install`): Der Download läuft mit dem `curl` dieses Rechners, und die Signatur eines Herstellers wird mit dessen `gpg` geprüft; ohne sie wird die Installation abgelehnt und nennt, was fehlt (`AGENT_021`), alles andere läuft | `humanitl doctor`, Zeile `agent_install` |
 | `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` und ein Gastkern (vorgeschlagen) | die Stufe „Eigener Kernel", eine Micro-VM mit eigenem Gastkern (`sandbox.backend = "qemu"` oder `--backend qemu`), nur wenn du sie wählst. `/dev/kvm` muss für dich lesbar und schreibbar sein (`sudo usermod -aG kvm "$USER"`, danach neu anmelden); der Gastkern ist als Vorgabe der des Hosts, der lesbar sein und virtiofs eingebaut haben muss (`CONFIG_VIRTIO_FS=y`), sonst nennt `sandbox.qemu.kernel` einen anderen. `vhost-device-vsock` ist in Debian testing und unstable paketiert, noch nicht in Debian 13 oder Ubuntu 24.04 | `humanitl sandbox backends`, `humanitl doctor` |
 
@@ -107,7 +106,7 @@ Das `.deb` gibt bubblewrap, EGL und GLES 2 als Abhängigkeiten an, also
 installiert apt sie; das `.rpm` und das AUR-Paket geben dasselbe an, für dnf,
 zypper und pacman. GTK 3 und GLib kommen über die Bibliotheken der App mit. Die
 Tray-Bibliothek und `libsecret-tools` sind optional; das Paket empfiehlt
-`libsecret-tools`, `podman`, `uidmap`, `curl` und `gpg`, hängt nie von ihnen ab und installiert
+`libsecret-tools`, `curl` und `gpg`, hängt nie von ihnen ab und installiert
 und läuft mit bubblewrap allein (`apt install --no-install-recommends` lässt sie weg).
 Die Programme der Stufe „Eigener Kernel" schlägt es nur vor, also installiert apt sie
 nicht; `sudo apt install qemu-system-x86 virtiofsd vhost-device-vsock` tut es dort, wo alle drei

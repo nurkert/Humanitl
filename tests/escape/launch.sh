@@ -66,9 +66,6 @@ escape_launcher_name() {
         printf 'humanitl sandbox run'
     else
         printf 'escape-launch --backend %s' "$ESCAPE_BACKEND"
-        if [ -n "${ESCAPE_IMAGE:-}" ]; then
-            printf ' --image %s' "$ESCAPE_IMAGE"
-        fi
     fi
 }
 
@@ -77,11 +74,11 @@ escape_launcher_name() {
 # CMD, 3 for a sandbox that did not start or whose guarantees were not proven.
 #
 # The command line runs in the XDG tree of the daemon of this run, HOME
-# included. escape-launch keeps the real HOME and XDG_RUNTIME_DIR: a container
-# engine keeps its storage under HOME and its own state under the user's
-# runtime directory, and a second storage next to the user's would break the
-# user's one. It points its own runtime directory at STATE/runtime itself
-# (--state), which is where the daemon of this run has its sockets.
+# included. escape-launch keeps the real HOME and XDG_RUNTIME_DIR: the kernel
+# level starts through the user's service manager, whose socket lies in the
+# user's runtime directory. It points its own runtime directory at
+# STATE/runtime itself (--state), which is where the daemon of this run has
+# its sockets.
 escape_sandbox_run() {
     esr_log="$1"
     shift
@@ -100,7 +97,6 @@ escape_sandbox_run() {
             XDG_CONFIG_HOME="$DAEMON_XDG/config" \
             "$LAUNCHER" \
             --backend "$ESCAPE_BACKEND" \
-            ${ESCAPE_IMAGE:+--image "$ESCAPE_IMAGE"} \
             --profile "$PROFILE_FILE" \
             --state "$STATE" \
             --work "$WORK" \
@@ -117,11 +113,10 @@ escape_sandbox_run() {
 # compares from inside the sandbox (HUM-439): the daemon's CA and the bundle
 # it writes, which must be the very files in the sandbox, and the host's /etc/shadow and
 # /etc/machine-id, which must not be. One line per file that exists,
-# `KEY DEV:INO`, and `image REF` when the root is an image (ESCAPE_IMAGE).
-# The sandbox reads it under /work/results/host-ids.
+# `KEY DEV:INO`. The sandbox reads it under /work/results/host-ids.
 #
-# Needs DAEMON_CA_DIR, and WORK under the kernel level; ESCAPE_IMAGE and
-# ESCAPE_BACKEND may be empty.
+# Needs DAEMON_CA_DIR, and WORK under the kernel level; ESCAPE_BACKEND may be
+# empty.
 escape_host_ids() {
     {
         for ehi_pair in "ca $DAEMON_CA_DIR/ca.crt" "ca_bundle $DAEMON_CA_DIR/ca-bundle.crt" "shadow /etc/shadow" "machine_id /etc/machine-id"; do
@@ -131,9 +126,6 @@ escape_host_ids() {
                 printf '%s %s\n' "$ehi_key" "$ehi_id"
             fi
         done
-        if [ -n "${ESCAPE_IMAGE:-}" ]; then
-            printf 'image %s\n' "$ESCAPE_IMAGE"
-        fi
         # The kernel level (HUM-445): esc-2 runs its kernel variants and
         # needs the content of the CA and the bundle and the host's
         # .git/hooks for them.

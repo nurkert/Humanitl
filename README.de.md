@@ -97,14 +97,6 @@ schreibt je Session ein Profil, und der Kernel hält den Shim und jeden seiner P
 
 Einzelheiten in [`docs/SECURITY.md` Abschnitt 12](docs/SECURITY.md#12-macos-seatbelt-instead-of-bubblewrap).
 
-### Unter Linux wahlweise: Podman
-
-Unter Linux lässt sich Podman ohne Root mit der Laufzeit `crun` als zweites Sandbox-Backend wählen
-(`--backend podman` oder `sandbox.backend = "podman"`; `auto` bleibt bubblewrap): Derselbe Shim
-prüft dieselben drei Garantien, auf derselben Isolationsstufe wie bubblewrap, `namespaces` über dem
-geteilten Kern des Hosts ([`docs/SECURITY.md` Abschnitt 13](docs/SECURITY.md#13-linux-podman)).
-`humanitl sandbox backends` zeigt jedes Backend mit seiner Stufe und dem, was ihm fehlt.
-
 ### Unter Linux wahlweise: ein eigener Kern
 
 Unter Linux auf x86-64 lässt sich die Stufe „Eigener Kernel" wählen, das Backend `qemu` (`--backend qemu` oder

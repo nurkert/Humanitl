@@ -7,7 +7,7 @@
 //! (ADR-018): die Stufen und ihre Befunde, die empfohlene Stufe, wo ein
 //! Agent liegt und ob er sich in Isolation installieren lässt. Der Daemon
 //! entscheidet beim `finish` selbst noch einmal; eine Stufe, die er
-//! ablehnt (`SANDBOX_056`, `AGENT_010`), schreibt nichts.
+//! ablehnt (`SANDBOX_056`, `SANDBOX_057`, `AGENT_010`), schreibt nichts.
 
 use std::collections::BTreeMap;
 
@@ -104,6 +104,20 @@ pub fn levels(status: &v1::OnboardingStatus) -> Vec<LevelChoice> {
 #[must_use]
 pub fn recommended(status: &v1::OnboardingStatus) -> Option<MinIsolation> {
     level_of(status.recommended)
+}
+
+/// Ob die Konfiguration die entfallene Isolationsstufe an einer Stelle nennt,
+/// die `finish` nicht schreibt (GitHub #297): Umgebung des Dienstes, Profil
+/// oder Policy. Ihr Befund trägt dann keinen Einstellungswert als Schritt,
+/// und `finish` lehnt jede hier gewählte Stufe ab.
+#[must_use]
+pub fn level_blocked(status: &v1::OnboardingStatus) -> bool {
+    use v1::fix_action::Action;
+
+    status.removed_level.as_ref().is_some_and(|found| {
+        let action = found.fix.as_ref().and_then(|fix| fix.action.as_ref());
+        !matches!(action, Some(Action::ChangeSetting(_)))
+    })
 }
 
 /// Die Stufe, mit der ein Start heute läuft: die des gewählten Backends,
@@ -231,12 +245,15 @@ pub const fn needs_reset(status: &v1::OnboardingStatus) -> bool {
 }
 
 /// Ob ein Befund des Daemons zu `finish` den Schritt der Stufe wieder
-/// zeigt: eine Stufe, die hier nicht startet (`SANDBOX_056`), oder eine
-/// Firmenvorgabe, die einen der beiden Schlüssel sperrt (`AGENT_010`). In
-/// beiden Fällen hat der Daemon nichts geschrieben.
+/// zeigt: eine Stufe, die hier nicht startet (`SANDBOX_056`), eine
+/// Firmenvorgabe, die einen der beiden Schlüssel sperrt (`AGENT_010`), oder
+/// die entfallene Stufe, die nur eine Wahl ersetzt (`SANDBOX_057`). In jedem
+/// Fall hat der Daemon nichts geschrieben.
 #[must_use]
 pub fn back_to_level(code: &str) -> bool {
-    code == codes::SANDBOX_056.as_str() || code == codes::AGENT_010.as_str()
+    code == codes::SANDBOX_056.as_str()
+        || code == codes::AGENT_010.as_str()
+        || code == codes::SANDBOX_057.as_str()
 }
 
 /// Die Wahl ohne Terminal aus den Schaltern: je `--agent` die eigene
@@ -341,7 +358,6 @@ mod tests {
                     ..v1::Diagnostic::default()
                 }]
             },
-            runtimes: Vec::new(),
         }
     }
 
@@ -380,6 +396,7 @@ mod tests {
             ],
             finished: None,
             agent_updates: None,
+            removed_level: None,
         }
     }
 
@@ -398,7 +415,7 @@ mod tests {
         let mut asked = status();
         let list = asked.backends.as_mut().unwrap();
         list.backends.push(backend(
-            "container-backend",
+            "other-backend",
             MinIsolation::Namespaces,
             false,
             "SANDBOX_035",
@@ -484,6 +501,7 @@ mod tests {
     fn a_refused_finish_goes_back_to_the_level() {
         assert!(back_to_level("SANDBOX_056"));
         assert!(back_to_level("AGENT_010"));
+        assert!(back_to_level("SANDBOX_057"));
         assert!(!back_to_level("CONFIG_015"));
         assert!(!back_to_level("DAEMON_001"));
     }

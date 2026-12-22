@@ -440,20 +440,6 @@ extension InterceptStatusToDomain on pb.InterceptStatus {
   );
 }
 
-/// `SandboxRuntime` to [SandboxRuntimeInfo] (HUM-432).
-extension SandboxRuntimeToDomain on pb.SandboxRuntime {
-  /// The domain form.
-  SandboxRuntimeInfo toDomain() => SandboxRuntimeInfo(
-    name: name,
-    isolation: enumFromWire(IsolationLevel.values, isolationLevel.value),
-    available: available,
-    selected: selected,
-    diagnostics: List<Diagnostic>.unmodifiable(
-      diagnostics.map((d) => d.toDomain()),
-    ),
-  );
-}
-
 /// `SandboxBackendList` to [SandboxBackendList] (HUM-432).
 extension SandboxBackendListToDomain on pb.SandboxBackendList {
   /// The domain form.
@@ -473,9 +459,6 @@ extension SandboxBackendListToDomain on pb.SandboxBackendList {
           selected: b.selected,
           diagnostics: List<Diagnostic>.unmodifiable(
             b.diagnostics.map((d) => d.toDomain()),
-          ),
-          runtimes: List<SandboxRuntimeInfo>.unmodifiable(
-            b.runtimes.map((r) => r.toDomain()),
           ),
         ),
       ),
@@ -660,13 +643,6 @@ extension MountModeToDomain on pb.MountMode {
   /// read-only is the narrower of the two bind modes, so an unknown one is
   /// never shown as writable.
   MountMode toDomain() => enumFromWire(MountMode.values, value) ?? MountMode.ro;
-}
-
-/// `SandboxEvent.ImagePulled` to [PulledImage] (HUM-439).
-extension ImagePulledToDomain on pb.SandboxEvent_ImagePulled {
-  /// The domain form.
-  PulledImage toDomain() =>
-      PulledImage(reference: reference, digest: digest, imageId: imageId);
 }
 
 /// `ValueOrigin` to [ValueOrigin].
@@ -1820,7 +1796,10 @@ extension OnboardingOpToProto on OnboardingOp {
       case OnboardingOpKind.status:
         request.status = pb.OnboardingRequest_Status(level: wire, light: light);
       case OnboardingOpKind.finish:
-        request.finish = pb.OnboardingRequest_Finish(level: wire);
+        request.finish = pb.OnboardingRequest_Finish(
+          level: wire,
+          levelChosen: levelChosen,
+        );
       case OnboardingOpKind.reset:
         request.reset = pb.OnboardingRequest_Reset();
     }
@@ -1884,5 +1863,6 @@ extension OnboardingStatusToDomain on pb.OnboardingStatus {
           )
         : null,
     agentUpdates: hasAgentUpdates() ? _agentUpdates(agentUpdates) : null,
+    removedLevel: hasRemovedLevel() ? removedLevel.toDomain() : null,
   );
 }
