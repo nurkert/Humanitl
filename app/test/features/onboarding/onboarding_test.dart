@@ -1,6 +1,7 @@
 // Die fünf Bildschirme der Erstlauf-Strecke (GitHub #190): je genau eine
 // primäre Handlung, `Enter` löst sie aus, `Esc` geht zurück, der Fokus
-// folgt der Lesereihenfolge, und auf Deutsch bei 1000×700 läuft nichts über.
+// folgt der Lesereihenfolge, und auf Deutsch läuft in keiner Anordnung der
+// Bühne etwas über (GitHub #274).
 // Dazu die Fallstricke: eine Stufe, die hier nicht startet, ist nie gewählt,
 // und reduzierte Bewegung steht still.
 
@@ -82,6 +83,11 @@ Future<_Calls> _pump(
   return calls;
 }
 
+/// The state word of line [id] in the checklist of the last screen.
+String? _readyState(WidgetTester tester, String id) => tester
+    .widget<Text>(find.byKey(ValueKey<String>('onboarding-ready-$id-state')))
+    .data;
+
 int _primaries(WidgetTester tester) => tester
     .widgetList<HButton>(find.byType(HButton))
     .where((HButton b) => b.variant == HButtonVariant.primary)
@@ -145,9 +151,13 @@ void main() {
         WidgetTester tester,
       ) async {
         final _Calls calls = await _pump(tester, view);
-        final bool enabled = tester
-            .widget<HButton>(find.byKey(const Key('onboarding-primary')))
-            .enabled;
+        // Ist eine offene Anmeldung dran, ist „Continue“ nicht gelb, und
+        // `Enter` übergeht sie nicht (GitHub #274).
+        final HButton button = tester.widget<HButton>(
+          find.byKey(const Key('onboarding-primary')),
+        );
+        final bool enabled =
+            button.enabled && button.variant == HButtonVariant.primary;
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pump();
         // Eine abgeschaltete Handlung löst auch `Enter` nicht aus.
@@ -177,7 +187,27 @@ void main() {
         expect(order, isNotEmpty);
         // Kein Control, das sich drücken lässt, fehlt im Tab-Zyklus.
         expect(visited, containsAll(_enabledControls(tester)));
+        final List<Rect> tiles = <Rect>[
+          for (final OnboardingAgent agent in view.agents)
+            if (find
+                .byKey(ValueKey<String>('onboarding-agent-${agent.id}'))
+                .evaluate()
+                .isNotEmpty)
+              tester.getRect(
+                find.byKey(ValueKey<String>('onboarding-agent-${agent.id}')),
+              ),
+        ];
+        int tileOf(Rect stop) =>
+            tiles.indexWhere((Rect tile) => tile.contains(stop.center));
         for (int i = 1; i < order.length; i++) {
+          // Von Kachel zu Kachel zählt die Folge der Agenten: Erst alles,
+          // was zu einem gehört, dann der nächste (GitHub #274).
+          final int before = tileOf(order[i - 1]);
+          final int now = tileOf(order[i]);
+          if (before >= 0 && now >= 0 && before != now) {
+            expect(now, before + 1, reason: 'stop $i skips a tile in $order');
+            continue;
+          }
           expect(
             _readsAfter(order[i - 1], order[i]),
             isTrue,
@@ -197,12 +227,20 @@ void main() {
         }
       });
 
-      testWidgets('${state.key}: German at 1000x700 does not overflow', (
-        WidgetTester tester,
-      ) async {
-        await _pump(tester, view, variant: GoldenVariant.lightDe);
-        expect(tester.takeException(), isNull);
-      });
+      for (final Size size in const <Size>[
+        Size(900, 640),
+        Size(1000, 700),
+        Size(1280, 800),
+        Size(2560, 1440),
+      ]) {
+        testWidgets('${state.key}: German at ${size.width.toInt()}x'
+            '${size.height.toInt()} does not overflow', (
+          WidgetTester tester,
+        ) async {
+          await _pump(tester, view, variant: GoldenVariant.lightDe, size: size);
+          expect(tester.takeException(), isNull);
+        });
+      }
     }
   });
 
@@ -307,7 +345,7 @@ void main() {
           of: find.byKey(const Key('onboarding-isolation-cards')),
           matching: find.byType(HBadge),
         );
-        expect(badges, findsAtLeastNWidgets(3));
+        expect(badges, findsAtLeastNWidgets(2));
         for (final Element badge in badges.evaluate()) {
           final String key = (badge.widget.key! as ValueKey<String>).value;
           final String level = key.split('-')[2];
@@ -393,7 +431,7 @@ void main() {
     ) async {
       final SemanticsHandle handle = tester.ensureSemantics();
       await _pump(tester, isolationOnLinux);
-      tester.semantics.tap(find.semantics.byLabel(RegExp('^Details\$')));
+      tester.semantics.tap(find.semantics.byLabel('Details, Own kernel'));
       await tester.pumpAndSettle();
       expect(
         find.byKey(
@@ -575,8 +613,7 @@ void main() {
 
     // GitHub #267: fehlen Programme dieses Rechners (AGENT_021), nennt die
     // Zeile den Befehl, der sie installiert, zum Kopieren vor „Try again".
-    // Mutationsbeweis: den Block `if (programs != null)` in `_Failure`
-    // entfernt, und dieser Test ist rot.
+    // Mutationsbeweis: `step` in `_Failure` immer null, und dieser Test ist rot.
     testWidgets('a row refused for missing programs shows the command to '
         'copy', (WidgetTester tester) async {
       const String command = 'sudo apt install npm nodejs';
@@ -648,8 +685,7 @@ void main() {
 
     // GitHub #307: das Node.js dieses Rechners ist zu alt (AGENT_024): beide
     // Versionen und der Weg zu einem neueren stehen in der Zeile.
-    // Mutationsbeweis: der Block mit `installStepFix` in `_Failure` entfernt,
-    // und dieser Test ist rot.
+    // Mutationsbeweis: `step` in `_Failure` immer null, und dieser Test ist rot.
     testWidgets('a row refused for an old Node.js says both versions', (
       WidgetTester tester,
     ) async {
@@ -681,6 +717,98 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('https://nodejs.org/en/download'), findsOneWidget);
+    });
+
+    // GitHub #274: Titel, Versionen und der eine Schritt sagen zusammen
+    // alles; der allgemeine Grund des Codes sagte es ein zweites Mal. Auch
+    // im Popup auf Deutsch ist nichts abgeschnitten.
+    // Mutationsbeweise: `cause` in `_Failure` entfernt, `versions` dort auf
+    // true gestellt, oder in `nodeCause` für AGENT_006 null zurückgegeben,
+    // und dieser Test ist rot.
+    testWidgets('a row refused for Node.js says its reason once, then one '
+        'step', (WidgetTester tester) async {
+      final AppLocalizations en = lookupAppLocalizations(const Locale('en'));
+      final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
+      for (final (GoldenVariant variant, AppLocalizations l10n)
+          in <(GoldenVariant, AppLocalizations)>[
+            (GoldenVariant.darkEn, en),
+            (GoldenVariant.darkDe, de),
+          ]) {
+        for (final (
+              Diagnostic finding,
+              String title,
+              String? cause,
+              String step,
+              String copy,
+            )
+            in <(Diagnostic, String, String?, String, String)>[
+              (
+                nodeTooOld(nodePage),
+                l10n.diagAGENT024Title,
+                l10n.agentInstallNodeVersions('22.19', '20.19.2'),
+                l10n.agentInstallNodeNewer,
+                (nodePage as FixActionOpenUrl).url,
+              ),
+              (
+                nodeTooOld(olderPi),
+                l10n.diagAGENT024Title,
+                l10n.agentInstallNodeVersions('22.19', '20.19.2'),
+                l10n.agentInstallNodeOlder,
+                (olderPi as FixActionCopyCommand).command,
+              ),
+              (
+                nodeMissing,
+                l10n.diagAGENT006Title,
+                null,
+                l10n.agentInstallNodeMissing,
+                (nodePage as FixActionOpenUrl).url,
+              ),
+            ]) {
+          final _Calls calls = await _pump(
+            tester,
+            installNode(finding),
+            variant: variant,
+            size: const Size(900, 640),
+          );
+          final Finder row = find.byKey(const Key('onboarding-install-pi'));
+          final List<String> said = <String>[
+            for (final Text text in tester.widgetList<Text>(
+              find.descendant(of: row, matching: find.byType(Text)),
+            ))
+              ?text.data,
+          ];
+          expect(said, <String>[
+            'pi',
+            l10n.onboardingRowInstallFailed,
+            title,
+            ?cause,
+            step,
+            if (finding.fix is FixActionOpenUrl)
+              l10n.setupFixCopyLink
+            else
+              l10n.setupFixCopyCommand,
+            copy,
+            l10n.isolationCardDetails,
+            l10n.onboardingRetry,
+            l10n.onboardingSkipAgent,
+          ]);
+          for (final RenderParagraph text in tester.renderObjectList(
+            find.descendant(of: row, matching: find.byType(RichText)),
+          )) {
+            expect(text.didExceedMaxLines, isFalse);
+          }
+          expect(tester.takeException(), isNull);
+          await tester.ensureVisible(
+            find.byKey(const Key('onboarding-install-pi-skip')),
+          );
+          await tester.tap(
+            find.byKey(const Key('onboarding-install-pi-retry')),
+          );
+          await tester.tap(find.byKey(const Key('onboarding-install-pi-skip')));
+          expect(calls.log, <String>['retry:pi', 'skipAgent:pi']);
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      }
     });
 
     // Ein anderer Befund mit Befehl zeigt keinen: dort ist der Fix kein
@@ -947,11 +1075,56 @@ void main() {
       'Codex is not set up. Set it up later in Settings or with '
       'humanitl agents install codex.',
     );
-    expect(find.textContaining('Ready: Claude Code.'), findsOneWidget);
+    expect(_readyState(tester, 'claude'), 'Ready');
+    expect(_readyState(tester, 'codex'), 'Skipped');
     expect(
       find.byKey(const Key('onboarding-ready-skipped-claude')),
       findsNothing,
     );
+  });
+
+  // GitHub #307: derselbe Befehl zur Installation scheiterte wieder am selben
+  // Node.js. Der letzte Bildschirm nennt den Schritt, der hilft.
+  // Mutationsbeweis: der Zweig mit `isNodeFinding` in `_agent` entfernt, und
+  // dieser Test ist rot.
+  testWidgets('ready names what helps an agent that Node.js holds up', (
+    WidgetTester tester,
+  ) async {
+    for (final bool installed in <bool>[false, true]) {
+      for (final (Diagnostic finding, String note) in <(Diagnostic, String)>[
+        (
+          nodeTooOld(olderPi),
+          'pi does not run with your Node.js. An older version does; install '
+              'it with humanitl agents install pi --version 1.9.0.',
+        ),
+        (
+          nodeTooOld(nodePage),
+          'pi needs a newer Node.js. Get it from '
+              'https://nodejs.org/en/download and install it for the whole '
+              'computer, then set up pi in Settings.',
+        ),
+        (
+          nodeMissing,
+          'pi needs Node.js. Get it from https://nodejs.org/en/download and '
+              'install it for the whole computer, then set up pi in Settings.',
+        ),
+      ]) {
+        await _pump(tester, readyNode(finding, installed: installed));
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const Key('onboarding-ready-skipped-pi')),
+              )
+              .data,
+          note,
+        );
+        expect(
+          _readyState(tester, 'pi'),
+          installed ? 'Does not start' : 'Skipped',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    }
   });
 
   testWidgets('ready names the sign-in of a skipped agent that is installed', (
@@ -994,8 +1167,9 @@ void main() {
         agents: ready.agents,
       ),
     );
-    expect(find.text('Ready: Claude Code, Codex.'), findsOneWidget);
-    expect(find.textContaining('isolation level'), findsNothing);
+    expect(_readyState(tester, 'claude'), 'Ready');
+    expect(_readyState(tester, 'codex'), 'Ready');
+    expect(find.byKey(const Key('onboarding-ready-level')), findsNothing);
   });
 
   group('reduced motion', () {

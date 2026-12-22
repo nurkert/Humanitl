@@ -23,10 +23,14 @@ import 'package:humanitl/core/ui/agents/login_url_opener.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/core/ui/work_dir_picker.dart';
 import 'package:humanitl/features/onboarding/onboarding_controller.dart';
+import 'package:humanitl/core/ui/stage/stage.dart';
+import 'package:humanitl/features/shell/widgets/frozen_banner.dart';
+import 'package:humanitl/features/tray/providers/attention.dart';
 import 'package:humanitl/l10n/l10n.dart';
 
 import '../../harness/app_harness.dart';
 import '../../harness/settings_harness.dart';
+import '../tray/fixtures.dart';
 
 Finder _key(String key) => find.byKey(ValueKey<String>(key));
 
@@ -132,6 +136,50 @@ final NotifierProvider<_Link, bool> _linkProvider =
     NotifierProvider<_Link, bool>(_Link.new);
 
 void main() {
+  testWidgets('the rail runs up behind the title bar, which still drags', (
+    WidgetTester tester,
+  ) async {
+    final FakeDesktop desktop = FakeDesktop();
+    final FakeDaemonClient fake = _fresh();
+    await pumpApp(
+      tester,
+      client: fake,
+      startWindow: true,
+      heartbeat: const Duration(seconds: 1),
+      overrides: <Override>[
+        desktopPortsProvider.overrideWithValue(desktop.ports),
+      ],
+    );
+    await tester.pump();
+    await tester.pump();
+    final Finder rail = _key('onboarding-rail');
+    expect(tester.getRect(rail).top, 0);
+    expect(tester.getRect(_key('onboarding-stripe')).top, 0);
+    // Der Inhalt der Leiste bleibt unter der Titelleiste.
+    expect(
+      tester.getRect(find.byType(StageBrand)).top,
+      greaterThanOrEqualTo(HSize.headerBar),
+    );
+    // Auf der Leiste gezogen, wo sie hinter der Titelleiste steht, und auf
+    // dem Band: Beides bewegt das Fenster.
+    final double tape = tester.getRect(_key('onboarding-stripe')).center.dx;
+    for (final double x in <double>[200, tape]) {
+      desktop.window.drags = 0;
+      await tester.dragFrom(Offset(x, 20), const Offset(80, 30));
+      await tester.pump();
+      expect(desktop.window.drags, 1, reason: '$x');
+    }
+
+    // Steht das Banner dazwischen, endet die Leiste an ihm.
+    fake.goOffline();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    final double banner = tester.getRect(find.byType(FrozenBanner)).bottom;
+    expect(banner, greaterThan(HSize.headerBar));
+    expect(tester.getRect(rail).top, banner);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   group('when the flow shows', () {
     testWidgets('a fresh machine shows screen 1 instead of the start window', (
       WidgetTester tester,
@@ -510,7 +558,7 @@ void main() {
     // Zurück in der Auswahl: die Zeile steht wieder als gescheitert da.
     expect(
       tester.widget<Text>(_key('onboarding-install-beta-state')).data,
-      'Failed',
+      'Install failed',
     );
     expect(_key('onboarding-install-beta-retry'), findsOneWidget);
     expect(tester.widget<HButton>(_primary).enabled, isFalse);
@@ -934,7 +982,7 @@ void main() {
       await _poll(tester);
       expect(
         tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
-        isNot('Failed'),
+        isNot(contains('failed')),
       );
       expect(_key('onboarding-install-alpha-cause'), findsNothing);
       expect(find.textContaining('no daemon answers'), findsNothing);
@@ -1108,7 +1156,7 @@ void main() {
       expect(fake.onboardingCalls.length, greaterThan(read));
       expect(
         tester.widget<Text>(_key('onboarding-install-beta-state')).data,
-        'Failed',
+        'Does not start',
       );
     });
 

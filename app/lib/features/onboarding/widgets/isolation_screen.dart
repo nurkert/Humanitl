@@ -1,8 +1,9 @@
 /// Screen 2 of the first-run flow (GitHub #190): how strongly to isolate.
 ///
-/// The three cards are the widget of #156 ([IsolationLevelCards]); this
-/// screen only hands them what the background service answered. The
-/// recommended level carries "Recommended here", a level that cannot start
+/// The cards are the widget of #156 ([IsolationLevelCards]), one per level
+/// this kind of computer has: side by side beside the rail, as a list in one
+/// column (GitHub #274). This screen only hands them what the background
+/// service answered. The recommended level carries "Recommended here", a level that cannot start
 /// says why in its one quiet line and cannot be chosen, and a level below
 /// the minimum is held back by the cards themselves, so the flow never
 /// offers a weaker level than the system's base level.
@@ -13,11 +14,12 @@ import 'package:flutter/widgets.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ui/fix_control.dart';
 import '../../../core/ui/isolation_level_cards.dart';
+import '../../../core/ui/stage/stage.dart';
+import '../../../core/ui/stage/stage_frame.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../onboarding_callbacks.dart';
 import '../onboarding_view.dart';
-import 'onboarding_frame.dart';
 import 'refusal_line.dart';
 
 /// The choice of the isolation level.
@@ -48,6 +50,20 @@ class IsolationScreen extends StatelessWidget {
 
   /// True while the flow waits for the background service.
   final bool busy;
+
+  /// The levels this kind of computer has, from weak to strong: two under
+  /// Linux, one on a Mac. Without any the cards of all three say why.
+  List<IsolationLevel> get _levels {
+    final List<IsolationLevel> here = <IsolationLevel>[
+      for (final IsolationLevel level in IsolationLevel.values)
+        if (IsolationCardFacts.of(
+          isolation.backends,
+          level,
+        ).backends.isNotEmpty)
+          level,
+    ];
+    return here.isEmpty ? IsolationLevel.values : here;
+  }
 
   /// The chosen level, but only when it can start here: a level is never
   /// chosen "if available" (GitHub #190, pitfalls).
@@ -83,12 +99,11 @@ class IsolationScreen extends StatelessWidget {
       (IsolationLevel level) => _startable(level) == null,
     );
     final VoidCallback? without = callbacks.onContinueWithout;
-    return OnboardingFrame(
-      step: OnboardingStep.isolation,
+    return StageFrame(
       onPrimary: next,
       onBack: callbacks.onBack,
-      maxWidth: onboardingWideWidth,
-      footer: OnboardingActions(
+      heading: StageHeading(title: l10n.onboardingIsolationTitle),
+      footer: StageActions(
         onBack: callbacks.onBack,
         primary: HButton(
           key: const Key('onboarding-primary'),
@@ -101,45 +116,75 @@ class IsolationScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          OnboardingHeading(title: l10n.onboardingIsolationTitle),
-          if (refusal != null)
-            OnboardingRefusalLine(refusal: refusal)
-          else if (noneStarts)
-            Padding(
-              padding: EdgeInsets.only(bottom: tokens.spacing.x4),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  l10n.onboardingIsolationNoneStarts,
-                  key: const Key('onboarding-isolation-none'),
-                  style: tokens.typography.ui13.tinted(tokens.colors.fg1),
-                ),
-              ),
-            ),
-          if (blocked && refusal != null)
-            Padding(
-              padding: EdgeInsets.only(bottom: tokens.spacing.x4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  FixControl(
-                    key: const Key('onboarding-isolation-fix'),
-                    fix: refusal.fix,
-                    diagnosticCode: refusal.code,
-                    wrapText: true,
+          StageInset(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                if (refusal != null)
+                  OnboardingRefusalLine(refusal: refusal)
+                else if (noneStarts)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: tokens.spacing.x4),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        l10n.onboardingIsolationNoneStarts,
+                        key: const Key('onboarding-isolation-none'),
+                        style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+                      ),
+                    ),
                   ),
-                  SizedBox(height: tokens.spacing.x2),
-                  Text(
-                    l10n.onboardingIsolationBlocked,
-                    key: const Key('onboarding-isolation-blocked'),
-                    style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+                if (blocked && refusal != null)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: tokens.spacing.x4),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        StageRingOnEdge(
+                          child: FixControl(
+                            key: const Key('onboarding-isolation-fix'),
+                            fix: refusal.fix,
+                            diagnosticCode: refusal.code,
+                            wrapText: true,
+                          ),
+                        ),
+                        SizedBox(height: tokens.spacing.x2),
+                        Text(
+                          l10n.onboardingIsolationBlocked,
+                          key: const Key('onboarding-isolation-blocked'),
+                          style: tokens.typography.ui13.tinted(
+                            tokens.colors.fg1,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-              ),
+              ],
             ),
+          ),
+          IsolationLevelCards(
+            key: const Key('onboarding-isolation-cards'),
+            keyPrefix: 'onboarding-isolation',
+            list: isolation.backends,
+            recommended: _recommended,
+            selected: chosen,
+            levels: _levels,
+            plain: true,
+            stacked: !StageLayoutScope.of(context).hasRail,
+            onSelect: (IsolationLevel level) =>
+                callbacks.onChooseLevel?.call(level),
+          ),
+          SizedBox(height: tokens.spacing.x4),
+          StageInset(
+            child: Text(
+              l10n.onboardingIsolationLater,
+              key: const Key('onboarding-isolation-later'),
+              style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+            ),
+          ),
           if ((refusal != null || noneStarts) && without != null)
             Padding(
-              padding: EdgeInsets.only(bottom: tokens.spacing.x4),
+              padding: EdgeInsets.only(top: tokens.spacing.x4),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: HButton(
@@ -150,21 +195,6 @@ class IsolationScreen extends StatelessWidget {
                 ),
               ),
             ),
-          IsolationLevelCards(
-            key: const Key('onboarding-isolation-cards'),
-            keyPrefix: 'onboarding-isolation',
-            list: isolation.backends,
-            recommended: _recommended,
-            selected: chosen,
-            onSelect: (IsolationLevel level) =>
-                callbacks.onChooseLevel?.call(level),
-          ),
-          SizedBox(height: tokens.spacing.x4),
-          Text(
-            l10n.onboardingIsolationLater,
-            key: const Key('onboarding-isolation-later'),
-            style: tokens.typography.ui12.tinted(tokens.colors.fg1),
-          ),
         ],
       ),
     );

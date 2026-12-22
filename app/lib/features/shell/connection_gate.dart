@@ -29,17 +29,24 @@
 /// says.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/domain.dart';
 import '../../core/ui/session_view.dart';
 import '../../core/ui/ui.dart';
+import '../../core/ui/window_bar_above.dart';
 import '../../l10n/l10n.dart';
-import '../sandbox/widgets/cloud_confirm_dialog.dart';
+import '../onboarding/onboarding_controller.dart';
 import '../onboarding/onboarding_gate.dart';
+import '../onboarding/onboarding_queue.dart';
+import '../onboarding/widgets/close_question.dart';
+import '../sandbox/widgets/cloud_confirm_dialog.dart';
 import '../settings/settings_tab.dart';
 import '../start/start_screen.dart';
+import '../tray/providers/attention.dart';
 import 'providers/connection.dart';
 import 'shell_screen.dart';
 import 'widgets/daemon_restart_control.dart';
@@ -62,45 +69,56 @@ class ConnectionGate extends ConsumerWidget {
     // shell to hang it in, and a daemon that stops answering while the shell
     // stands is exactly the moment the tray has to say that the number of
     // held requests is unknown (HUM-034).
-    return TrayHost(
-      child: switch (status) {
-        // Splash und Setup fuellen das Fenster ohne Shell und damit ohne
-        // deren Kopfleiste. Seit das Toolkit keine Titelleiste mehr zeichnet
-        // (HUM-255), traegt die `WindowBar` darueber Griff und Fensterknoepfe;
-        // die Shell bringt beides in ihrer eigenen Kopfleiste mit.
-        ConnectionConnecting() => const WindowFramed(child: Splash()),
-        // Ohne Daemon gibt es keine Shell, in die der Bildschirm passte:
-        // jeder Abschnitt waere eine Fehlerkarte. Die erste Zeile traegt dann
-        // den Befund mit seinem Vorschlag, und der Rest der Liste sagt, dass
-        // nichts davon gemessen werden konnte.
-        ConnectionFailed() => const WindowFramed(child: SetupHost()),
-        // Ohne Sitzungsansicht das Startfenster (HUM-537): Kein Weg der App
-        // öffnet eine Sitzung ohne Projekt, und `sandbox.work_dir` ist kein
-        // stilles aktuelles Projekt.
-        ConnectionFrozen(:final info) ||
-        ConnectionConnected(:final info) when !inSession => WindowFramed(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              // Dasselbe Banner wie in der Shell (#149): Erst „verbinde
-              // neu" in der Frist, dann der Befund mit seinem Knopf.
-              if (status case ConnectionFrozen(
-                :final Diagnostic diagnostic,
-                :final bool settling,
-              ))
-                FrozenBanner(
-                  diagnostic: diagnostic,
-                  settling: settling,
-                  consequence: context.l10n.startFrozenConsequence,
-                  onReconnect: ref.read(connectionStateProvider.notifier).retry,
-                ),
-              // Der Schlüssel hält das Startfenster samt gewähltem Reiter
-              // über das Kommen und Gehen des Banners hinweg.
-              Expanded(
-                key: const Key('start-window'),
-                // Auf einem frischen Rechner steht an seiner Stelle der
-                // Erstlauf (GitHub #234); was gilt, sagt der Dienst.
+    final Widget shown = switch (status) {
+      // Splash und Setup fuellen das Fenster ohne Shell und damit ohne
+      // deren Kopfleiste. Seit das Toolkit keine Titelleiste mehr zeichnet
+      // (HUM-255), traegt die `WindowBar` darueber Griff und Fensterknoepfe;
+      // die Shell bringt beides in ihrer eigenen Kopfleiste mit.
+      ConnectionConnecting() => const WindowFramed(child: Splash()),
+      // Ohne Daemon gibt es keine Shell, in die der Bildschirm passte:
+      // jeder Abschnitt waere eine Fehlerkarte. Die erste Zeile traegt dann
+      // den Befund mit seinem Vorschlag, und der Rest der Liste sagt, dass
+      // nichts davon gemessen werden konnte.
+      ConnectionFailed() => const WindowFramed(child: SetupHost()),
+      // Ohne Sitzungsansicht das Startfenster (HUM-537): Kein Weg der App
+      // öffnet eine Sitzung ohne Projekt, und `sandbox.work_dir` ist kein
+      // stilles aktuelles Projekt.
+      ConnectionFrozen(:final info) ||
+      ConnectionConnected(:final info) when !inSession => WindowFramed(
+        // Im Erstlauf führt `Tab` nur durch dessen Schritte, und das
+        // Schließen fragt einmal, solange er installiert (GitHub #274).
+        inTabOrder: !ref.watch(onboardingShownProvider),
+        asksFirst: () => ref.read(onboardingShownProvider)
+            ? ref.read(onboardingControllerProvider.notifier).askBeforeClose()
+            : ref.read(queueCloseQuestionProvider.notifier).ask(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            // Dasselbe Banner wie in der Shell (#149): Erst „verbinde
+            // neu" in der Frist, dann der Befund mit seinem Knopf.
+            if (status case ConnectionFrozen(
+              :final Diagnostic diagnostic,
+              :final bool settling,
+            ))
+              FrozenBanner(
+                diagnostic: diagnostic,
+                settling: settling,
+                consequence: context.l10n.startFrozenConsequence,
+                onReconnect: ref.read(connectionStateProvider.notifier).retry,
+              ),
+            // Der Schlüssel hält das Startfenster samt gewähltem Reiter
+            // über das Kommen und Gehen des Banners hinweg.
+            Expanded(
+              key: const Key('start-window'),
+              // Der Erstlauf malt seine Leiste hinter der Titelleiste weiter
+              // (GitHub #274), außer das Banner steht dazwischen.
+              // Auf einem frischen Rechner steht an seiner Stelle der
+              // Erstlauf (GitHub #234); was gilt, sagt der Dienst.
+              child: WindowBarAbove(
+                height: status is ConnectionFrozen ? 0 : HSize.headerBar,
                 child: OnboardingGate(
+                  onCloseWindow: () =>
+                      unawaited(ref.read(desktopPortsProvider).window.close()),
                   child: StartScreen(
                     cloudConfirm:
                         (
@@ -125,16 +143,35 @@ class ConnectionGate extends ConsumerWidget {
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        // Eine Verbindung, die stand und brach: Die Shell bleibt stehen, mit
-        // dem letzten `GetInfo` in der Statuszeile, und das Banner darin sagt,
-        // dass alles darunter ein Schnappschuss ist (`docs/UX.md` 4.2,
-        // Fall 4).
-        ConnectionFrozen(:final info) ||
-        ConnectionConnected(:final info) => ShellScreen(info: info),
-      },
+      ),
+      // Eine Verbindung, die stand und brach: Die Shell bleibt stehen, mit
+      // dem letzten `GetInfo` in der Statuszeile, und das Banner darin sagt,
+      // dass alles darunter ein Schnappschuss ist (`docs/UX.md` 4.2,
+      // Fall 4).
+      ConnectionFrozen(:final info) ||
+      ConnectionConnected(:final info) => ShellScreen(info: info),
+    };
+    // Nach dem Erstlauf gehen wartende Installationen weiter, solange die App
+    // offen ist; ihre Frage vor dem Schließen steht über jedem Bildschirm
+    // (GitHub #274).
+    return TrayHost(
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          shown,
+          if (ref.watch(queueCloseQuestionProvider))
+            CloseQuestion(
+              waiting: true,
+              last: true,
+              onStay: ref.read(queueCloseQuestionProvider.notifier).stay,
+              onClose: () =>
+                  unawaited(ref.read(desktopPortsProvider).window.close()),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -297,7 +297,7 @@ Everything is a multiple of the 4 px base unit.
 | `hairline` | 1 |
 | `splitter` | 7 |
 | `glyph` | 16 |
-| `tick` | 14 |
+| `tick` | 14 (box of a checkbox, mark of a choice) |
 | `ringStroke` | 1.5 |
 
 Row heights are minimum heights, not fixed heights: at a text scale of 2.0 a
@@ -355,7 +355,8 @@ Four roles, no fifth (`HButtonVariant`):
 | `ghost` | No surface until hovered | Quiet actions, the isolation ring |
 | `danger` | The blocked hue | Destructive actions, including Block |
 
-Sizes: `sm` is 28 px minimum height, `md` is 32 px, and `bar` is 20 px with
+Sizes: `sm` is 28 px minimum height (`hitMin`), `md` is 32 px (the height of
+`hitDecision`), both read from the tokens in scope, and `bar` is 20 px with
 `ui11`, the one named exception below `hitMin`: it exists only for the 24 px
 status bar, where 20 px plus the ring on both sides is exactly the bar and the
 label shares the baseline of the text beside it. States: rest, hovered,
@@ -471,7 +472,9 @@ drawn by the library with our metrics: 2 px accent, 2 px gap), disabled.
 A box with its label and an optional `hint` sentence that says what ticking it
 costs. Box 14 px (`tick`), centred on the first line of the label at any text
 scale; the box lines up with the left edge of a button below it. States: off, on (accent fill, `onAccent` tick),
-focused, disabled (everything in `fg2`, no accent).
+focused, disabled (label in `fg2`, no accent). The border of an empty box is
+`fg2`, at least 3:1, and `lineStrong` when disabled, so that a box that takes
+no tick is weaker than one that does.
 
 ### HSegmented and HChoiceChips
 
@@ -754,6 +757,120 @@ needs the full URL on the card. Hosts are never shortened at the end. The full
 anatomy is in [docs/UX.md, section 3.4](UX.md#34-the-queue-row-written-out). A 4 px
 caution tape runs under the queue header while at least one request waits for a decision.
 
+### Onboarding stage
+
+The first-run flow has the window to itself, so it is composed as one picture
+instead of a form in a corner (#274). `StageLayout`
+(`app/lib/core/ui/stage/stage_layout.dart`) computes every measure
+below from the room there is, never from the platform; the widgets only place.
+
+| Layout | When | Composition |
+|---|---|---|
+| Compact | narrower than 1080 px or lower than 620 px | One centred column of at most 640 px, above it the brand and "Step 2 of 5" with five dots, level cards below each other |
+| Wide | from 1080 x 620 px | Rail and pane over the whole room |
+| Framed | from 1536 px width, or from 986 px height at 1200 px width | The same as one panel in the middle, with a `lineStrong` hairline and the `card` radius on `bg0` |
+
+- **Proportions.** The golden section divides the stage into rail (0.382,
+  `bg1`) and pane (0.618, `bg0`), and gives the framed panel its shape. The
+  content column stands in the middle of the pane.
+- **Scale.** On a large screen panel, type, spacing and controls grow together
+  (`StageScale`), so that a full screen looks composed and not like a
+  dialog on an empty desktop. Every size takes the next token of its scale, or
+  the one after it; only the heading leaves the scale, and only here.
+
+  | Scale | Room from | Panel at most | Column | Body | Heading | Button `sm`/`md` | Check mark |
+  |---|---|---|---|---|---|---|---|
+  | `standard` | | 1440 x 890 px | 640 px | 13/20 | 20/28 | 28/32 | 14 |
+  | `large` | 1760 x 980 px | 1760 x 1088 px | 720 px | 14/22 | 26/34 | 32/36 | 16 |
+  | `grand` | 2176 x 1300 px | 2080 x 1286 px | 880 px | 16/24 | 32/40 | 36/40 | 18 |
+
+- **Rail.** Mark and name, one line about Humanitl, and the five steps with a
+  check, an accent dot or a ring; below them the rail belongs to the fist. It
+  has no control. The caution tape runs the full height of its edge and stands
+  still. In the wide layout rail and tape are painted on behind the title bar
+  up to the window's edge, because the bar has no surface of its own and the
+  rail would look cut off below it. They only paint there: the bar still drags
+  the window. Under the banner of a lost connection they end at the banner.
+- **Height.** The title stands at one height on every step of a window: 16 px
+  below the brand line in the compact layout, 0.146 of the stage (the golden
+  section taken four times) beside the rail. A title that moves from step to
+  step makes the window restless, so this comes before a balanced free height.
+  The content grows downwards only, so a row that starts to install never moves
+  the field somebody types in. The footer is pinned on the edges of the column.
+- **More below.** Content that does not fit fades out at its lower edge, and a
+  small "More below" says so and scrolls on, because a cut line alone reads as
+  the end. It has a strip of its own above the footer line, because a chip over
+  the content covered what one had to read or press. Both are gone as soon as
+  the end is in view.
+- **Waiting.** An answer of the background service that takes longer than 3 s
+  puts one quiet line above the actions, "Waiting for the background service…".
+  The screen, the choice and "Back" stay; the line goes with the answer.
+- **Coming back.** Opened again before it is finished, the flow goes on at the
+  step where it was, with the level and the agents chosen there; codes and keys
+  are never kept. Opening the app sends nothing out, so with an install still
+  to start it goes on at the agents, and "Install and continue" starts it.
+  Beside a run that still goes it shows that run, and what waits starts with
+  "Continue installing".
+- **Interrupted.** An install or a sign-in whose run is gone without a result,
+  because the background service restarted or somebody cancelled it, says so
+  and offers "Try again" or "Sign in again". Nothing starts again by itself.
+- **Closing.** While an agent installs or waits, the close button of the window
+  asks once and says truly what goes on and what does not, also after the
+  flow while its last installs wait. The question goes when nothing is open. The window buttons
+  are no stop of the Tab order in the flow; assistive technology reaches them.
+- **Parts.** Stage, frame, heading, actions, steps and scrolling part live in
+  `app/lib/core/ui/stage/` and know no feature. A page hands its steps in as
+  names, so every guided page is made of the same parts.
+- **One edge.** Text, cards, footer line and the words of quiet buttons start
+  on the same line. A control with a focus ring outside keeps 2 px for it, and
+  everything else takes the same 2 px (`StageInset`).
+- **Fist.** The [ASCII fist](#ascii-fist) follows these rules:
+  - *Place beside a rail:* on the axis of the rail, its middle on the lower
+    line of the thirds, because on an intersection of the thirds of the whole
+    stage it would be cut by the tape and lie under the content.
+  - *Height beside a rail:* 0.618 of the stage, because the rail then has one
+    subject and not a small ornament.
+  - *Distance from the steps:* at least `x3` below the step list; where the
+    list reaches further down the fist keeps its foot and gives up height at
+    the top, because a fist that touches a step reads as a mistake. At 1280 x
+    800, 1920 x 1080 and 2560 x 1440 it is up to 11 percent smaller and its
+    middle less than 4 percent of the height lower. With less than 200 px left
+    it is left out.
+  - *Compact layout:* only beside the welcome, small, on the right line of the
+    thirds, because only there it stands free and whole: the heading ends
+    before it and the list begins below it. Every other step has content in
+    that place, and a fragment behind a card reads as dirt. It is left out
+    where the heading would keep less than 320 px (times the text scale), and
+    below 480 px height.
+  - *Strength:* 18 percent on dark and 24 percent on light, because at 4 to 8
+    percent its thin glyphs could not be told from a dirty surface. Text over
+    it keeps 4.5:1.
+  - *Colour:* washed with the accent, because its own browns read as grey when
+    they are this faint; the glyphs are a little larger than their cells so
+    that no scan lines show.
+  - *Motion:* a turn takes 24 s at five pictures a second, because it should
+    be noticed and not watched. It stands still under reduced motion, while
+    the window is not in front, and 20 to 40 s after the last touch: every picture
+    paints the window again. Where one costs more than 20 ms, as without a
+    graphics card, it stays still for good.
+- **One yellow button.** The accent fill is always the next thing to do: in a
+  sign-in "Open in browser", then "Sign in" once a code is entered, then
+  "Continue". A failed row takes it only while "Continue" is not possible.
+- **Choices.** Level cards show the levels this kind of computer has: two
+  under Linux, one on macOS. Name, state words, sentence, what the level does
+  not protect against; the technical name comes last. A level that cannot start
+  shows name, state word, sentence and one plain line that it is not available.
+  Reason, command and technical name wait behind "Details" and open below the
+  cards over their full width, because they are a wall of text in a column, and
+  no card changes its height. The state words have a row of their own, so
+  that the sentences of two cards start at one height. "Available" is not said
+  beside "Recommended here". Agents are tiles, two in a row; the box carries
+  the name of the agent. Cards and tiles share the gap (12 px to the eye) and
+  the look of a choice: accent hairline and 6 percent accent on `bg1`.
+- **Contrast.** Text to read is at least `fg1`, also in a card that cannot be
+  chosen. That a card is locked says its ring, its state word and its sentence,
+  never paler text.
+
 ### Other fixed widths
 
 | Element | Width |
@@ -959,7 +1076,9 @@ the pictures both renderers must draw to the last bit: after it the Dart test
 `app/test/core/ui/ascii_fist_test.dart` has to pass unchanged.
 
 In the app the fist stands still under reduced motion and stops while its
-window is hidden or its section is out of sight. It fills the box its parent
+window is not in front or its section is out of sight. It shows at most twelve
+pictures a second, rests after one to two times `AsciiFist.restAfter` without a touch, and stays
+still for good on a machine that needs more than 20 ms to paint one. It fills the box its parent
 gives it; a side the parent leaves unbounded gets the natural size of eight
 logical pixels per column. The pictures it keeps are bounded
 (`AsciiFist.maxCachedCells`), and a model or a picture that fails leaves it

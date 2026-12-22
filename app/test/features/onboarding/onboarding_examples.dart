@@ -72,6 +72,8 @@ OnboardingAgent agent(
   Diagnostic? failure,
   bool installed = false,
   bool skipped = false,
+  bool interrupted = false,
+  bool held = false,
   List<String> versionCheckHosts = const <String>[],
   List<String> updateHosts = const <String>[],
 }) => OnboardingAgent(
@@ -80,6 +82,7 @@ OnboardingAgent agent(
     'claude' => 'Claude Code',
     'codex' => 'Codex',
     'opencode' => 'OpenCode',
+    'antigravity' => 'Antigravity',
     _ => id,
   },
   // Der Satz kommt in O.2 vom Adapter, wie der Hintergrunddienst ihn
@@ -90,6 +93,7 @@ OnboardingAgent agent(
     'opencode' =>
       'An open-source coding agent that works with many model servers.',
     'pi' => 'A small coding agent you can extend.',
+    'antigravity' => 'The coding agent by Google, for the terminal.',
     _ => '',
   },
   presence: presence,
@@ -107,6 +111,8 @@ OnboardingAgent agent(
   failure: failure,
   installed: installed,
   skipped: skipped,
+  interrupted: interrupted,
+  held: held,
   versionCheckHosts: versionCheckHosts,
   updateHosts: updateHosts,
 );
@@ -241,6 +247,92 @@ final OnboardingView installFailedRow = _install(<OnboardingAgent>[
   ),
 ]);
 
+/// Screen 4 after the background service lost its runs, on an app opened
+/// again (GitHub #274): an install and a sign-in are interrupted, and the
+/// rest waits for a click.
+final OnboardingView installInterrupted = _install(<OnboardingAgent>[
+  agent(
+    'claude',
+    selected: true,
+    progress: OnboardingAgentProgress.signInEnded,
+    signInEnd: OnboardingSignInEnd.interrupted,
+  ),
+  agent(
+    'codex',
+    selected: true,
+    progress: OnboardingAgentProgress.failed,
+    interrupted: true,
+  ),
+  agent('pi', selected: true, held: true),
+]);
+
+/// Screen 4 of an app opened again beside a run: the next install waits for
+/// a click.
+final OnboardingView installHeld = _install(<OnboardingAgent>[
+  _ready('claude'),
+  agent('pi', selected: true, held: true),
+]);
+
+/// The finding of an install refused because the Node.js of this computer is
+/// too old (GitHub #307), as the background service words it, with [fix].
+Diagnostic nodeTooOld(FixAction fix) => Diagnostic(
+  code: 'AGENT_024',
+  severity: Severity.error,
+  why:
+      'pi 1.11.0 needs Node.js 22.19 or newer, and this computer has 20.19.2 '
+      '(/usr/bin/node). pi cannot start like this, so nothing was installed. '
+      'Next step: install Node.js 22.19 or newer for the whole computer, '
+      'under /usr or /usr/local (the sandbox does not see one in your home '
+      'folder, where nvm puts it), then install pi again.',
+  fix: fix,
+);
+
+/// Where Node.js comes from, as the background service names it.
+const FixAction nodePage = FixAction.openUrl(
+  url: 'https://nodejs.org/en/download',
+);
+
+/// The command for an older release that runs with the Node.js that is there.
+const FixAction olderPi = FixAction.copyCommand(
+  command: 'humanitl agents install pi --version 1.9.0',
+);
+
+/// The finding when this computer has no Node.js at all.
+const Diagnostic nodeMissing = Diagnostic(
+  code: 'AGENT_006',
+  severity: Severity.error,
+  why:
+      'pi 1.11.0 needs Node.js 22.19 or newer, and a session finds no Node.js '
+      'on this computer (it looks in /usr/bin). pi cannot start like this, so '
+      'nothing was installed.',
+  fix: nodePage,
+);
+
+/// Screen 4 after an install that Node.js refused, for [finding].
+OnboardingView installNode(Diagnostic finding) => _install(<OnboardingAgent>[
+  _ready('claude'),
+  agent(
+    'pi',
+    selected: true,
+    progress: OnboardingAgentProgress.failed,
+    failure: finding,
+  ),
+]);
+
+/// Screen 5 after such an agent was skipped.
+OnboardingView readyNode(Diagnostic finding, {bool installed = false}) =>
+    _view(OnboardingStep.ready, <OnboardingAgent>[
+      _ready('claude'),
+      agent(
+        'pi',
+        progress: OnboardingAgentProgress.failed,
+        failure: finding,
+        installed: installed,
+        selected: installed,
+        skipped: !installed,
+      ),
+    ]);
+
 /// Screen 4 with a sign-in by a code pasted from the browser.
 final OnboardingView installSignInCode = _install(<OnboardingAgent>[
   agent(
@@ -315,6 +407,33 @@ final OnboardingView ready = _view(OnboardingStep.ready, <OnboardingAgent>[
   agent('opencode'),
 ]);
 
+/// Screen 5 without any agent chosen (GitHub #269).
+final OnboardingView readyNoAgent = _view(
+  OnboardingStep.ready,
+  <OnboardingAgent>[agent('claude'), agent('codex'), agent('opencode')],
+);
+
+/// Screen 5 with an agent put off with "Sign in later" (GitHub #269).
+final OnboardingView readyPutOff = _view(
+  OnboardingStep.ready,
+  <OnboardingAgent>[
+    _ready('claude'),
+    agent(
+      'codex',
+      selected: true,
+      progress: OnboardingAgentProgress.signInLater,
+    ),
+  ],
+);
+
+/// Screen 4 while the background service does not answer (GitHub #274).
+final OnboardingView installServiceWaiting = OnboardingView(
+  step: OnboardingStep.install,
+  isolation: isolationLinux,
+  agents: installRunning.agents,
+  waiting: true,
+);
+
 /// Every state with a golden, by the middle part of its name.
 final Map<String, OnboardingView> goldenStates = <String, OnboardingView>{
   'welcome': welcome,
@@ -326,13 +445,14 @@ final Map<String, OnboardingView> goldenStates = <String, OnboardingView>{
   'agents_macos': agentsOnMacos,
   'install_running': installRunning,
   'install_failed': installFailedRow,
+  'install_node': installNode(nodeTooOld(nodePage)),
   'install_sign_in_code': installSignInCode,
   'install_sign_in_device': installSignInDevice,
   'install_sign_in_key': installSignInKey,
   'install_ready': installAllReady,
   'ready': ready,
-  'ready_updates': readyUpdates,
-  'ready_updates_locked': readyUpdatesLocked,
+  'ready_updates': readyUpdatesPicture,
+  'ready_updates_locked': readyUpdatesLockedPicture,
   'install_step': installCheckingFiles,
   'install_checking': installChecking,
   'install_sign_in_ended': installSignInEnded,
@@ -436,6 +556,39 @@ final OnboardingView readyUpdatesLocked = _view(
     value: 'install',
     lockedBy: '/etc/humanitl/policy.toml',
   ),
+);
+
+/// The two agents of the pictures of the question about updates: both set
+/// up in isolation in this run, so that the question names the agents the
+/// checklist above it shows.
+final List<OnboardingAgent> _pictureAgents = <OnboardingAgent>[
+  for (final (String id, String host) in <(String, String)>[
+    ('claude', 'downloads.claude.ai'),
+    ('codex', 'github.com'),
+  ])
+    agent(
+      id,
+      presence: OnboardingAgentPresence.installedInIsolation,
+      selected: true,
+      progress: OnboardingAgentProgress.ready,
+      installed: true,
+      versionCheckHosts: <String>[host],
+      updateHosts: <String>[host],
+    ),
+];
+
+/// [readyUpdates] as its picture shows it.
+final OnboardingView readyUpdatesPicture = _view(
+  OnboardingStep.ready,
+  _pictureAgents,
+  updates: readyUpdates.updates,
+);
+
+/// [readyUpdatesLocked] as its picture shows it.
+final OnboardingView readyUpdatesLockedPicture = _view(
+  OnboardingStep.ready,
+  _pictureAgents,
+  updates: readyUpdatesLocked.updates,
 );
 
 /// Screen 4 while the background service checks the files of a finished

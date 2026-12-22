@@ -85,60 +85,61 @@ class _SecretFieldState extends State<SecretField> {
     final TextStyle style = tokens.typography.mono13.tinted(
       widget.enabled ? tokens.colors.fg0 : tokens.colors.fg1,
     );
-    return Semantics(
-      textField: true,
-      obscured: true,
-      label: widget.semanticsLabel,
-      enabled: widget.enabled,
-      child: GestureDetector(
-        onTap: _focus.requestFocus,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: widget.enabled ? tokens.colors.bg2 : tokens.colors.bg1,
-            borderRadius: HRadius.controlRadius,
-            border: Border.all(color: tokens.colors.line),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: HSpace.x2,
-              vertical: HSpace.x1,
+    // Ein Knoten: Der Name steht am Feld selbst und nicht nur darüber, und
+    // eine Bedienhilfe findet es an Rolle und Namen (GitHub #274).
+    return MergeSemantics(
+      child: Semantics(
+        textField: true,
+        obscured: true,
+        label: widget.semanticsLabel,
+        enabled: widget.enabled,
+        child: GestureDetector(
+          onTap: _focus.requestFocus,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: widget.enabled ? tokens.colors.bg2 : tokens.colors.bg1,
+              borderRadius: HRadius.controlRadius,
+              border: Border.all(color: tokens.colors.line),
             ),
-            child: Stack(
-              children: <Widget>[
-                if (widget.controller.text.isEmpty)
-                  ExcludeSemantics(
-                    child: Text(
-                      widget.hint,
-                      style: style.tinted(tokens.colors.fg2),
+            child: Padding(
+              padding: HTextField.paddingIn(tokens),
+              child: Stack(
+                children: <Widget>[
+                  if (widget.controller.text.isEmpty)
+                    ExcludeSemantics(
+                      child: Text(
+                        widget.hint,
+                        style: style.tinted(tokens.colors.fg2),
+                      ),
                     ),
+                  EditableText(
+                    key: widget.inputKey,
+                    controller: widget.controller,
+                    focusNode: _focus,
+                    readOnly: !widget.enabled,
+                    obscureText: true,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    enableIMEPersonalizedLearning: false,
+                    keyboardType: TextInputType.visiblePassword,
+                    autofillHints: const <String>[],
+                    maxLines: 1,
+                    style: style,
+                    cursorColor: tokens.colors.accent,
+                    backgroundCursorColor: tokens.colors.fg2,
+                    onSubmitted: widget.onSubmitted,
+                    inputFormatters: <TextInputFormatter>[
+                      // Ein Schluessel traegt keinen Leerraum (`ApiKey::new`);
+                      // ein Zeilenumbruch aus der Zwischenablage faellt hier weg
+                      // statt im Daemon als `CONFIG_020` zurueckzukommen.
+                      FilteringTextInputFormatter.deny(RegExp(r'[\r\n]')),
+                      // Ein eingefügter Schlüssel verliert Anführungszeichen
+                      // und Leerraum außen (HUM-283), wie im Daemon.
+                      const PasteDebrisFormatter(),
+                    ],
                   ),
-                EditableText(
-                  key: widget.inputKey,
-                  controller: widget.controller,
-                  focusNode: _focus,
-                  readOnly: !widget.enabled,
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  keyboardType: TextInputType.visiblePassword,
-                  autofillHints: const <String>[],
-                  maxLines: 1,
-                  style: style,
-                  cursorColor: tokens.colors.accent,
-                  backgroundCursorColor: tokens.colors.fg2,
-                  onSubmitted: widget.onSubmitted,
-                  inputFormatters: <TextInputFormatter>[
-                    // Ein Schluessel traegt keinen Leerraum (`ApiKey::new`);
-                    // ein Zeilenumbruch aus der Zwischenablage faellt hier weg
-                    // statt im Daemon als `CONFIG_020` zurueckzukommen.
-                    FilteringTextInputFormatter.deny(RegExp(r'[\r\n]')),
-                    // Ein eingefügter Schlüssel verliert Anführungszeichen
-                    // und Leerraum außen (HUM-283), wie im Daemon.
-                    const PasteDebrisFormatter(),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

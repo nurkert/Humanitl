@@ -6445,6 +6445,15 @@ mixin FakeAgents {
     );
   }
 
+  /// Restarts the background service in the fake: it keeps its maintenance
+  /// runs in memory only, so every one is gone, the running one without a
+  /// result (GitHub #274).
+  void loseAgentRuns() {
+    for (final AgentDepot entry in agentsStatus.agents) {
+      _put(_copy(entry, withoutRun: true));
+    }
+  }
+
   /// Ends the running run of [agent] the way the daemon would: an install
   /// or update with [version] taken over, a login stored, a configuration
   /// waiting for the confirmation; [failure] fails it instead.
@@ -6725,6 +6734,7 @@ mixin FakeAgents {
     bool? loggedIn,
     int? sizeBytes,
     AgentMaintenance? maintenance,
+    bool withoutRun = false,
     List<AgentConfigChange>? configFiles,
     AgentActions? actions,
     bool? credentialWriteback,
@@ -6745,7 +6755,7 @@ mixin FakeAgents {
     sizeBytes: sizeBytes ?? entry.sizeBytes,
     inUse: entry.inUse,
     diagnostics: entry.diagnostics,
-    maintenance: maintenance ?? entry.maintenance,
+    maintenance: withoutRun ? null : maintenance ?? entry.maintenance,
     configFiles: configFiles ?? const <AgentConfigChange>[],
     versions: versions ?? entry.versions,
     actions: actions ?? entry.actions,

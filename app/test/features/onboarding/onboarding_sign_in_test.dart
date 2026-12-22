@@ -536,7 +536,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.keys, isEmpty);
     expect(_state(tester), _en.onboardingRowSignInEnded);
-    expect(_key('onboarding-install-beta-ended-beforeCode'), findsOneWidget);
+    expect(_key('onboarding-install-beta-ended-interrupted'), findsOneWidget);
     expect(_key('onboarding-install-beta-sign-in-again'), findsOneWidget);
     expect(_key('onboarding-install-beta-later'), findsOneWidget);
     expect(_key('onboarding-install-beta-skip'), findsOneWidget);

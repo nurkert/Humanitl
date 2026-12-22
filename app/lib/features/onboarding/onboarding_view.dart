@@ -117,6 +117,10 @@ enum OnboardingSignInEnd {
   /// It ended after the code was handed over, without a sign-in: the agent
   /// did not accept the code.
   withoutLogin,
+
+  /// The background service knows its run no more, for example after a
+  /// restart (GitHub #274).
+  interrupted,
 }
 
 /// The isolation part of the flow: what the cards of screen 2 show.
@@ -204,6 +208,8 @@ final class OnboardingAgent {
     this.failure,
     this.installed = false,
     this.skipped = false,
+    this.interrupted = false,
+    this.held = false,
     this.versionCheckHosts = const <String>[],
     this.updateHosts = const <String>[],
   });
@@ -288,6 +294,15 @@ final class OnboardingAgent {
   /// for it, and the ready screen names it as not set up.
   final bool skipped;
 
+  /// Whether its install ended without a result and without a finding: the
+  /// background service restarted, or the run was cancelled in a terminal
+  /// (GitHub #274). [progress] is [OnboardingAgentProgress.failed] then.
+  final bool interrupted;
+
+  /// Whether its next install or sign-in waits for a click, since opening
+  /// the app starts nothing further (GitHub #274).
+  final bool held;
+
   /// The hosts a version check of it may contact (GitHub #223), as the
   /// background service names them: the address asked first, then every
   /// host a redirect may lead to. Empty when its vendor names no version
@@ -336,6 +351,8 @@ final class OnboardingAgent {
       other.failure == failure &&
       other.installed == installed &&
       other.skipped == skipped &&
+      other.interrupted == interrupted &&
+      other.held == held &&
       listEquals(other.versionCheckHosts, versionCheckHosts) &&
       listEquals(other.updateHosts, updateHosts);
 
@@ -357,8 +374,7 @@ final class OnboardingAgent {
     codeNotTaken,
     rejection,
     failure,
-    installed,
-    skipped,
+    Object.hash(installed, skipped, interrupted, held),
     Object.hashAll(versionCheckHosts),
     Object.hashAll(updateHosts),
   );
@@ -422,6 +438,7 @@ final class OnboardingView {
     this.refusal,
     this.levelBlocked = false,
     this.busy = false,
+    this.waiting = false,
     this.updates,
   }) : agents = List<OnboardingAgent>.unmodifiable(agents);
 
@@ -451,6 +468,10 @@ final class OnboardingView {
   /// the primary action of the screen is off meanwhile.
   final bool busy;
 
+  /// True while the background service has not answered for a while; the
+  /// screen stays and says so in one quiet line (GitHub #274).
+  final bool waiting;
+
   /// The question about agent updates (GitHub #223); null when the
   /// background service does not answer it (before contract 1.73).
   final OnboardingUpdates? updates;
@@ -476,6 +497,23 @@ final class OnboardingView {
     for (final OnboardingAgent agent in agents)
       if (agent.skipped) agent,
   ];
+
+  /// The chosen agents whose install waits for the one before it, without
+  /// those that wait for a click.
+  bool get installsFollow => chosenAgents.any(
+    (OnboardingAgent a) =>
+        a.willInstall &&
+        !a.held &&
+        a.progress == OnboardingAgentProgress.waiting,
+  );
+
+  /// The name of the agent whose install runs, or null.
+  String? get installing => chosenAgents
+      .where(
+        (OnboardingAgent a) => a.progress == OnboardingAgentProgress.installing,
+      )
+      .firstOrNull
+      ?.name;
 
   /// The rows of the install screen: the chosen agents and the skipped
   /// ones, in the order of [agents]. A skipped row stays in place and says
@@ -518,6 +556,7 @@ final class OnboardingView {
       listEquals(other.agents, agents) &&
       other.refusal == refusal &&
       other.busy == busy &&
+      other.waiting == waiting &&
       other.updates == updates;
 
   @override
@@ -527,6 +566,7 @@ final class OnboardingView {
     Object.hashAll(agents),
     refusal,
     busy,
+    waiting,
     updates,
   );
 }

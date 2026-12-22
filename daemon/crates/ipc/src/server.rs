@@ -3273,7 +3273,13 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             if !finishing {
                 return Ok::<_, Diagnostic>((status, Vec::new()));
             }
-            let after = measure(false)?;
+            // Die Stufen hängen am gewählten Backend und an der Untergrenze.
+            // Blieben beide, gilt die Messung von eben: Eine zweite Suche
+            // kostete auf einem beschäftigten Rechner Sekunden, in denen die
+            // Person auf „Weiter" wartet (GitHub #274).
+            let written = crate::agents::resolved(&paths)?.config.sandbox;
+            let same = (written.min_isolation, written.backend) == before;
+            let after = measure(same)?;
             let mut changed = Vec::new();
             if after.0.config.sandbox.backend != before.1 {
                 changed.push(crate::onboarding::BACKEND_KEY);
@@ -4824,6 +4830,52 @@ mod tests {
         assert!(first.backends.is_some());
         onboarding_status(&fresh, true).await;
         assert_eq!(fresh.onboarding_levels.measurements(), 1);
+    }
+
+    /// Ein `finish`, das weder Backend noch Untergrenze ändert, sucht die
+    /// Backends einmal (GitHub #274). Zwei Suchen hintereinander brauchten
+    /// auf einem beschäftigten Rechner länger, als die Anwendung wartet. Das
+    /// erste `finish` hebt die Untergrenze und misst danach neu.
+    ///
+    /// Braucht das Sandbox-Backend dieses Rechners; ohne eines sagt er es und endet.
+    ///
+    /// Mutation proof: `measure(false)` after `finish` counts two.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_finish_that_changes_no_level_measures_once() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let env = humanitl_config::Env::from_pairs([
+            ("HOME", home.path().display().to_string()),
+            ("PATH", std::env::var("PATH").unwrap_or_default()),
+            (
+                "XDG_RUNTIME_DIR",
+                home.path().join("run").display().to_string(),
+            ),
+        ]);
+        let queue = queue();
+        let service = server(&queue).with_paths(humanitl_config::Paths::new(env));
+        let namespaces = v1::IsolationLevel::Namespaces as i32;
+        let full = onboarding_status(&service, false).await;
+        if full.recommended < namespaces {
+            eprintln!("skipped: no isolation level starts on this machine");
+            return;
+        }
+        let finish = || {
+            Request::new(v1::OnboardingRequest {
+                op: Some(v1::onboarding_request::Op::Finish(
+                    v1::onboarding_request::Finish {
+                        level: namespaces,
+                        level_chosen: true,
+                    },
+                )),
+            })
+        };
+        let first = service.onboarding(finish()).await.expect("taken");
+        assert!(first.into_inner().finished.is_some());
+        let before = service.onboarding_levels.measurements();
+        let second = service.onboarding(finish()).await.expect("taken again");
+        assert!(second.into_inner().finished.is_some());
+        assert_eq!(service.onboarding_levels.measurements(), before + 1);
     }
 
     #[cfg(target_os = "linux")]

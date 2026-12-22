@@ -82,6 +82,7 @@ Widget _host(
   Duration? turnDuration = _turn,
   double turn = 0,
   double opacity = 1,
+  Duration? restAfter,
 }) => Directionality(
   textDirection: TextDirection.ltr,
   child: MediaQuery(
@@ -101,6 +102,7 @@ Widget _host(
                     turnDuration: turnDuration,
                     opacity: opacity,
                     renderer: render ?? renderer.call,
+                    restAfter: restAfter,
                   ),
                 )
               : SingleChildScrollView(
@@ -285,9 +287,9 @@ void main() {
       expect(_state(tester).shown, isNot(same(early)));
 
       await _run(tester, frames: 60);
-      // Eine Sekunde je Umdrehung und höchstens 30 Bilder je Sekunde.
-      expect(renderer.turns, hasLength(30));
-      expect(renderer.turns.toSet(), hasLength(30));
+      // Eine Sekunde je Umdrehung und höchstens 12 Bilder je Sekunde.
+      expect(renderer.turns, hasLength(12));
+      expect(renderer.turns.toSet(), hasLength(12));
     });
 
     testWidgets('reduced_motion_shows_the_still_picture_and_no_timer', (
@@ -311,15 +313,17 @@ void main() {
       expect(_state(tester).shown, same(still));
     });
 
-    testWidgets('a_hidden_window_stops_the_timer', (WidgetTester tester) async {
+    testWidgets('a_window_that_is_not_in_front_stops_the_timer', (
+      WidgetTester tester,
+    ) async {
       final _Renderer renderer = _Renderer();
       await tester.pumpWidget(_host(renderer));
       await _run(tester, frames: 3);
       expect(_state(tester).isTurning, isTrue);
 
-      // Ohne Fokus ist das Fenster noch zu sehen.
+      // Ohne Fokus arbeitet die Person woanders (GitHub #274).
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      expect(_state(tester).isTurning, isTrue);
+      expect(_state(tester).isTurning, isFalse);
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       expect(_state(tester).isTurning, isFalse);
@@ -330,6 +334,56 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(_state(tester).isTurning, isTrue);
+    });
+
+    // Mutation proof: without `!_resting` in `_sync` it never stops.
+    testWidgets('it_rests_when_nobody_touches_the_app', (
+      WidgetTester tester,
+    ) async {
+      final _Renderer renderer = _Renderer();
+      await tester.pumpWidget(
+        _host(renderer, restAfter: const Duration(seconds: 5)),
+      );
+      await _run(tester, frames: 3);
+      expect(_state(tester).isTurning, isTrue);
+      // Eine Taste hält sie wach, höchstens die doppelte Zeit.
+      await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pump(const Duration(seconds: 6));
+      expect(_state(tester).isTurning, isTrue);
+      await tester.pump(const Duration(seconds: 5));
+      expect(_state(tester).isTurning, isFalse);
+      final FistCells? still = _state(tester).shown;
+      await tester.pump(const Duration(seconds: 30));
+      expect(_state(tester).shown, same(still));
+
+      await tester.tapAt(Offset.zero);
+      expect(_state(tester).isTurning, isTrue);
+    });
+
+    // Mutation proof: without `!_slow` in `_sync` it turns on.
+    testWidgets('a_machine_that_paints_slowly_gets_the_still_picture', (
+      WidgetTester tester,
+    ) async {
+      final _Renderer renderer = _Renderer();
+      await tester.pumpWidget(_host(renderer));
+      await _run(tester, frames: 3);
+      void frames(int count, int milliseconds) {
+        for (int i = 0; i < count; i++) {
+          _state(tester).addRasterTime(Duration(milliseconds: milliseconds));
+        }
+      }
+
+      // Die ersten Bilder bauen Shader, ein einzelnes langsames zählt nicht.
+      frames(AsciiFist.slowFrames, 900);
+      frames(AsciiFist.slowFrames - 1, 2);
+      frames(1, 900);
+      expect(_state(tester).isTurning, isTrue);
+      frames(AsciiFist.slowFrames, 45);
+      expect(_state(tester).isTurning, isFalse);
+      expect(_state(tester).shown, isNotNull);
+      // Auch eine Berührung weckt sie nicht: Der Rechner bleibt langsam.
+      await tester.tapAt(Offset.zero);
+      expect(_state(tester).isTurning, isFalse);
     });
 
     testWidgets('a_section_out_of_sight_stops_the_timer', (
@@ -510,6 +564,20 @@ void main() {
       expect(size.width, greaterThan(0));
       expect(size.width.isFinite, isTrue);
       expect(_state(tester).shown, isNotNull);
+    });
+
+    test('a_tint_moves_every_tone_and_none_keeps_them', () {
+      final FistModel model = FistModel.parse(source);
+      expect(tintedTones(model, null), model.colours);
+      expect(
+        tintedTones(model, const Color(0xFF123456)),
+        everyElement(0x123456),
+      );
+      // Eine halbe Tönung liegt dazwischen: Schwarz wird halb so hell.
+      final List<int> half = tintedTones(model, const Color(0x80000000));
+      for (int i = 0; i < half.length; i++) {
+        expect(half[i] >> 16, closeTo((model.colours[i] >> 16) / 2, 1));
+      }
     });
   });
 }

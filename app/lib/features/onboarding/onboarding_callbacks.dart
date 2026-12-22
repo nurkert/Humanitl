@@ -20,6 +20,7 @@ final class OnboardingCallbacks {
     this.onChooseLevel,
     this.onUseAgent,
     this.onAgentSource,
+    this.onContinueInstalling,
     this.onRetry,
     this.onSkipAgent,
     this.onSignInLater,
@@ -55,13 +56,16 @@ final class OnboardingCallbacks {
   final void Function(String agent, OnboardingAgentSource source)?
   onAgentSource;
 
+  /// "Continue installing" after the app was opened again (GitHub #274).
+  final VoidCallback? onContinueInstalling;
+
   /// "Try again" on a failed row.
   final ValueChanged<String>? onRetry;
 
   /// "Skip this agent" on a failed row (GitHub #229).
   final ValueChanged<String>? onSkipAgent;
 
-  /// "Later" on an open sign-in.
+  /// "Sign in later" on an open sign-in.
   final ValueChanged<String>? onSignInLater;
 
   /// A pasted code or an API key was submitted for an agent; completes

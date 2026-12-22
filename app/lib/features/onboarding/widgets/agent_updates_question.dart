@@ -1,7 +1,7 @@
 /// The question of the ready screen whether Humanitl keeps the agents
 /// installed in isolation up to date (GitHub #223): off, tell me, install
-/// between sessions, with the host each agent's version check would
-/// contact.
+/// between sessions, and behind "Details" the host each agent's version
+/// check would contact.
 ///
 /// The value that stands comes from the background service
 /// (`OnboardingStatus.agent_updates`), `off` on a fresh machine; nobody
@@ -13,6 +13,8 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ui/details_disclosure.dart';
+import '../../../core/ui/stage/stage.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../onboarding_view.dart';
@@ -58,7 +60,6 @@ class AgentUpdatesQuestion extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final TextStyle line = tokens.typography.ui12.tinted(tokens.colors.fg1);
-    final TextStyle quiet = tokens.typography.ui12.tinted(tokens.colors.fg2);
     // Die Agenten, die eine Prüfung fragt; nur sie werden aktualisiert.
     final List<OnboardingAgent> checked = <OnboardingAgent>[
       for (final OnboardingAgent agent in agents)
@@ -92,6 +93,10 @@ class AgentUpdatesQuestion extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: HSegmented<AgentUpdatesMode>(
               key: const Key('onboarding-updates-choice'),
+              // Untereinander, wo die Wörter breiter sind als die Spalte.
+              fitWidth:
+                  StageLayoutScope.of(context).columnWidth -
+                  2 * HFocusRing.width,
               options: <HSegmentOption<AgentUpdatesMode>>[
                 for (final AgentUpdatesMode option in AgentUpdatesMode.values)
                   HSegmentOption<AgentUpdatesMode>(
@@ -112,7 +117,7 @@ class AgentUpdatesQuestion extends StatelessWidget {
               AgentUpdatesMode.install => l10n.onboardingUpdatesInstallHelp,
             },
             key: const Key('onboarding-updates-help'),
-            style: quiet,
+            style: line,
           ),
         ],
         if (refusal != null) ...<Widget>[
@@ -123,48 +128,62 @@ class AgentUpdatesQuestion extends StatelessWidget {
             style: tokens.typography.ui12,
           ),
         ],
-        // Die Hosts der Prüfung nennt der Bildschirm, solange eine Prüfung
-        // sie erreichen kann: immer bei der Frage, unter einer Sperre nur,
+        // Die Hosts der Prüfung stehen hinter „Details" (GitHub #274),
+        // solange eine Prüfung sie erreichen kann: immer bei der Frage, unter einer Sperre nur,
         // wenn der gesperrte Wert nicht `off` ist.
         if (lockedBy == null ||
             updates.value != AgentUpdatesMode.off.wire) ...<Widget>[
-          SizedBox(height: tokens.spacing.x3),
-          Text(l10n.onboardingUpdatesHosts, style: quiet),
           SizedBox(height: tokens.spacing.x1),
-          for (final OnboardingAgent agent in agents)
-            Text(
-              agent.versionCheckHosts.isEmpty
-                  ? l10n.onboardingUpdatesNoHost(agent.name)
-                  : l10n.onboardingUpdatesHost(
-                      agent.name,
-                      agent.versionCheckHosts.join(', '),
+          DetailsDisclosure(
+            keyPrefix: 'onboarding-updates',
+            subject: l10n.onboardingUpdatesTitle,
+            lines: const <String>[],
+            more: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(l10n.onboardingUpdatesHosts, style: line),
+                SizedBox(height: tokens.spacing.x1),
+                for (final OnboardingAgent agent in agents)
+                  Text(
+                    agent.versionCheckHosts.isEmpty
+                        ? l10n.onboardingUpdatesNoHost(agent.name)
+                        : l10n.onboardingUpdatesHost(
+                            agent.name,
+                            agent.versionCheckHosts.join(', '),
+                          ),
+                    key: ValueKey<String>(
+                      'onboarding-updates-host-${agent.id}',
                     ),
-              key: ValueKey<String>('onboarding-updates-host-${agent.id}'),
-              style: line,
+                    style: line,
+                  ),
+                // „Zwischen Sessions installieren" lädt herunter: dazu die
+                // Hosts, die ein Update erreichen kann, je Agent, den eine
+                // Prüfung fragt.
+                if (mode == AgentUpdatesMode.install &&
+                    checked.isNotEmpty) ...<Widget>[
+                  SizedBox(height: tokens.spacing.x3),
+                  Text(
+                    l10n.onboardingUpdatesInstallHosts,
+                    key: const Key('onboarding-updates-install-hosts'),
+                    style: line,
+                  ),
+                  SizedBox(height: tokens.spacing.x1),
+                  for (final OnboardingAgent agent in checked)
+                    if (agent.updateHosts.isNotEmpty)
+                      Text(
+                        l10n.onboardingUpdatesHost(
+                          agent.name,
+                          agent.updateHosts.join(', '),
+                        ),
+                        key: ValueKey<String>(
+                          'onboarding-updates-install-host-${agent.id}',
+                        ),
+                        style: line,
+                      ),
+                ],
+              ],
             ),
-        ],
-        // „Zwischen Sessions installieren" lädt herunter: dazu die Hosts,
-        // die ein Update erreichen kann, je Agent, den eine Prüfung fragt.
-        if (mode == AgentUpdatesMode.install && checked.isNotEmpty) ...<Widget>[
-          SizedBox(height: tokens.spacing.x3),
-          Text(
-            l10n.onboardingUpdatesInstallHosts,
-            key: const Key('onboarding-updates-install-hosts'),
-            style: quiet,
           ),
-          SizedBox(height: tokens.spacing.x1),
-          for (final OnboardingAgent agent in checked)
-            if (agent.updateHosts.isNotEmpty)
-              Text(
-                l10n.onboardingUpdatesHost(
-                  agent.name,
-                  agent.updateHosts.join(', '),
-                ),
-                key: ValueKey<String>(
-                  'onboarding-updates-install-host-${agent.id}',
-                ),
-                style: line,
-              ),
         ],
       ],
     );

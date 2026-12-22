@@ -21,10 +21,10 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../domain/domain.dart';
 import '../fix_control.dart';
 import '../ui.dart';
-import '../../../l10n/l10n.dart';
 
 /// The code of the finding whose fix installs missing programs of this
 /// computer.
@@ -55,6 +55,30 @@ FixAction? installStepFix(Diagnostic? finding) => switch (finding) {
   _ => null,
 };
 
+/// Whether [finding] is about the Node.js of this computer, too old or
+/// missing.
+bool isNodeFinding(Diagnostic? finding) =>
+    finding?.code == nodeTooOldCode || finding?.code == nodeMissingCode;
+
+/// Where Node.js comes from, for a finding without a page of its own; the
+/// same address as `DOWNLOAD_URL` in
+/// `daemon/crates/sandbox/src/agent/node/mod.rs`.
+const String nodeDownloadPage = 'https://nodejs.org/en/download';
+
+/// What stands under the title of [finding] in a row that also shows its
+/// step (GitHub #274): the two versions where the finding names them, nothing
+/// where title and step say it all. Null when the generic cause of the code
+/// belongs there, for every finding that is not about Node.js.
+String? nodeCause(Diagnostic finding, AppLocalizations l10n) {
+  if (!isNodeFinding(finding) || installStepFix(finding) == null) {
+    return null;
+  }
+  final ({String needed, String found})? versions = nodeVersions(finding);
+  return versions == null
+      ? ''
+      : l10n.agentInstallNodeVersions(versions.needed, versions.found);
+}
+
 /// The two versions a finding `AGENT_024` names, the oldest Node.js the agent
 /// runs on and the one of this computer; null when its sentence has another
 /// form.
@@ -83,6 +107,8 @@ class InstallProgramsFix extends StatelessWidget {
   const InstallProgramsFix({
     required this.finding,
     required this.keyPrefix,
+    this.versions = true,
+    this.surfaceOnEdge = false,
     super.key,
   });
 
@@ -94,6 +120,15 @@ class InstallProgramsFix extends StatelessWidget {
   /// is too old `<keyPrefix>-node`.
   final String keyPrefix;
 
+  /// Whether the versions of a Node.js that is too old stand here; false
+  /// where [nodeCause] already shows them.
+  final bool versions;
+
+  /// Whether the surface of the copy button starts on the edge of the text,
+  /// and not the room its focus ring keeps, as in the rows of the first-run
+  /// flow (GitHub #274).
+  final bool surfaceOnEdge;
+
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
@@ -102,7 +137,9 @@ class InstallProgramsFix extends StatelessWidget {
     if (fix == null) {
       return const SizedBox.shrink();
     }
-    final ({String needed, String found})? versions = nodeVersions(finding);
+    final ({String needed, String found})? versions = this.versions
+        ? nodeVersions(finding)
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -127,11 +164,14 @@ class InstallProgramsFix extends StatelessWidget {
           style: tokens.typography.ui12.tinted(tokens.colors.fg1),
         ),
         SizedBox(height: tokens.spacing.x1),
-        FixControl(
-          fix: fix,
-          diagnosticCode: finding.code,
-          wrapText: true,
-          copyKey: ValueKey<String>('$keyPrefix-programs-copy'),
+        Transform.translate(
+          offset: Offset(surfaceOnEdge ? -HFocusRing.width : 0, 0),
+          child: FixControl(
+            fix: fix,
+            diagnosticCode: finding.code,
+            wrapText: true,
+            copyKey: ValueKey<String>('$keyPrefix-programs-copy'),
+          ),
         ),
       ],
     );

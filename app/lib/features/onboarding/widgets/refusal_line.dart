@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ui/details_disclosure.dart';
 import '../../../core/ui/diagnostic_reason_text.dart';
+import '../../../core/ui/stage/stage_steps.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 
@@ -28,10 +29,26 @@ class OnboardingRefusalLine extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: tokens.spacing.x4),
-      child: OnboardingReason(
-        diagnostic: refusal,
-        keyName: 'onboarding-refusal',
-        style: tokens.typography.ui13,
+      // Dasselbe Zeichen wie an einer gescheiterten Zeile (GitHub #274).
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          MarkOnLine(
+            child: HGlyphIcon(
+              HGlyph.triangleAlert,
+              size: tokens.sizes.tick,
+              color: tokens.stateText.error,
+            ),
+          ),
+          SizedBox(width: tokens.spacing.x3),
+          Expanded(
+            child: OnboardingReason(
+              diagnostic: refusal,
+              keyName: 'onboarding-refusal',
+              style: tokens.typography.ui13,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -50,6 +67,9 @@ class OnboardingReason extends StatelessWidget {
     required this.diagnostic,
     required this.keyName,
     required this.style,
+    this.cause,
+    this.step,
+    this.subject,
     super.key,
   });
 
@@ -62,6 +82,16 @@ class OnboardingReason extends StatelessWidget {
   /// The size of the text; the title takes it in medium weight.
   final TextStyle style;
 
+  /// What stands in place of the generic cause of the code; empty for
+  /// nothing.
+  final String? cause;
+
+  /// Whom the reason is about, for the name of "Details".
+  final String? subject;
+
+  /// The one step that helps, between the cause and "Details".
+  final Widget? step;
+
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
@@ -69,6 +99,7 @@ class OnboardingReason extends StatelessWidget {
       diagnostic,
       context.l10n,
     );
+    final String cause = this.cause ?? text.cause;
     final String? sentence = text.sentence;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -85,11 +116,11 @@ class OnboardingReason extends StatelessWidget {
                 key: ValueKey<String>('$keyName-title'),
                 style: style.medium.tinted(tokens.colors.fg1),
               ),
-              if (text.cause.isNotEmpty)
+              if (cause.isNotEmpty)
                 Padding(
                   padding: EdgeInsets.only(top: tokens.spacing.x1),
                   child: Text(
-                    text.cause,
+                    cause,
                     key: ValueKey<String>(keyName),
                     style: style.tinted(tokens.colors.fg1),
                   ),
@@ -97,8 +128,17 @@ class OnboardingReason extends StatelessWidget {
             ],
           ),
         ),
+        if (step case final Widget step)
+          Padding(
+            padding: EdgeInsets.only(top: tokens.spacing.x2),
+            child: step,
+          ),
         if (sentence != null)
-          DetailsDisclosure(keyPrefix: keyName, lines: <String>[sentence]),
+          DetailsDisclosure(
+            keyPrefix: keyName,
+            subject: subject,
+            lines: <String>[sentence],
+          ),
       ],
     );
   }

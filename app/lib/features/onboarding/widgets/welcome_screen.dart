@@ -1,79 +1,179 @@
-/// Screen 1 of the first-run flow (GitHub #190): the mark, the name, what
-/// Humanitl does in one sentence and what follows in one line. "Set up" is
-/// the primary action; skipping keeps the strict defaults, so the flow
-/// never lowers a default.
+/// Screen 1 of the first-run flow (GitHub #190): the promise in one
+/// sentence, and what the three questions are about (GitHub #274). "Set up"
+/// is the primary action; skipping keeps the strict defaults, so the flow
+/// never lowers a default. Mark and name stand in the rail; without a rail
+/// they stand above the promise.
 library;
+
+import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-import '../../../core/ui/app_mark.dart';
+import '../../../core/ui/stage/stage.dart';
+import '../../../core/ui/stage/stage_frame.dart';
+import '../../../core/ui/stage/stage_layout.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../onboarding_callbacks.dart';
+import '../onboarding_step_name.dart';
 import '../onboarding_view.dart';
-import 'onboarding_frame.dart';
 
 /// The welcome.
 class WelcomeScreen extends StatelessWidget {
   /// Creates the screen.
-  const WelcomeScreen({required this.callbacks, super.key});
+  const WelcomeScreen({required this.callbacks, this.busy = false, super.key});
 
   /// What the person does.
   final OnboardingCallbacks callbacks;
 
+  /// True while "Skip" waits for the background service.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final VoidCallback? setUp = busy ? null : callbacks.onSetUp;
+    final VoidCallback? skip = busy ? null : callbacks.onSkip;
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final StageLayout layout = StageLayoutScope.of(context);
+    return StageFrame(
+      onPrimary: setUp,
+      // So hoch wie die Faust daneben, damit die Liste erst unter ihr
+      // beginnt und sie ganz bleibt.
+      heading: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: layout.headingWidth,
+          minHeight: _besideFist(layout),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Semantics(
+              header: true,
+              child: Text(
+                l10n.onboardingWelcomeLead,
+                key: const Key('onboarding-welcome-lead'),
+                style: tokens.typography.ui20.semibold.tinted(
+                  tokens.colors.fg0,
+                ),
+              ),
+            ),
+            SizedBox(height: tokens.spacing.x3),
+            for (final (String key, String line) in <(String, String)>[
+              ('passes', l10n.onboardingWelcomePasses),
+              ('next', l10n.onboardingWelcomeNext),
+            ])
+              Padding(
+                padding: EdgeInsets.only(bottom: tokens.spacing.x1),
+                child: Text(
+                  line,
+                  key: ValueKey<String>('onboarding-welcome-$key'),
+                  style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+                ),
+              ),
+            SizedBox(height: tokens.spacing.x5),
+          ],
+        ),
+      ),
+      footer: StageActions(
+        quiet: HButton(
+          key: const Key('onboarding-skip'),
+          variant: HButtonVariant.ghost,
+          size: HButtonSize.md,
+          onPressed: skip,
+          child: Text(l10n.onboardingSkip),
+        ),
+        primary: HButton(
+          key: const Key('onboarding-primary'),
+          variant: HButtonVariant.primary,
+          size: HButtonSize.md,
+          onPressed: setUp,
+          child: Text(l10n.onboardingSetUp),
+        ),
+      ),
+      child: StageInset(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            for (final (int number, OnboardingStep step, String about)
+                in <(int, OnboardingStep, String)>[
+                  (
+                    1,
+                    OnboardingStep.isolation,
+                    l10n.onboardingPreviewIsolation,
+                  ),
+                  (2, OnboardingStep.agents, l10n.onboardingPreviewAgents),
+                  (3, OnboardingStep.install, l10n.onboardingPreviewInstall),
+                ]) ...<Widget>[
+              const HHairline(),
+              _Question(
+                number: number,
+                name: onboardingStepName(l10n, step),
+                about: about,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The least height of the heading: down to the foot of the fist beside it.
+/// The heading starts below the brand line, 60 px down; a larger type only
+/// starts it lower.
+double _besideFist(StageLayout layout) => switch (layout.fist) {
+  final Rect fist when !layout.hasRail => math.max(0, fist.bottom - 60),
+  _ => 0,
+};
+
+/// One question to come: its number, its name and what it decides.
+class _Question extends StatelessWidget {
+  const _Question({
+    required this.number,
+    required this.name,
+    required this.about,
+  });
+
+  final int number;
+  final String name;
+  final String about;
+
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
-    final AppLocalizations l10n = context.l10n;
-    return OnboardingFrame(
-      step: OnboardingStep.welcome,
-      onPrimary: callbacks.onSetUp,
-      centered: true,
-      maxWidth: 520,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const AppMark(size: 56),
-          SizedBox(height: tokens.spacing.x4),
-          Semantics(
-            header: true,
-            child: Text(
-              l10n.appTitle,
-              key: const Key('onboarding-title'),
-              style: tokens.typography.ui20.semibold.tinted(tokens.colors.fg0),
+    return MergeSemantics(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: tokens.spacing.x3),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            ConstrainedBox(
+              constraints: BoxConstraints(minWidth: tokens.spacing.x6),
+              child: Text(
+                '$number',
+                style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+              ),
             ),
-          ),
-          SizedBox(height: tokens.spacing.x3),
-          Text(
-            l10n.onboardingWelcomeLead,
-            key: const Key('onboarding-welcome-lead'),
-            textAlign: TextAlign.center,
-            style: tokens.typography.ui14.tinted(tokens.colors.fg0),
-          ),
-          SizedBox(height: tokens.spacing.x2),
-          Text(
-            l10n.onboardingWelcomeNext,
-            key: const Key('onboarding-welcome-next'),
-            textAlign: TextAlign.center,
-            style: tokens.typography.ui13.tinted(tokens.colors.fg1),
-          ),
-          // Etwas Luft um die eine Hauptaktion (GitHub #232).
-          SizedBox(height: tokens.spacing.x8),
-          HButton(
-            key: const Key('onboarding-primary'),
-            variant: HButtonVariant.primary,
-            size: HButtonSize.md,
-            onPressed: callbacks.onSetUp,
-            child: Text(l10n.onboardingSetUp),
-          ),
-          SizedBox(height: tokens.spacing.x4),
-          HButton(
-            key: const Key('onboarding-skip'),
-            variant: HButtonVariant.ghost,
-            onPressed: callbacks.onSkip,
-            child: Text(l10n.onboardingSkip),
-          ),
-        ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    name,
+                    style: tokens.typography.ui13.medium.tinted(
+                      tokens.colors.fg0,
+                    ),
+                  ),
+                  Text(
+                    about,
+                    style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

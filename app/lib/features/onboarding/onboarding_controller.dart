@@ -15,9 +15,16 @@
 /// request to a vendor: the background service asks only in its own rounds,
 /// at most once a day.
 ///
+/// **No answer is no refusal** (GitHub #274). A background service that is
+/// busy, restarting or gone for a while never moves the flow and never loses
+/// a choice: each step asks again until it is answered, the reading of the
+/// runs goes on, and the screen says after [onboardingLateAfter] that it
+/// waits. Only what the background service refuses changes the screen.
+///
 /// While a run goes, the state is read again at most once a second, and
-/// only while the install screen shows and the connection stands; a
-/// reconnect picks the running run up from the answer ([resume]). These
+/// only while the install screen or the ready screen shows and the
+/// connection stands; a reconnect picks the running run up from the answer
+/// ([resume]). These
 /// reads use the light form ([OnboardingOp.poll], GitHub #237), which
 /// searches no sandbox backend; the full form is read when the install
 /// screen shows and once after a run ended, so the kept levels hide no
@@ -25,6 +32,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,12 +43,23 @@ import '../../core/ipc/daemon_client.dart';
 import '../../core/ipc/onboarding_provider.dart';
 import '../../core/ipc/run_terminal_input.dart';
 import '../../core/ui/agents/login_url_opener.dart';
+import '../../core/ui_state/ui_state_file.dart';
+import 'onboarding_memory.dart';
+import 'onboarding_queue.dart';
 import 'onboarding_runs.dart';
 import 'onboarding_session.dart';
+import 'onboarding_status_view.dart';
 import 'onboarding_view.dart';
 
 /// How often the install screen reads the state while a run goes.
 const Duration onboardingPollInterval = Duration(seconds: 1);
+
+/// How soon a read of the runs the background service refused is tried again.
+const Duration onboardingRefusedInterval = Duration(seconds: 5);
+
+/// How long a call may take before the screen says that it waits for the
+/// background service.
+const Duration onboardingLateAfter = Duration(seconds: 3);
 
 /// The walk through the flow; null while the flow does not show.
 final NotifierProvider<OnboardingController, OnboardingSession?>
@@ -48,6 +67,15 @@ onboardingControllerProvider =
     NotifierProvider.autoDispose<OnboardingController, OnboardingSession?>(
       OnboardingController.new,
     );
+
+/// Whether the flow stands in the window.
+final Provider<bool> onboardingShownProvider = Provider.autoDispose<bool>(
+  (Ref ref) => ref.watch(
+    onboardingControllerProvider.select(
+      (OnboardingSession? session) => session != null,
+    ),
+  ),
+);
 
 /// The level a start has today: the selected backend's, at least the
 /// minimum, as the background service counts it for `finish`. "Skip" sends
@@ -65,18 +93,6 @@ IsolationLevel todayLevel(SandboxBackendList backends) {
       : minimum;
 }
 
-/// The background service refuses a second run while one goes
-/// (`second_start_refused` in the daemon); the flow then waits and tries
-/// again.
-const String _secondStartRefused = 'CLI_005';
-
-/// Whether [diagnostic] says only that the connection is gone: the client
-/// sent nothing or got no answer. Such a finding is never a failure of an
-/// agent; the reading stops and a reconnect reads the state again.
-bool connectionLost(Diagnostic diagnostic) =>
-    diagnostic.code == DiagnosticCodes.daemonUnreachable ||
-    diagnostic.code == DiagnosticCodes.tokenInvalid;
-
 /// The notifier behind [onboardingControllerProvider].
 class OnboardingController extends Notifier<OnboardingSession?> {
   Timer? _poll;
@@ -90,46 +106,132 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   /// every call that asked for it was a poll.
   bool _againLight = true;
 
+  /// Counts up when the person leaves a step that still waits, so that its
+  /// late answer changes nothing any more.
+  int _walk = 0;
+
+  /// The calls that run, and of them those that take longer than
+  /// [onboardingLateAfter].
+  final Set<_Wait> _waits = <_Wait>{};
+  final Set<_Wait> _late = <_Wait>{};
+
+  /// The wait of the reads, from the first one without an answer to the next
+  /// that has one.
+  _Wait? _reading;
+
+  /// The pauses before a step is sent again.
+  final Set<Completer<void>> _pauses = <Completer<void>>{};
+
+  /// The agents whose new sign-in was sent and not answered: a run a read
+  /// shows afterwards is the new one.
+  final Set<String> _unheard = <String>{};
+
+  /// "Skip" goes: the person chose no agents then.
+  bool _skipping = false;
+
+  /// What the file holds, to write it only when it changes.
+  Object? _kept;
+
   @override
   OnboardingSession? build() {
-    ref.onDispose(_stop);
+    ref.onDispose(() {
+      _stop();
+      for (final _Wait wait in _waits) {
+        wait.cancel();
+      }
+      _wake();
+    });
+    listenSelf((_, OnboardingSession? now) {
+      if (now != null) {
+        _remember(now);
+      }
+    });
     return null;
+  }
+
+  void _remember(OnboardingSession now) {
+    final Map<String, Object?> walk = rememberWalk(now, skipped: _skipping);
+    final String written = jsonEncode(walk);
+    if (written != _kept) {
+      _kept = written;
+      ref.read(uiStateFileProvider).setValue(onboardingWalkKey, walk);
+    }
   }
 
   DaemonClient get _client => ref.read(daemonClientProvider);
 
-  /// Starts the walk on screen 1 with [status]; a walk that goes on stays.
+  /// The walk that starts with [status]: where the last one stopped, with
+  /// its choices, otherwise screen 1 ([resumeWalk]).
+  OnboardingSession first(OnboardingStatus status) => resumeWalk(
+    status,
+    ref.read(uiStateFileProvider).read()[onboardingWalkKey],
+  );
+
+  /// Starts the walk with [status]; a walk that goes on stays.
   void begin(OnboardingStatus status) {
-    state ??= OnboardingSession(status: status);
+    if (state != null) {
+      return;
+    }
+    final OnboardingSession now = first(status);
+    final bool installs = _installsBefore();
+    state = now;
+    if (now.step == OnboardingStep.agents) {
+      // [status] misst die Agenten an keiner Stufe; dieser Bildschirm schon.
+      unawaited(_measure(installs: installs));
+    } else if (_polls(now)) {
+      unawaited(_tick());
+    }
+  }
+
+  /// Whether the walk before stopped on the install screen.
+  bool _installsBefore() {
+    final Object? stored = ref
+        .read(uiStateFileProvider)
+        .read()[onboardingWalkKey];
+    return stored is Map && stored['step'] == OnboardingStep.install.name;
   }
 
   /// "Continue without setup": the start window for this run of the app,
   /// without `finish` and without any other write. The flow shows again at
   /// the next start of the app while `finished` stays empty.
   void continueWithout() {
-    final OnboardingSession? now = state;
-    if (now == null || now.busy) {
+    if (state == null) {
       return;
     }
+    _abandon();
     _stop();
     ref.read(onboardingDeferredProvider.notifier).defer();
     state = null;
   }
 
-  /// Ends the walk; the gate shows the start window.
+  /// Ends the walk; the gate shows the start window. The installs still
+  /// waiting go on in [InstallQueue], unless the person skipped the flow.
   void leave() {
+    final OnboardingSession? now = state;
+    if (now != null && now.finished && !_skipping) {
+      ref
+          .read(installQueueProvider.notifier)
+          .take(installsLeft(now), after: _runningAgent(now.status));
+    }
+    _abandon();
     _stop();
     state = null;
     ref.invalidate(onboardingStatusProvider);
   }
 
+  static String? _runningAgent(OnboardingStatus status) => status.agents
+      .where((OnboardingAgentState a) => a.maintenance?.running ?? false)
+      .firstOrNull
+      ?.agent;
+
   /// Welcome: "Set up".
   void setUp() => _show(OnboardingStep.isolation);
 
-  /// The screen before; on screen 4 the reading stops.
+  /// The screen before; on screen 4 the reading stops. It also leaves a step
+  /// that still waits for its answer (GitHub #274).
   void back() {
     final OnboardingSession? now = state;
-    if (now == null || now.busy) {
+    if (now == null) {
       return;
     }
     final OnboardingStep? before = switch (now.step) {
@@ -141,8 +243,38 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       OnboardingStep.ready => now.finished ? null : OnboardingStep.install,
     };
     if (before != null) {
+      _abandon();
       _show(before);
     }
+  }
+
+  /// Whether the flow asks before the window closes (GitHub #274): once,
+  /// and only while an agent is being installed or waits for it. A second
+  /// press closes.
+  bool askBeforeClose() {
+    final OnboardingSession? now = state;
+    if (now == null || now.closing || !_polls(now)) {
+      return false;
+    }
+    final bool open = _installsOpen(now);
+    if (open) {
+      state = now.copyWith(closing: true);
+    }
+    return open;
+  }
+
+  static bool _installsOpen(OnboardingSession now) =>
+      now.view.installing != null || now.view.installsFollow;
+
+  /// "Keep open" on that question.
+  void stayOpen() =>
+      _update((OnboardingSession s) => s.copyWith(closing: false));
+
+  /// "Continue installing" after the app was opened again (GitHub #274): what
+  /// waited for a click starts now, one after another.
+  void continueInstalling() {
+    _update((OnboardingSession s) => s.copyWith(held: const <String>{}));
+    unawaited(_tick());
   }
 
   /// A card of screen 2 was chosen.
@@ -183,6 +315,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     if (now == null || now.busy) {
       return;
     }
+    _skipping = true;
     final bool taken = await _finish(
       todayLevel(now.status.backends),
       chosen: false,
@@ -190,6 +323,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     if (taken && ref.mounted) {
       leave();
     }
+    _skipping = false;
   }
 
   /// The primary action of screens 2 to 4.
@@ -213,6 +347,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
         await _writeSources();
       case OnboardingStep.install:
         final IsolationLevel? level = now.chosenLevel;
+        state = now.copyWith(held: const <String>{});
         if (now.finished) {
           _show(OnboardingStep.ready);
         } else if (level != null) {
@@ -240,11 +375,14 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     }
     state = now.copyWith(updatesWriting: true, clearUpdatesRefusal: true);
     try {
-      requireLive(ref);
-      await _client.setConfig(FormKeys.agentsAutoUpdate, mode.wire);
+      final _Answer<void>? taken = await _patient(
+        () => _client.setConfig(FormKeys.agentsAutoUpdate, mode.wire),
+      );
       _update(
-        (OnboardingSession s) =>
-            s.copyWith(updates: mode, updatesWriting: false),
+        (OnboardingSession s) => s.copyWith(
+          updates: taken == null ? null : mode,
+          updatesWriting: false,
+        ),
       );
     } on DaemonException catch (error) {
       _update(
@@ -282,6 +420,8 @@ class OnboardingController extends Notifier<OnboardingSession?> {
           if (!key.endsWith(':$agent')) key,
       },
       retry: installed ? null : <String>{...now.retry, agent},
+      interrupted: <String>{...now.interrupted}..remove(agent),
+      held: <String>{...now.held}..remove(agent),
       relogin: endedLogin ? <String>{...now.relogin, agent} : null,
     );
     unawaited(_tick());
@@ -309,6 +449,8 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       started: <String>{...now.started}
         ..remove(runKey((agent: agent, kind: AgentsOpKind.login))),
       relogin: <String>{...now.relogin, agent},
+      interrupted: <String>{...now.interrupted}..remove(agent),
+      held: <String>{...now.held}..remove(agent),
       skipped: <String>{...now.skipped}..remove(agent),
     );
     unawaited(_tick());
@@ -326,8 +468,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     var restarted = false;
     try {
       try {
-        requireLive(ref);
-        await _client.agents(AgentsOp.cancel(agent));
+        await _heard(() => _client.agents(AgentsOp.cancel(agent)));
       } on DaemonException catch (error) {
         final Diagnostic finding = error.diagnostic;
         _update(
@@ -403,7 +544,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     state = now.copyWith(skipped: <String>{...now.skipped, agent});
   }
 
-  /// "Later" on the open sign-in of [agent]: the row stands as put off,
+  /// "Sign in later" on the open sign-in of [agent]: the row stands as put off,
   /// and the running sign-in is cancelled in the background service
   /// (GitHub #236), so it holds the agent and the next start no longer.
   void later(String agent) {
@@ -421,8 +562,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   Future<void> _cancelSignIn(String agent, AgentMaintenance? run) async {
     if (run != null && run.running && run.task == AgentRunTask.login) {
       try {
-        requireLive(ref);
-        await _client.agents(AgentsOp.cancel(agent));
+        await _heard(() => _client.agents(AgentsOp.cancel(agent)));
       } on DaemonException {
         // Siehe oben: Die Zeile bleibt zurückgestellt.
       }
@@ -458,14 +598,24 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     // Was der Lauf bis jetzt ablehnte, frisch gelesen (GitHub #268): Die
     // Antwort, aus der [run] stammt, kann eine Ablehnung des vorigen Codes
     // noch nicht kennen, und die zählte sonst diesem.
-    final int base = await _rejectionsSoFar(now, agent, run);
+    final int walk = _walk;
+    final int? base = await _rejectionsSoFar(now, agent, run);
+    // Die Lesung kann gedauert haben: Der Code geht nur an den Lauf, für den
+    // er eingefügt wurde, und nur, solange die Person ihn noch will.
+    final OnboardingSession? then = ref.mounted ? state : null;
+    if (then == null || walk != _walk || then.later.contains(agent)) {
+      return false;
+    }
+    if (base == null) {
+      _lost(agent);
+      return false;
+    }
     try {
-      requireLive(ref);
-      if (run.callbackPaste) {
-        await _client.agents(AgentsOp.deliverCallback(agent, value.trim()));
-      } else {
-        await typeIntoRun(_client, run.sandboxId, value);
-      }
+      await _heard(
+        () => run.callbackPaste
+            ? _client.agents(AgentsOp.deliverCallback(agent, value.trim()))
+            : typeIntoRun(_client, run.sandboxId, value),
+      );
     } on DaemonException catch (error) {
       final Diagnostic finding = error.diagnostic;
       if (finding.code == DiagnosticCodes.terminalUnavailable) {
@@ -511,23 +661,26 @@ class OnboardingController extends Notifier<OnboardingSession?> {
 
   /// How many rejections the sign-in [run] of [agent] counted right before a code goes
   /// in (GitHub #268), from a fresh light read; the count of [run] when that
-  /// read fails or shows another run.
-  Future<int> _rejectionsSoFar(
+  /// read fails, null when it shows that [run] goes no more.
+  Future<int?> _rejectionsSoFar(
     OnboardingSession now,
     String agent,
     AgentMaintenance run,
   ) async {
     final int known = run.signInRejection?.count ?? 0;
     try {
-      requireLive(ref);
-      final OnboardingStatus? fresh = await _client.onboarding(
-        OnboardingOp.poll(now.chosenLevel),
+      final OnboardingStatus? fresh = await _heard(
+        () => _client.onboarding(OnboardingOp.poll(now.chosenLevel)),
       );
-      final AgentMaintenance? current = fresh == null
-          ? null
-          : runOf(fresh, agent);
-      if (current == null || current.sandboxId != run.sandboxId) {
+      if (fresh == null) {
         return known;
+      }
+      final AgentMaintenance? current = runOf(fresh, agent);
+      if (current == null ||
+          !current.running ||
+          current.task != AgentRunTask.login ||
+          current.sandboxId != run.sandboxId) {
+        return null;
       }
       final int counted = current.signInRejection?.count ?? 0;
       return counted > known ? counted : known;
@@ -551,19 +704,22 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       return false;
     }
     try {
-      requireLive(ref);
-      await _client.setAgentKey(agent, key);
-    } on DaemonException catch (error) {
-      if (!connectionLost(error.diagnostic)) {
-        _update(
-          (OnboardingSession s) => s.copyWith(
-            failures: <String, Diagnostic>{
-              ...s.failures,
-              agent: error.diagnostic,
-            },
-          ),
-        );
+      final _Answer<void>? stored = await _patient(
+        () => _client.setAgentKey(agent, key),
+        still: () => !(state?.later.contains(agent) ?? true),
+      );
+      if (stored == null) {
+        return false;
       }
+    } on DaemonException catch (error) {
+      _update(
+        (OnboardingSession s) => s.copyWith(
+          failures: <String, Diagnostic>{
+            ...s.failures,
+            agent: error.diagnostic,
+          },
+        ),
+      );
       return false;
     }
     _update(
@@ -604,16 +760,48 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     }
   }
 
-  /// Picks up the install screen after a reconnect: the running run comes
-  /// from the answer. On the isolation screen, while the removed level holds
+  /// Picks the walk up after a reconnect: a step that waits is sent again at
+  /// once, and on the install screen the running run comes from the answer. On the isolation screen, while the removed level holds
   /// it, a restart of the background service may have lifted that (GitHub
   /// #297): the state is read again.
   void resume() {
+    _wake();
     final OnboardingSession? now = state;
-    if (now?.step == OnboardingStep.install) {
+    if (now != null && _polls(now)) {
       unawaited(_tick());
     } else if (now?.step == OnboardingStep.isolation && now!.levelBlocked) {
       unawaited(_readLevelAgain());
+    }
+  }
+
+  /// The window came back to the front (GitHub #274): the person may have
+  /// installed or signed in an agent in a terminal, so a screen that shows
+  /// the agents reads them again.
+  void look() {
+    final OnboardingSession? now = state;
+    if (now != null && _polls(now)) {
+      unawaited(_tick());
+    }
+  }
+
+  /// Whether [now] shows a screen that follows the runs.
+  static bool _polls(OnboardingSession now) =>
+      now.step == OnboardingStep.install ||
+      (now.step == OnboardingStep.ready && now.finished);
+
+  /// Reads the state once more after a step the person left before its
+  /// answer, so that the screens show what the background service did.
+  Future<void> _readAgain() async {
+    if (!ref.mounted || state == null) {
+      return;
+    }
+    try {
+      final _Answer<OnboardingStatus?>? answer = await _patient(
+        () => _client.onboarding(OnboardingOp.status(state?.chosenLevel)),
+      );
+      _update((OnboardingSession s) => s.copyWith(status: answer?.value));
+    } on DaemonException {
+      // Abgelehnt: Der alte Stand bleibt, der nächste Schritt liest neu.
     }
   }
 
@@ -655,6 +843,99 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     }
   }
 
+  /// Gives up what the current step waits for.
+  void _abandon() {
+    _walk++;
+    for (final _Wait wait in _waits.toList()) {
+      wait.end();
+    }
+    _reading = null;
+    _wake();
+    _update((OnboardingSession s) => s.copyWith(busy: false));
+  }
+
+  /// Ends every pause of [_patient].
+  void _wake() {
+    for (final Completer<void> pause in _pauses.toList()) {
+      if (!pause.isCompleted) {
+        pause.complete();
+      }
+    }
+  }
+
+  /// Starts to count the time of a call.
+  _Wait _wait() {
+    final _Wait wait = _Wait(_heardLate);
+    _waits.add(wait);
+    return wait;
+  }
+
+  void _heardLate(_Wait wait, _WaitState now) {
+    if (now == _WaitState.late) {
+      _late.add(wait);
+    } else {
+      _late.remove(wait);
+      _waits.remove(wait);
+    }
+    final bool waiting = _late.isNotEmpty;
+    if (ref.mounted && state != null && state!.waiting != waiting) {
+      _update((OnboardingSession s) => s.copyWith(waiting: waiting));
+    }
+  }
+
+  /// [call] once, with the word that it waits when the answer takes long.
+  Future<T> _heard<T>(Future<T> Function() call) async {
+    final _Wait wait = _wait();
+    try {
+      requireLive(ref);
+      return await call();
+    } finally {
+      wait.end();
+    }
+  }
+
+  /// The answer of [call], sent again until there is one (GitHub #274). Only
+  /// for calls that change nothing when they arrive twice. A refusal is
+  /// thrown; null means that the person left the step meanwhile, or that
+  /// [still], asked before every call, says it is not wanted any more.
+  Future<_Answer<T>?> _patient<T>(
+    Future<T> Function() call, {
+    bool Function()? still,
+  }) async {
+    final int walk = _walk;
+    final _Wait wait = _wait();
+    try {
+      while (ref.mounted && walk == _walk && (still?.call() ?? true)) {
+        try {
+          requireLive(ref);
+          final T value = await call();
+          return ref.mounted && walk == _walk ? (value: value) : null;
+        } on DaemonException catch (error) {
+          if (!ref.mounted || walk != _walk) {
+            return null;
+          }
+          if (!connectionLost(error.diagnostic)) {
+            rethrow;
+          }
+        }
+        wait.say();
+        final Completer<void> pause = Completer<void>();
+        final Timer timer = Timer(onboardingPollInterval, () {
+          if (!pause.isCompleted) {
+            pause.complete();
+          }
+        });
+        _pauses.add(pause);
+        await pause.future;
+        _pauses.remove(pause);
+        timer.cancel();
+      }
+      return null;
+    } finally {
+      wait.end();
+    }
+  }
+
   void _update(OnboardingSession Function(OnboardingSession) change) {
     final OnboardingSession? now = state;
     if (ref.mounted && now != null) {
@@ -662,22 +943,30 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     }
   }
 
-  /// Screen 2 on to 3: the agents measured against the chosen level.
-  Future<void> _measure() async {
+  /// Screen 2 on to 3: the agents measured against the chosen level. With
+  /// [installs] on to 4 when nothing would start there by itself.
+  Future<void> _measure({bool installs = false}) async {
     final OnboardingSession now = state!;
     state = now.copyWith(busy: true, clearRefusal: true);
     try {
-      requireLive(ref);
-      final OnboardingStatus? status = await _client.onboarding(
-        OnboardingOp.status(now.chosenLevel),
+      final _Answer<OnboardingStatus?>? answer = await _patient(
+        () => _client.onboarding(OnboardingOp.status(now.chosenLevel)),
       );
+      if (answer == null) {
+        return;
+      }
       _update(
         (OnboardingSession s) => s.copyWith(
-          status: status ?? s.status,
+          status: answer.value ?? s.status,
           busy: false,
           step: OnboardingStep.agents,
         ),
       );
+      if (state case final OnboardingSession now
+          when installs &&
+              nextRun(now.copyWith(step: OnboardingStep.install)) == null) {
+        _show(OnboardingStep.install);
+      }
     } on DaemonException catch (error) {
       _update(
         (OnboardingSession s) =>
@@ -693,11 +982,14 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     final List<OnboardingAgent> chosen = now.view.chosenAgents;
     state = now.copyWith(busy: true, clearRefusal: true);
     try {
-      requireLive(ref);
       for (final OnboardingAgent agent in chosen) {
-        await _client.agents(
-          AgentsOp.setSource(agent.id, agentSourceValue(agent)),
+        final AgentsOp op = AgentsOp.setSource(
+          agent.id,
+          agentSourceValue(agent),
         );
+        if (await _patient(() => _client.agents(op)) == null) {
+          return;
+        }
       }
     } on DaemonException catch (error) {
       _update(
@@ -719,7 +1011,8 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   }
 
   /// `finish` with [level]; taken, the ready screen, refused, screen 2 with
-  /// the reason. True when taken.
+  /// the reason. True when taken. Without an answer the screen stays, and
+  /// `finish` goes out again: a second one changes nothing.
   ///
   /// [chosen] is false for "Skip", which takes the level of today: the
   /// background service then never replaces the removed isolation level.
@@ -728,22 +1021,29 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     _stop();
     state = now.copyWith(busy: true, clearRefusal: true);
     try {
-      requireLive(ref);
-      final OnboardingStatus? status = await _client.onboarding(
-        OnboardingOp.finish(level, chosen: chosen),
+      final _Answer<OnboardingStatus?>? answer = await _patient(
+        () => _client.onboarding(OnboardingOp.finish(level, chosen: chosen)),
       );
-      if (!ref.mounted) {
-        return true;
+      if (answer == null) {
+        // „Zurück", während `finish` unterwegs war: Vielleicht hob es die
+        // Stufe schon, und die Karten zeigen, was gilt.
+        unawaited(_readAgain());
+        return false;
       }
+      // Eine Lesung von vor `finish` kennt dessen Stand nicht.
+      _walk++;
       ref.invalidate(onboardingStatusProvider);
       _update(
         (OnboardingSession s) => s.copyWith(
-          status: status ?? s.status,
+          status: answer.value ?? s.status,
           busy: false,
           finished: true,
           step: OnboardingStep.ready,
         ),
       );
+      if (chosen) {
+        await _goOn();
+      }
       return true;
     } on DaemonException catch (error) {
       _update(
@@ -759,7 +1059,8 @@ class OnboardingController extends Notifier<OnboardingSession?> {
 
   /// Reads the state once, starts the next run when none goes, and reads
   /// again in [onboardingPollInterval] while one goes. Stops on another
-  /// screen, without a connection and on a refusal of the read. A call
+  /// screen, without a connection until it is back, and on a refusal of the
+  /// read; a read without an answer comes again. A call
   /// while a read goes asks for one more read after it instead of a second
   /// one beside it. [light] is the poll of [_schedule]: the light form;
   /// every other read is the full one.
@@ -788,11 +1089,11 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   Future<void> _readOnce({required bool light}) async {
     _stop();
     final OnboardingSession? before = state;
-    if (before == null ||
-        before.step != OnboardingStep.install ||
-        !ref.read(linkLiveProvider)) {
+    if (before == null || !_polls(before) || !ref.read(linkLiveProvider)) {
       return;
     }
+    final int walk = _walk;
+    final _Wait wait = _reading ??= _wait();
     OnboardingStatus? status;
     try {
       status = await _client.onboarding(
@@ -800,7 +1101,24 @@ class OnboardingController extends Notifier<OnboardingSession?> {
             ? OnboardingOp.poll(before.chosenLevel)
             : OnboardingOp.status(before.chosenLevel),
       );
-    } on DaemonException {
+    } on DaemonException catch (error) {
+      if (!ref.mounted) {
+        return;
+      }
+      if (walk != _walk) {
+        _schedule();
+      } else if (connectionLost(error.diagnostic)) {
+        // Keine Antwort: Die Läufe gehen weiter, also auch das Lesen. Ist
+        // die Verbindung weg, liest erst das Wiederverbinden ([resume]).
+        wait.say();
+        _schedule();
+      } else {
+        // Der Dienst antwortet und lehnt ab, etwa wegen einer eben kaputten
+        // `config.toml`: Der Befund steht da, und langsam geht es weiter.
+        _heardAgain();
+        _update((OnboardingSession s) => s.copyWith(refusal: error.diagnostic));
+        _schedule(onboardingRefusedInterval);
+      }
       return;
     }
     if (light && status != null && !anyRunGoing(status) && ref.mounted) {
@@ -816,25 +1134,57 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     if (!ref.mounted) {
       return;
     }
-    final OnboardingSession? now = state;
-    if (status == null || now == null || now.step != OnboardingStep.install) {
+    if (walk != _walk) {
+      _schedule();
       return;
     }
+    _heardAgain();
+    final OnboardingSession? now = state;
+    if (status == null || now == null || !_polls(now)) {
+      return;
+    }
+    final OnboardingStatus fresh = status;
+    final Set<String> relogin = <String>{
+      for (final String agent in now.relogin)
+        if (!(_unheard.contains(agent) && _signingIn(fresh, agent))) agent,
+    };
+    _unheard.removeWhere((String agent) => !relogin.contains(agent));
     final OnboardingSession read = _checked(
       polled: light,
       now.copyWith(
         status: status,
-        failures: _stillFailed(now.failures, status),
+        clearRefusal: true,
+        interrupted: interruptedIn(now, fresh),
+        relogin: relogin,
+        failures: _stillFailed(now.failures, now.status, status),
         retry: _stillToRetry(now.retry, now.started, status),
       ),
     );
-    state = read;
-    final OnboardingRun? run = nextRun(read);
-    if (run != null) {
-      await _start(run);
+    // Ist nichts mehr offen, fragt auch niemand mehr vor dem Schließen.
+    state = read.copyWith(closing: read.closing && _installsOpen(read));
+    await _goOn();
+  }
+
+  static bool _signingIn(OnboardingStatus status, String agent) {
+    final AgentMaintenance? run = runOf(status, agent);
+    return run != null && run.running && run.task == AgentRunTask.login;
+  }
+
+  void _heardAgain() {
+    _reading?.end();
+    _reading = null;
+  }
+
+  /// Starts the next run of the state, or reads again while one goes.
+  Future<void> _goOn() async {
+    final OnboardingSession? now = state;
+    if (now == null) {
       return;
     }
-    if (anyRunGoing(status, except: read.later)) {
+    final OnboardingRun? run = nextRun(now);
+    if (run != null) {
+      await _start(run);
+    } else if (anyRunGoing(now.status, except: now.later)) {
       _schedule();
     }
   }
@@ -851,10 +1201,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     required bool polled,
   }) {
     final OnboardingStatus status = session.status;
-    bool running(String agent) {
-      final AgentMaintenance? run = runOf(status, agent);
-      return run != null && run.running && run.task == AgentRunTask.login;
-    }
+    bool running(String agent) => _signingIn(status, agent);
 
     // Eine Ablehnung, die der Lauf nach der Übergabe ausgab, auch wenn er
     // seitdem endete: Sein letzter Stand behält den Zähler (GitHub #268).
@@ -906,14 +1253,25 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   }
 
   /// The refusals of this flow the answer has not overtaken: a refusal
-  /// whose agent now has a run going or a stored sign-in is gone.
+  /// whose agent now has a run going or a stored sign-in is gone, and so is
+  /// one of an agent installed since [before], for example in a terminal
+  /// (GitHub #274).
   static Map<String, Diagnostic> _stillFailed(
     Map<String, Diagnostic> failures,
+    OnboardingStatus before,
     OnboardingStatus status,
   ) => <String, Diagnostic>{
     for (final MapEntry<String, Diagnostic> entry in failures.entries)
-      if (!_overtaken(status, entry.key)) entry.key: entry.value,
+      if (!_overtaken(status, entry.key) &&
+          (_installed(before, entry.key) || !_installed(status, entry.key)))
+        entry.key: entry.value,
   };
+
+  static bool _installed(OnboardingStatus status, String agent) =>
+      status.agents.any(
+        (OnboardingAgentState entry) =>
+            entry.agent == agent && entry.presence == AgentPresence.depot,
+      );
 
   /// The agents of "Try again" whose new run was not sent yet: the answer
   /// still shows the failed run, and no run of the agent is in `started`.
@@ -938,8 +1296,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     final OnboardingAgentState? answer = status.agents
         .where((OnboardingAgentState entry) => entry.agent == agent)
         .firstOrNull;
-    return (answer?.maintenance?.running ?? false) ||
-        (answer?.signedIn ?? false);
+    return (answer?.maintenance?.running ?? false) || signInDone(answer);
   }
 
   /// Sends [run]; a refusal stands at its row. A lost connection and a run
@@ -950,13 +1307,13 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     _update(
       (OnboardingSession s) => s.copyWith(started: <String>{...s.started, key}),
     );
-    bool wait = true;
     try {
-      requireLive(ref);
-      await _client.agents(switch (run.kind) {
-        AgentsOpKind.login => AgentsOp.login(run.agent),
-        _ => AgentsOp.install(run.agent),
-      });
+      await _heard(
+        () => _client.agents(switch (run.kind) {
+          AgentsOpKind.login => AgentsOp.login(run.agent),
+          _ => AgentsOp.install(run.agent),
+        }),
+      );
       if (run.kind == AgentsOpKind.login) {
         // Bis zur nächsten Lesung zeigt die Antwort noch den beendeten
         // Lauf; die Zeile wartet so lange (GitHub #264).
@@ -971,13 +1328,16 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       }
     } on DaemonException catch (error) {
       final Diagnostic finding = error.diagnostic;
-      if (connectionLost(finding) || finding.code == _secondStartRefused) {
+      if (connectionLost(finding) || finding.code == secondStartRefused) {
         _update(
           (OnboardingSession s) =>
               s.copyWith(started: <String>{...s.started}..remove(key)),
         );
-        // Ohne Verbindung liest erst das Wiederverbinden neu ([resume]).
-        wait = !connectionLost(finding);
+        // Vielleicht läuft er doch: Die nächste Lesung sagt es und startet
+        // ihn sonst noch einmal.
+        if (connectionLost(finding) && run.kind == AgentsOpKind.login) {
+          _unheard.add(run.agent);
+        }
       } else {
         _update(
           (OnboardingSession s) => s.copyWith(
@@ -986,14 +1346,23 @@ class OnboardingController extends Notifier<OnboardingSession?> {
         );
       }
     }
-    if (wait && ref.mounted && state?.step == OnboardingStep.install) {
+    if (ref.mounted) {
       _schedule();
     }
   }
 
-  void _schedule() {
+  /// The next read, a light one after [onboardingPollInterval], the full one
+  /// after a longer pause.
+  void _schedule([Duration after = onboardingPollInterval]) {
     _poll?.cancel();
-    _poll = Timer(onboardingPollInterval, () => unawaited(_tick(light: true)));
+    final OnboardingSession? now = state;
+    if (now == null || !_polls(now)) {
+      return;
+    }
+    _poll = Timer(
+      after,
+      () => unawaited(_tick(light: after == onboardingPollInterval)),
+    );
   }
 
   void _stop() {
@@ -1001,3 +1370,40 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     _poll = null;
   }
 }
+
+/// An answer that came, also when it carries nothing.
+typedef _Answer<T> = ({T value});
+
+/// The time of one call: reports itself late after [onboardingLateAfter],
+/// or at once with [say].
+class _Wait {
+  _Wait(this._report) {
+    _timer = Timer(onboardingLateAfter, say);
+  }
+
+  final void Function(_Wait wait, _WaitState now) _report;
+  late final Timer _timer;
+  _WaitState _state = _WaitState.quiet;
+
+  /// No answer so far.
+  void say() {
+    if (_state == _WaitState.quiet) {
+      _state = _WaitState.late;
+      _report(this, _state);
+    }
+  }
+
+  /// The answer came, or nobody waits for it any more.
+  void end() {
+    _timer.cancel();
+    if (_state != _WaitState.over) {
+      _state = _WaitState.over;
+      _report(this, _state);
+    }
+  }
+
+  /// Stops the time without a report.
+  void cancel() => _timer.cancel();
+}
+
+enum _WaitState { quiet, late, over }
