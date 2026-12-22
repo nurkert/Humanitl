@@ -705,6 +705,18 @@ impl BwrapBackend {
         Ok((fds, targets))
     }
 
+    /// Das Home und das Konfigurationsverzeichnis des Agenten, mit der
+    /// Wegwerf-Schicht des Starts ([`SandboxProfile::check_agent_dirs`]).
+    ///
+    /// # Errors
+    ///
+    /// `SANDBOX_006`, wenn eines an einem Ort liegt, den die Sandbox nur
+    /// lesbar hält.
+    fn check_agent_dirs(request: &PlanRequest<'_>) -> Result<(), Diagnostic> {
+        let inputs = LaunchInputs::preview().with_overlay(request.options.overlay().cloned());
+        request.profile.check_agent_dirs(request.session, &inputs)
+    }
+
     /// Wohin die Dateien des Agent-Adapters wollen, für jedes Backend gleich
     /// (HUM-433): nie unter `/work` und nie auf ein Ziel, das die Sandbox
     /// selbst setzt.
@@ -924,7 +936,9 @@ impl SandboxBackend for BwrapBackend {
     ///   der Proxy-Socket verletzt die [`MountPolicy`], oder das
     ///   Projektverzeichnis oder ein Eintrag aus `mounts.extra_ro` und
     ///   `mounts.extra_rw` lässt sich nicht als Deskriptor öffnen, fehlt oder
-    ///   wurde beim Öffnen getauscht (HUM-263),
+    ///   wurde beim Öffnen getauscht (HUM-263), oder `HOME` oder
+    ///   `XDG_CONFIG_HOME` zeigt an einen Ort, den die Sandbox nur lesbar hält
+    ///   ([`SandboxProfile::check_agent_dirs`]),
     /// - `SANDBOX_002`: `bwrap` ist älter als `sandbox.min_bwrap_version`,
     /// - `SANDBOX_005`: das Projektverzeichnis fehlt, ist keines oder ist bei
     ///   `rw` nicht beschreibbar,
@@ -944,6 +958,7 @@ impl SandboxBackend for BwrapBackend {
         self.check_overlay(request)?;
         Self::check_work_dir(profile, session)?;
         crate::agent::depot::guard::work_place(&policy, session, &session.work_src)?;
+        Self::check_agent_dirs(request)?;
         // Ab hier zählt der Deskriptor, nicht mehr der Pfad (HUM-263): Die
         // Politik prüft den Ort, an dem das Geöffnete liegt, und `bwrap`
         // bindet genau diesen Deskriptor. Ein Tausch des Pfades zwischen hier

@@ -6801,6 +6801,7 @@ mod tests {
             opencode::ENV_DISABLE_LSP_DOWNLOAD,
             opencode::ENV_PERMISSION,
             opencode::ENV_BASH_DEFAULT_TIMEOUT_MS,
+            opencode::ENV_MANAGED_CONFIG_DIR,
             pi::ENV_AGENT_DIR,
             pi::ENV_OFFLINE,
             pi::ENV_SKIP_VERSION_CHECK,
@@ -6815,7 +6816,7 @@ mod tests {
             agy::ENV_DISABLE_AUTO_UPDATE,
             agy::ENV_BASE_URL,
         ];
-        assert_eq!(adapters.len(), 24);
+        assert_eq!(adapters.len(), 25);
         let wanted: Vec<&str> = BASE_VISIBLE_ENV.iter().copied().chain(adapters).collect();
         assert_eq!(visible_env(), wanted.as_slice());
     }

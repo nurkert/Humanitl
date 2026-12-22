@@ -1,6 +1,6 @@
 ---
 source: guides/agent-profiles.md
-source-sha256: e4862cc663fb67bf988b9e4be528a066c7eb95b4d727a7b6eece37d38ca29635
+source-sha256: c1a595b79630eee7c81f0b1cee9a6edf3224906e965aaa5594d1a888f494180f
 lang: de
 ---
 # Agentenprofile und Adapter
@@ -333,14 +333,20 @@ OpenCode zuletzt über jede Konfigurationsquelle legt. Das zählt wegen der Art,
 Konfiguration zusammenführt: Spätere Quellen gewinnen, in dieser Reihenfolge: das
 Konfigurationsverzeichnis, `OPENCODE_CONFIG`, **dann** die `opencode.json` des Projektbaums,
 `.opencode`-Verzeichnisse, `OPENCODE_CONFIG_CONTENT`, die Konfiguration einer Organisation und
-zuletzt das verwaltete Verzeichnis (`/etc/opencode` auf Linux). Ein geklontes Repository läge
-über `OPENCODE_CONFIG`. Nur das verwaltete Verzeichnis und `OPENCODE_PERMISSION` liegen darüber,
-also schreibt der Adapter dieselbe Datei an drei Orte und setzt die Variable. OpenCode 2 liest die
-Variable nicht mehr; dort setzt unter Linux das verwaltete Verzeichnis allein die Berechtigungen
-der obersten Ebene, siehe [OpenCode 2](#opencode-2). In beiden Versionen gilt das nur für die
-oberste Ebene: Berechtigungen, die eine Agentendefinition des Projekts für einen einzelnen
-Agenten setzt, kommen danach. Die eigenen Berechtigungen des Agenten sind nicht die Schranke; das
-sind die Regeln des Proxys und deine Entscheidung.
+zuletzt das verwaltete Verzeichnis. Unter Linux ist das für OpenCode 1 `/etc/humanitl/opencode`
+(der Adapter setzt `OPENCODE_TEST_MANAGED_CONFIG_DIR`) und für OpenCode 2 `/etc/opencode`, dessen
+Datei dort zusätzlich die verbotenen Berechtigungen durchsetzt. Ein geklontes Repository läge über
+`OPENCODE_CONFIG`. Nur das verwaltete Verzeichnis und `OPENCODE_PERMISSION` liegen darüber, also
+schreibt der Adapter seine Konfiguration an jeden dieser Orte und setzt die Variable. OpenCode 2
+liest die Variable nicht mehr; dort setzt unter Linux das verwaltete Verzeichnis die
+Berechtigungen, siehe [OpenCode 2](#opencode-2).
+
+**Berechtigungen gelten für jeden Agenten.** Die Berechtigungen `websearch` und
+`external_directory` bleiben verboten. Unter Linux, mit OpenCode 2.0.29 oder neuer, setzt die
+verwaltete Datei beide Verbote für jeden Agenten durch: ein Verbot dort gewinnt gegen jede
+Berechtigung, die ein Agent hat. In OpenCode 1 und unter macOS sind die Berechtigungen eine
+Vorgabe, keine Sperre. In jeder Version sind
+die Sandbox und der Proxy die Grenze. Welche Version startet, muss der Adapter dafür nicht wissen.
 
 Der `provider`-Block lässt sich auf diese Weise nicht erzwingen: Das Zusammenführen ist additiv,
 und ein Projekt kann einen eigenen Anbieter mit eigener Adresse hinzufügen. Damit fällt keine
@@ -367,9 +373,9 @@ einer `cli.json` für alle Projekte und übernimmt sie beim ersten Start ohne si
 
 | Pfad in der Sandbox | Inhalt |
 |---|---|
-| `/etc/humanitl/opencode/opencode.json` | die gerenderte Konfiguration (`OPENCODE_CONFIG` zeigt hierher) |
+| `/etc/humanitl/opencode/opencode.json` | die gerenderte Konfiguration (`OPENCODE_CONFIG` zeigt hierher); OpenCode 1 lädt sie auch als sein verwaltetes Verzeichnis |
 | `~/.config/opencode/opencode.json` | dieselbe Datei, im Konfigurationsverzeichnis von OpenCode |
-| `/etc/opencode/opencode.json` | dieselbe Datei, im verwalteten Verzeichnis, geladen nach der Konfiguration des Projekts; sie setzt die Berechtigungen der obersten Ebene |
+| `/etc/opencode/opencode.json` | dieselbe Konfiguration im verwalteten Verzeichnis von OpenCode 2, geladen nach der Konfiguration des Projekts; ab OpenCode 2.0.29 setzt sie zusätzlich die verbotenen Berechtigungen für jeden Agenten durch |
 | `/etc/humanitl/opencode/models.json` | der Modellkatalog, gerendert aus `agents/opencode/models.json` |
 | `/etc/humanitl/opencode/llm-api-key` | der Zugangsschlüssel, nur wenn einer gespeichert ist |
 | `~/.config/opencode/tui.json` | die Tastenbelegung der Oberfläche: `app_exit` ohne `ctrl+c` (HUM-353) |
@@ -401,6 +407,7 @@ Der Adapter fügt der Umgebung des Sandbox-Profils diese Variablen hinzu:
 | `OPENCODE_ENABLE_PARALLEL` (nur OpenCode 1) | `false` | Keine gehostete Websuche (Parallel). |
 | `OPENCODE_DISABLE_LSP_DOWNLOAD` (nur OpenCode 1) | `true` | Keine Sprachserver aus dem Netzwerk herunterladen. |
 | `OPENCODE_PERMISSION` (nur OpenCode 1) | der `permission`-Block als JSON | Zuletzt über jede Konfigurationsquelle gelegt. |
+| `OPENCODE_TEST_MANAGED_CONFIG_DIR` (nur OpenCode 1) | `/etc/humanitl/opencode` | OpenCode 1 lädt seine verwaltete Konfiguration von dort, nach der Konfiguration des Projekts. |
 | `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` (nur OpenCode 1) | `hold.timeout_secs` plus 60 Sekunden, in Millisekunden, mindestens `120000` (standardmäßig `360000`); mit `hold.ask_mode = "upstream"` die längere aus `hold.timeout_secs` und `egress.proxy_response_timeout_secs` (HUM-512) | Ein Befehl in `bash` wartet auf eine Entscheidung über eine Anfrage oder die Antwort des Entscheidungs-Proxys, statt nach den 120 Sekunden von OpenCode abgeschnitten zu werden. Nicht gesetzt bei `hold.ask_mode = "none"`, wo nichts wartet. Das Modell kann für einen Aufruf weiterhin eine eigene Zeitgrenze mitgeben. |
 | `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` | unter `/home/agent` | Der Zustand von OpenCode bleibt im tmpfs, nicht auf dem Rechner. |
 | `NODE_EXTRA_CA_CERTS` | `/etc/humanitl/ca.crt` | Node vertraut der lokalen CA des Proxys. |
@@ -413,7 +420,9 @@ zweite Bridge in die Sandbox gebraucht. Mit `OPENCODE_MODELS_PATH` und
 `OPENCODE_DISABLE_MODELS_FETCH` behält die Sandbox ihre eine Tür.
 
 `sandbox.env` wird nach dem Adapter angewendet und gewinnt. Setzt du dort `HOME` oder
-`XDG_CONFIG_HOME`, folgen die Dateien des Adapters an diesen Ort.
+`XDG_CONFIG_HOME`, folgen die Dateien des Adapters an diesen Ort. Ein Verzeichnis dort, das unter
+keiner beschreibbaren Einhängung liegt, bekommt eine eigene beschreibbare; eines an einem Ort, den
+die Sandbox nur lesbar hält, etwa `/etc`, `/usr` oder `/run`, beendet den Start mit `SANDBOX_006`.
 
 ### OpenCode 2
 
@@ -421,14 +430,14 @@ OpenCode 2 liest seine Konfiguration aus denselben Orten wie OpenCode 1 und übe
 Schlüssel von OpenCode 1 beim Laden: `permission` wird zu seiner Liste von Regeln `permissions`,
 in der `bash` `shell` heißt; `"autoupdate": false` wird zu `"update": "disable"`;
 `"share": "disabled"` bleibt gültig. Das verwaltete Verzeichnis `/etc/opencode` wird unter Linux
-weiterhin nach jeder Quelle des Projekts geladen und setzt die Berechtigungen der obersten Ebene;
-wie in OpenCode 1 kommen Berechtigungen eines einzelnen Agenten aus dem Projekt danach, und die
-Schranke bleiben die Regeln des Proxys und deine Entscheidung. Die Konfigurationsvorlage behält
+weiterhin nach jeder Quelle des Projekts geladen; es setzt die Berechtigungen der obersten Ebene
+und ab OpenCode 2.0.29 die verbotenen für jeden Agenten durch (siehe
+[Berechtigungen](#permissions)). Die Konfigurationsvorlage behält
 deshalb die Form von OpenCode 1, die beide Versionen lesen; ein Schlüssel, den nur OpenCode 2
-kennt (`websearch`, `policies`), könnte OpenCode 1 die Datei verwerfen lassen. Beide Versionen
+kennt, könnte OpenCode 1 die Datei verwerfen lassen. Beide Versionen
 starten mit denselben Dateien und derselben Umgebung.
 
-Sieben Variablen der Tabelle oben liest nur OpenCode 1. Sie bleiben für diese Version gesetzt;
+Acht Variablen der Tabelle oben liest nur OpenCode 1. Sie bleiben für diese Version gesetzt;
 OpenCode 2 übergeht sie und bekommt dieselbe Wirkung so:
 
 | Variable | In OpenCode 2 |
@@ -436,8 +445,9 @@ OpenCode 2 übergeht sie und bekommt dieselbe Wirkung so:
 | `OPENCODE_AUTO_SHARE`, `OPENCODE_DISABLE_SHARE` | Nicht nötig: OpenCode 2 kann Sessions nicht teilen. `"share": "disabled"` bleibt in der Konfiguration, und die Regel `…0005` blockiert den Host zum Hochladen weiterhin. |
 | `OPENCODE_ENABLE_EXA`, `OPENCODE_ENABLE_PARALLEL` | `"websearch": "deny"` in der Konfiguration. OpenCode 2 bietet Exa ohne Kontoschlüssel an und hat dafür keinen Schalter in der Umgebung; die Berechtigung wird zur Regel `websearch` `*` `deny`, die das Suchwerkzeug vor jeder Suche prüft. Die Regeln `…0006` und `…0007` bleiben das zweite Schloss. |
 | `OPENCODE_DISABLE_LSP_DOWNLOAD` | Nicht nötig: OpenCode 2 startet keine Sprachserver und lädt keine herunter. Es nimmt `lsp` in seiner Konfiguration an und tut nichts damit. |
-| `OPENCODE_PERMISSION` | Die verwaltete Datei `/etc/opencode/opencode.json` unter Linux, geladen nach der Konfiguration des Projekts; sie setzt die Berechtigungen der obersten Ebene, die Schranke bleiben die Regeln des Proxys und deine Entscheidung. Unter macOS, wo dieses Verzeichnis außerhalb der Session liegt, bleibt die Konfiguration des Projekts aus: OpenCode 2 liest `OPENCODE_DISABLE_PROJECT_CONFIG` und `OPENCODE_CONFIG_PROJECT_DISABLE`. |
+| `OPENCODE_PERMISSION` | Die verwaltete Datei `/etc/opencode/opencode.json` unter Linux, geladen nach der Konfiguration des Projekts; sie setzt die Berechtigungen der obersten Ebene und ab OpenCode 2.0.29 die verbotenen für jeden Agenten durch. Unter macOS, wo dieses Verzeichnis außerhalb der Session liegt, bleibt die Konfiguration des Projekts aus: OpenCode 2 liest `OPENCODE_DISABLE_PROJECT_CONFIG` und `OPENCODE_CONFIG_PROJECT_DISABLE`. |
 | `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` | Es gibt keine Einstellung. Siehe unten. |
+| `OPENCODE_TEST_MANAGED_CONFIG_DIR` | Nicht gelesen: OpenCode 2 lädt unter Linux immer `/etc/opencode`. |
 
 **Das Werkzeug `shell` schneidet einen wartenden Befehl nicht ab.** In OpenCode 2 wartet das
 Werkzeug `shell` (früher `bash`) 120 Sekunden im Vordergrund, oder so lange, wie das Modell für
@@ -449,6 +459,10 @@ Code Mode und dieser Schalter sind in einer Release-Fassung von sich aus aus. Ei
 und die Karte bleibt in „Entscheidungen", bis du entscheidest oder `hold.timeout_secs` abläuft.
 Das Modell sieht nach 120 Sekunden, dass der Befehl in den Hintergrund ging, nicht seine Antwort;
 das Briefing sagt ihm, dass ein solcher Befehl weiterläuft und nicht neu gestartet werden soll.
+
+**Gekürzte Ausgabe eines Befehls.** Kürzt OpenCode 2 eine lange Ausgabe, hält es die ganze Ausgabe
+in einer Datei außerhalb des Projekts, und sein Lesewerkzeug kann sie dort nicht öffnen, weil
+`external_directory` verboten bleibt.
 
 **Tastenbelegung.** OpenCode 2 liest `tui.json` nicht mehr. Seine Oberfläche hält ihre
 Einstellungen in einer `~/.config/opencode/cli.json` für alle Projekte, und fehlt diese Datei, übernimmt der

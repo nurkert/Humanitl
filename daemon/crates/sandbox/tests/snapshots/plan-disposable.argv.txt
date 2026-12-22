@@ -91,6 +91,8 @@ $FD5
 --ro-bind-data
 $FD6
 /work/.git/config
+--remount-ro
+/
 --clearenv
 --setenv
 ALL_PROXY

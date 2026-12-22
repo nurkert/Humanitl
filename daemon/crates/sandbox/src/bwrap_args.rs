@@ -77,6 +77,9 @@ use std::path::{Path, PathBuf};
 
 use humanitl_config::WorkMode;
 
+use humanitl_core::diagnostics::codes::SANDBOX_006;
+use humanitl_core::{Diagnostic, FixAction, Severity};
+
 use crate::bridge_env::shim_env;
 use crate::launcher::{PolicyMode, PolicyOrigin, PolicyRow};
 use crate::profile::{CA_BUNDLE_DST, Namespace, SandboxProfile, SessionContext};
@@ -566,6 +569,18 @@ impl SandboxProfile {
         // install of a depot agent that exists on the host. After the
         // profile's mounts, so no profile entry covers them.
         render_depot(&mut args, ctx, inputs);
+        // Das Home und das Konfigurationsverzeichnis des Agenten, wenn sie
+        // unter keiner beschreibbaren Einhängung liegen: je ein eigenes tmpfs,
+        // vor den Dateien des Adapters, die dort liegen können. Ohne es lägen
+        // sie in der Wurzel, die unten nur lesbar wird. Ein Ort, den die
+        // Sandbox schützt, bekommt keines; den Start verweigert dann
+        // [`SandboxProfile::check_agent_dirs`].
+        let work_writable = self.work_writable(ctx, inputs);
+        for (_, dir) in self.agent_dirs(ctx) {
+            if dir_place(&dir, &args.rows, work_dst, work_writable) == DirPlace::Own {
+                args.mount_point("--tmpfs", PolicyMode::Tmpfs, &dir);
+            }
+        }
 
         // Wer der Nutzer ist, sagt der Launcher, nicht der Host: kein
         // Host-`/etc/passwd`, nur die eine Zeile für diese Kennung.
@@ -596,6 +611,14 @@ impl SandboxProfile {
             args.data(*fd, dst);
         }
 
+        // Die Wurzel nur lesbar, nachdem alles eingehängt ist: `/etc` und die
+        // verwalteten Konfigurationsverzeichnisse darin lassen sich dann weder
+        // beschreiben noch umbenennen. `--remount-ro` wirkt nur auf die
+        // Einhängung der Wurzel selbst, nicht auf die darunter; `/work`, die
+        // tmpfs des Profils (`/tmp`, das Home des Agenten), `/dev` und die
+        // beschreibbaren Binds bleiben, wie die Tabelle sie nennt.
+        args.path("--remount-ro", Path::new("/"));
+
         args.flag("--clearenv");
         for (key, value) in self.effective_env(ctx, inputs.report_fd) {
             args.setenv(&key, &value);
@@ -612,6 +635,68 @@ impl SandboxProfile {
         }
 
         args.into_line()
+    }
+
+    /// Ob der Agent unter `/work` schreiben kann: bei `rw` oder in der oberen
+    /// Schicht einer Wegwerf-Sandbox.
+    fn work_writable(&self, ctx: &SessionContext, inputs: &LaunchInputs) -> bool {
+        inputs.overlay.is_some() || self.effective_work_mode(ctx.work_mode) == WorkMode::Rw
+    }
+
+    /// `HOME` und `XDG_CONFIG_HOME`, wie der Agent sie sieht: die Umgebung
+    /// der Zeile ([`SandboxProfile::effective_env`]), `HOME` sonst
+    /// [`DEFAULT_HOME`].
+    fn agent_dirs(&self, ctx: &SessionContext) -> Vec<(&'static str, PathBuf)> {
+        let env: BTreeMap<String, String> = self.effective_env(ctx, None).into_iter().collect();
+        let home = env.get("HOME").map_or(DEFAULT_HOME, String::as_str);
+        let mut dirs = vec![("HOME", PathBuf::from(home))];
+        if let Some(config) = env.get("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
+            dirs.push(("XDG_CONFIG_HOME", PathBuf::from(config)));
+        }
+        dirs
+    }
+
+    /// Prüft, dass das Home und das Konfigurationsverzeichnis des Agenten in
+    /// der Sandbox beschreibbar sind, ohne einen geschützten Ort beschreibbar
+    /// zu machen.
+    ///
+    /// Liegt ein Verzeichnis unter keiner beschreibbaren Einhängung, plant
+    /// [`SandboxProfile::to_bwrap_line`] ein eigenes tmpfs dafür. Liegt es an
+    /// einem Ort, den die Sandbox nur lesbar hält (`/etc`, `/usr`, `/run`,
+    /// `/proc`, `/sys`, `/dev`, die Systemverzeichnisse, unter einem nur
+    /// lesbaren Bind), über einer anderen Einhängung oder unter einem nur
+    /// lesbaren `/work`, gibt es keines, und diese Prüfung verweigert den
+    /// Start.
+    ///
+    /// # Errors
+    ///
+    /// `SANDBOX_006` mit der Variable, dem Pfad und dem Grund.
+    pub fn check_agent_dirs(
+        &self,
+        ctx: &SessionContext,
+        inputs: &LaunchInputs,
+    ) -> Result<(), Diagnostic> {
+        let line = self.to_bwrap_line(ctx, inputs);
+        let work_dst = self.mounts.work.dst.as_path();
+        let work_writable = self.work_writable(ctx, inputs);
+        for (var, dir) in self.agent_dirs(ctx) {
+            if let DirPlace::Refused(reason) =
+                dir_place(&dir, &line.policy, work_dst, work_writable)
+            {
+                return Err(Diagnostic::builder(SANDBOX_006, Severity::Blocking)
+                    .why(format!(
+                        "{var} in the sandbox is {}, and {reason}; the sandbox never makes \
+                         such a place writable. Set {var} in sandbox.env or in the profile's \
+                         [env] to a directory under /home, such as {DEFAULT_HOME}, or remove it",
+                        dir.display()
+                    ))
+                    .fix(FixAction::EditSetting {
+                        key: "sandbox.env".to_owned(),
+                    })
+                    .build());
+            }
+        }
+        Ok(())
     }
 
     /// Der Projektordner an `/work`: als Bind, oder bei einer
@@ -872,6 +957,76 @@ pub fn shell_quote(arg: &str) -> String {
     }
     out.push('\'');
     out
+}
+
+/// Wo ein Verzeichnis des Agenten liegt ([`dir_place`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DirPlace {
+    /// Unter einer beschreibbaren Einhängung.
+    Writable,
+    /// Unter keiner Einhängung und an keinem geschützten Ort: es bekommt
+    /// ein eigenes tmpfs.
+    Own,
+    /// An einem Ort, den die Sandbox nicht beschreibbar macht, mit dem Grund.
+    Refused(&'static str),
+}
+
+/// Orte, an denen ein Verzeichnis des Agenten nie ein eigenes tmpfs bekommt.
+/// Eine beschreibbare Einhängung, die der Plan dort schon hat, bleibt gültig.
+const PROTECTED_DIRS: &[&str] = &[
+    "/etc", "/usr", "/run", "/proc", "/sys", "/dev", "/bin", "/sbin", "/lib", "/lib32", "/lib64",
+    "/libx32", "/boot",
+];
+
+/// Ordnet ein Verzeichnis des Agenten den Einhängungen `rows` zu, die bis
+/// hier geplant sind.
+///
+/// Es zählt die tiefste Einhängung, die das Verzeichnis enthält, bei
+/// gleichem Ziel die spätere. `/work` zählt als beschreibbar, wenn der Agent
+/// dort schreiben kann (`work_writable`), sonst als geschützt.
+fn dir_place(dir: &Path, rows: &[PolicyRow], work_dst: &Path, work_writable: bool) -> DirPlace {
+    use std::path::Component;
+
+    let plain = dir.is_absolute()
+        && dir
+            .components()
+            .all(|part| matches!(part, Component::RootDir | Component::Normal(_)));
+    if !plain || dir.to_str().is_none_or(|text| text.contains(':')) {
+        return DirPlace::Refused("that is not a plain absolute path");
+    }
+    if dir.starts_with(work_dst) {
+        return if work_writable {
+            DirPlace::Writable
+        } else {
+            DirPlace::Refused("the project folder is read-only in this session")
+        };
+    }
+    let covering = rows
+        .iter()
+        .filter(|row| dir.starts_with(&row.target))
+        .max_by_key(|row| row.target.components().count());
+    // `max_by_key` gibt bei Gleichstand das letzte Element, also die spätere
+    // Einhängung am selben Ziel.
+    if let Some(row) = covering {
+        return match row.mode {
+            PolicyMode::Tmpfs | PolicyMode::ReadWrite => DirPlace::Writable,
+            _ => DirPlace::Refused("it lies under a read-only mount of the sandbox"),
+        };
+    }
+    // Erst nach den Einhängungen: Das Wartungs-Home `/run/humanitl/agent-home`
+    // und die Konfiguration des Depots liegen als eigene, beschreibbare Binds
+    // unter `/run`.
+    if dir == Path::new("/")
+        || PROTECTED_DIRS
+            .iter()
+            .any(|protected| dir.starts_with(protected))
+    {
+        return DirPlace::Refused("that place stays read-only in every sandbox");
+    }
+    if rows.iter().any(|row| row.target.starts_with(dir)) {
+        return DirPlace::Refused("a mount of its own would cover another mount of the sandbox");
+    }
+    DirPlace::Own
 }
 
 /// Woher eine Einhängung stammt, nach ihrem Ziel in der Sandbox.
@@ -1289,6 +1444,50 @@ mod tests {
         assert!(models < clearenv, "adapter files come before --clearenv");
     }
 
+    /// Die Wurzel wird genau einmal nur lesbar, nach der letzten Einhängung
+    /// und vor `--clearenv`; danach hängt nichts mehr etwas ein.
+    #[test]
+    fn the_root_is_remounted_read_only_after_every_mount() {
+        let profile =
+            SandboxProfile::parse("version = 1\nname = \"x\"\n", Path::new("<t>")).expect("parses");
+        let inputs = LaunchInputs {
+            agent_files: vec![(40, PathBuf::from("/etc/opencode/opencode.json"))],
+            ..LaunchInputs::preview()
+        };
+        let args = strings(&profile, &inputs);
+        let root = window_at(&args, &["--remount-ro", "/"]).expect("the root is remounted");
+        assert_eq!(
+            args.windows(2)
+                .filter(|pair| pair[0] == "--remount-ro" && pair[1] == "/")
+                .count(),
+            1
+        );
+        let file = window_at(
+            &args,
+            &["--ro-bind-data", "40", "/etc/opencode/opencode.json"],
+        )
+        .expect("the agent file is in the line");
+        let clearenv = args.iter().position(|arg| arg == "--clearenv").unwrap();
+        assert!(file < root && root < clearenv, "{args:?}");
+        let mounting = [
+            "--bind",
+            "--ro-bind",
+            "--bind-fd",
+            "--ro-bind-fd",
+            "--ro-bind-data",
+            "--tmpfs",
+            "--dir",
+            "--overlay",
+            "--symlink",
+        ];
+        assert!(
+            args[root + 2..clearenv]
+                .iter()
+                .all(|arg| !mounting.contains(&arg.as_str())),
+            "nothing is mounted after the root turned read-only: {args:?}"
+        );
+    }
+
     /// Beim Start trägt jede Maske ihren eigenen Deskriptor; fehlt einer,
     /// steht `-1` da, und `bwrap` verweigert den Start, statt einen fremden
     /// Deskriptor zu lesen.
@@ -1698,5 +1897,158 @@ mod tests {
             assert_eq!(line.args[index - 1].to_string_lossy(), key.as_str());
             assert_eq!(line.args[*index].to_string_lossy(), value.as_str());
         }
+    }
+
+    fn bundled() -> SandboxProfile {
+        SandboxProfile::parse(
+            include_str!("../../../../profiles/sandbox/default.toml"),
+            Path::new("default.toml"),
+        )
+        .expect("the bundled profile parses")
+    }
+
+    fn with_env(pairs: &[(&str, &str)]) -> SessionContext {
+        let mut ctx = context();
+        ctx.session_env = pairs
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+            .collect();
+        ctx
+    }
+
+    fn tmpfs_rows(line: &super::BwrapLine) -> Vec<PathBuf> {
+        line.policy
+            .iter()
+            .filter(|row| row.mode == crate::launcher::PolicyMode::Tmpfs)
+            .map(|row| row.target.clone())
+            .collect()
+    }
+
+    /// Ein `HOME` unter keiner Einhängung bekommt ein eigenes tmpfs, mit
+    /// Zeile in der Tabelle, vor den Dateien des Adapters und vor der nur
+    /// lesbaren Wurzel; ein `XDG_CONFIG_HOME` darunter kein zweites, eines
+    /// außerhalb ein eigenes. Das Home des Profils bekommt keines dazu.
+    ///
+    /// Mutationsbeweis: ohne das tmpfs in `to_bwrap_line` oder mit
+    /// `DirPlace::Own` als `Writable` wird dieser Test rot.
+    #[test]
+    fn a_home_outside_every_mount_gets_its_own_tmpfs_before_the_adapter_files() {
+        let profile = bundled();
+        let plain = profile.to_bwrap_line(&context(), &LaunchInputs::preview());
+        let inputs = LaunchInputs {
+            agent_files: vec![(
+                40,
+                PathBuf::from("/home/other/.config/opencode/opencode.json"),
+            )],
+            ..LaunchInputs::preview()
+        };
+        let ctx = with_env(&[
+            ("HOME", "/home/other"),
+            ("XDG_CONFIG_HOME", "/home/other/.config"),
+        ]);
+        let line = profile.to_bwrap_line(&ctx, &inputs);
+        let args: Vec<String> = line
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let home = window_at(&args, &["--tmpfs", "/home/other"]).expect("the home is mounted");
+        let file = window_at(&args, &["--ro-bind-data", "40"]).expect("the file is mounted");
+        let root = window_at(&args, &["--remount-ro", "/"]).expect("the root is remounted");
+        assert!(home < file && file < root, "{args:?}");
+        let mut expected = tmpfs_rows(&plain);
+        expected.push(PathBuf::from("/home/other"));
+        assert_eq!(tmpfs_rows(&line), expected, "one tmpfs more, the home's");
+        profile
+            .check_agent_dirs(&ctx, &inputs)
+            .expect("a home under /home is fine");
+
+        let apart = with_env(&[("HOME", "/home/other"), ("XDG_CONFIG_HOME", "/opt/config")]);
+        let line = profile.to_bwrap_line(&apart, &LaunchInputs::preview());
+        let tmpfs = tmpfs_rows(&line);
+        assert!(tmpfs.contains(&PathBuf::from("/home/other")), "{tmpfs:?}");
+        assert!(tmpfs.contains(&PathBuf::from("/opt/config")), "{tmpfs:?}");
+
+        let inside = with_env(&[("HOME", "/tmp/home")]);
+        assert_eq!(
+            tmpfs_rows(&profile.to_bwrap_line(&inside, &LaunchInputs::preview())),
+            tmpfs_rows(&plain),
+            "a home under /tmp needs no mount of its own"
+        );
+    }
+
+    /// Eine beschreibbare Einhängung, die der Plan schon hat, gilt auch unter
+    /// `/run`: so liegt das Wartungs-Home des Depots. Ohne sie bleibt der Ort
+    /// verweigert.
+    ///
+    /// Mutationsbeweis: prüft `dir_place` die geschützten Orte vor den
+    /// Einhängungen, wird dieser Test rot.
+    #[test]
+    fn a_home_on_a_planned_writable_mount_is_accepted_below_a_protected_place() {
+        let home = crate::agent::depot::maintenance::MAINTENANCE_HOME_DST;
+        let ctx = with_env(&[("HOME", home)]);
+        let inputs = LaunchInputs::preview();
+        bundled()
+            .check_agent_dirs(&ctx, &inputs)
+            .expect_err("no mount there yet");
+
+        let mut profile = bundled();
+        profile.mounts.extra_rw.push(PathBuf::from(home));
+        profile
+            .check_agent_dirs(&ctx, &inputs)
+            .expect("the planned mount is writable");
+        assert_eq!(
+            tmpfs_rows(&profile.to_bwrap_line(&ctx, &inputs)),
+            tmpfs_rows(&profile.to_bwrap_line(&context(), &inputs)),
+            "no tmpfs covers the planned mount"
+        );
+    }
+
+    /// Ein `HOME` oder `XDG_CONFIG_HOME` an einem Ort, den die Sandbox nur
+    /// lesbar hält, bekommt nie ein tmpfs, und der Start wird mit
+    /// `SANDBOX_006` verweigert, der Grund steht im Befund.
+    ///
+    /// Mutationsbeweis: ohne `PROTECTED_DIRS` oder ohne die Prüfung auf eine
+    /// darunterliegende Einhängung wird dieser Test rot.
+    #[test]
+    fn a_home_in_a_protected_place_is_refused_and_never_mounted() {
+        let profile = bundled();
+        let plain = tmpfs_rows(&profile.to_bwrap_line(&context(), &LaunchInputs::preview()));
+        for (var, dir) in [
+            ("HOME", "/etc/agent"),
+            ("HOME", "/usr/local/agent"),
+            ("HOME", "/run/humanitl/agent"),
+            ("HOME", "/proc/agent"),
+            ("HOME", "/"),
+            ("HOME", "/home"),
+            ("HOME", "relative/home"),
+            ("HOME", "/home/../etc"),
+            ("XDG_CONFIG_HOME", "/etc/xdg"),
+        ] {
+            let ctx = with_env(&[(var, dir)]);
+            let line = profile.to_bwrap_line(&ctx, &LaunchInputs::preview());
+            assert_eq!(tmpfs_rows(&line), plain, "{var}={dir} gets no mount");
+            let refused = profile
+                .check_agent_dirs(&ctx, &LaunchInputs::preview())
+                .expect_err(dir);
+            assert_eq!(refused.code, super::SANDBOX_006, "{var}={dir}");
+            assert!(
+                refused.why.contains(var) && refused.why.contains(dir),
+                "{}",
+                refused.why
+            );
+        }
+
+        let mut read_only = with_env(&[("HOME", "/work/.home")]);
+        read_only.work_mode = WorkMode::Ro;
+        profile
+            .check_agent_dirs(&read_only, &LaunchInputs::preview())
+            .expect_err("a home in a read-only project folder");
+        profile
+            .check_agent_dirs(
+                &with_env(&[("HOME", "/work/.home")]),
+                &LaunchInputs::preview(),
+            )
+            .expect("a home in a writable project folder");
     }
 }

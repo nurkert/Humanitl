@@ -901,11 +901,15 @@ Die Regel `…0005` trägt deshalb `opncd.ai`, und `opencode.ai` mit
 spätere gewinnen: Konfigurationsverzeichnis, `OPENCODE_CONFIG`, dann die
 `opencode.json` des Projektbaums, `.opencode`-Verzeichnisse,
 `OPENCODE_CONFIG_CONTENT`, Organisationskonfiguration, zuletzt das verwaltete
-Verzeichnis (Linux `/etc/opencode`); danach `OPENCODE_PERMISSION` über den
-Block `permission`. Ein geklontes Repository steht damit über
-`OPENCODE_CONFIG`. Der Adapter legt seine Datei deshalb nach
+Verzeichnis (Linux: für OpenCode 1 `/etc/humanitl/opencode` über
+`OPENCODE_TEST_MANAGED_CONFIG_DIR`, für OpenCode 2 `/etc/opencode`); danach
+`OPENCODE_PERMISSION` über den Block `permission`. Ein geklontes Repository
+steht damit über `OPENCODE_CONFIG`. Der Adapter legt seine Datei deshalb nach
 `/etc/humanitl/opencode/opencode.json`, `$HOME/.config/opencode/opencode.json`
 und `/etc/opencode/opencode.json` und setzt zusätzlich `OPENCODE_PERMISSION`.
+Nur die Datei unter `/etc/opencode`, die allein OpenCode 2 liest, trägt
+zusätzlich die Richtlinien, die ab OpenCode 2.0.29 die verbotenen
+Berechtigungen für jeden Agenten durchsetzen.
 `provider` bleibt additiv: ein Projekt kann einen Provider hinzufügen, dessen
 Verkehr gehalten wird.
 

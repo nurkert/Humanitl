@@ -1212,6 +1212,8 @@ impl SandboxBackend for VmBackend {
         profile.validate_with(&policy)?;
         BwrapBackend::check_work_dir(profile, session)?;
         policy.check_work_dir(&session.work_src)?;
+        // Wie unter bwrap: das Home des Agenten an keinem geschützten Ort.
+        profile.check_agent_dirs(session, &crate::bwrap_args::LaunchInputs::preview())?;
         let pinned = PinnedMounts::open(&policy, request)?;
         BwrapBackend::check_proxy_socket_in(&self.paths, session)?;
         BwrapBackend::check_regular_file(&session.ca_cert_src, "CA certificate")?;
