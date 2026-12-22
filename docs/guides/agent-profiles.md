@@ -255,7 +255,9 @@ request that waits for a decision and that a person sees should be one they unde
 turns these off in three ways: through the environment, through its
 configuration file, and through its bundled rules as a second lock. The values
 were checked against OpenCode 1.18.25, the permissions and timeouts of HUM-308
-against 1.18.31; other versions were not checked.
+against 1.18.31; other versions were not checked. OpenCode 2 reads part of
+the environment no longer; what takes its place there is in
+[OpenCode 2](#opencode-2).
 
 ### The configuration template
 
@@ -341,7 +343,12 @@ sources win, in this order: the configuration directory, `OPENCODE_CONFIG`,
 managed directory (`/etc/opencode` on Linux). A cloned repository would sit
 above `OPENCODE_CONFIG`. Only the managed directory and `OPENCODE_PERMISSION`
 sit above it, so the adapter writes the same file to three places and sets the
-variable.
+variable. OpenCode 2 no longer reads the variable; there the managed directory
+alone sets the top-level permissions on Linux, see [OpenCode 2](#opencode-2).
+In both versions this covers the top-level permissions only: permissions an
+agent definition of the project sets for one agent are applied after them.
+The agent's own permissions are not the lock; the proxy rules and your
+decision are.
 
 The `provider` block cannot be enforced this way: the merge is additive, and a
 project can add its own provider with its own address. No guarantee falls with
@@ -361,7 +368,9 @@ a selection, and in `humanitl attach`, `Ctrl+C` still reaches the agent. The ada
 (`input_clear`) and `Esc` still interrupts (`session_interrupt`). The file
 is not in the managed directory, so a `tui.json` in your project wins and
 can bind `app_exit` differently. Checked against the strings of the
-OpenCode 1.18.31 binary only.
+OpenCode 1.18.31 binary only. OpenCode 2 keeps its key bindings in one `cli.json`
+for every project and takes them over from `tui.json` on its first start without one;
+see [OpenCode 2](#opencode-2).
 
 ### Files in the sandbox
 
@@ -369,7 +378,7 @@ OpenCode 1.18.31 binary only.
 |---|---|
 | `/etc/humanitl/opencode/opencode.json` | the rendered configuration (`OPENCODE_CONFIG` points here) |
 | `~/.config/opencode/opencode.json` | the same file, in OpenCode's configuration directory |
-| `/etc/opencode/opencode.json` | the same file, in the managed directory that wins over the project |
+| `/etc/opencode/opencode.json` | the same file, in the managed directory, loaded after the project's configuration; it sets the top-level permissions |
 | `/etc/humanitl/opencode/models.json` | the model catalog, rendered from `agents/opencode/models.json` |
 | `/etc/humanitl/opencode/llm-api-key` | the access key, only if one is stored |
 | `~/.config/opencode/tui.json` | the key bindings of the interface: `app_exit` without `ctrl+c` (HUM-353) |
@@ -409,13 +418,13 @@ The adapter adds these variables to the environment of the sandbox profile:
 | `OPENCODE_MODELS_PATH` | `/etc/humanitl/opencode/models.json` | OpenCode reads its model catalog from this file instead of the network. |
 | `OPENCODE_DISABLE_MODELS_FETCH` | `true` | The hourly background refresh of the catalog does not run. |
 | `OPENCODE_CONFIG` | `/etc/humanitl/opencode/opencode.json` | The configuration outside `/work`. |
-| `OPENCODE_AUTO_SHARE` | `false` | No automatic sharing of a session. |
-| `OPENCODE_DISABLE_SHARE` | `true` | No sharing at all. |
-| `OPENCODE_ENABLE_EXA` | `false` | No hosted web search (Exa). |
-| `OPENCODE_ENABLE_PARALLEL` | `false` | No hosted web search (Parallel). |
-| `OPENCODE_DISABLE_LSP_DOWNLOAD` | `true` | No language servers downloaded from the network. |
-| `OPENCODE_PERMISSION` | the `permission` block as JSON | Merged over every configuration source last. |
-| `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` | `hold.timeout_secs` plus 60 seconds, in milliseconds, at least `120000` (`360000` by default); with `hold.ask_mode = "upstream"` the longer of `hold.timeout_secs` and `egress.proxy_response_timeout_secs` (HUM-512) | A command in `bash` waits as long as its request waits for a decision, or for the answer of the decision proxy, instead of being cut after OpenCode's 120 seconds. Not set with `hold.ask_mode = "none"`, where nothing waits. The model can still pass its own timeout for one call. |
+| `OPENCODE_AUTO_SHARE` (OpenCode 1 only) | `false` | No automatic sharing of a session. |
+| `OPENCODE_DISABLE_SHARE` (OpenCode 1 only) | `true` | No sharing at all. |
+| `OPENCODE_ENABLE_EXA` (OpenCode 1 only) | `false` | No hosted web search (Exa). |
+| `OPENCODE_ENABLE_PARALLEL` (OpenCode 1 only) | `false` | No hosted web search (Parallel). |
+| `OPENCODE_DISABLE_LSP_DOWNLOAD` (OpenCode 1 only) | `true` | No language servers downloaded from the network. |
+| `OPENCODE_PERMISSION` (OpenCode 1 only) | the `permission` block as JSON | Merged over every configuration source last. |
+| `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` (OpenCode 1 only) | `hold.timeout_secs` plus 60 seconds, in milliseconds, at least `120000` (`360000` by default); with `hold.ask_mode = "upstream"` the longer of `hold.timeout_secs` and `egress.proxy_response_timeout_secs` (HUM-512) | A command in `bash` waits as long as its request waits for a decision, or for the answer of the decision proxy, instead of being cut after OpenCode's 120 seconds. Not set with `hold.ask_mode = "none"`, where nothing waits. The model can still pass its own timeout for one call. |
 | `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` | under `/home/agent` | OpenCode's state stays in the tmpfs, not on the host. |
 | `NODE_EXTRA_CA_CERTS` | `/etc/humanitl/ca.crt` | Node trusts the local CA of the proxy. |
 | `TERM`, `COLORTERM`, `LANG` | `xterm-256color`, `truecolor`, `C.UTF-8` | The terminal of the agent. |
@@ -429,6 +438,60 @@ one door.
 
 `sandbox.env` is applied after the adapter and wins. If you set `HOME` or
 `XDG_CONFIG_HOME` there, the adapter's files follow to that place.
+
+### OpenCode 2
+
+OpenCode 2 reads its configuration from the same places as OpenCode 1 and
+translates the keys of OpenCode 1 when it loads them: `permission` becomes
+its list of rules `permissions`, where `bash` is called `shell`;
+`"autoupdate": false` becomes `"update": "disable"`; `"share": "disabled"`
+stays valid. The managed directory `/etc/opencode` is still loaded after every
+project source on Linux and sets the top-level permissions; as in OpenCode 1,
+permissions of a single agent defined in the project come after them, and the
+proxy rules and your decision stay the lock. So the configuration template keeps the form
+of OpenCode 1, which both versions read; a key that only OpenCode 2 knows
+(`websearch`, `policies`) could make OpenCode 1 reject the file. Both versions
+start with the same files and the same environment.
+
+Seven variables of the table above are read only by OpenCode 1. They stay set
+for it; OpenCode 2 ignores them and gets the same effect this way:
+
+| Variable | In OpenCode 2 |
+|---|---|
+| `OPENCODE_AUTO_SHARE`, `OPENCODE_DISABLE_SHARE` | Not needed: OpenCode 2 has no session sharing. `"share": "disabled"` stays in the configuration, and the rule `…0005` still blocks the upload host. |
+| `OPENCODE_ENABLE_EXA`, `OPENCODE_ENABLE_PARALLEL` | `"websearch": "deny"` in the configuration. OpenCode 2 offers Exa without an account key and has no switch for it in the environment; the permission becomes the rule `websearch` `*` `deny`, which the search tool checks before every search. The rules `…0006` and `…0007` stay as the second lock. |
+| `OPENCODE_DISABLE_LSP_DOWNLOAD` | Not needed: OpenCode 2 runs no language servers and downloads none. It accepts `lsp` in its configuration and does nothing with it. |
+| `OPENCODE_PERMISSION` | The managed file `/etc/opencode/opencode.json` on Linux, loaded after the project's configuration; it sets the top-level permissions, and the proxy rules and your decision stay the lock. On macOS, where that directory lies outside the session, the project's configuration stays off: OpenCode 2 reads both `OPENCODE_DISABLE_PROJECT_CONFIG` and `OPENCODE_CONFIG_PROJECT_DISABLE`. |
+| `OPENCODE_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS` | No setting exists. See below. |
+
+**The shell tool does not cut a waiting command.** In OpenCode 2 the tool
+`shell` (formerly `bash`) waits 120 seconds in the foreground, or what the
+model passes for one call up to 10 minutes; the value is fixed in its code. A
+command still running after that is not stopped: OpenCode moves it to the
+background and tells the model when it ends. Two exceptions stop a command at
+its timeout instead: a call with `background: true` and its own timeout, and
+Code Mode with the experimental flag `codemode_shell_timeout`; Code Mode and
+that flag are off by default in a release build. A `curl` whose request waits for
+a decision keeps its connection open, and the card stays in Decisions until
+you decide or `hold.timeout_secs` runs out. The model sees after 120 seconds
+that the command moved to the background, not its answer; the briefing
+tells it that such a command keeps running and must not be started again.
+
+**Key bindings.** OpenCode 2 no longer reads `tui.json`. Its interface keeps
+its settings in one `~/.config/opencode/cli.json` for every project, and when that file
+is missing, the first start takes the supported settings over from `tui.json`
+in the configuration directory, `app_exit` as `app.exit`. The session's home is
+new every time, so this happens on every start, and `Ctrl+C` does not quit
+OpenCode 2 either. The adapter does not write `cli.json` itself: a read-only
+file there would make every setting fail that you change in the interface.
+OpenCode 2 has no project-level interface configuration, so a project can no
+longer rebind `app.exit`. Humanitl never set `OPENCODE_TUI_CONFIG`, which
+OpenCode 1 reads; OpenCode 2 does not read it either.
+
+These statements were read on 2026-12-22 in the source and the documentation
+of OpenCode 2.6.4 (tag `v2.6.4`), not measured with the program; the list with
+the source of each line is `VERSION_ONE_ONLY` in
+`daemon/crates/sandbox/src/agent/opencode.rs`.
 
 ### The passthrough rule
 
@@ -839,15 +902,18 @@ in the Rules screen show them.
 | `models.opencode.ai` | model catalog, used by OpenCode 1.18.25 | block (`…0009`) | `OPENCODE_MODELS_PATH`, `OPENCODE_DISABLE_MODELS_FETCH` |
 | `models.dev` | model catalog named by the OpenCode documentation | block (`…0001`) | the same |
 | `api.github.com`, path `/repos/anomalyco/opencode/releases/**` | update check | block (`…0002`) | `OPENCODE_DISABLE_AUTOUPDATE`, `"autoupdate": false` |
-| `opncd.ai` | session sharing upload (`POST /api/share`) | block (`…0005`) | `OPENCODE_DISABLE_SHARE`, `"share": "disabled"` |
+| `opncd.ai` | session sharing upload (`POST /api/share`), OpenCode 1 only | block (`…0005`) | `OPENCODE_DISABLE_SHARE`, `"share": "disabled"` |
 | `opencode.ai`, path `/share/**` | reading share links | block (`…000a`) | the same |
+| `opencode.ai`, path `/update/api/**` | update check of OpenCode 2 | not catalogued: waits for a decision | `OPENCODE_DISABLE_AUTOUPDATE`, `"autoupdate": false` |
+| `opencode.ai`, path `/v2/install` | install script OpenCode 2 fetches to update itself | not catalogued: waits for a decision | the same |
 | `**.exa.ai` | hosted web search | block (`…0006`) | `OPENCODE_ENABLE_EXA=false`, `"websearch": "deny"` |
-| `**.parallel.ai` | hosted web search | block (`…0007`) | `OPENCODE_ENABLE_PARALLEL=false` |
+| `**.parallel.ai` | hosted web search | block (`…0007`) | `OPENCODE_ENABLE_PARALLEL=false`, in OpenCode 2 `"websearch": "deny"` |
 | `registry.npmjs.org`, `GET` and `HEAD` | provider packages such as `@ai-sdk/openai-compatible`, installed on first use | ask (`…0008`): waits for a decision and is shown, so you learn what it is | nothing; the package is needed |
 
 Language-server downloads are switched off with
 `OPENCODE_DISABLE_LSP_DOWNLOAD`; their hosts are not catalogued, so if one ever
-appears, it waits for a decision like any other request.
+appears, it waits for a decision like any other request. OpenCode 2 runs no
+language servers at all.
 
 ### pi
 
