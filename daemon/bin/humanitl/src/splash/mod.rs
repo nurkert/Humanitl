@@ -1,5 +1,7 @@
-//! Die Ladeanimation von `humanitl go` (HUM-496): die Faust des Logos, gelb
-//! und in die Tiefe gezogen, dreht sich, solange die Wegwerf-Sitzung startet.
+//! Die Ladeanimation von `humanitl go` (HUM-496): eine geballte Faust
+//! im Gelb der Marke, der des Logos nachgebaut, dreht sich, solange die
+//! Wegwerf-Sitzung startet. Modell und Werte stehen in
+//! `assets/brand/ascii_fist.json` ([`fist`]), die Zeilen baut [`render`].
 //!
 //! # Wann sie erscheint
 //!
@@ -30,7 +32,7 @@
 //! ein Signal, und der Befehl, der sie zeigt, beendet sie, bevor er auf das
 //! Signal antwortet.
 
-mod fist;
+pub mod fist;
 pub mod render;
 
 use std::fmt::Write as _;
@@ -49,7 +51,7 @@ pub const MINIMUM: Duration = Duration::from_secs(1);
 const FRAME: Duration = Duration::from_millis(33);
 
 /// Eine volle Drehung dauert so lange.
-const TURN_SECS: f32 = 3.0;
+const TURN_SECS: f64 = 3.0;
 
 /// Größtes Bild in Zeichen; ein größeres kostet nur Bandbreite.
 const MAX_COLS: usize = 64;
@@ -90,44 +92,52 @@ pub fn remaining(started: Instant, now: Instant, minimum: Duration) -> Duration 
     minimum.saturating_sub(now.saturating_duration_since(started))
 }
 
-/// Der Drehwinkel nach `elapsed`.
+/// Wie viele Umdrehungen nach `elapsed` hinter der Faust liegen.
 #[must_use]
-pub fn angle(elapsed: Duration) -> f32 {
-    elapsed.as_secs_f32() / TURN_SECS * std::f32::consts::TAU
+pub fn turn(elapsed: Duration) -> f64 {
+    elapsed.as_secs_f64() / TURN_SECS
 }
 
 /// Ein ganzes Bild für ein Terminal mit `cols` × `rows` Zeichen: die Faust
-/// mittig, darunter die Zeile [`CAPTION`], jede Zeile an ihrem Platz.
+/// mittig, darunter die Zeile [`CAPTION`], jede Zeile an ihrem Platz. Hat
+/// das Terminal keine Zeile für die Unterschrift, fehlt sie.
+///
+/// `None`, sobald `cancel` gesetzt ist: Ein Bild, das noch gerechnet wird,
+/// wenn die Animation enden soll, wird nicht fertig und nie geschrieben.
 #[must_use]
 pub fn screen(
-    model: &render::Model,
+    model: &fist::Model,
     elapsed: Duration,
     cols: usize,
     rows: usize,
     palette: Palette,
-) -> String {
+    cancel: &AtomicBool,
+) -> Option<String> {
     let height = rows.saturating_sub(2).min(MAX_ROWS);
     let width = cols.min(MAX_COLS).min(height.saturating_mul(2).max(1));
     let top = (rows.saturating_sub(height + 2)) / 2 + 1;
     let left = cols.saturating_sub(width) / 2 + 1;
     let mut out = String::new();
-    for (index, line) in render::frame(model, angle(elapsed), width, height, palette)
+    for (index, line) in render::frame(model, turn(elapsed), width, height, palette, cancel)?
         .iter()
         .enumerate()
     {
         let _ = write!(out, "\x1b[{};{left}H{line}", top + index);
+    }
+    if top + height + 1 > rows || cols == 0 {
+        return Some(out);
     }
     let caption: String = CAPTION.chars().take(cols).collect();
     let caption_left = cols.saturating_sub(caption.chars().count()) / 2 + 1;
     let _ = write!(out, "\x1b[{};{caption_left}H", top + height + 1);
     match palette {
         Palette::TrueColor => {
-            let (r, g, b) = render::BRAND_YELLOW;
+            let (r, g, b) = model.brand();
             let _ = write!(out, "\x1b[38;2;{r};{g};{b}m{caption}\x1b[0m");
         }
         Palette::Mono => out.push_str(&caption),
     }
-    out
+    Some(out)
 }
 
 /// So lange wartet [`Splash::stop`] höchstens auf den Zeichen-Thread.
@@ -158,8 +168,9 @@ pub struct Splash {
 impl Splash {
     /// Startet die Animation auf `stderr`.
     ///
-    /// `None`, wenn sich kein Thread starten lässt; dann läuft der Start ohne
-    /// Animation, und am Terminal hat sich nichts geändert.
+    /// `None`, wenn sich kein Thread starten lässt oder das eingebettete Modell
+    /// nicht lesbar ist; dann läuft der Start ohne Animation, und am Terminal
+    /// hat sich nichts geändert.
     #[must_use]
     pub fn start(palette: Palette) -> Option<Self> {
         Self::start_on(palette, Box::new(std::io::stderr()))
@@ -172,6 +183,7 @@ impl Splash {
     /// `RESTORE` nie ein Bild, und kein Schreiben hält den Besitzer auf.
     #[must_use]
     pub fn start_on(palette: Palette, out: Box<dyn Write + Send>) -> Option<Self> {
+        let model = fist::Model::fist()?;
         let cancel = Arc::new(AtomicBool::new(false));
         let mute = Arc::new(AtomicBool::new(false));
         let (tell, done) = std::sync::mpsc::channel();
@@ -182,7 +194,7 @@ impl Splash {
                 let cancel = Arc::clone(&cancel);
                 let mute = Arc::clone(&mute);
                 move || {
-                    draw(out, &cancel, &mute, started, palette);
+                    draw(&model, out, &cancel, &mute, started, palette);
                     let _ = tell.send(());
                 }
             })
@@ -255,15 +267,16 @@ impl Drop for Splash {
 /// Der Zeichen-Thread: [`ENTER`], ein Bild je [`FRAME`], bis `cancel`
 /// gesetzt ist, dann [`RESTORE`].
 fn draw(
+    model: &fist::Model,
     mut out: Box<dyn Write + Send>,
     cancel: &AtomicBool,
     mute: &AtomicBool,
     started: Instant,
     palette: Palette,
 ) {
-    let model = render::Model::fist();
     let mut size = (0, 0);
     let mut pending = String::from(ENTER);
+    let mut entered = false;
     while !cancel.load(Ordering::SeqCst) {
         let begun = Instant::now();
         let (cols, rows) = crate::tty::window_size();
@@ -276,7 +289,10 @@ fn draw(
             pending.push_str("\x1b[2J");
             size = now;
         }
-        pending.push_str(&screen(&model, started.elapsed(), now.0, now.1, palette));
+        let Some(picture) = screen(model, started.elapsed(), now.0, now.1, palette, cancel) else {
+            break;
+        };
+        pending.push_str(&picture);
         // Ein Bild ist ein Schreiben; ein Fehler ist kein Grund, den Start
         // aufzuhalten. Nach `SIGHUP` (`Splash::abandon`) geht kein Bild mehr
         // hinaus, auch keines, das schon gebaut war (GitHub #13).
@@ -286,6 +302,7 @@ fn draw(
         let _ = out.write_all(pending.as_bytes());
         let _ = out.flush();
         pending.clear();
+        entered = true;
         let rest = FRAME.saturating_sub(begun.elapsed());
         // In kleinen Schritten schlafen, damit ein Ende nicht auf das ganze
         // Bild wartet.
@@ -296,7 +313,7 @@ fn draw(
     }
     // Wer nie ein Bild schrieb, hat auch nichts zurückzugeben; ein Terminal,
     // das es nicht mehr gibt, auch nicht.
-    if pending.is_empty() && !mute.load(Ordering::SeqCst) {
+    if entered && !mute.load(Ordering::SeqCst) {
         let _ = out.write_all(RESTORE.as_bytes());
         let _ = out.flush();
     }
@@ -307,6 +324,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use std::ffi::OsStr;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
     use super::{MINIMUM, Palette, palette, remaining, screen, wanted};
@@ -354,21 +372,75 @@ mod tests {
     /// Ein ganzes Bild ohne Farbe trägt nur Cursor-Positionen, keine Farbe.
     #[test]
     fn a_mono_screen_carries_no_colour() {
-        let model = super::render::Model::fist();
-        let out = screen(&model, Duration::ZERO, 80, 24, Palette::Mono);
+        let model = super::fist::Model::fist().expect("the embedded model");
+        let out = screen(&model, Duration::ZERO, 80, 24, Palette::Mono, &go()).unwrap();
         assert!(!out.contains("\x1b[38;"), "{out:?}");
         assert!(!out.contains("\x1b[48;"), "{out:?}");
         assert!(out.contains("starting a session with a working copy"));
-        let coloured = screen(&model, Duration::ZERO, 80, 24, Palette::TrueColor);
+        let coloured = screen(&model, Duration::ZERO, 80, 24, Palette::TrueColor, &go()).unwrap();
         assert!(coloured.contains("\x1b[38;2;"), "colour without NO_COLOR");
     }
 
     /// Auch ein winziges Terminal bringt kein Bild außerhalb des Schirms.
     #[test]
     fn a_tiny_terminal_gets_no_panic() {
-        let model = super::render::Model::fist();
-        let _ = screen(&model, Duration::from_millis(500), 3, 2, Palette::TrueColor);
-        let _ = screen(&model, Duration::from_millis(500), 0, 0, Palette::Mono);
+        let model = super::fist::Model::fist().expect("the embedded model");
+        for (cols, rows) in [(3, 2), (0, 0), (0, 1), (1, 1), (80, 1), (80, 2)] {
+            for palette in [Palette::TrueColor, Palette::Mono] {
+                let out = screen(
+                    &model,
+                    Duration::from_millis(500),
+                    cols,
+                    rows,
+                    palette,
+                    &go(),
+                )
+                .unwrap();
+                // Jede Cursor-Position liegt auf dem Schirm.
+                for at in out.split("\x1b[").skip(1) {
+                    let Some((place, _)) = at.split_once('H') else {
+                        continue;
+                    };
+                    let Some((row, col)) = place.split_once(';') else {
+                        continue;
+                    };
+                    let (row, col): (usize, usize) = (row.parse().unwrap(), col.parse().unwrap());
+                    assert!(row <= rows.max(1), "{cols}x{rows}: row {row} in {out:?}");
+                    assert!(col <= cols.max(1), "{cols}x{rows}: col {col} in {out:?}");
+                }
+                if rows < 2 {
+                    assert!(!out.contains("starting"), "{cols}x{rows}: {out:?}");
+                }
+            }
+        }
+    }
+
+    /// Ein Ende, bevor das erste Bild fertig ist, lässt das Terminal, wie es
+    /// war: kein Eintritt, also auch kein `RESTORE`.
+    #[test]
+    fn a_stop_before_the_first_picture_leaves_the_terminal_alone() {
+        let seen = Recorded::default();
+        let mut shown =
+            super::Splash::start_on(Palette::Mono, Box::new(seen.clone())).expect("a thread");
+        shown.stop();
+        let text = String::from_utf8(seen.0.lock().unwrap().clone()).unwrap();
+        assert!(
+            text.is_empty() || (text.starts_with(super::ENTER) && text.ends_with(super::RESTORE)),
+            "{text:?}"
+        );
+    }
+
+    /// Ein Ende mitten im Bild: Es wird nicht fertig gerechnet.
+    #[test]
+    fn a_cancelled_screen_is_never_finished() {
+        let model = super::fist::Model::fist().expect("the embedded model");
+        let stop = std::sync::atomic::AtomicBool::new(true);
+        assert!(screen(&model, Duration::ZERO, 80, 34, Palette::TrueColor, &stop).is_none());
+    }
+
+    /// Ein Zeichen, das nie gesetzt wird.
+    fn go() -> std::sync::atomic::AtomicBool {
+        std::sync::atomic::AtomicBool::new(false)
     }
 
     /// Ein Ziel, das alles mitschreibt.
@@ -391,10 +463,25 @@ mod tests {
     struct Paused {
         open: std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>,
         seen: Recorded,
+        tried: std::sync::Arc<AtomicBool>,
+    }
+
+    impl Paused {
+        /// Wartet, bis der Thread im ersten Schreiben hängt. Ein Bild rechnet
+        /// im Debug-Build länger als eine feste Pause, und ein Ende vor dem
+        /// ersten Bild lässt das Terminal unberührt.
+        fn until_stuck(&self) {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !self.tried.load(Ordering::SeqCst) {
+                assert!(Instant::now() < deadline, "the thread never wrote");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 
     impl std::io::Write for Paused {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.tried.store(true, Ordering::SeqCst);
             let (lock, wake) = &*self.open;
             let mut open = lock.lock().unwrap();
             while !*open {
@@ -414,7 +501,11 @@ mod tests {
         let seen = Recorded::default();
         let mut shown =
             super::Splash::start_on(Palette::Mono, Box::new(seen.clone())).expect("a thread");
-        std::thread::sleep(Duration::from_millis(80));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !String::from_utf8_lossy(&seen.0.lock().unwrap()).contains("starting") {
+            assert!(Instant::now() < deadline, "no picture was drawn");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         shown.stop();
         let text = String::from_utf8(seen.0.lock().unwrap().clone()).unwrap();
         assert!(text.starts_with(super::ENTER), "{text:?}");
@@ -430,7 +521,7 @@ mod tests {
         let paused = Paused::default();
         let mut shown =
             super::Splash::start_on(Palette::Mono, Box::new(paused.clone())).expect("a thread");
-        std::thread::sleep(Duration::from_millis(50));
+        paused.until_stuck();
         let (tell, stopped) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let begun = Instant::now();
@@ -467,7 +558,10 @@ mod tests {
         let paused = Paused::default();
         let shown =
             super::Splash::start_on(Palette::Mono, Box::new(paused.clone())).expect("a thread");
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        let waiting = paused.clone();
+        tokio::task::spawn_blocking(move || waiting.until_stuck())
+            .await
+            .unwrap();
         let mut finishing = tokio::spawn(shown.finish());
         let early = tokio::time::timeout(super::STOP_PATIENCE * 3, &mut finishing).await;
         assert!(

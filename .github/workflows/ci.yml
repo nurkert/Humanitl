@@ -305,6 +305,11 @@ jobs:
         # Part of `make check` and of the old local verify, but no CI job ran
         # it until HUM-237 made CI the only full gate. A byte comparison.
         run: make catalog-lint
+      - name: ASCII fist model matches its generator (#275)
+        # The fingers follow from the logo, the bounds from the model, and the
+        # app bundles a copy. The frames themselves are compared by the Rust
+        # and the Dart test against assets/brand/ascii_fist.frames.json.
+        run: make fist-lint
       - name: Typed errors in public signatures (HUM-063)
         # Public functions of the library crates return Diagnostic or a
         # thiserror type, never String, anyhow::Error or Box<dyn Error>. The

@@ -1,187 +1,206 @@
 #!/usr/bin/env python3
-"""Rasterise the fist of the logo for the boot animation of `humanitl go` (HUM-496).
+"""Derive the generated parts of the shared ASCII fist (HUM-496, GitHub #275).
 
-The fist in `packaging/deb/humanitl.svg` is four rounded rectangles (the
-fingers) and one path (thumb and back of the hand), in the coordinate space
-of the Font Awesome glyph, 448 x 512 units. This script samples that shape on
-a coarse grid and writes the coverage of every cell as one digit, 0 (empty)
-to 9 (full), into `daemon/bin/humanitl/src/splash/fist.rs`. The renderer
-extrudes this silhouette into a slab and uses the coverage as a smooth
-density, so the edges get a bevel instead of stairs.
+`assets/brand/ascii_fist.json` is the one source of the rotating fist: the
+splash of `humanitl go` embeds it (`daemon/bin/humanitl/src/splash/`), the app
+bundles a copy (`app/lib/core/ui/ascii_fist/`). The file holds the body of the
+fist and every tuning value by hand. Three things in it follow from something
+else, and this script writes them back into the same file:
 
-Only the standard library; run it again when the logo changes:
+* the finger primitives (`index.*`, `middle.*`, `ring.*`, `pinky.*`): placed
+  on the four finger rectangles of `packaging/deb/humanitl.svg`, shaped by the
+  block `fingers`, so the model stays on the logo;
+* `renderer.bounds`: how far the model reaches over every turn;
+* the layout of the file, one primitive per line.
+
+It also writes the copy in the Flutter asset bundle. To tune the fist, edit
+the JSON, run the script, then bless the parity frames:
 
     python3 tools/splash_fist.py
+    cd daemon && UPDATE_FIST_FRAMES=1 cargo test -p humanitl --bin humanitl splash::
 
-`--check` compares instead of writing and exits 1 on a difference.
+`--check` compares instead of writing and exits 1 on a difference. Only the
+standard library.
 """
 
 from __future__ import annotations
 
+import json
+import math
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SVG = ROOT / "packaging/deb/humanitl.svg"
-OUT = ROOT / "daemon/bin/humanitl/src/splash/fist.rs"
+MODEL = ROOT / "assets/brand/ascii_fist.json"
+COPY = ROOT / "app/assets/brand/ascii_fist.json"
 
-# Grid of the bitmap: 8 glyph units per cell, 4 x 4 samples per cell.
-X0, X1 = 24.0, 424.0
-Y0, Y1 = -8.0, 520.0
-CELL = 8.0
-SUB = 4
+FORMAT = "humanitl.ascii_fist/1"
 
+# The glyph of the logo is 448 x 512 units; 64 of them (one finger width) are
+# one unit of the model, whose origin is the centre of the glyph.
+GLYPH_W, GLYPH_H, UNIT = 448.0, 512.0, 64.0
 
-def flatten_path(d: str) -> list[tuple[float, float]]:
-    """Turns an SVG path (M, L, l, C, c, S, s, z) into a polygon."""
-    tokens = re.findall(r"[MLCSZmlcsz]|-?(?:\d+\.?\d*|\.\d+)", d)
-    points: list[tuple[float, float]] = []
-    x = y = 0.0
-    last_ctrl: tuple[float, float] | None = None
-    i = 0
-    cmd = ""
-
-    def num() -> float:
-        nonlocal i
-        value = float(tokens[i])
-        i += 1
-        return value
-
-    def cubic(p0, p1, p2, p3, steps=12):
-        for k in range(1, steps + 1):
-            t = k / steps
-            u = 1 - t
-            px = u**3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t**3 * p3[0]
-            py = u**3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t**3 * p3[1]
-            points.append((px, py))
-
-    while i < len(tokens):
-        if re.fullmatch(r"[A-Za-z]", tokens[i]):
-            cmd = tokens[i]
-            i += 1
-            if cmd in "Zz":
-                last_ctrl = None
-                continue
-        if cmd == "M":
-            x, y = num(), num()
-            points.append((x, y))
-            cmd = "L"
-            last_ctrl = None
-        elif cmd == "L":
-            x, y = num(), num()
-            points.append((x, y))
-            last_ctrl = None
-        elif cmd == "l":
-            x, y = x + num(), y + num()
-            points.append((x, y))
-            last_ctrl = None
-        elif cmd in "Cc":
-            rel = cmd == "c"
-            c1 = (num(), num())
-            c2 = (num(), num())
-            end = (num(), num())
-            if rel:
-                c1 = (x + c1[0], y + c1[1])
-                c2 = (x + c2[0], y + c2[1])
-                end = (x + end[0], y + end[1])
-            cubic((x, y), c1, c2, end)
-            last_ctrl = c2
-            x, y = end
-        elif cmd in "Ss":
-            rel = cmd == "s"
-            c1 = (2 * x - last_ctrl[0], 2 * y - last_ctrl[1]) if last_ctrl else (x, y)
-            c2 = (num(), num())
-            end = (num(), num())
-            if rel:
-                c2 = (x + c2[0], y + c2[1])
-                end = (x + end[0], y + end[1])
-            cubic((x, y), c1, c2, end)
-            last_ctrl = c2
-            x, y = end
-        else:
-            raise ValueError(f"unsupported path command {cmd!r}")
-    return points
+# The rectangles of the logo from left to right.
+FINGERS = ("index", "middle", "ring", "pinky")
 
 
-def inside_polygon(px: float, py: float, poly: list[tuple[float, float]]) -> bool:
-    """Even-odd test; the path is one simple contour, so it equals nonzero."""
-    inside = False
-    n = len(poly)
-    for k in range(n):
-        ax, ay = poly[k]
-        bx, by = poly[(k + 1) % n]
-        if (ay > py) != (by > py):
-            cross = ax + (py - ay) * (bx - ax) / (by - ay)
-            if px < cross:
-                inside = not inside
-    return inside
-
-
-def inside_rounded_rect(px, py, rect) -> bool:
-    x, y, w, h, r = rect
-    if not (x <= px <= x + w and y <= py <= y + h):
-        return False
-    cx = min(max(px, x + r), x + w - r)
-    cy = min(max(py, y + r), y + h - r)
-    return (px - cx) ** 2 + (py - cy) ** 2 <= r * r
-
-
-def shape_of(svg: str):
+def logo_fingers(svg: str) -> list[tuple[float, float, float]]:
+    """Centre x, top y and bottom y of each finger, in model units, y up."""
     group = svg.split('fill="#14161C">', 1)[1].split("</g>", 1)[0]
     rects = [
         tuple(float(v) for v in m)
         for m in re.findall(
-            r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="([\d.]+)"',
-            group,
+            r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"', group
         )
     ]
-    path = re.search(r'<path d="([^"]+)"', group).group(1)
-    return rects, flatten_path(path)
+    if len(rects) != len(FINGERS):
+        raise SystemExit(f"{SVG.name}: expected {len(FINGERS)} finger rectangles, got {len(rects)}")
+    return [
+        (
+            (x + w / 2 - GLYPH_W / 2) / UNIT,
+            (GLYPH_H / 2 - y) / UNIT,
+            (GLYPH_H / 2 - y - h) / UNIT,
+        )
+        for x, y, w, h in sorted(rects)
+    ]
 
 
-def render(svg: str) -> str:
-    rects, poly = shape_of(svg)
-    cols = int((X1 - X0) / CELL)
-    rows = int((Y1 - Y0) / CELL)
-    lines = []
-    for row in range(rows):
-        line = []
-        for col in range(cols):
-            hits = 0
-            for sy in range(SUB):
-                for sx in range(SUB):
-                    px = X0 + (col + (sx + 0.5) / SUB) * CELL
-                    py = Y0 + (row + (sy + 0.5) / SUB) * CELL
-                    if any(inside_rounded_rect(px, py, r) for r in rects) or inside_polygon(
-                        px, py, poly
-                    ):
-                        hits += 1
-            line.append(str(round(9 * hits / (SUB * SUB))))
-        lines.append("".join(line))
-    body = "\n".join(f'    "{line}",' for line in lines)
-    return (
-        "//! Die Silhouette der Faust aus dem Logo, als Bedeckung je Zelle (HUM-496).\n"
-        "//!\n"
-        "//! Erzeugt von `tools/splash_fist.py` aus `packaging/deb/humanitl.svg`; nicht\n"
-        "//! von Hand ändern. Jede Ziffer ist der Anteil der Zelle, den die Faust\n"
-        "//! bedeckt, von 0 (leer) bis 9 (voll); Zeile 0 ist oben.\n\n"
-        f"/// Breite der Silhouette in Zellen.\npub const WIDTH: usize = {cols};\n\n"
-        f"/// Höhe der Silhouette in Zellen.\npub const HEIGHT: usize = {rows};\n\n"
-        "/// Die Zeilen der Silhouette, oben zuerst.\n"
-        f"pub const ROWS: [&str; HEIGHT] = [\n{body}\n];\n"
+def finger_parts(name: str, rect: tuple[float, float, float], f: dict) -> dict[str, dict]:
+    """The five primitives of one finger, by name."""
+    r = f["radius"]
+    x = rect[0] * f["spread"]
+    top = rect[1] - r
+    knuckle = (x, top - f["knuckle_drop"], f["knuckle_z"])
+    pip = (x, top, f["front_z"])
+    dip = (x, rect[2] + r * f["curl"], f["front_z"] + f["dip_back"])
+    tip = (x, dip[1] + f["tip_up"], f["front_z"] + f["tip_back"])
+
+    def capsule(a, b, taper, blend):
+        return {"type": "capsule", "a": a, "b": b, "r": [r * t for t in taper], "blend": blend}
+
+    def ellipsoid(c, radii, blend):
+        return {"type": "ellipsoid", "c": c, "r": radii, "blend": blend}
+
+    bump = f["knuckle_r"]
+    parts = {
+        "proximal": capsule(knuckle, pip, f["proximal_taper"], f["blend"]),
+        "knuckle": ellipsoid(
+            (x, knuckle[1] + bump[1] * 0.35, knuckle[2] - 0.05), bump, f["knuckle_blend"]
+        ),
+        "middle": capsule(pip, dip, f["middle_taper"], f["joint_blend"]),
+        "distal": capsule(dip, tip, f["distal_taper"], f["joint_blend"]),
+        "pip": ellipsoid(
+            (x, pip[1] + 0.05, pip[2] - 0.05), [r * k for k in f["pip_r"]], f["joint_blend"]
+        ),
+    }
+    return {f"{name}.{part}": rounded(value) for part, value in parts.items()}
+
+
+def rounded(value):
+    """Three decimals: a thousandth of a finger width, and short numbers."""
+    if isinstance(value, dict):
+        return {k: rounded(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [rounded(v) for v in value]
+    if isinstance(value, float):
+        return round(value, 3) + 0.0
+    return value
+
+
+def support(prim: dict, d: tuple[float, float, float]) -> float:
+    """How far a primitive reaches in the unit direction `d`."""
+
+    def dot(p):
+        return sum(a * b for a, b in zip(p, d))
+
+    if prim["type"] == "capsule":
+        return max(dot(prim["a"]) + prim["r"][0], dot(prim["b"]) + prim["r"][1])
+    if prim["type"] == "ellipsoid":
+        return dot(prim["c"]) + math.sqrt(sum((r * v) ** 2 for r, v in zip(prim["r"], d)))
+    if prim["type"] == "box":
+        core = sum((h - prim["round"]) * abs(v) for h, v in zip(prim["half"], d))
+        return dot(prim["c"]) + core + prim["round"]
+    raise SystemExit(f"unknown primitive type {prim['type']!r}")
+
+
+def bounds(prims: list[dict], renderer: dict) -> dict:
+    """The reach over every turn, so the fist neither pulses nor clips.
+
+    A smooth union stands out by at most a quarter of its blend. `reach_y` is
+    measured on the tilted model; at the bottom it ends where the forearm has
+    faded out.
+    """
+    swell = max(p["blend"] for p in prims) / 4
+    sin, cos = math.sin(renderer["tilt"]), math.cos(renderer["tilt"])
+    turn = [math.radians(a) for a in range(0, 360, 5)]
+    flat = max(support(p, (math.sin(a), 0.0, math.cos(a))) for p in prims for a in turn) + swell
+    top = max(support(p, (sin * math.sin(a), cos, sin * math.cos(a))) for p in prims for a in turn)
+    fade = renderer["fade_y"][0]
+    arm = max(
+        support(p, (math.sin(a), 0.0, math.cos(a)))
+        for p in prims
+        for a in turn
+        if support(p, (0.0, -1.0, 0.0)) > -fade
+    )
+    return rounded(
+        {
+            "reach_x": flat,
+            "reach_y": [fade * cos - arm * sin, top + swell],
+        }
     )
 
 
+def derive(model: dict, svg: str) -> dict:
+    """The model with its derived parts written anew."""
+    if model.get("format") != FORMAT:
+        raise SystemExit(f"{MODEL.name}: format is not {FORMAT}")
+    fresh: dict[str, dict] = {}
+    for name, rect in zip(FINGERS, logo_fingers(svg)):
+        fresh.update(finger_parts(name, rect, model["fingers"]))
+    prims = []
+    for prim in model["primitives"]:
+        if prim["name"].split(".", 1)[0] in FINGERS and prim["name"] in fresh:
+            prim = {"name": prim["name"], **fresh.pop(prim["name"])}
+        prims.append(prim)
+    if fresh:
+        raise SystemExit(f"{MODEL.name}: primitives is missing {', '.join(fresh)}")
+    renderer = {**model["renderer"], "bounds": bounds(prims, model["renderer"])}
+    return {**model, "renderer": renderer, "primitives": prims}
+
+
+def layout(value, depth: int = 0) -> str:
+    """JSON with one key per line; a list or a primitive stays on its line."""
+    pad = " " * (depth + 1)
+    if isinstance(value, dict) and "type" not in value:
+        rows = [f"{pad}{json.dumps(k)}: {layout(v, depth + 1)}" for k, v in value.items()]
+        return "{\n" + ",\n".join(rows) + "\n" + " " * depth + "}"
+    if isinstance(value, list) and value and isinstance(value[0], dict):
+        rows = [pad + layout(v, depth + 1) for v in value]
+        return "[\n" + ",\n".join(rows) + "\n" + " " * depth + "]"
+    return json.dumps(value, ensure_ascii=False)
+
+
 def main() -> int:
-    text = render(SVG.read_text(encoding="utf-8"))
+    source = MODEL.read_text(encoding="utf-8")
+    text = layout(derive(json.loads(source), SVG.read_text(encoding="utf-8"))) + "\n"
+    stale = [
+        path
+        for path in (MODEL, COPY)
+        if not path.exists() or path.read_text(encoding="utf-8") != text
+    ]
     if "--check" in sys.argv[1:]:
-        if OUT.read_text(encoding="utf-8") != text:
-            print(f"{OUT.relative_to(ROOT)} is stale; run python3 tools/splash_fist.py")
-            return 1
-        return 0
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(text, encoding="utf-8")
+        for path in stale:
+            print(
+                f"{path.relative_to(ROOT)} is stale; run python3 tools/splash_fist.py",
+                file=sys.stderr,
+            )
+        return 1 if stale else 0
+    for path in stale:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        print(f"wrote {path.relative_to(ROOT)}")
     return 0
 
 

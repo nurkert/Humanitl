@@ -935,6 +935,36 @@ that shows original and pseudonym side by side; 0.1 has no such hover.
 
 ![Editor with replaced spans](img/design-diff-glow.png)
 
+### ASCII fist
+
+The raised fist of the logo as a lit body made of glyphs, turning on its own
+axis. `humanitl go` shows it while a session starts; the app has it as the
+widget `AsciiFist` (`app/lib/core/ui/ascii_fist/`), meant as a quiet
+background at low opacity, never as a progress indicator.
+
+`assets/brand/ascii_fist.json` is its one brand source: the bodies, the tilt,
+the light, the glyph ramp and the colour stops around the brand yellow. The
+command line embeds the file and the app bundles a copy of it, so no number of
+the fist stands in code. To change it, edit the file and run:
+
+```sh
+python3 tools/splash_fist.py   # fingers from the logo, bounds, the app's copy
+cd daemon && UPDATE_FIST_FRAMES=1 cargo test -p humanitl --bin humanitl splash::
+```
+
+The first line derives what follows from the logo
+(`packaging/deb/humanitl.svg`) and from the model; `make fist-lint` fails when
+that is out of date. The second writes `assets/brand/ascii_fist.frames.json`,
+the pictures both renderers must draw to the last bit: after it the Dart test
+`app/test/core/ui/ascii_fist_test.dart` has to pass unchanged.
+
+In the app the fist stands still under reduced motion and stops while its
+window is hidden or its section is out of sight. It fills the box its parent
+gives it; a side the parent leaves unbounded gets the natural size of eight
+logical pixels per column. The pictures it keeps are bounded
+(`AsciiFist.maxCachedCells`), and a model or a picture that fails leaves it
+empty rather than breaking the screen around it.
+
 ## Language
 
 English is the source language, German is first-class from day one. Every UI

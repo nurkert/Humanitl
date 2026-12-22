@@ -32,6 +32,10 @@ sums everything up.
   `website/public/apple-touch-icon.png` is rendered from it, and
   `website/src/components/Logo.astro` draws the same paths (HUM-333); each
   carries the attribution above.
+- **The ASCII fist:** `assets/brand/ascii_fist.json` (its copy in
+  `app/assets/brand/`) places the fingers of a new three-dimensional model on
+  those of this icon, so it follows the same source with the attribution
+  above.
 
 ## Described elsewhere
 

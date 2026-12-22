@@ -191,6 +191,9 @@ expect rust_deleted_mac_file --base "$base" rust_gone -- macos=true
 # proto/ betrifft Daemon und App.
 change proto proto/humanitl.proto 'syntax = "proto3"; // x'
 expect proto --base "$base" proto -- area-rust=true area-app=true rust-check=true goldens=true macos=false
+# assets/ ebenso: Splash und App zeichnen dieselbe Faust (GitHub #275).
+change brand assets/brand/ascii_fist.json '{}'
+expect brand --base "$base" brand -- full=false area-rust=true area-app=true rust-test=true flutter-analyze-test=true macos=false
 
 # Pipeline und Unbekanntes: alles.
 change tools tools/x.sh 'echo 2'
