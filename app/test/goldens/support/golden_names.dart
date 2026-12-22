@@ -228,4 +228,7 @@ const List<String> goldenNames = <String>[
   // GitHub #268: der vierte Bildschirm mit einem Code, den der Agent
   // ablehnte, mit Grund und nächstem Schritt.
   'onboarding_install_code_rejected_1000',
+  // GitHub #289: die Doctor-Liste mit zwei `ok`-Zeilen, die einen Hinweis
+  // tragen, leise, ohne Knopf, neben einer Warnung mit ihrem.
+  'setup_doctor_notice',
 ];

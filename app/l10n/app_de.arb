@@ -2501,5 +2501,6 @@
   "agentSignInRejectedUnknown": "{agent} hat den Code nicht genommen.",
   "agentSignInRejectedPasteAgain": "Kopiere den ganzen Code und füge ihn erneut ein.",
   "agentSignInRejectedNewSignIn": "Starte eine neue Anmeldung und kopiere den ganzen neuen Code.",
-  "agentInstallProgramsFix": "Installiere die fehlenden Programme mit diesem Befehl und versuche es dann erneut."
+  "agentInstallProgramsFix": "Installiere die fehlenden Programme mit diesem Befehl und versuche es dann erneut.",
+  "doctorNoticeUnknownTitle": "Hinweis des Hintergrunddienstes"
 }

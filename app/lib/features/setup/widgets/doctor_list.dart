@@ -3,7 +3,8 @@
 ///
 /// The daemon answers `Doctor()` with one line per precondition, in display
 /// order, each with a status, the evidence it measured and -- for every line
-/// that is not green -- a finding with cause and proposal. This widget draws
+/// that is not green -- a finding with cause and proposal; a green line can
+/// carry a notice (see below). This widget draws
 /// that list and nothing else. It sorts nothing, hides nothing and judges
 /// nothing: a line this build does not know by name keeps its identifier as
 /// its heading and stays in the list, because a daemon that grew a twelfth
@@ -13,11 +14,23 @@
 /// do not reach this widget. Which two those are, and therefore how many lines
 /// the heading over this list promises, is decided in one place:
 /// `machineLines` in `providers/setup_provider.dart`.
+///
+/// # A notice is not a finding
+///
+/// Since GitHub #265 an `ok` line can carry a finding of severity `info`: a
+/// notice about something that needs nothing from the person, such as a
+/// program missing only for an agent nobody chose. Such a line keeps its
+/// green mark and gets no fix -- an install command for an agent nobody uses
+/// would be an invitation to do something pointless. Its reason stands under
+/// the evidence in quiet grey, the daemon's own sentence behind "Details"
+/// (GitHub #289).
 library;
 
 import 'package:flutter/widgets.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ui/details_disclosure.dart';
+import '../../../core/ui/diagnostic_reason_text.dart';
 import '../../../core/ui/fix_control.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
@@ -115,11 +128,20 @@ class _DoctorRow extends StatelessWidget {
               ),
             ],
           ),
-          // Nur ein Vorschlag, keine ganze Karte: Elf Karten untereinander
-          // wären elfmal dasselbe Gerüst um je einen Satz. Der Grund steht im
-          // Beleg darüber, und der Vorschlag ist das, was jemand anfassen kann
-          // (`docs/UX.md` 4.4).
-          if (diagnostic?.fix != null)
+          // Ein Hinweis auf einer grünen Zeile zeigt seinen Grund leise und
+          // keinen Vorschlag (#289). Ein Befund sonst nur seinen Vorschlag,
+          // keine ganze Karte: Elf Karten untereinander wären elfmal dasselbe
+          // Gerüst um je einen Satz. Sein Grund steht im Beleg darüber, und
+          // der Vorschlag ist das, was jemand anfassen kann (`docs/UX.md` 4.4).
+          if (diagnostic != null && check.isNotice)
+            Padding(
+              padding: EdgeInsets.only(
+                left: SetupMark.size + tokens.spacing.x2,
+                top: tokens.spacing.x1,
+              ),
+              child: _Notice(id: check.id, diagnostic: diagnostic),
+            )
+          else if (diagnostic?.fix != null)
             Padding(
               padding: EdgeInsets.only(
                 left: SetupMark.size + tokens.spacing.x2,
@@ -137,4 +159,49 @@ class _DoctorRow extends StatelessWidget {
 
   /// Width of the heading column, so eleven headings line up.
   static const double headingWidth = 120;
+}
+
+/// The reason of a notice on an `ok` line: the title of its finding in the
+/// person's language, in the grey of secondary text, and the rest behind a
+/// quiet "Details". No fix, no colour of a warning (GitHub #289).
+///
+/// Keys: the title is `doctor-notice-<id>`, toggle and opened text follow
+/// [DetailsDisclosure] with that key as their prefix.
+class _Notice extends StatelessWidget {
+  const _Notice({required this.id, required this.diagnostic});
+
+  final String id;
+
+  final Diagnostic diagnostic;
+
+  @override
+  Widget build(BuildContext context) {
+    final HTokens tokens = HTheme.of(context);
+    final AppLocalizations l10n = context.l10n;
+    final DiagnosticReasonText text = DiagnosticReasonText.of(diagnostic, l10n);
+    // Ein Code, den diese Version nicht kennt, bekäme den Titel eines
+    // gescheiterten Schritts; neben einer grünen Marke wäre das falsch.
+    final bool known = diagnosticTexts(l10n, diagnostic.code) != null;
+    final String title = known ? text.title : l10n.doctorNoticeUnknownTitle;
+    // Der eigene Satz des Daemons sagt, was genau fehlt; ohne ihn steht der
+    // allgemeine Grund des Codes hinter „Details".
+    final String more = text.sentence ?? text.cause;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          title,
+          key: Key('doctor-notice-$id'),
+          // `fg1`, nicht `fg2`: leise, aber mit 4,5:1 lesbar (`docs/UX.md` 6).
+          style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+        ),
+        if (more.isNotEmpty)
+          DetailsDisclosure(
+            keyPrefix: 'doctor-notice-$id',
+            lines: <String>[more],
+          ),
+      ],
+    );
+  }
 }

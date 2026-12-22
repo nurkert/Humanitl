@@ -272,7 +272,7 @@ class FakeDaemonClient
   static const Diagnostic defaultReloadReport = Diagnostic(
     code: DiagnosticCodes.rulesReloaded,
     severity: Severity.info,
-    title: 'Rule set reloaded',
+    title: 'Rules reloaded',
     why: 'rules.yaml reloaded: 0 added, 0 changed, 0 removed',
   );
 
@@ -282,7 +282,7 @@ class FakeDaemonClient
   static const Diagnostic brokenFileReport = Diagnostic(
     code: DiagnosticCodes.rulesFileInvalid,
     severity: Severity.error,
-    title: 'Rule file invalid',
+    title: 'Invalid rules file',
     why:
         'rules[2].match.host (line 12): host pattern "*npmjs.org" is '
         'invalid: a wildcard must be a whole label',
@@ -1432,7 +1432,14 @@ class FakeDaemonClient
             Diagnostic(
               code: _isolationCodeOf(result.check),
               severity: Severity.blocking,
-              title: 'Isolation check failed',
+              title: switch (result.check) {
+                IsolationCheck.noNetworkInterface =>
+                  'Isolation check 1: a network interface exists',
+                IsolationCheck.singleSocket =>
+                  'Isolation check 2: more than one socket',
+                IsolationCheck.seccompActive =>
+                  'Isolation check 3: seccomp not in effect',
+              },
               why:
                   '${result.check.name}: ${result.evidence} '
                   '(no finding came with it)',
@@ -1743,7 +1750,7 @@ class FakeDaemonClient
         Diagnostic(
           code: 'LLM_007',
           severity: Severity.blocking,
-          title: 'LLM-Endpunkt unbrauchbar',
+          title: 'LLM endpoint is not a readable HTTP address',
           why:
               'llm.endpoint must be an absolute http or https URL with a host; '
               '"$endpoint" is not one',
@@ -1778,7 +1785,7 @@ class FakeDaemonClient
           Diagnostic(
             code: 'LLM_006',
             severity: Severity.info,
-            title: 'LLM-Endpunkt nicht im privaten Netz',
+            title: 'LLM endpoint is not on a private network',
             why:
                 '$endpoint is not on a private network. Traffic to this '
                 'address bypasses the queue, so only put a machine you '
@@ -1806,7 +1813,7 @@ class FakeDaemonClient
         Diagnostic(
           code: 'LLM_008',
           severity: Severity.error,
-          title: 'Die Suche im Netz kann nicht stattfinden',
+          title: 'The network search cannot run',
           why:
               '$subnet is wider than the /24 this search stays in: it would be '
               'connection attempts into a network that may not be yours',
@@ -2290,7 +2297,7 @@ class FakeDaemonClient
     return Diagnostic(
       code: DiagnosticCodes.sendRefused,
       severity: Severity.blocking,
-      title: 'Bestätigtes Geheimnis gesperrt',
+      title: 'Confirmed secret locked',
       why:
           'the request carries a checksum-confirmed ${secret.kind} in the '
           '${secret.location.name} and hold.hard_block_checksum_secrets is '
@@ -2605,7 +2612,7 @@ class FakeDaemonClient
           diagnostic: const Diagnostic(
             code: 'TLS_001',
             severity: Severity.warning,
-            title: 'CA nicht vertraut',
+            title: 'Client refused the Humanitl CA',
             why: 'curl in the sandbox does not trust the Humanitl CA yet',
             fix: FixAction.setEnv(
               key: 'CURL_CA_BUNDLE',
@@ -3356,7 +3363,7 @@ class FakeDaemonClient
         Diagnostic(
           code: DiagnosticCodes.capabilityUnavailable,
           severity: Severity.error,
-          title: 'No running session',
+          title: 'Not available in this background service',
           why: 'no session runs that a further shell could join',
         ),
       );
@@ -3366,7 +3373,7 @@ class FakeDaemonClient
         Diagnostic(
           code: DiagnosticCodes.terminalUnavailable,
           severity: Severity.error,
-          title: 'No further shell',
+          title: 'Sandbox terminal not reachable',
           why:
               'four further shells already run in this sandbox; end one '
               'of them with exit, then open a new one',
@@ -3425,7 +3432,7 @@ class FakeDaemonClient
           Diagnostic(
             code: DiagnosticCodes.capabilityUnavailable,
             severity: Severity.error,
-            title: 'No such shell',
+            title: 'Not available in this background service',
             why: otherSandbox
                 ? 'the sandbox ${open.sandboxId} does not run'
                 : 'no further shell lives under the id ${open.shellId}',
@@ -5341,7 +5348,7 @@ DoctorReport fakeDoctorUnmeasured() => DoctorReport(
         diagnostic: Diagnostic(
           code: DiagnosticCodes.doctorNotPerformed,
           severity: Severity.warning,
-          title: 'Prüfung nicht durchführbar',
+          title: 'Check could not run',
           why: 'the check $id could not be performed: $fakeNothingMeasured',
           fix: const FixAction.copyCommand(command: 'humanitl doctor'),
         ),
@@ -5383,7 +5390,7 @@ DoctorReport fakeDoctorFailing({String failing = DoctorCheckId.bwrap}) =>
               diagnostic: Diagnostic(
                 code: 'DOCTOR_001',
                 severity: Severity.blocking,
-                title: 'bubblewrap fehlt oder ist zu alt',
+                title: 'Sandbox tool missing or too old',
                 why:
                     '$fakeNothingMeasured: the played machine has no usable '
                     '$failing',
@@ -5602,7 +5609,7 @@ Diagnostic fakeAuditBrokenDiagnostic({
   return Diagnostic(
     code: DiagnosticCodes.auditChainBroken,
     severity: Severity.error,
-    title: 'Manipulationserkennbares Protokoll gebrochen',
+    title: 'Tamper-evident log broken',
     why: '$path: $detail; $held records before it hold',
     // Der Aufruf von `date` gehört der Shell, nicht Dart: Der Backslash hält
     // ihn aus der Interpolation heraus, der Pfad geht durch sie hindurch.
