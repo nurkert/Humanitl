@@ -423,10 +423,11 @@ pub fn refused(
 pub struct DoctorLine {
     /// What was found, in one line.
     pub evidence: String,
-    /// `AGENT_021` as a warning when a program is missing, `DOCTOR_012`
-    /// when nothing could be looked at ([`unmeasured`]); `None` when all are
-    /// there or nothing is to check.
-    pub warning: Option<Diagnostic>,
+    /// `AGENT_021` when a program is missing, a warning where a chosen agent
+    /// that is not installed yet needs it and else a notice (GitHub #265);
+    /// `DOCTOR_012` as a warning when nothing could be looked at
+    /// ([`unmeasured`]); `None` when all are there or nothing is to check.
+    pub finding: Option<Diagnostic>,
 }
 
 /// Why the line is "not measured" where the run's sandbox does not start
@@ -446,7 +447,7 @@ pub fn unmeasured(why: &str, fix: Option<FixAction>) -> DoctorLine {
     ));
     DoctorLine {
         evidence: format!("{}: {why}", crate::doctor::NOT_MEASURED),
-        warning: Some(
+        finding: Some(
             match fix {
                 Some(fix) => found.fix(fix),
                 None => found,
@@ -456,21 +457,40 @@ pub fn unmeasured(why: &str, fix: Option<FixAction>) -> DoctorLine {
     }
 }
 
+/// What a missing program means for one agent in the doctor's line
+/// (GitHub #265).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stake {
+    /// Chosen by the person, to come from the isolated installation and not
+    /// installed there yet: a missing program stops the install they need.
+    Needed,
+    /// Neither chosen nor installed: an install the person may start later.
+    Optional,
+    /// Installed in isolation already: only an update needs the programs.
+    Installed,
+}
+
 /// Looks up the host programs of every agent in `agents` that installs on
 /// `platform`, and `gpg` as `gpg` says ([`super::verify::host_gpg`]).
 ///
-/// A warning, never a failure: no start of a session depends on these
-/// programs, only an install or update in isolation. Under macOS there is
-/// nothing to check: install runs are refused there (`AGENT_015`). Where
-/// `search` cannot measure ([`HostSearch::measures`]) the line says so
+/// Never a failure: no start of a session depends on these programs, only
+/// an install or update in isolation. Under macOS there is nothing to
+/// check: install runs are refused there (`AGENT_015`). Where `search`
+/// cannot measure ([`HostSearch::measures`]) the line says so
 /// ([`NOT_FROM_HOST`]) unless `gpg` is missing, which is then the finding.
 ///
 /// A missing program names only the agents whose recipe needs it (GitHub
 /// #267). Programs that the same agents need stand together; where the
 /// missing programs concern different agents, each group says which.
+///
+/// Which agents the finding names, and how loud it is, follows their
+/// [`Stake`] (GitHub #265): where a [`Stake::Needed`] agent misses a
+/// program, a warning that names only such agents; otherwise a notice
+/// (`Severity::Info`) that names the agents not installed yet, or, where
+/// only installed agents miss one, those for their update.
 #[must_use]
 pub fn doctor_line(
-    agents: &[KnownAgent],
+    agents: &[(KnownAgent, Stake)],
     platform: Option<HostPlatform>,
     search: &HostSearch,
     gpg: Option<&Path>,
@@ -480,15 +500,15 @@ pub fn doctor_line(
         return DoctorLine {
             evidence: "not needed on macOS: agents are not installed in isolation there yet"
                 .to_owned(),
-            warning: None,
+            finding: None,
         };
     }
     let mut names: Vec<&str> = Vec::new();
     let mut needed: Vec<&'static str> = Vec::new();
     // Every missing program with the agents that need it, in the order the
     // programs were first found missing.
-    let mut missing: Vec<(&'static str, Vec<&str>)> = Vec::new();
-    for agent in agents {
+    let mut missing: Vec<(&'static str, Vec<(&str, Stake)>)> = Vec::new();
+    for (agent, stake) in agents {
         // The path an install takes by default (GitHub #202): the verified
         // recipe, or the vendor's installer where there is none.
         let Some(install) = agent
@@ -526,15 +546,15 @@ pub fn doctor_line(
         }
         for program in search.missing(&install, vendor, gpg) {
             match missing.iter_mut().find(|(known, _)| *known == program) {
-                Some((_, by)) => by.push(agent.display_name),
-                None => missing.push((program, vec![agent.display_name])),
+                Some((_, by)) => by.push((agent.display_name, *stake)),
+                None => missing.push((program, vec![(agent.display_name, *stake)])),
             }
         }
     }
     if names.is_empty() {
         return DoctorLine {
             evidence: "no agent has a recipe for installing in isolation on this system".to_owned(),
-            warning: None,
+            finding: None,
         };
     }
     if missing.is_empty() && !search.measures() {
@@ -547,20 +567,48 @@ pub fn doctor_line(
                 needed.join(", "),
                 names.join(", ")
             ),
-            warning: None,
+            finding: None,
         };
     }
-    missing_line(&missing, search, installer)
+    // The loudest stake decides, and only its agents are named; `missing`
+    // holds at least one agent here, so the fallback is never taken.
+    let stake = [Stake::Needed, Stake::Optional, Stake::Installed]
+        .into_iter()
+        .find(|stake| {
+            missing
+                .iter()
+                .any(|(_, by)| by.iter().any(|(_, of)| of == stake))
+        })
+        .unwrap_or(Stake::Needed);
+    let concerned: Vec<(&'static str, Vec<&str>)> = missing
+        .iter()
+        .filter_map(|(program, by)| {
+            let agents: Vec<&str> = by
+                .iter()
+                .filter(|(_, of)| *of == stake)
+                .map(|(name, _)| *name)
+                .collect();
+            (!agents.is_empty()).then_some((*program, agents))
+        })
+        .collect();
+    missing_line(&concerned, search, installer, stake)
 }
 
 /// The line when programs are missing: each group of programs with the
 /// agents that need them ([`missing_by_agents`]), and `AGENT_021` with the
-/// install command of all of them.
+/// install command of all of them; a warning for [`Stake::Needed`], else a
+/// notice.
 fn missing_line(
     missing: &[(&'static str, Vec<&str>)],
     search: &HostSearch,
     installer: Option<Installer>,
+    stake: Stake,
 ) -> DoctorLine {
+    let (verb, severity) = match stake {
+        Stake::Needed => ("installing", Severity::Warning),
+        Stake::Optional => ("installing", Severity::Info),
+        Stake::Installed => ("updating", Severity::Info),
+    };
     let programs: Vec<&'static str> = missing.iter().map(|(program, _)| *program).collect();
     let concerned = missing_by_agents(missing);
     DoctorLine {
@@ -568,23 +616,23 @@ fn missing_line(
             .iter()
             .map(|(programs, agents)| {
                 format!(
-                    "{} missing for installing {} in isolation",
+                    "{} missing for {verb} {} in isolation",
                     programs.join(", "),
                     agents.join(", ")
                 )
             })
             .collect::<Vec<_>>()
             .join("; "),
-        warning: Some(refused(
+        finding: Some(refused(
             &listing(
                 &concerned
                     .iter()
                     .map(|(programs, agents)| {
                         if concerned.len() == 1 {
-                            format!("installing {} in isolation", agents.join(", "))
+                            format!("{verb} {} in isolation", agents.join(", "))
                         } else {
                             format!(
-                                "installing {} in isolation ({})",
+                                "{verb} {} in isolation ({})",
                                 agents.join(", "),
                                 programs.join(", ")
                             )
@@ -595,7 +643,7 @@ fn missing_line(
             &programs,
             search,
             installer,
-            Severity::Warning,
+            severity,
         )),
     }
 }
@@ -1028,7 +1076,7 @@ mod tests {
             ..CLAUDE_INSTALL
         });
         let line = doctor_line(
-            &[signed],
+            &[(signed, Stake::Needed)],
             Some(HostPlatform::LinuxX64),
             &search,
             None,
@@ -1038,7 +1086,7 @@ mod tests {
             line.evidence,
             "curl, gpg missing for installing Stand-in in isolation"
         );
-        let warning = line.warning.unwrap();
+        let warning = line.finding.unwrap();
         assert_eq!(warning.code, AGENT_021);
         assert_eq!(warning.severity, Severity::Warning);
         assert_eq!(
@@ -1053,7 +1101,7 @@ mod tests {
             ..CLAUDE_INSTALL
         });
         let line = doctor_line(
-            &[fine],
+            &[(fine, Stake::Needed)],
             Some(HostPlatform::LinuxX64),
             &search,
             Some(Path::new("/usr/bin/gpg")),
@@ -1063,14 +1111,14 @@ mod tests {
             line.evidence,
             "present, gpg found for installing Stand-in in isolation"
         );
-        assert_eq!(line.warning, None);
+        assert_eq!(line.finding, None);
 
         // No recipe for this platform, or no agent at all: nothing to check.
         for line in [
-            doctor_line(&[fine], None, &search, None, None),
+            doctor_line(&[(fine, Stake::Needed)], None, &search, None, None),
             doctor_line(&[], Some(HostPlatform::LinuxX64), &search, None, None),
         ] {
-            assert_eq!(line.warning, None);
+            assert_eq!(line.finding, None);
             assert!(
                 line.evidence.starts_with("no agent has a recipe"),
                 "{}",
@@ -1141,7 +1189,7 @@ mod tests {
             ..known_agents()[0]
         };
         let line = doctor_line(
-            &[needy],
+            &[(needy, Stake::Needed)],
             Some(HostPlatform::LinuxX64),
             &elsewhere,
             Some(Path::new("/usr/bin/gpg")),
@@ -1152,7 +1200,7 @@ mod tests {
             format!("{}: {NOT_FROM_HOST}", crate::doctor::NOT_MEASURED)
         );
         assert!(line.evidence.starts_with("not measured: "));
-        let warning = line.warning.expect("not measured is never an OK");
+        let warning = line.finding.expect("not measured is never an OK");
         assert_eq!(warning.code, DOCTOR_012);
         assert_eq!(warning.severity, Severity::Warning);
         assert!(warning.why.contains(NOT_FROM_HOST), "{}", warning.why);
@@ -1161,7 +1209,7 @@ mod tests {
         // Without gpg the line names it: that check does not depend on
         // what the sandbox starts from.
         let line = doctor_line(
-            &[needy],
+            &[(needy, Stake::Needed)],
             Some(HostPlatform::LinuxX64),
             &elsewhere,
             None,
@@ -1171,7 +1219,7 @@ mod tests {
             line.evidence,
             "gpg missing for installing Stand-in in isolation"
         );
-        let warning = line.warning.unwrap();
+        let warning = line.finding.unwrap();
         assert_eq!(warning.code, AGENT_021);
         assert_eq!(
             warning.fix,
@@ -1375,10 +1423,10 @@ mod tests {
                 ..known_agents()[0]
             };
         let agents = [
-            stand_in("Node1", NODE, false),
-            stand_in("Fine", PRESENT, false),
-            stand_in("Signed", PRESENT, true),
-            stand_in("Node2", NODE, false),
+            (stand_in("Node1", NODE, false), Stake::Needed),
+            (stand_in("Fine", PRESENT, false), Stake::Needed),
+            (stand_in("Signed", PRESENT, true), Stake::Needed),
+            (stand_in("Node2", NODE, false), Stake::Needed),
         ];
         let line = doctor_line(
             &agents,
@@ -1392,7 +1440,7 @@ mod tests {
             "npm, node missing for installing Node1, Node2 in isolation; gpg missing for \
              installing Signed in isolation"
         );
-        let warning = line.warning.unwrap();
+        let warning = line.finding.unwrap();
         assert_eq!(warning.code, AGENT_021);
         assert_eq!(
             warning.fix,
@@ -1421,7 +1469,7 @@ mod tests {
             line.evidence,
             "npm, node missing for installing Node1, Node2 in isolation"
         );
-        let warning = line.warning.unwrap();
+        let warning = line.finding.unwrap();
         assert!(
             warning
                 .why
@@ -1433,6 +1481,88 @@ mod tests {
             warning.fix,
             Some(FixAction::CopyCommand("brew install node".to_owned()))
         );
+    }
+
+    /// GitHub #265: `AGENT_021` warns only where an agent that the person
+    /// chose and that is not installed yet needs the missing program, and
+    /// it names only such agents. Without one it is a notice (`Info`) that
+    /// names the agents not installed yet; where only installed agents miss
+    /// a program, it names those for their update.
+    ///
+    /// Mutation proof: with `Severity::Warning` for every stake in
+    /// `missing_line` the second case is a warning and this fails; without
+    /// the filter on the deciding stake in `doctor_line` the first case names
+    /// `Other` and this fails.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn the_finding_follows_the_stake_of_the_agents() {
+        use crate::agent::depot::recipe::DepotRecipe;
+        const NODE: &[HostProgram] = &[HostProgram::always("present"), HostProgram::always("npm")];
+        let (_dir, search) = host();
+        let base = known_agents()
+            .iter()
+            .find_map(|agent| agent.recipe)
+            .expect("a known agent has a recipe");
+        let stand_in = |name: &'static str| KnownAgent {
+            id: name,
+            display_name: name,
+            recipe: Some(DepotRecipe {
+                install: Some(InstallRecipe {
+                    host_programs: NODE,
+                    signature: None,
+                    ..CLAUDE_INSTALL
+                }),
+                ..base
+            }),
+            ..known_agents()[0]
+        };
+        let line = |agents: &[(KnownAgent, Stake)]| {
+            doctor_line(
+                agents,
+                Some(HostPlatform::LinuxX64),
+                &search,
+                Some(Path::new("/usr/bin/gpg")),
+                Some(PackageManager::Apt.into()),
+            )
+        };
+
+        let chosen = line(&[
+            (stand_in("Chosen"), Stake::Needed),
+            (stand_in("Other"), Stake::Optional),
+            (stand_in("Done"), Stake::Installed),
+        ]);
+        assert_eq!(
+            chosen.evidence,
+            "npm missing for installing Chosen in isolation"
+        );
+        let found = chosen.finding.unwrap();
+        assert_eq!(found.code, AGENT_021);
+        assert_eq!(found.severity, Severity::Warning);
+        assert!(!found.why.contains("Other"), "{}", found.why);
+        assert!(!found.why.contains("Done"), "{}", found.why);
+
+        let unchosen = line(&[
+            (stand_in("Other"), Stake::Optional),
+            (stand_in("Done"), Stake::Installed),
+        ]);
+        assert_eq!(
+            unchosen.evidence,
+            "npm missing for installing Other in isolation"
+        );
+        let found = unchosen.finding.unwrap();
+        assert_eq!(found.severity, Severity::Info);
+        assert!(!found.why.contains("Done"), "{}", found.why);
+        assert_eq!(
+            found.fix,
+            Some(FixAction::CopyCommand("sudo apt install npm".to_owned()))
+        );
+
+        let installed = line(&[(stand_in("Done"), Stake::Installed)]);
+        assert_eq!(
+            installed.evidence,
+            "npm missing for updating Done in isolation"
+        );
+        assert_eq!(installed.finding.unwrap().severity, Severity::Info);
     }
 
     #[test]

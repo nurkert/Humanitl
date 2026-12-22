@@ -652,9 +652,14 @@ async fn doctor_reports_every_check_and_measures_no_network() {
             check.id
         );
         if status == v1::CheckStatus::Ok {
+            // Eine grüne Zeile trägt höchstens einen Hinweis (GitHub #265),
+            // etwa für einen Agenten, den niemand gewählt hat.
             assert!(
-                check.diagnostic.is_none(),
-                "{} is green and still carries a finding",
+                check
+                    .diagnostic
+                    .as_ref()
+                    .is_none_or(|found| found.severity == v1::Severity::Info as i32),
+                "{} is green and still carries a finding above a notice",
                 check.id
             );
             continue;
@@ -673,16 +678,27 @@ async fn doctor_reports_every_check_and_measures_no_network() {
         .iter()
         .find(|check| check.id == "llm")
         .expect("the llm line");
-    assert_eq!(llm.status, v1::CheckStatus::Warn as i32);
     let code = llm
         .diagnostic
         .as_ref()
         .map(|diagnostic| diagnostic.code.clone())
         .unwrap_or_default();
-    assert!(
-        code == "DOCTOR_013" || code == "DOCTOR_008",
-        "the daemon never contacts the endpoint on its own, it says so: {code}"
-    );
+    // Ohne Endpunkt ist die Zeile grün, wenn der Agent der Vorgabe seinen
+    // eigenen Anbieter hat (GitHub #265); das hängt vom Rechner ab, auf dem
+    // der Test läuft. Angesprochen wird der Endpunkt nie.
+    if llm.status == v1::CheckStatus::Ok as i32 {
+        assert!(
+            llm.evidence.contains("own provider"),
+            "a green llm line without a probe names the agent's own provider: {}",
+            llm.evidence
+        );
+    } else {
+        assert_eq!(llm.status, v1::CheckStatus::Warn as i32);
+        assert!(
+            code == "DOCTOR_013" || code == "DOCTOR_008",
+            "the daemon never contacts the endpoint on its own, it says so: {code}"
+        );
+    }
 
     let line = report
         .checks

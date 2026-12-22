@@ -308,7 +308,8 @@ fn the_doctor_has_a_line_per_depot_agent() {
     config.agents.claude.source = Some(AgentSource::Depot);
     config.agents.codex.source = Some(AgentSource::Depot);
     let mut report = v1::DoctorReport::default();
-    insert_doctor_lines(&mut report, &paths, &config, &SourceLock::none());
+    let chosen = chosen_in(&paths, &config);
+    insert_doctor_lines(&mut report, &paths, &config, &SourceLock::none(), &chosen);
     let ids: Vec<&str> = report
         .checks
         .iter()
@@ -324,6 +325,70 @@ fn the_doctor_has_a_line_per_depot_agent() {
     );
     assert_eq!(report.checks[0].status, v1::CheckStatus::Warn as i32);
     assert_eq!(report.checks[1].status, v1::CheckStatus::Fail as i32);
+}
+
+/// The agents the doctor weighs for `config`, without layers.
+fn chosen_in(paths: &Paths, config: &Config) -> DoctorAgents {
+    let resolved = humanitl_config::Resolved {
+        config: config.clone(),
+        origins: std::collections::BTreeMap::new(),
+        profiles: Vec::new(),
+        diagnostics: Vec::new(),
+        beneath: std::collections::BTreeMap::new(),
+    };
+    DoctorAgents::of(
+        paths,
+        &resolved,
+        &SourceLock::none(),
+        crate::doctor_agents::LastUsed::Known(None),
+    )
+}
+
+/// GitHub #265: an agent nobody chose is never `WARN` or `FAIL`, even where
+/// `agents.source` sends every agent to the isolated installation. Its
+/// finding stays on the line as a notice; the chosen agent keeps its
+/// warning.
+///
+/// Mutation proof: without the arm `Some(found) if !picked` in
+/// `insert_doctor_lines` the line of `OpenCode` is `FAIL` with `AGENT_008`
+/// and this fails.
+#[test]
+fn an_agent_nobody_chose_is_at_most_a_notice() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill(&paths, "claude");
+    let mut config = Config::default();
+    "claude".clone_into(&mut config.agent.adapter);
+    config.agents.source = AgentSource::Depot;
+    config.agents.claude.source = Some(AgentSource::Depot);
+    let chosen = chosen_in(&paths, &config);
+    assert!(chosen.is_chosen("claude"));
+    assert!(!chosen.is_chosen("opencode"));
+    let mut report = v1::DoctorReport::default();
+    insert_doctor_lines(&mut report, &paths, &config, &SourceLock::none(), &chosen);
+    let line = |id: &str| {
+        report
+            .checks
+            .iter()
+            .find(|check| check.id == format!("agent-depot-{id}"))
+            .unwrap_or_else(|| panic!("a line for {id}: {:?}", report.checks))
+    };
+    let claude = line("claude");
+    assert_eq!(claude.status, v1::CheckStatus::Warn as i32, "{claude:?}");
+    assert_eq!(claude.diagnostic.as_ref().unwrap().code, "AGENT_009");
+    for check in report
+        .checks
+        .iter()
+        .filter(|check| check.id != "agent-depot-claude")
+    {
+        assert_eq!(check.status, v1::CheckStatus::Ok as i32, "{check:?}");
+        if let Some(found) = &check.diagnostic {
+            assert_eq!(found.severity, v1::Severity::Info as i32, "{check:?}");
+        }
+    }
+    let opencode = line("opencode");
+    assert_eq!(opencode.diagnostic.as_ref().unwrap().code, "AGENT_008");
+    assert!(opencode.evidence.contains("not chosen"), "{opencode:?}");
 }
 
 #[test]

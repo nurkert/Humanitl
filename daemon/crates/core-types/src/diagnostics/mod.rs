@@ -321,7 +321,7 @@ mod tests {
             ))
             .build();
 
-        assert_eq!(diagnostic.title, "bwrap nicht gefunden");
+        assert_eq!(diagnostic.title, "Sandbox tool not found");
         assert_eq!(diagnostic.code.as_str(), "SANDBOX_001");
         assert_eq!(diagnostic.severity, Severity::Blocking);
         assert_eq!(diagnostic.why, "bwrap not found in PATH=/usr/bin:/bin");
@@ -339,7 +339,7 @@ mod tests {
             .build();
         assert_eq!(
             diagnostic.to_string(),
-            "DAEMON_001: Hintergrunddienst nicht erreichbar: no socket at /run/user/1000/humanitl/daemon.sock"
+            "DAEMON_001: Background service not reachable: no socket at /run/user/1000/humanitl/daemon.sock"
         );
     }
 

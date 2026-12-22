@@ -68,7 +68,7 @@ impl SessionError {
     #[must_use]
     pub fn diagnostic(&self) -> Diagnostic {
         Diagnostic::builder(codes::CONFIG_001, Severity::Blocking)
-            .title("Sitzungsdatei ungültig")
+            .title("Invalid session file")
             .why(self.to_string())
             .build()
     }

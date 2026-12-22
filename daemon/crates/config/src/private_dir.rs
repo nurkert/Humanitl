@@ -261,7 +261,7 @@ pub const OWN_RUNTIME_DIR_HINT: &str = if cfg!(target_os = "macos") {
 /// beheben. Im `/tmp`-Rückfall setzt der Aufrufer [`with_own_runtime_dir_fix`].
 fn refusal(why: &str) -> Diagnostic {
     Diagnostic::builder(codes::DAEMON_004, Severity::Blocking)
-        .title("Laufzeitverzeichnis nicht privat")
+        .title("Runtime directory not private")
         .why(why)
         .build()
 }

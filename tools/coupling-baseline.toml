@@ -25,8 +25,8 @@
 "daemon/crates/config/src/model.rs" = 1
 "daemon/crates/config/src/resolve.rs" = 1
 "daemon/crates/config/src/validate.rs" = 1
-"daemon/crates/core-types/src/diagnostics/codes.rs" = 10
-"daemon/crates/core-types/src/diagnostics/mod.rs" = 3
+"daemon/crates/core-types/src/diagnostics/codes.rs" = 8
+"daemon/crates/core-types/src/diagnostics/mod.rs" = 2
 "daemon/crates/ipc/src/convert.rs" = 1
 "daemon/crates/ipc/src/fake/mod.rs" = 4
 "daemon/crates/ipc/src/sandbox.rs" = 10

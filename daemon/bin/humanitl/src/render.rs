@@ -5,7 +5,7 @@
 //! Handbuch versteht:
 //!
 //! ```text
-//! error[SANDBOX_003]: User-Namespaces nicht erlaubt
+//! error[SANDBOX_003]: User namespaces not allowed
 //!   why: bwrap: setting up uid map: Permission denied
 //!   fix: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 //!   docs: https://github.com/nurkert/Humanitl/blob/main/docs/DIAGNOSTICS.md#sandbox_003
@@ -509,12 +509,12 @@ mod tests {
     fn a_title_with_escapes_prints_inert() {
         let block = diagnostic_block(
             &Diagnostic::builder(SANDBOX_003, Severity::Blocking)
-                .title("bwrap \u{1b}[31mfehlt\u{1b}[0m")
+                .title("bwrap \u{1b}[31mmissing\u{1b}[0m")
                 .why("nothing".to_owned())
                 .build(),
         );
         assert!(!block.contains('\u{1b}'), "{block:?}");
-        assert!(block.contains("bwrap [31mfehlt[0m"), "{block}");
+        assert!(block.contains("bwrap [31mmissing[0m"), "{block}");
     }
 
     use humanitl_core::diagnostics::codes::{DAEMON_001, SANDBOX_003};
@@ -538,7 +538,7 @@ mod tests {
 
         assert_eq!(
             lines[0],
-            "blocking[SANDBOX_003]: User-Namespaces nicht erlaubt"
+            "blocking[SANDBOX_003]: User namespaces not allowed"
         );
         assert_eq!(
             lines[1],

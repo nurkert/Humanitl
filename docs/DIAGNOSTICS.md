@@ -42,7 +42,7 @@ Entfernen eines Codes.
 
 #### DAEMON_001
 
-Hintergrunddienst nicht erreichbar
+Background service not reachable
 
 **Auslöser.** Der Client findet keinen Socket oder kein Token unter dem Laufzeitpfad, oder die Verbindung dorthin scheitert. Oder Laufzeitverzeichnis und Token gehören nicht dem eigenen Konto, sind ein Symlink oder für Gruppe und Andere offen; dann liest der Client das Token nicht (HUM-212).
 
@@ -50,7 +50,7 @@ Hintergrunddienst nicht erreichbar
 
 #### DAEMON_002
 
-Proto-Version inkompatibel
+Incompatible protocol version
 
 **Auslöser.** Der Hintergrunddienst meldet eine andere Hauptversion des Vertrags als die Kommandozeile spricht.
 
@@ -58,7 +58,7 @@ Proto-Version inkompatibel
 
 #### DAEMON_003
 
-Socket bereits belegt
+Socket already in use
 
 **Auslöser.** Auf dem Socket lauscht schon ein Hintergrunddienst, oder eine verwaiste Datei liegt darauf.
 
@@ -66,7 +66,7 @@ Socket bereits belegt
 
 #### DAEMON_004
 
-Laufzeitverzeichnis oder Socket nicht anlegbar
+Runtime directory or socket cannot be created
 
 **Auslöser.** Das Laufzeitverzeichnis fehlt, ist nicht privat, lässt sich nicht anlegen, oder der Socket-Pfad ist länger als `sun_path` erlaubt.
 
@@ -74,7 +74,7 @@ Laufzeitverzeichnis oder Socket nicht anlegbar
 
 #### DAEMON_005
 
-Fremde Unit-Datei wird nicht überschrieben
+A foreign unit file is not overwritten
 
 **Auslöser.** Unter dem Unit-Pfad liegt eine Datei, deren erste Zeile nicht die Marke von Humanitl trägt, oder etwas anderes als eine gewöhnliche Datei; mit dem Paket verdeckt sie dessen Unit. Oder die eigene Unit änderte sich zwischen Ansage und Verschieben (dann liegt sie womöglich unter `.bak`, der Befund sagt es).
 
@@ -82,7 +82,7 @@ Fremde Unit-Datei wird nicht überschrieben
 
 #### DAEMON_006
 
-Unit-Datei nicht schreibbar
+Unit file cannot be written
 
 **Auslöser.** Die Unit-Datei lässt sich nicht lesen, schreiben oder beiseitelegen (Rechte, Verzeichnis, Dateisystem, kein freier Name).
 
@@ -90,7 +90,7 @@ Unit-Datei nicht schreibbar
 
 #### DAEMON_007
 
-humanitld liegt nicht neben humanitl
+humanitld is not next to humanitl
 
 **Auslöser.** Neben der laufenden Kommandozeile liegt kein `humanitld`, das die Unit starten könnte — oder der eigene Pfad ist gar nicht zu ermitteln.
 
@@ -98,7 +98,7 @@ humanitld liegt nicht neben humanitl
 
 #### DAEMON_008
 
-systemd hat die Unit nicht übernommen
+systemd did not take the unit
 
 **Auslöser.** `systemctl --user` hat die geschriebene Unit nicht übernommen oder nicht gestartet, oder die Unit wird aus einem anderen Verzeichnis geladen als dem, in das `humanitl` sie geschrieben hat.
 
@@ -106,7 +106,7 @@ systemd hat die Unit nicht übernommen
 
 #### DAEMON_009
 
-Aufgaben beim Abschied abgebrochen
+Tasks cancelled on shutdown
 
 **Auslöser.** Beim Beenden liefen nach der Frist noch Aufgaben des Hintergrunddienstes; der Prozess endet trotzdem.
 
@@ -114,7 +114,7 @@ Aufgaben beim Abschied abgebrochen
 
 #### DAEMON_010
 
-Keine systemd-Nutzersitzung
+No systemd user session
 
 **Auslöser.** `XDG_RUNTIME_DIR` fehlt, oder `systemctl --user` findet den Bus der Nutzersitzung nicht, und der Befehl braucht die Nutzersitzung.
 
@@ -122,7 +122,7 @@ Keine systemd-Nutzersitzung
 
 #### DAEMON_011
 
-AppImage-Kopie nicht ablegbar
+Programs from the AppImage cannot be stored
 
 **Auslöser.** `daemon install` aus einem `AppImage` kann Hintergrunddienst, Shim, Katalog und Profil nicht nach `~/.local/lib/humanitl/<version>.<stempel>/` kopieren oder `current` nicht umhängen, oder Katalog oder Profil fehlen im Bild.
 
@@ -130,7 +130,7 @@ AppImage-Kopie nicht ablegbar
 
 #### DAEMON_012
 
-journalctl nicht gefunden
+journalctl not found
 
 **Auslöser.** `humanitl daemon logs` findet kein `journalctl` im `PATH`.
 
@@ -138,7 +138,7 @@ journalctl nicht gefunden
 
 #### DAEMON_013
 
-Übergebener Socket unbrauchbar
+Handed-over socket unusable
 
 **Auslöser.** systemd übergibt per Socket-Aktivierung mehr als einen Socket, eine Nummer 3, die nicht offen ist, keinen lauschenden Unix-Stream-Socket, oder einen an einem anderen Pfad als `$XDG_RUNTIME_DIR/humanitl/daemon.sock`.
 
@@ -146,7 +146,7 @@ journalctl nicht gefunden
 
 #### DAEMON_014
 
-Deinstallation unvollständig
+Uninstall incomplete
 
 **Auslöser.** `humanitl daemon uninstall` konnte den Dienst nicht abmelden oder eine Datei, die `daemon install` angelegt hat, nicht entfernen.
 
@@ -156,7 +156,7 @@ Deinstallation unvollständig
 
 #### IPC_001
 
-Ungültiges Token
+Invalid token
 
 **Auslöser.** Das Session-Token fehlt, ist unlesbar oder passt nicht zu dem des Hintergrunddienstes.
 
@@ -164,7 +164,7 @@ Ungültiges Token
 
 #### IPC_002
 
-AllowEdited nur für genau einen Flow
+Sending an edited version needs exactly one request
 
 **Auslöser.** `AllowEdited` kam mit keiner oder mehr als einer Flow-Id.
 
@@ -172,7 +172,7 @@ AllowEdited nur für genau einen Flow
 
 #### IPC_003
 
-Flow nicht mehr gehalten
+Request no longer waits for a decision
 
 **Auslöser.** Der genannte Fluss wartet nicht mehr: entschieden, abgelaufen oder nie gehalten.
 
@@ -180,7 +180,7 @@ Flow nicht mehr gehalten
 
 #### IPC_004
 
-Decide-Anfrage ungültig
+Invalid decision
 
 **Auslöser.** Eine `Decide`-Anfrage ist in sich widersprüchlich, etwa ohne Entscheidung oder mit unbekanntem Fluss.
 
@@ -188,7 +188,7 @@ Decide-Anfrage ungültig
 
 #### IPC_005
 
-Rules-Anfrage ungültig
+Invalid rules request
 
 **Auslöser.** Eine `Rules`-Anfrage verlangt etwas, das der Regelspeicher nicht tun kann, etwa eine mitgelieferte Regel zu löschen.
 
@@ -196,7 +196,7 @@ Rules-Anfrage ungültig
 
 #### IPC_006
 
-Fähigkeit in diesem Hintergrunddienst nicht verfügbar
+Not available in this background service
 
 **Auslöser.** Dieser Hintergrunddienst hat die Fähigkeit nicht, nach der gefragt wurde — keine Sandbox, keine Aufzeichnung, keine Endpunkt-Probe; oder er endet gerade und startet deshalb keine Sandbox mehr.
 
@@ -204,7 +204,7 @@ Fähigkeit in diesem Hintergrunddienst nicht verfügbar
 
 #### IPC_007
 
-Pause-Anfrage ohne Operation
+Pause request without an operation
 
 **Auslöser.** Eine `Intercept`-Anfrage nennt weder `status` noch `pause` noch `resume`; meist ein Client, der älter oder neuer ist als der Hintergrunddienst.
 
@@ -214,7 +214,7 @@ Pause-Anfrage ohne Operation
 
 #### CONFIG_001
 
-Config-Datei ungültig
+Invalid configuration file
 
 **Auslöser.** Eine Konfigurations- oder Profildatei ist nicht lesbar oder kein gültiges TOML.
 
@@ -222,7 +222,7 @@ Config-Datei ungültig
 
 #### CONFIG_002
 
-Unbekannter Schlüssel
+Unknown key
 
 **Auslöser.** Ein Schlüssel, ein Block oder ein Pfad steht in der Datei, den das Schema nicht kennt.
 
@@ -230,7 +230,7 @@ Unbekannter Schlüssel
 
 #### CONFIG_003
 
-Wert außerhalb des Bereichs
+Value out of range
 
 **Auslöser.** Ein Wert liegt außerhalb seines Bereichs, hat den falschen Typ, ein Profil hat die falsche Form, oder das Profil aus dem Repository setzt einen Schlüssel, der ihm nicht gehört.
 
@@ -238,7 +238,7 @@ Wert außerhalb des Bereichs
 
 #### CONFIG_004
 
-Laufzeitverzeichnis ist ein Ersatz
+Runtime directory is a fallback
 
 **Auslöser.** `XDG_RUNTIME_DIR` fehlt, und der Hintergrunddienst weicht auf ein geteiltes Verzeichnis aus.
 
@@ -246,7 +246,7 @@ Laufzeitverzeichnis ist ein Ersatz
 
 #### CONFIG_005
 
-Veralteter Schlüssel
+Outdated key
 
 **Auslöser.** Ein Schlüssel steht in der Datei, der veraltet ist: entweder entfallen (`alias::RETIRED`) oder unter seinem alten Namen geschrieben.
 
@@ -254,7 +254,7 @@ Veralteter Schlüssel
 
 #### CONFIG_006
 
-Alter und neuer Schlüssel gesetzt
+Old and new key both set
 
 **Auslöser.** Alter und neuer Name desselben Schlüssels stehen zugleich in der Datei.
 
@@ -262,7 +262,7 @@ Alter und neuer Schlüssel gesetzt
 
 #### CONFIG_007
 
-Profil aus dem Repository gehört einem anderen Konto
+Profile from the repository belongs to another account
 
 **Auslöser.** Das Profil aus dem Repository gehört einem anderen Konto als dem, das den Hintergrunddienst fährt.
 
@@ -270,7 +270,7 @@ Profil aus dem Repository gehört einem anderen Konto
 
 #### CONFIG_008
 
-Eigenes Profil verdeckt ein mitgeliefertes
+Your profile hides a bundled one
 
 **Auslöser.** Ein eigenes Profil verdeckt ein mitgeliefertes gleichen Namens und weicht davon ab.
 
@@ -278,7 +278,7 @@ Eigenes Profil verdeckt ein mitgeliefertes
 
 #### CONFIG_009
 
-Profilwunsch des Projekts gilt nicht
+The project's profile choice does not apply
 
 **Auslöser.** Das Projekt wünscht ein Profil, das es nicht wählen darf; ein anderes gilt.
 
@@ -286,7 +286,7 @@ Profilwunsch des Projekts gilt nicht
 
 #### CONFIG_010
 
-Test-Wurzel nicht verwendbar
+Test root not usable
 
 **Auslöser.** `resolver.test_ca` zeigt auf etwas, das keine brauchbare Wurzel ist.
 
@@ -294,7 +294,7 @@ Test-Wurzel nicht verwendbar
 
 #### CONFIG_011
 
-Test-Wurzel ohne Flag oder Flag ohne Test-Wurzel
+Test root and its flag do not match
 
 **Auslöser.** Test-Wurzel ohne Flag oder Flag ohne Test-Wurzel: die beiden gehören zusammen.
 
@@ -302,7 +302,7 @@ Test-Wurzel ohne Flag oder Flag ohne Test-Wurzel
 
 #### CONFIG_012
 
-Test-Wurzel ohne absoluten Pfad
+Test root without an absolute path
 
 **Auslöser.** `resolver.test_ca` ist kein absoluter Pfad und hinge damit am Startverzeichnis des Hintergrunddienstes; schon das Laden der Konfiguration und `humanitl config set` lehnen ihn ab.
 
@@ -310,7 +310,7 @@ Test-Wurzel ohne absoluten Pfad
 
 #### CONFIG_013
 
-Kein Projektordner gewählt
+No project folder chosen
 
 **Auslöser.** Niemand hat einen Projektordner gewählt; der Client meldet es, nicht der Hintergrunddienst.
 
@@ -318,7 +318,7 @@ Kein Projektordner gewählt
 
 #### CONFIG_014
 
-Einstellung nicht über den Hintergrunddienst setzbar
+Setting cannot be changed through the background service
 
 **Auslöser.** `SetConfig` bekommt einen Schlüssel außerhalb des Formulars oder eine Variable unter `sandbox.env`, deren Wert nicht das Zertifikat in der Sandbox ist.
 
@@ -326,7 +326,7 @@ Einstellung nicht über den Hintergrunddienst setzbar
 
 #### CONFIG_015
 
-config.toml nicht geschrieben
+config.toml not written
 
 **Auslöser.** `config.toml` ließ sich nicht ändern, ohne mehr als den einen Wert zu ändern, oder nicht schreiben; sie ist unberührt.
 
@@ -334,7 +334,7 @@ config.toml nicht geschrieben
 
 #### CONFIG_016
 
-Feste Namenszuordnungen gesetzt
+Fixed name mappings set
 
 **Auslöser.** `resolver.overrides` beantwortet die genannten Namen aus der Konfiguration, statt zu fragen; der Verkehr geht an die Adresse, die dort steht.
 
@@ -342,7 +342,7 @@ Feste Namenszuordnungen gesetzt
 
 #### CONFIG_017
 
-Kein Editor gefunden
+No editor found
 
 **Auslöser.** Weder `$VISUAL` noch `$EDITOR` ist gesetzt und weder `nano` noch `vi` liegt im `PATH`, oder der genannte Editor startet nicht.
 
@@ -350,7 +350,7 @@ Kein Editor gefunden
 
 #### CONFIG_018
 
-Schlüssel ist eine Gruppe
+Key is a group
 
 **Auslöser.** `humanitl config set` bekommt einen Pfad wie `hold`, unter dem weitere Schlüssel stehen, statt eines einzelnen Werts.
 
@@ -358,7 +358,7 @@ Schlüssel ist eine Gruppe
 
 #### CONFIG_019
 
-Zugangsschlüssel nicht im Schlüsselbund
+Access key not in the system keyring
 
 **Auslöser.** Beim Hinterlegen des Zugangsschlüssels antwortet der Schlüsselbund des Systems nicht (Secret Service, unter macOS das Keychain über `/usr/bin/security`), und der Schlüssel liegt im `0600`-Rückfall unter `$XDG_DATA_HOME/humanitl/keys`.
 
@@ -366,7 +366,7 @@ Zugangsschlüssel nicht im Schlüsselbund
 
 #### CONFIG_020
 
-Zugangsschlüssel nicht gespeichert
+Access key not stored
 
 **Auslöser.** `LlmKey(Set)` oder `LlmKey(Clear)` bekommt einen Schlüssel, der keiner ist (leer, kürzer als 16 Zeichen, länger als 4096 Bytes, mit Leerraum), eine Anfrage ohne Operation, oder weder Schlüsselbund noch Datei lassen sich schreiben oder löschen.
 
@@ -374,7 +374,7 @@ Zugangsschlüssel nicht gespeichert
 
 #### CONFIG_021
 
-Modellserver nicht geändert
+Model servers not changed
 
 **Auslöser.** `LlmServers` oder `humanitl llm server` bekommt einen ungültigen, doppelten oder unbekannten Namen, einen Endpunkt, der keiner ist, oder soll den aktiven Server ohne Nachfolger oder während einer Session entfernen; `LlmKey` trifft einen Server, der sich beim Ablegen geändert hat oder dessen Verweis ein anderer trägt; `SetConfig` nennt einen Server, der nicht mehr aktiv ist; oder beim Laden gibt es keinen gültigen aktiven Server, einen geteilten Verweis oder einen Endpunkt, der nicht vom aktiven Server kommt; oder `llm.server` aus Session, Projekt oder Profil nennt einen Server, der nicht gespeichert ist, und die Session startet nicht (HUM-400).
 
@@ -382,7 +382,7 @@ Modellserver nicht geändert
 
 #### CONFIG_022
 
-Server des Projekts nicht bestätigt
+Server of the project not confirmed
 
 **Auslöser.** `.humanitl/profile.toml` im Projektordner nennt mit `llm.server` einen gespeicherten Server, der nicht der Standard ist, und für diesen Ordner und diesen Server liegt keine Bestätigung vor. Die Session startet nicht; kein Endpunkt bekommt einen Schlüssel.
 
@@ -416,7 +416,7 @@ Data location not printable
 
 #### SANDBOX_001
 
-bwrap nicht gefunden
+Sandbox tool not found
 
 **Auslöser.** `bwrap` liegt nicht im `PATH` des Hintergrunddienstes.
 
@@ -424,7 +424,7 @@ bwrap nicht gefunden
 
 #### SANDBOX_002
 
-bwrap-Version zu alt
+Sandbox tool too old
 
 **Auslöser.** Das gefundene `bwrap` ist älter als die Mindestversion des Starters.
 
@@ -432,7 +432,7 @@ bwrap-Version zu alt
 
 #### SANDBOX_003
 
-User-Namespaces nicht erlaubt
+User namespaces not allowed
 
 **Auslöser.** Unprivilegierte User-Namespaces sind auf diesem Kernel abgeschaltet.
 
@@ -440,7 +440,7 @@ User-Namespaces nicht erlaubt
 
 #### SANDBOX_004
 
-Isolation-Check fehlgeschlagen
+Isolation check failed
 
 **Auslöser.** Der Isolations-Check ist fehlgeschlagen; welche der drei Garantien, sagt sein eigener Code.
 
@@ -448,7 +448,7 @@ Isolation-Check fehlgeschlagen
 
 #### SANDBOX_005
 
-Projektordner nicht beschreibbar
+Project folder not writable
 
 **Auslöser.** Der Projektordner fehlt, ist kein Verzeichnis, ist kein absoluter Pfad, oder er ist bei `rw` nicht beschreibbar.
 
@@ -456,7 +456,7 @@ Projektordner nicht beschreibbar
 
 #### SANDBOX_006
 
-Mount verboten
+Mount not allowed
 
 **Auslöser.** Ein Profil, der Proxy-Socket oder ein Agent-Adapter will einen Pfad einhängen, den die Mount-Regeln verbieten.
 
@@ -464,7 +464,7 @@ Mount verboten
 
 #### SANDBOX_007
 
-Bridge-Richtung unbekannt
+Unknown bridge direction
 
 **Auslöser.** Ein Profil nennt eine Brücken-Richtung, die es nicht gibt.
 
@@ -472,7 +472,7 @@ Bridge-Richtung unbekannt
 
 #### SANDBOX_010
 
-Argumentliste des Starters unerwartet
+Unexpected launcher arguments
 
 **Auslöser.** Die Argumentliste des Starters passt nicht zu dem, was der Launcher erwartet.
 
@@ -480,7 +480,7 @@ Argumentliste des Starters unerwartet
 
 #### SANDBOX_011
 
-Platzhalter nicht anlegbar
+Placeholder cannot be created
 
 **Auslöser.** Ein Platzhalter oder Verzeichnis für die Session lässt sich nicht anlegen, oder der Schnappschuss des Projekts kann nicht gelesen werden.
 
@@ -488,7 +488,7 @@ Platzhalter nicht anlegbar
 
 #### SANDBOX_012
 
-Kommandozeile des Starters ungültig
+Invalid launcher command line
 
 **Auslöser.** Die Kommandozeile des Starters ist ungültig, ein Plan wurde zweimal gestartet, oder der wartende Thread ist gescheitert.
 
@@ -496,7 +496,7 @@ Kommandozeile des Starters ungültig
 
 #### SANDBOX_013
 
-Isolation-Check ohne Bericht
+Isolation check without a report
 
 **Auslöser.** Der Shim hat keinen vollständigen Bericht geliefert; die drei Garantien sind damit unbelegt.
 
@@ -504,7 +504,7 @@ Isolation-Check ohne Bericht
 
 #### SANDBOX_014
 
-Isolation-Check 1: Netzwerk-Interface vorhanden
+Isolation check 1: a network interface exists
 
 **Auslöser.** Check 1: In der Sandbox steht mehr als `lo` als Netzwerkschnittstelle.
 
@@ -512,7 +512,7 @@ Isolation-Check 1: Netzwerk-Interface vorhanden
 
 #### SANDBOX_015
 
-Isolation-Check 2: mehr als eine Tür
+Isolation check 2: more than one socket
 
 **Auslöser.** Check 2: In der Sandbox steht mehr als der eine erlaubte Unix-Socket.
 
@@ -520,7 +520,7 @@ Isolation-Check 2: mehr als eine Tür
 
 #### SANDBOX_016
 
-Isolation-Check 3: seccomp unwirksam
+Isolation check 3: seccomp not in effect
 
 **Auslöser.** Check 3: Der seccomp-Filter ist nicht aktiv oder lässt zu viel durch.
 
@@ -528,7 +528,7 @@ Isolation-Check 3: seccomp unwirksam
 
 #### SANDBOX_020
 
-Maskierter Pfad freigegeben
+Masked path released
 
 **Auslöser.** Ein Profil hebt eine Maske auf; der Agent darf den Pfad lesen und schreiben.
 
@@ -536,7 +536,7 @@ Maskierter Pfad freigegeben
 
 #### SANDBOX_021
 
-Kernel ohne openat2
+Kernel without openat2
 
 **Auslöser.** Der Kernel kennt `openat2` nicht; der Projektordner wird mit `openat` und `O_NOFOLLOW` gelesen.
 
@@ -544,7 +544,7 @@ Kernel ohne openat2
 
 #### SANDBOX_022
 
-Symlink zeigt aus dem Projekt hinaus
+Symlink points out of the project
 
 **Auslöser.** Der Agent hat einen Symlink angelegt, der aus dem Projekt hinauszeigt.
 
@@ -552,7 +552,7 @@ Symlink zeigt aus dem Projekt hinaus
 
 #### SANDBOX_023
 
-Mögliche Geheimnisse im Projekt
+Possible secrets in the project
 
 **Auslöser.** Im Projekt stehen nach der Session Zeichenketten, die wie Geheimnisse aussehen.
 
@@ -560,7 +560,7 @@ Mögliche Geheimnisse im Projekt
 
 #### SANDBOX_024
 
-Schnappschuss abgeschnitten
+Snapshot cut short
 
 **Auslöser.** Ein Budget hat den Schnappschuss des Projekts vorzeitig beendet.
 
@@ -568,7 +568,7 @@ Schnappschuss abgeschnitten
 
 #### SANDBOX_025
 
-Ohne Maske ins Projekt geschrieben
+Written into the project without a mask
 
 **Auslöser.** Der Agent hat unter einen maskierten Pfad geschrieben, der im Projekt nicht existierte.
 
@@ -576,7 +576,7 @@ Ohne Maske ins Projekt geschrieben
 
 #### SANDBOX_026
 
-Datei im Projekt, die der Rechner ausführt
+A file in the project that this computer runs
 
 **Auslöser.** Der Agent hat Dateien geschrieben, die dieser Rechner von sich aus ausführt (Hooks, Build-Dateien).
 
@@ -584,7 +584,7 @@ Datei im Projekt, die der Rechner ausführt
 
 #### SANDBOX_027
 
-Keine Zusammenfassung zu dieser Session
+No summary for this session
 
 **Auslöser.** Zu dieser Sandbox ist keine Zusammenfassung aufgezeichnet.
 
@@ -592,7 +592,7 @@ Keine Zusammenfassung zu dieser Session
 
 #### SANDBOX_028
 
-Geänderte Datei nicht durchsucht
+Changed file not scanned
 
 **Auslöser.** Geänderte Dateien wurden nicht nach Geheimnissen durchsucht, weil ein Budget zuschlug.
 
@@ -600,7 +600,7 @@ Geänderte Datei nicht durchsucht
 
 #### SANDBOX_029
 
-Sandbox erst nach der Frist beendet
+Sandbox ended only after the deadline
 
 **Auslöser.** Der Agent hat `SIGTERM` nicht beantwortet, und nach der Frist folgte `SIGKILL`; oder danach lag kein Exit-Status vor.
 
@@ -608,7 +608,7 @@ Sandbox erst nach der Frist beendet
 
 #### SANDBOX_019
 
-Verweigerte Verbindungsversuche werden nicht gemeldet
+Refused connection attempts are not reported
 
 **Auslöser.** Der Kernel hat dem Filter des Agenten keinen Zuhörer gegeben; verweigert wird weiter mit `EPERM`, gezählt und gemeldet wird nichts.
 
@@ -776,7 +776,7 @@ Own kernel: door not set up
 
 #### SANDBOX_047
 
-Host check of the VM monitor failed
+Host check of the virtual machine failed
 
 **Auslöser.** After the start the background service checks the processes of the session from the host: each sees only `lo`, the monitor holds only the descriptors of the plan, and the runtime directory of the session holds only the declared sockets. One of these did not hold; the session was stopped.
 
@@ -834,7 +834,7 @@ Isolation level does not start on this computer
 
 #### PROXY_001
 
-Body über Cap
+Body over the limit
 
 **Auslöser.** Reserviert für einen Rumpf über der Grenze, bis zu der Humanitl ihn hält oder aufzeichnet. Heute baut diesen Befund niemand: Die Grenzen aus `limits.*` greifen ohne eigene Meldung, gekürzt wird mit Vermerk am Fluss.
 
@@ -842,7 +842,7 @@ Body über Cap
 
 #### PROXY_002
 
-Authority-Mismatch
+Target mismatch
 
 **Auslöser.** Ziel des `CONNECT`, SNI und `Host` beziehungsweise `:authority` passen nicht zusammen (Domain Fronting).
 
@@ -850,7 +850,7 @@ Authority-Mismatch
 
 #### PROXY_003
 
-Upstream-Verbindung fehlgeschlagen
+Upstream connection failed
 
 **Auslöser.** Die Verbindung zum Ziel kommt nicht zustande, oder es ist keine Adresse angeheftet. Am Fluss: das Zertifikat des Ziels stammt von einer Stelle, der dieser Rechner nicht vertraut.
 
@@ -858,7 +858,7 @@ Upstream-Verbindung fehlgeschlagen
 
 #### PROXY_005
 
-Ungültiger Übergang im Flow
+Invalid state change of a request
 
 **Auslöser.** Ein Fluss soll einen Übergang nehmen, den sein Zustand nicht erlaubt.
 
@@ -866,7 +866,7 @@ Ungültiger Übergang im Flow
 
 #### PROXY_007
 
-HTTP/2 nicht verfügbar
+HTTP/2 not available
 
 **Auslöser.** Reserviert für den Fall, dass HTTP/2 nach oben verlangt, aber nicht verfügbar ist. Heute baut ihn niemand — der Proxy spricht nach oben HTTP/1.1, und `experimental.h2_upstream` hat keinen Leser im Weg dorthin (HUM-108).
 
@@ -874,7 +874,7 @@ HTTP/2 nicht verfügbar
 
 #### PROXY_008
 
-Private Zieladresse abgelehnt
+Private target address refused
 
 **Auslöser.** Das Ziel löst auf eine private Adresse auf, und keine Regel erlaubt das.
 
@@ -882,7 +882,7 @@ Private Zieladresse abgelehnt
 
 #### PROXY_009
 
-Anfrage ist keine Meta-Anfrage
+Not a meta request
 
 **Auslöser.** Ein Fluss soll als vom Proxy selbst beantwortet gelten, ging aber nicht an `humanitl.internal`.
 
@@ -890,7 +890,7 @@ Anfrage ist keine Meta-Anfrage
 
 #### PROXY_010
 
-Verbindungsgrenze erreicht
+Connection limit reached
 
 **Auslöser.** Die Zahl gleichzeitiger Verbindungen aus der Sandbox hat `limits.max_client_connections` erreicht.
 
@@ -898,7 +898,7 @@ Verbindungsgrenze erreicht
 
 #### PROXY_011
 
-Anfrage-Rumpf ist stehengeblieben
+Request body stalled
 
 **Auslöser.** Ein Anfrage-Rumpf ist stehengeblieben und hat die Frist überschritten.
 
@@ -972,7 +972,7 @@ Decision proxy answered too late
 
 #### TLS_001
 
-Client hat Humanitl-CA abgelehnt
+Client refused the Humanitl CA
 
 **Auslöser.** Ein Client in der Sandbox hat die Humanitl-CA abgelehnt (`unknown_ca` oder `bad_certificate`).
 
@@ -980,7 +980,7 @@ Client hat Humanitl-CA abgelehnt
 
 #### TLS_002
 
-Client bricht den Handschlag wiederholt ab
+Client keeps aborting the handshake
 
 **Auslöser.** Ein Client bricht den Handschlag zu demselben Host wiederholt ab.
 
@@ -988,7 +988,7 @@ Client bricht den Handschlag wiederholt ab
 
 #### TLS_003
 
-Client ohne SNI
+Client without SNI
 
 **Auslöser.** Ein Client hat ohne SNI verbunden; nichts bindet den Handschlag dann an den Host des Tunnels.
 
@@ -996,7 +996,7 @@ Client ohne SNI
 
 #### TLS_004
 
-CA-Verzeichnis nicht beschreibbar
+CA directory not writable
 
 **Auslöser.** Das CA-Verzeichnis ist nicht beschreibbar.
 
@@ -1004,7 +1004,7 @@ CA-Verzeichnis nicht beschreibbar
 
 #### TLS_005
 
-CA-Dateien unbrauchbar
+CA files unusable
 
 **Auslöser.** Die CA-Dateien sind unbrauchbar: Zertifikat oder Schlüssel lassen sich nicht lesen.
 
@@ -1014,7 +1014,7 @@ CA-Dateien unbrauchbar
 
 #### LLM_001
 
-LLM-Endpoint nicht erreichbar
+LLM endpoint not reachable
 
 **Auslöser.** Der Endpunkt antwortet nicht, löst nicht auf, die Frist läuft ab, oder sein Zertifikat stammt von einer Stelle, der dieser Rechner nicht vertraut.
 
@@ -1022,7 +1022,7 @@ LLM-Endpoint nicht erreichbar
 
 #### LLM_002
 
-LLM-Endpoint verlangt eine Anmeldung
+LLM endpoint asks for a login
 
 **Auslöser.** Der Endpunkt verlangt eine Anmeldung (`401` oder `403`), ohne Schlüssel oder mit einem, den er ablehnt.
 
@@ -1030,7 +1030,7 @@ LLM-Endpoint verlangt eine Anmeldung
 
 #### LLM_003
 
-LLM-Endpoint antwortet nicht als bekannte API
+LLM endpoint is not a known API
 
 **Auslöser.** Die Verbindung steht, aber die Modellliste des Endpunkts antwortet nicht als bekannte API.
 
@@ -1038,7 +1038,7 @@ LLM-Endpoint antwortet nicht als bekannte API
 
 #### LLM_004
 
-Kein Modell konfiguriert
+No model configured
 
 **Auslöser.** `llm.models` ist leer; der Agent bekommt einen Platzhalter statt eines Modells.
 
@@ -1046,7 +1046,7 @@ Kein Modell konfiguriert
 
 #### LLM_005
 
-Funde in einer durchgereichten Anfrage
+Findings in a passthrough request
 
 **Auslöser.** Eine durchgereichte Anfrage an das Sprachmodell trägt Funde, vor denen in dieser Session am selben Endpunkt noch nicht oder vor mindestens 15 Minuten gewarnt wurde: Geheimnisse oder personenbezogene Daten. Funde, vor denen kürzlich gewarnt wurde, lösen keine neue Warnung aus, stehen aber weiter an jeder Anfrage in der Aufzeichnung.
 
@@ -1054,7 +1054,7 @@ Funde in einer durchgereichten Anfrage
 
 #### LLM_006
 
-LLM-Endpunkt liegt nicht in einem privaten Netz
+LLM endpoint is not on a private network
 
 **Auslöser.** Der Endpunkt liegt nicht in einem privaten Netz.
 
@@ -1062,7 +1062,7 @@ LLM-Endpunkt liegt nicht in einem privaten Netz
 
 #### LLM_007
 
-LLM-Endpunkt ist keine lesbare HTTP-Adresse
+LLM endpoint is not a readable HTTP address
 
 **Auslöser.** `llm.endpoint` ist keine lesbare HTTP-Adresse.
 
@@ -1070,7 +1070,7 @@ LLM-Endpunkt ist keine lesbare HTTP-Adresse
 
 #### LLM_008
 
-Die Suche im Netz kann nicht stattfinden
+The network search cannot run
 
 **Auslöser.** Die Suche im Netz kann nicht stattfinden: keine Vorgaberoute, keine lesbare Routing-Tabelle, oder ein Netz jenseits des eigenen `/24`.
 
@@ -1078,7 +1078,7 @@ Die Suche im Netz kann nicht stattfinden
 
 #### LLM_009
 
-Zugangsschlüssel nicht verfügbar
+Access key not available
 
 **Auslöser.** `llm.api_key_ref` ist gesetzt, aber der Schlüsselbund oder die Datei unter `$XDG_DATA_HOME/humanitl/keys` liefert keinen Schlüssel dazu.
 
@@ -1088,7 +1088,7 @@ Zugangsschlüssel nicht verfügbar
 
 Inference goes to a provider outside this machine
 
-**Auslöser.** The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service.
+**Auslöser.** The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service. In `humanitl doctor` it is a warning for a model server outside this machine (`llm.endpoint`) and a notice for the agent's own provider without `llm.endpoint` (GitHub #265).
 
 **Fix.** No fix needed; to keep inference on this machine or in your network, set `llm.endpoint` to a local server, or mark a saved server of your own network with `llm.servers.NAME.local = true`.
 
@@ -1136,7 +1136,7 @@ Model server not used: the agent has its own key
 
 #### RULES_001
 
-Regel-Datei ungültig
+Invalid rules file
 
 **Auslöser.** Die Regeldatei ist unlesbar, kein gültiges YAML, oder eine Regel überlebt den Umlauf nicht.
 
@@ -1144,7 +1144,7 @@ Regel-Datei ungültig
 
 #### RULES_002
 
-Host-Muster verdächtig (xn--, IP in Host-Glob)
+Suspicious host pattern
 
 **Auslöser.** Ein Host-Muster sieht verdächtig aus: eine IP im Glob oder ein `xn--`-Label.
 
@@ -1152,7 +1152,7 @@ Host-Muster verdächtig (xn--, IP in Host-Glob)
 
 #### RULES_003
 
-Host-Muster ungültig
+Invalid host pattern
 
 **Auslöser.** Ein Host-Muster ist ungültig und passt auf nichts.
 
@@ -1160,7 +1160,7 @@ Host-Muster ungültig
 
 #### RULES_005
 
-Pfadmuster ungültig
+Invalid path pattern
 
 **Auslöser.** Ein Pfadmuster ist ungültig, etwa ohne führenden Schrägstrich.
 
@@ -1168,7 +1168,7 @@ Pfadmuster ungültig
 
 #### RULES_006
 
-Version der Regel-Datei unbekannt
+Unknown rules file version
 
 **Auslöser.** Die Regeldatei nennt eine Version, die es nicht gibt.
 
@@ -1176,7 +1176,7 @@ Version der Regel-Datei unbekannt
 
 #### RULES_007
 
-Doppelte Regel-Id
+Duplicate rule id
 
 **Auslöser.** Zwei Regeln tragen dieselbe Id.
 
@@ -1184,7 +1184,7 @@ Doppelte Regel-Id
 
 #### RULES_008
 
-Regel wirkt zu breit
+Rule is too broad
 
 **Auslöser.** Eine Regel wirkt so breit, dass sie mehr erlaubt, als der Mensch vermutlich meint.
 
@@ -1192,7 +1192,7 @@ Regel wirkt zu breit
 
 #### RULES_009
 
-Regel-Datei nicht schreibbar
+Rules file not writable
 
 **Auslöser.** Die Regeldatei lässt sich nicht schreiben; der Satz auf der Platte bleibt unverändert.
 
@@ -1200,7 +1200,7 @@ Regel-Datei nicht schreibbar
 
 #### RULES_010
 
-Mitgelieferte Regel ist unveränderlich
+Bundled rule cannot be changed
 
 **Auslöser.** Eine mitgelieferte Regel soll geändert oder gelöscht werden.
 
@@ -1208,7 +1208,7 @@ Mitgelieferte Regel ist unveränderlich
 
 #### RULES_011
 
-Regelsatz neu geladen
+Rules reloaded
 
 **Auslöser.** Der Regelsatz wurde neu geladen; die Zahl der Regeln steht im Text.
 
@@ -1216,7 +1216,7 @@ Regelsatz neu geladen
 
 #### RULES_012
 
-Probelauf konnte die Aufzeichnung nicht lesen
+Dry run could not read the recording
 
 **Auslöser.** Der Probelauf fand keine Aufzeichnung, gegen die er die Regel prüfen könnte.
 
@@ -1226,7 +1226,7 @@ Probelauf konnte die Aufzeichnung nicht lesen
 
 #### FINDINGS_001
 
-Detektor-Regeln unbrauchbar
+Detector rules unusable
 
 **Auslöser.** Das eingebaute Regelwerk der Detektoren ist unbrauchbar; das ist ein Fehler im Bau.
 
@@ -1234,7 +1234,7 @@ Detektor-Regeln unbrauchbar
 
 #### FINDINGS_002
 
-Scan unvollständig
+Scan incomplete
 
 **Auslöser.** Der Scan war unvollständig: Der Rumpf war größer als die Vorschau-Grenze oder das Entpacken lief gegen die Verhältnis-Grenze.
 
@@ -1242,7 +1242,7 @@ Scan unvollständig
 
 #### FINDINGS_003
 
-Fund in einer Notiz
+Finding in a note
 
 **Auslöser.** In der Notiz an den Agenten steckt ein möglicher Geheimniswert; sie geht trotzdem hinaus.
 
@@ -1252,7 +1252,7 @@ Fund in einer Notiz
 
 #### CATALOG_001
 
-Domain-Katalog nicht lesbar
+Domain catalogue unreadable
 
 **Auslöser.** Der mitgelieferte Domain-Katalog ist nicht lesbar.
 
@@ -1260,7 +1260,7 @@ Domain-Katalog nicht lesbar
 
 #### CATALOG_002
 
-Rangliste nicht lesbar
+Ranking unreadable
 
 **Auslöser.** Die Rangliste der Domains ist nicht lesbar.
 
@@ -1270,7 +1270,7 @@ Rangliste nicht lesbar
 
 #### TERM_001
 
-Zweiter schreibender Terminal-Client abgelehnt
+A second writing terminal client was refused
 
 **Auslöser.** Ein zweiter schreibender Terminal-Client meldet sich an derselben Session an.
 
@@ -1278,7 +1278,7 @@ Zweiter schreibender Terminal-Client abgelehnt
 
 #### TERM_002
 
-Terminal der Sandbox nicht erreichbar
+Sandbox terminal not reachable
 
 **Auslöser.** Das Terminal der Sandbox ist nicht erreichbar; die Session hat keines oder es ist schon zu.
 
@@ -1296,7 +1296,7 @@ Terminal unsuitable for a full-screen view
 
 #### RECORDER_001
 
-Aufzeichnung nicht verfügbar
+Recording not available
 
 **Auslöser.** Die Aufzeichnung ist nicht verfügbar: Datenbank fehlt, ist gesperrt oder unlesbar — oder dieser Hintergrunddienst läuft ohne Aufzeichnung.
 
@@ -1304,7 +1304,7 @@ Aufzeichnung nicht verfügbar
 
 #### RECORDER_002
 
-Filter ungültig
+Invalid filter
 
 **Auslöser.** Ein Filter der Historie ist ungültig.
 
@@ -1312,7 +1312,7 @@ Filter ungültig
 
 #### RECORDER_003
 
-Aufzeichnung konnte nicht schreiben
+Recording could not write
 
 **Auslöser.** Die Aufzeichnung konnte nicht schreiben; der Fluss bleibt unvollständig.
 
@@ -1320,7 +1320,7 @@ Aufzeichnung konnte nicht schreiben
 
 #### RECORDER_004
 
-Blob-Speicher nicht benutzbar
+Blob store not usable
 
 **Auslöser.** Der Blob-Speicher ist nicht benutzbar; große Rümpfe können nicht abgelegt werden.
 
@@ -1328,7 +1328,7 @@ Blob-Speicher nicht benutzbar
 
 #### RECORDER_005
 
-Aufzeichnung läuft wieder
+Recording works again
 
 **Auslöser.** Der Schreib-Thread hat nach einer gemeldeten Störung wieder eine Transaktion ohne Fehler geschrieben.
 
@@ -1338,7 +1338,7 @@ Aufzeichnung läuft wieder
 
 #### LIMIT_001
 
-Rumpf über der Größengrenze für Entscheidungen
+Request body over the size limit for a decision
 
 **Auslöser.** Eine Anfrage ist größer als `limits.hold_body_cap_bytes`: angekündigt über `Content-Length` oder beim Puffern bemerkt.
 
@@ -1346,7 +1346,7 @@ Rumpf über der Größengrenze für Entscheidungen
 
 #### LIMIT_002
 
-Warteschlange voll
+Queue full
 
 **Auslöser.** Eine neue Anfrage müsste auf eine Entscheidung warten, während die Warteschlange schon `limits.hold_max_flows` Flüsse oder `limits.hold_max_bytes` Bytes hält, oder ein Rumpf passt beim Puffern nicht mehr in `limits.hold_max_bytes`.
 
@@ -1354,7 +1354,7 @@ Warteschlange voll
 
 #### LIMIT_003
 
-Entpack-Verhältnis überschritten
+Decompression ratio exceeded
 
 **Auslöser.** Ein gepackter Rumpf hätte beim Entpacken mehr als `limits.max_decompress_ratio` mal so viele Bytes ergeben, wie er gepackt groß ist.
 
@@ -1362,7 +1362,7 @@ Entpack-Verhältnis überschritten
 
 #### LIMIT_004
 
-Antwort des Ziels verstummt
+Response of the target went silent
 
 **Auslöser.** Das Ziel hat nach den Antwort-Kopfzeilen länger als `limits.body_timeout_secs` kein Stück des Rumpfs mehr geschickt, oder bei einem gestreamten Upload kein Stück mehr angenommen (`limits.body_timeout_secs`) beziehungsweise nach dem ganzen Rumpf keine Kopfzeilen geschickt (`limits.header_timeout_secs`).
 
@@ -1370,7 +1370,7 @@ Antwort des Ziels verstummt
 
 #### LIMIT_005
 
-Anfrage-Kopf zu spät
+Request head too late
 
 **Auslöser.** Ein Client hat eine Verbindung geöffnet und den Kopf seiner Anfrage nicht innerhalb von `limits.header_timeout_secs` geschickt.
 
@@ -1378,7 +1378,7 @@ Anfrage-Kopf zu spät
 
 #### LIMIT_006
 
-Ereignis-Puffer übergelaufen
+Event buffer overflowed
 
 **Auslöser.** Ein Abonnent des Ereignisstroms hat mehr als `limits.event_buffer` Ereignisse nicht abgeholt.
 
@@ -1388,7 +1388,7 @@ Ereignis-Puffer übergelaufen
 
 #### AUDIT_001
 
-Manipulationserkennbares Protokoll gebrochen
+Tamper-evident log broken
 
 **Auslöser.** Die Prüfung von `audit.jsonl` findet einen Record, der nicht zu Vorgänger, Hash, MAC oder Anker passt, oder die Datei endet vor einem Anker; beim Start ist es der letzte Record, hinter den der Schreiber den nächsten setzt. Beim Export steht im Log eine Zeile, die kein Record ist, auch eine leere; der Export bricht dann ab und schreibt nichts. Ein Log, dessen Records nicht zusammenpassen, exportiert er dagegen unverändert, den Bruch meldet erst die Prüfung.
 
@@ -1396,7 +1396,7 @@ Manipulationserkennbares Protokoll gebrochen
 
 #### AUDIT_002
 
-Unvollständige letzte Zeile beiseitegelegt
+Incomplete last line set aside
 
 **Auslöser.** Beim Start endet `audit.jsonl` nicht mit einem Zeilenumbruch; der Rest hinter dem letzten vollständigen Record wurde in eine eigene Datei verschoben.
 
@@ -1404,7 +1404,7 @@ Unvollständige letzte Zeile beiseitegelegt
 
 #### AUDIT_003
 
-Audit-Daten nicht kanonisch
+Audit data not canonical
 
 **Auslöser.** Die Daten eines Records enthielten eine Zahl, die keine Ganzzahl ist; geschrieben wurde der Record mit einem Platzhalter statt der Daten.
 
@@ -1412,7 +1412,7 @@ Audit-Daten nicht kanonisch
 
 #### AUDIT_004
 
-Audit-Log von einem anderen Hintergrunddienst belegt
+Audit log in use by another background service
 
 **Auslöser.** Beim Start hält ein anderer Prozess die exklusive Sperre auf `audit.jsonl`.
 
@@ -1420,7 +1420,7 @@ Audit-Log von einem anderen Hintergrunddienst belegt
 
 #### AUDIT_005
 
-Audit-Schlüssel unbrauchbar
+Audit key unusable
 
 **Auslöser.** Die Schlüsseldatei ist ein Symlink oder keine reguläre Datei, trägt Rechte für Gruppe oder Andere, gehört einem anderen Nutzer, hat nicht genau 32 Bytes oder lässt sich nicht anlegen.
 
@@ -1428,7 +1428,7 @@ Audit-Schlüssel unbrauchbar
 
 #### AUDIT_006
 
-Audit-Log nicht schreibbar
+Audit log not writable
 
 **Auslöser.** Datei, Verzeichnis oder Anker-Tabelle des Audit-Logs lassen sich nicht öffnen, lesen, schreiben oder auf die Platte bringen.
 
@@ -1436,7 +1436,7 @@ Audit-Log nicht schreibbar
 
 #### AUDIT_007
 
-Manipulationserkennbares Protokoll hinter dem letzten Anker fortgesetzt
+Tamper-evident log continued past the last anchor
 
 **Auslöser.** Beim Start endet `audit.jsonl` vor einem Anker aus `audit_anchors`; das Protokoll läuft hinter diesem Anker weiter, und die Prüfung meldet die Lücke weiter als Bruch.
 
@@ -1444,7 +1444,7 @@ Manipulationserkennbares Protokoll hinter dem letzten Anker fortgesetzt
 
 #### AUDIT_008
 
-Audit-Export nicht schreibbar
+Audit export not writable
 
 **Auslöser.** Die Zieldatei von `humanitl audit export` liegt schon da, ihr Verzeichnis fehlt, oder das Schreiben scheitert.
 
@@ -1452,7 +1452,7 @@ Audit-Export nicht schreibbar
 
 #### AUDIT_009
 
-Audit-Anfrage ungültig
+Invalid audit request
 
 **Auslöser.** Eine `Audit`-Anfrage nennt keine Operation, ein unbekanntes Exportformat, einen relativen Zielpfad, eine Host-Schwärzung oder einen unlesbaren Zeitpunkt oder Cursor.
 
@@ -1462,7 +1462,7 @@ Audit-Anfrage ungültig
 
 #### DOCTOR_001
 
-bubblewrap fehlt oder ist zu alt
+Sandbox tool missing or too old
 
 **Auslöser.** Die Prüfung dieses Rechners fand kein `bubblewrap` oder ein zu altes.
 
@@ -1470,7 +1470,7 @@ bubblewrap fehlt oder ist zu alt
 
 #### DOCTOR_002
 
-Nutzer-Namensräume nicht verfügbar
+User namespaces not available
 
 **Auslöser.** Unprivilegierte Namensräume stehen auf diesem Rechner nicht zur Verfügung.
 
@@ -1478,7 +1478,7 @@ Nutzer-Namensräume nicht verfügbar
 
 #### DOCTOR_003
 
-Kernel ohne brauchbares seccomp
+Kernel without usable seccomp
 
 **Auslöser.** Der Kernel hat kein brauchbares seccomp; die dritte Garantie wäre nicht zu halten.
 
@@ -1486,7 +1486,7 @@ Kernel ohne brauchbares seccomp
 
 #### DOCTOR_004
 
-Laufzeitverzeichnis fehlt oder ist nicht privat
+Runtime directory missing or not private
 
 **Auslöser.** Das Laufzeitverzeichnis fehlt oder ist nicht privat.
 
@@ -1494,7 +1494,7 @@ Laufzeitverzeichnis fehlt oder ist nicht privat
 
 #### DOCTOR_005
 
-Keine systemd-Nutzersitzung
+No systemd user session
 
 **Auslöser.** Es gibt keine systemd-Nutzersitzung, in der der Hintergrunddienst starten könnte.
 
@@ -1502,7 +1502,7 @@ Keine systemd-Nutzersitzung
 
 #### DOCTOR_006
 
-Hintergrunddienst nicht erreichbar oder anderer Vertrag
+Background service not reachable or on another protocol
 
 **Auslöser.** Der Hintergrunddienst antwortet nicht oder spricht einen anderen Vertrag.
 
@@ -1510,23 +1510,23 @@ Hintergrunddienst nicht erreichbar oder anderer Vertrag
 
 #### DOCTOR_007
 
-Agent-Kommando nicht im PATH
+Agent command not on PATH
 
-**Auslöser.** Das Agent-Kommando liegt weder im `PATH` des Hintergrunddienstes noch in `~/.opencode/bin`, `~/.local/bin` oder `~/bin` (HUM-278).
+**Auslöser.** Das Agent-Kommando liegt weder im `PATH` des Hintergrunddienstes noch in `~/.opencode/bin`, `~/.local/bin` oder `~/bin` (HUM-278). Geprüft wird nur ein Agent, dessen Programm von diesem Rechner kommt; ein isoliert installierter hat seine eigene Zeile (GitHub #265).
 
 **Fix.** `CopyCommand` mit `humanitl config set agent.command`, der Pfad ist ein Platzhalter, und der Installationsbefehl steht im Text; bei einem Adapter, dessen Programm ein Skript ist (pi, HUM-274), der Installationsbefehl des Adapters selbst, weil der Hintergrunddienst ein Skript nie einbindet.
 
 #### DOCTOR_008
 
-Sprachmodell nicht erreichbar
+Language model not reachable
 
-**Auslöser.** Das Sprachmodell war nicht erreichbar, als jemand danach gefragt hat — oder es ist gar keines eingetragen.
+**Auslöser.** Das Sprachmodell war nicht erreichbar, als jemand danach gefragt hat — oder es ist gar keines eingetragen und der Agent braucht eines. Ein Agent mit eigenem Anbieter, etwa Claude Code, braucht ohne `llm.endpoint` keines; dann ist die Zeile in Ordnung (GitHub #265).
 
 **Fix.** `CopyCommand` mit dem `curl` auf den Endpunkt; ohne Eintrag `ChangeSetting` auf `llm.endpoint`.
 
 #### DOCTOR_009
 
-Kein Platz für das Anzeigesymbol
+No room for the tray icon
 
 **Auslöser.** Die Arbeitsumgebung bietet keinen Platz für das Anzeigesymbol.
 
@@ -1534,7 +1534,7 @@ Kein Platz für das Anzeigesymbol
 
 #### DOCTOR_010
 
-Renderer und Grafiktreiber vertragen sich nicht
+Renderer and graphics driver do not agree
 
 **Auslöser.** Renderer und Grafiktreiber vertragen sich nicht; das Fenster bliebe schwarz.
 
@@ -1542,7 +1542,7 @@ Renderer und Grafiktreiber vertragen sich nicht
 
 #### DOCTOR_011
 
-Wenig Platz im Datenverzeichnis
+Little space in the data directory
 
 **Auslöser.** Im Datenverzeichnis ist wenig Platz; Aufzeichnung und Blobs wachsen dort.
 
@@ -1550,7 +1550,7 @@ Wenig Platz im Datenverzeichnis
 
 #### DOCTOR_012
 
-Prüfung nicht durchführbar
+Check could not run
 
 **Auslöser.** Eine Prüfung ließ sich auf diesem Rechner nicht durchführen; niemand hat sie bestanden oder verfehlt.
 
@@ -1558,7 +1558,7 @@ Prüfung nicht durchführbar
 
 #### DOCTOR_013
 
-Sprachmodell nicht angesprochen
+Language model not contacted
 
 **Auslöser.** Das Sprachmodell wurde nicht angesprochen, weil niemand darum gebeten hat.
 
@@ -1566,7 +1566,7 @@ Sprachmodell nicht angesprochen
 
 #### DOCTOR_014
 
-Probe start of the sandbox backend failed
+Probe start failed
 
 **Auslöser.** `humanitl doctor --probe` started an empty sandbox with the shim and `true` under an admitted backend, and either the start failed or one of the three guarantees from the shim's five `CHECK` lines did not hold. A real session under this backend would be refused the same way.
 
@@ -1584,7 +1584,7 @@ Probe start of the isolation level "Own kernel" failed
 
 #### CLI_001
 
-Aufruf am Hintergrunddienst abgelehnt
+Call refused by the background service
 
 **Auslöser.** Ein Aufruf ist am Hintergrunddienst gescheitert, oder eine Ausgabe ließ sich nicht schreiben.
 
@@ -1592,7 +1592,7 @@ Aufruf am Hintergrunddienst abgelehnt
 
 #### CLI_002
 
-`--ask terminal` ist hier nicht möglich
+Terminal questions are not possible here
 
 **Auslöser.** `--ask terminal` ist für diese Session nicht möglich, etwa bei einem Vollbild-Agenten.
 
@@ -1600,7 +1600,7 @@ Aufruf am Hintergrunddienst abgelehnt
 
 #### CLI_003
 
-Unterkommando noch nicht verfügbar
+Subcommand not available yet
 
 **Auslöser.** Ein Unterkommando gibt es noch nicht; das Issue dazu steht im Text.
 
@@ -1608,7 +1608,7 @@ Unterkommando noch nicht verfügbar
 
 #### CLI_004
 
-Aufruf ungültig
+Invalid call
 
 **Auslöser.** Der Aufruf ist ungültig: unbekanntes Unterkommando, fehlendes Argument, widersprüchliche Schalter.
 
@@ -1616,7 +1616,7 @@ Aufruf ungültig
 
 #### CLI_006
 
-Die Laufzeit liess sich nicht starten
+The runtime could not start
 
 **Auslöser.** Die Kommandozeile konnte ihre Laufzeit nicht bauen; der Grund des Betriebssystems steht im Text.
 
@@ -1624,7 +1624,7 @@ Die Laufzeit liess sich nicht starten
 
 #### CLI_005
 
-Es läuft schon eine Session
+A session is already running
 
 **Auslöser.** In diesem Hintergrunddienst läuft schon eine Session.
 
@@ -1642,7 +1642,7 @@ Desktop app not installed or not starting
 
 #### UI_002
 
-Kein Platz für das Anzeigesymbol
+No room for the tray icon
 
 **Auslöser.** Die Arbeitsumgebung bietet keinen Platz für das Anzeigesymbol im Systembereich, oder macOS erlaubt der App keine Mitteilungen.
 
@@ -1650,7 +1650,7 @@ Kein Platz für das Anzeigesymbol
 
 #### UI_003
 
-Ordnerdialog nicht verfügbar
+The folder dialog did not open
 
 **Auslöser.** Die Arbeitsumgebung konnte den Dialog zur Wahl des Projektordners nicht öffnen; der Grund des Portals steht im Text.
 
@@ -1660,7 +1660,7 @@ Ordnerdialog nicht verfügbar
 
 #### AGENT_001
 
-Agent-Kommando nicht gefunden
+Agent command not found
 
 **Auslöser.** Das Agent-Kommando ist weder im `PATH`, in `~/.opencode/bin`, `~/.local/bin`, `~/bin` noch über `agent.command` gesetzt (HUM-278).
 
@@ -1668,7 +1668,7 @@ Agent-Kommando nicht gefunden
 
 #### AGENT_002
 
-Agent-Kommando nicht ausführbar
+Agent command not executable
 
 **Auslöser.** `agent.command` zeigt auf etwas, das auf diesem Rechner nicht ausführbar ist.
 
@@ -1676,7 +1676,7 @@ Agent-Kommando nicht ausführbar
 
 #### AGENT_003
 
-Gebündelte Agenten-Vorlage unbrauchbar
+Bundled agent template unusable
 
 **Auslöser.** Eine mitgelieferte Vorlage des Adapters ist unbrauchbar; das ist ein Fehler im Bau.
 
@@ -1684,7 +1684,7 @@ Gebündelte Agenten-Vorlage unbrauchbar
 
 #### AGENT_004
 
-Agent-Kommando in der Sandbox nicht erreichbar
+Agent command not reachable in the sandbox
 
 **Auslöser.** Gesucht wird zuerst in der Sandbox: ihr Suchpfad (`sandbox.env` vor `[env]` des Profils), ihre Einhängungen und die Verweise des Profils, relative Einträge gegen `[mounts].work.dst`. Erst wenn dort nichts liegt, gilt der Host, und der Befund nennt beides. Zwei Fälle: das Kommando liegt unter keiner Einhängung, oder es liegt unter einer, deren Verzeichnis der Suchpfad nicht nennt. Was sich nicht entscheiden lässt, erzeugt keinen Befund (HUM-139).
 
@@ -1692,7 +1692,7 @@ Agent-Kommando in der Sandbox nicht erreichbar
 
 #### AGENT_005
 
-Agent startete nicht
+Agent did not start
 
 **Auslöser.** Der Shim meldet auf dem Berichtskanal `EXEC fail`, oder das Kommando endet ohne dieses Signal mit Exit-Code `127` oder `126`, ohne ein einziges Byte geschrieben zu haben. Der Befund nennt das Kommando und den `PATH` der Sandbox; den `PATH` hält er zurück, wenn ein Mensch ihn geschrieben hat (`sandbox.env` oder ein eigenes Profil), wie die Umgebungstabelle.
 
@@ -1716,9 +1716,9 @@ pi web extension not installed
 
 #### AGENT_008
 
-Agent not installed in the isolated installation
+Agent not installed in isolation
 
-**Auslöser.** The source of this agent is the copy installed in isolation, and the isolated installation holds no installed version of it: there is no `current` link, or the version it names has no directory or no `manifest.json`. A session never falls back to a program on the host.
+**Auslöser.** The source of this agent is the copy installed in isolation, and the isolated installation holds no installed version of it: there is no `current` link, or the version it names has no directory or no `manifest.json`. A session never falls back to a program on the host. In `humanitl doctor` it fails only for a chosen agent: the default agent, the last used one and the agents with their own `agents.<id>.source`, and every agent where the last used one cannot be read; for every other agent it is a notice (GitHub #265).
 
 **Fix.** `CopyCommand` with `humanitl agents install <id>` (HUM-519); or, without a company lock, `CopyCommand` with `humanitl agents source <id> host`.
 
@@ -1726,13 +1726,13 @@ Agent not installed in the isolated installation
 
 Agent installed in isolation not logged in
 
-**Auslöser.** The isolated installation of this agent holds an installed version and no stored login. The agent starts and asks for a login itself; a login made in a session goes back into the isolated installation only through the guard of the write-back, and only where the adapter declares the format of its credential file. `humanitl agents login <id>` logs in once for every session.
+**Auslöser.** The isolated installation of this agent holds an installed version and no stored login. The agent starts and asks for a login itself; a login made in a session goes back into the isolated installation only through the guard of the write-back, and only where the adapter declares the format of its credential file. `humanitl agents login <id>` logs in once for every session. In `humanitl doctor` it is a warning only for a chosen agent (the default agent, the last used one and the agents with their own `agents.<id>.source`) and a notice for every other (GitHub #265).
 
 **Fix.** `CopyCommand` with `humanitl agents login <id>` (HUM-520).
 
 #### AGENT_010
 
-Agent source fixed by a company lock
+Agent source fixed by your company
 
 **Auslöser.** A company lock fixes the source of this agent to the isolated installation. Starting the program on this computer and setting its source back to `host` (on this computer) are refused, on every way: a start, `humanitl agents source`, `humanitl config set`, the settings of the app and `ChangeSetting`. A lock may only name the isolated installation; one that names the source on this computer is refused itself. The same code refuses a write of any other setting a company lock fixes to one value, through `SetConfig` or `humanitl config set`; such a setting is read only in every client, and the sentence names the key and the lock.
 
@@ -1748,7 +1748,7 @@ Isolated agent installation unusable
 
 #### AGENT_015
 
-Adapter or backend without support for installing in isolation
+Agent or sandbox without installing in isolation
 
 **Auslöser.** The source of this agent is the copy installed in isolation, and either its adapter declares no recipe for installing in isolation yet, or the chosen sandbox backend cannot bind the isolated installation into a session. The setting is valid and kept; loading the configuration says so as a notice, and a start stops here.
 
@@ -1756,7 +1756,7 @@ Adapter or backend without support for installing in isolation
 
 #### AGENT_017
 
-Command names a host program of an agent installed in isolation
+Command names an agent of your computer
 
 **Auslöser.** The source of this agent is the copy installed in isolation, or a company lock fixes it there, and the command of the session names a program of the host: a path on the host, a wrapper or a symbolic link whose target an adapter recognises as its agent, or a bind of such a program. A command may add arguments and may name the program installed in isolation by its bare name (`claude --model x`); nothing else of that agent starts.
 
@@ -1822,7 +1822,7 @@ Credential encryption not possible
 
 Program for installing an agent is missing
 
-**Auslöser.** Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`, or `npm` and `node` for an agent its vendor ships as an npm package), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each, and in `humanitl doctor` only the agents whose installation needs it. Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.
+**Auslöser.** Installing or updating an agent in isolation runs in a sandbox that downloads and unpacks with programs of this computer (`curl`, `tar` with `gzip` or `unzip`, `sha256sum`, or `npm` and `node` for an agent its vendor ships as an npm package), and where the vendor signs, the background service checks the signature with this computer's `gpg`. Before the sandbox starts, the background service looks each program up the way the install will find it: in the search path of that sandbox, over the folders of this computer that sandbox sees, and `gpg` in the fixed places the background service starts it from. At least one is missing; the sentence names each, and in `humanitl doctor` only the agents whose installation needs it: a warning that names the chosen agents (the default agent, the last used one and those with their own `agents.<id>.source`) that are to come from the isolated installation and are not installed yet, otherwise a notice (GitHub #265). Where the sandbox starts from an image and not from the folders of this computer, only `gpg` is looked up. No sandbox started, and the isolated installation is as it was.
 
 **Fix.** `CopyCommand` with the install command of the system's package manager (`sudo apt install …`, `sudo dnf install …`, `sudo pacman -S …`, `sudo zypper install …`, on macOS `brew install …`) where `/etc/os-release` names the family, on macOS where Homebrew is installed, and the package of every missing program is known; otherwise none, and the sentence says why: install the named programs with the system's own package manager, then run the install again.
 
@@ -1846,7 +1846,7 @@ Agent cannot be installed in isolation here
 
 #### EDIT_001
 
-Ziel der bearbeiteten Anfrage weicht ab
+Target of the edited request differs
 
 **Auslöser.** Host, Port oder Schema der bearbeiteten Anfrage weichen nach der Normalisierung von der wartenden ab.
 
@@ -1854,7 +1854,7 @@ Ziel der bearbeiteten Anfrage weicht ab
 
 #### EDIT_002
 
-Methode der bearbeiteten Anfrage ungültig
+Invalid method in the edited request
 
 **Auslöser.** Die Methode ist leer, länger als 16 Zeichen oder enthält etwas anderes als Großbuchstaben.
 
@@ -1862,7 +1862,7 @@ Methode der bearbeiteten Anfrage ungültig
 
 #### EDIT_003
 
-Pfad der bearbeiteten Anfrage ungültig
+Invalid path in the edited request
 
 **Auslöser.** Der Pfad beginnt nicht mit `/`, oder er enthält ein Leerzeichen oder ein Steuerzeichen.
 
@@ -1870,7 +1870,7 @@ Pfad der bearbeiteten Anfrage ungültig
 
 #### EDIT_005
 
-Bearbeiteter Body über der Grenze
+Edited body over the limit
 
 **Auslöser.** Der Body der bearbeiteten Anfrage ist größer als die Grenze, gegen die der Hold gepuffert hat (`limits.hold_body_cap_bytes`).
 
@@ -1880,7 +1880,7 @@ Bearbeiteter Body über der Grenze
 
 #### HOLD_004
 
-Bestätigtes Geheimnis gesperrt
+Confirmed secret locked
 
 **Auslöser.** Die Anfrage oder ihre bearbeitete Fassung trägt einen prüfsummen-bestätigten Fund der Art IBAN, Kreditkarte, API-Schlüssel oder JWT, und `hold.hard_block_checksum_secrets` ist an.
 

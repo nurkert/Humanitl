@@ -2206,6 +2206,56 @@ fn backends_without_plan(
     ))
 }
 
+/// Die Zeilen von `Doctor`, die aus der Konfiguration kommen, hinter denen
+/// der Maschine: der Weg hinaus, je Agent der isolierten Installation eine
+/// Zeile, die Inferenz, die Regel-Datei und die Programme für eine
+/// Installation in Isolation. `chosen` sagt, welche Agenten der Mensch
+/// gewählt hat (GitHub #265); `resolved` ist die Konfiguration ohne Projekt.
+fn configured_lines(
+    report: &mut v1::DoctorReport,
+    setup: &DoctorSetup,
+    lock: &humanitl_config::agents::SourceLock,
+    resolved: Option<&humanitl_config::Resolved>,
+    chosen: &crate::doctor_agents::DoctorAgents,
+) {
+    // Der Weg hinaus, wie die Datei ihn jetzt sagt (HUM-511).
+    let egress = crate::egress::configured(&setup.paths)
+        .map(|config| config.egress)
+        .unwrap_or_default();
+    crate::egress::insert_doctor_line(report, &egress);
+    // Je Agent aus dem Depot eine Zeile (HUM-518): Version und
+    // Anmeldung aus dem Depot, nie aus einem Start des Programms.
+    let agents = crate::agents::configured(&setup.paths);
+    if let Ok(config) = &agents {
+        crate::agents::insert_doctor_lines(report, &setup.paths, config, lock, chosen);
+    }
+    // Wohin die Inferenz des Agenten der Vorgabe geht (HUM-516,
+    // GitHub #265), aus der Konfiguration ohne Projekt, wie sie
+    // jetzt auf der Platte steht.
+    if let Some(resolved) = resolved {
+        crate::cloud::insert_doctor_line(
+            report,
+            chosen.config(),
+            resolved.origin(humanitl_config::LlmCloud::KEY),
+        );
+    }
+    // Ob `rules.yaml` sich lesen lässt, und welche Regel fehlt
+    // (HUM-561); frisch von der Platte, wie der nächste Start sie
+    // läse.
+    crate::rules_doctor::insert_doctor_line(report, &setup.paths.rules_path());
+    // Die Programme dieses Rechners, die eine Installation in
+    // Isolation braucht (GitHub #188), gesucht wie vor einem
+    // Lauf: im Sandbox-Profil der Konfiguration, und nur, wenn
+    // das gewählte Backend die Sitzung aus den Systemordnern des
+    // Rechners startet.
+    let search = agents.ok().and_then(|config| {
+        crate::sandbox::load_profile(&setup.paths, &config.sandbox.profile)
+            .ok()
+            .map(|profile| crate::agent_install::host_search(&config.sandbox, &profile))
+    });
+    crate::agent_install::insert_doctor_line(report, search.as_ref(), chosen);
+}
+
 #[tonic::async_trait]
 impl v1::humanitl_server::Humanitl for IpcServer {
     type SubscribeStream = BoxStream<Result<v1::FlowEvent, Status>>;
@@ -2681,16 +2731,44 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                   reaches it"
                 .to_owned(),
         };
+        // Der zuletzt benutzte Agent zählt für den Agenten der Vorgabe wie
+        // beim Start (GitHub #214) und als gewählt (GitHub #265). Lässt sich
+        // die Aufzeichnung nicht lesen oder fehlt sie, zählt jeder Agent als
+        // gewählt, damit kein echtes Problem zum Hinweis wird.
+        let last_used: Option<Option<String>> = match self.recorder.as_ref() {
+            Some(recorder) => recorder.last_started_agent().await.ok(),
+            None => None,
+        };
         let report = tokio::task::spawn_blocking(move || {
             let setup = setup.refreshed();
-            let sandbox = humanitl_config::resolve(
+            let resolved = humanitl_config::resolve(
                 &humanitl_config::ProfileSelection::default(),
                 None,
                 setup.paths.env(),
                 &[],
             )
-            .ok()
-            .map(|resolved| resolved.config.sandbox);
+            .ok();
+            let sandbox = resolved
+                .as_ref()
+                .map(|resolved| resolved.config.sandbox.clone());
+            // Welche Agenten der Mensch gewählt hat (GitHub #265): Nur sie
+            // warnen oder scheitern, und die Zeilen `agent`, `llm` und
+            // `inference` sprechen vom Agenten der Vorgabe.
+            let chosen = resolved.as_ref().map_or_else(
+                crate::doctor_agents::DoctorAgents::default,
+                |resolved| {
+                    crate::doctor_agents::DoctorAgents::of(
+                        &setup.paths,
+                        resolved,
+                        &lock,
+                        last_used
+                            .as_ref()
+                            .map_or(crate::doctor_agents::LastUsed::Unknown, |last| {
+                                crate::doctor_agents::LastUsed::Known(last.as_deref())
+                            }),
+                    )
+                },
+            );
             let mode = if probe {
                 humanitl_sandbox::doctor::ProbeMode::Start {
                     shim: humanitl_sandbox::doctor::locate_shim(),
@@ -2713,53 +2791,21 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                         )
                     })
                 });
-                let llm = setup.llm_facts();
+                let (adapter, llm) = if resolved.is_some() {
+                    (
+                        chosen.default_agent().to_owned(),
+                        setup.llm_facts().for_agent(chosen.config()),
+                    )
+                } else {
+                    (setup.adapter.clone(), setup.llm_facts())
+                };
                 let machine = DoctorProbe::new(setup.paths.env())
-                    .with_agent(setup.adapter.clone(), setup.agent_command.clone());
+                    .with_agent(adapter, setup.agent_command.clone())
+                    .with_isolated_agent(chosen.default_isolated());
                 let mut report = convert::doctor_report_to_proto(&humanitl_sandbox::doctor::run(
                     &machine.collect(daemon, llm),
                 ));
-                // Der Weg hinaus, wie die Datei ihn jetzt sagt (HUM-511).
-                let egress = crate::egress::configured(&setup.paths)
-                    .map(|config| config.egress)
-                    .unwrap_or_default();
-                crate::egress::insert_doctor_line(&mut report, &egress);
-                // Je Agent aus dem Depot eine Zeile (HUM-518): Version und
-                // Anmeldung aus dem Depot, nie aus einem Start des Programms.
-                let agents = crate::agents::configured(&setup.paths);
-                if let Ok(config) = &agents {
-                    crate::agents::insert_doctor_lines(&mut report, &setup.paths, config, &lock);
-                }
-                // Wohin die Inferenz des Agenten geht (HUM-516), aus der
-                // Konfiguration ohne Projekt, wie sie jetzt auf der Platte
-                // steht.
-                if let Ok(resolved) = humanitl_config::resolve(
-                    &humanitl_config::ProfileSelection::default(),
-                    None,
-                    setup.paths.env(),
-                    &[],
-                ) {
-                    crate::cloud::insert_doctor_line(
-                        &mut report,
-                        &resolved.config,
-                        resolved.origin(humanitl_config::LlmCloud::KEY),
-                    );
-                }
-                // Ob `rules.yaml` sich lesen lässt, und welche Regel fehlt
-                // (HUM-561); frisch von der Platte, wie der nächste Start sie
-                // läse.
-                crate::rules_doctor::insert_doctor_line(&mut report, &setup.paths.rules_path());
-                // Die Programme dieses Rechners, die eine Installation in
-                // Isolation braucht (GitHub #188), gesucht wie vor einem
-                // Lauf: im Sandbox-Profil der Konfiguration, und nur, wenn
-                // das gewählte Backend die Sitzung aus den Systemordnern des
-                // Rechners startet.
-                let search = agents.ok().and_then(|config| {
-                    crate::sandbox::load_profile(&setup.paths, &config.sandbox.profile)
-                        .ok()
-                        .map(|profile| crate::agent_install::host_search(&config.sandbox, &profile))
-                });
-                crate::agent_install::insert_doctor_line(&mut report, search.as_ref());
+                configured_lines(&mut report, &setup, &lock, resolved.as_ref(), &chosen);
                 if let Ok(Some(groups)) = groups.join() {
                     report.backends = convert::doctor_backends_to_proto(&groups);
                 }
@@ -3824,7 +3870,7 @@ pub async fn serve(
 
     let result = outcome.map_err(|error| {
         Diagnostic::builder(codes::DAEMON_001, Severity::Blocking)
-            .title("gRPC-Server abgebrochen")
+            .title("gRPC server aborted")
             .why(format!("serving {} failed: {error}", socket.display()))
             .build()
     });

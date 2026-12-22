@@ -741,8 +741,19 @@ fn known_build(version: &str) -> bool {
 }
 
 /// Prüfung 7: Das Kommando des Agenten liegt auf dem Host.
+///
+/// Nur für einen Agenten, dessen Programm von diesem Rechner kommt: Ein
+/// isoliert installierter ist hier `OK` und hat seine eigene Zeile, denn
+/// der `PATH` des Rechners sagt über ihn nichts (GitHub #265).
 pub(super) fn agent(facts: &AgentFacts) -> CheckOutcome {
     match facts {
+        AgentFacts::Isolated { adapter } => CheckOutcome::ok(
+            CheckId::Agent,
+            format!(
+                "{adapter} comes from the isolated installation, so the PATH of this computer is not \
+                 searched; its line of the isolated installation says whether it is installed"
+            ),
+        ),
         AgentFacts::Missing {
             adapter,
             command,
@@ -837,6 +848,15 @@ pub(super) fn agent(facts: &AgentFacts) -> CheckOutcome {
 /// [`super`].
 pub(super) fn llm(facts: &LlmFacts) -> CheckOutcome {
     match facts {
+        // Der Agent braucht keinen Modellserver (GitHub #265); dass seine
+        // Inferenz hinausgeht, sagt die Zeile `inference`.
+        LlmFacts::OwnProvider { agent, provider } => CheckOutcome::ok(
+            CheckId::Llm,
+            format!(
+                "llm.endpoint is not set, and {agent} needs none: it sends its inference to its own \
+                 provider {provider}"
+            ),
+        ),
         LlmFacts::NoEndpoint => CheckOutcome::warn(
             CheckId::Llm,
             "llm.endpoint is not set",
@@ -2107,6 +2127,43 @@ mod tests {
                 "humanitl doctor --probe-llm".to_owned()
             ))
         );
+    }
+
+    /// GitHub #265: Ohne `llm.endpoint` warnt die Zeile nur für einen
+    /// Agenten, der einen Modellserver braucht. Ein Agent mit eigenem
+    /// Anbieter (Claude Code) braucht keinen; die Zeile ist `OK` und nennt den
+    /// Anbieter, und `DOCTOR_008` schlägt keine Adresse vor.
+    ///
+    /// Mutationsbeweis: Gibt `LlmFacts::for_agent` immer `self` zurück,
+    /// bleibt der erste Fall `NoEndpoint`, die Zeile warnt, und dieser Test
+    /// fällt.
+    #[test]
+    fn without_an_endpoint_only_an_agent_that_needs_a_model_server_warns() {
+        let config = |adapter: &str| {
+            let mut config = humanitl_config::Config::default();
+            adapter.clone_into(&mut config.agent.adapter);
+            config
+        };
+        let claude = LlmFacts::NoEndpoint.for_agent(&config("claude"));
+        let LlmFacts::OwnProvider { agent, provider } = &claude else {
+            panic!("an agent with its own provider: {claude:?}");
+        };
+        assert_eq!(agent, "claude");
+        assert!(!provider.is_empty());
+        let outcome = llm(&claude);
+        assert_eq!(outcome.status(), CheckStatus::Ok, "{outcome:?}");
+        assert!(
+            outcome.evidence().contains(provider.as_str()),
+            "{outcome:?}"
+        );
+
+        // The control: OpenCode reaches a model only through the model
+        // server, and without one it still warns.
+        let opencode = LlmFacts::NoEndpoint.for_agent(&config("opencode"));
+        assert_eq!(opencode, LlmFacts::NoEndpoint);
+        let outcome = llm(&opencode);
+        assert_eq!(outcome.status(), CheckStatus::Warn);
+        assert_eq!(outcome.diagnostic().unwrap().code.as_str(), "DOCTOR_008");
     }
 
     #[test]

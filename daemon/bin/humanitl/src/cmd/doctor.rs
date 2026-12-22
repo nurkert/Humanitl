@@ -54,6 +54,7 @@ use std::time::Duration;
 use humanitl_core::Diagnostic;
 use humanitl_core::diagnostics::codes::LLM_002;
 use humanitl_ipc::client::{self, Client};
+use humanitl_ipc::doctor_agents::DoctorAgents;
 use humanitl_ipc::{PROTO_MAJOR, PROTO_MINOR, convert, v1};
 use humanitl_sandbox::doctor::{
     self, CheckId, CheckOutcome, CheckStatus, DaemonFacts, LlmFacts, PROBE_LLM_COMMAND, Probe,
@@ -155,15 +156,7 @@ impl Source {
 /// des Berichts.
 pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
     let resolved = ctx.config()?;
-    // Was die Ladung beiseitegelegt hat, gehört in die Zeile `llm` (HUM-283).
-    let load_diagnostics = resolved.diagnostics;
-    // Die Ebene der Sperre der Cloud-Inferenz für die Zeile `inference`
-    // (GitHub #113).
-    let cloud_from = resolved
-        .origins
-        .get(humanitl_config::LlmCloud::KEY)
-        .cloned();
-    let config = resolved.config;
+    let config = resolved.config.clone();
     let socket = ctx.paths.daemon_socket();
 
     let (mut client, refused) = match timeout(WAKE_CONNECT_TIMEOUT, ctx.connect()).await {
@@ -193,17 +186,7 @@ pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
                     "the background service refused Doctor ({}); running the checks in this process instead",
                     status.code().description()
                 ));
-                (
-                    local(
-                        ctx,
-                        &config,
-                        cloud_from.as_ref(),
-                        &load_diagnostics,
-                        args.probe,
-                    )
-                    .await,
-                    Source::Local,
-                )
+                (local(ctx, &resolved, args.probe).await, Source::Local)
             }
             Err(_elapsed) => {
                 ctx.render.note(&format!(
@@ -211,30 +194,10 @@ pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
                      process instead",
                     wait.as_millis()
                 ));
-                (
-                    local(
-                        ctx,
-                        &config,
-                        cloud_from.as_ref(),
-                        &load_diagnostics,
-                        args.probe,
-                    )
-                    .await,
-                    Source::Local,
-                )
+                (local(ctx, &resolved, args.probe).await, Source::Local)
             }
         },
-        None => (
-            local(
-                ctx,
-                &config,
-                cloud_from.as_ref(),
-                &load_diagnostics,
-                args.probe,
-            )
-            .await,
-            Source::Local,
-        ),
+        None => (local(ctx, &resolved, args.probe).await, Source::Local),
     };
 
     // Ein Daemon vor Minor 35 kennt weder `DoctorRequest.probe` noch
@@ -251,8 +214,9 @@ pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
     }
 
     replace(&mut report, &doctor::daemon_line(&daemon));
-    if args.probe_llm {
-        let outcome = probe_llm(&config, &load_diagnostics, client.as_mut()).await;
+    if args.probe_llm
+        && let Some(outcome) = probe_llm(&config, client.as_mut()).await
+    {
         replace(&mut report, &outcome);
     }
 
@@ -328,17 +292,30 @@ async fn daemon_facts(
 
 /// Die Prüfungen in diesem Prozess, weil kein Daemon antwortet; mit `probe`
 /// samt Probestart je zugelassenem Backend, mit dem Shim neben diesem
-/// Programm oder aus der Installation. `cloud_from` ist die Ebene von
-/// `llm.cloud` (GitHub #113).
+/// Programm oder aus der Installation. Die Ebene von `llm.cloud` kommt aus
+/// `resolved` (GitHub #113).
 async fn local(
     ctx: &Context,
-    config: &humanitl_config::Config,
-    cloud_from: Option<&humanitl_config::Origin>,
-    load_diagnostics: &[Diagnostic],
+    resolved: &humanitl_config::Resolved,
     probe: bool,
 ) -> v1::DoctorReport {
+    let config = &resolved.config;
     let env = ctx.env.clone();
-    let adapter = config.agent.adapter.clone();
+    // Welche Agenten der Mensch gewählt hat, wie im Daemon (GitHub #265):
+    // Die Zeilen `agent`, `llm`, `inference` und `agent_install` sprechen
+    // vom Agenten der Vorgabe und von den gewählten. Der zuletzt benutzte
+    // Agent kommt aus der Datenbank des Recorders, nur gelesen; lässt sie
+    // sich nicht lesen, zählt jeder Agent als gewählt.
+    let chosen = {
+        let paths = ctx.paths.clone();
+        let resolved = resolved.clone();
+        let lock = ctx.source_lock.clone();
+        tokio::task::spawn_blocking(move || DoctorAgents::of_recorded(&paths, &resolved, &lock))
+            .await
+            .unwrap_or_default()
+    };
+    let adapter = chosen.default_agent().to_owned();
+    let isolated = chosen.default_isolated();
     let command = config
         .agent
         .command
@@ -349,9 +326,10 @@ async fn local(
     // Aussage darüber: dass ihn niemand angesprochen hat.
     let llm = LlmFacts::from_config(
         config.llm.endpoint.as_ref().map(ToString::to_string),
-        load_diagnostics,
+        &resolved.diagnostics,
         PROBE_LLM_COMMAND,
-    );
+    )
+    .for_agent(chosen.config());
     // Die Prüfungen lesen Dateien und starten kurze Programme. In einer
     // `async fn` gehört das in einen Blocking-Thread, auch in einem Prozess,
     // der sonst nichts tut: Sonst stünde die Laufzeit still, solange eine
@@ -365,6 +343,7 @@ async fn local(
     let report = tokio::task::spawn_blocking(move || {
         let facts = Probe::new(&env)
             .with_agent(adapter, command)
+            .with_isolated_agent(isolated)
             .with_sandbox(view, sandbox_path)
             .collect(untried(), llm);
         convert::doctor_report_to_proto(&doctor::run(&facts))
@@ -375,7 +354,11 @@ async fn local(
     // Konfiguration.
     humanitl_ipc::egress::insert_doctor_line(&mut report, &config.egress);
     // Ebenso die Zeile der Inferenz (HUM-516).
-    humanitl_ipc::cloud::insert_doctor_line(&mut report, config, cloud_from);
+    humanitl_ipc::cloud::insert_doctor_line(
+        &mut report,
+        chosen.config(),
+        resolved.origin(humanitl_config::LlmCloud::KEY),
+    );
     // Und die Zeile der Regel-Datei (HUM-561).
     humanitl_ipc::rules_doctor::insert_doctor_line(&mut report, &ctx.paths.rules_path());
     // Die Programme dieses Rechners für eine Installation in Isolation
@@ -384,7 +367,7 @@ async fn local(
     // des Rechners startet.
     let search = sandbox_profile(ctx, config)
         .map(|profile| humanitl_ipc::agent_install::host_search(&config.sandbox, &profile));
-    humanitl_ipc::agent_install::insert_doctor_line(&mut report, search.as_ref());
+    humanitl_ipc::agent_install::insert_doctor_line(&mut report, search.as_ref(), &chosen);
     report.backends = local_backends(ctx, config, probe).await;
     report
 }
@@ -481,28 +464,25 @@ fn untried() -> DaemonFacts {
 /// `ProbeLlm` ist die Fähigkeit, die Kommandozeile ihr Client (ADR-018, und
 /// `tools/check-deps.sh` lässt eine ausgehende Verbindung außerhalb des
 /// `Egress`-Ports ohnehin nicht zu).
+///
+/// `None` ohne Endpunkt: Gefragt wird nichts, und die Zeile `llm` des
+/// Berichts bleibt, wie sie ist. Sie weiß schon, ob der Agent der Vorgabe
+/// ein Modell braucht oder seinen eigenen Anbieter hat (GitHub #265), und
+/// was die Ladung beiseitegelegt hat (HUM-283).
 async fn probe_llm(
     config: &humanitl_config::Config,
-    load_diagnostics: &[Diagnostic],
     client: Option<&mut Client>,
-) -> CheckOutcome {
-    let Some(endpoint) = config.llm.endpoint.as_ref().map(ToString::to_string) else {
-        // Nicht gesetzt oder beiseitegelegt (HUM-283): Gefragt wird nichts.
-        return doctor::llm_line(&LlmFacts::from_config(
-            None,
-            load_diagnostics,
-            PROBE_LLM_COMMAND,
-        ));
-    };
+) -> Option<CheckOutcome> {
+    let endpoint = config.llm.endpoint.as_ref().map(ToString::to_string)?;
     let Some(client) = client else {
-        return CheckOutcome::unmeasured(
+        return Some(CheckOutcome::unmeasured(
             CheckId::Llm,
             format!(
                 "{endpoint} was not contacted: the endpoint probe lives in the background service, \
                  and no background service answered"
             ),
             &["humanitl", "doctor", "--probe-llm"],
-        );
+        ));
     };
 
     announce(&endpoint);
@@ -514,14 +494,14 @@ async fn probe_llm(
     });
     let facts = match timeout(PROBE_TIMEOUT, call).await {
         Err(_elapsed) => {
-            return CheckOutcome::unmeasured(
+            return Some(CheckOutcome::unmeasured(
                 CheckId::Llm,
                 format!(
                     "the background service did not answer ProbeLlm for {endpoint} within {} ms",
                     PROBE_TIMEOUT.as_millis()
                 ),
                 &["humanitl", "doctor", "--probe-llm"],
-            );
+            ));
         }
         Ok(Ok(response)) => {
             let response = response.into_inner();
@@ -546,7 +526,7 @@ async fn probe_llm(
             failure_facts(endpoint, diagnostic, stored)
         }
     };
-    doctor::llm_line(&facts)
+    Some(doctor::llm_line(&facts))
 }
 
 /// Die Tatsachen zu einer Probe, die mit einem Befund endete.
@@ -690,6 +670,22 @@ fn status_name(status: i32) -> &'static str {
     }
 }
 
+/// Die Marke einer Zeile: `[info]` für eine Zeile, die `ok` ist und einen
+/// Hinweis trägt (GitHub #265), etwa ein Agent, den niemand gewählt hat;
+/// sonst die Marke ihres Status. Status und Exit-Code bleiben die von `ok`.
+fn line_mark(check: &v1::DoctorCheck) -> String {
+    let notice = check.status == v1::CheckStatus::Ok as i32
+        && check
+            .diagnostic
+            .as_ref()
+            .is_some_and(|found| found.severity == v1::Severity::Info as i32);
+    if notice {
+        "[info]".to_owned()
+    } else {
+        mark(check.status)
+    }
+}
+
 /// Die Marke am Zeilenanfang, in derselben Breite wie `sandbox check`.
 fn mark(status: i32) -> String {
     match status_name(status) {
@@ -787,7 +783,7 @@ fn rows(checks: &[v1::DoctorCheck]) -> Vec<Vec<String>> {
         .iter()
         .map(|check| {
             vec![
-                mark(check.status),
+                line_mark(check),
                 check.id.clone(),
                 crate::render::one_line(&check.evidence),
             ]
@@ -835,7 +831,7 @@ mod tests {
 
     use super::{
         Diagnostic, LLM_002, Source, answered_status, doctor, failure_facts, group_heading,
-        has_failure, mark, replace, status_name, timed_out, worst,
+        has_failure, line_mark, mark, replace, status_name, timed_out, worst,
     };
 
     /// Ein Weg zum Daemon, der in seine Frist läuft, schlägt denselben
@@ -1066,6 +1062,20 @@ mod tests {
         assert_eq!(status_name(99), "unknown");
         assert_eq!(mark(99), "[unknown]");
         assert_eq!(mark(v1::CheckStatus::Fail as i32), "[FAIL]");
+        // GitHub #265: a line that is `ok` and carries a notice says so.
+        let mut line = v1::DoctorCheck {
+            id: "agent_install".to_owned(),
+            status: v1::CheckStatus::Ok as i32,
+            evidence: String::new(),
+            diagnostic: Some(v1::Diagnostic {
+                code: "AGENT_021".to_owned(),
+                severity: v1::Severity::Info as i32,
+                ..v1::Diagnostic::default()
+            }),
+        };
+        assert_eq!(line_mark(&line), "[info]");
+        line.diagnostic = None;
+        assert_eq!(line_mark(&line), "[ok]");
     }
 
     #[test]

@@ -132,7 +132,7 @@ pub(crate) fn cursor_mismatch(why: impl Into<String>) -> RecorderError {
     RecorderError::Filter(
         Diagnostic::builder(RECORDER_002, Severity::Error)
             .why(why)
-            .title("Cursor passt nicht zur Sortierung")
+            .title("Cursor does not match the sort order")
             .build(),
     )
 }
