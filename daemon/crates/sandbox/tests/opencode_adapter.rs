@@ -19,12 +19,12 @@ use humanitl_core::rule::{Action, HostPattern};
 use humanitl_core::{HostName, Method, Scheme, SessionId, Severity};
 use humanitl_rules::{RequestKey, RuleSet, Verdict};
 use humanitl_sandbox::agent::opencode::{
-    CONFIG_DST, ENV_NO_PROJECT_CONFIG, InVersionTwo, MANAGED_CONFIG_DST, MODELS_DST,
-    OLLAMA_GET_PATHS, OLLAMA_INFERENCE_PATHS, OPENAI_GET_PATHS, OPENAI_INFERENCE_PATHS,
-    PLACEHOLDER_MODEL, VERSION_ONE_ONLY, briefing_dst, config_dst, keep_dst, passthrough_authority,
-    skill_dst, tui_dst,
+    CONFIG_DST, ENV_MANAGED_CONFIG_DIR, ENV_NO_PROJECT_CONFIG, InVersionTwo, MANAGED_CONFIG_DST,
+    MODELS_DST, OLLAMA_GET_PATHS, OLLAMA_INFERENCE_PATHS, OPENAI_GET_PATHS, OPENAI_INFERENCE_PATHS,
+    OPENCODE_DIR, PLACEHOLDER_MODEL, VERSION_ONE_ONLY, briefing_dst, config_dst, keep_dst,
+    passthrough_authority, skill_dst, tui_dst,
 };
-use humanitl_sandbox::agent::opencode_models::{PROVIDER_ID, permission_json};
+use humanitl_sandbox::agent::opencode_models::{PROVIDER_ID, managed_policies, permission_json};
 use humanitl_sandbox::agent::{briefing, skill};
 use humanitl_sandbox::{
     AdapterRegistry, AgentAdapter, AgentContext, OpenCodeAdapter, SandboxBackend, SandboxProfile,
@@ -77,6 +77,7 @@ fn opencode_env_contains_required_keys() {
         ("OPENCODE_ENABLE_EXA", "false"),
         ("OPENCODE_ENABLE_PARALLEL", "false"),
         ("OPENCODE_DISABLE_LSP_DOWNLOAD", "true"),
+        ("OPENCODE_TEST_MANAGED_CONFIG_DIR", "/etc/humanitl/opencode"),
         ("HOME", "/home/agent"),
         ("XDG_CONFIG_HOME", "/home/agent/.config"),
         ("XDG_DATA_HOME", "/home/agent/.local/share"),
@@ -1319,10 +1320,17 @@ fn opencode_outranks_a_config_from_the_cloned_project() {
     let adapter = OpenCodeAdapter::new();
     let ctx = context(Some("http://192.168.1.50:11434")).with_models(vec!["qwen3".to_owned()]);
 
-    let managed: Value = serde_json::from_slice(&file_at(adapter, &ctx, MANAGED_CONFIG_DST))
+    let mut managed: Value = serde_json::from_slice(&file_at(adapter, &ctx, MANAGED_CONFIG_DST))
         .expect("the managed config is JSON");
     let explicit: Value =
         serde_json::from_slice(&file_at(adapter, &ctx, CONFIG_DST)).expect("the config is JSON");
+    // Die Datei von `OpenCode` 2 trägt dazu seine Richtlinien (Modulkommentar,
+    // „Berechtigungen für jeden Agenten"); sonst ist sie dieselbe.
+    managed
+        .as_object_mut()
+        .unwrap()
+        .remove("policies")
+        .expect("the managed file carries the policies");
     assert_eq!(managed, explicit, "both places carry the same document");
 
     let env = env_map(adapter, &ctx);
@@ -1371,6 +1379,14 @@ fn version_two_contexts() -> [AgentContext; 2] {
 /// Fassung 2 übersetzt `permission` in Regeln (`bash` heißt dann `shell`)
 /// und `autoupdate: false` in `update: "disable"`.
 fn assert_version_two_reads(doc: &Value, place: &str) {
+    let mut doc = doc.clone();
+    // Die Richtlinien stehen nur in der Datei, die allein Fassung 2 liest;
+    // [`assert_managed_policies`] prüft sie.
+    if place == MANAGED_CONFIG_DST {
+        assert_managed_policies(&doc);
+        doc.as_object_mut().unwrap().remove("policies");
+    }
+    let doc = &doc;
     assert_eq!(doc["share"], "disabled", "{place}: {doc}");
     assert_eq!(doc["autoupdate"], false, "{place}: {doc}");
     let permission = &doc["permission"];
@@ -1452,6 +1468,23 @@ fn opencode_2_reads_every_setting_another_way() {
             assert_version_two_reads(&doc, place);
             for entry in VERSION_ONE_ONLY {
                 assert!(!entry.why.is_empty(), "{}", entry.name);
+                if let InVersionTwo::Managed { pointer } = entry.in_version_two {
+                    let found = doc.pointer(pointer);
+                    if place == MANAGED_CONFIG_DST {
+                        assert_eq!(
+                            found,
+                            Some(&Value::Array(managed_policies().unwrap())),
+                            "{place}{pointer} for {}",
+                            entry.name
+                        );
+                    } else {
+                        assert!(
+                            found.is_none(),
+                            "{place} carries {pointer}, which OpenCode 1 reads too"
+                        );
+                    }
+                    continue;
+                }
                 let InVersionTwo::Config { pointer, value } = entry.in_version_two else {
                     continue;
                 };
@@ -1468,15 +1501,105 @@ fn opencode_2_reads_every_setting_another_way() {
     }
 }
 
+/// Die Richtlinien im verwalteten Verzeichnis von `OpenCode` 2: je Verbot der
+/// Vorlage `tool.use` mit `deny`, für die Websuche dazu `websearch.use`, und
+/// keine Freigabe. Ein Verbot dort gewinnt gegen jede Berechtigung, die ein
+/// Agent hat.
+fn assert_managed_policies(doc: &Value) {
+    let policies = doc["policies"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no policies in {doc}"));
+    let has = |action: &str, resource: &str| {
+        policies.iter().any(|policy| {
+            policy["action"] == action
+                && policy["resource"] == resource
+                && policy["effect"] == "deny"
+        })
+    };
+    for (tool, effect) in doc["permission"].as_object().unwrap() {
+        if effect == "deny" {
+            assert!(
+                has("tool.use", &format!("{tool}:*")),
+                "{tool} is denied, but no policy holds it for every agent: {policies:?}"
+            );
+        }
+    }
+    assert!(has("tool.use", "websearch:*"), "{policies:?}");
+    assert!(has("tool.use", "external_directory:*"), "{policies:?}");
+    assert!(has("websearch.use", "*"), "{policies:?}");
+    assert!(
+        policies.iter().all(|policy| policy["effect"] == "deny"),
+        "{policies:?}"
+    );
+}
+
+/// `OpenCode` 1 liest sein verwaltetes Verzeichnis unter `OPENCODE_DIR`,
+/// dessen `opencode.json` die Form von Fassung 1 hat und keine `policies`;
+/// die Datei unter `/etc/opencode`, die sie trägt, liest nur Fassung 2. So
+/// startet auch eine Fassung 1, die eine Datei mit unbekanntem Schlüssel
+/// verwirft (bis 1.18.15), und die Berechtigungen der obersten Ebene stehen
+/// für sie weiter im verwalteten Verzeichnis und in `OPENCODE_PERMISSION`.
+///
+/// Mutationsbeweis: ohne `ENV_MANAGED_CONFIG_DIR` in `env()`, mit einem
+/// anderen Verzeichnis dort oder mit `policies` in jeder Datei statt nur in
+/// `/etc/opencode` wird dieser Test rot.
+#[test]
+fn opencode_1_reads_its_managed_file_without_the_policies_of_version_two() {
+    let adapter = OpenCodeAdapter::new();
+    for ctx in version_two_contexts() {
+        let env = env_map(adapter, &ctx);
+        assert_eq!(ENV_MANAGED_CONFIG_DIR, "OPENCODE_TEST_MANAGED_CONFIG_DIR");
+        assert_eq!(
+            env.get(ENV_MANAGED_CONFIG_DIR).map(String::as_str),
+            Some(OPENCODE_DIR)
+        );
+        assert_eq!(
+            Path::new(CONFIG_DST).parent(),
+            Some(Path::new(OPENCODE_DIR)),
+            "OpenCode 1 reads opencode.json from its managed directory"
+        );
+        let version_one: Value =
+            serde_json::from_slice(&file_at(adapter, &ctx, CONFIG_DST)).unwrap();
+        let agent_dir = config_dst(&ctx.config_home());
+        let user: Value =
+            serde_json::from_slice(&file_at(adapter, &ctx, agent_dir.to_str().unwrap())).unwrap();
+        for (place, doc) in [
+            (CONFIG_DST, &version_one),
+            (agent_dir.to_str().unwrap(), &user),
+        ] {
+            assert!(doc.get("policies").is_none(), "{place} carries policies");
+            assert_eq!(
+                doc["permission"],
+                serde_json::from_str::<Value>(&permission_json().unwrap()).unwrap(),
+                "{place}"
+            );
+        }
+        assert!(env.contains_key("OPENCODE_PERMISSION"));
+        // Keine Datei der Sitzung außer der von Fassung 2 trägt `policies`.
+        for file in adapter.files(&ctx).unwrap() {
+            let carries = String::from_utf8_lossy(&file.content).contains("\"policies\"");
+            assert_eq!(
+                carries,
+                file.dst == Path::new(MANAGED_CONFIG_DST),
+                "{}",
+                file.dst.display()
+            );
+        }
+    }
+}
+
 /// Die Sitzung von `OpenCode` 2 unter Linux (GitHub #277): das verwaltete
 /// Verzeichnis `/etc/opencode`, das Fassung 2 unter Linux liest
 /// (`ConfigDiscovery.systemDirectory`) und nach dem Projekt lädt, trägt die
 /// Schranken; die Konfiguration des Projekts bleibt an, damit seine
 /// `AGENTS.md` gilt.
 ///
+/// Die Datei dort trägt die Richtlinien, die jedes Verbot für jeden Agenten
+/// durchsetzen.
+///
 /// Mutationsbeweis: [`ENV_NO_PROJECT_CONFIG`] auch unter Linux, eine
-/// fehlende Datei im verwalteten Verzeichnis oder eine `cli.json` unter den
-/// Dateien machen diesen Test rot.
+/// fehlende Datei im verwalteten Verzeichnis, eine fehlende Richtlinie oder
+/// eine `cli.json` unter den Dateien machen diesen Test rot.
 #[cfg(target_os = "linux")]
 #[test]
 fn opencode_2_session_plan_on_linux() {
@@ -1488,6 +1611,7 @@ fn opencode_2_session_plan_on_linux() {
         let managed: Value =
             serde_json::from_slice(&file_at(adapter, &ctx, MANAGED_CONFIG_DST)).unwrap();
         assert_version_two_reads(&managed, MANAGED_CONFIG_DST);
+        assert_managed_policies(&managed);
         for key in ENV_NO_PROJECT_CONFIG {
             assert!(
                 !env.contains_key(key),
@@ -2257,6 +2381,176 @@ fn the_adapter_files_are_read_only_and_work_stays_clean() {
         !stdout.contains("AGENTS.md"),
         "the briefing never lands in the project directory: {stdout}"
     );
+}
+
+/// `/etc` und die verwalteten Konfigurationsverzeichnisse darin lassen sich
+/// in der Sandbox weder beschreiben noch umbenennen: Die Wurzel der Sandbox
+/// ist nach allen Einhängungen nur lesbar. Das Home des Agenten, `/tmp` und
+/// `/work` bleiben beschreibbar.
+///
+/// Mutationsbeweis: ohne `--remount-ro /` in `to_bwrap_line` wird dieser
+/// Test rot.
+// Braucht das Linux-Sandbox-Backend; unter CI wäre sein Fehlen ein Fehler (HUM-312).
+#[cfg(target_os = "linux")]
+#[test]
+fn the_managed_directories_stay_as_planned_and_home_tmp_and_work_stay_writable() {
+    let Some((fx, backend)) = sandbox_or_skip(
+        "the_managed_directories_stay_as_planned_and_home_tmp_and_work_stay_writable",
+    ) else {
+        return;
+    };
+
+    let adapter = OpenCodeAdapter::new();
+    let ctx = context(Some("http://192.168.1.50:11434")).with_models(vec!["qwen3".to_owned()]);
+    let mut session = fx.context(&[
+        "sh",
+        "-c",
+        "try() { name=$1; shift; \"$@\" 2>/dev/null; echo \"$name=$?\"; }; \
+         try new_managed touch /etc/opencode/new.json; \
+         try new_humanitl touch /etc/humanitl/opencode/new.json; \
+         try new_etc touch /etc/new; \
+         try mv_managed mv /etc/opencode /etc/opencode.moved; \
+         try mv_humanitl mv /etc/humanitl /etc/humanitl.moved; \
+         try mv_etc mv /etc /etc.moved; \
+         try tmp touch /tmp/written; \
+         try home touch /home/agent/written; \
+         try work touch /work/written; \
+         test -f /etc/opencode/opencode.json; echo \"managed_file=$?\"",
+    ]);
+    session.files = adapter.files(&ctx).expect("the adapter renders its files");
+
+    let plan = backend
+        .plan(&humanitl_sandbox::PlanRequest::new(
+            &fx.profile,
+            &session,
+            &captured(),
+        ))
+        .expect("the plan builds");
+    let handle = backend.launch(&plan).expect("bwrap starts");
+    let _ = handle
+        .wait_timeout(std::time::Duration::from_secs(30))
+        .expect("the sandbox ends in time");
+    let output = handle.output().expect("captured");
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let result = |name: &str| {
+        stdout
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}=")))
+            .unwrap_or_else(|| panic!("no {name} in {stdout:?}"))
+            .to_owned()
+    };
+
+    for name in [
+        "new_managed",
+        "new_humanitl",
+        "new_etc",
+        "mv_managed",
+        "mv_humanitl",
+        "mv_etc",
+    ] {
+        assert_ne!(result(name), "0", "{name} succeeded: {stdout}");
+    }
+    for name in ["tmp", "home", "work", "managed_file"] {
+        assert_eq!(result(name), "0", "{name} failed: {stdout}");
+    }
+    assert!(
+        fx.work.join("written").exists(),
+        "a write to /work reaches the project"
+    );
+}
+
+/// Ein eigenes `HOME` außerhalb jeder Einhängung (`sandbox.env` oder das
+/// `[env]` eines Profils) bekommt ein eigenes tmpfs: Der Agent schreibt dort,
+/// seine Dateien liegen darin, und `/etc` bleibt nur lesbar. Ein `HOME` an
+/// einem geschützten Ort verweigert den Start mit `SANDBOX_006`.
+///
+/// Mutationsbeweis: ohne das tmpfs für das Home in `to_bwrap_line` scheitert
+/// das Schreiben ins Home; ohne `check_agent_dirs` in `plan` startet die
+/// Sitzung mit `HOME` unter `/etc`.
+// Braucht das Linux-Sandbox-Backend; unter CI wäre sein Fehlen ein Fehler (HUM-312).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_foreign_home_gets_its_own_writable_mount_and_a_protected_one_is_refused() {
+    let Some((fx, backend)) = sandbox_or_skip(
+        "a_foreign_home_gets_its_own_writable_mount_and_a_protected_one_is_refused",
+    ) else {
+        return;
+    };
+
+    let adapter = OpenCodeAdapter::new();
+    let ctx = context(Some("http://192.168.1.50:11434"))
+        .with_models(vec!["qwen3".to_owned()])
+        .with_home(PathBuf::from("/home/other"));
+    let mut session = fx.context(&[
+        "sh",
+        "-c",
+        "try() { name=$1; shift; \"$@\" 2>/dev/null; echo \"$name=$?\"; }; \
+         try home touch \"$HOME/written\"; \
+         try config test -f /home/other/.config/opencode/opencode.json; \
+         try new_etc touch /etc/new; \
+         try mv_etc mv /etc /etc.moved; \
+         echo \"home_is=$HOME\"",
+    ]);
+    session.files = adapter.files(&ctx).expect("the adapter renders its files");
+    session
+        .session_env
+        .push(("HOME".to_owned(), "/home/other".to_owned()));
+
+    let plan = backend
+        .plan(&humanitl_sandbox::PlanRequest::new(
+            &fx.profile,
+            &session,
+            &captured(),
+        ))
+        .expect("the plan builds");
+    let handle = backend.launch(&plan).expect("bwrap starts");
+    let _ = handle
+        .wait_timeout(std::time::Duration::from_secs(30))
+        .expect("the sandbox ends in time");
+    let output = handle.output().expect("captured");
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let result = |name: &str| {
+        stdout
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}=")))
+            .unwrap_or_else(|| panic!("no {name} in {stdout:?}"))
+            .to_owned()
+    };
+    assert_eq!(result("home_is"), "/home/other", "{stdout}");
+    assert_eq!(
+        result("home"),
+        "0",
+        "the foreign home is writable: {stdout}"
+    );
+    assert_eq!(
+        result("config"),
+        "0",
+        "the adapter file lies in it: {stdout}"
+    );
+    assert_ne!(result("new_etc"), "0", "/etc stays read-only: {stdout}");
+    assert_ne!(result("mv_etc"), "0", "/etc stays in place: {stdout}");
+
+    for protected in [
+        "/etc/agent",
+        "/usr/agent",
+        "/run/humanitl/agent",
+        "/",
+        "/home",
+    ] {
+        let mut refused = fx.context(&["true"]);
+        refused
+            .session_env
+            .push(("HOME".to_owned(), protected.to_owned()));
+        let err = backend
+            .plan(&humanitl_sandbox::PlanRequest::new(
+                &fx.profile,
+                &refused,
+                &captured(),
+            ))
+            .expect_err("a protected home is refused");
+        assert_eq!(err.code.as_str(), "SANDBOX_006", "{protected}: {}", err.why);
+        assert!(err.why.contains("HOME"), "{protected}: {}", err.why);
+    }
 }
 
 /// Nach dem Start ist das Projektverzeichnis byte-identisch.

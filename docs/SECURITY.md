@@ -86,7 +86,10 @@ rests on these prompts, and switching them off weakens none of them:
   ([section 5.2](#52-the-project-folder-work)), which you review afterwards in the session
   summary, plus any `mounts.extra_rw` a profile declares and configured package caches
   ([section 5.5](#55-package-caches)). `/tmp` and the agent's home are a `tmpfs` and end with the
-  session. `external_directory` stays `deny` and `websearch` stays `deny`.
+  session. The permissions `websearch` and `external_directory` stay denied. On Linux, with
+  OpenCode 2.0.29 or newer, the managed configuration file enforces both denials for every agent.
+  In OpenCode 1, and on macOS, the permissions are a default, not a lock. In every version the sandbox and the proxy are the
+  boundary.
 
 What stays with the agent is the question it may still ask about its own work, such as OpenCode's
 prompt before reading a `.env` file or after the same call repeated three times. Neither is a
@@ -401,7 +404,13 @@ argument list on Linux and the `sandbox-exec` line with its generated `sandbox.s
   `/etc/group` and `/etc/hosts` (from the background service's memory, not from the host), and the shim at
   `/run/humanitl/humanitl-shim`;
 - created fresh: an own `/proc`, a minimal `/dev`, `tmpfs` on `/tmp`, `/var/tmp`, `/dev/shm` and
-  an empty `/home/agent`;
+  an empty `/home/agent`; a `HOME` or `XDG_CONFIG_HOME` from `sandbox.env` or the profile that lies
+  under no writable mount gets a `tmpfs` of its own, and one in a place kept read-only (`/etc`,
+  `/usr`, `/run` and the other system directories, under a read-only bind, or above another
+  mount) stops the start with `SANDBOX_006`;
+- the root itself, a `tmpfs` that holds the mount points, remounted read-only once everything is
+  mounted: outside the writable mounts nothing can be created, changed or renamed, `/etc`
+  included;
 - the project at `/work`, with the masks of [section 5.2](#52-the-project-folder-work);
 - the proxy socket file;
 - the agent program, when it lies outside these binds (HUM-278): one native executable, bound
@@ -3185,8 +3194,7 @@ listen).
   `mounts.extra_rw` does not start (`SANDBOX_051`, HUM-466) rather than getting the folder
   read-only without a word: a writable extension would be another writable way to the host that
   nothing reviews. The rest of the root, such as `/etc` beside its binds, stays read-only in the
-  guest, where bubblewrap's own root tmpfs is writable; that is stricter, not a gap: nothing
-  written there reaches the host or outlives the session under either backend.
+  guest, as bubblewrap's own root tmpfs does once everything is mounted.
 - **The working copy needs the overlay module of the guest kernel.** Without it under
   `sandbox.qemu.modules`, `disposable` refuses with `SANDBOX_030`, and `auto` runs direct with
   `SANDBOX_033`. The masks lie on top of the overlay in the guest as under bubblewrap (HUM-481);

@@ -126,6 +126,8 @@ usr/sbin
 --ro-bind-data
 25
 /work/.pre-commit-config.yaml
+--remount-ro
+/
 --clearenv
 --setenv
 ALL_PROXY

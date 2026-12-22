@@ -17,6 +17,23 @@ section here and list their commits instead.
 
 ## [Unreleased]
 
+### Security
+
+- With OpenCode 2.0.29 or newer on Linux, the permissions `websearch` and
+  `external_directory` now stay denied for every agent: the managed
+  configuration file enforces both denials, and a denial there wins over any
+  permission an agent has. In OpenCode 1, and on macOS, the permissions are a
+  default, not a lock; OpenCode 1 starts as before. In every version the
+  sandbox and the proxy are the boundary (#301).
+- The root of a bubblewrap sandbox is now read-only once everything is
+  mounted. Outside `/work`, the agent's home, `/tmp` and the other writable
+  mounts nothing can be created, changed or renamed, `/etc` and the managed
+  configuration directories in it included. A `HOME` or `XDG_CONFIG_HOME`
+  set in `sandbox.env` or a profile that lies under no writable mount gets a
+  writable mount of its own; one in a place the sandbox keeps read-only, such
+  as `/etc`, `/usr` or `/run`, stops the start with `SANDBOX_006`
+  (#301).
+
 ## [0.10.0] - 2026-12-22
 
 The way from a fresh install to a signed-in agent works again: a sign-in code

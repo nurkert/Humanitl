@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: ed1fbcf3ec636e25646186e319ed0ba26c317a386343871a6f540f1fa00d4d11
+source-sha256: c71ca90f8b7eaadd0a523882db45487ad019d454c250a459868b583cc7f0eb98
 lang: de
 ---
 # Sicherheit
@@ -92,8 +92,11 @@ und sie abzuschalten schwächt keine davon:
   ([Abschnitt 5.2](#52-the-project-folder-work)), das du danach in der Zusammenfassung der
   Session prüfst, dazu jedes `mounts.extra_rw`, das ein Profil erklärt, und eingerichtete
   Paket-Caches ([Abschnitt 5.5](#55-package-caches)). `/tmp` und das Home des Agenten sind ein
-  `tmpfs` und enden mit der Session. `external_directory` bleibt `deny`, und `websearch`
-  bleibt `deny`.
+  `tmpfs` und enden mit der Session. Die Berechtigungen `websearch` und `external_directory`
+  bleiben verboten. Unter Linux, mit OpenCode 2.0.29 oder neuer, setzt die verwaltete Konfigurationsdatei
+  beide Verbote für jeden Agenten durch. In OpenCode 1 und unter macOS sind die Berechtigungen eine
+  Vorgabe, keine Sperre. In jeder
+  Version sind die Sandbox und der Proxy die Grenze.
 
 Was beim Agenten bleibt, ist die Frage, die er zu seiner eigenen Arbeit noch stellen darf, etwa
 die Erlaubnisabfrage von OpenCode, bevor es eine `.env`-Datei liest oder nachdem derselbe Aufruf
@@ -433,7 +436,14 @@ Argumentliste von bwrap ist (`humanitl sandbox argv`). Kurz gefasst, aus
   `/etc/group` und `/etc/hosts` (aus dem Speicher des Hintergrunddienstes, nicht vom Rechner) und der Shim unter
   `/run/humanitl/humanitl-shim`;
 - frisch angelegt: ein eigenes `/proc`, ein minimales `/dev`, `tmpfs` auf `/tmp`, `/var/tmp`,
-  `/dev/shm` und ein leeres `/home/agent`;
+  `/dev/shm` und ein leeres `/home/agent`; ein `HOME` oder `XDG_CONFIG_HOME` aus `sandbox.env` oder
+  dem Profil, das unter keiner beschreibbaren Einhängung liegt, bekommt ein eigenes `tmpfs`, und
+  eines an einem Ort, den die Sandbox nur lesbar hält (`/etc`, `/usr`, `/run` und die anderen
+  Systemverzeichnisse, unter einem nur lesbaren Bind oder über einer anderen Einhängung), beendet
+  den Start mit `SANDBOX_006`;
+- die Wurzel selbst, ein `tmpfs` mit den Einhängepunkten, nur lesbar neu eingehängt, sobald alles
+  eingehängt ist: außerhalb der beschreibbaren Einhängungen lässt sich nichts anlegen, ändern oder
+  umbenennen, auch `/etc` nicht;
 - das Projekt unter `/work`, mit den Masken aus [Abschnitt 5.2](#52-the-project-folder-work);
 - die Proxy-Socket-Datei;
 - das Programm des Agenten, wenn es außerhalb dieser Binds liegt (HUM-278): eine native
@@ -3029,9 +3039,8 @@ Host-Prüfung steht dort als `isolation.check`; an den Garantien ändert das nic
   Gast. Ein Profil mit `mounts.extra_rw` startet nicht (`SANDBOX_051`, HUM-466), statt den Ordner
   stillschweigend nur lesbar zu bekommen: Eine beschreibbare Erweiterung wäre ein weiterer
   beschreibbarer Weg zum Host, den nichts prüft. Der Rest der Wurzel, etwa `/etc` neben seinen
-  Binds, bleibt im Gast nur lesbar, wo das eigene Wurzel-tmpfs von bubblewrap beschreibbar ist;
-  das ist strenger, keine Lücke: Was dort geschrieben wird, erreicht unter keinem der beiden
-  Backends den Host und überdauert die Session nicht.
+  Binds, bleibt im Gast nur lesbar, wie das eigene Wurzel-tmpfs von bubblewrap, sobald alles
+  eingehängt ist.
 - **Die Sandbox mit Arbeitskopie braucht das Modul `overlay` des Gastkernels.** Fehlt es unter
   `sandbox.qemu.modules`, lehnt `disposable` mit `SANDBOX_030` ab, und `auto` läuft mit
   `SANDBOX_033` direkt. Die Masken liegen im Gast wie unter bubblewrap über dem Overlay

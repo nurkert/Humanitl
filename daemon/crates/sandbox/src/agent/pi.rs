@@ -761,9 +761,8 @@ impl AgentAdapter for PiAdapter {
         if ctx.model_server().is_some() && ctx.llm_key.is_some() {
             files.push(SandboxFile::secret(API_KEY_DST, ctx.llm_key.file_content()));
         }
-        // Read-only like the others: the extension's own commands that save
-        // a provider choice fail, and the agent cannot switch the DNS check
-        // back on or point the extension at another proxy (HUM-309).
+        // Read-only like the others: commands that save a provider choice
+        // fail (HUM-309).
         if web_access.is_some() {
             files.push(SandboxFile::read_only(
                 web_search_dst(&ctx.home),

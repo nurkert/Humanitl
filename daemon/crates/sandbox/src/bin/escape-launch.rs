@@ -615,11 +615,17 @@ fn add_unplanned_mount(backend: &Backend, plan: &mut LaunchPlan) -> Result<(), L
             ))],
         )
     };
-    let at = plan
+    let mut at = plan
         .argv
         .iter()
         .position(|arg| arg == anchor)
         .ok_or_else(|| shape_changed(anchor))?;
+    // Unter bwrap wird die Wurzel unmittelbar vor `--clearenv` nur lesbar;
+    // danach legte bwrap den Punkt nicht mehr an, und die Sitzung endete vor
+    // dem Shim. Das tmpfs kommt deshalb davor.
+    if at >= 2 && plan.argv[at - 2] == "--remount-ro" && plan.argv[at - 1] == "/" {
+        at -= 2;
+    }
     plan.argv.splice(at..at, inserted);
     Ok(())
 }

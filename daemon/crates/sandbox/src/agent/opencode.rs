@@ -31,19 +31,45 @@
 //! gewinnen: Konfigurationsverzeichnis, [`ENV_CONFIG`], **dann** `opencode.json`
 //! aus dem Projektbaum, `.opencode`-Verzeichnisse, `OPENCODE_CONFIG_CONTENT`,
 //! die Konfiguration einer angemeldeten Organisation, zuletzt das verwaltete
-//! Verzeichnis (`managedConfigDir()`, unter Linux `/etc/opencode`). Danach
-//! wird `OPENCODE_PERMISSION` über den Block `permission` gemergt.
+//! Verzeichnis. Unter Linux ist das für Fassung 1 [`OPENCODE_DIR`]
+//! ([`ENV_MANAGED_CONFIG_DIR`]) und für Fassung 2 [`MANAGED_CONFIG_DIR`],
+//! dessen Datei [`MANAGED_CONFIG_DST`] zusätzlich die Richtlinien trägt
+//! ([`with_managed_policies`]). Danach wird `OPENCODE_PERMISSION` über den
+//! Block `permission` gemergt.
 //!
-//! Ein geklontes Repository steht damit **über** [`ENV_CONFIG`] und kann
-//! `model`, `share` und `permission` umschreiben. Gemessen an 1.18.25 mit
-//! `opencode debug config`: mit Projektdatei allein gewinnt sie, mit
-//! [`MANAGED_CONFIG_DST`] und [`ENV_PERMISSION`] gewinnt Humanitl. Der Adapter
-//! legt seine Konfiguration deshalb an drei Orte und setzt zusätzlich
-//! [`ENV_PERMISSION`].
+//! Ein geklontes Repository steht damit **über** [`ENV_CONFIG`]. Gemessen an
+//! 1.18.25 mit `opencode debug config`: mit Projektdatei allein gewinnt sie,
+//! mit dem verwalteten Verzeichnis und [`ENV_PERMISSION`] gewinnt Humanitl. Der
+//! Adapter legt seine Konfiguration deshalb an jeden dieser Orte und setzt
+//! zusätzlich [`ENV_PERMISSION`].
 //!
 //! Unter macOS liegt das verwaltete Verzeichnis außerhalb jeder Sitzung; dort
 //! setzt der Adapter statt dessen [`ENV_NO_PROJECT_CONFIG`] (HUM-371), und die
 //! Datei des Projekts gilt gar nicht.
+//!
+//! **Berechtigungen für jeden Agenten.** Die Berechtigungen `websearch` und
+//! `external_directory` bleiben verboten. Unter Linux, mit `OpenCode` 2.0.29
+//! oder neuer, setzt die verwaltete Datei beide Verbote für jeden Agenten durch: ein Verbot dort
+//! gewinnt gegen jede Berechtigung, die ein Agent hat (gelesen im Tag
+//! `v2.6.4`, [`OPENCODE_2_SOURCE`]: `packages/core/src/permission.ts`,
+//! `packages/core/src/managed-policy.ts`, `packages/core/src/config.ts`). In
+//! `OpenCode` 1 und unter macOS sind die Berechtigungen eine Vorgabe, keine
+//! Sperre. In jeder
+//! Fassung sind die Sandbox und der Proxy die Grenze; für die Websuche stehen
+//! die Regeln `…0006` und `…0007` aus `rules/default.yaml` als zweites
+//! Schloss.
+//!
+//! Die Richtlinien stehen nur in [`MANAGED_CONFIG_DST`]. Fassung 1 kennt den
+//! Schlüssel nicht, und Fassungen bis 1.18.15 verwerfen eine Datei mit einem
+//! unbekannten Schlüssel der obersten Ebene ganz (`packages/opencode/src/
+//! config/parse.ts`, `topLevelExtraKeys`; ab 1.18.16 übergangen). Damit
+//! Fassung 1 die Datei nie liest, zeigt [`ENV_MANAGED_CONFIG_DIR`] ihr
+//! verwaltetes Verzeichnis auf [`OPENCODE_DIR`], dessen [`CONFIG_DST`]
+//! dieselbe Konfiguration ohne sie trägt; Fassung 2 liest die Variable nicht.
+//! Welche Fassung startet, muss der Adapter dafür nicht wissen. Die
+//! Konfiguration des Projekts auch unter Linux abzuschalten nähme jedem
+//! Projekt seine `AGENTS.md`, seine MCP-Server, Agenten, Befehle und Plugins;
+//! das tut der Adapter nur unter macOS, wo es keinen anderen Weg gibt.
 //!
 //! Für `provider` gilt das **nicht**: der Merge ist additiv. Ein Projekt kann
 //! einen eigenen Provider mit eigener `baseURL` hinzufügen, und `opencode
@@ -140,8 +166,8 @@
 //! Ein mit `/connect` verbundener anderer Anbieter bekommt keine
 //! Durchreiche; seine Anfragen werden gehalten, bis der Mensch eine Regel
 //! anlegt. Die Anmeldung liegt im Home der Sitzung und geht mit ihr. Das
-//! verwaltete Verzeichnis setzt weiter `share` und die Berechtigungen der
-//! obersten Ebene; ein
+//! verwaltete Verzeichnis setzt weiter `share` und die Berechtigungen, in
+//! `OpenCode` 2 mit seinen Richtlinien; ein
 //! geklontes Repository kann mit `own` aber `model` und `provider` setzen.
 //! Jedes neue Ziel, das es dabei nennt, geht durch den Proxy und wird
 //! gehalten. Die Bestätigung der Cloud-Inferenz (`LLM_011`) für `opencode.ai`
@@ -159,16 +185,16 @@
 //!   als verwaltetes Verzeichnis, das nach jeder Quelle des Projekts geladen
 //!   wird (`packages/core/src/config.ts`, „Managed settings load last"),
 //!   `OPENCODE_CONFIG` und `$XDG_CONFIG_HOME/opencode`. Es setzt die
-//!   Berechtigungen der obersten Ebene; Berechtigungen, die ein Projekt für
-//!   einen einzelnen Agenten festlegt, kommen wie in Fassung 1 danach. Die
-//!   Schranke bleiben die Regeln des Proxys und die Entscheidung. Fassung 2
-//!   übersetzt die Schlüssel von Fassung 1 beim Laden
+//!   Berechtigungen der obersten Ebene, und ab 2.0.29 setzt es die Verbote
+//!   für jeden Agenten durch („Berechtigungen für jeden Agenten" oben).
+//!   Fassung 2 übersetzt die Schlüssel von Fassung 1 beim Laden
 //!   (`packages/core/src/config/normalize.ts`): `permission` wird zu Regeln
 //!   in `permissions`, `bash` heißt dort `shell`, `autoupdate: false` wird zu
 //!   `update: "disable"`, `share: "disabled"` bleibt gültig. Die Vorlage
 //!   bleibt deshalb in der Form von Fassung 1, die beide Fassungen lesen; ein
-//!   Schlüssel, den nur Fassung 2 kennt (`websearch`, `policies`), könnte
-//!   Fassung 1 die Konfiguration verwerfen lassen.
+//!   Schlüssel, den nur Fassung 2 kennt, könnte Fassung 1 die Konfiguration
+//!   verwerfen lassen. Einzig die Datei im verwalteten Verzeichnis, die
+//!   Fassung 1 nicht liest, trägt die Richtlinien.
 //! - Unter macOS liest Fassung 2 beide Namen aus [`ENV_NO_PROJECT_CONFIG`]
 //!   (`packages/cli/src/server-process.ts`, `truthy`: `1` oder `true`).
 //! - `tui.json` liest Fassung 2 nicht mehr; ihre Oberfläche hat eine
@@ -211,6 +237,7 @@ use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::inference::OwnInference;
 use crate::agent::opencode_models::{
     permission_json, render_config, render_config_without_provider, render_models, render_tui,
+    with_managed_policies,
 };
 use crate::agent::passthrough::{self, Route, Target};
 use crate::agent::skill;
@@ -368,11 +395,15 @@ pub fn skill_dst(config_home: &Path) -> PathBuf {
         .join(skill::SKILL_FILE_NAME)
 }
 
-/// Die dritte Ablage derselben Konfiguration: das verwaltete Verzeichnis.
+/// Die dritte Ablage derselben Konfiguration: das verwaltete Verzeichnis,
+/// mit den Richtlinien von `OpenCode` 2
+/// ([`crate::agent::opencode_models::with_managed_policies`]).
 ///
-/// `managedConfigDir()` liefert unter Linux `/etc/opencode`, und diese Quelle
-/// wird nach der Konfiguration des Projekts gemergt. Nur sie setzt `model`,
-/// `provider` und `share` gegen ein geklontes Repository durch.
+/// `OpenCode` 2 lädt unter Linux immer `/etc/opencode`, nach der
+/// Konfiguration des Projekts. Nur diese Quelle setzt `model`, `provider` und
+/// `share` gegen ein geklontes Repository durch, und nur ihre Richtlinien
+/// entscheiden vor denen jeder anderen. `OpenCode` 1 liest sein verwaltetes
+/// Verzeichnis unter [`OPENCODE_DIR`] ([`ENV_MANAGED_CONFIG_DIR`]).
 pub const MANAGED_CONFIG_DST: &str = "/etc/opencode/opencode.json";
 
 /// Das Verzeichnis von [`MANAGED_CONFIG_DST`]; Seatbelt lenkt es auf die
@@ -422,6 +453,19 @@ pub const ENV_DISABLE_LSP_DOWNLOAD: &str = "OPENCODE_DISABLE_LSP_DOWNLOAD";
 /// Die Berechtigungen; wird als Letztes über alle Konfigurationsquellen
 /// gemergt. Nur `OpenCode` 1 ([`VERSION_ONE_ONLY`]).
 pub const ENV_PERMISSION: &str = "OPENCODE_PERMISSION";
+/// Das verwaltete Verzeichnis von `OpenCode` 1 an Stelle von
+/// [`MANAGED_CONFIG_DIR`]; der Adapter setzt es auf [`OPENCODE_DIR`], dessen
+/// `opencode.json` ([`CONFIG_DST`]) die Form von Fassung 1 hat.
+///
+/// `managedConfigDir()` liest die Variable in jeder Fassung 1 mit verwaltetem
+/// Verzeichnis (gelesen im Tag `v1.4.0` in `packages/opencode/src/config/
+/// config.ts`, Zeile 75, in `v1.15.0`, `v1.18.35` und `v1.19.6` in
+/// `packages/opencode/src/config/managed.ts`); Fassung 2 liest sie nicht
+/// und lädt immer [`MANAGED_CONFIG_DIR`] (`packages/core/src/config/
+/// discovery.ts`, `systemDirectory`). So trägt [`MANAGED_CONFIG_DST`] die
+/// Richtlinien, die nur Fassung 2 kennt, ohne dass Fassung 1 sie liest. Nur
+/// `OpenCode` 1 ([`VERSION_ONE_ONLY`]).
+pub const ENV_MANAGED_CONFIG_DIR: &str = "OPENCODE_TEST_MANAGED_CONFIG_DIR";
 /// Die Vorgabefrist des Werkzeugs `bash` in Millisekunden (HUM-308).
 ///
 /// `OpenCode` 1.18.31 liest sie als positive ganze Zahl; alles andere
@@ -451,6 +495,13 @@ pub enum InVersionTwo {
         pointer: &'static str,
         /// Welcher Wert, als JSON-Text.
         value: Option<&'static str>,
+    },
+    /// Dieselbe Wirkung trägt nur die Datei im verwalteten Verzeichnis
+    /// [`MANAGED_CONFIG_DST`], die nur Fassung 2 liest: der Wert unter
+    /// `pointer` (JSON-Pointer). Die übrigen Orte tragen ihn nicht.
+    Managed {
+        /// Wo in `opencode.json`.
+        pointer: &'static str,
     },
     /// `OpenCode` 2 hat die Funktion nicht mehr; es gibt nichts abzuschalten.
     Gone,
@@ -532,11 +583,22 @@ pub const VERSION_ONE_ONLY: &[VersionOneOnly] = &[
         why: "The managed directory /etc/opencode loads after every project source \
               (packages/core/src/config.ts, \"Managed settings load last\"; \
               packages/core/src/config/discovery.ts, systemDirectory) and sets the top-level \
-              permissions; as in OpenCode 1, permissions a project sets for one agent are \
-              appended after them (packages/core/src/config/plugin/agent.ts). The proxy rules \
-              and the decision stay the lock. Under macOS the project's \
+              permissions. From OpenCode 2.0.29 on it enforces every denied permission for \
+              every agent: a denial there wins over any permission an agent has \
+              (packages/core/src/permission.ts, packages/core/src/managed-policy.ts). Under macOS the project's \
               configuration is off (packages/cli/src/server-process.ts, \
               OPENCODE_DISABLE_PROJECT_CONFIG).",
+    },
+    VersionOneOnly {
+        name: ENV_MANAGED_CONFIG_DIR,
+        in_version_two: InVersionTwo::Managed {
+            pointer: "/policies",
+        },
+        why: "OpenCode 2 reads no variable for its managed directory; under Linux it is always \
+              /etc/opencode (packages/core/src/config/discovery.ts, systemDirectory; \
+              packages/cli/src/server-process.ts passes no system directory). The file there \
+              carries settings OpenCode 1 would not accept; OpenCode 1 reads its managed file \
+              from the directory this variable names instead.",
     },
     VersionOneOnly {
         name: ENV_BASH_DEFAULT_TIMEOUT_MS,
@@ -570,6 +632,7 @@ pub const VISIBLE_ENV: &[&str] = &[
     ENV_DISABLE_LSP_DOWNLOAD,
     ENV_PERMISSION,
     ENV_BASH_DEFAULT_TIMEOUT_MS,
+    ENV_MANAGED_CONFIG_DIR,
 ];
 
 /// Die Frist, die `OpenCode` 1.18.31 ohne [`ENV_BASH_DEFAULT_TIMEOUT_MS`]
@@ -723,6 +786,9 @@ impl AgentAdapter for OpenCodeAdapter {
             (ENV_ENABLE_EXA, "false".to_owned()),
             (ENV_ENABLE_PARALLEL, "false".to_owned()),
             (ENV_DISABLE_LSP_DOWNLOAD, "true".to_owned()),
+            // Fassung 1 liest ihr verwaltetes Verzeichnis dort, Fassung 2
+            // immer unter `/etc/opencode` (Modulkommentar, Berechtigungen).
+            (ENV_MANAGED_CONFIG_DIR, OPENCODE_DIR.to_owned()),
             ("HOME", home.clone()),
             ("XDG_CONFIG_HOME", config_home),
             ("XDG_DATA_HOME", format!("{home}/.local/share")),
@@ -786,6 +852,9 @@ impl AgentAdapter for OpenCodeAdapter {
             None => (render_config_without_provider()?, None),
         };
         let tui = render_tui()?;
+        // Nur die Datei, die allein `OpenCode` 2 liest, trägt die Richtlinien
+        // (Modulkommentar, Berechtigungen).
+        let managed = with_managed_policies(&config)?;
 
         let config_home = ctx.config_home();
         let mut files = vec![SandboxFile::read_only(
@@ -798,7 +867,7 @@ impl AgentAdapter for OpenCodeAdapter {
         files.extend([
             SandboxFile::read_only(config_dst(&config_home), config.clone().into_bytes()),
             SandboxFile::read_only(keep_dst(&config_home), Vec::new()),
-            SandboxFile::read_only(MANAGED_CONFIG_DST, config.into_bytes()),
+            SandboxFile::read_only(MANAGED_CONFIG_DST, managed.into_bytes()),
             SandboxFile::read_only(tui_dst(&config_home), tui.into_bytes()),
         ]);
         // Der Schlüssel als eigene Datei, nie in der Konfiguration selbst: Die

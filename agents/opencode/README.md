@@ -65,13 +65,21 @@ Zwei Werte darin sind Platzhalter und keine Messung:
 spätere gewinnen: Konfigurationsverzeichnis, `OPENCODE_CONFIG`, **dann** die
 `opencode.json` des Projektbaums, `.opencode`-Verzeichnisse,
 `OPENCODE_CONFIG_CONTENT`, die Konfiguration einer angemeldeten Organisation,
-zuletzt das verwaltete Verzeichnis (unter Linux `/etc/opencode`). Danach wird
+zuletzt das verwaltete Verzeichnis (unter Linux für OpenCode 1
+`/etc/humanitl/opencode`, gesetzt mit `OPENCODE_TEST_MANAGED_CONFIG_DIR`, für
+OpenCode 2 `/etc/opencode`, dessen Datei zusätzlich die verbotenen
+Berechtigungen durchsetzt). Danach wird
 `OPENCODE_PERMISSION` über den Block `permission` gelegt.
 
-Ein geklontes Repository steht damit über `OPENCODE_CONFIG`. Nur
-`/etc/opencode/opencode.json` und `OPENCODE_PERMISSION` stehen darüber, und
-deshalb legt der Adapter dieselbe Datei an drei Orte und setzt zusätzlich die
-Variable. Gemessen an 1.18.25 mit `opencode debug config`.
+Ein geklontes Repository steht damit über `OPENCODE_CONFIG`. Nur das
+verwaltete Verzeichnis und `OPENCODE_PERMISSION` stehen darüber, und deshalb
+legt der Adapter seine Konfiguration an jeden dieser Orte und setzt zusätzlich
+die Variable. Gemessen an 1.18.25 mit `opencode debug config`.
+
+Die Berechtigungen `websearch` und `external_directory` bleiben verboten. Unter
+Linux, mit OpenCode 2.0.29 oder neuer, setzt die verwaltete Datei beide Verbote
+für jeden Agenten durch. In OpenCode 1 und unter macOS sind die Berechtigungen
+eine Vorgabe, keine Sperre. In jeder Version sind die Sandbox und der Proxy die Grenze.
 
 Nicht durchsetzbar ist `provider`: der Zusammenführungsschritt ist additiv. Ein
 Projekt kann einen eigenen Provider mit eigener Adresse hinzufügen, und

@@ -196,6 +196,88 @@ pub fn permission_json() -> Result<String, Diagnostic> {
         .map_err(|err| broken(FILE, &format!("permission could not be written ({err})")))
 }
 
+/// Werkzeuge, die `OpenCode` 2 unter einem anderen Namen prüft als
+/// Fassung 1 (`packages/core/src/config/normalize.ts`, `renameTools`, Tag
+/// `v2.6.4`). Ein Verbot in der Vorlage nennt den Namen von Fassung 1; die
+/// Richtlinie in [`with_managed_policies`] braucht den von Fassung 2.
+const VERSION_TWO_TOOL_NAMES: &[(&str, &str)] = &[("bash", "shell")];
+
+/// Die Richtlinien (`policies`) für das verwaltete Verzeichnis von
+/// `OpenCode` 2, abgeleitet aus jedem `"deny"` im Block `permission` der
+/// Vorlage.
+///
+/// Je verbotenem Werkzeug eine Anweisung `tool.use` mit `<werkzeug>:*` und
+/// `deny`, für `websearch` zusätzlich `websearch.use` mit `*` und `deny`, das
+/// jeden Anbieter der Websuche entfernt. Ab `OpenCode` 2.0.29 gewinnt ein
+/// Verbot dort gegen jede Berechtigung, die ein Agent hat
+/// (`packages/core/src/managed-policy.ts`, `packages/core/src/permission.ts`).
+/// Eine Anweisung kann nur verbieten; eine Freigabe der Vorlage (`allow`)
+/// erscheint hier nicht.
+///
+/// Aus der Vorlage abgeleitet und nicht eigens geschrieben, damit Verbot und
+/// Richtlinie nicht auseinanderlaufen können. Nur Verbote als Zeichenkette
+/// zählen; ein Werkzeug mit Mustern (`{"<muster>": "deny"}`) hat die Vorlage
+/// nicht.
+///
+/// # Errors
+///
+/// Ein [`Diagnostic`] mit `AGENT_003`, wenn die Vorlage keinen Block
+/// `permission` trägt.
+pub fn managed_policies() -> Result<Vec<Value>, Diagnostic> {
+    const FILE: &str = "agents/opencode/opencode.json.tmpl";
+
+    let mut doc = parse_object(FILE, CONFIG_TEMPLATE)?;
+    let permission = object_mut(FILE, &mut doc, "permission")?;
+    let statement = |action: &str, resource: String| {
+        let mut entry = Map::new();
+        entry.insert("action".to_owned(), Value::String(action.to_owned()));
+        entry.insert("resource".to_owned(), Value::String(resource));
+        entry.insert("effect".to_owned(), Value::String("deny".to_owned()));
+        Value::Object(entry)
+    };
+    let mut policies = Vec::new();
+    for (tool, effect) in permission.iter() {
+        if effect.as_str() != Some("deny") {
+            continue;
+        }
+        let name = VERSION_TWO_TOOL_NAMES
+            .iter()
+            .find(|(one, _)| *one == tool.as_str())
+            .map_or(tool.as_str(), |(_, two)| *two);
+        policies.push(statement("tool.use", format!("{name}:*")));
+        if name == "websearch" {
+            policies.push(statement("websearch.use", "*".to_owned()));
+        }
+    }
+    Ok(policies)
+}
+
+/// Dieselbe Konfiguration mit den Richtlinien aus [`managed_policies`], für
+/// das verwaltete Verzeichnis `/etc/opencode`, das nur `OpenCode` 2 liest.
+///
+/// Nur dort: Fassung 1 kennt den Schlüssel nicht, und Fassungen bis 1.18.15
+/// verwerfen eine Datei mit einem unbekannten Schlüssel ganz
+/// (`packages/opencode/src/config/parse.ts`, `topLevelExtraKeys`). Fassung 1
+/// liest ihr verwaltetes Verzeichnis deshalb an anderer Stelle
+/// ([`crate::agent::opencode::ENV_MANAGED_CONFIG_DIR`]).
+///
+/// # Errors
+///
+/// Ein [`Diagnostic`] mit `AGENT_003`, wenn `config` kein JSON-Objekt ist
+/// oder die Vorlage keinen Block `permission` trägt.
+pub fn with_managed_policies(config: &str) -> Result<String, Diagnostic> {
+    const FILE: &str = "agents/opencode/opencode.json.tmpl";
+
+    let mut doc = parse_object(FILE, config)?;
+    doc.insert("policies".to_owned(), Value::Array(managed_policies()?));
+    serde_json::to_string_pretty(&Value::Object(doc))
+        .map(|mut text| {
+            text.push('\n');
+            text
+        })
+        .map_err(|err| broken(FILE, &format!("could not be written back ({err})")))
+}
+
 /// Rendert `tui.json`, die Konfiguration der Oberfläche (HUM-353).
 ///
 /// Die Vorlage hat keine Platzhalter. Gelesen wird sie trotzdem, damit eine
@@ -288,9 +370,56 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        APP_EXIT_KEYS, PLACEHOLDER_MODEL, PROVIDER_ID, effective_models, render_config,
-        render_models, render_tui,
+        APP_EXIT_KEYS, PLACEHOLDER_MODEL, PROVIDER_ID, VERSION_TWO_TOOL_NAMES, effective_models,
+        managed_policies, render_config, render_models, render_tui, with_managed_policies,
     };
+
+    /// Jedes Verbot der Vorlage wird eine Richtlinie für `OpenCode` 2, mit
+    /// dessen Namen des Werkzeugs, und keine Freigabe wird eine.
+    ///
+    /// Mutationsbeweis: eine leere Liste in `managed_policies`, ein
+    /// `"external_directory": "allow"` in der Vorlage oder ein fehlender
+    /// Eintrag in `VERSION_TWO_TOOL_NAMES` machen diesen Test rot.
+    #[test]
+    fn every_denied_tool_becomes_a_policy_with_its_version_two_name() {
+        let policies = managed_policies().unwrap();
+        let triples: Vec<(&str, &str, &str)> = policies
+            .iter()
+            .map(|policy| {
+                (
+                    policy["action"].as_str().unwrap(),
+                    policy["resource"].as_str().unwrap(),
+                    policy["effect"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        for wanted in [
+            ("tool.use", "websearch:*", "deny"),
+            ("websearch.use", "*", "deny"),
+            ("tool.use", "external_directory:*", "deny"),
+        ] {
+            assert!(triples.contains(&wanted), "{wanted:?} missing: {triples:?}");
+        }
+        assert!(
+            triples.iter().all(|(_, _, effect)| *effect == "deny"),
+            "{triples:?}"
+        );
+        for allowed in ["webfetch", "bash", "shell"] {
+            assert!(
+                triples
+                    .iter()
+                    .all(|(_, resource, _)| !resource.starts_with(&format!("{allowed}:"))),
+                "{allowed} is allowed in the template: {triples:?}"
+            );
+        }
+        let names: Vec<_> = VERSION_TWO_TOOL_NAMES.iter().collect();
+        assert_eq!(names, [&("bash", "shell")]);
+
+        let text = with_managed_policies("{\"share\": \"disabled\"}").unwrap();
+        let doc: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(doc["share"], "disabled");
+        assert_eq!(doc["policies"], Value::Array(policies));
+    }
 
     #[test]
     fn the_tui_template_renders_with_app_exit_without_ctrl_c() {

@@ -5,8 +5,9 @@
 //! seinem Quelltext (bubblewrap 0.8 bis 0.11, `bubblewrap.c` und
 //! `bind-mount.c`):
 //!
-//! - Die Wurzel ist ein tmpfs mit `nosuid,nodev`, schreibbar (kein
-//!   `--remount-ro /` in der Zeile).
+//! - Die Wurzel ist ein tmpfs mit `nosuid,nodev`, nach allen Einhängungen
+//!   nur lesbar (`--remount-ro /` am Ende der Zeile, das nur die Wurzel
+//!   selbst trifft).
 //! - Jeder Bind bekommt `nosuid` und, außer den Geräten unter `/dev`,
 //!   `nodev`; dazu erbt er die Flags der Einhängung seiner Quelle auf dem Host
 //!   (in einem Nutzer-Namensraum unabänderlich) und ist nur lesbar, wenn die
@@ -121,7 +122,7 @@ pub(crate) fn expected(
     let mut out = vec![ExpectedMount::typed(
         Path::new("/"),
         "tmpfs",
-        MountMode::ReadWrite,
+        MountMode::ReadOnly,
         MountFlags::NOSUID_NODEV,
     )];
     for row in rows {
@@ -284,6 +285,11 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(at("/")[0].fstype.as_deref(), Some("tmpfs"));
+        assert_eq!(
+            at("/")[0].mode,
+            MountMode::ReadOnly,
+            "the root is remounted read-only"
+        );
         let usr_entry = at("/usr")[0];
         assert_eq!(
             usr_entry.source,
