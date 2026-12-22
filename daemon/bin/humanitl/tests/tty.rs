@@ -2502,6 +2502,34 @@ fn setup_walks_every_step_with_two_agents() {
     assert!(vendor.is_empty(), "{vendor:?}");
 }
 
+/// „Skip" mit der entfallenen Isolationsstufe in der Konfiguration (GitHub
+/// #297): Der Dienst lehnt ab, der Schritt der Stufe steht mit `SANDBOX_057`
+/// da, und erst die Wahl dort beendet die Strecke, als Wahl des Menschen.
+///
+/// Mutation proof: `finish_op(level, true)` for `Exit::Skip` ends the setup
+/// at once with a level nobody chose.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_skip_asks_for_a_level_when_the_saved_one_is_gone() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        common::SetupTweaks {
+            removed_level: true,
+            ..common::SetupTweaks::default()
+        },
+    );
+    let pty = sized_pty();
+    let mut child = humanitl_at(&harness, &pty, &["setup"]);
+    wait_for_text(&mut child, &pty, "Skip");
+    pty.write(b"s");
+    wait_for_text(&mut child, &pty, "SANDBOX_057");
+    assert_eq!(common::setup_state(&fake).chosen, [false]);
+    pty.write(b"\r");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    assert_eq!(common::setup_state(&fake).chosen, [false, true]);
+}
+
 /// `Ctrl+C` während einer Installation: Exit 130, `finish` kam nicht, die
 /// letzte Zeile nennt `humanitl agents status`, und dort steht die
 /// Installation weiter als laufend.

@@ -138,7 +138,6 @@ jobs:
       flutter-analyze-test: ${{ steps.areas.outputs.flutter-analyze-test }}
       goldens: ${{ steps.areas.outputs.goldens }}
       escape-tests: ${{ steps.areas.outputs.escape-tests }}
-      escape-tests-podman: ${{ steps.areas.outputs.escape-tests-podman }}
       kvm-tests: ${{ steps.areas.outputs.kvm-tests }}
       escape-tests-qemu: ${{ steps.areas.outputs.escape-tests-qemu }}
       e2e: ${{ steps.areas.outputs.e2e }}
@@ -227,9 +226,6 @@ jobs:
       - name: skip escape-tests
         if: steps.areas.outputs.escape-tests != 'true'
         run: echo "escape-tests is skipped, the path rules found nothing it reads"
-      - name: skip escape-tests-podman
-        if: steps.areas.outputs.escape-tests-podman != 'true'
-        run: echo "escape-tests-podman is skipped, the path rules found nothing it reads"
       - name: skip kvm-tests
         if: steps.areas.outputs.kvm-tests != 'true'
         run: echo "kvm-tests is skipped, the path rules found nothing it reads"
@@ -883,175 +879,13 @@ jobs:
       - name: Escape verdict
         # Says out loud what the step above tolerated: a pass, a skip that
         # ESCAPE_ALLOW_FAIL let through, or a failure, also without a verdict.
-        # Shared with escape-tests-podman (HUM-435).
+        # Shared with escape-tests-qemu (HUM-445).
         if: always()
         run: ./scripts/ci/escape-verdict.sh escape-tests
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: escape-junit
-          path: |
-            target/escape/*.xml
-            target/escape/results.txt
-            target/escape/*.log
-          if-no-files-found: ignore
-
-  escape-tests-podman:
-    name: escape-tests-podman
-    needs: changes
-    if: needs.changes.outputs.escape-tests-podman == 'true'
-    runs-on: ubuntu-24.04
-    # The same suites as escape-tests, against Podman (HUM-435). A backend is
-    # admissible only when tests/escape/ is green against it (BACKLOG.md 9.1);
-    # Podman is admitted since HUM-448, on the evidence of this job; run.sh
-    # still starts it through escape-launch, the one binary built with the
-    # feature unadmitted-backends. The same steps and the same verdict as
-    # escape-tests, plus the proof of the engine (P16), a hostile engine
-    # configuration planted before the run, and the live tests of the adapter.
-    # A Podman that cannot start is an error, never a pass or a skip: run.sh
-    # records sandbox_not_started, and HUMANITL_REQUIRE_PODMAN=1 turns the
-    # skip of the live tests into a failure.
-    env:
-      HUMANITL_ESCAPE_BACKEND: podman
-      HUMANITL_REQUIRE_PODMAN: "1"
-    steps:
-      - name: Podman on the runner (P16)
-        # The runner image ships Podman and crun (4.9.3 on ubuntu-24.04 when
-        # this job was written). The adapter needs 4.9 or newer with crun; a
-        # feature of a newer Podman in the adapter turns this job red.
-        run: |
-          set -euo pipefail
-          podman --version
-          podman info --format '{{.Host.OCIRuntime.Name}} {{.Host.CgroupControllers}}'
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache-key: escape-podman
-      - name: Install the sandbox tooling
-        # bwrap for ESC-5, which runs on the host and starts bubblewrap
-        # sandboxes of its own; busybox-static for the control container of
-        # the planted engine configuration.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bubblewrap socat python3 busybox-static
-          # ESC-5 also starts a disposable sandbox: bwrap >= 0.11 (HUM-350).
-          ./scripts/ci/install-bwrap-overlay.sh
-      - name: Allow unprivileged user namespaces
-        # The same AppArmor restriction holds rootless Podman back as bwrap.
-        # Yama at 0 as on a common desktop: with ptrace_scope=1 the kernel
-        # itself refuses the four ptrace probes of ESC-1, they report a skip,
-        # and ESCAPE_NO_SKIP=1 rightly turns that red. At 0 they measure the
-        # sandbox instead of the runner.
-        run: |
-          set -euo pipefail
-          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          sudo sysctl -w kernel.yama.ptrace_scope=0
-      - name: bwrap is usable
-        run: bwrap --version
-      - name: Build the test image of the escape suite (HUM-455)
-        id: escape-image
-        # Das Abbild für den zweiten Lauf mit einem Abbild als Wurzel: Basis
-        # per Digest festgelegt, dazu die Helfer der Suiten
-        # (tests/escape/image/Containerfile). Gezogen und gebaut wird nur
-        # hier, vor jedem Daemon und außerhalb jeder Sandbox; der Verweis
-        # NAME@sha256 geht als Ausgabe allein an den zweiten Lauf, nicht über
-        # GITHUB_ENV, damit der erste Lauf ohne Abbild bleibt. Vor der
-        # gepflanzten Engine-Konfiguration: Deren Hook liefe sonst für die
-        # Container des Baus, und engine_hook_not_run meldete ein Leck, das
-        # keine Sandbox verursacht hat. continue-on-error, damit eine
-        # unerreichbare Registry den ersten Lauf nicht verhindert; rot wird
-        # der Job dann im Urteil des zweiten Laufs.
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          reference=$(./tests/escape/build-image.sh)
-          echo "reference=$reference" >> "$GITHUB_OUTPUT"
-      - name: Plant a hostile engine configuration
-        # mounts.conf, a volume and a hook in ~/.config/containers of the
-        # runner, proven to reach a plain container first. ESC-2 shows that
-        # none of it reaches a sandbox (tests/escape/engine-config-proof.sh).
-        run: ./tests/escape/plant-engine-config.sh "$RUNNER_TEMP/humanitl-engine-canary"
-      - name: Podman adapter, live tests
-        # Real containers (HUM-433): checks, exit status, teardown, the
-        # lifeline, the proxy variables, the user's configuration, the
-        # terminal. They find the shim next to the test binary.
-        run: |
-          set -euo pipefail
-          cd daemon
-          cargo build -p humanitl-shim --bin humanitl-shim
-          live=0
-          cargo test -p humanitl-sandbox --lib podman -- --test-threads=1 \
-            2>&1 | tee "$RUNNER_TEMP/podman-live.txt" || live=$?
-          # The job log needs admin rights; an annotation names each red test
-          # for everyone who can see the run.
-          sed -n 's/^test \(.*\) \.\.\. FAILED$/::error title=podman live test::\1/p' \
-            "$RUNNER_TEMP/podman-live.txt"
-          # A mount table that differs from the plan (HUM-437): the shim's
-          # missing and extra entries, whole, once each.
-          grep -oE '(missing|extra): [^\\]*' "$RUNNER_TEMP/podman-live.txt" \
-            | sort -u | head -n 20 | cut -c1-2000 \
-            | sed 's/%/%25/g; s/^/::error title=podman mount table::/' || true
-          ((live == 0))
-          # A filter that matches nothing would pass with zero tests.
-          grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/podman-live.txt"
-      - name: Escape tests against Podman
-        run: ./tests/escape/run.sh
-      - name: Escape verdict
-        if: always()
-        # Acceptance criterion 1 of HUM-435: no skipped probe on Podman.
-        env:
-          ESCAPE_NO_SKIP: "1"
-        run: ./scripts/ci/escape-verdict.sh escape-tests-podman
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: escape-podman-junit
-          path: |
-            target/escape/*.xml
-            target/escape/results.txt
-            target/escape/*.log
-          if-no-files-found: ignore
-      # Der zweite Lauf (HUM-455): dieselben Suiten, dieselbe Engine-
-      # Konfiguration, aber die Wurzel jeder Sandbox ist das Testabbild
-      # (HUMANITL_ESCAPE_IMAGE, HUM-439). run.sh leert target/escape zu
-      # Beginn; Urteil und Hochladen des ersten Laufs stehen deshalb davor.
-      # Er läuft auch nach einem roten ersten Lauf, damit beide Urteile im
-      # Lauf stehen. Der Start zieht nichts (--pull=never); fehlt das Abbild,
-      # ist das SANDBOX_043 und damit sandbox_not_started.
-      - name: Escape tests against Podman with an image as the root
-        id: escape-image-run
-        if: ${{ !cancelled() && steps.escape-image.outcome == 'success' }}
-        env:
-          HUMANITL_ESCAPE_IMAGE: ${{ steps.escape-image.outputs.reference }}
-        run: ./tests/escape/run.sh
-      - name: Escape verdict with an image as the root
-        if: ${{ !cancelled() }}
-        # Wie oben kein übersprungener Fall: Das Abbild bringt jeden Helfer
-        # mit, den die Suiten in der Sandbox aufrufen. Lief der zweite Lauf
-        # nicht, weil das Abbild nicht gebaut wurde, ist das rot; das Urteil
-        # läse sonst die Ergebnisse des ersten Laufs.
-        env:
-          ESCAPE_NO_SKIP: "1"
-          IMAGE_BUILD: ${{ steps.escape-image.outcome }}
-          IMAGE_RUN: ${{ steps.escape-image-run.outcome }}
-        run: |
-          set -euo pipefail
-          if [[ "$IMAGE_BUILD" != success ]]; then
-            echo "::error title=escape escape-tests-podman-image::the test image was not built ($IMAGE_BUILD); see the step 'Build the test image of the escape suite'"
-            echo "### escape-tests-podman-image: failed (no image)" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          if [[ "$IMAGE_RUN" == skipped ]]; then
-            echo "::error title=escape escape-tests-podman-image::the run with an image as the root did not start"
-            exit 1
-          fi
-          ./scripts/ci/escape-verdict.sh escape-tests-podman-image
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() && steps.escape-image-run.outcome != 'skipped' }}
-        with:
-          name: escape-podman-image-junit
           path: |
             target/escape/*.xml
             target/escape/results.txt
@@ -1211,9 +1045,11 @@ jobs:
             exit 1
           fi
       - name: Allow unprivileged user namespaces
-        # The AppArmor restriction of every bwrap job (HUM-002); Yama at 0 as
-        # in escape-tests-podman, so that the ptrace probes of ESC-1 measure
-        # the sandbox and not the runner.
+        # The AppArmor restriction of every bwrap job (HUM-002). Yama at 0 as
+        # on a common desktop: with ptrace_scope=1 the kernel itself refuses
+        # the four ptrace probes of ESC-1, they report a skip, and
+        # ESCAPE_NO_SKIP=1 rightly turns that red. At 0 they measure the
+        # sandbox and not the runner.
         run: |
           set -euo pipefail
           if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
@@ -1869,7 +1705,6 @@ jobs:
       - flutter-analyze-test
       - goldens
       - escape-tests
-      - escape-tests-podman
       - kvm-tests
       - escape-tests-qemu
       - e2e

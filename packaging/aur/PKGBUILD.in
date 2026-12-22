@@ -46,7 +46,6 @@ optdepends=(
   'libsecret: keep provider keys in the desktop keyring via secret-tool'
   'libayatana-appindicator: tray icon'
   'opencode: the coding agent that runs in the sandbox'
-  'podman: rootless Podman with crun as a selectable sandbox backend'
   'curl: downloads an agent that is installed in isolation'
   'gnupg: gpg checks the vendor signature of an agent installed in isolation'
   'nodejs: node for an agent installed in isolation that its vendor ships as an npm package'

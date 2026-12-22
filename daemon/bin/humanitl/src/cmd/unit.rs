@@ -894,10 +894,9 @@ mod tests {
     }
 
     /// Jede Eigenschaft der Härtung steht wörtlich in der Unit (HUM-434):
-    /// Für die Container-Engine wird keine gelockert, sie startet über den
+    /// Für die Kernel-Stufe wird keine gelockert, sie startet über den
     /// Dienstverwalter des Nutzers. Fehlt eine Zeile, wird dieser Test rot,
-    /// nicht nur die Unit schwächer. Kein `ReadWritePaths` gibt dem Daemon den
-    /// Container-Speicher des Nutzers.
+    /// nicht nur die Unit schwächer.
     #[test]
     fn the_unit_keeps_every_hardening_property() {
         let lines: Vec<&str> = directives(TEMPLATE).collect();
@@ -940,17 +939,11 @@ mod tests {
             "ProtectKernelModules hides /usr/lib/modules behind a mount that bubblewrap \
              carries into every sandbox (HUM-529)"
         );
-        assert!(
-            !lines.iter().any(|line| line.contains("containers")),
-            "the daemon's unit gives nothing to the container engine; it starts through \
-             the user's service manager (HUM-434)"
-        );
     }
 
     /// `docs/SECURITY.md`, Abschnitt „Service hardening", sagt, dass für
-    /// die Container-Engine keine Eigenschaft gelockert wurde, nennt jede,
-    /// die sie als Kind des Daemons bräche (Messung P8), und wie sie
-    /// stattdessen startet (HUM-434).
+    /// die Kernel-Stufe keine Eigenschaft gelockert wurde, nennt die, die sie
+    /// als Kind des Daemons bräche, und wie sie stattdessen startet (HUM-434).
     #[test]
     fn the_security_document_names_what_the_engine_would_need_loosened_and_why_not() {
         let security = include_str!("../../../../../docs/SECURITY.md");

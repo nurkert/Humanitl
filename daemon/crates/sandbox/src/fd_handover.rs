@@ -62,10 +62,11 @@ use rustix::net::{
     SocketFlags, SocketType, accept_with, bind, listen, recv, sendmsg, socket_with,
 };
 
-/// Der Name des Sockets im Verzeichnis der Sitzung. Gebunden wird über das
-/// geöffnete Verzeichnis ([`HandoverListener::bind`]); die Länge seines
-/// absoluten Pfads spielt dann keine Rolle.
-pub(crate) const SOCKET_NAME: &str = "fds";
+/// Der Name des Sockets in den Tests. Gebunden wird über das geöffnete
+/// Verzeichnis ([`HandoverListener::bind`]); die Länge seines absoluten Pfads
+/// spielt dann keine Rolle.
+#[cfg(test)]
+const SOCKET_NAME: &str = "fds";
 
 /// Wie lang das Zeichen ist: 32 Hex-Ziffern.
 pub(crate) const TOKEN_LEN: usize = 32;

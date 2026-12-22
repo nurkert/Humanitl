@@ -17,7 +17,7 @@ Entfernen eines Codes.
 | `daemon` | `DAEMON` | 001 | 019 | 001-004 Start, Erreichbarkeit, Version des Hintergrunddienstes, 005-008 die Nutzer-Unit von `daemon install` (HUM-044), 009 Abschied (HUM-142), 010 Nutzersitzung, 011 Binaries aus dem `AppImage`, 012 `journalctl` (HUM-070), 013 der von systemd übergebene Socket (HUM-053), 014 `daemon uninstall` (HUM-077) |
 | `ipc` | `IPC` | 001 | 009 | gRPC-Schnittstelle, Token, Aufrufe gegen den Zustand |
 | `config` | `CONFIG` | 001 | 029 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550) |
-| `sandbox` | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman (Sprint 7), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486), 056 Stufe der ersten Einrichtung startet hier nicht (GitHub #231) |
+| `sandbox` | `SANDBOX` | 001 | 059 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-040, 043 und 044 entfallen mit dem Podman-Backend (GitHub #297), 041 Sandbox einer früheren Session, 042 und 049 Einhängungen (HUM-437), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486), 056 Stufe der ersten Einrichtung startet hier nicht (GitHub #231), 057 entfallene Isolationsstufe (GitHub #297) |
 | `proxy` | `PROXY` | 001 | 019 | Anfragen, Caps, Protokoll, 010-011 Grenzen der Verbindung (HUM-120), 012-019 Entscheidungs-Proxy hinter Humanitl (HUM-511) |
 | `tls` | `TLS` | 001 | 009 | CA, Zertifikate, Handschlag |
 | `llm` | `LLM` | 001 | 019 | LLM-Endpunkt und seine Antworten, 009 der Zugangsschlüssel (HUM-140), 010-011 Inferenz bei einem Anbieter außerhalb dieses Rechners (HUM-516, Bereich dafür bis 019 erweitert) |
@@ -392,9 +392,9 @@ Server of the project not confirmed
 
 Setting value retired
 
-**Auslöser.** `sandbox.podman.runtime` (from `config.toml`, a profile, the environment or the start of a session) names the runtime of the isolation level "Own kernel" that the container engine no longer offers. Own kernel is a backend of its own now; the configuration does not load until the value is gone.
+**Auslöser.** `humanitl config set` or the settings tried to store `podman` in `sandbox.backend`. That isolation level was removed: it shared the kernel of this computer like bubblewrap and added a choice without a stronger boundary. Nothing was written.
 
-**Fix.** `ChangeSetting` on `sandbox.backend` = `qemu`, the backend of the isolation level "Own kernel", and remove `sandbox.podman.runtime`.
+**Fix.** `ChangeSetting` on `sandbox.backend` with the backend of this system by name, or the one of the isolation level "Own kernel" when `sandbox.min_isolation` is `kernel`; `CopyCommand` with `humanitl sandbox backends` where this system has none that meets it.
 
 #### CONFIG_024
 
@@ -642,7 +642,7 @@ Working copy full
 
 Working copy not available, writing directly
 
-**Auslöser.** The default `sandbox.mode = "auto"` asks for a working copy where the system allows one, and this system does not: bubblewrap is older than 0.11, the runtime directory is not on tmpfs, the project folder is mounted read-only, on macOS the project cannot be cloned, or the backend is a container engine, which has no working copy. This session writes to the project folder directly.
+**Auslöser.** The default `sandbox.mode = "auto"` asks for a working copy where the system allows one, and this system does not: bubblewrap is older than 0.11, the runtime directory is not on tmpfs, the project folder is mounted read-only, or on macOS the project cannot be cloned. This session writes to the project folder directly.
 
 **Fix.** The fix of the cause (install command for a newer bubblewrap, `SetEnv` for `XDG_RUNTIME_DIR`, `ChangeSetting` on `sandbox.work_mode` = `rw`, `ChangeSetting` on `sandbox.backend` to a backend with a working copy under a container-engine backend), or `sandbox.mode = "direct"` to choose direct mode and silence this notice.
 
@@ -678,53 +678,13 @@ Sandbox backend not admitted yet
 
 **Fix.** `ChangeSetting` on `sandbox.backend` = `auto`, the admitted backend of this system.
 
-#### SANDBOX_037
-
-Podman too old or without a needed capability
-
-**Auslöser.** `sandbox.backend = "podman"` needs Podman 4.9 or newer with the OCI runtime `crun`; the installed one is older, runs another runtime, or did not answer `podman info`. The start stops and never takes another backend.
-
-**Fix.** `CopyCommand` with the install command for Podman and `crun` of this distribution.
-
-#### SANDBOX_038
-
-Podman not rootless or not local
-
-**Auslöser.** The sandbox needs rootless Podman that runs on this machine, started by the background service itself. The found Podman runs as root, or it talks to a remote service such as a Podman machine; neither sees the descriptors and files the background service hands over.
-
-**Fix.** `ChangeSetting` on `sandbox.backend` = `auto`, the way back to the backend of this system; installing does not help here. Run the background service as the user, without a remote connection, to use Podman.
-
-#### SANDBOX_039
-
-No subordinate IDs for the container
-
-**Auslöser.** `/etc/subuid` or `/etc/subgid` gives this user fewer than 65536 subordinate IDs, or `newuidmap` and `newgidmap` are missing. Rootless Podman cannot map the user into the container without them.
-
-**Fix.** `CopyCommand` with what is missing: the package with `newuidmap` and `newgidmap` (`uidmap` on Debian), `sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 <user>` for the ranges, or both joined with `&&`. The range may overlap one of another account; choose a free one then.
-
-#### SANDBOX_040
-
-Container limits cannot be enforced
-
-**Auslöser.** The sandbox under Podman runs with a memory, CPU and process limit, and the cgroup v2 controllers for them are not delegated to this user. A sandbox without its limits does not start.
-
-**Fix.** `CopyCommand` with the systemd drop-in that delegates `cpu`, `memory` and `pids` to user sessions, then a new login.
-
 #### SANDBOX_041
 
-Container of an earlier session found
+Sandbox of an earlier session found
 
-**Auslöser.** A container that carries the label of this background service outlived its session, for example after a crash of the background service. The background service removes such containers when it starts; the sentence says whether that worked.
+**Auslöser.** A sandbox of the isolation level "Own kernel" outlived its session, for example after a crash of the background service: its unit still ran or its runtime directory was still there. The background service removes what is left when it starts; the sentence says whether that worked.
 
 **Fix.** None when it was removed; otherwise `CopyCommand` with the command that removes it by hand.
-
-#### SANDBOX_044
-
-SELinux would relabel the project
-
-**Auslöser.** SELinux enforces labels on this machine. A container could read the project only after it was relabelled (`:z`), and that changes the labels of the user's own files. Until there is a design for it, the Podman backend does not start on such a machine.
-
-**Fix.** `ChangeSetting` on `sandbox.backend` = `auto`.
 
 #### SANDBOX_042
 
@@ -738,23 +698,15 @@ Mounted folder is not the checked one
 
 Mount table differs from the plan
 
-**Auslöser.** The shim compared the mounts inside the sandbox with the table the launcher planned, entry by entry with type, source, read-only and the flags `nosuid`, `nodev` and `noexec`, and found a difference: an extra mount (for example one that a configuration file of the container engine adds), a missing one, or a second mount stacked onto a planned one. The agent did not start; the sentence names the missing and the extra entries.
+**Auslöser.** The shim compared the mounts inside the sandbox with the table the launcher planned, entry by entry with type, source, read-only and the flags `nosuid`, `nodev` and `noexec`, and found a difference: an extra mount, a missing one, or a second mount stacked onto a planned one. The agent did not start; the sentence names the missing and the extra entries.
 
-**Fix.** The sentence names each extra mount point. Another backend does not help: the sandbox takes such a mount from the mount namespace it starts in. When the mount is the cover that `ProtectKernelModules` in the service unit of the background service of Humanitl 0.4.0 lays over `/usr/lib/modules` (the background service runs as a service and sees a mode `000` directory there, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`). A mount from a configuration of the container engine (`mounts.conf`, `containers.conf`): remove it there. Otherwise `OpenUrl` to this entry; find what mounts at the named point and report the sentence.
-
-#### SANDBOX_043
-
-Sandbox image missing or not the pinned one
-
-**Auslöser.** The root of the sandbox is an image of the container engine, named with its digest. Before every start the background service asks the engine for exactly that digest; the image is missing, the local image under that name has another digest, or its environment sets a variable the shim reads. A start never pulls an image; pulling is a separate step the person asks for, and it uses the network directly, not through the proxy. The same code ends a pull that failed, or that the person cancelled (HUM-457).
-
-**Fix.** `CopyCommand` with `humanitl sandbox image pull <reference>` when the image is missing or another digest is present; `ChangeSetting` back to the host root when the image itself cannot be used.
+**Fix.** The sentence names each extra mount point. Another backend does not help: the sandbox takes such a mount from the mount namespace it starts in. When the mount is the cover that `ProtectKernelModules` in the service unit of the background service of Humanitl 0.4.0 lays over `/usr/lib/modules` (the background service runs as a service and sees a mode `000` directory there, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`). Otherwise `OpenUrl` to this entry; find what mounts at the named point and report the sentence.
 
 #### SANDBOX_050
 
 User service manager unreachable
 
-**Auslöser.** The background service runs under its hardened user unit, where a rootless container engine cannot map its user namespace. It therefore starts the engine as a transient unit of the user's service manager instead of loosening its own hardening, and that manager did not answer, is older than systemd 254, or `systemd-run` or `systemctl` is missing. The start stops and never takes another backend.
+**Auslöser.** The isolation level "Own kernel" starts the micro VM as a transient unit of the user's service manager instead of loosening the hardening of the background service. That manager did not answer, is older than systemd 254, or `systemd-run` or `systemctl` is missing. The start stops and never takes another backend.
 
 **Fix.** `CopyCommand` with `systemctl --user status`, which shows whether the user's service manager runs and answers.
 
@@ -829,6 +781,14 @@ Isolation level does not start on this computer
 **Auslöser.** The first-run setup was to be finished with an isolation level that no sandbox backend of this computer can start right now. Either no backend offers this level here (the kernel policy exists only on macOS), or every backend that does lacks something; the sentence names the level and, where there is one, what the backend lacks. Nothing was written: the lowest isolation level stays as it was, and the setup counts as not finished.
 
 **Fix.** `CopyCommand` with `humanitl doctor`, which names every requirement of the level on this computer; or choose a level the setup marks as available here.
+
+#### SANDBOX_057
+
+Isolation level was removed
+
+**Auslöser.** The settings still choose the Podman isolation level, which this version no longer has: it shared the kernel of this computer like bubblewrap and added a choice without a stronger boundary. The session does not start until a person has chosen again, because Humanitl never moves a saved choice to another isolation level on its own. The sentence names where the choice is stored.
+
+**Fix.** `ChangeSetting` on `sandbox.backend`: the backend of this system, bubblewrap on Linux and the same level as before, or `qemu` for "Own kernel", the stronger one and the only one that meets `sandbox.min_isolation = "kernel"`. `SetEnv` when an environment variable holds the old value; `CopyCommand` with `humanitl settings --project` and the folder when the project's own setting holds it, and with a command that shows or removes the old value where this system has no level the settings allow, or where a leftover runtime from the environment asks for an own kernel; `ChangeSetting` on `sandbox.profile` when a sandbox profile requires it.
 
 ### Bereich `proxy`
 

@@ -38,6 +38,9 @@
 //! same two keys the isolation cards of #156 write for a project ([`plan`]).
 //! A level below the one a start has today writes nothing. A level that does
 //! not start here is refused with `SANDBOX_056` before anything is written.
+//! While the configuration still names the removed isolation level (GitHub
+//! #297), the answer carries `SANDBOX_057` and [`finish`] refuses with it
+//! until the person chose a level ([`plan_finish`]).
 //! [`reset`] removes the record and touches no setting.
 //!
 //! Nothing here asks a vendor for anything: no version check, no download.
@@ -64,7 +67,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use humanitl_config::{Config, MinIsolation, Paths, PolicyLocks};
+use humanitl_config::{Config, MinIsolation, Origin, Paths, PolicyLocks, Resolved};
 use humanitl_core::diagnostics::codes::{
     AGENT_023, CONFIG_003, CONFIG_015, SANDBOX_035, SANDBOX_056,
 };
@@ -91,7 +94,7 @@ pub struct Context<'a> {
     /// environment whose `PATH` and `HOME` the host search reads.
     pub paths: &'a Paths,
     /// The configuration without a project, as it lies on disk.
-    pub config: &'a Config,
+    pub resolved: &'a Resolved,
     /// The levels of this computer, as `SandboxBackends` answers without a
     /// plan.
     pub backends: &'a v1::SandboxBackendList,
@@ -188,7 +191,12 @@ pub fn answer(
             let level = level_of(finish_op.level).ok_or_else(|| {
                 refused("`finish` names no isolation level; it takes policy, namespaces or kernel")
             })?;
-            finish(context, level, &jiff::Timestamp::now().to_string())?;
+            finish(
+                context,
+                level,
+                finish_op.level_chosen,
+                &jiff::Timestamp::now().to_string(),
+            )?;
             Ok(status(context, None))
         }
         Some(v1::onboarding_request::Op::Reset(_)) => {
@@ -217,7 +225,7 @@ pub fn status_with(
 ) -> v1::OnboardingStatus {
     let recommended = recommended(
         context.backends,
-        context.config.sandbox.min_isolation,
+        context.resolved.config.sandbox.min_isolation,
         context.locks,
     );
     let measured = level
@@ -237,7 +245,11 @@ pub fn status_with(
             at: done.at,
             level: level_to_proto(done.level) as i32,
         }),
-        agent_updates: Some(agent_updates(context.config, context.locks)),
+        agent_updates: Some(agent_updates(&context.resolved.config, context.locks)),
+        removed_level: humanitl_sandbox::refuse_removed_level(context.resolved)
+            .err()
+            .as_ref()
+            .map(convert::diagnostic_to_proto),
     }
 }
 
@@ -361,14 +373,7 @@ pub fn plan(
     locks: &PolicyLocks,
     level: MinIsolation,
 ) -> Result<Plan, Diagnostic> {
-    let of_level: Vec<&v1::SandboxBackend> = backends
-        .backends
-        .iter()
-        .filter(|backend| level_of(backend.isolation_level) == Some(level))
-        .collect();
-    let Some(first) = of_level.iter().copied().find(|backend| startable(backend)) else {
-        return Err(does_not_start(&of_level, level));
-    };
+    let first = first_startable(backends, level)?;
     let selected = backends.backends.iter().find(|backend| backend.selected);
     let today = selected
         .and_then(|backend| level_of(backend.isolation_level))
@@ -391,18 +396,84 @@ pub fn plan(
             first.name.clone()
         }
     });
-    let raised = (level > minimum).then_some(level);
-    let keys = backend
+    unlocked(
+        Plan {
+            backend,
+            minimum: (level > minimum).then_some(level),
+            level,
+        },
+        locks,
+    )
+}
+
+/// [`plan`] for [`finish`], which also knows what the configuration says.
+///
+/// While it still names the removed isolation level (GitHub #297), the level
+/// of today is none, and the flow never settles on another one by itself:
+/// only a level the person chose (`chosen`) ends that, at least as strong as
+/// the minimum, and its backend is written by name, never as `auto`. Where
+/// writing `config.toml` would not end it, because another layer names the
+/// removed level or asks for more than the chosen one, nothing is written.
+///
+/// # Errors
+///
+/// `SANDBOX_057` as above, and the findings of [`plan`].
+pub fn plan_finish(
+    context: &Context<'_>,
+    level: MinIsolation,
+    chosen: bool,
+) -> Result<Plan, Diagnostic> {
+    let minimum = context.resolved.config.sandbox.min_isolation;
+    let Err(removed) = humanitl_sandbox::refuse_removed_level(context.resolved) else {
+        return plan(context.backends, minimum, context.locks, level);
+    };
+    if !chosen || !matches!(removed.fix, Some(FixAction::ChangeSetting { .. })) {
+        return Err(removed);
+    }
+    let level = level.max(minimum);
+    let backend = first_startable(context.backends, level)?.name.clone();
+    let mut after = context.resolved.clone();
+    after.config.sandbox.backend =
+        serde_json::from_value(serde_json::Value::String(backend.clone())).map_err(|_| removed)?;
+    after.origins.insert(BACKEND_KEY.to_owned(), Origin::Global);
+    humanitl_sandbox::refuse_removed_level(&after)?;
+    unlocked(
+        Plan {
+            backend: Some(backend),
+            minimum: (level > minimum).then_some(level),
+            level,
+        },
+        context.locks,
+    )
+}
+
+/// The first backend of `level` that starts here, in the order of the list.
+fn first_startable(
+    backends: &v1::SandboxBackendList,
+    level: MinIsolation,
+) -> Result<&v1::SandboxBackend, Diagnostic> {
+    let of_level: Vec<&v1::SandboxBackend> = backends
+        .backends
+        .iter()
+        .filter(|backend| level_of(backend.isolation_level) == Some(level))
+        .collect();
+    of_level
+        .iter()
+        .copied()
+        .find(|backend| startable(backend))
+        .ok_or_else(|| does_not_start(&of_level, level))
+}
+
+/// `planned`, unless a company lock covers a key it writes (`AGENT_010`).
+fn unlocked(planned: Plan, locks: &PolicyLocks) -> Result<Plan, Diagnostic> {
+    let keys = planned
+        .backend
         .as_ref()
         .map(|_| BACKEND_KEY)
         .into_iter()
-        .chain(raised.map(|_| MIN_ISOLATION_KEY));
+        .chain(planned.minimum.map(|_| MIN_ISOLATION_KEY));
     humanitl_config::policy::refuse_locked_keys(keys, locks)?;
-    Ok(Plan {
-        backend,
-        minimum: raised,
-        level,
-    })
+    Ok(planned)
 }
 
 /// Whether a backend starts here without further setup: it is available,
@@ -447,7 +518,7 @@ fn does_not_start(of_level: &[&v1::SandboxBackend], level: MinIsolation) -> Diag
 
 /// Records that the flow ran with `level` at the time `at` (RFC 3339).
 ///
-/// Writes what [`plan`] decides into the user's `config.toml`, both keys in
+/// Writes what [`plan_finish`] decides into the user's `config.toml`, both keys in
 /// one write through the same check as `SetConfig`, then the record. A
 /// weaker level than the one of today writes no setting, and the record
 /// names the level of today. When the record cannot be written after the
@@ -457,18 +528,14 @@ fn does_not_start(of_level: &[&v1::SandboxBackend], level: MinIsolation) -> Diag
 ///
 /// # Errors
 ///
-/// The findings of [`plan`]; those of writing `config.toml` or the record.
+/// The findings of [`plan_finish`]; those of writing `config.toml` or the record.
 pub fn finish(
     context: &Context<'_>,
     level: MinIsolation,
+    chosen: bool,
     at: &str,
 ) -> Result<MinIsolation, Diagnostic> {
-    let planned = plan(
-        context.backends,
-        context.config.sandbox.min_isolation,
-        context.locks,
-        level,
-    )?;
+    let planned = plan_finish(context, level, chosen)?;
     write_settings(context.paths, &planned)?;
     write_record(
         context.paths,
@@ -604,7 +671,11 @@ fn agent(
         display_name: descriptor.display_name().to_owned(),
         presence: presence(
             context.paths.env(),
-            &program_of(context.config, descriptor.id(), descriptor.program()),
+            &program_of(
+                &context.resolved.config,
+                descriptor.id(),
+                descriptor.program(),
+            ),
             depot.is_some_and(|entry| !entry.version.is_empty()),
             &humanitl_sandbox::agent::locate::Trust::of_this_process(),
         ) as i32,

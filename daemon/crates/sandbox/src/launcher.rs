@@ -47,16 +47,6 @@ pub trait SandboxBackend: Send + Sync {
     /// Wie stark dieses Backend die Sandbox vom Host trennt.
     fn isolation(&self) -> IsolationLevel;
 
-    /// Ob eine Sitzung dieses Backends aus den Systemordnern des Rechners
-    /// startet (GitHub #188): Ihr `/usr` ist dann das des Rechners, so wie
-    /// das Sandbox-Profil es einhängt, und ein Programm, das ein Skript in
-    /// der Sitzung aufruft, ist eines dieses Rechners. `false` für ein
-    /// Backend, das die Sitzung aus einem Abbild startet: Was hier in `/usr`
-    /// liegt, sagt dann nichts darüber, was die Sitzung findet.
-    fn sees_host_system(&self) -> bool {
-        true
-    }
-
     /// Ob diese Sitzung eine Wegwerf-Sandbox bekommen kann (HUM-357):
     /// dieselben Bedingungen, die der Start einer Wegwerf-Sandbox prüft, ohne
     /// etwas anzulegen. Die Auflösung von `sandbox.mode = "auto"` fragt sie
@@ -103,34 +93,6 @@ pub trait SandboxBackend: Send + Sync {
     /// Prüfung unter den Bedingungen des Starts läuft, auch mit einer
     /// anderen Instanz des Backends.
     fn isolation_check(&self, handle: &SandboxHandle) -> Vec<CheckResult>;
-
-    /// Zieht ein Abbild als Wurzel der Sandbox, auf ausdrücklichen Wunsch
-    /// (HUM-439): `reference`, oder leer das eingestellte. Das Ziehen nutzt
-    /// das Netz direkt, nicht durch den Proxy; kein Start tut es je.
-    ///
-    /// Ein Backend, das hier ankommt, ist schon gebaut, also zugelassen oder
-    /// über die Umgehung der Escape-Suite gekommen; vor der Zulassung lehnt
-    /// `Backend::detect` mit `SANDBOX_048` ab, und dann zieht nichts. Die
-    /// Vorgabe gilt für jedes Backend, das auf den Dateien des Rechners
-    /// läuft und keine Abbilder kennt.
-    ///
-    /// Abbrechen lässt sich das Ziehen über `cancel` (HUM-457): Wer zieht,
-    /// fragt das Zeichen regelmäßig ab, beendet bei gesetztem Zeichen den
-    /// Prozess der Engine samt allen Prozessen, die er gestartet hat, und
-    /// kehrt mit einem Befund zurück. Das Zeichen ist ein Wert des Aufrufers
-    /// und kein Verzeichnis im Backend: Welcher Abbruch zu welchem Ziehen
-    /// gehört, entscheidet der Aufrufer über seine Kennung, und ein Backend
-    /// ohne Abbilder braucht nichts davon.
-    ///
-    /// # Errors
-    ///
-    /// Die Vorgabe: `SANDBOX_034`. Ein Backend mit Abbildern nennt seine
-    /// eigenen Befunde (`CONFIG_003`, `SANDBOX_043`, auch für ein
-    /// abgebrochenes Ziehen).
-    fn pull_image(&self, reference: &str, cancel: &PullCancel) -> Result<PulledImage, Diagnostic> {
-        let _ = (reference, cancel);
-        Err(without_images(self.name()))
-    }
 }
 
 /// Wie stark ein Backend die Sandbox vom Host trennt, geordnet: Eine
@@ -375,92 +337,6 @@ impl<'a> PlanRequest<'a> {
     }
 }
 
-/// Ein Abbild, das [`SandboxBackend::pull_image`] in den lokalen Speicher
-/// der Container-Engine geholt und danach mit seinem Digest gefunden hat
-/// (HUM-439).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PulledImage {
-    /// Der Verweis, wie er gezogen wurde: `name@sha256:<hex>`.
-    pub reference: String,
-    /// Der Digest, `sha256:<hex>`.
-    pub digest: String,
-    /// Die Kennung des Abbilds in der Engine.
-    pub id: String,
-}
-
-/// Das Zeichen, mit dem ein laufendes Ziehen abgebrochen wird (HUM-457).
-///
-/// Gesetzt wird es einmal und nie zurück; wer zieht, liest es zwischen zwei
-/// Blicken auf den Prozess der Engine. Das Beenden selbst macht das Backend,
-/// das den Prozess kennt, und es trägt hier ein, ob es die Engine wirklich
-/// unterbrochen hat und wie viele Prozesse des Ziehens danach noch liefen
-/// ([`PullCancel::interrupted`]). Nur das sagt dem Aufrufer, ob sein Abbruch
-/// gewirkt hat: Ein Ziehen, das kurz vor dem Zeichen von selbst fertig
-/// wurde, hat niemand abgebrochen.
-#[derive(Debug, Default)]
-pub struct PullCancel {
-    requested: std::sync::atomic::AtomicBool,
-    interrupted: Mutex<Option<usize>>,
-}
-
-impl PullCancel {
-    /// Ein Zeichen, das noch nicht gesetzt ist.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Bittet um den Abbruch. Wirkt einmal; ein zweiter Aufruf ändert nichts.
-    pub fn cancel(&self) {
-        self.requested
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Ob um den Abbruch gebeten wurde.
-    #[must_use]
-    pub fn is_cancelled(&self) -> bool {
-        self.requested.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// Trägt ein, dass der Abbruch die Engine unterbrochen hat; `still_running`
-    /// ist die Zahl der Prozesse des Ziehens, die danach noch liefen. Nur das
-    /// Backend ruft das, und nur, wenn es wirklich unterbrochen hat.
-    pub fn mark_interrupted(&self, still_running: usize) {
-        *self
-            .interrupted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(still_running);
-    }
-
-    /// `Some(n)`: Das Backend hat die Engine unterbrochen, und danach liefen
-    /// noch `n` Prozesse des Ziehens. `None`: Unterbrochen wurde nichts, das
-    /// Ziehen endete von selbst oder vor dem Start der Engine.
-    #[must_use]
-    pub fn interrupted(&self) -> Option<usize> {
-        *self
-            .interrupted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// `SANDBOX_034`: Dieses Backend läuft auf den Dateien des Rechners und kennt
-/// keine Abbilder (HUM-439).
-fn without_images(name: &str) -> Diagnostic {
-    use humanitl_core::diagnostics::codes::SANDBOX_034;
-    use humanitl_core::{FixAction, Severity};
-
-    Diagnostic::builder(SANDBOX_034, Severity::Blocking)
-        .why(format!(
-            "the backend {name:?} runs on the host's own files and has no images; only the \
-             container engine backend takes an image as the root of the sandbox"
-        ))
-        .fix(FixAction::CopyCommand(
-            "humanitl sandbox backends".to_owned(),
-        ))
-        .build()
-}
-
 /// Was eine Zeile der Tabelle mit ihrem Pfad tut (HUM-429).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PolicyMode {
@@ -481,11 +357,6 @@ pub enum PolicyMode {
     Proc,
     /// Das minimale `/dev` der Sandbox.
     Dev,
-    /// Die Wurzel der Sandbox ist ein Abbild der Container-Engine, nicht
-    /// das Gerüst des Profils (HUM-439). [`PolicyRow::source`] trägt den
-    /// Verweis auf das Abbild samt Digest (`name@sha256:...`), keinen Pfad
-    /// auf dem Rechner.
-    Image,
 }
 
 /// Woher eine Zeile der Tabelle stammt.
@@ -601,7 +472,7 @@ impl Door {
     }
 }
 
-/// Grenzen der Mittel einer Sandbox (geplant: Podman, HUM-433). Leer heißt:
+/// Grenzen der Mittel einer Sandbox (heute die Kernel-Stufe, HUM-444). Leer heißt:
 /// Das Backend setzt keine; so bei bwrap und Seatbelt.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResourceLimits {
@@ -689,35 +560,15 @@ pub(crate) enum EnvDelivery {
     /// Sie ist die Umgebung des Programms, das sie an den Befehl weiterreicht
     /// (`sandbox-exec`, HUM-323).
     Program,
-    /// Sie liegt als JSON-Objekt in einem versiegelten memfd, den der Shim
-    /// unter dieser Nummer erbt (`--env-fd`, HUM-430,
-    /// [`crate::shim_fds::env_memfd`]); das Programm startet mit leerer
-    /// Umgebung, und kein Wert steht in `argv`. Für ein Backend, das jeden
-    /// Wert in `argv` auf die Platte schriebe (eine Container-Engine, HUM-292 P11). Der
-    /// Deskriptor steht unter den geerbten des Plans; die Vorschau zeigt die
-    /// Umgebung weiter in ihrer Tabelle ([`PlanPreview::env`]).
-    InheritedFd(RawFd),
 }
 
 impl EnvDelivery {
     /// Die Umgebung, mit der das gestartete Programm selbst läuft: bei
-    /// [`EnvDelivery::Program`] die des Plans, sonst keine. Unter
-    /// [`EnvDelivery::InheritedFd`] steht damit kein Wert der Umgebung in
-    /// `argv` und keiner in der Umgebung des Programms; er liegt allein im
-    /// memfd (HUM-430).
+    /// [`EnvDelivery::Program`] die des Plans, sonst keine.
     pub(crate) fn program_env(self, env: &[(String, String)]) -> Vec<(String, String)> {
         match self {
             Self::Program => env.to_vec(),
-            Self::Argv | Self::InheritedFd(_) => Vec::new(),
-        }
-    }
-
-    /// Die Nummer des memfd mit der Umgebung, unter der der Shim ihn erbt,
-    /// wenn die Umgebung über einen Deskriptor kommt.
-    pub(crate) const fn inherited_fd(self) -> Option<RawFd> {
-        match self {
-            Self::InheritedFd(fd) => Some(fd),
-            Self::Argv | Self::Program => None,
+            Self::Argv => Vec::new(),
         }
     }
 }
@@ -730,11 +581,6 @@ pub(crate) enum Teardown {
     /// PID-Namensraum mit, und unter `sandbox-exec` ist der Prozess selbst
     /// die Sandbox.
     Process,
-    /// Die Sandbox ist ein Container, der vom gestarteten Prozess, dem Client
-    /// der Engine, abgekoppelt läuft (HUM-292 P7): Ein Signal an den Client
-    /// erreicht ihn nicht. Beendet wird er über die Engine selbst, beim
-    /// Namen ([`ContainerStop`]), und der Client endet mit ihm.
-    Container(ContainerStop),
     /// Die Sandbox ist eine vorübergehende Unit des Dienstverwalters des
     /// Nutzers mit mehreren Prozessen (Kernel-Stufe, HUM-444). Beendet wird
     /// sie über den Dienstverwalter, beim Namen ([`UnitStop`]); mit ihr endet
@@ -743,7 +589,7 @@ pub(crate) enum Teardown {
         not(all(target_os = "linux", target_arch = "x86_64")),
         allow(dead_code, reason = "only the kernel level, Linux on x86-64, uses it")
     )]
-    Unit(UnitStop),
+    Unit(Box<UnitStop>),
 }
 
 /// Die Zulassung des Agenten durch den Host (HUM-444): Ein Backend, dessen
@@ -991,28 +837,6 @@ impl UnitStop {
     }
 }
 
-/// Wie die Engine einen Container beim Namen beendet (HUM-433).
-///
-/// Die Befehle selbst baut der Adapter der Engine; hier steht nur, was er
-/// dafür braucht: das Programm, den Namen des Containers und die Umgebung,
-/// mit der das Programm gestartet wird. Die Umgebung trägt nur Pfade und
-/// keinen Wert des Agenten.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ContainerStop {
-    /// Das Programm der Engine, aufgelöst.
-    pub(crate) program: PathBuf,
-    /// Der Name des Containers.
-    pub(crate) name: String,
-    /// Die ganze Umgebung des Programms; es startet mit keiner anderen.
-    pub(crate) env: Vec<(String, String)>,
-    /// Wie das Programm startet: als Kind, oder als vorübergehende Unit des
-    /// Dienstverwalters des Nutzers (HUM-434).
-    pub(crate) start: crate::user_unit::ClientStart,
-    /// Die Unit, in der der Client der Sitzung läuft, wenn er über den
-    /// Dienstverwalter startete; das Beenden stößt auch ihren Stopp an.
-    pub(crate) unit: Option<crate::user_unit::UnitName>,
-}
-
 /// Die drei Garantien (BACKLOG.md 4.1, `docs/SECURITY.md` Abschnitt 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum IsolationCheck {
@@ -1146,8 +970,8 @@ pub(crate) struct LaunchOnce {
     /// für einen Start am eigenen Pseudoterminal.
     pub(crate) shells: Option<crate::shell::DoorSeed>,
     /// Was ein Start braucht, dessen Sandbox vom Daemon abgekoppelt läuft
-    /// (eine Container-Engine): Lebensleine und Übergabe. `None` unter bwrap
-    /// und Seatbelt.
+    /// (die Kernel-Stufe): Lebensleine und Übergabe. `None` unter bwrap und
+    /// Seatbelt.
     pub(crate) detached: Option<Detached>,
 }
 
@@ -1171,20 +995,6 @@ pub(crate) struct Detached {
         allow(dead_code, reason = "only the kernel level, Linux on x86-64, uses it")
     )]
     pub(crate) backend_state: Option<Box<dyn std::any::Any + Send>>,
-}
-
-impl Detached {
-    /// Lebensleine und Übergabe, ohne eigenen Zustand des Backends.
-    pub(crate) fn handing_over(
-        lifeline: crate::shim_fds::Lifeline,
-        handover: Option<crate::fd_handover::HandoverListener>,
-    ) -> Self {
-        Self {
-            lifeline,
-            handover,
-            backend_state: None,
-        }
-    }
 }
 
 /// Die vollständige Kommandozeile samt allem, was der Start braucht.
@@ -1238,9 +1048,8 @@ pub struct LaunchPlan {
     /// Wie [`LaunchPlan::env`] in die Sandbox kommt.
     pub(crate) env_delivery: EnvDelivery,
     /// Die Umgebung des Programms selbst, über das hinaus, was
-    /// [`EnvDelivery::program_env`] ihm gibt: unter einer Container-Engine
-    /// die Pfade ihrer Konfiguration, `HOME`, `XDG_RUNTIME_DIR` und `PATH`
-    /// (HUM-433), sonst leer. Kein Wert des Agenten steht darin.
+    /// [`EnvDelivery::program_env`] ihm gibt: unter der Kernel-Stufe die von
+    /// `systemd-run` (HUM-444), sonst leer. Kein Wert des Agenten steht darin.
     pub(crate) program_env: Vec<(String, String)>,
     /// Wohin Ein- und Ausgabe gehen ([`LaunchOptions::stdio`]).
     pub(crate) stdio: StdioMode,
@@ -1249,14 +1058,6 @@ pub struct LaunchPlan {
     pub(crate) report_timeout: Duration,
     /// Wie die gestartete Sandbox beendet wird.
     pub(crate) teardown: Teardown,
-    /// Ob das Programm die geerbten Deskriptoren fortlaufend ab 3 bekommt,
-    /// in der Reihenfolge von [`LaunchOnce::inherit`], statt unter ihrer
-    /// eigenen Nummer (HUM-433): Eine Engine reicht nur einen Block ab 3 an
-    /// den Container weiter (`--preserve-fds`). Die Ziele stehen in
-    /// [`LaunchPlan::fds`]. Am eigenen Pseudoterminal
-    /// ([`StdioMode::Pty`]) folgt dann als letzter Deskriptor eine Kopie der
-    /// Untertanenseite, die der Shim auf 0, 1 und 2 legt.
-    pub(crate) renumbered: bool,
     /// Das Programm, `argv[0]`, aufgelöst.
     pub(crate) program: PathBuf,
     /// Was der Start einmal entnimmt; danach `None`.
@@ -1372,18 +1173,13 @@ mod tests {
         );
     }
 
-    /// Acceptance criterion 2 of HUM-430 on the launcher's side: with an
-    /// inherited descriptor the program starts with no environment of its
-    /// own, so no value of the plan's environment reaches it except through
-    /// the memfd; `sandbox-exec` keeps passing its own.
+    /// Only `sandbox-exec` passes the environment on as its own; a program
+    /// that carries it in its line starts with none.
     #[test]
     fn only_the_program_delivery_hands_the_environment_to_the_program() {
         let env = vec![("HL_SECRET".to_owned(), "s3cr3t".to_owned())];
         assert_eq!(EnvDelivery::Program.program_env(&env), env);
         assert!(EnvDelivery::Argv.program_env(&env).is_empty());
-        assert!(EnvDelivery::InheritedFd(7).program_env(&env).is_empty());
-        assert_eq!(EnvDelivery::InheritedFd(7).inherited_fd(), Some(7));
-        assert_eq!(EnvDelivery::Argv.inherited_fd(), None);
     }
 
     /// HUM-450: Die angezeigte Zeile eines Plans hält genau die Werte zurück,
@@ -1411,7 +1207,6 @@ mod tests {
             stdio: StdioMode::Capture,
             report_timeout: Duration::from_secs(1),
             teardown: Teardown::Process,
-            renumbered: false,
             program: PathBuf::from("bwrap"),
             once: Mutex::new(None),
         };

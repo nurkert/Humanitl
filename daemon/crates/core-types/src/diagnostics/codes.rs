@@ -105,12 +105,14 @@ pub static AREAS: &[AreaInfo] = &[
                019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), \
                030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück \
                (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und \
-               Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-044 und 049 Podman \
-               (Sprint 7), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des \
+               Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-040, 043 und 044 entfallen \
+               mit dem Podman-Backend (GitHub #297), 041 Sandbox einer früheren Session, 042 und 049 \
+               Einhängungen (HUM-437), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des \
                Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ \
                (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch \
                oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486), \
-               056 Stufe der ersten Einrichtung startet hier nicht (GitHub #231)",
+               056 Stufe der ersten Einrichtung startet hier nicht (GitHub #231), \
+               057 entfallene Isolationsstufe (GitHub #297)",
     },
     AreaInfo {
         area: "proxy",
@@ -1656,7 +1658,7 @@ registry! {
     /// "disposable"` refuses (`SANDBOX_030`). On macOS for a read-only project
     /// or a failed clone (HUM-357, HUM-374).
     SANDBOX_033 => "sandbox", "Working copy not available, writing directly", "#sandbox_033",
-        "The default `sandbox.mode = \"auto\"` asks for a working copy where the system allows one, and this system does not: bubblewrap is older than 0.11, the runtime directory is not on tmpfs, the project folder is mounted read-only, on macOS the project cannot be cloned, or the backend is a container engine, which has no working copy. This session writes to the project folder directly.",
+        "The default `sandbox.mode = \"auto\"` asks for a working copy where the system allows one, and this system does not: bubblewrap is older than 0.11, the runtime directory is not on tmpfs, the project folder is mounted read-only, or on macOS the project cannot be cloned. This session writes to the project folder directly.",
         "The fix of the cause (install command for a newer bubblewrap, `SetEnv` for `XDG_RUNTIME_DIR`, `ChangeSetting` on `sandbox.work_mode` = `rw`, `ChangeSetting` on `sandbox.backend` to a backend with a working copy under a container-engine backend), or `sandbox.mode = \"direct\"` to choose direct mode and silence this notice.";
     // HUM-382: updates from inside the app.
     /// The background service could not learn the latest release: GitHub did not answer,
@@ -1705,9 +1707,8 @@ registry! {
         "`CopyCommand` mit `humanitl llm server confirm NAME --project ORDNER`; die App fragt beim Start einmal nach. Wer den Server nicht will, entfernt `llm.server` aus `.humanitl/profile.toml`.";
     // HUM-431: the choice of the sandbox backend and its isolation floor.
     /// `sandbox.backend` names a backend that this build or this system does
-    /// not have: `seatbelt` outside macOS, or `podman` before its adapter
-    /// exists. Blocking, and never a silent fallback to another backend
-    /// (HUM-431).
+    /// not have, for example `seatbelt` outside macOS. Blocking, and never a
+    /// silent fallback to another backend (HUM-431).
     SANDBOX_034 => "sandbox", "Selected sandbox backend not available", "#sandbox_034",
         "`sandbox.backend` (from `config.toml`, a profile, the environment or the start of a session) names a backend this build or this system cannot run, for example `seatbelt` on Linux. The start stops; it never takes another backend instead.",
         "`ChangeSetting` on `sandbox.backend` = `auto`, the backend of this system.";
@@ -1732,39 +1733,12 @@ registry! {
     SANDBOX_048 => "sandbox", "Sandbox backend not admitted yet", "#sandbox_048",
         "`sandbox.backend` names an isolation level that is not admitted yet. A backend becomes selectable only after its mount check and the escape suite against it are green in CI; until then every start refuses it, whether it comes from `config.toml`, the environment, a profile or the start of a session.",
         "`ChangeSetting` on `sandbox.backend` = `auto`, the admitted backend of this system.";
-    // HUM-433: the container engine adapter, plain level.
-    /// The container engine is older than the adapter needs, or it lacks a
-    /// capability the sandbox relies on: the OCI runtime is not the one of the
-    /// plain level, or it says nothing readable about its runtime (HUM-433).
-    SANDBOX_037 => "sandbox", "Podman too old or without a needed capability", "#sandbox_037",
-        "`sandbox.backend = \"podman\"` needs Podman 4.9 or newer with the OCI runtime `crun`; the installed one is older, runs another runtime, or did not answer `podman info`. The start stops and never takes another backend.",
-        "`CopyCommand` with the install command for Podman and `crun` of this distribution.";
-    /// The container engine is not rootless, or it is only the client of a
-    /// remote service (a machine of the engine, a remote client), so the background service could
-    /// not hand it its descriptors and files (HUM-433).
-    SANDBOX_038 => "sandbox", "Podman not rootless or not local", "#sandbox_038",
-        "The sandbox needs rootless Podman that runs on this machine, started by the background service itself. The found Podman runs as root, or it talks to a remote service such as a Podman machine; neither sees the descriptors and files the background service hands over.",
-        "`ChangeSetting` on `sandbox.backend` = `auto`, the way back to the backend of this system; installing does not help here. Run the background service as the user, without a remote connection, to use Podman.";
-    /// `--userns keep-id` needs subordinate user and group IDs for this user
-    /// and the helpers `newuidmap` and `newgidmap` (HUM-433).
-    SANDBOX_039 => "sandbox", "No subordinate IDs for the container", "#sandbox_039",
-        "`/etc/subuid` or `/etc/subgid` gives this user fewer than 65536 subordinate IDs, or `newuidmap` and `newgidmap` are missing. Rootless Podman cannot map the user into the container without them.",
-        "`CopyCommand` with what is missing: the package with `newuidmap` and `newgidmap` (`uidmap` on Debian), `sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 <user>` for the ranges, or both joined with `&&`. The range may overlap one of another account; choose a free one then.";
-    /// The cgroup controllers `memory`, `pids` and `cpu` are not delegated to
-    /// this user, so the limits of the sandbox would not hold (HUM-433).
-    SANDBOX_040 => "sandbox", "Container limits cannot be enforced", "#sandbox_040",
-        "The sandbox under Podman runs with a memory, CPU and process limit, and the cgroup v2 controllers for them are not delegated to this user. A sandbox without its limits does not start.",
-        "`CopyCommand` with the systemd drop-in that delegates `cpu`, `memory` and `pids` to user sessions, then a new login.";
-    /// At background service start a container of an earlier session of this background service was
-    /// still there: removed, or not removable. A warning (HUM-433).
-    SANDBOX_041 => "sandbox", "Container of an earlier session found", "#sandbox_041",
-        "A container that carries the label of this background service outlived its session, for example after a crash of the background service. The background service removes such containers when it starts; the sentence says whether that worked.",
+    // HUM-433, HUM-444: what an earlier session left outside its processes.
+    /// A sandbox of the isolation level "Own kernel" from an earlier session
+    /// was still there: removed, or not removable. A warning.
+    SANDBOX_041 => "sandbox", "Sandbox of an earlier session found", "#sandbox_041",
+        "A sandbox of the isolation level \"Own kernel\" outlived its session, for example after a crash of the background service: its unit still ran or its runtime directory was still there. The background service removes what is left when it starts; the sentence says whether that worked.",
         "None when it was removed; otherwise `CopyCommand` with the command that removes it by hand.";
-    /// `SELinux` enforces labels; binding the project into a container would
-    /// need relabelling it, which changes the user's files (HUM-433).
-    SANDBOX_044 => "sandbox", "SELinux would relabel the project", "#sandbox_044",
-        "SELinux enforces labels on this machine. A container could read the project only after it was relabelled (`:z`), and that changes the labels of the user's own files. Until there is a design for it, the Podman backend does not start on such a machine.",
-        "`ChangeSetting` on `sandbox.backend` = `auto`.";
     // HUM-436: the probe start of `humanitl doctor --probe`.
     /// The probe start of a sandbox backend failed: `humanitl doctor --probe`
     /// started an empty sandbox with the shim and `true` as its command, and
@@ -1785,32 +1759,25 @@ registry! {
     /// missing, extra, stacked onto a planned one, or of another type,
     /// source or option (HUM-437). The shim refuses the start.
     SANDBOX_049 => "sandbox", "Mount table differs from the plan", "#sandbox_049",
-        "The shim compared the mounts inside the sandbox with the table the launcher planned, entry by entry with type, source, read-only and the flags `nosuid`, `nodev` and `noexec`, and found a difference: an extra mount (for example one that a configuration file of the container engine adds), a missing one, or a second mount stacked onto a planned one. The agent did not start; the sentence names the missing and the extra entries.",
-        "The sentence names each extra mount point. Another backend does not help: the sandbox takes such a mount from the mount namespace it starts in. When the mount is the cover that `ProtectKernelModules` in the service unit of the background service of Humanitl 0.4.0 lays over `/usr/lib/modules` (the background service runs as a service and sees a mode `000` directory there, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`). A mount from a configuration of the container engine (`mounts.conf`, `containers.conf`): remove it there. Otherwise `OpenUrl` to this entry; find what mounts at the named point and report the sentence.";
-    // HUM-439: an image of the container engine as the root of the sandbox.
-    /// The image named as the root of the sandbox is not in the local
-    /// storage of the container engine, holds another digest than the one
-    /// named, or carries something the sandbox cannot take (a variable of
-    /// the shim in its environment). A start never pulls (HUM-439).
-    SANDBOX_043 => "sandbox", "Sandbox image missing or not the pinned one", "#sandbox_043",
-        "The root of the sandbox is an image of the container engine, named with its digest. Before every start the background service asks the engine for exactly that digest; the image is missing, the local image under that name has another digest, or its environment sets a variable the shim reads. A start never pulls an image; pulling is a separate step the person asks for, and it uses the network directly, not through the proxy. The same code ends a pull that failed, or that the person cancelled (HUM-457).",
-        "`CopyCommand` with `humanitl sandbox image pull <reference>` when the image is missing or another digest is present; `ChangeSetting` back to the host root when the image itself cannot be used.";
-    // HUM-434: the container engine under the hardened user unit of the background service.
-    /// Under its hardened user unit the background service starts the container engine
-    /// as a transient unit of the user's service manager (`systemd-run
-    /// --user`), and that manager does not answer, is older than systemd
-    /// 254, or `systemd-run` or `systemctl` is missing (HUM-434).
+        "The shim compared the mounts inside the sandbox with the table the launcher planned, entry by entry with type, source, read-only and the flags `nosuid`, `nodev` and `noexec`, and found a difference: an extra mount, a missing one, or a second mount stacked onto a planned one. The agent did not start; the sentence names the missing and the extra entries.",
+        "The sentence names each extra mount point. Another backend does not help: the sandbox takes such a mount from the mount namespace it starts in. When the mount is the cover that `ProtectKernelModules` in the service unit of the background service of Humanitl 0.4.0 lays over `/usr/lib/modules` (the background service runs as a service and sees a mode `000` directory there, HUM-529): with the package, update it and run `systemctl --user daemon-reload && systemctl --user restart humanitld.service` (`CopyCommand`); without the package (archive, AppImage), `InstallService` (`humanitl daemon install`). Otherwise `OpenUrl` to this entry; find what mounts at the named point and report the sentence.";
+    // HUM-434: programs outside the hardened user unit of the background service.
+    /// The isolation level "Own kernel" runs each session as a transient
+    /// unit of the user's service manager (`systemd-run --user`), outside
+    /// the hardened unit of the background service, and that manager does
+    /// not answer, is older than systemd 254, or `systemd-run` or
+    /// `systemctl` is missing (HUM-434).
     SANDBOX_050 => "sandbox", "User service manager unreachable", "#sandbox_050",
-        "The background service runs under its hardened user unit, where a rootless container engine cannot map its user namespace. It therefore starts the engine as a transient unit of the user's service manager instead of loosening its own hardening, and that manager did not answer, is older than systemd 254, or `systemd-run` or `systemctl` is missing. The start stops and never takes another backend.",
+        "The isolation level \"Own kernel\" starts the micro VM as a transient unit of the user's service manager instead of loosening the hardening of the background service. That manager did not answer, is older than systemd 254, or `systemd-run` or `systemctl` is missing. The start stops and never takes another backend.",
         "`CopyCommand` with `systemctl --user status`, which shows whether the user's service manager runs and answers.";
     // HUM-464: the kernel level as its own VM backend (ADR-0021).
-    /// A setting holds a value that an earlier version accepted and that is
-    /// gone: the OCI runtime of the kernel level under the container engine,
-    /// replaced by the VM backend of its own (ADR-0021). Refused at load
-    /// from every layer, never silently replaced by another value (HUM-464).
+    /// A setting is about to be set to a value that an earlier version
+    /// accepted and that is gone: `sandbox.backend = "podman"` (GitHub #297).
+    /// Setting it is refused; a value an earlier version already saved still
+    /// loads, and the start refuses it with `SANDBOX_057`.
     CONFIG_023 => "config", "Setting value retired", "#config_023",
-        "`sandbox.podman.runtime` (from `config.toml`, a profile, the environment or the start of a session) names the runtime of the isolation level \"Own kernel\" that the container engine no longer offers. Own kernel is a backend of its own now; the configuration does not load until the value is gone.",
-        "`ChangeSetting` on `sandbox.backend` = `qemu`, the backend of the isolation level \"Own kernel\", and remove `sandbox.podman.runtime`.";
+        "`humanitl config set` or the settings tried to store `podman` in `sandbox.backend`. That isolation level was removed: it shared the kernel of this computer like bubblewrap and added a choice without a stronger boundary. Nothing was written.",
+        "`ChangeSetting` on `sandbox.backend` with the backend of this system by name, or the one of the isolation level \"Own kernel\" when `sandbox.min_isolation` is `kernel`; `CopyCommand` with `humanitl sandbox backends` where this system has none that meets it.";
     /// A prerequisite of the kernel level is missing on this host: `/dev/kvm`
     /// not readable and writable, a program of the VM backend or one of its
     /// capabilities (read from the program's help, not from a version
@@ -2194,6 +2161,16 @@ registry! {
     AGENT_023 => "agent", "Agent cannot be installed in isolation here", "#agent_023",
         "The setup shows this agent without the offer to install it in isolation. The sentence names the reason: the adapter of the agent has no recipe for installing it in isolation yet, the sandbox on macOS cannot give an install a working folder of its own yet, or the isolation level \"Own kernel\" cannot bind a copy installed in isolation yet and starts the agent from this computer. Nothing is wrong with the setup; the agent can still be used from this computer.",
         "`CopyCommand` with the command that installs the agent on this computer, where its adapter names one; otherwise install it as its vendor describes.";
+    // GitHub #297: a saved choice of the removed Podman level.
+    /// The configuration still chooses the isolation level that an earlier
+    /// version offered with Podman: `sandbox.backend = "podman"` from any
+    /// layer, a sandbox profile that requires it, or a leftover wish for one
+    /// of its runtimes while no backend is chosen. Blocking, and never a
+    /// silent move to another level; the configuration itself still loads,
+    /// so that the choice can be made again.
+    SANDBOX_057 => "sandbox", "Isolation level was removed", "#sandbox_057",
+        "The settings still choose the Podman isolation level, which this version no longer has: it shared the kernel of this computer like bubblewrap and added a choice without a stronger boundary. The session does not start until a person has chosen again, because Humanitl never moves a saved choice to another isolation level on its own. The sentence names where the choice is stored.",
+        "`ChangeSetting` on `sandbox.backend`: the backend of this system, bubblewrap on Linux and the same level as before, or `qemu` for \"Own kernel\", the stronger one and the only one that meets `sandbox.min_isolation = \"kernel\"`. `SetEnv` when an environment variable holds the old value; `CopyCommand` with `humanitl settings --project` and the folder when the project's own setting holds it, and with a command that shows or removes the old value where this system has no level the settings allow, or where a leftover runtime from the environment asks for an own kernel; `ChangeSetting` on `sandbox.profile` when a sandbox profile requires it.";
 }
 
 /// Sucht einen Code im Register.

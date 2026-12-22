@@ -23,13 +23,7 @@
 //!
 //! A place the daemon cannot look into counts as found: a refusal needs
 //! evidence, and the run itself then names the cause (its last output is in
-//! `AGENT_011`). The same holds for a whole run whose sandbox does not start
-//! from the system folders of this computer
-//! ([`crate::Backend::sees_host_system`], a sandbox that starts from an
-//! image): what lies in `/usr` here says nothing about that run, so the
-//! programs of the script are not looked up ([`HostSearch::measures`]) and
-//! the doctor's line says "not measured". `gpg` is still checked: the daemon
-//! runs it on the host whatever the sandbox starts from.
+//! `AGENT_011`).
 //!
 //! The fix is the install command of the system's package manager
 //! ([`Installer::of_this_computer`]): under Linux the one whose family
@@ -88,9 +82,6 @@ pub const SHELL_DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/
 pub struct HostSearch {
     view: SandboxView,
     path: String,
-    /// Whether the run's sandbox starts from the system folders of this
-    /// computer; without that nothing here can be looked up.
-    host_system: bool,
 }
 
 impl HostSearch {
@@ -110,7 +101,6 @@ impl HostSearch {
         Self {
             view: SandboxView::of_platform(&run, None),
             path,
-            host_system: true,
         }
     }
 
@@ -120,26 +110,7 @@ impl HostSearch {
         Self {
             view,
             path: path.into(),
-            host_system: true,
         }
-    }
-
-    /// The same search for a run on a backend that answers `sees` to
-    /// [`crate::Backend::sees_host_system`]. With `false` the sandbox starts
-    /// from something else than this computer's system folders, and no
-    /// program of the script is looked up.
-    #[must_use]
-    pub fn seeing_host_system(mut self, sees: bool) -> Self {
-        self.host_system = sees;
-        self
-    }
-
-    /// Whether this search can say anything about the programs of a script:
-    /// `false` where the run's sandbox does not start from the system
-    /// folders of this computer.
-    #[must_use]
-    pub const fn measures(&self) -> bool {
-        self.host_system
     }
 
     /// The search path of the run, for a finding.
@@ -150,14 +121,9 @@ impl HostSearch {
 
     /// Whether the run finds `program`. Only the absolute entries of the
     /// path count: a relative one points into the run's work directory,
-    /// which is new and empty. A place that cannot be read counts as found,
-    /// and so does every program where the search cannot measure
-    /// ([`Self::measures`]).
+    /// which is new and empty. A place that cannot be read counts as found.
     #[must_use]
     pub fn finds(&self, program: &str) -> bool {
-        if !self.host_system {
-            return true;
-        }
         let mut unknown = false;
         for entry in std::env::split_paths(&self.path) {
             if !entry.is_absolute() {
@@ -430,12 +396,6 @@ pub struct DoctorLine {
     pub finding: Option<Diagnostic>,
 }
 
-/// Why the line is "not measured" where the run's sandbox does not start
-/// from the system folders of this computer.
-pub const NOT_FROM_HOST: &str = "the sandbox of a maintenance session starts from an image and \
-                                 not from the system folders of this computer, so the programs \
-                                 an install needs are looked for in the image";
-
 /// The line of a check that looked at nothing: "not measured" with the
 /// reason `why`, and `DOCTOR_012` as a warning, never an `OK`
 /// ([`crate::doctor::NOT_MEASURED`]). `fix` is what a person can do about
@@ -475,9 +435,7 @@ pub enum Stake {
 ///
 /// Never a failure: no start of a session depends on these programs, only
 /// an install or update in isolation. Under macOS there is nothing to
-/// check: install runs are refused there (`AGENT_015`). Where `search`
-/// cannot measure ([`HostSearch::measures`]) the line says so
-/// ([`NOT_FROM_HOST`]) unless `gpg` is missing, which is then the finding.
+/// check: install runs are refused there (`AGENT_015`).
 ///
 /// A missing program names only the agents whose recipe needs it (GitHub
 /// #267). Programs that the same agents need stand together; where the
@@ -556,9 +514,6 @@ pub fn doctor_line(
             evidence: "no agent has a recipe for installing in isolation on this system".to_owned(),
             finding: None,
         };
-    }
-    if missing.is_empty() && !search.measures() {
-        return unmeasured(NOT_FROM_HOST, None);
     }
     if missing.is_empty() {
         return DoctorLine {
@@ -1125,107 +1080,6 @@ mod tests {
                 line.evidence
             );
         }
-    }
-
-    /// Review of GitHub #188: a sandbox that starts from an image does not
-    /// see `/usr` of this computer. A host without a program of the script
-    /// then refuses nothing, because the run finds the program in the image
-    /// or names its own cause; `gpg` is still checked, the daemon runs it
-    /// here.
-    ///
-    /// Mutation proof: without the early return in `finds` the first
-    /// assertion fails with the two missing programs.
-    #[test]
-    fn a_run_that_does_not_start_from_this_computer_skips_the_scripts_programs() {
-        let (_dir, search) = host();
-        let install = recipe(BY_PLATFORM);
-        assert_eq!(
-            search.missing(&install, "linux-x64.tar.gz", None),
-            ["no-such-program-188", "no-such-tar-188"],
-            "the control: this host lacks them"
-        );
-        let elsewhere = search.seeing_host_system(false);
-        assert!(!elsewhere.measures());
-        assert!(
-            elsewhere
-                .missing(&install, "linux-x64.tar.gz", None)
-                .is_empty()
-        );
-        let signed = InstallRecipe {
-            host_programs: BY_PLATFORM,
-            ..CLAUDE_INSTALL
-        };
-        assert_eq!(elsewhere.missing(&signed, "linux-x64.tar.gz", None), [GPG]);
-        assert!(
-            elsewhere
-                .missing(&signed, "linux-x64.tar.gz", Some(Path::new("/usr/bin/gpg")))
-                .is_empty()
-        );
-        assert!(elsewhere.seeing_host_system(true).measures());
-    }
-
-    /// The doctor's line for such a run: "not measured" with the reason, a
-    /// warning with `DOCTOR_012` and never an `OK`; a missing `gpg` is still
-    /// the finding.
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn the_doctor_line_is_not_measured_where_the_run_does_not_start_from_this_computer() {
-        use crate::agent::depot::recipe::DepotRecipe;
-        let (_dir, search) = host();
-        let elsewhere = search.seeing_host_system(false);
-        let needy = KnownAgent {
-            id: "standin",
-            display_name: "Stand-in",
-            recipe: Some(DepotRecipe {
-                install: Some(InstallRecipe {
-                    host_programs: ONE_MISSING,
-                    ..CLAUDE_INSTALL
-                }),
-                ..known_agents()
-                    .iter()
-                    .find_map(|agent| agent.recipe)
-                    .expect("a known agent has a recipe")
-            }),
-            ..known_agents()[0]
-        };
-        let line = doctor_line(
-            &[(needy, Stake::Needed)],
-            Some(HostPlatform::LinuxX64),
-            &elsewhere,
-            Some(Path::new("/usr/bin/gpg")),
-            Some(PackageManager::Apt.into()),
-        );
-        assert_eq!(
-            line.evidence,
-            format!("{}: {NOT_FROM_HOST}", crate::doctor::NOT_MEASURED)
-        );
-        assert!(line.evidence.starts_with("not measured: "));
-        let warning = line.finding.expect("not measured is never an OK");
-        assert_eq!(warning.code, DOCTOR_012);
-        assert_eq!(warning.severity, Severity::Warning);
-        assert!(warning.why.contains(NOT_FROM_HOST), "{}", warning.why);
-        assert_eq!(warning.fix, None);
-
-        // Without gpg the line names it: that check does not depend on
-        // what the sandbox starts from.
-        let line = doctor_line(
-            &[(needy, Stake::Needed)],
-            Some(HostPlatform::LinuxX64),
-            &elsewhere,
-            None,
-            Some(PackageManager::Apt.into()),
-        );
-        assert_eq!(
-            line.evidence,
-            "gpg missing for installing Stand-in in isolation"
-        );
-        let warning = line.finding.unwrap();
-        assert_eq!(warning.code, AGENT_021);
-        assert_eq!(
-            warning.fix,
-            Some(FixAction::CopyCommand("sudo apt install gnupg".to_owned()))
-        );
-        assert!(!warning.why.contains("curl"), "{}", warning.why);
     }
 
     /// Review of GitHub #188: a profile without `[env].PATH` leaves the

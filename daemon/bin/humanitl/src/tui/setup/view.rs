@@ -7,6 +7,7 @@
 //! der ein Wert ist (Gründe, Beschreibung, Fortschritt), kommt vom Daemon.
 
 use humanitl_config::isolation_levels::level_words;
+use humanitl_ipc::v1;
 use ratatui::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -17,7 +18,7 @@ use super::{Progress, Row, SetupScreen, Step};
 use crate::tui::first_start::view::Body;
 use crate::tui::frame::{Key, ScreenFrame, Theme};
 use crate::tui::settings::model::clean;
-use crate::tui::settings::view::fix_text;
+use crate::tui::settings::view::{fix_text, proto_fix_text};
 
 /// Der linke Rand des Inhalts.
 const MARGIN: usize = 1;
@@ -237,7 +238,11 @@ fn levels(screen: &SetupScreen, body: &mut Body, theme: Theme) {
         body.blank();
         body.text("Reading the agents for this level…", theme.hint(), MARGIN);
     }
-    if let Some(found) = &screen.level_refusal {
+    if plan::level_blocked(&screen.status) {
+        if let Some(found) = &screen.status.removed_level {
+            blocked(found, body, theme);
+        }
+    } else if let Some(found) = &screen.level_refusal {
         body.blank();
         body.text(found.code.as_str(), theme.key(), MARGIN);
         body.text(
@@ -254,6 +259,28 @@ fn levels(screen: &SetupScreen, body: &mut Body, theme: Theme) {
             MARGIN,
         );
     }
+}
+
+/// Die entfallene Stufe an einer Stelle, die keine Wahl hier ersetzt (GitHub
+/// #297): der Befund mit seinem Schritt, und wie es danach weitergeht.
+fn blocked(found: &v1::Diagnostic, body: &mut Body, theme: Theme) {
+    body.blank();
+    body.mark_focus();
+    body.text(&clean(&found.code), theme.key(), MARGIN);
+    body.text(
+        &format!("why: {}", clean(&found.why)),
+        Style::new(),
+        MARGIN + 2,
+    );
+    if let Some(fix) = found.fix.as_ref().and_then(proto_fix_text) {
+        body.text(&format!("fix: {}", clean(&fix)), Style::new(), MARGIN + 2);
+    }
+    body.text(
+        "No level can be chosen here before that. Change it where the background service gets \
+         it, restart the service, then run humanitl setup again.",
+        theme.hint(),
+        MARGIN,
+    );
 }
 
 fn agents(screen: &SetupScreen, body: &mut Body, theme: Theme) {

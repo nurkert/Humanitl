@@ -41,10 +41,9 @@ pub const SHORT_FLAGS: &[(&str, &str)] = &[
     ("sandbox.work_mode", "work-mode"),
     ("hold.ask_mode", "ask"),
     ("llm.endpoint", "llm"),
-    // Das Backend und die Laufzeit unter Podman für diesen Lauf (HUM-432);
-    // `humanitl run` schickt beide als `cli_overrides`.
+    // Das Backend für diesen Lauf (HUM-432); `humanitl run` schickt es als
+    // `cli_overrides`.
     ("sandbox.backend", "backend"),
-    ("sandbox.podman.runtime", "podman-runtime"),
 ];
 
 /// Die Gruppen, in denen `humanitl --help` die Unterkommandos zeigt
@@ -1315,41 +1314,6 @@ pub enum SandboxCmd {
         #[arg(long)]
         yes: bool,
     },
-
-    /// The image a container sandbox starts from, when its root is an image.
-    Image {
-        #[command(subcommand)]
-        cmd: ImageCmd,
-    },
-}
-
-/// Die Unterkommandos von `humanitl sandbox image` (HUM-439).
-#[derive(Debug, Subcommand)]
-pub enum ImageCmd {
-    /// Pull an image into the local storage of the container engine, pinned
-    /// by its digest.
-    ///
-    /// Pulling uses the network directly: the container engine downloads the
-    /// image from the registry its name names, not through the Humanitl
-    /// proxy, without its rules and without the proxy variables of this
-    /// shell. No start ever pulls; a start whose image is missing or holds
-    /// another digest stops with `SANDBOX_043` and names this command. Says so
-    /// and asks first.
-    ///
-    /// The pull goes to the backend a start would take: `--backend NAME` or
-    /// `HUMANITL_SANDBOX__BACKEND` as with `humanitl run`, otherwise
-    /// sandbox.backend of the background service.
-    Pull {
-        /// NAME@sha256:<64 hex digits>, with the registry in the name
-        /// (docker.io/library/debian@sha256:...). Without it the image from
-        /// the configuration.
-        #[arg(value_name = "REFERENCE")]
-        reference: Option<String>,
-        /// Do not ask; for scripts. The note on the network still goes to
-        /// stderr.
-        #[arg(long)]
-        yes: bool,
-    },
 }
 
 /// Die Unterkommandos von `humanitl update` (HUM-382).
@@ -2561,8 +2525,7 @@ mod tests {
             ("sandbox.work_mode", "ro"),
             ("hold.ask_mode", "none"),
             ("llm.endpoint", "http://127.0.0.1:1234"),
-            ("sandbox.backend", "podman"),
-            ("sandbox.podman.runtime", "crun"),
+            ("sandbox.backend", "auto"),
         ];
         assert_eq!(values.len(), SHORT_FLAGS.len());
 

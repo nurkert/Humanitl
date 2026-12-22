@@ -3,10 +3,9 @@
 //! Der Probestart unter bwrap braucht ein nutzbares bwrap und den gebauten
 //! Shim; fehlt eines, sagt der Test das auf stderr und prüft nichts.
 //! `cargo test --workspace` baut den Shim vorher, `cargo test -p
-//! humanitl-sandbox` allein nicht. Die Container-Engine ist seit HUM-448
-//! zugelassen; damit der Probestart unter bwrap keinen Container startet,
-//! sieht er einen `PATH`, in dem nur bwrap liegt. Ihre eigenen Tests stehen
-//! in ihrem Adapter, weil sie die Engine beim Namen nennen.
+//! humanitl-sandbox` allein nicht. Damit der Probestart unter
+//! bwrap keine Mikro-VM startet, sieht er einen `PATH`, in dem nur bwrap
+//! liegt; die Kernel-Stufe hat ihre eigenen Tests in ihrem Adapter.
 
 #![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

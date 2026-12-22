@@ -124,6 +124,10 @@ mod bwrap_mounts;
 pub mod control_frame;
 pub mod disposable;
 pub mod doctor;
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64")),
+    allow(dead_code, reason = "only the kernel level, Linux on x86-64, uses it")
+)]
 mod fd_handover;
 pub mod handle;
 mod inherit;
@@ -132,17 +136,21 @@ mod mount_table;
 pub mod os_release;
 mod pinned;
 mod platform;
-mod podman;
 pub mod profile;
 // Die Kernel-Stufe gibt es nur unter Linux auf x86-64 (HUM-464, ADR-0021).
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod qemu;
 pub mod refusals;
+pub mod removed_level;
 pub mod seatbelt;
 mod service_unit;
 pub mod shell;
 pub mod shim_fds;
 pub mod summary;
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64")),
+    allow(dead_code, reason = "only the kernel level, Linux on x86-64, uses it")
+)]
 mod user_unit;
 pub mod work_dir;
 pub mod worktree;
@@ -158,13 +166,11 @@ pub use crate::agent_exit::{FirstOutput, did_not_start};
 #[cfg(any(test, feature = "unadmitted-backends"))]
 pub use crate::backend::with_test_guest_kernel;
 pub use crate::backend::{
-    ADMITTED_BACKENDS, BWRAP_BACKEND, Backend, BackendChoice, LeftSandboxes, PODMAN_BACKEND,
-    SEATBELT_BACKEND, VM_BACKEND, backend_name, choose_backend, release_runtime_dirs,
-    runtime_fits_backend, sees_host_system, with_image_root,
+    ADMITTED_BACKENDS, BWRAP_BACKEND, Backend, BackendChoice, LeftSandboxes, SEATBELT_BACKEND,
+    VM_BACKEND, backend_name, choose_backend, release_runtime_dirs,
 };
 pub use crate::backend_list::{
-    BackendEntry, LISTED_BACKENDS, RuntimeEntry, list_backends, list_backends_with,
-    list_backends_within,
+    BackendEntry, LISTED_BACKENDS, list_backends, list_backends_with, list_backends_within,
 };
 pub use crate::backend_search::{BackendSearches, SEARCH_TTL};
 pub use crate::bridge_env::{
@@ -197,9 +203,9 @@ pub use crate::handle::{
 pub use crate::launcher::{
     CheckResult, DisposableLayer, Door, GuestRootProbe, IsolationCheck, IsolationLevel,
     LaunchOptions, LaunchPlan, PlanPreview, PlanRequest, PolicyMode, PolicyOrigin, PolicyRow,
-    PullCancel, PulledImage, REPORT_TIMEOUT, ResourceLimits, SandboxBackend, StdioMode,
-    TerminalTransport,
+    REPORT_TIMEOUT, ResourceLimits, SandboxBackend, StdioMode, TerminalTransport,
 };
+pub use crate::removed_level::{REMOVED_BACKEND, refuse_removed_level};
 pub use crate::seatbelt::{
     PREVIEW_AGENT_PORT, PREVIEW_REPORT_FD, PREVIEW_SESSION_PORT, PREVIEW_STATUS_FD,
     SeatbeltBackend, SeatbeltPreview, clone_masks,

@@ -223,7 +223,7 @@ fn the_hardened_unit_hides_no_module_and_mounts_nothing_under_usr() {
 fn inner_view_under_the_hardened_unit() {
     let uid_map = std::fs::read_to_string("/proc/self/uid_map").unwrap_or_default();
     assert!(
-        crate::user_unit::needs_user_manager(&uid_map),
+        crate::user_unit::outside_first_user_namespace(&uid_map),
         "not in the hardened unit: {uid_map}"
     );
     for line in view() {

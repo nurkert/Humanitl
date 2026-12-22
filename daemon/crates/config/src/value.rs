@@ -7,7 +7,7 @@
 //! Bis HUM-069 stand das in der Kommandozeile; seit der Daemon dieselben
 //! Schlüssel schreibt, steht es hier, damit es genau eine Lesart gibt.
 
-use humanitl_core::diagnostics::codes::CONFIG_003;
+use humanitl_core::diagnostics::codes::{CONFIG_003, CONFIG_023};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use serde_json::Value;
 
@@ -223,6 +223,28 @@ fn split_suffix<'a>(text: &'a str, units: &[(&'static str, i64)]) -> Option<(&'a
     Some((trimmed.get(..trimmed.len() - suffix.len())?.trim(), factor))
 }
 
+/// Der Befund `CONFIG_023` zur entfallenen Isolationsstufe mit einem
+/// Vorschlag, der die Untergrenze `minimum` hält (GitHub #297): Verlangt sie
+/// einen eigenen Kern, nennt er das Backend dieser Stufe, und wo es die nicht
+/// gibt, keinen Wert, sondern den Befehl, der die Backends zeigt. Jeder andere
+/// Befund bleibt, wie er ist.
+#[must_use]
+pub fn fix_above_minimum(mut found: Diagnostic, minimum: crate::MinIsolation) -> Diagnostic {
+    if found.code != CONFIG_023 || minimum != crate::MinIsolation::Kernel {
+        return found;
+    }
+    if let Some(FixAction::ChangeSetting { value, .. }) = &mut found.fix {
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            *value = crate::load::backend_text(crate::load::OWN_KERNEL);
+        } else {
+            found.fix = Some(FixAction::CopyCommand(
+                "humanitl sandbox backends".to_owned(),
+            ));
+        }
+    }
+    found
+}
+
 /// Prüft den gelesenen Wert gegen Aufzählung, Mindest- und Höchstwert.
 ///
 /// Die Wertebereiche, die nur in der Prüfung von `humanitl-config` stehen
@@ -234,9 +256,9 @@ fn split_suffix<'a>(text: &'a str, units: &[(&'static str, i64)]) -> Option<(&'a
 ///
 /// `CONFIG_003` mit dem Bereich und dem Vorgabewert als Vorschlag;
 /// `CONFIG_023` für einen Wert, den es früher gab, mit dem Weg zu dem, was
-/// ihn ersetzt (HUM-464), wie beim Laden.
+/// ihn ersetzt (GitHub #297).
 pub fn check_value(field: &schema::Field, value: &Value) -> Result<(), Diagnostic> {
-    if let Some(retired) = crate::load::retired_value(&field.path, value.as_str(), &field.path) {
+    if let Some(retired) = crate::load::retired_value(&field.path, value.as_str()) {
         return Err(retired);
     }
     // Eine Adresse mit Anführungszeichen oder Leerraum nähme der Parser hin
@@ -515,30 +537,54 @@ mod tests {
     }
 
     /// Das Setzen einer Einstellung (`humanitl config set`, `SetConfig`)
-    /// lehnt die frühere Laufzeit der Kernel-Stufe wie das Laden mit
-    /// `CONFIG_023` und dem Weg zum VM-Backend ab, nicht als unbekannten
-    /// Wert mit einem Vorschlag für die Laufzeit des geteilten Kerns
-    /// (HUM-464).
+    /// lehnt die entfallene Stufe mit `CONFIG_023` ab, nicht als unbekannten
+    /// Wert, und der Vorschlag ist einer, den das Setzen annimmt
+    /// (GitHub #297).
     #[test]
-    fn setting_the_retired_runtime_is_config_023_with_the_way_to_the_kernel_level() {
-        let path = crate::load::ENGINE_RUNTIME;
+    fn setting_the_removed_level_is_config_023_with_a_value_that_can_be_set() {
+        let path = "sandbox.backend";
         let field = schema::field(path).expect("a leaf");
         let [retired] = crate::load::retired_values(path) else {
             panic!("one retired value");
         };
+        assert!(
+            field
+                .allowed
+                .as_ref()
+                .is_some_and(|known| !known.iter().any(|one| one == retired)),
+            "the schema still offers {retired}"
+        );
         let value = parse_value(field, retired).expect("a text parses");
         let err = check_value(field, &value).expect_err("retired");
         assert_eq!(err.code.as_str(), "CONFIG_023", "{}", err.why);
-        assert!(err.why.contains(path), "{}", err.why);
-        assert_eq!(
-            err.fix,
-            Some(FixAction::ChangeSetting {
-                key: "sandbox.backend".to_owned(),
-                value: crate::load::KERNEL_LEVEL_BACKEND.to_owned(),
-            })
+        assert!(
+            err.why.contains(path) && err.why.contains(retired),
+            "{}",
+            err.why
         );
-        let kept = field.allowed.as_ref().and_then(|values| values.first());
-        let kept = parse_value(field, kept.expect("one allowed value")).expect("parses");
-        check_value(field, &kept).expect("the remaining runtime is a value");
+        let Some(FixAction::ChangeSetting { key, value }) = err.fix else {
+            panic!("no fix: {:?}", err.fix);
+        };
+        assert_eq!(key, path);
+        assert_ne!(value, "auto", "the fix names a backend");
+        let fixed = parse_value(field, &value).expect("parses");
+        check_value(field, &fixed).expect("the fix is a value of the setting");
+        // Unter einer Untergrenze mit eigenem Kern nie die geteilte Stufe.
+        let retired = parse_value(field, retired).expect("a text parses");
+        let strict = fix_above_minimum(
+            check_value(field, &retired).expect_err("retired"),
+            crate::MinIsolation::Kernel,
+        );
+        if let Some(FixAction::ChangeSetting { value: own, .. }) = strict.fix {
+            assert_ne!(own, value);
+            let own = parse_value(field, &own).expect("parses");
+            check_value(field, &own).expect("the fix is a value of the setting");
+        } else {
+            assert_ne!(
+                (std::env::consts::OS, std::env::consts::ARCH),
+                ("linux", "x86_64"),
+                "this system has a backend of its own kernel"
+            );
+        }
     }
 }

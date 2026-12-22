@@ -85,7 +85,7 @@ Protokoll bleibt, wie es ist.
 | Proxy 3 | decision proxy | Entscheidungs-Proxy | Dein eigener abfangender Proxy hinter Humanitl, etwa Burp oder mitmproxy, durch den erlaubte Anfragen gehen und in dem, mit dem Fragemodus `upstream`, unentschiedene Anfragen entschieden werden. | `egress.proxy`, `hold.ask_mode = "upstream"` |
 | Ein Agent bei der Arbeit | session | Session | Ein Agent, der in einer Sandbox läuft, vom Start bis zum Ende; er kann im Hintergrund weiterlaufen. Eine Session heißt nie „Lauf"; `humanitl run` bleibt der Name eines Befehls. | `session`, `humanitl sessions` |
 | Wo eine Session läuft | sandbox | Sandbox | Die isolierte Umgebung, in der eine Session läuft, gebaut von einem Sandbox-Backend auf einer Isolationsstufe. | `sandbox.*` |
-| Was die Sandbox baut | sandbox backend | Sandbox-Backend | Das Programm, das die Sandbox baut (Seatbelt, bubblewrap, Podman oder QEMU); es steht als zweite Angabe neben der Isolationsstufe und ist nie ihr Name. | `sandbox.backend` |
+| Was die Sandbox baut | sandbox backend | Sandbox-Backend | Das Programm, das die Sandbox baut (Seatbelt, bubblewrap oder QEMU); es steht als zweite Angabe neben der Isolationsstufe und ist nie ihr Name. | `sandbox.backend` |
 | Wie weit die Sandbox getrennt ist | isolation level | Isolationsstufe | Wie die Sandbox von deinem Rechner getrennt ist; die drei Stufen stehen unter „Isolationsstufen". | `policy`, `namespaces`, `kernel` |
 | Die schwächste erlaubte Stufe | minimum isolation level | Mindest-Isolationsstufe | Die schwächste Isolationsstufe, mit der eine Session starten darf; jede Einstellungsebene kann sie nur heben, nie senken. | `sandbox.min_isolation` |
 | Der Ordner und seine Einstellungen | project | Projekt | Ein Projektordner zusammen mit den Einstellungen und Regeln, die für ihn gewählt sind. | `project`, `humanitl projects` |
@@ -113,7 +113,7 @@ Satz: wovor sie schützt, wovor sie nicht schützt, was sie kostet.
 | Stufe | en | de | Backends | Schützt vor / schützt nicht vor / kostet |
 |---|---|---|---|---|
 | `policy` | Kernel policy (macOS, Seatbelt) | Kernel-Richtlinie (macOS, Seatbelt) | Seatbelt | Der macOS-Kernel erlaubt dem Agenten Netz nur zu Humanitl (dessen Socket und ein Loopback-Port) und zu einem zweiten Loopback-Port für den eigenen lokalen Server des Agenten; er darf die Systembäume lesen, in den privaten Bäumen `/Users`, `/Volumes`, `/private/tmp`, `/private/var/tmp` und `/private/var/folders` aber nur den Projektordner, das Session-Verzeichnis, die zusätzlichen Ordner des Profils und einzeln genannte Dateien; schreiben darf er nur im Projektordner (wenn er schreibbar ist), im Session-Verzeichnis und auf den geplanten Pfaden, und maskierte Pfade sind verweigert; aber der Agent läuft auf deinem Kernel und über deinen echten Pfaden, sodass ein Fehler im Kernel oder in Seatbelt nicht eingedämmt ist; unter macOS braucht sie keine zusätzliche Installation. |
-| `namespaces` | Namespaces (shared kernel; bubblewrap, Podman) | Namensräume (geteilter Kernel; bubblewrap, Podman) | bubblewrap, Podman | Der Agent bekommt keine Netzschnittstelle außer Loopback, eine eigene Sicht auf die Dateien mit nur dem Projektordner und den geplanten Einhängungen und einen seccomp-Filter, der begrenzt, welche Sockets er öffnen darf (unter bubblewrap: nur `SOCK_STREAM`-Sockets über IPv4 und IPv6, jede andere Familie und Art verweigert, das Protokoll ungeprüft; Podman setzt sein eigenes Profil), aber er teilt den Kernel des Hosts, sodass ein Fehler im Kernel nicht eingedämmt ist; sie braucht keine virtuelle Maschine und startet schnell. |
+| `namespaces` | Namespaces (shared kernel; bubblewrap) | Namensräume (geteilter Kernel; bubblewrap) | bubblewrap | Der Agent bekommt keine Netzschnittstelle außer Loopback, eine eigene Sicht auf die Dateien mit nur dem Projektordner und den geplanten Einhängungen und einen seccomp-Filter, der begrenzt, welche Sockets er öffnen darf (nur `SOCK_STREAM`-Sockets über IPv4 und IPv6, jede andere Familie und Art verweigert, das Protokoll ungeprüft), aber er teilt den Kernel des Hosts, sodass ein Fehler im Kernel nicht eingedämmt ist; sie braucht keine virtuelle Maschine und startet schnell. |
 | `kernel` | Own kernel (micro-VM, QEMU) | Eigener Kernel (Micro-VM, QEMU) | QEMU | Der Agent läuft auf einem eigenen Gastkernel in einer Micro-VM, sodass ein Fehler im Gastkernel den Host nicht direkt erreicht, aber ein Fehler in QEMU oder KVM ist nicht eingedämmt, und die Stufe gibt es nur unter Linux auf x86-64 mit `/dev/kvm`; sie kostet zusätzliche Pakete, mehr Arbeitsspeicher und einen längeren Start. |
 
 Die älteren Namen „kernel policy over the real paths", „shared kernel, own
@@ -177,7 +177,7 @@ das sie ersetzen (HUM-086). Sandbox, Diagnostic und Finding bleiben unverändert
 | why | Grund | Das Feld einer Diagnose, das die Ursache erklärt |
 | fix | Abhilfe | Das Feld einer Diagnose, das dem Menschen sagt, was zu tun ist |
 | Sandbox | Sandbox | Die isolierte Umgebung, in der der Agent läuft |
-| sandbox backend | Sandbox-Backend | Der Adapter, der die Sandbox baut: Seatbelt, bubblewrap, Podman oder QEMU |
+| sandbox backend | Sandbox-Backend | Der Adapter, der die Sandbox baut: Seatbelt, bubblewrap oder QEMU |
 | guarantee | Garantie | Eine der drei Sandbox-Garantien in `README.md` |
 | escape test | Escape-Test, Ausbruchstest | Ein Test unter `tests/escape/`, der nachweist, dass eine Garantie hält |
 | background service | Hintergrunddienst | Der Hintergrundprozess `humanitld`, dem Proxy, Sandbox, Regeln und Aufzeichnung gehören; „daemon" bleibt nur in Bezeichnern und Befehlsnamen |
@@ -186,7 +186,7 @@ das sie ersetzen (HUM-086). Sandbox, Diagnostic und Finding bleiben unverändert
 | egress | Egress, Ausgang | Der Weg des Proxys ins Internet (Upstream) |
 | airlock | Schleuse | Die Designrichtung der Oberfläche (`BACKLOG.md` Abschnitt 5) |
 | timed out | Zeit abgelaufen, Zeitüberschreitung | Ein Flow, dessen Entscheidungsfrist vor einer Entscheidung verstrichen ist; er wird blockiert |
-| project folder | Projektordner | Das Verzeichnis auf dem Rechner, in dem der Agent arbeitet; unter bubblewrap, Podman und QEMU als `/work` eingehängt, unter Seatbelt unter seinem echten Pfad; nie „Arbeitsverzeichnis" oder „Projektverzeichnis" |
+| project folder | Projektordner | Das Verzeichnis auf dem Rechner, in dem der Agent arbeitet; unter bubblewrap und QEMU als `/work` eingehängt, unter Seatbelt unter seinem echten Pfad; nie „Arbeitsverzeichnis" oder „Projektverzeichnis" |
 | acceptance criterion | Akzeptanzkriterium | Eine prüfbare Bedingung, die ein Issue erfüllen muss |
 | pitfall | Fallstrick | Eine bekannte Falle, die in einer Issue-Spezifikation genannt ist |
 | mutation proof | Mutationsbeweis | Der Nachweis, dass ein Test fehlschlägt, wenn der Code, den er schützt, kaputtgeht |
@@ -307,7 +307,7 @@ und „gehaltenen" (#143), weil das Partizip „gehalten" auch andere Bedeutunge
 | 9 | daemon | Daemon | background service | Hintergrunddienst | `humanitld`, `humanitl daemon …`, the codes `DAEMON_*`, `commonDaemon` as a key; `daemon-reload`, a command of systemctl | 98 | 82 | 78 | 90 | 1346 | 774 |
 | 10 | audit chain, hash chain | Audit-Kette, Kette | tamper-evident log | manipulationserkennbares Protokoll | `audit.*`, `humanitl audit verify`, `AUDIT_*`, `auditChainTitle` as a key | 2 | 5 | 14 | 1 | 48 | 87 |
 | 11 | kernel policy over the real paths, policy level | Richtlinie des Kerns | Kernel policy (macOS, Seatbelt) | Kernel-Richtlinie (macOS, Seatbelt) | `policy`, `seatbelt` | 0 | 1 | 1 | 0 | 0 | 1 |
-| 12 | shared kernel, own namespaces, plain level | geteilter Kern, eigene Namensräume | Namespaces (shared kernel; bubblewrap, Podman) | Namensräume (geteilter Kernel; bubblewrap, Podman) | `namespaces`, `bwrap`, `podman`; "Namespaces (shared kernel)", the start of the new name | 0 | 2 | 1 | 0 | 7 | 5 |
+| 12 | shared kernel, own namespaces, plain level | geteilter Kern, eigene Namensräume | Namespaces (shared kernel; bubblewrap) | Namensräume (geteilter Kernel; bubblewrap) | `namespaces`, `bwrap`; "Namespaces (shared kernel)", the start of the new name | 0 | 2 | 1 | 0 | 7 | 5 |
 | 13 | kernel level, own kernel in a micro VM | Kernel-Stufe | Own kernel (micro-VM, QEMU) | Eigener Kernel (Micro-VM, QEMU) | `kernel`, `qemu`, `--kernel` | 0 | 11 | 10 | 16 | 64 | 67 |
 | 14 | global (a setting level) | global | Mine (all projects) | Meins (alle Projekte) | `Origin::Global`; "global" in other senses | 1 | 0 | 0 | 0 | 28 | 27 |
 | 15 | project profile, project choice, start choice | Projekt-Profil, Projektwahl | This project; for values from the file "from the repository" | Dieses Projekt; für Werte aus der Datei „aus dem Repository" | `.humanitl/profile.toml`, `Origin::ProjectChoice`, `Origin::ProfileProject`, `--project` | 3 | 7 | 3 | 5 | 107 | 105 |
@@ -348,8 +348,8 @@ der Markierung `terms: keep` zählen nicht. Die Zahlen der Tabelle sind die vom 
   Tabellen über diese Überschriften.
 - **Isolationsstufen folgen dem Code, nicht „Prozess-Sandbox, Container,
   Micro-VM" (#79).** Die Spezifikation von #79 nannte diese drei.
-  Prozess-Sandbox und Container sind im Code eine Stufe (`namespaces`,
-  bubblewrap und Podman), und macOS hat eine eigene Stufe (`policy`). Der Owner
+  Prozess-Sandbox und Container sind im Code eine Stufe (`namespaces`),
+  und macOS hat eine eigene Stufe (`policy`). Der Owner
   hat am 2026-11-23 entschieden, die drei wirklichen Stufen mit ihren
   technischen Namen zu zeigen.
 - **Eine Projekt-Ebene statt zwei (#79).** Die Projektwahl, die der

@@ -101,6 +101,9 @@ async fn snapshot_with(
     if wants && info.proto_minor < SERVER_CHOICE_MINOR {
         return Err(Failure::new(old_daemon(info.proto_minor)));
     }
+    if matches!(values, SessionValues::Preview) {
+        crate::cmd::run::refuse_the_removed_level(ctx, &resolved)?;
+    }
     let overrides = session_values(ctx, &resolved, values);
     let plan = plan_request(
         ctx,

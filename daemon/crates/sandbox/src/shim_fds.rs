@@ -1,19 +1,19 @@
 //! Lebensleine und Umgebung für den Shim über geerbte Deskriptoren (HUM-430).
 //!
-//! Zwei Dinge, die bwrap mit Flags erledigt, braucht ein Backend, das die
-//! Sandbox vom Daemon abgekoppelt startet und jeden Wert seiner Zeile auf die
-//! Platte schreibt (eine Container-Engine, HUM-292 P7 und P11), als Deskriptor:
+//! Zwei Dinge, die bwrap mit Flags erledigt, kann der Shim auch als
+//! Deskriptor bekommen. Die Kernel-Stufe nutzt die Lebensleine (HUM-444); die
+//! Umgebung geht dort im Gastplan mit, und den memfd nimmt der Shim weiter an:
 //!
 //! - [`Lifeline`]: die Lebensleine statt `--die-with-parent`. Eine Pipe, deren
 //!   Leseende der Shim mit [`crate::SHIM_LIFELINE_FD`] erbt und deren
 //!   Schreibende allein der Daemon hält, mit `CLOEXEC`. Endet der Daemon, auch
 //!   durch `SIGKILL`, schließt der Kernel das Schreibende, das Leseende meldet
 //!   `POLLHUP`, und der Shim beendet die Sandbox wie bei `SIGTERM`. Das
-//!   Leseende darf in weiteren Prozessen offen sein (im Client der Engine);
+//!   Leseende darf in weiteren Prozessen offen sein (in `systemd-run`);
 //!   entscheidend ist allein, dass das Schreibende nur im Daemon liegt.
 //! - [`env_memfd`]: die Umgebung des Agenten als JSON-Objekt in einem
 //!   versiegelten memfd, den der Shim mit [`crate::SHIM_ENV_FD`] erbt, statt
-//!   als Werte in `argv` ([`crate::launcher`], `EnvDelivery::InheritedFd`).
+//!   als Werte in `argv`.
 //!   Die fünf Variablen des Shims ([`crate::RESERVED_ENV`]) gehören nicht
 //!   hinein: Sie sind Vertrag zwischen Launcher und Shim, keine Umgebung des
 //!   Agenten, und der Shim lehnt sie im memfd ab ([`split_env`] trennt sie).

@@ -1,9 +1,8 @@
 // Goldens der Backend-Wahl (HUM-440), in den vier Varianten aus
 // `support/golden_variants.dart`: die Zeile `sandbox.backend` der
-// Einstellungen und der Abschnitt oben im Reiter Isolation, beide mit einem
-// Podman, das hier nicht starten kann, samt Grund und Befehl des Daemons, und
-// mit dem VM-Backend der Kernel-Stufe, dem eine Voraussetzung fehlt
-// (HUM-447). Dazu die Zeile der Einstellungen mit einem Backend, das der
+// Einstellungen und der Abschnitt oben im Reiter Isolation, beide mit dem
+// VM-Backend der Kernel-Stufe, dem eine Voraussetzung fehlt, samt Grund und
+// Befehl des Daemons (HUM-447). Dazu die Zeile der Einstellungen mit einem Backend, das der
 // Daemon noch prüft (HUM-502).
 // Erneuern mit `make goldens-update`.
 
@@ -18,26 +17,13 @@ import 'package:humanitl/features/settings/widgets/sandbox_backend_row.dart';
 
 import 'support/golden_variants.dart';
 
-/// Ein Fake mit dem Backend des Systems, einem Podman ohne Programm und dem
-/// VM-Backend der Kernel-Stufe ohne Zugriff auf das KVM-Gerät.
+/// Ein Fake mit dem Backend des Systems und dem VM-Backend der Kernel-Stufe ohne Zugriff auf das KVM-Gerät.
 FakeDaemonClient backendsClient() =>
     FakeDaemonClient(script: const <ScriptedEvent>[])
       ..sandboxBackendList = SandboxBackendList(
         minIsolation: IsolationLevel.namespaces,
         backends: <SandboxBackendInfo>[
           FakeSandboxBackends.defaultSandboxBackends.backends.first,
-          const SandboxBackendInfo(
-            name: 'podman',
-            isolation: IsolationLevel.namespaces,
-            diagnostics: <Diagnostic>[
-              Diagnostic(
-                code: 'SANDBOX_034',
-                severity: Severity.blocking,
-                why: 'podman was not found on PATH.',
-                fix: FixAction.copyCommand(command: 'sudo apt install podman'),
-              ),
-            ],
-          ),
           FakeSandboxBackends.kernelBackendUnavailable,
         ],
       );

@@ -491,10 +491,7 @@ fn hooks_write_stays_in_sandbox() {
 /// gleichen Namens am Overlay; dorthin ruft `esc-5-filesystem.sh` für dieses
 /// Backend. Ein Backend ohne Wegwerf-Sandbox hält die Zusage, indem es den
 /// Plan verweigert, statt still direkt in das Projekt zu starten. Genau das
-/// prüft dieser Fall. Die Container-Engine bleibt ohne Wegwerf-Sandbox: Ihr
-/// Overlay-Volume nimmt die untere Schicht als Pfad, und der lässt sich im
-/// Container nicht an den geprüften Ordner binden (HUM-438, gemessen in
-/// HUM-292 P10 und P13). Kann das Backend eines Tages eine Wegwerf-Sandbox,
+/// prüft dieser Fall für jede Stufe ohne eine. Kann das Backend eines Tages eine Wegwerf-Sandbox,
 /// ist der Fall rot: Dann braucht ESC-5 die echte Messung, nicht diese
 /// Verweigerung.
 ///

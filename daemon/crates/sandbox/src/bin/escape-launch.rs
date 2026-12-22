@@ -107,8 +107,8 @@
 //! Für eine andere Stufe als bwrap gilt zweierlei anders: Ohne brauchbaren
 //! Shim startet nichts (nur die Argumentliste von bwrap kennt das Harness
 //! gut genug, um den Shim herauszunehmen, und ohne ihn ist keine Garantie
-//! belegt), und jede Sitzung bekommt eine eigene Kennung, weil der Name des
-//! Containers sie trägt. Nach dem Ende druckt der Starter wie
+//! belegt), und jede Sitzung bekommt eine eigene Kennung, weil der Name ihrer
+//! Unit sie trägt. Nach dem Ende druckt der Starter wie
 //! `humanitl sandbox run` die verweigerten Sockets
 //! ([`humanitl_sandbox::Refusal::summary_line`]), damit
 //! `tests/escape/refusals-proof.sh` unter jedem Backend dieselbe Zeile liest.
@@ -131,7 +131,7 @@ use humanitl_sandbox::{
     BIND_FD_VERSION, BWRAP_BACKEND, Backend, BwrapBackend, EXIT_USAGE as SHIM_EXIT_USAGE,
     GuestRootProbe, IsolationLevel, LaunchOptions, LaunchPlan, MIN_BWRAP_VERSION, MountPolicy,
     OutputChunk, PlanRequest, SHIM_PINS_FD, SandboxBackend, SandboxHandle, SandboxProfile,
-    SessionContext, StdioMode, TerminalTransport, Version, with_image_root,
+    SessionContext, StdioMode, TerminalTransport, Version,
 };
 
 /// Exit-Code, wenn die Kommandozeile des Starters selbst unbrauchbar ist.
@@ -162,9 +162,6 @@ options:
   --profile FILE        sandbox profile, normally profiles/sandbox/test.toml
   --backend NAME        the sandbox backend (default: bwrap); a level that is not
                         admitted yet starts here and only here (HUM-435)
-  --image REF           the root of the sandbox is this local image, NAME@sha256:...,
-                        under the container engine backend (HUM-439); it is never
-                        pulled here, a missing one is SANDBOX_043
   --tests-dir DIR       host directory bound read-only to /tests/escape
   --work DIR            host directory bound to /work (default: STATE/work)
   --state DIR           where placeholders are created (default: TMPDIR/humanitl-escape);
@@ -182,7 +179,7 @@ options:
                         one in its place before the start; the start must refuse
                         (SANDBOX_042) or show the checked folder (HUM-437)
   --test-unplanned-mount
-                        add a tmpfs on /etc to the plan's line but not to the
+                        add a tmpfs to the plan's line but not to the
                         expected mount table; the start must refuse (SANDBOX_049).
                         Under the kernel level the guest's table loses /dev/pts
                         instead, which the guest mounts all the same
@@ -337,7 +334,7 @@ fn run() -> Result<ExitCode, LaunchError> {
     };
 
     // Unter bwrap bleibt die Kennung fest, damit `--print-argv` stabil ist;
-    // eine Container-Engine benennt den Container nach ihr, und zwei Läufe
+    // die Kernel-Stufe benennt ihre Unit nach ihr, und zwei Läufe
     // hintereinander dürfen sich dort nicht begegnen.
     let session = if args.backend == BWRAP_BACKEND {
         SessionId::nil()
@@ -552,22 +549,16 @@ impl SwappedWork {
     }
 }
 
-/// Wohin `--test-unplanned-mount` unter einer Engine ein tmpfs legt: ein
-/// Verzeichnis, das die leere Wurzel einer Engine schon hat (dort legte sonst
-/// die Engine einen Mountpunkt an, der der Sitzung nicht gehört) und das kein
-/// Backend selbst einhängt. Ein zweites Ziel auf einem geplanten Punkt lehnt
-/// eine Engine schon selbst als doppelt ab.
-const UNPLANNED_MOUNT_DST: &str = "/etc";
-
-/// Dasselbe unter bwrap: Dort käme das tmpfs nach allen geplanten
-/// Einhängungen und verdeckte unter `/etc` die geprüften Dateien, und der Shim
-/// meldete zuerst deren fehlende Pins (`SANDBOX_042`). Ein eigener Punkt in
-/// der leeren Wurzel verdeckt nichts; bwrap legt ihn selbst an.
+/// Wohin `--test-unplanned-mount` unter bwrap ein tmpfs legt. Es käme nach
+/// allen geplanten Einhängungen und verdeckte unter `/etc` die geprüften
+/// Dateien, und der Shim meldete zuerst deren fehlende Pins (`SANDBOX_042`).
+/// Ein eigener Punkt in der leeren Wurzel verdeckt nichts; bwrap legt ihn
+/// selbst an.
 const UNPLANNED_MOUNT_DST_BWRAP: &str = "/humanitl-unplanned";
 
 /// Legt unter `to` dieselben Verzeichnisse und leere Dateien an wie unter
 /// `from`, bis `depth` Ebenen tief: Jede Maske des Plans findet ihr Ziel auch
-/// im untergeschobenen Ordner, und keine Engine legt dort einen Mountpunkt an.
+/// im untergeschobenen Ordner, und kein Backend legt dort einen Mountpunkt an.
 fn mirror(from: &Path, to: &Path, depth: u32) -> Result<(), LaunchError> {
     let Ok(entries) = std::fs::read_dir(from) else {
         return Ok(());
@@ -590,31 +581,17 @@ fn mirror(from: &Path, to: &Path, depth: u32) -> Result<(), LaunchError> {
 }
 
 /// `--test-unplanned-mount` (HUM-437): ein tmpfs auf `dst` in der Zeile, das
-/// die erwartete Tabelle nicht kennt, wie es eine Konfigurationsquelle der
-/// Engine hinzufügen könnte.
+/// die erwartete Tabelle nicht kennt, wie es ein unterwanderter Startweg
+/// hinzufügen könnte.
 fn add_unplanned_mount(backend: &Backend, plan: &mut LaunchPlan) -> Result<(), LaunchError> {
     if backend.isolation() == IsolationLevel::Kernel {
         return drop_from_guest_table(plan);
     }
-    let (anchor, inserted): (&str, Vec<OsString>) = if backend.name() == BWRAP_BACKEND {
-        (
-            "--clearenv",
-            vec![
-                OsString::from("--tmpfs"),
-                OsString::from(UNPLANNED_MOUNT_DST_BWRAP),
-            ],
-        )
-    } else {
-        // Vor ein festes Flag von `run`, das in jeder Zeile steht, mit leerer
-        // Wurzel wie mit einem Abbild (HUM-439); `--rootfs` gibt es nur bei
-        // der leeren.
-        (
-            "--pull=never",
-            vec![OsString::from(format!(
-                "--mount=type=tmpfs,destination={UNPLANNED_MOUNT_DST}"
-            ))],
-        )
-    };
+    let anchor = "--clearenv";
+    let inserted = [
+        OsString::from("--tmpfs"),
+        OsString::from(UNPLANNED_MOUNT_DST_BWRAP),
+    ];
     let mut at = plan
         .argv
         .iter()
@@ -671,12 +648,7 @@ fn drop_from_guest_table(plan: &LaunchPlan) -> Result<(), LaunchError> {
 ///
 /// Der Befund der Suche; nur die Vorschau unter bwrap kommt ohne `bwrap` aus.
 fn chosen_backend(args: &Args, paths: Paths) -> Result<(Backend, Option<Version>), LaunchError> {
-    let sandbox = args
-        .image
-        .as_deref()
-        .map_or_else(SandboxRef::default, |reference| {
-            with_image_root(&SandboxRef::default(), reference)
-        });
+    let sandbox = SandboxRef::default();
     // Der Gastkernel der CI statt des nicht lesbaren des Runners (HUM-445).
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let sandbox = humanitl_sandbox::with_test_guest_kernel(&sandbox);
@@ -1019,8 +991,6 @@ struct Args {
     profile: PathBuf,
     /// Das Backend, Vorgabe [`BWRAP_BACKEND`] (HUM-435).
     backend: String,
-    /// Ein Abbild als Wurzel, `name@sha256:...` (HUM-439).
-    image: Option<String>,
     /// Host-Verzeichnis, das nur lesbar nach `/tests/escape` kommt.
     tests_dir: Option<PathBuf>,
     /// Host-Verzeichnis, das nach `/work` kommt.
@@ -1053,7 +1023,6 @@ impl Args {
     fn parse(input: impl IntoIterator<Item = OsString>) -> Result<Option<Self>, LaunchError> {
         let mut profile: Option<PathBuf> = None;
         let mut backend = BWRAP_BACKEND.to_owned();
-        let mut image = None;
         let mut tests_dir = None;
         let mut work = None;
         let mut state = None;
@@ -1085,9 +1054,6 @@ impl Args {
                         .filter(|name| !name.is_empty())
                         .ok_or_else(|| usage("--backend needs a backend name"))?
                         .clone_into(&mut backend);
-                }
-                Some("--image") => {
-                    image = Some(text_value(&mut rest, "--image", "NAME@sha256:...")?);
                 }
                 Some("--tests-dir") => tests_dir = Some(value(&mut rest, "--tests-dir")?),
                 Some("--work") => work = Some(value(&mut rest, "--work")?),
@@ -1123,16 +1089,9 @@ impl Args {
             ));
         }
 
-        if image.is_some() && backend == BWRAP_BACKEND {
-            return Err(usage(
-                "--image needs a backend with images (--backend), bwrap has none",
-            ));
-        }
-
         Ok(Some(Self {
             profile,
             backend,
-            image,
             tests_dir,
             work,
             state: state.unwrap_or_else(|| std::env::temp_dir().join("humanitl-escape")),
@@ -1453,39 +1412,6 @@ mod tests {
         assert!(!argv.iter().any(|arg| arg.contains("humanitl-shim")));
     }
 
-    /// `--image` gibt der Container-Engine ein Abbild als Wurzel (HUM-439);
-    /// bwrap kennt keine Abbilder und lehnt ab, statt es still zu übergehen.
-    #[test]
-    fn an_image_needs_a_backend_with_images() {
-        let image = "localhost/tools@sha256:00";
-        let args = Args::parse(words(&[
-            "--profile",
-            "p.toml",
-            "--backend",
-            "engine",
-            "--image",
-            image,
-            "--",
-            "true",
-        ]))
-        .expect("parsed")
-        .expect("not --help");
-        assert_eq!(args.image.as_deref(), Some(image));
-        let err = Args::parse(words(&[
-            "--profile",
-            "p.toml",
-            "--image",
-            image,
-            "--",
-            "true",
-        ]))
-        .expect_err("bwrap has no images");
-        assert!(
-            matches!(&err, LaunchError::Usage(d) if d.why.contains("--image")),
-            "{err}"
-        );
-    }
-
     #[test]
     fn a_command_line_without_profile_or_command_is_refused() {
         let err = Args::parse(words(&["--", "/bin/sh"])).expect_err("--profile is required");
@@ -1621,13 +1547,13 @@ mod tests {
             "--profile",
             "p.toml",
             "--backend",
-            "engine",
+            "other",
             "--",
             "true",
         ]))
         .expect("the line parses")
         .expect("it is not --help");
-        assert_eq!(parsed.backend, "engine");
+        assert_eq!(parsed.backend, "other");
 
         let missing = ["--profile", "p.toml", "--backend"];
         let empty = ["--profile", "p.toml", "--backend", "", "--", "true"];

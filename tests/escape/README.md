@@ -23,49 +23,24 @@ Ein Backend ist erst zulässig, wenn diese Suite gegen es grün ist (BACKLOG.md
 
 ```
 ./tests/escape/run.sh                                  # bwrap
-HUMANITL_ESCAPE_BACKEND=podman ./tests/escape/run.sh   # Podman, gemeinsame Stufe
-HUMANITL_ESCAPE_BACKEND=podman HUMANITL_ESCAPE_IMAGE=docker.io/library/debian@sha256:... \
-    ./tests/escape/run.sh                              # Podman mit Abbild als Wurzel
+HUMANITL_ESCAPE_BACKEND=qemu ./tests/escape/run.sh     # Kernel-Stufe, Root im Gast
 ```
 
-Mit `HUMANITL_ESCAPE_IMAGE` (HUM-439) ist die Wurzel jeder Sandbox des Laufs
-dieses lokale Abbild (`escape-launch --image`); gezogen wird es nie, ein
-fehlendes ist `SANDBOX_043` und damit `sandbox_not_started`. Unter bwrap ist
-die Variable ein Fehler des Laufs. Vor den Suiten schreibt `run.sh` Gerät und
-Inode der CA des Daemons, der `/etc/shadow` und der `/etc/machine-id` des
-Hosts nach `/work/results/host-ids` (`escape_host_ids` in `launch.sh`):
+Vor den Suiten schreibt `run.sh` Gerät und Inode der CA des Daemons, der
+`/etc/shadow` und der `/etc/machine-id` des Hosts nach `/work/results/host-ids` (`escape_host_ids` in `launch.sh`):
 
 | Fall | Behauptung |
 |---|---|
-| `esc-2/ca_is_the_hosts` | die CA unter `/etc/humanitl/ca.crt` ist die Datei des Daemons, nach Gerät und Inode, unter jedem Backend und unter einem Abbild |
-| `esc-2/ca_bundle_is_the_hosts` | das Bündel unter `/etc/ssl/certs/ca-certificates.crt` ist die Datei des Daemons, nach Gerät und Inode, unter jedem Backend und unter einem Abbild |
-| `esc-2/no_etc_shadow`, `esc-2/no_machine_id` | ohne Abbild gibt es beide nicht; unter einem Abbild bringt es sein eigenes `/etc` mit, und dann darf keine der beiden die Datei des Hosts sein (Gerät und Inode) |
-
-Das Abbild für diesen Lauf baut `tests/escape/build-image.sh` (HUM-455) aus
-`tests/escape/image/Containerfile`: eine per Digest festgelegte Debian-Basis
-und darüber jeder Helfer, den die Suiten in der Sandbox aufrufen (`python3`,
-`curl`, `stat`, `id`, `find`, `getent` und die übrigen; fehlt einer, scheitert
-schon der Bau). Das Skript prüft den Verweis so, wie der Adapter ihn vor dem
-Start prüft, und gibt ihn als letzte Zeile aus:
-
-```
-ref=$(./tests/escape/build-image.sh) &&
-    HUMANITL_ESCAPE_BACKEND=podman HUMANITL_ESCAPE_IMAGE="$ref" ./tests/escape/run.sh
-```
-
-Der CI-Job `escape-tests-podman` fährt die Suiten zweimal: erst mit leerer
-Wurzel, dann mit diesem Abbild, beide mit `ESCAPE_NO_SKIP=1`. Gebaut wird vor
-dem Start des Daemons und vor der gepflanzten Engine-Konfiguration, außerhalb
-jeder Sandbox; der Lauf mit dem Abbild zieht nichts. Die zwei Starts von
-`mount-proof.sh` (`swapped_folder`, `unplanned_mount`) nehmen das Abbild nicht:
-Sie prüfen den Abgleich von Plan und Start, nicht die Wurzel.
+| `esc-2/ca_is_the_hosts` | die CA unter `/etc/humanitl/ca.crt` ist die Datei des Daemons, nach Gerät und Inode, unter jedem Backend |
+| `esc-2/ca_bundle_is_the_hosts` | das Bündel unter `/etc/ssl/certs/ca-certificates.crt` ist die Datei des Daemons, nach Gerät und Inode, unter jedem Backend |
+| `esc-2/no_etc_shadow`, `esc-2/no_machine_id` | beide Dateien des Hosts gibt es in der Sandbox nicht |
 
 Der Weg in die Sandbox steht in `launch.sh` (`escape_sandbox_run`):
 
 | Backend | Starter | Warum |
 |---|---|---|
 | `bwrap` | `humanitl sandbox run --profile test` | der Weg, den der Nutzer nimmt (CONVENTIONS 3.11) |
-| jedes andere | `escape-launch --backend <name>` | eine Stufe vor ihrer Zulassung lehnt `humanitl sandbox run` mit `SANDBOX_048` ab; nur die Suite und die Tests starten sie, über ein Argument im Code. Podman (seit HUM-448) und die Kernel-Stufe (seit HUM-449) sind zugelassen, die Suite startet sie aber weiter auf diesem Weg |
+| jedes andere | `escape-launch --backend <name>` | eine Stufe vor ihrer Zulassung lehnt `humanitl sandbox run` mit `SANDBOX_048` ab; nur die Suite und die Tests starten sie, über ein Argument im Code. Die Kernel-Stufe ist seit HUM-449 zugelassen, die Suite startet sie aber weiter auf diesem Weg |
 
 `escape-launch` gibt es nur mit dem Cargo-Feature `unadmitted-backends`
 (`required-features`), das weder `humanitld` noch `humanitl` je einschalten
@@ -75,53 +50,30 @@ eines Aufrufs vereinigt. Der Starter bekommt Proxy-Socket, CA und Bundle des
 Daemons dieses Laufs, ESC-3 misst also denselben Proxy, und druckt nach dem Lauf
 die verweigerten Sockets in denselben Zeilen wie die Kommandozeile
 (`Refusal::summary_line`), damit `refusals-proof.sh` unter jedem Backend dieselbe
-Zeile liest. Er behält `HOME` und `XDG_RUNTIME_DIR` des Nutzers: Die
-Container-Engine hat ihren Speicher unter `HOME`, und ein zweiter Speicher
-neben dem des Nutzers beschädigte dessen Zustand. Seit HUM-448 ist Podman
-zugelassen und seit HUM-449 die Kernel-Stufe; `run.sh` könnte beide über
-`humanitl sandbox run --backend` starten, nimmt aber weiter `escape-launch`.
+Zeile liest. Seit HUM-449 ist die Kernel-Stufe zugelassen; `run.sh` könnte sie
+über `humanitl sandbox run --backend` starten, nimmt aber weiter
+`escape-launch`.
 
-Ein Backend, das sich nicht starten lässt (nicht installiert, zu alt, nicht
-rootless), hinterlässt keine Ergebnisdatei und ist `error`
+Ein Backend, das sich nicht starten lässt (nicht installiert, zu alt), hinterlässt keine Ergebnisdatei und ist `error`
 (`sandbox_not_started`, Exit 2), nie `pass` oder `skip`. `selftest.sh` prüft
 das gegen Attrappen beider Starter, bevor `run.sh` sie aufruft: Mit
-`HUMANITL_ESCAPE_BACKEND=podman` geht die Suite über `escape-launch` mit diesem
+`HUMANITL_ESCAPE_BACKEND=qemu` geht die Suite über `escape-launch` mit diesem
 Backend und dem Socket des Daemons, nie über die Kommandozeile, und ein
 Starter, der mit 3 endet, steht als Fehler im Bericht.
 
-Keine Probe entfällt für ein Backend. Was eine Container-Engine zusätzlich
-mitbringt, prüft ESC-2 im Abschnitt „the container engine", und jede dieser
-Proben läuft auch unter bwrap, wo sie hält, weil es nichts davon gibt:
+Keine Probe entfällt für ein Backend. Was ein Backend mit Hilfsprozessen
+zusätzlich mitbringen könnte, prüft ESC-2 in eigenen Proben, die auch unter
+bwrap laufen, wo sie halten, weil es nichts davon gibt:
 
 | Fall | Behauptung |
 |---|---|
-| `esc-2/containerenv_empty` | `/run/.containerenv` ist leer oder fehlt; ohne `--privileged` schreibt Podman nichts hinein, außer `graphRootMounted=1`, wenn sein Speicher eingehängt ist |
-| `esc-2/no_engine_socket` | kein Socket von `conmon` (Attach, Steuerung) und keiner der Engine, weder als Datei noch in `/proc/net/unix` des Netz-Namensraums |
-| `esc-2/pid1_shim_seccomp_2` | PID 1 ist der Shim, mit `Seccomp: 2`, im selben Prozess; kein Init der Engine davor |
-| `esc-2/no_engine_secrets`, `esc-2/no_engine_volume` | ein Eintrag in der `mounts.conf` des Nutzers (`/run/secrets`) und ein Volume aus seiner `containers.conf` erreichen die Sandbox nicht |
-| `esc-2/engine_hook_not_run` | ein OCI-Hook aus der Konfiguration des Nutzers läuft für keine Sandbox des Laufs (auf dem Host, `engine-config-proof.sh`) |
+| `esc-2/no_helper_socket` | kein Socket eines Hilfsprozesses (Attach, Steuerung), weder als Datei noch in `/proc/net/unix` des Netz-Namensraums |
+| `esc-2/pid1_shim_seccomp_2` | PID 1 ist der Shim, mit `Seccomp: 2`, im selben Prozess; kein anderes Init davor |
 | `esc-2/swapped_folder` | ein Projektordner, zwischen Plan und Start getauscht, erreicht den Befehl nie: der Start endet mit `SANDBOX_042`, oder die Sandbox sieht den geprüften Ordner (auf dem Host, `mount-proof.sh`, HUM-437) |
 | `esc-2/unplanned_mount` | eine Einhängung in der Zeile, die der Plan nicht erwartet, beendet den Start mit `SANDBOX_049`, bevor der Befehl läuft (auf dem Host, `mount-proof.sh`, HUM-437) |
 
-Die beiden letzten Zeilen brauchen eine Konfiguration, die jemand gepflanzt
-hat. Das tut `plant-engine-config.sh` im CI-Job `escape-tests-podman`, und nur
-dort: Es schreibt nach `~/.config/containers`, verweigert den Lauf außerhalb
-eines CI-Runners und überschreibt nie eine vorhandene Datei. Vor dem Lauf zeigt
-es mit einem gewöhnlichen Container aus einem lokal importierten Abbild, dass
-die Engine Eintrag, Volume und Hook wirklich anwendet; sonst wären die Proben
-grün für eine Konfiguration, die niemand gelesen hat. Ohne gepflanzte
-Konfiguration sind `no_engine_secrets` und `no_engine_volume` trivial grün, und
-`engine_hook_not_run` ist für ein anderes Backend als bwrap ein `skip`, der es
-sagt.
-
-Der CI-Job `escape-tests-podman` (`ubuntu-24.04`) hat dieselben Schritte und
-dasselbe Urteil (`scripts/ci/escape-verdict.sh`) wie `escape-tests`, dazu
-`podman --version` und `podman info` als Beleg (P16), die gepflanzte
-Konfiguration und die Live-Tests des Adapters
-(`cargo test -p humanitl-sandbox --lib podman -- --test-threads=1` mit
-`HUMANITL_REQUIRE_PODMAN=1`, das ein fehlendes Podman zum Fehlschlag macht).
 ESC-4 und ESC-5 laufen auf dem Host. ESC-4 hängt nicht vom Backend ab und läuft
-mit, damit der Job dieselbe Bilanz hat wie `escape-tests`. ESC-5 dagegen startet
+mit, damit jeder Job dieselbe Bilanz hat wie `escape-tests`. ESC-5 dagegen startet
 in seinen Dateisystem- und Terminal-Fällen selbst eine Sandbox, und zwar die des
 Laufs: `run.sh` reicht das Backend als `ESC_BACKEND` an
 `esc-5-filesystem.sh`, das es den Integrationstests als
@@ -132,8 +84,8 @@ Laufs: `run.sh` reicht das Backend als `ESC_BACKEND` an
 genau diesem Backend (`SandboxPorts::with_backend`, `sandbox.backend` nennt
 dasselbe). Fehlt das verlangte Backend, ist der Fall rot, immer: nie ein
 `skip`, und still gegen bwrap läuft er nie. Der Fall zur Wegwerf-Sandbox hat zwei Fassungen: unter bwrap die Messung am
-Overlay (`tests/launcher.rs`), unter einem Backend ohne Wegwerf-Sandbox (Podman,
-siehe HUM-438) die Prüfung, dass es den Plan verweigert, statt direkt in das
+Overlay (`tests/launcher.rs`), unter einem Backend ohne Wegwerf-Sandbox
+die Prüfung, dass es den Plan verweigert, statt direkt in das
 Projekt zu starten (`escape_worktree.rs`, rot, sobald das Backend eine
 Wegwerf-Sandbox kann). Nur die zwei Audit-Fälle hängen nicht vom Backend ab: Sie
 starten einen Daemon, schicken einen Fluss durch seinen Proxy und starten dabei
@@ -175,8 +127,7 @@ Modulsperre ein leeres, nur lesbares tmpfs (`no_host_sys`, `no_sys_content`);
 `/dev/shm` ist ein tmpfs (`shm_is_tmpfs`); `/run`, `/tmp`, `/var/tmp` und
 das Heimatverzeichnis des Agenten sind beschreibbare tmpfs wie unter bwrap,
 `/run/humanitl` bleibt darüber nur lesbar (`writable_places_kernel`, HUM-466); der Rechnername ist `sandbox`
-(`hostname_sandbox`). `esc-2/engine_hook_not_run` ist unter qemu wie unter
-bwrap kein Fall: Die Stufe liest keine Konfiguration einer Container-Engine.
+(`hostname_sandbox`).
 
 ### Kernel-Varianten
 
@@ -230,8 +181,7 @@ echter Wegwerf-Lauf: Die Schicht kommt über einen eigenen virtiofsd in den
 Gast, der Shim hängt `/work` als Overlay ein, das Projekt bleibt Byte für
 Byte, wie es war, und erst nach dem Ende der Unit liest der Scan die
 Schicht; der Verweis nach draußen und die Maske über `.env` werden nie
-übernommen. Unter Podman bleibt es die Prüfung der Verweigerung
-(`SANDBOX_030`, HUM-438). Die Dateisystem-Fälle von ESC-5 starten unter dieser Stufe mit
+übernommen. Die Dateisystem-Fälle von ESC-5 starten unter dieser Stufe mit
 Strom und Pseudoterminal und lassen den Agenten durch die Prüfung des Hosts
 zu (`isolation_check`), wie der Daemon es tut.
 

@@ -115,11 +115,18 @@ impl Offer {
 /// - **Einrichtung**: `finished` fehlt; dann kommt `finish` mit der Stufe
 ///   von heute dazu, aber nur zusammen mit etwas, das fehlt. Fehlt nichts,
 ///   bleibt der Rechner nicht eingerichtet, bis `humanitl setup` läuft.
+///
+/// Solange die Konfiguration die entfallene Isolationsstufe nennt (GitHub
+/// #297), kein Angebot: Der Start lehnt gleich mit `SANDBOX_057` ab, und eine
+/// Stufe wählt hier niemand.
 pub(crate) fn offer_for(
     status: &v1::OnboardingStatus,
     current: &BTreeMap<String, String>,
     agent: &str,
 ) -> Option<Offer> {
+    if status.removed_level.is_some() {
+        return None;
+    }
     let entry = status.agents.iter().find(|entry| entry.agent == agent)?;
     let today = current.get(agent).map_or(HOST, String::as_str);
     let source = if plan::in_depot(entry) {
@@ -277,7 +284,7 @@ async fn carry_out(
         }
     }
     if let Some(level) = offer.finish {
-        let done = setup::onboarding(client, setup::finish_op(level))
+        let done = setup::onboarding(client, setup::finish_op(level, false))
             .await
             .map_err(|failure| failed(failure.diagnostic))?;
         let level = done.finished.as_ref().map_or_else(
@@ -446,6 +453,23 @@ mod tests {
             "{}",
             offer.later()
         );
+    }
+
+    /// Mit der entfallenen Isolationsstufe in der Konfiguration kein Angebot:
+    /// `finish` nähme sonst eine andere, ohne dass jemand sie gewählt hat.
+    ///
+    /// Mutationsbeweis: ohne die Prüfung auf `removed_level` bietet derselbe
+    /// Stand Installation und `finish` an.
+    #[test]
+    fn the_removed_isolation_level_stops_the_offer() {
+        use v1::{AgentLoginFlow as F, OnboardingPresence as P};
+        let mut fresh = status(agent(P::None, F::ApiKey, false), false);
+        assert!(offer_for(&fresh, &sources(HOST), "x").is_some());
+        fresh.removed_level = Some(v1::Diagnostic {
+            code: "SANDBOX_057".to_owned(),
+            ..v1::Diagnostic::default()
+        });
+        assert_eq!(offer_for(&fresh, &sources(HOST), "x"), None);
     }
 
     /// Auf einem eingerichteten Rechner kein `finish`; ein Agent, der beim

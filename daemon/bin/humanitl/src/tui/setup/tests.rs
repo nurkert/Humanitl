@@ -35,7 +35,6 @@ fn backend(level: MinIsolation, available: bool, selected: bool) -> v1::SandboxB
                 ..v1::Diagnostic::default()
             }]
         },
-        runtimes: Vec::new(),
     }
 }
 
@@ -86,6 +85,7 @@ fn status() -> v1::OnboardingStatus {
         ],
         finished: None,
         agent_updates: None,
+        removed_level: None,
     }
 }
 
@@ -714,4 +714,65 @@ fn a_run_that_ends_in_the_answer_to_install_gets_a_full_read_too() {
             "refuse={refuse}: the levels of the full read"
         );
     }
+}
+
+/// Die entfallene Stufe in der Konfiguration (GitHub #297). Ist der Schritt
+/// des Befunds eine Einstellung, ist die Wahl hier die Antwort. Steht sie in
+/// der Umgebung des Dienstes, zeigt der Schritt die Variable, und `Enter`
+/// führt nicht weiter, auch nicht nach einer Ablehnung von `finish`.
+///
+/// Mutation proof: without `plan::level_blocked` in `choose_level` the screen
+/// goes on to the agents.
+#[test]
+fn a_removed_level_no_choice_can_replace_shows_its_step_and_holds_enter() {
+    use v1::fix_action::{Action, ChangeSetting, SetEnv};
+
+    let with = |action: Action| {
+        let (mut screen, daemon) = screen();
+        screen.status.removed_level = Some(v1::Diagnostic {
+            code: "SANDBOX_057".to_owned(),
+            why: "the saved level is gone".to_owned(),
+            fix: Some(v1::FixAction {
+                action: Some(action),
+            }),
+            ..v1::Diagnostic::default()
+        });
+        press(&mut screen, KeyCode::Enter);
+        (screen, daemon)
+    };
+
+    let (mut screen, mut daemon) = with(Action::SetEnv(SetEnv {
+        key: "HUMANITL_SANDBOX__BACKEND".to_owned(),
+        value: "auto".to_owned(),
+    }));
+    for refused in [false, true] {
+        if refused {
+            screen.refused(
+                Diagnostic::builder(codes::SANDBOX_057, Severity::Blocking)
+                    .why("refused".to_owned())
+                    .build(),
+            );
+        }
+        press(&mut screen, KeyCode::Down);
+        assert!(matches!(press(&mut screen, KeyCode::Enter), Flow::Continue));
+        settle(&mut screen, &mut daemon);
+        assert_eq!(screen.step(), Step::Level);
+        assert!(daemon.calls.is_empty(), "{:?}", daemon.calls);
+        let drawn = draw(&mut screen);
+        assert!(drawn.contains("the saved level is gone"), "{drawn}");
+        assert!(
+            drawn.contains("fix: export HUMANITL_SANDBOX__BACKEND=auto"),
+            "{drawn}"
+        );
+        assert!(!drawn.contains("Enter finishes"), "{drawn}");
+    }
+
+    let (mut screen, mut daemon) = with(Action::ChangeSetting(ChangeSetting {
+        key: "sandbox.backend".to_owned(),
+        value: "auto".to_owned(),
+    }));
+    assert!(draw(&mut screen).contains("the saved level is gone"));
+    press(&mut screen, KeyCode::Enter);
+    settle(&mut screen, &mut daemon);
+    assert_eq!(screen.step(), Step::Agents);
 }

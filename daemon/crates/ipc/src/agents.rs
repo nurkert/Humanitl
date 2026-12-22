@@ -291,13 +291,21 @@ pub fn encryption(
 ///
 /// The finding of loading, when `config.toml` cannot be read.
 pub fn configured(paths: &Paths) -> Result<Config, Diagnostic> {
+    resolved(paths).map(|resolved| resolved.config)
+}
+
+/// [`configured`] with the origin of every value.
+///
+/// # Errors
+///
+/// The findings of loading.
+pub fn resolved(paths: &Paths) -> Result<humanitl_config::Resolved, Diagnostic> {
     humanitl_config::resolve(
         &humanitl_config::ProfileSelection::default(),
         None,
         paths.env(),
         &[],
     )
-    .map(|resolved| resolved.config)
 }
 
 /// The state of every registered agent.

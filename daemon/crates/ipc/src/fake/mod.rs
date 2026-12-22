@@ -969,10 +969,8 @@ impl DaemonApi for FakeDaemon {
 
     /// Die Backends dieses Systems (HUM-432), ohne das System zu fragen: Der
     /// Fake spielt ein System, auf dem alles installiert ist. Das Backend
-    /// des Systems ist gewählt und verfügbar; die Container-Engine ist, wie
-    /// im echten Daemon seit HUM-448, in ihrer gemeinsamen Stufe verfügbar,
-    /// das VM-Backend der Kernel-Stufe seit HUM-449 ebenso. Untergrenze,
-    /// Zulassung und Laufzeiten kommen aus derselben Liste wie im echten Daemon
+    /// des Systems ist gewählt und verfügbar, das VM-Backend der Kernel-Stufe
+    /// seit HUM-449 ebenso. Untergrenze und Zulassung kommen aus derselben Liste wie im echten Daemon
     /// ([`humanitl_sandbox::list_backends_with`]), damit der Fake keine
     /// Codes erfindet. Ein Plan ändert hier nichts: Der Fake kennt keine
     /// Projekt-Profile (HUM-440).
@@ -1057,7 +1055,7 @@ impl DaemonApi for FakeDaemon {
         request: v1::OnboardingRequest,
     ) -> Result<v1::OnboardingStatus, Diagnostic> {
         let paths = fake_paths();
-        let config = humanitl_config::Config::default();
+        let resolved = humanitl_config::load(&humanitl_config::Sources::empty())?;
         let backends = fake_backend_list();
         let agents = fake_agents_status(&paths);
         let registry = humanitl_sandbox::AdapterRegistry::builtin();
@@ -1065,7 +1063,7 @@ impl DaemonApi for FakeDaemon {
         let context = crate::onboarding::Context {
             registry: &registry,
             paths: &paths,
-            config: &config,
+            resolved: &resolved,
             backends: &backends,
             agents: &agents,
             locks: &locks,
@@ -1090,12 +1088,7 @@ impl DaemonApi for FakeDaemon {
                 })?;
                 // Der Fake schreibt keine Einstellung; er vermerkt die Stufe,
                 // die der echte Dienst vermerkte.
-                let planned = crate::onboarding::plan(
-                    &backends,
-                    config.sandbox.min_isolation,
-                    &locks,
-                    level,
-                )?;
+                let planned = crate::onboarding::plan_finish(&context, level, finish.level_chosen)?;
                 *record = Some(crate::onboarding::Finished {
                     at: jiff::Timestamp::now().to_string(),
                     level: planned.level,
@@ -1536,26 +1529,6 @@ impl FakeDaemon {
                         &crate::disposable::nothing_pending(),
                     ))),
                 }]
-            }
-            // Der Fake hat keine Container-Engine und zieht nichts (HUM-439):
-            // Ein Verweis mit Digest und Registry kommt als erfundenes
-            // Ergebnis zurück, unübersehbar erfunden (CONVENTIONS 4.7), jeder
-            // andere mit demselben Befund wie beim echten Dienst.
-            Some(Op::ImagePull(pull)) => vec![fake_image_pull(&pull.reference, &pull.pull_id)],
-            // Ein Ziehen des Fakes ist zu Ende, sobald es geantwortet hat; ein
-            // Abbruch findet also nie ein laufendes und antwortet wie der
-            // echte Dienst nach dem Ende: `cancelled = false` (HUM-457). Eine
-            // fehlende oder unlesbare Kennung ist auf beiden Seiten `IPC_005`.
-            Some(Op::CancelImagePull(cancel)) => {
-                let event = match crate::validate::cancel_pull_id(&cancel.pull_id) {
-                    Ok(_) => v1::sandbox_event::Event::ImagePullCancelled(
-                        v1::sandbox_event::ImagePullCancelled::default(),
-                    ),
-                    Err(diagnostic) => {
-                        v1::sandbox_event::Event::Diagnostic(diagnostic_to_proto(&diagnostic))
-                    }
-                };
-                vec![v1::SandboxEvent { event: Some(event) }]
             }
             Some(Op::Argv(())) => argv_lines(&self.state.session().work_dir),
             // Wie `argv`, mit dem Ordner des Plans, wenn er einen nennt
@@ -2115,41 +2088,6 @@ fn fake_argv_line(work_dir: &str, work_mode: &str) -> String {
          --setenv DATABASE_URL '<withheld>' --chdir /work \
          -- /run/humanitl/humanitl-shim --proxy-port 3128 -- opencode"
     )
-}
-
-/// Die erfundene Antwort auf `image_pull` (HUM-439): Der Digest ist der des
-/// Verweises, die Kennung sagt `fake`. Eine unlesbare `pull_id` ist wie
-/// beim echten Dienst `IPC_005` (HUM-457).
-fn fake_image_pull(reference: &str, pull_id: &str) -> v1::SandboxEvent {
-    if let Err(diagnostic) = crate::validate::pull_id(pull_id) {
-        return v1::SandboxEvent {
-            event: Some(v1::sandbox_event::Event::Diagnostic(diagnostic_to_proto(
-                &diagnostic,
-            ))),
-        };
-    }
-    let pinned = humanitl_config::image_pinned_by_digest(reference);
-    let digest = reference
-        .rsplit_once("@sha256:")
-        .map(|(_, hex)| format!("sha256:{hex}"));
-    let event = match digest {
-        Some(digest) if pinned => {
-            v1::sandbox_event::Event::ImagePulled(v1::sandbox_event::ImagePulled {
-                reference: reference.to_owned(),
-                digest,
-                image_id: "fake-image".to_owned(),
-            })
-        }
-        _ => v1::sandbox_event::Event::Diagnostic(diagnostic_to_proto(
-            &Diagnostic::builder(codes::CONFIG_003, Severity::Error)
-                .why(format!(
-                    "{reference:?} is not pinned by digest; the fake background service pulls nothing, and an \
-                     image is only ever named as NAME@sha256: and 64 hex digits"
-                ))
-                .build(),
-        )),
-    };
-    v1::SandboxEvent { event: Some(event) }
 }
 
 /// Die Kommandozeile, die der echte Launcher bauen würde, Zeile für Zeile als

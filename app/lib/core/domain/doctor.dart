@@ -204,15 +204,6 @@ abstract final class DoctorBackendCheckId {
   /// Does the backend pass the search before every start?
   static const String available = 'available';
 
-  /// Is the program there? Only for a level not admitted yet.
-  static const String program = 'program';
-
-  /// Has the account subordinate IDs? Only for a level not admitted yet.
-  static const String subordinateIds = 'subordinate_ids';
-
-  /// Does SELinux enforce labels? Only for a level not admitted yet.
-  static const String selinux = 'selinux';
-
   /// Did the probe start pass?
   static const String probe = 'probe';
 
@@ -294,6 +285,11 @@ abstract final class DoctorCheckId {
   /// isolation needs (#188)? Looked up in the sandbox profile; nothing is
   /// started.
   static const String agentInstall = 'agent_install';
+
+  /// Does the configuration still choose the isolation level that was
+  /// removed (`SANDBOX_057`, GitHub #297)? The line stands in the report only
+  /// while it does; nothing is started.
+  static const String isolationLevel = 'isolation_level';
 
   /// Has the desktop a place for the tray icon?
   static const String tray = 'tray';

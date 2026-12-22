@@ -1430,16 +1430,6 @@
         "env": {},
         "min_isolation": "policy",
         "mode": "auto",
-        "podman": {
-          "cpus": null,
-          "image": null,
-          "memory_mib": null,
-          "pids_limit": 4096,
-          "program": null,
-          "rootfs": "host",
-          "runtime": "crun",
-          "start_timeout_secs": 30
-        },
         "profile": "default",
         "qemu": {
           "cpus": null,
@@ -1458,7 +1448,7 @@
       "properties": {
         "backend": {
           "default": "auto",
-          "description": "Welches Sandbox-Backend startet. `auto`, die Vorgabe, ist bubblewrap unter Linux und Seatbelt unter macOS. Ein gewähltes Backend fällt nie auf ein anderes zurück: Gibt es es auf diesem System nicht, lehnt der Start mit `SANDBOX_034` ab; liegt es unter `sandbox.min_isolation`, mit `SANDBOX_035`; verlangt das Sandbox-Profil ein anderes, mit `SANDBOX_036`. `qemu`, die Stufe „Eigener Kernel\" unter Linux auf x86-64, ist seit HUM-449 zugelassen: Ein Start damit läuft in einer Micro-VM mit eigenem Gastkern, und fehlt eine ihrer Voraussetzungen, lehnt er mit `SANDBOX_045` ab; unter macOS gibt es sie nicht. Im Profil im Repository gesperrt; ein Client darf den Schlüssel für eine Session setzen (`cli_overrides`), die Untergrenze gilt auch dann.",
+          "description": "Welches Sandbox-Backend startet. `auto`, die Vorgabe, ist bubblewrap unter Linux und Seatbelt unter macOS. Ein gewähltes Backend fällt nie auf ein anderes zurück: Gibt es es auf diesem System nicht, lehnt der Start mit `SANDBOX_034` ab; liegt es unter `sandbox.min_isolation`, mit `SANDBOX_035`; verlangt das Sandbox-Profil ein anderes, mit `SANDBOX_036`. `qemu`, die Stufe „Eigener Kernel\" unter Linux auf x86-64, ist seit HUM-449 zugelassen: Ein Start damit läuft in einer Micro-VM mit eigenem Gastkern, und fehlt eine ihrer Voraussetzungen, lehnt er mit `SANDBOX_045` ab; unter macOS gibt es sie nicht. Die Stufe mit Podman aus früheren Versionen ist entfernt: Ein gespeichertes `podman` lädt noch, und jeder Start lehnt es mit `SANDBOX_057` ab, bis neu gewählt ist. Im Profil im Repository gesperrt; ein Client darf den Schlüssel für eine Session setzen (`cli_overrides`), die Untergrenze gilt auch dann.",
           "oneOf": [
             {
               "const": "auto",
@@ -1468,11 +1458,6 @@
             {
               "const": "bwrap",
               "description": "bubblewrap, unter Linux.",
-              "type": "string"
-            },
-            {
-              "const": "podman",
-              "description": "Rootless Podman, unter Linux.",
               "type": "string"
             },
             {
@@ -1501,7 +1486,7 @@
         },
         "min_isolation": {
           "default": "policy",
-          "description": "Die schwächste Isolationsstufe, mit der eine Session starten darf: `policy` (Kernel-Richtlinie, Seatbelt), `namespaces` (Namensräume über dem geteilten Kernel des Hosts, bubblewrap und Podman) oder `kernel` (ein eigener Gastkern in einer Micro-VM, das Backend `qemu`). Liegt das gewählte Backend darunter, lehnt der Start mit `SANDBOX_035` ab, statt ein anderes zu nehmen. Über alle Ebenen gilt der strengste Wert, nicht der oberste: Ein Profil im Repository darf die Untergrenze heben, und weder ein Projekt noch die Umgebung noch die Kommandozeile senkt sie unter das, was eine andere Ebene verlangt.",
+          "description": "Die schwächste Isolationsstufe, mit der eine Session starten darf: `policy` (Kernel-Richtlinie, Seatbelt), `namespaces` (Namensräume über dem geteilten Kernel des Hosts, bubblewrap) oder `kernel` (ein eigener Gastkern in einer Micro-VM, das Backend `qemu`). Liegt das gewählte Backend darunter, lehnt der Start mit `SANDBOX_035` ab, statt ein anderes zu nehmen. Über alle Ebenen gilt der strengste Wert, nicht der oberste: Ein Profil im Repository darf die Untergrenze heben, und weder ein Projekt noch die Umgebung noch die Kommandozeile senkt sie unter das, was eine andere Ebene verlangt.",
           "oneOf": [
             {
               "const": "policy",
@@ -1544,118 +1529,6 @@
           ],
           "x-project-scope": "denied",
           "x-tier": "basic"
-        },
-        "podman": {
-          "additionalProperties": false,
-          "default": {
-            "cpus": null,
-            "image": null,
-            "memory_mib": null,
-            "pids_limit": 4096,
-            "program": null,
-            "rootfs": "host",
-            "runtime": "crun",
-            "start_timeout_secs": 30
-          },
-          "description": "Einstellungen der Container-Engine als Backend (HUM-433). Sie wirken, wenn `sandbox.backend` die Engine wählt; ihre Stufe ist `namespaces` und zugelassen. Die Stufe `kernel` ist ein eigenes Backend mit der Gruppe `sandbox.qemu`.",
-          "properties": {
-            "cpus": {
-              "default": null,
-              "description": "Zahl der CPUs der Sandbox, mindestens 1 und höchstens die Zahl der CPUs, die der Hintergrunddienst nutzen darf. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden. Leer heißt: der Start leitet sie vom Host ab (die Hälfte seiner CPUs, mindestens 1, höchstens 4).",
-              "format": "uint32",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ],
-              "x-project-scope": "denied",
-              "x-tier": "advanced"
-            },
-            "image": {
-              "default": null,
-              "description": "Das Abbild für `rootfs = \"image\"`, immer mit Digest (`name@sha256:` und 64 Hex-Ziffern); bei `rootfs = \"image\"` Pflicht. Vor jedem Start prüft der Hintergrunddienst, dass genau dieser Digest im lokalen Speicher liegt (sonst `SANDBOX_043`); ein Start zieht nie, das tut nur `humanitl sandbox image pull`, und das Ziehen nutzt das Netz direkt, nicht durch den Proxy.",
-              "type": [
-                "string",
-                "null"
-              ],
-              "x-project-scope": "denied",
-              "x-tier": "advanced"
-            },
-            "memory_mib": {
-              "default": null,
-              "description": "Arbeitsspeicher der Sandbox in MiB, mindestens 256 und höchstens der Arbeitsspeicher des Hosts. Die Obergrenze prüft der Start dieses Backends (`CONFIG_003`), nicht das Laden: Ein Wert über diesem Rechner hält kein anderes Backend auf. Leer heißt: der Start leitet ihn vom Host ab (die Hälfte seines Arbeitsspeichers, höchstens 4096), damit die Vorgabe auf jedem Rechner gilt.",
-              "format": "uint64",
-              "minimum": 0,
-              "type": [
-                "integer",
-                "null"
-              ],
-              "x-project-scope": "denied",
-              "x-tier": "advanced"
-            },
-            "pids_limit": {
-              "default": 4096,
-              "description": "Größte Zahl von Prozessen und Threads in der Sandbox, mindestens 64.",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer",
-              "x-project-scope": "denied",
-              "x-tier": "expert"
-            },
-            "program": {
-              "default": null,
-              "description": "Das Programm `podman`, als absoluter Pfad. Leer heißt: die Suche im `PATH` des Hintergrunddienstes.",
-              "type": [
-                "string",
-                "null"
-              ],
-              "x-project-scope": "denied",
-              "x-tier": "expert"
-            },
-            "rootfs": {
-              "default": "host",
-              "description": "Die Wurzel der Sandbox: `host` ist ein leeres, nur lesbares Verzeichnis mit den Einhängungen des Sandbox-Profils, `image` ein lokales OCI-Abbild aus `sandbox.podman.image`, das ein Start nie zieht.",
-              "oneOf": [
-                {
-                  "const": "host",
-                  "description": "Ein leeres, nur lesbares Verzeichnis mit den Einhängungen des Profils.",
-                  "type": "string"
-                },
-                {
-                  "const": "image",
-                  "description": "Ein lokales OCI-Abbild mit Digest.",
-                  "type": "string"
-                }
-              ],
-              "x-project-scope": "denied",
-              "x-tier": "advanced"
-            },
-            "runtime": {
-              "default": "crun",
-              "description": "Die OCI-Laufzeit: `crun`, die den Kern des Hosts teilt (Stufe `namespaces`). Einen eigenen Gastkern startet nicht Podman, sondern das Backend `qemu`; die frühere Laufzeit dafür lehnt das Laden mit `CONFIG_023` ab.",
-              "oneOf": [
-                {
-                  "const": "crun",
-                  "description": "Namensräume über dem geteilten Kern des Hosts.",
-                  "type": "string"
-                }
-              ],
-              "x-project-scope": "denied",
-              "x-tier": "advanced"
-            },
-            "start_timeout_secs": {
-              "default": 30,
-              "description": "Sekunden, die ein Start auf die laufende Sandbox wartet, bevor er abbricht, 1 bis 600.",
-              "format": "uint64",
-              "minimum": 0,
-              "type": "integer",
-              "x-project-scope": "denied",
-              "x-tier": "expert"
-            }
-          },
-          "type": "object",
-          "x-project-scope": "denied",
-          "x-tier": "advanced"
         },
         "profile": {
           "default": "default",

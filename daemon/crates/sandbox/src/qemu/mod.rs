@@ -350,7 +350,7 @@ fn guest_root(
                 root.entries.push(RootEntry::Bind { source, target });
                 root.policy.push(row);
             }
-            PolicyMode::Denied | PolicyMode::Image => {}
+            PolicyMode::Denied => {}
         }
     }
     add_session_binds(&mut root, session_ro);
@@ -895,7 +895,7 @@ fn unit_properties(
     properties
 }
 
-/// Der Dienstverwalter des Nutzers, wie die Container-Engine ihn findet.
+/// Der Dienstverwalter des Nutzers.
 fn user_units(paths: &Paths) -> Result<UserUnits, Diagnostic> {
     let path = paths
         .env()
@@ -1072,7 +1072,7 @@ impl SandboxBackend for VmBackend {
     }
 
     fn isolation(&self) -> IsolationLevel {
-        crate::backend::isolation_of(crate::backend::VM_BACKEND, None)
+        crate::backend::isolation_of(crate::backend::VM_BACKEND)
     }
 
     /// Die Wegwerf-Schicht über virtiofs (HUM-446): ein beschreibbares
@@ -1764,15 +1764,14 @@ impl VmBackend {
             program_env: units.own_env().to_vec(),
             stdio: options.stdio,
             report_timeout: timeout,
-            teardown: Teardown::Unit(UnitStop {
+            teardown: Teardown::Unit(Box::new(UnitStop {
                 units: units.clone(),
                 unit: unit.clone(),
                 runtime: layout.dir.clone(),
                 admission,
                 shares,
                 limits: unit_limits.cgroup_values(),
-            }),
-            renumbered: false,
+            })),
             program: units.run_program().to_path_buf(),
             once: Mutex::new(Some(LaunchOnce {
                 inherit: [channels.root_socket, project_fd, channels.lifeline_read]

@@ -332,7 +332,12 @@ fn set_form_value(
     text: &str,
     expected_server: &str,
 ) -> Result<(), Diagnostic> {
-    let (field, value) = form_value(key, text)?;
+    let (field, value) = form_value(key, text).map_err(|found| {
+        let minimum = crate::agents::configured(paths)
+            .map(|config| config.sandbox.min_isolation)
+            .unwrap_or_default();
+        humanitl_config::value::fix_above_minimum(found, minimum)
+    })?;
     check_declared_option(key, &value)?;
     let mut toml_value = to_toml(field, &value)?;
     let file = paths.config_path();

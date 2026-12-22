@@ -17,6 +17,45 @@ section here and list their commits instead.
 
 ## [Unreleased]
 
+### Removed
+
+- The isolation level with Podman. It shared the kernel of your computer
+  like bubblewrap, so it added a choice without a stronger boundary. Two
+  levels stay on Linux: bubblewrap, the default, and "Own kernel", a
+  micro-VM. With it go the settings under `sandbox.podman`,
+  `--podman-runtime`, `humanitl sandbox image pull` and "Pull image…" in the
+  app; the packages no longer recommend `podman` and `uidmap` (#297,
+  ADR-0031).
+
+### Upgrade notes
+
+- If you chose Podman, choose again before the next session. Humanitl does
+  not switch the level for you: every start stops with `SANDBOX_057` and
+  offers the change as one step. The same isolation level is
+  `humanitl config set sandbox.backend bwrap`, the stronger one
+  `humanitl config set sandbox.backend qemu`. A project, a profile or
+  `HUMANITL_SANDBOX__BACKEND` can hold the old choice too; the message names
+  the place. For a project that is `humanitl settings --project FOLDER`. The
+  app, `humanitl config` and `humanitl doctor` open as before.
+- `sandbox.min_isolation` keeps its meaning: `namespaces` is met by
+  bubblewrap and "Own kernel", `kernel` only by "Own kernel".
+- Other settings under `sandbox.podman` are ignored with a warning
+  (`CONFIG_005`) and can be deleted. The exception is the runtime, because
+  `krun` asked for a kernel of its own: `sandbox.podman.runtime = "krun"` in
+  the settings and any value of `HUMANITL_SANDBOX__PODMAN__RUNTIME` stop every
+  start with `SANDBOX_057` until `sandbox.backend` names a backend. Choose
+  `humanitl config set sandbox.backend qemu` for a kernel of its own, or
+  delete the line or `unset HUMANITL_SANDBOX__PODMAN__RUNTIME`. While that
+  variable is `krun`, only `qemu` starts.
+- Humanitl deletes nothing from your Podman storage. Before you update, end
+  running sessions. What an earlier version may have left behind, you find
+  and remove with Podman itself:
+  `podman ps --all --filter label=humanitl.session` lists its containers,
+  `podman rm --force ID` removes one, `podman image ls` lists the images, and
+  `podman image rm REFERENCE` removes the one you had set in
+  `sandbox.podman.image`. If you stored registry credentials for it, delete
+  the folder `~/.config/humanitl/podman`.
+
 ### Security
 
 - With OpenCode 2.0.29 or newer on Linux, the permissions `websearch` and

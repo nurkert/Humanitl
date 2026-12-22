@@ -90,7 +90,6 @@ or one click in the app.
 | GTK 3, GLib, EGL and GLES 2 | the desktop app | the `.deb`, the `.rpm` and the AUR package pull them in |
 | `libayatana-appindicator3-1` (optional) | the tray icon; without it the app runs and the window title carries the count of requests that wait for a decision | `humanitl doctor`, line `tray` |
 | `libsecret-tools` (recommended) | keeps an access key for the model server in the system keyring; without it the key lives in a file with mode `0600` | `command -v secret-tool` |
-| `podman` 4.9.0 or newer and `uidmap` (recommended) | Podman as a second sandbox backend, only when you choose it (`sandbox.backend = "podman"` or `--backend podman`); rootless, it also needs 65536 subordinate IDs for your account in `/etc/subuid` and `/etc/subgid`. bubblewrap stays the default and works without them | `humanitl sandbox backends` |
 | `curl` and `gpg` (recommended; the package is `gpg` or `gnupg` on Debian and Ubuntu, `gnupg2` on Fedora, `gpg2` on openSUSE, `gnupg` on Arch) | installing an agent in isolation (`humanitl agents install`): the download runs with this computer's `curl`, and a vendor's signature is checked with its `gpg`; without them the install is refused and names what is missing (`AGENT_021`), everything else works | `humanitl doctor`, line `agent_install` |
 | `nodejs` and `npm` (suggested) | installing an agent in isolation that its vendor ships as an npm package (pi, and Codex where you choose the vendor's installer): that install runs with this computer's `npm` and `node`; without them it is refused with `AGENT_021`, which names the install command of your system (`sudo apt install npm nodejs` on Debian and Ubuntu). Claude Code, OpenCode and the Antigravity CLI install without them | `humanitl doctor`, line `agent_install` |
 | `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` and a guest kernel (suggested) | the isolation level "Own kernel", a micro-VM with a guest kernel of its own (`sandbox.backend = "qemu"` or `--backend qemu`), only when you choose it. `/dev/kvm` must be readable and writable for you (`sudo usermod -aG kvm "$USER"`, then log in again); the guest kernel is by default the host's own, which must be readable and have virtiofs built in (`CONFIG_VIRTIO_FS=y`), otherwise `sandbox.qemu.kernel` names another one. `vhost-device-vsock` is packaged in Debian testing and unstable, not yet in Debian 13 or Ubuntu 24.04 | `humanitl sandbox backends`, `humanitl doctor` |
@@ -98,7 +97,7 @@ or one click in the app.
 The `.deb` declares bubblewrap, EGL and GLES 2 as dependencies, so apt installs
 them; the `.rpm` and the AUR package declare the same, for dnf, zypper and pacman. GTK 3 and GLib come in through the libraries of the app. The tray library
 and `libsecret-tools` are optional; the package recommends `libsecret-tools`,
-`podman`, `uidmap`, `curl` and `gpg`, never depends on them, and installs and runs with
+`curl` and `gpg`, never depends on them, and installs and runs with
 bubblewrap alone (`apt install --no-install-recommends` leaves them out). `nodejs` and
 `npm` it only suggests, so a plain install stays small; `sudo apt install npm nodejs`
 adds them when you choose an agent that needs them. The

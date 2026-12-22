@@ -162,7 +162,7 @@ pub const SHIM_CONTROL_STREAM_FD: &str = "--control-stream-fd";
 /// shim, PID 1 of the sandbox, ends it as on `SIGTERM`: `SIGTERM` to the
 /// agent, after [`crate::KILL_GRACE`] `SIGKILL` to everything. For a backend
 /// that starts the sandbox detached from the daemon, where bwrap's
-/// `--die-with-parent` has no counterpart (a container engine, HUM-292 P7).
+/// `--die-with-parent` has no counterpart (the kernel level, HUM-444).
 pub const SHIM_LIFELINE_FD: &str = "--lifeline-fd";
 
 /// The shim flag that names the agent's environment as a sealed memfd
@@ -178,8 +178,8 @@ pub const SHIM_ENV_FD: &str = "--env-fd";
 /// The shim flag that names the standard streams of the agent (HUM-433),
 /// followed by a descriptor number.
 ///
-/// A container engine does not hand its own standard streams to the
-/// container; the daemon's pseudo-terminal then travels as an inherited
+/// For a backend whose program does not hand its own standard streams to the
+/// sandbox: the daemon's pseudo-terminal then travels as an inherited
 /// descriptor, and the shim makes it 0, 1 and 2 before anything else of the
 /// start. Rendered only together with [`SHIM_CONTROLLING_TERMINAL`], at the
 /// daemon's own pseudo-terminal.

@@ -567,7 +567,13 @@ async fn set(ctx: &Context, key: &str, text: &str, project: bool) -> Result<u8, 
         return Err(Failure::new(group_key(&path)));
     }
     let value = parse_value(field, text).map_err(Failure::new)?;
-    check_value(field, &value).map_err(Failure::new)?;
+    check_value(field, &value).map_err(|found| {
+        let minimum = ctx
+            .config()
+            .map(|resolved| resolved.config.sandbox.min_isolation)
+            .unwrap_or_default();
+        Failure::new(humanitl_config::value::fix_above_minimum(found, minimum))
+    })?;
     // Eine eigene Option eines Agenten nimmt nur, was sein Adapter erklärt
     // (GitHub #199); dieselbe Prüfung wie `SetConfig` und der Start.
     humanitl_ipc::config_rpc::check_declared_option(&path, &value).map_err(Failure::new)?;

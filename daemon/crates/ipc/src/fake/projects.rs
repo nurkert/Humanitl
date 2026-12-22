@@ -181,6 +181,7 @@ fn proposal(
     );
     let built = crate::projects::proposal::build(&Inputs {
         resolved: &resolved,
+        removed: humanitl_sandbox::refuse_removed_level(&resolved).err(),
         locks: &humanitl_config::PolicyLocks::none(),
         plan: crate::projects::proposal::assumed_plan(config),
         backends: &backends,

@@ -15,7 +15,8 @@ import 'package:humanitl/l10n/l10n.dart';
 /// Das Backend des Systems, mit dem Namen seiner Zeile in `doctor`.
 const String _system = DoctorCheckId.sandboxTool;
 
-/// Ein zweites Backend derselben Stufe, eine Container-Engine.
+/// Ein erfundenes zweites Backend derselben Stufe: Die Karten kennen keinen
+/// Namen und zeigen, was der Dienst meldet.
 const String _engine = 'engine';
 
 /// Linux auf x86-64 ohne `/dev/kvm`: das Backend des Systems und die Engine

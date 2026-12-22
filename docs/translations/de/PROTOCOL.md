@@ -58,12 +58,16 @@ Erzeugter Code ist kein Quellcode (`docs/ARCHITECTURE.md` 4). Wer ihn von Hand �
 ## 4. Wie man den Vertrag ändert
 
 1. Nur additiv, mit der einen Ausnahme in Regel 2. Neue Felder bekommen die nächste freie Nummer, neue Enum-Werte die nächste freie Nummer, neue RPCs kommen ans Ende des Service.
-2. Feldnummern werden nie wiederverwendet. Ein entferntes Feld wird `reserved`, nie überschrieben. Dasselbe gilt für Enum-Werte. Sonst wird ein Feld nur mit einem Major-Sprung entfernt (Abschnitt 5), mit einer Ausnahme: ein Feld, das nachweislich kein Handler liest und kein Client setzt. Es zu entfernen bricht niemanden, weil nie etwas davon abhing; Nummer und Name werden `reserved`, und die Tabelle unten nennt es (HUM-089). `buf breaking` meldet eine solche Löschung trotzdem als `FIELD_NO_DELETE`. Unabhängig davon steht der Schritt in der CI weiter auf `continue-on-error`; wer das Flag entfernt, entscheidet das mit einem ADR, und dasselbe ADR legt fest, wie diese Ausnahme dann im Regelwerk steht. Weder das Flag noch eine niedrigere Kategorie folgt aus dieser Ausnahme.
+2. Feldnummern werden nie wiederverwendet. Ein entferntes Feld wird `reserved`, nie überschrieben. Dasselbe gilt für Enum-Werte. Sonst wird ein Feld nur mit einem Major-Sprung entfernt (Abschnitt 5), mit einer Ausnahme: ein Feld, das nachweislich kein Handler liest und kein Client setzt. Es zu entfernen bricht niemanden, weil nie etwas davon abhing; Nummer und Name werden `reserved`, und die Tabelle unten nennt es (HUM-089). Die zweite Ausnahme ist eine Fähigkeit, die eine ADR vor 1.0 als Ganzes entfernt (ADR-0031, #297): Ihre Felder gehen mit, wenn ein älterer Client eine festgelegte Antwort bekommt statt einer falschen. Ein `image_pull` einer älteren App kommt ohne Operation an und wird mit einer Momentaufnahme beantwortet wie `status`; ein gewähltes `podman` wird mit `SANDBOX_057` abgelehnt. Das Minor steigt, damit ein Client es erkennt. `buf breaking` meldet eine solche Löschung trotzdem als `FIELD_NO_DELETE`. Unabhängig davon steht der Schritt in der CI weiter auf `continue-on-error`; wer das Flag entfernt, entscheidet das mit einem ADR, und dasselbe ADR legt fest, wie diese Ausnahme dann im Regelwerk steht. Weder das Flag noch eine niedrigere Kategorie folgt aus dieser Ausnahme.
 
    | Nachricht | Nummer | Früher | Warum reserviert |
    |---|---|---|---|
    | `DecideRequest` | 3 | `allow_edited` als `HttpRequest` | Der Body reiste nur als `BodyRef`; ersetzt durch `EditedRequest` auf 7. |
    | `DecideRequest` | 6 | `acknowledge_findings` als `bool` | Nie gelesen, nie gesetzt; seit HUM-160 steht die Bestätigung als `repeated uint32 acknowledged_findings` auf 8 (HUM-089). |
+   | `SandboxRequest` | 11, 12 | `image_pull`, `cancel_image_pull` | Mit der Isolationsstufe entfernt, die Podman nutzte (#297). |
+   | `SandboxEvent` | 13, 14 | `image_pulled`, `image_pull_cancelled` | Die Antworten auf die beiden (#297). |
+   | `SandboxBackend` | 6 | `runtimes` als `repeated SandboxRuntime` | Nur diese Stufe hatte Laufzeiten (#297). |
+   | `MountMode` | 9 | `MOUNT_MODE_IMAGE` | Nur diese Stufe hatte ein Abbild als Wurzel (#297). |
 
 3. Jedes Enum hat `_UNSPECIFIED = 0` als ersten Wert, und jeder Wert trägt den Namen des Enums als Präfix in `SCREAMING_SNAKE_CASE`.
 4. IDs sind `string` mit UUID-Text, Zeitpunkte `google.protobuf.Timestamp`, Zeitspannen `google.protobuf.Duration`.
@@ -79,6 +83,7 @@ Erzeugter Code ist kein Quellcode (`docs/ARCHITECTURE.md` 4). Wer ihn von Hand �
 
 - Additive Änderung ⇒ Minor steigt. Ältere Clients arbeiten weiter; sie sehen die neuen Felder nicht.
 - Ein nachweislich totes Feld zu entfernen (Abschnitt 4, Regel 2) ist kein Bruch: Major und Minor bleiben, weil sich für keinen Client etwas ändert.
+- Eine ganze Fähigkeit nach der zweiten Ausnahme dieser Regel zu entfernen hebt das Minor.
 - Bruch ⇒ Major steigt, und das Paket heißt `humanitl.v2` in einem neuen Verzeichnis. `humanitl.v1` bleibt, bis niemand mehr danach fragt.
 - Ein Client mit kleinerer Major-Version verweigert die Verbindung und zeigt ein `Diagnostic` statt einer halb funktionierenden Oberfläche.
 

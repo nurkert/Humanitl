@@ -273,7 +273,9 @@ pub struct SandboxSection {
     /// Wählt die Konfiguration ein anderes Backend, lehnt der Start mit
     /// `SANDBOX_036` ab ([`crate::choose_backend`]). `bwrap` bleibt für
     /// bestehende Profile überall gültig und verlangt unter macOS nichts,
-    /// `podman` ist ein Name, `seatbelt` gilt nur unter macOS. Was wirklich
+    /// `seatbelt` gilt nur unter macOS. `podman`, die entfallene Stufe, liest
+    /// ein altes Profil weiter; der Start lehnt es mit `SANDBOX_057` ab
+    /// (GitHub #297). Was wirklich
     /// läuft, sagt immer [`crate::SandboxBackend::name`], nie dieses Feld.
     pub backend: String,
     /// Der Hostname in der Sandbox. Muss [`HOSTNAME`] sein.
@@ -1670,12 +1672,12 @@ impl SandboxProfile {
             return Err(range(format!("{where_}: name is empty")));
         }
         let backend = self.sandbox.backend.as_str();
-        // `podman` ist ein Name, den jedes Profil verlangen darf (HUM-431);
-        // ob er startet, sagt die Wahl beim Start, nicht das Profil.
+        // Die entfallene Stufe ist kein unbekannter Name (GitHub #297): Das
+        // Profil lädt, und die Wahl beim Start sagt, was stattdessen geht.
         let known = [
             crate::AUTO_BACKEND,
             crate::BWRAP_BACKEND,
-            crate::PODMAN_BACKEND,
+            crate::removed_level::REMOVED_BACKEND,
             crate::PLATFORM_BACKEND_NAME,
         ];
         if !known.contains(&backend) {
@@ -1684,11 +1686,10 @@ impl SandboxProfile {
                 other => format!(", \"{other}\""),
             };
             return Err(range(format!(
-                "{where_}: sandbox.backend = {:?}, this build knows \"{}\", \"{}\", \"{}\"{platform}",
+                "{where_}: sandbox.backend = {:?}, this build knows \"{}\", \"{}\"{platform}",
                 self.sandbox.backend,
                 crate::AUTO_BACKEND,
                 crate::BWRAP_BACKEND,
-                crate::PODMAN_BACKEND,
             )));
         }
         if self.sandbox.hostname != HOSTNAME {
@@ -2044,26 +2045,22 @@ name = "minimal"
         assert_eq!(err.code.as_str(), "CONFIG_003");
         // Der Text nennt jeden Wert, den dieser Build annimmt.
         let shown = format!("{err:?}");
-        for known in [
-            crate::AUTO_BACKEND,
-            "bwrap",
-            "podman",
-            crate::PLATFORM_BACKEND_NAME,
-        ] {
+        for known in [crate::AUTO_BACKEND, "bwrap", crate::PLATFORM_BACKEND_NAME] {
             assert!(shown.contains(known), "{known} is missing: {shown}");
         }
+        assert!(!shown.contains("podman"), "{shown}");
     }
 
     /// Bestehende Profile nennen `bwrap` und laufen weiter; `seatbelt` gilt
-    /// nur, wo es Seatbelt gibt (HUM-376); `podman` kennt jedes Profil
-    /// (HUM-431), ob es startet, entscheidet die Wahl beim Start.
+    /// nur, wo es Seatbelt gibt (HUM-376); `podman` aus einem
+    /// alten Profil lädt, und die Wahl beim Start lehnt es ab (GitHub #297).
     #[test]
     fn the_named_backends_are_the_ones_of_this_build() {
         let with =
             |name: &str| format!("version = 1\nname = \"x\"\n[sandbox]\nbackend = \"{name}\"\n");
         parse(&with("auto")).expect("auto is the default");
         parse(&with("bwrap")).expect("existing profiles keep working");
-        parse(&with("podman")).expect("a profile may require podman");
+        parse(&with("podman")).expect("an old profile still loads");
         assert_eq!(
             parse(&with("seatbelt")).is_ok(),
             cfg!(target_os = "macos"),

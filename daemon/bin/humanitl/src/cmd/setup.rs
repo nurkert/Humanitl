@@ -84,6 +84,9 @@ pub async fn run(ctx: &Context, args: &SetupArgs) -> Result<u8, Failure> {
                 return Ok(EXIT_OK);
             }
         }
+        if !walk {
+            refuse_unchosen(&status, args)?;
+        }
         status = onboarding(
             &mut client,
             v1::onboarding_request::Op::Reset(v1::onboarding_request::Reset {}),
@@ -290,7 +293,7 @@ async fn walk_screen(
             Exit::Cancel => break ended(&screen, EXIT_CANCELLED),
             Exit::Skip => {
                 let level = plan::today(&screen_status(&screen));
-                let done = match onboarding(&mut finisher, finish_op(level)).await {
+                let done = match onboarding(&mut finisher, finish_op(level, false)).await {
                     Ok(done) => done,
                     // Wie nach „Finish": Eine Stufe, die hier nicht startet,
                     // oder ein gesperrter Schlüssel bringt den Schritt der
@@ -310,7 +313,7 @@ async fn walk_screen(
                 ));
                 break EXIT_OK;
             }
-            Exit::Finish(level) => match onboarding(&mut finisher, finish_op(level)).await {
+            Exit::Finish(level) => match onboarding(&mut finisher, finish_op(level, true)).await {
                 Ok(done) => {
                     ask_agent_updates(&mut finisher, &done).await;
                     ready(ctx, &screen, &done);
@@ -357,10 +360,12 @@ fn screen_status(screen: &SetupScreen) -> v1::OnboardingStatus {
     screen.status().clone()
 }
 
-/// `finish` mit `level`.
-pub(crate) fn finish_op(level: MinIsolation) -> v1::onboarding_request::Op {
+/// `finish` mit `level`; `chosen`, wenn der Mensch diese Stufe gewählt hat und
+/// nicht der Client die heutige oder die empfohlene nimmt (GitHub #297).
+pub(crate) fn finish_op(level: MinIsolation, chosen: bool) -> v1::onboarding_request::Op {
     v1::onboarding_request::Op::Finish(v1::onboarding_request::Finish {
         level: plan::wire(level),
+        level_chosen: chosen,
     })
 }
 
@@ -601,6 +606,7 @@ async fn unattended(
     current: &BTreeMap<String, String>,
     args: &SetupArgs,
 ) -> Result<u8, Failure> {
+    refuse_unchosen(&status, args)?;
     let level = chosen_level(&status, args)?;
     let measured = onboarding(client, status_op(Some(level))).await?;
     // Vor jedem Schreiben: Eine Stufe, die hier nicht startet, endet mit
@@ -632,7 +638,7 @@ async fn unattended(
             .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?;
     }
     let results = install_all(ctx, chosen, &planned.installs).await;
-    let finished = onboarding(client, finish_op(level)).await;
+    let finished = onboarding(client, finish_op(level, by_hand(args))).await;
     let after = match &finished {
         Ok(done) => done.clone(),
         Err(_) => onboarding(client, status_op(Some(level)))
@@ -646,6 +652,25 @@ async fn unattended(
         Err(failure) => Ok(failure.exit.max(EXIT_USER)),
         Ok(_) if failed => Ok(EXIT_USER),
         Ok(_) => Ok(EXIT_OK),
+    }
+}
+
+/// Ob der Aufruf die Stufe selbst nennt; `--skip` lässt alles, wie es ist.
+const fn by_hand(args: &SetupArgs) -> bool {
+    args.level.is_some() && !args.skip
+}
+
+/// Lehnt einen Aufruf ohne gewählte Stufe ab, solange die Konfiguration die
+/// entfallene nennt (GitHub #297), vor jedem Schreiben: Ersetzen kann sie nur
+/// eine Wahl, und hier fragt niemand danach. Steht sie an einer Stelle, die
+/// `finish` nicht schreibt, etwa in der Umgebung des Dienstes, hilft auch
+/// `--level` nicht ([`plan::level_blocked`]).
+fn refuse_unchosen(status: &v1::OnboardingStatus, args: &SetupArgs) -> Result<(), Failure> {
+    match status.removed_level.as_ref().and_then(from_proto) {
+        Some(removed) if !by_hand(args) || plan::level_blocked(status) => {
+            Err(Failure::new(removed))
+        }
+        _ => Ok(()),
     }
 }
 

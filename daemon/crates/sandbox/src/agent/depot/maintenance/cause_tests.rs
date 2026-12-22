@@ -200,33 +200,6 @@ fn an_install_with_a_missing_host_program_is_refused_before_the_run() {
         .unwrap();
 }
 
-/// Review of GitHub #188: on a backend whose sandbox starts from an image,
-/// the same recipe on the same host is not refused. The run sees the
-/// image's `/usr`, not this computer's, so a program missing here proves
-/// nothing; the run itself names its cause if the image lacks it too.
-#[test]
-fn a_run_that_starts_from_an_image_is_not_refused_for_a_program_of_this_computer() {
-    let fixture = Fixture::new();
-    let run = prepared(&fixture, &NEEDY);
-    assert_eq!(
-        run.missing_host_programs(&search()),
-        ["no-such-program-188"],
-        "the control: this computer lacks it"
-    );
-    let from_image = search().seeing_host_system(false);
-    assert!(run.missing_host_programs(&from_image).is_empty());
-    run.check_host_programs_with(&from_image, Some(PackageManager::Apt.into()))
-        .unwrap();
-    // `gpg` is the daemon's program and is checked whatever the sandbox
-    // starts from.
-    let signed = prepared(&fixture, &SIGNED_ONLY).with_gpg(None);
-    let found = signed
-        .check_host_programs_with(&from_image, Some(PackageManager::Apt.into()))
-        .unwrap_err();
-    assert_eq!(found.code, AGENT_021, "{}", found.why);
-    assert!(found.why.contains("missing: gpg;"), "{}", found.why);
-}
-
 /// A signed recipe needs the host's `gpg`, which the daemon runs: without
 /// it the install is refused before the run, not after the download.
 #[test]

@@ -416,40 +416,30 @@ void main() {
   });
 
   // HUM-432, HUM-440, HUM-449: Der Fake spielt den Stand nach HUM-449: das
-  // Backend des Systems gewählt und verfügbar, Podman zugelassen und
-  // verfügbar mit `crun`, das VM-Backend der Kernel-Stufe zugelassen und
-  // verfügbar, also eine Wahl.
-  test('sandboxBackends lists the system backend, podman and an admitted VM '
-      'backend of the kernel level', () async {
+  // Backend des Systems gewählt und verfügbar, das VM-Backend der
+  // Kernel-Stufe zugelassen und verfügbar, also eine Wahl.
+  test('sandboxBackends lists the system backend and an admitted VM backend '
+      'of the kernel level', () async {
     final FakeDaemonClient client = FakeDaemonClient();
     final SandboxBackendList list = await client.sandboxBackends();
     expect(client.sandboxBackendsCalls, 1);
     expect(list.minIsolation, IsolationLevel.policy);
     expect(list.backends.map((b) => b.name), <String>[
       DoctorCheckId.sandboxTool,
-      'podman',
-      'qemu',
+      FakeSandboxBackends.kernelBackendName,
     ]);
     expect(
       list.backends.where((b) => b.selected).single.name,
       DoctorCheckId.sandboxTool,
     );
-    // Alle drei sind zugelassen, also alle drei eine Wahl.
+    // Beide sind zugelassen, also beide eine Wahl.
     expect(list.offered.map((b) => b.name), list.backends.map((b) => b.name));
-    final SandboxBackendInfo podman = list.backends[1];
-    expect(podman.available, isTrue);
-    expect(podman.admitted, isTrue);
-    expect(podman.diagnostics, isEmpty);
-    final SandboxRuntimeInfo crun = podman.runtimes.single;
-    expect(crun.isolation, IsolationLevel.namespaces);
-    expect(crun.available && crun.selected, isTrue);
     final SandboxBackendInfo kernel = list.backends.last;
     expect(kernel.isolation, IsolationLevel.kernel);
     expect(kernel.name, FakeSandboxBackends.kernelBackendName);
     expect(kernel.available && kernel.admitted, isTrue);
     expect(kernel.selected, isFalse);
     expect(kernel.diagnostics, isEmpty);
-    expect(kernel.runtimes, isEmpty);
 
     client.sandboxBackendsFailure = const Diagnostic(
       code: 'IPC_006',
@@ -467,16 +457,18 @@ void main() {
     final FakeDaemonClient client = FakeDaemonClient();
     SandboxStatus? last;
     await for (final SandboxUpdate update in client.startSandbox(
-      backend: 'podman',
+      backend: FakeSandboxBackends.kernelBackendName,
     )) {
       if (update is SandboxUpdateStatus) {
         last = update.status;
       }
     }
-    expect(client.startBackends, <String?>['podman']);
+    expect(client.startBackends, <String?>[
+      FakeSandboxBackends.kernelBackendName,
+    ]);
     expect(last?.state, SandboxState.running);
-    expect(last?.backend, 'podman');
-    expect(last?.isolationLevel, IsolationLevel.namespaces);
+    expect(last?.backend, FakeSandboxBackends.kernelBackendName);
+    expect(last?.isolationLevel, IsolationLevel.kernel);
 
     final FakeDaemonClient plain = FakeDaemonClient();
     await plain.startSandbox().drain<void>();

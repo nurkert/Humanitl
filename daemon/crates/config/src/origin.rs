@@ -296,6 +296,21 @@ pub struct Resolved {
     /// #144): Umgebung und Kommandozeile sind Hinweise, und
     /// [`visible_level`] zeigt die Ebene darunter.
     pub beneath: BTreeMap<String, Origin>,
+    /// Ein Rest der entfallenen Isolationsstufe (GitHub #297), der eine Stufe
+    /// verlangte und nicht nur einstellte (GitHub #297). Der Start hält daran
+    /// an (`SANDBOX_057`), solange niemand `sandbox.backend` gewählt hat;
+    /// `None` ohne einen solchen Rest.
+    pub removed_runtime: Option<RemovedRuntime>,
+}
+
+/// Eine Laufzeit der entfallenen Isolationsstufe, die eine Ebene noch
+/// verlangt ([`Resolved::removed_runtime`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovedRuntime {
+    /// Die Ebene, in der sie steht.
+    pub origin: Origin,
+    /// Ob sie einen eigenen Gastkern verlangte.
+    pub own_kernel: bool,
 }
 
 impl Resolved {

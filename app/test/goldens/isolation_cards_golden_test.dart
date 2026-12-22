@@ -23,10 +23,6 @@ import '../harness/fixed_now.dart';
 import '../harness/fresh_machine.dart';
 import 'support/golden_variants.dart';
 
-/// Das zweite Backend der Namensräume aus der Liste des Fakes.
-final SandboxBackendInfo _engine =
-    FakeSandboxBackends.defaultSandboxBackends.backends[1];
-
 /// Linux auf x86-64 ohne `/dev/kvm`, wie `SandboxBackends` es meldet.
 final SandboxBackendList _withoutKvm = SandboxBackendList(
   minIsolation: IsolationLevel.policy,
@@ -38,8 +34,6 @@ final SandboxBackendList _withoutKvm = SandboxBackendList(
       available: true,
       selected: true,
     ),
-    // Die Container-Engine, wie der Fake sie meldet.
-    _engine,
     FakeSandboxBackends.kernelBackendUnavailable,
   ],
 );

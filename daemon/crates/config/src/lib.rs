@@ -89,8 +89,8 @@ pub mod value;
 pub mod write_check;
 
 pub use crate::validate::{
-    HostResources, image_names_registry, image_pinned_by_digest, loader_variable_refused,
-    nameserver_address, nameserver_refused, resources_within_host, test_ca_is_absolute,
+    HostResources, loader_variable_refused, nameserver_address, nameserver_refused,
+    resources_within_host, test_ca_is_absolute,
 };
 
 pub use crate::agents::{
@@ -106,12 +106,13 @@ pub use crate::load::{
 pub use crate::model::{
     AgentBriefing, AgentRef, AskMode, AuditConfig, Config, DetachKeys, EgressConfig, Experimental,
     FindingsConfig, HoldConfig, IpPreference, Language, Limits, LlmCloud, LlmConfig, LlmServer,
-    MinIsolation, OnClose, PodmanConfig, PodmanRootfs, PodmanRuntime, ProxyResolve,
-    PseudonymConfig, QemuConfig, RecorderConfig, ResolverConfig, SandboxBackendName, SandboxMode,
-    SandboxRef, StatusField, StatusLine, TerminalConfig, Theme, TlsConfig, UiConfig, UpdateConfig,
-    WorkMode,
+    MinIsolation, OnClose, ProxyResolve, PseudonymConfig, QemuConfig, RecorderConfig,
+    ResolverConfig, SandboxBackendName, SandboxMode, SandboxRef, StatusField, StatusLine,
+    TerminalConfig, Theme, TlsConfig, UiConfig, UpdateConfig, WorkMode,
 };
-pub use crate::origin::{Origin, Resolved, SESSION_SETTING_KEYS, SettingLevel, visible_level};
+pub use crate::origin::{
+    Origin, RemovedRuntime, Resolved, SESSION_SETTING_KEYS, SettingLevel, visible_level,
+};
 pub use crate::paths::{
     APP_DIR, DIR_MODE, DataLocation, FILE_MODE, MAC_APP_DIR, Paths, RuntimeDir,
 };

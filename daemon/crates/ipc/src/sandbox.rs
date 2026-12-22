@@ -64,10 +64,9 @@
 //! `REPORT_TIMEOUT` (5 s), bis ein ausbleibender Bericht als ausgeblieben
 //! gilt, plus `KILL_GRACE` (5 s), die `terminate` nach dem `SIGKILL` auf das
 //! Einsammeln wartet — zusammen **bis zu 10 s**. Beendet ein Dienstverwalter
-//! oder eine Container-Engine die Sandbox, kommen die Fristen ihrer Befehle
-//! hinzu, als Budget und nicht als Schranke (`docs/SECURITY.md` Abschnitt 4:
-//! 40 s auf der Kernel-Stufe, etwa 95 s mit einer Container-Engine): Ein Befehl, der über
-//! seine Frist hängt, wird danach ohne Grenze abgewartet. Ohne belegtes Ende
+//! die Sandbox, kommen die Fristen seiner Befehle hinzu, als Budget und nicht
+//! als Schranke (`docs/SECURITY.md` Abschnitt 4: 40 s auf der Kernel-Stufe):
+//! Ein Befehl, der über seine Frist hängt, wird danach ohne Grenze abgewartet. Ohne belegtes Ende
 //! bleibt die Sandbox registriert
 //! (`kill_verdict`).
 //!
@@ -688,7 +687,7 @@ struct Inner {
     /// session (HUM-277). Set by [`Inner::apply_session`], cleared when the
     /// next start takes its claim. A `Plan` answers from the slot only while
     /// this is set and that session still holds claim or handle; otherwise it
-    /// resolves the configuration afresh ([`Inner::plan_config`]).
+    /// resolves the configuration afresh ([`Inner::plan_config_with`]).
     session_config: std::sync::atomic::AtomicBool,
     /// Counts every change of who holds the sandbox and which configuration
     /// is published: claim, release, publication, handle set and cleared
@@ -759,9 +758,6 @@ struct Inner {
     backend: Option<Backend>,
     /// Wie das Terminal reist ([`SandboxPorts::terminal`]).
     terminal: TerminalTransport,
-    /// Die Ziehen eines Abbilds, die gerade laufen, nach ihrer Kennung
-    /// (HUM-457); `cancel_image_pull` bricht über sie ab.
-    image_pulls: crate::image_pulls::ImagePulls,
     /// Das Projekt des letzten Starts im Register (HUM-532); `Projects.list`
     /// nennt daran die laufende Sitzung und wartende Änderungen.
     project: Mutex<Option<humanitl_core::ProjectId>>,
@@ -1001,7 +997,6 @@ impl SandboxService {
                 disposable: Mutex::new(None),
                 backend: ports.backend,
                 terminal: ports.terminal,
-                image_pulls: crate::image_pulls::ImagePulls::default(),
                 project: Mutex::new(None),
                 depot_agents: ports
                     .depot_agents
@@ -1085,7 +1080,7 @@ impl SandboxService {
     /// Plan). Blockierend: liest Konfiguration und Profil.
     ///
     /// Dieselbe Auflösung wie der Schnappschuss eines `Plan`
-    /// (`Inner::plan_config`): Projekt-Profil des Ordners, Profil der
+    /// (`Inner::plan_config_with`): Projekt-Profil des Ordners, Profil der
     /// Sitzung und `Plan.backend`, und während eine Sitzung läuft deren
     /// Konfiguration. Der Wunsch wird wie dort geprüft, aber nicht gemerkt.
     /// Ein Sandbox-Profil, das sich nicht lesen lässt, verlangt kein Backend,
@@ -1318,23 +1313,6 @@ impl SandboxService {
             Some(Op::DiscardChanges(request)) => {
                 tokio::task::spawn_blocking(move || inner.discard_changes(&request, &tx));
             }
-            // Ziehen heisst: ein Programm starten und bis zu einer halben
-            // Stunde warten (HUM-439).
-            //
-            // Angemeldet wird das Ziehen hier, bevor die Antwort auf den Aufruf
-            // hinausgeht (HUM-457): Ein Client, der erst nach dieser Antwort
-            // abbricht, wie die Kommandozeile, findet es dann sicher unter
-            // seiner Kennung.
-            Some(Op::ImagePull(request)) => {
-                match crate::validate::pull_id(&request.pull_id)
-                    .and_then(|id| inner.image_pulls.register(id))
-                {
-                    Ok(slot) => Inner::spawn_image_pull(inner, request, slot, tx),
-                    Err(diagnostic) => {
-                        let _ = tx.try_send(diagnostic_event(&diagnostic));
-                    }
-                }
-            }
             // Die Konfiguration eines Starts auflösen, ohne etwas gelten zu
             // lassen (HUM-516): Dateien lesen, also auf einen eigenen Faden.
             // Erst der zuletzt benutzte Agent wie beim Start (GitHub #214):
@@ -1363,14 +1341,6 @@ impl SandboxService {
             Some(Op::AcknowledgeCloudInference(request)) => {
                 tokio::task::spawn_blocking(move || {
                     let _ = tx.blocking_send(crate::cloud::acknowledge(&inner.paths, &request));
-                });
-            }
-            // Der Abbruch wartet auf das Ende des Ziehens, nicht auf einen
-            // Faden: Das Ziehen läuft auf seinem eigenen (HUM-457).
-            Some(Op::CancelImagePull(request)) => {
-                tokio::spawn(async move {
-                    let event = inner.cancel_image_pull(&request).await;
-                    let _ = tx.send(event).await;
                 });
             }
             // `Sandbox{status}` ohne laufende Sandbox: aufgelöst ohne
@@ -1494,126 +1464,26 @@ impl Inner {
         &self,
         plan: &v1::sandbox_request::Plan,
     ) -> Result<(humanitl_config::SandboxRef, String), Diagnostic> {
-        self.plan_sandbox_with(plan, ProfileRead::Tolerant, Ok(&NO_PROJECT))
-    }
-
-    /// [`Inner::plan_sandbox`] mit der Wahl, was ein Sandbox-Profil heißt,
-    /// das sich nicht lesen lässt: [`ProfileRead::Tolerant`] verlangt dann
-    /// kein Backend, [`ProfileRead::Strict`] gibt seinen Befund zurück, wie
-    /// der Start ihn gäbe (HUM-500, für das Ziehen). `choice` ist die
-    /// gespeicherte Projektwahl des Ordners ([`Inner::plan_project_choice`],
-    /// HUM-567); eine, die nicht lud, ist der Befund.
-    fn plan_sandbox_with(
-        &self,
-        plan: &v1::sandbox_request::Plan,
-        read: ProfileRead,
-        choice: ChoiceLoad<'_>,
-    ) -> Result<(humanitl_config::SandboxRef, String), Diagnostic> {
         self.consistent_with(
             plan,
-            choice,
+            Ok(&NO_PROJECT),
             |config, refused| {
-                if let Some(found) = refused {
+                // Die entfallene Stufe hält die Liste nicht auf: Sie ist der
+                // Weg, eine andere zu wählen (GitHub #297).
+                if let Some(found) = refused
+                    && found.code != codes::SANDBOX_057
+                {
                     return Err(found.clone());
                 }
                 let wish = self.plan_choice(config, plan)?;
                 let name = self.profile_name(config, &self.staged(&wish), plan);
-                let profile_backend = match (self.profile_backend(&name), read) {
-                    (Ok(backend), _) => backend,
-                    (Err(found), ProfileRead::Strict) => return Err(found),
-                    (Err(_), ProfileRead::Tolerant) => humanitl_sandbox::AUTO_BACKEND.to_owned(),
-                };
+                let profile_backend = self
+                    .profile_backend(&name)
+                    .unwrap_or_else(|_| humanitl_sandbox::AUTO_BACKEND.to_owned());
                 Ok((config.sandbox.clone(), profile_backend))
             },
             drop,
         )
-    }
-
-    /// Der Plan eines Ziehens (HUM-567): Ein Ordner darin wählt Projekt-Profil
-    /// und gespeicherte Projektwahl wie beim Start, und ein Ordner, den der
-    /// Start ablehnt, hält auch das Ziehen auf (`SANDBOX_006`): Ein Ziehen
-    /// für einen anderen Ordner träfe den Start nicht.
-    ///
-    /// Eine Ausnahme: Ein Ordner, der nur das aktuelle Verzeichnis des
-    /// Aufrufers ist (`WorkDirSource::CurrentDir`), etwa das
-    /// Heimatverzeichnis selbst, wählt kein Projekt. Die Kommandozeile
-    /// schickt den Ordner, in dem `humanitl run` desselben Aufrufs startete,
-    /// auch wenn niemand ihn genannt hat; ein Ziehen aus einem beliebigen
-    /// Verzeichnis nimmt dann den eingestellten Ordner wie ohne Ordner, wie
-    /// vor HUM-567. Blockierend: liest Konfiguration und Ordner.
-    ///
-    /// # Errors
-    ///
-    /// `SANDBOX_006` für einen genannten Ordner, den der Start ablehnt.
-    fn pull_plan(
-        &self,
-        mut plan: v1::sandbox_request::Plan,
-    ) -> Result<v1::sandbox_request::Plan, Diagnostic> {
-        let dir = plan.work_dir.trim();
-        if dir.is_empty() {
-            return Ok(plan);
-        }
-        let from = crate::work_dir::source_from_proto(plan.work_dir_source.as_ref());
-        let configured = self.resolver.stored_work_dir();
-        match crate::work_dir::check_requested(
-            &self.paths,
-            configured.as_deref(),
-            Path::new(dir),
-            &from,
-        ) {
-            Ok(_) => Ok(plan),
-            Err(_) if matches!(from, humanitl_sandbox::WorkDirSource::CurrentDir) => {
-                plan.work_dir.clear();
-                plan.work_dir_source = None;
-                Ok(plan)
-            }
-            Err(refused) => Err(refused),
-        }
-    }
-
-    /// Das Backend eines Ziehens (HUM-439, HUM-500).
-    ///
-    /// Das gesetzte ([`SandboxPorts::backend`], nur die Escape-Suite und
-    /// Tests), sonst das, das ein Start bekäme: mit `plan` dieselbe Auflösung
-    /// wie [`Inner::plan_sandbox`] samt `Plan.backend`, `Plan.cli_overrides`,
-    /// der gespeicherten Projektwahl `choice` (HUM-567), Untergrenze,
-    /// Zulassung und der Anforderung des Sandbox-Profils; ohne Plan
-    /// `sandbox.backend` der Konfiguration auf der Platte, wie vor HUM-500.
-    /// Gesucht wird wie beim Start über [`Backend::detect`], ohne Rückfall:
-    /// Was die Suche ablehnt, zieht nicht.
-    ///
-    /// # Errors
-    ///
-    /// Die Befunde des Plans (`CONFIG_003` für ein Backend, das das Schema
-    /// nicht kennt), des Sandbox-Profils (`CONFIG_001`, `CONFIG_003`), der Wahl (`SANDBOX_035`, `SANDBOX_036`, `SANDBOX_048`)
-    /// und der Suche.
-    fn pull_backend(
-        &self,
-        plan: Option<&v1::sandbox_request::Plan>,
-        choice: ChoiceLoad<'_>,
-    ) -> Result<Backend, Diagnostic> {
-        if let Some(given) = &self.backend {
-            return Ok(given.clone());
-        }
-        let (sandbox, profile_backend) = match plan {
-            // Ein Sandbox-Profil, das sich nicht lesen lässt, hält das
-            // Ziehen auf wie den Start: Seine Anforderung an das Backend ist
-            // unbekannt, und ein Ziehen mit einem anderen Backend träfe den
-            // Start nicht.
-            Some(plan) => self.plan_sandbox_with(plan, ProfileRead::Strict, choice)?,
-            // Wie eine Vorschau: die Konfiguration, wie sie jetzt auf der
-            // Platte steht, damit ein eben gesetztes Abbild ohne Neustart
-            // gilt.
-            None => (
-                self.plan_config(&v1::sandbox_request::Plan::default())
-                    .0
-                    .sandbox
-                    .clone(),
-                humanitl_sandbox::AUTO_BACKEND.to_owned(),
-            ),
-        };
-        let choice = humanitl_sandbox::choose_backend(&sandbox, &profile_backend)?;
-        Backend::detect(choice.name, self.paths.clone(), &sandbox)
     }
 
     /// The configuration a `Plan` or `Argv` answers from, taken once
@@ -1643,13 +1513,11 @@ impl Inner {
     /// diagnostic when the plan asked for a session profile, a backend or
     /// session values (`CONFIG_001` for a profile that does not exist,
     /// `CONFIG_003` for a backend the schema does not know or a path a
-    /// session may not set), otherwise the start reports it itself.
-    fn plan_config(&self, plan: &v1::sandbox_request::Plan) -> (Arc<Config>, Option<Diagnostic>) {
-        self.plan_config_with(plan, Ok(&NO_PROJECT))
-    }
-
-    /// [`Inner::plan_config`] with the saved project choice of the plan's
-    /// folder as the layer above the project profile and below the session
+    /// session may not set), otherwise the start reports it itself. A
+    /// configuration that still names the removed isolation level is
+    /// `SANDBOX_057` (GitHub #297).
+    ///
+    /// `choice` is the saved project choice of the plan's folder, the layer above the project profile and below the session
     /// values, as the start resolves it (HUM-559,
     /// [`Inner::plan_project_choice`]). A choice that did not load
     /// (`CONFIG_024`) is the diagnostic of the plan, as it stops the start;
@@ -1692,7 +1560,11 @@ impl Inner {
                 // Der Agent, den der Start nähme (GitHub #214): Vorschau und
                 // Start nennen denselben.
                 self.pick_default_agent(&mut now, last_used);
-                (Arc::new(now.config), unloaded)
+                // Die entfallene Stufe lehnt schon der Plan ab wie der Start
+                // (GitHub #297), auch ein Rest von ihr neben `auto`.
+                let refused =
+                    unloaded.or_else(|| humanitl_sandbox::refuse_removed_level(&now).err());
+                (Arc::new(now.config), refused)
             }
             Err(diagnostic) => {
                 tracing::debug!(
@@ -2135,47 +2007,6 @@ impl Inner {
             }
             Ok(_) | Err(_) => Vec::new(),
         }
-    }
-
-    /// `image_pull` (HUM-567): erst der Ordner des Plans
-    /// ([`Inner::pull_plan`], Dateien, also auf einem eigenen Faden), dann
-    /// die gespeicherte Projektwahl des Ordners wie beim Start
-    /// ([`Inner::plan_project_choice`]), dann das Ziehen auf einem eigenen
-    /// Faden ([`Inner::image_pull`]). Ein Ordner, den der Start ablehnt, ist
-    /// der Befund, und nichts wird gezogen.
-    fn spawn_image_pull(
-        inner: Arc<Self>,
-        mut request: v1::sandbox_request::ImagePull,
-        slot: crate::image_pulls::PullSlot,
-        tx: mpsc::Sender<v1::SandboxEvent>,
-    ) {
-        tokio::spawn(async move {
-            if let Some(plan) = request.plan.take() {
-                let folder_check = Arc::clone(&inner);
-                let Ok(checked) =
-                    tokio::task::spawn_blocking(move || folder_check.pull_plan(plan)).await
-                else {
-                    return;
-                };
-                match checked {
-                    Ok(plan) => request.plan = Some(plan),
-                    Err(refused) => {
-                        drop(slot);
-                        let _ = tx.send(diagnostic_event(&refused)).await;
-                        return;
-                    }
-                }
-            }
-            let loaded = match request.plan.as_ref() {
-                Some(plan) => inner.plan_project_choice(plan).await,
-                None => Ok(PlanProject::default()),
-            };
-            let _ = tokio::task::spawn_blocking(move || {
-                let choice = loaded.as_ref();
-                inner.image_pull(&request, choice, slot, &tx);
-            })
-            .await;
-        });
     }
 
     /// `argv` und `argv_plan` (HUM-567): erst die gespeicherte Projektwahl
@@ -3009,19 +2840,7 @@ impl Inner {
             return;
         };
         let report = Arc::clone(&handle);
-        let settle = Arc::clone(&handle);
         let waited = tokio::task::spawn_blocking(move || handle.wait()).await;
-        // Endete der Client ohne Stopp, entfernt das Backend einen Container
-        // danach selbst (HUM-452). Was dabei scheiterte, gehört vor den
-        // Exit-Code, damit ein Client, der beim Exit aufhört zu lesen, es hat.
-        let settled = tokio::task::spawn_blocking(move || {
-            let _ = settle.wait_teardown();
-            teardown_findings(&settle)
-        })
-        .await;
-        for finding in settled.iter().flatten() {
-            let _ = tx.send(diagnostic_event(finding)).await;
-        }
         let code = match waited {
             Ok(Ok(status)) => exit_code_of(status),
             Ok(Err(diagnostic)) => {
@@ -3188,7 +3007,7 @@ impl Inner {
     ///
     /// Zuerst geht sofort ein `SIGKILL` an den gestarteten Prozess
     /// ([`SandboxHandle::kill_now`]), ohne zu warten und ohne Befehl an einen
-    /// Dienstverwalter oder eine Engine: Das blockiert die Ereignisschleife
+    /// Dienstverwalter: Das blockiert die Ereignisschleife
     /// nicht. Das begrenzte Beenden über das Backend und das Warten auf das
     /// Ende laufen danach auf einem eigenen Faden ([`end_after_failed_check`]).
     ///
@@ -3219,8 +3038,8 @@ impl Inner {
         let waiting = Arc::clone(&handle);
         let ended = tokio::task::spawn_blocking(move || end_after_failed_check(&waiting)).await;
         let confirmed = match ended {
-            Ok((confirmed, findings)) => {
-                teardown.extend(findings);
+            Ok((confirmed, finding)) => {
+                teardown.extend(finding);
                 confirmed
             }
             Err(second) => {
@@ -3299,7 +3118,9 @@ impl Inner {
         if let Some(handle) = self.running_handle() {
             // Ohne Gnadenfrist und nur einmal gewartet; siehe
             // [`end_after_failed_check`].
-            (confirmed, teardown) = end_after_failed_check(&handle);
+            let (ended, finding) = end_after_failed_check(&handle);
+            confirmed = ended;
+            teardown.extend(finding);
         }
         // „stopped" und das Räumen von `running` nur nach einem belegten
         // Ende. Ohne Beleg bleibt der Griff stehen: Ein neuer Start wäre
@@ -3399,9 +3220,9 @@ impl Inner {
         let stopped = self.stopped_line();
         self.clear_running();
         match &ended {
-            Ok(farewell) => {
-                for event in farewell.events() {
-                    let _ = tx.send(event).await;
+            Ok(finding) => {
+                if let Some(finding) = finding {
+                    let _ = tx.send(diagnostic_event(finding)).await;
                 }
             }
             // Ein Faden, der nicht zurückkam, ist derselbe Befund wie überall
@@ -3433,12 +3254,10 @@ impl Inner {
         // zweite Griff kostet nichts und deckt jeden anderen Aufrufer.
         self.leaving
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        // Die Warnungen der Engine stehen schon im Protokoll
-        // ([`teardown_findings`]); einen Strom gibt es hier nicht.
         let ended = self.running_handle().and_then(|handle| {
             let ended = farewell(&handle);
             self.clear_running();
-            ended.finding
+            ended
         });
         // Die obere Schicht liegt im Arbeitsspeicher und gehört zu diesem
         // Daemon; mit ihm geht sie (HUM-350). Die Aufzeichnung sagt es.
@@ -3778,7 +3597,6 @@ impl Inner {
             Ok(guard) => guard,
             Err(diagnostic) => {
                 let _ = handle.kill();
-                let _ = teardown_findings(&handle);
                 self.clear_running();
                 if let Err((layer, failed)) = layer.discard() {
                     tracing::warn!(
@@ -3965,90 +3783,6 @@ impl Inner {
                 work: layer.join("work"),
             }
         })
-    }
-
-    /// `Op::ImagePull`: zieht ein Abbild auf ausdrücklichen Wunsch (HUM-439).
-    ///
-    /// Das Backend ist das eines Starts mit `ImagePull.plan`
-    /// ([`Inner::pull_backend`], HUM-500), samt der gespeicherten
-    /// Projektwahl `choice` des Ordners (HUM-567): Vor der Zulassung der
-    /// Container-Engine lehnt das mit `SANDBOX_048` ab, und es wird nichts
-    /// gezogen. Ein Start zieht nie;
-    /// nur diese Operation tut es, und das Netz nutzt dabei die Engine
-    /// selbst, nicht der Proxy.
-    ///
-    /// Mit `pull_id` ist das Ziehen abbrechbar (HUM-457): Es steht unter
-    /// seiner Kennung in [`crate::image_pulls::ImagePulls`], von der Anmeldung
-    /// in [`SandboxService::stream`] an, bis es zurückkehrt (`slot`).
-    fn image_pull(
-        &self,
-        request: &v1::sandbox_request::ImagePull,
-        choice: ChoiceLoad<'_>,
-        slot: crate::image_pulls::PullSlot,
-        tx: &mpsc::Sender<v1::SandboxEvent>,
-    ) {
-        let backend = self.pull_backend(request.plan.as_ref(), choice);
-        let pulled =
-            backend.and_then(|backend| backend.pull_image(&request.reference, slot.cancel()));
-        // Erst jetzt ist das Ziehen zu Ende; ein wartender Abbruch erfährt es
-        // hier und antwortet.
-        drop(slot);
-        let event = match pulled {
-            Ok(pulled) => {
-                tracing::info!(
-                    reference = %pulled.reference,
-                    digest = %pulled.digest,
-                    "an image was pulled on request, directly and not through the proxy"
-                );
-                v1::SandboxEvent {
-                    event: Some(v1::sandbox_event::Event::ImagePulled(
-                        v1::sandbox_event::ImagePulled {
-                            reference: pulled.reference,
-                            digest: pulled.digest,
-                            image_id: pulled.id,
-                        },
-                    )),
-                }
-            }
-            Err(diagnostic) => diagnostic_event(&diagnostic),
-        };
-        let _ = tx.blocking_send(event);
-    }
-
-    /// `Op::CancelImagePull`: bricht das Ziehen mit dieser Kennung ab und
-    /// antwortet, wenn es zu Ende ist (HUM-457). `cancelled = true` nur, wenn
-    /// der Adapter die Engine wirklich unterbrochen hat; läuft unter der
-    /// Kennung keines, oder endete es von selbst, ist die Antwort
-    /// `cancelled = false`, kein Befund ([`crate::image_pulls`]).
-    async fn cancel_image_pull(
-        &self,
-        request: &v1::sandbox_request::CancelImagePull,
-    ) -> v1::SandboxEvent {
-        let id = match crate::validate::cancel_pull_id(&request.pull_id) {
-            Ok(id) => id,
-            Err(diagnostic) => return diagnostic_event(&diagnostic),
-        };
-        match self
-            .image_pulls
-            .cancel(id, crate::image_pulls::CANCEL_WAIT)
-            .await
-        {
-            Ok(interrupted) => {
-                match interrupted {
-                    Some(0) => {
-                        tracing::info!(pull_id = %id, "an image pull was cancelled on request");
-                    }
-                    Some(alive) => tracing::warn!(
-                        pull_id = %id,
-                        alive,
-                        "an image pull was cancelled, but processes of it still ran"
-                    ),
-                    None => {}
-                }
-                image_pull_cancelled_event(interrupted)
-            }
-            Err(diagnostic) => diagnostic_event(&diagnostic),
-        }
     }
 
     /// `Op::Changes`: die wartenden Änderungen einer Wegwerf-Sandbox
@@ -5554,16 +5288,6 @@ fn with_launcher(config: &Config, launcher: &[OsString], command: Vec<OsString>)
     launcher.iter().cloned().chain(command).collect()
 }
 
-/// Was ein Sandbox-Profil, das sich nicht lesen lässt, beim Auflösen eines
-/// Plans heißt ([`Inner::plan_sandbox_with`], HUM-500).
-#[derive(Clone, Copy, Debug)]
-enum ProfileRead {
-    /// Es verlangt kein Backend: die Liste der Backends.
-    Tolerant,
-    /// Sein Befund gilt, wie beim Start: das Ziehen eines Abbilds.
-    Strict,
-}
-
 /// Prüft ein gesetztes Backend gegen die Wahl aus `sandbox.backend`
 /// (HUM-435, [`SandboxPorts::backend`]).
 ///
@@ -5802,7 +5526,6 @@ fn mount_of_row(row: &PolicyRow) -> v1::Mount {
         PolicyMode::Symlink => v1::MountMode::Symlink,
         PolicyMode::Proc => v1::MountMode::Proc,
         PolicyMode::Dev => v1::MountMode::Dev,
-        PolicyMode::Image => v1::MountMode::Image,
     };
     let origin = match row.origin {
         PolicyOrigin::Profile => v1::ValueOrigin::Profile,
@@ -6024,7 +5747,7 @@ fn llm_authority(config: &Config) -> Option<String> {
 ///
 /// Blockierend: `terminate` wartet auf das Einsammeln durch den Faden, der die
 /// Sandbox gestartet hat.
-fn farewell(handle: &SandboxHandle) -> Farewell {
+fn farewell(handle: &SandboxHandle) -> Option<Diagnostic> {
     let started = Instant::now();
     let ended = handle.terminate(KILL_GRACE);
     // `u64` und nicht `u128`: `tracing` kennt keinen `u128` und schriebe die
@@ -6033,49 +5756,7 @@ fn farewell(handle: &SandboxHandle) -> Farewell {
     let took = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let alive = (!ended.ended()).then(|| handle.process_alive()).flatten();
     log_farewell(handle.id, handle.pid, ended, took, alive);
-    Farewell {
-        finding: farewell_finding(handle.id, handle.pid, ended, took, alive),
-        teardown: teardown_findings(handle),
-    }
-}
-
-/// Was ein Abschied zu sagen hat: der Befund zum Beenden selbst
-/// (`SANDBOX_029`) und die Warnungen der Engine zu einem Container, der
-/// womöglich geblieben ist (`SANDBOX_041`, HUM-433).
-#[derive(Debug, Default)]
-struct Farewell {
-    finding: Option<Diagnostic>,
-    teardown: Vec<Diagnostic>,
-}
-
-impl Farewell {
-    /// Die Ereignisse für den Strom: erst der Befund zum Beenden, dann die
-    /// Warnungen der Engine.
-    fn events(&self) -> Vec<v1::SandboxEvent> {
-        self.finding
-            .iter()
-            .chain(&self.teardown)
-            .map(diagnostic_event)
-            .collect()
-    }
-}
-
-/// Nimmt die Warnungen, die das Beenden über eine Container-Engine
-/// hinterließ (HUM-433), auch das Entfernen nach einem Ende ohne Stopp
-/// (HUM-452), und schreibt jede ins Protokoll des Daemons: Auch
-/// ohne Zuhörer am Ereignisstrom bleibt so eine Spur, dass ein Container
-/// seine Sitzung überlebt haben könnte.
-fn teardown_findings(handle: &SandboxHandle) -> Vec<Diagnostic> {
-    let warnings = handle.take_teardown_warnings();
-    for warning in &warnings {
-        tracing::warn!(
-            sandbox = %handle.id,
-            code = %warning.code,
-            why = %warning.why,
-            "the container of a sandbox may have outlived its session"
-        );
-    }
-    warnings
+    farewell_finding(handle.id, handle.pid, ended, took, alive)
 }
 
 /// Die eine Zeile, die jeder Abschied im Protokoll hinterlässt.
@@ -6180,16 +5861,13 @@ fn farewell_finding(
 /// Prozess weg ist oder [`KILL_GRACE`] nach dem `SIGKILL` abgelaufen ist; ein
 /// zweites, unbegrenztes `wait()` nähme dem Client bei einem Prozess im
 /// D-Zustand auch noch den Befund. Das Urteil fällt [`kill_verdict`].
-fn end_after_failed_check(handle: &SandboxHandle) -> (bool, Vec<Diagnostic>) {
+fn end_after_failed_check(handle: &SandboxHandle) -> (bool, Option<Diagnostic>) {
     let started = Instant::now();
     let ended = handle.terminate(Duration::ZERO);
     let took = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let alive = (!ended.ended()).then(|| handle.process_alive()).flatten();
     log_farewell(handle.id, handle.pid, ended, took, alive);
-    let (confirmed, finding) = kill_verdict(handle.id, handle.pid, ended, took, alive);
-    let mut findings: Vec<Diagnostic> = finding.into_iter().collect();
-    findings.extend(teardown_findings(handle));
-    (confirmed, findings)
+    kill_verdict(handle.id, handle.pid, ended, took, alive)
 }
 
 /// Ob das Beenden nach einer roten Prüfung belegt ist, und der Befund, wenn
@@ -6519,21 +6197,6 @@ fn log_event(line: String) -> v1::SandboxEvent {
             at: Some(crate::convert::timestamp(SystemTime::now())),
             line,
         })),
-    }
-}
-
-/// Die Antwort auf `cancel_image_pull` (HUM-457): `None`, wenn der Adapter
-/// nichts unterbrochen hat, sonst die Zahl der Prozesse, die danach noch
-/// liefen.
-fn image_pull_cancelled_event(interrupted: Option<usize>) -> v1::SandboxEvent {
-    v1::SandboxEvent {
-        event: Some(v1::sandbox_event::Event::ImagePullCancelled(
-            v1::sandbox_event::ImagePullCancelled {
-                cancelled: interrupted.is_some(),
-                still_running: interrupted
-                    .map_or(0, |alive| u32::try_from(alive).unwrap_or(u32::MAX)),
-            },
-        )),
     }
 }
 
@@ -9127,36 +8790,6 @@ mod tests {
     /// kein Befund; ein `SIGKILL`, das wirkte, ist eine Warnung; und ein
     /// ausbleibender Exit-Status ist nur dann blockierend, wenn der Prozess
     /// wirklich noch da ist.
-    /// HUM-433: Die Warnung der Engine zu einem Container, der seine
-    /// Sitzung überlebt haben könnte, erreicht den Ereignisstrom, nach dem
-    /// Befund zum Beenden selbst.
-    #[test]
-    fn a_teardown_warning_of_the_engine_reaches_the_event_stream() {
-        use humanitl_core::Severity;
-        use humanitl_core::diagnostics::codes::{SANDBOX_029, SANDBOX_041};
-
-        let finding = Diagnostic::builder(SANDBOX_029, Severity::Warning)
-            .why("SIGKILL was needed")
-            .build();
-        let warning = Diagnostic::builder(SANDBOX_041, Severity::Warning)
-            .why("the container humanitl-x may still be there")
-            .build();
-        let farewell = Farewell {
-            finding: Some(finding),
-            teardown: vec![warning],
-        };
-        let codes: Vec<String> = farewell
-            .events()
-            .into_iter()
-            .map(|event| match event.event {
-                Some(v1::sandbox_event::Event::Diagnostic(diagnostic)) => diagnostic.code,
-                other => panic!("not a diagnostic: {other:?}"),
-            })
-            .collect();
-        assert_eq!(codes, ["SANDBOX_029", "SANDBOX_041"]);
-        assert!(Farewell::default().events().is_empty());
-    }
-
     /// Nach einer roten Prüfung gilt eine Sandbox nur mit Beleg als beendet:
     /// mit Exit-Status, oder ohne ihn, wenn `/proc` den Prozess nicht mehr
     /// kennt. Sonst bleibt der Griff stehen, und `SANDBOX_029` ist
@@ -10085,7 +9718,7 @@ mod tests {
     }
 
     /// The codes of the diagnostics among `events`.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     fn codes_of(events: &[v1::SandboxEvent]) -> Vec<String> {
         events
             .iter()
@@ -10104,7 +9737,7 @@ mod tests {
     /// Mutation proof: dropping `Plan.backend` from the resolution in
     /// `plan_config` answers the plan with the second backend exactly like
     /// the plan without one.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn a_plan_takes_the_backend_of_the_run() {
         let home = tempfile::TempDir::new().unwrap();
@@ -10137,18 +9770,13 @@ mod tests {
                 ..v1::sandbox_request::Plan::default()
             },
         );
-        // Solange das zweite Backend nicht zugelassen ist, lehnt die Wahl
-        // selbst ab (`SANDBOX_048`) wie beim Start; danach nennt der
-        // Schnappschuss es, und seine Suche sagt, was ihm fehlt. Beides ist
-        // nicht der Befund des Backends der Einstellung.
+        // Die Suche des zweiten Backends sagt, was ihm fehlt (`SANDBOX_045`),
+        // wie beim Start; das ist nicht der Befund des Backends der
+        // Einstellung.
         let chosen_codes = codes_of(&chosen);
         assert!(
-            status_of(&chosen).backend == other || chosen_codes.contains(&"SANDBOX_048".to_owned()),
+            chosen_codes.contains(&"SANDBOX_045".to_owned()),
             "{chosen:?}"
-        );
-        assert!(
-            !setting_codes.contains(&"SANDBOX_048".to_owned()),
-            "{setting:?}"
         );
         assert!(!chosen_codes.is_empty(), "{chosen:?}");
         assert_ne!(chosen_codes, setting_codes, "{chosen:?}");
@@ -11645,121 +11273,5 @@ mod given_backend_tests {
         )
         .unwrap_err();
         assert_eq!(refused.code, codes::SANDBOX_048);
-    }
-}
-
-/// Der Abbruch eines Ziehens über die Operation des Dienstes (HUM-457).
-#[cfg(test)]
-mod image_pull_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use tokio_stream::StreamExt as _;
-
-    use super::*;
-
-    fn service() -> SandboxService {
-        let paths =
-            humanitl_config::Paths::new(humanitl_config::Env::from_pairs([("HOME", "/home/u")]));
-        SandboxService::new(
-            crate::session::SessionResolver::for_config(paths, Config::default()),
-            SessionId::nil(),
-            SandboxPorts::none(),
-        )
-    }
-
-    async fn answer(
-        service: &SandboxService,
-        op: v1::sandbox_request::Op,
-    ) -> Vec<v1::SandboxEvent> {
-        service
-            .stream(v1::SandboxRequest { op: Some(op) })
-            .collect()
-            .await
-    }
-
-    fn cancel(pull_id: &str) -> v1::sandbox_request::Op {
-        v1::sandbox_request::Op::CancelImagePull(v1::sandbox_request::CancelImagePull {
-            pull_id: pull_id.to_owned(),
-        })
-    }
-
-    fn codes_of(events: &[v1::SandboxEvent]) -> Vec<String> {
-        events
-            .iter()
-            .filter_map(|event| match &event.event {
-                Some(v1::sandbox_event::Event::Diagnostic(diagnostic)) => {
-                    Some(diagnostic.code.clone())
-                }
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn cancelled(events: &[v1::SandboxEvent]) -> Option<bool> {
-        match events {
-            [
-                v1::SandboxEvent {
-                    event: Some(v1::sandbox_event::Event::ImagePullCancelled(answer)),
-                },
-            ] => Some(answer.cancelled),
-            _ => None,
-        }
-    }
-
-    /// Ein Abbruch über den Strom trifft das laufende Ziehen mit seiner
-    /// Kennung, antwortet erst nach dessen Ende und dann mit `true`.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_cancel_reaches_the_running_pull_and_answers_after_its_end() {
-        let service = service();
-        let id = uuid::Uuid::now_v7();
-        let inner = Arc::clone(&service.inner);
-        let (registered, ready) = std::sync::mpsc::channel();
-        let (ended, ended_seen) = std::sync::mpsc::channel();
-        // Das Ziehen auf seinem Faden: Es endet erst, wenn das Zeichen kam.
-        let pulling = std::thread::spawn(move || {
-            let slot = inner.image_pulls.register(Some(id)).expect("registered");
-            registered.send(()).unwrap();
-            while !slot.cancel().is_cancelled() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            slot.cancel().mark_interrupted(0);
-            ended.send(()).unwrap();
-        });
-        ready.recv().unwrap();
-        let events = answer(&service, cancel(&id.to_string())).await;
-        assert_eq!(cancelled(&events), Some(true), "{events:?}");
-        assert!(
-            ended_seen.try_recv().is_ok(),
-            "the answer came before the pull ended"
-        );
-        pulling.join().unwrap();
-        // Danach läuft unter der Kennung nichts: kein Fehler, nur `false`.
-        let events = answer(&service, cancel(&id.to_string())).await;
-        assert_eq!(cancelled(&events), Some(false), "{events:?}");
-    }
-
-    /// Eine fehlende oder unlesbare Kennung ist `IPC_005`, beim Abbruch wie
-    /// beim Ziehen; unter einer laufenden Kennung beginnt kein zweites.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn unreadable_or_taken_ids_are_ipc_005() {
-        let service = service();
-        for bad in ["", "not-a-uuid"] {
-            let events = answer(&service, cancel(bad)).await;
-            assert_eq!(codes_of(&events), ["IPC_005"], "{bad:?}: {events:?}");
-        }
-        let pull = |pull_id: String| {
-            v1::sandbox_request::Op::ImagePull(v1::sandbox_request::ImagePull {
-                reference: String::new(),
-                pull_id,
-                plan: None,
-            })
-        };
-        let events = answer(&service, pull("not-a-uuid".to_owned())).await;
-        assert_eq!(codes_of(&events), ["IPC_005"], "{events:?}");
-        let id = uuid::Uuid::now_v7();
-        let _running = service.inner.image_pulls.register(Some(id)).unwrap();
-        let events = answer(&service, pull(id.to_string())).await;
-        assert_eq!(codes_of(&events), ["IPC_005"], "{events:?}");
     }
 }

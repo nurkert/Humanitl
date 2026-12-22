@@ -1531,7 +1531,6 @@ impl SandboxBackend for SeatbeltBackend {
             stdio: options.stdio,
             report_timeout: options.effective_report_timeout(),
             teardown: Teardown::Process,
-            renumbered: false,
             program: self.program.clone(),
             once: Mutex::new(Some(LaunchOnce {
                 inherit,

@@ -801,8 +801,7 @@ fn a_profile_cannot_declare_its_own_rule_bundled() {
 /// Ein Projekt wählt das Backend auch nicht über ein Profil, das es nennt
 /// (HUM-431). Ein Profil, das das Projekt-Profil wählt, lädt seinen
 /// eingebetteten Text; eine eigene Datei `llm-only.toml`, die
-/// `sandbox.backend` oder einen Schlüssel der Container-Engine oder der
-/// Kernel-Stufe setzt, gilt dann nicht. Wählt der Mensch dasselbe Profil
+/// `sandbox.backend` oder einen Schlüssel der Kernel-Stufe setzt, gilt dann nicht. Wählt der Mensch dasselbe Profil
 /// selbst, gilt seine Datei ganz, auch wenn das Projekt den Namen zugleich
 /// nennt: Die Wahl ist seine. Die Untergrenze darf ohnehin keine Ebene senken.
 ///
@@ -813,7 +812,6 @@ fn a_profile_cannot_declare_its_own_rule_bundled() {
 fn a_project_cannot_choose_the_backend_through_a_shadowing_profile() {
     for body in [
         "[config.sandbox]\nbackend = \"podman\"\n",
-        "[config.sandbox.podman]\nruntime = \"crun\"\n",
         "[config.sandbox.qemu]\ncpus = 1\n",
     ] {
         let home = Home::new();

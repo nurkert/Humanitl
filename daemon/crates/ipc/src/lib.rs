@@ -53,7 +53,15 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
-/// `75` seit der Ablehnung eines eingefügten Codes (GitHub #268):
+/// `76` seit dem Ende der Isolationsstufe mit Containern (GitHub #297,
+/// ADR-0031): Die Operationen `image_pull` und `cancel_image_pull`, ihre
+/// Antworten, `MOUNT_MODE_IMAGE` und `SandboxBackend.runtimes` sind
+/// entfallen, ihre Nummern `reserved`. Ein älterer Client bekommt auf die
+/// beiden Operationen eine Momentaufnahme wie auf `status`, und
+/// eine gespeicherte Wahl der Stufe ist aus jeder Ebene `SANDBOX_057`.
+/// `OnboardingStatus.removed_level` trägt diesen Befund, und ohne
+/// `Finish.level_chosen` ersetzt `finish` die Stufe nicht.
+/// `75` war die Ablehnung eines eingefügten Codes (GitHub #268):
 /// `AgentMaintenance.sign_in_rejection` nennt Grund, nächsten Schritt und
 /// Zähler, sobald der Agent eine Zeile ausgab, die sein Adapter als
 /// Ablehnung erklärt, nie die Zeile oder den Code.
@@ -416,7 +424,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 75;
+pub const PROTO_MINOR: u32 = 76;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).
@@ -460,7 +468,6 @@ pub mod domains;
 pub mod egress;
 pub mod exec;
 pub mod fake;
-mod image_pulls;
 pub mod intercept;
 pub mod llm_key;
 pub mod llm_reach;
@@ -468,6 +475,7 @@ pub mod llm_servers;
 pub mod onboarding;
 pub mod policy_guard;
 pub mod projects;
+pub mod removed_level;
 pub mod rules;
 pub mod rules_doctor;
 pub mod sandbox;

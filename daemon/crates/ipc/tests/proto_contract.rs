@@ -469,7 +469,6 @@ fn all_contract_messages_exist() {
         "SandboxBackendList",
         "SandboxBackendsRequest",
         "SandboxBackend",
-        "SandboxRuntime",
         "EgressRoute",
         "EgressRequest",
         "EgressRequest.SetAuth",
@@ -963,20 +962,6 @@ const SANDBOX_EVENT_FIELDS: &FieldTable = &[
         ".humanitl.v1.DisposableOutcome",
         Some("event"),
     ),
-    // HUM-439: der dreizehnte Arm, die Antwort auf `image_pull`.
-    (
-        "image_pulled",
-        13,
-        ".humanitl.v1.SandboxEvent.ImagePulled",
-        Some("event"),
-    ),
-    // HUM-457: der vierzehnte Arm, die Antwort auf `cancel_image_pull`.
-    (
-        "image_pull_cancelled",
-        14,
-        ".humanitl.v1.SandboxEvent.ImagePullCancelled",
-        Some("event"),
-    ),
     // HUM-516: der fünfzehnte Arm, die Antwort auf
     // `acknowledge_cloud_inference`.
     (
@@ -1087,43 +1072,44 @@ fn a_disposable_change_keeps_its_shape() {
     );
 }
 
-/// Das Ziehen eines Abbilds (HUM-439): eine eigene Operation mit dem
-/// Verweis, eine eigene Antwort mit Verweis, Digest und Kennung, und ein
-/// eigener Wert der Tabelle für die Wurzel aus einem Abbild.
+/// Was mit der Container-Stufe entfiel (GitHub #297), ist
+/// `reserved`: Kein späteres Feld nimmt eine dieser Nummern oder Namen, sonst
+/// läse ein älterer Client etwas anderes darin.
 #[test]
-fn an_image_pull_keeps_its_shape() {
-    let field = named_field("SandboxRequest", "image_pull");
-    assert_eq!(field.number(), 11);
-    assert_eq!(field.type_name(), ".humanitl.v1.SandboxRequest.ImagePull");
-    assert_eq!(
-        check_fields(
-            "SandboxRequest.ImagePull",
-            &message("SandboxRequest.ImagePull"),
-            &[
-                ("reference", 1, "string", None),
-                ("pull_id", 2, "string", None),
-                // HUM-500: der Plan des Starts, fuer den gezogen wird.
-                ("plan", 3, ".humanitl.v1.SandboxRequest.Plan", None),
-            ]
+fn what_went_with_the_removed_level_stays_reserved() {
+    for (name, numbers, names) in [
+        (
+            "SandboxRequest",
+            &[11, 12][..],
+            &["image_pull", "cancel_image_pull"][..],
         ),
-        Ok(())
-    );
-    assert_eq!(
-        check_fields(
-            "SandboxEvent.ImagePulled",
-            &message("SandboxEvent.ImagePulled"),
-            &[
-                ("reference", 1, "string", None),
-                ("digest", 2, "string", None),
-                ("image_id", 3, "string", None),
-            ]
+        (
+            "SandboxEvent",
+            &[13, 14],
+            &["image_pulled", "image_pull_cancelled"],
         ),
-        Ok(())
-    );
-    assert_eq!(
-        humanitl_ipc::v1::MountMode::Image as i32,
-        9,
-        "MOUNT_MODE_IMAGE keeps its number"
+        ("SandboxBackend", &[6], &["runtimes"]),
+    ] {
+        let message = message(name);
+        for number in numbers {
+            assert!(
+                message
+                    .reserved_range
+                    .iter()
+                    .any(|range| (range.start()..range.end()).contains(number)),
+                "{name} reserves {number}"
+            );
+        }
+        for wanted in names {
+            assert!(
+                message.reserved_name.iter().any(|known| known == wanted),
+                "{name} reserves {wanted}"
+            );
+        }
+    }
+    assert!(
+        humanitl_ipc::v1::MountMode::try_from(9).is_err(),
+        "the mount mode of an image keeps its number to itself"
     );
 }
 
@@ -1196,38 +1182,6 @@ fn the_cloud_inference_notice_keeps_its_shape() {
             "SandboxEvent.CloudInferenceAcknowledged",
             &message("SandboxEvent.CloudInferenceAcknowledged"),
             pair
-        ),
-        Ok(())
-    );
-}
-
-/// Der Abbruch eines Ziehens (HUM-457): eine eigene Operation mit der
-/// Kennung, die der Client beim Ziehen wählte, und eine eigene Antwort, die
-/// sagt, ob ein laufendes Ziehen getroffen wurde.
-#[test]
-fn an_image_pull_cancel_keeps_its_shape() {
-    let field = named_field("SandboxRequest", "cancel_image_pull");
-    assert_eq!(field.number(), 12);
-    assert_eq!(
-        field.type_name(),
-        ".humanitl.v1.SandboxRequest.CancelImagePull"
-    );
-    assert_eq!(
-        check_fields(
-            "SandboxRequest.CancelImagePull",
-            &message("SandboxRequest.CancelImagePull"),
-            &[("pull_id", 1, "string", None)]
-        ),
-        Ok(())
-    );
-    assert_eq!(
-        check_fields(
-            "SandboxEvent.ImagePullCancelled",
-            &message("SandboxEvent.ImagePullCancelled"),
-            &[
-                ("cancelled", 1, "bool", None),
-                ("still_running", 2, "uint32", None),
-            ]
         ),
         Ok(())
     );

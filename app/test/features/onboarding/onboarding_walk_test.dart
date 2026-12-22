@@ -591,6 +591,106 @@ void main() {
     expect(find.textContaining('SANDBOX_056'), findsNothing);
   });
 
+  // GitHub #297: the app never replaces the removed level by itself.
+  // Mutation proof: `_finish(…, chosen: true)` in `skip` ends the flow at
+  // once, and the cards never show.
+  testWidgets('Skip asks for a level while the saved one was removed', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh()
+      ..onboardingRemovedLevel = const Diagnostic(
+        code: 'SANDBOX_057',
+        severity: Severity.blocking,
+        why: 'this version no longer has the saved isolation level',
+        fix: FixAction.changeSetting(key: 'sandbox.backend', value: 'auto'),
+      );
+    await _pump(tester, fake);
+    await _tap(tester, _key('onboarding-skip'));
+    expect(_key('onboarding-isolation-cards'), findsOneWidget);
+    expect(
+      tester.widget<Text>(_key('onboarding-refusal-title')).data,
+      _en.diagSANDBOX057Title,
+    );
+    expect(fake.onboardingFinished, isNull);
+
+    // „Weiter" unter den Karten ist die Wahl; „Weiter" ohne Agenten endet.
+    await _tap(tester, _primary);
+    await _tap(tester, _primary);
+    final List<OnboardingOp> finishes = fake.onboardingCalls
+        .where((OnboardingOp op) => op.kind == OnboardingOpKind.finish)
+        .toList();
+    expect(finishes.map((OnboardingOp op) => op.levelChosen), <bool>[
+      false,
+      true,
+    ]);
+    expect(fake.onboardingFinished, isNotNull);
+  });
+
+  testWidgets('Set up says why a level is chosen again', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh()
+      ..onboardingRemovedLevel = const Diagnostic(
+        code: 'SANDBOX_057',
+        severity: Severity.blocking,
+        why: 'this version no longer has the saved isolation level',
+        fix: FixAction.changeSetting(key: 'sandbox.backend', value: 'auto'),
+      );
+    await _pump(tester, fake);
+    await _tap(tester, _primary);
+    expect(
+      tester.widget<Text>(_key('onboarding-refusal-title')).data,
+      _en.diagSANDBOX057Title,
+    );
+  });
+
+  // Mutation proof: without `blocked` in `IsolationScreen` the button is on,
+  // and the flow goes on to the agents.
+  testWidgets('a removed level from the environment holds Continue', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient fake = _fresh()
+      ..onboardingRemovedLevel = const Diagnostic(
+        code: 'SANDBOX_057',
+        severity: Severity.blocking,
+        why: 'this version no longer has the saved isolation level',
+        fix: FixAction.setEnv(key: 'HUMANITL_SANDBOX__BACKEND', value: 'auto'),
+      );
+    await _pump(
+      tester,
+      fake,
+      overrides: <Override>[
+        linkLiveProvider.overrideWith((Ref ref) => ref.watch(_linkProvider)),
+      ],
+    );
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(_welcome),
+    );
+    await _tap(tester, _primary);
+    await _tap(tester, _key('onboarding-isolation-namespaces'));
+    expect(
+      tester.widget<Text>(_key('onboarding-refusal-title')).data,
+      _en.diagSANDBOX057Title,
+    );
+    expect(
+      find.descendant(
+        of: _key('onboarding-isolation-fix'),
+        matching: find.textContaining('export HUMANITL_SANDBOX__BACKEND='),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.widget<HButton>(_primary).onPressed, isNull);
+
+    // Ohne die Variable neu gestartet: Die Stufe ist wieder wählbar.
+    container.read(_linkProvider.notifier).set(live: false);
+    await tester.pump();
+    fake.onboardingRemovedLevel = null;
+    container.read(_linkProvider.notifier).set(live: true);
+    await tester.pumpAndSettle();
+    expect(_key('onboarding-isolation-fix'), findsNothing);
+    expect(tester.widget<HButton>(_primary).onPressed, isNotNull);
+  });
+
   testWidgets('Run setup again in the settings shows screen 1', (
     WidgetTester tester,
   ) async {

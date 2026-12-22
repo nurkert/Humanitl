@@ -2245,15 +2245,17 @@ fn configured_lines(
     crate::rules_doctor::insert_doctor_line(report, &setup.paths.rules_path());
     // Die Programme dieses Rechners, die eine Installation in
     // Isolation braucht (GitHub #188), gesucht wie vor einem
-    // Lauf: im Sandbox-Profil der Konfiguration, und nur, wenn
-    // das gewählte Backend die Sitzung aus den Systemordnern des
-    // Rechners startet.
+    // Lauf: im Sandbox-Profil der Konfiguration.
     let search = agents.ok().and_then(|config| {
         crate::sandbox::load_profile(&setup.paths, &config.sandbox.profile)
             .ok()
-            .map(|profile| crate::agent_install::host_search(&config.sandbox, &profile))
+            .map(|profile| crate::agent_install::host_search(&profile))
     });
     crate::agent_install::insert_doctor_line(report, search.as_ref(), chosen);
+    // Eine gespeicherte Wahl der entfallenen Stufe (GitHub #297).
+    if let Some(resolved) = resolved {
+        crate::removed_level::insert_doctor_line(report, resolved);
+    }
 }
 
 #[tonic::async_trait]
@@ -3214,22 +3216,31 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             // gehobene Untergrenze schon zeigt. Die leichte Form nimmt die
             // Stufen der letzten Messung.
             let measure = |light: bool| {
-                let config = crate::agents::configured(&paths)?;
+                let resolved = crate::agents::resolved(&paths)?;
                 let backends = levels.levels(light, || {
                     backends_without_plan(&paths, service.as_ref(), &searches, deadline)
                 })?;
-                let mut agents =
-                    crate::agents::status(&paths, &config, &lock, in_use.as_deref(), &keys);
+                let mut agents = crate::agents::status(
+                    &paths,
+                    &resolved.config,
+                    &lock,
+                    in_use.as_deref(),
+                    &keys,
+                );
                 crate::agents::with_maintenance(&mut agents, &runs);
-                Ok::<_, Diagnostic>((config, backends, agents))
+                Ok::<_, Diagnostic>((resolved, backends, agents))
             };
-            let answer = |measured: &(Config, v1::SandboxBackendList, v1::AgentsStatus),
+            let answer = |measured: &(
+                humanitl_config::Resolved,
+                v1::SandboxBackendList,
+                v1::AgentsStatus,
+            ),
                           op: Option<v1::onboarding_request::Op>| {
-                let (config, backends, agents) = measured;
+                let (resolved, backends, agents) = measured;
                 let context = crate::onboarding::Context {
                     registry: &registry,
                     paths: &paths,
-                    config,
+                    resolved,
                     backends,
                     agents,
                     locks: &locks,
@@ -3238,17 +3249,20 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                 crate::onboarding::answer(&context, op)
             };
             let measured = measure(light)?;
-            let before = (measured.0.sandbox.min_isolation, measured.0.sandbox.backend);
+            let before = (
+                measured.0.config.sandbox.min_isolation,
+                measured.0.config.sandbox.backend,
+            );
             let status = answer(&measured, op)?;
             if !finishing {
                 return Ok::<_, Diagnostic>((status, Vec::new()));
             }
             let after = measure(false)?;
             let mut changed = Vec::new();
-            if after.0.sandbox.backend != before.1 {
+            if after.0.config.sandbox.backend != before.1 {
                 changed.push(crate::onboarding::BACKEND_KEY);
             }
-            if after.0.sandbox.min_isolation != before.0 {
+            if after.0.config.sandbox.min_isolation != before.0 {
                 changed.push(crate::onboarding::MIN_ISOLATION_KEY);
             }
             let status = answer(
@@ -4809,61 +4823,21 @@ mod tests {
         diagnostics.iter().map(|d| d.code.as_str()).collect()
     }
 
-    /// Seit HUM-448 fragt die Liste die Container-Engine wie die Suche jedes
-    /// Starts: Eine installierte Engine, die auf jede Frage scheitert, ist
-    /// nicht verfügbar, mit dem Befund dieser Suche samt `fix`, ihre eine
-    /// Laufzeit ebenso; ohne Programm im `PATH` steht
-    /// `SANDBOX_034` mit `fix`. Das Backend des Systems bleibt, was die Suche
-    /// vor jedem Start sagt, und ist unter `auto` gewählt.
+    /// Die Liste antwortet auch, solange die entfallene Stufe gespeichert ist
+    /// (GitHub #297): Jedes Backend dieses Systems steht da, die entfallene
+    /// nicht, und keines gilt als gewählt. Das Backend des Systems fehlt in
+    /// diesem `PATH` und trägt den Befund seiner Suche.
     #[cfg(target_os = "linux")]
     #[tokio::test]
-    async fn sandbox_backends_lists_the_engine_with_the_finding_of_its_search() {
-        use std::os::unix::fs::PermissionsExt as _;
+    async fn sandbox_backends_answers_with_a_saved_removed_level_and_selects_none() {
         let home = tempfile::tempdir().expect("tempdir");
         let bin = home.path().join("bin");
         std::fs::create_dir_all(&bin).expect("bin");
-        std::fs::write(bin.join("podman"), "#!/bin/sh\nexit 99\n").expect("podman");
-        std::fs::set_permissions(bin.join("podman"), std::fs::Permissions::from_mode(0o755))
-            .expect("mode");
         let list = backends_with_path(home.path(), &bin).await;
-        assert_eq!(
-            list.backends
-                .iter()
-                .map(|b| b.name.as_str())
-                .collect::<Vec<_>>(),
-            humanitl_sandbox::LISTED_BACKENDS
-        );
-        assert_eq!(
-            humanitl_sandbox::LISTED_BACKENDS[..2],
-            [humanitl_sandbox::PLATFORM_BACKEND_NAME, "podman"]
-        );
+        let names: Vec<&str> = list.backends.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(names, humanitl_sandbox::LISTED_BACKENDS);
+        assert!(!names.contains(&humanitl_sandbox::REMOVED_BACKEND));
         assert_eq!(list.min_isolation, v1::IsolationLevel::Policy as i32);
-        let podman = backend(&list, "podman");
-        assert!(!podman.available && !podman.selected, "{podman:?}");
-        let [searched] = podman.diagnostics.as_slice() else {
-            panic!("exactly one finding of the search");
-        };
-        assert_ne!(searched.code, "SANDBOX_048");
-        assert!(searched.fix.is_some() && !searched.why.is_empty());
-        assert_eq!(
-            podman.isolation_level,
-            v1::IsolationLevel::Namespaces as i32
-        );
-        let runtimes: Vec<(&str, i32, bool)> = podman
-            .runtimes
-            .iter()
-            .map(|r| (r.name.as_str(), r.isolation_level, r.available))
-            .collect();
-        assert_eq!(
-            runtimes,
-            [("crun", v1::IsolationLevel::Namespaces as i32, false)]
-        );
-        assert_eq!(
-            codes_of(&podman.runtimes[0].diagnostics),
-            [searched.code.as_str()]
-        );
-        // Das Backend des Systems fehlt in diesem `PATH`: der Befund seiner Suche; gewählt
-        // bleibt es, und nichts springt ein.
         let system = backend(&list, humanitl_sandbox::PLATFORM_BACKEND_NAME);
         assert!(system.selected && !system.available, "{system:?}");
         assert_eq!(codes_of(&system.diagnostics), ["SANDBOX_001"]);
@@ -4872,19 +4846,26 @@ mod tests {
             v1::IsolationLevel::Namespaces as i32
         );
 
-        let empty = home.path().join("empty-bin");
-        std::fs::create_dir_all(&empty).expect("empty bin");
-        let list = backends_with_path(home.path(), &empty).await;
-        let podman = backend(&list, "podman");
-        assert_eq!(codes_of(&podman.diagnostics), ["SANDBOX_034"]);
-        assert!(podman.diagnostics[0].fix.is_some(), "{podman:?}");
+        let config = home.path().join("config/humanitl");
+        std::fs::create_dir_all(&config).expect("config dir");
+        std::fs::write(
+            config.join("config.toml"),
+            format!(
+                "[sandbox]\nbackend = \"{}\"\n",
+                humanitl_sandbox::REMOVED_BACKEND
+            ),
+        )
+        .expect("config.toml");
+        let list = backends_with_path(home.path(), &bin).await;
+        assert!(list.backends.iter().all(|b| !b.selected), "{list:?}");
+        assert_eq!(list.backends.len(), humanitl_sandbox::LISTED_BACKENDS.len());
     }
 
-    /// Ein Sandbox-Profil, das Podman verlangt, macht das gewählte Backend
-    /// des Systems in der Liste unverfügbar (`SANDBOX_036`), wie der Start
+    /// Ein Sandbox-Profil, das ein anderes Backend verlangt, macht das gewählte
+    /// in der Liste unverfügbar (`SANDBOX_036`), wie der Start
     /// es ablehnte; ohne diesen Befund sagte die Liste `available` voraus,
     /// wo der Start scheitert (HUM-432).
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[tokio::test]
     async fn sandbox_backends_names_the_requirement_of_the_sandbox_profile() {
         let home = tempfile::tempdir().expect("tempdir");
@@ -4894,8 +4875,12 @@ mod tests {
         let bundled = include_str!("../../../../profiles/sandbox/default.toml");
         assert!(bundled.contains("backend = \"auto\""));
         std::fs::write(
-            profiles.join("wants-podman.toml"),
-            bundled.replacen("backend = \"auto\"", "backend = \"podman\"", 1),
+            profiles.join("wants-system.toml"),
+            bundled.replacen(
+                "backend = \"auto\"",
+                &format!("backend = \"{}\"", humanitl_sandbox::PLATFORM_BACKEND_NAME),
+                1,
+            ),
         )
         .expect("profile");
         let env = humanitl_config::Env::from_pairs([
@@ -4905,7 +4890,10 @@ mod tests {
         ]);
         std::fs::write(
             config_home.join("humanitl/config.toml"),
-            "[sandbox]\nprofile = \"wants-podman\"\n",
+            format!(
+                "[sandbox]\nbackend = \"{}\"\nprofile = \"wants-system\"\n",
+                other_backend()
+            ),
         )
         .expect("config.toml");
         let paths = humanitl_config::Paths::new(env);
@@ -4922,21 +4910,21 @@ mod tests {
             .await
             .expect("the list answers")
             .into_inner();
-        let system = backend(&list, humanitl_sandbox::PLATFORM_BACKEND_NAME);
-        assert!(system.selected && !system.available, "{system:?}");
+        let other = backend(&list, other_backend());
+        assert!(other.selected && !other.available, "{other:?}");
         assert!(
-            codes_of(&system.diagnostics).contains(&"SANDBOX_036"),
-            "{system:?}"
+            codes_of(&other.diagnostics).contains(&"SANDBOX_036"),
+            "{other:?}"
         );
-        let podman = backend(&list, "podman");
+        let system = backend(&list, humanitl_sandbox::PLATFORM_BACKEND_NAME);
         assert!(
-            !codes_of(&podman.diagnostics).contains(&"SANDBOX_036"),
-            "{podman:?}"
+            !codes_of(&system.diagnostics).contains(&"SANDBOX_036"),
+            "{system:?}"
         );
     }
 
     /// Das Backend der Liste neben dem des Systems (HUM-440).
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     fn other_backend() -> &'static str {
         humanitl_sandbox::LISTED_BACKENDS
             .iter()
@@ -4991,7 +4979,7 @@ mod tests {
     /// Mutation proof: die Liste mit Plan aus der Konfiguration ohne Wunsch
     /// (wie vor HUM-440) nennt hier die Untergrenze `policy` und kein
     /// `SANDBOX_035`.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[tokio::test]
     async fn sandbox_backends_with_a_plan_measures_against_the_project() {
         let home = tempfile::tempdir().expect("tempdir");
@@ -5053,17 +5041,7 @@ mod tests {
                 "{entry:?}"
             );
         }
-        // Die gewählte Laufzeit des anderen Backends liegt ebenso darunter.
         let other = other_backend();
-        let runtime = backend(&with, other)
-            .runtimes
-            .iter()
-            .find(|runtime| runtime.selected)
-            .expect("the chosen runtime is listed");
-        assert!(
-            codes_of(&runtime.diagnostics).contains(&"SANDBOX_035"),
-            "{runtime:?}"
-        );
         assert!(backend(&with, humanitl_sandbox::PLATFORM_BACKEND_NAME).selected);
 
         let chosen = ask(Some(v1::sandbox_request::Plan {

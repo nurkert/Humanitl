@@ -51,11 +51,12 @@
 # is started on the way. They run the same way under every backend.
 #
 # The disposable case (HUM-350) has one version per backend. Under bwrap it
-# measures the overlay (daemon/crates/sandbox/tests/launcher.rs). A backend
-# without a disposable sandbox (Podman, see HUM-438) keeps the promise by
-# refusing the plan instead of starting directly on the project; the case of
-# the same name in escape_worktree.rs checks that refusal and turns red once
-# the backend offers a disposable sandbox and needs the real measurement.
+# measures the overlay (daemon/crates/sandbox/tests/launcher.rs), under the
+# kernel level a whole disposable run (HUM-446). A backend without a disposable
+# sandbox keeps the promise by refusing the plan instead of starting directly
+# on the project; the case of the same name in escape_worktree.rs checks that
+# refusal and turns red once the backend offers a disposable sandbox and needs
+# the real measurement.
 
 set -u
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

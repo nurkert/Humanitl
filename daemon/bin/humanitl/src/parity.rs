@@ -119,7 +119,6 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.Sandbox", "sandbox apply"),
     ("Humanitl.Sandbox", "sandbox changes"),
     ("Humanitl.Sandbox", "sandbox discard"),
-    ("Humanitl.Sandbox", "sandbox image pull"),
     ("Humanitl.Sandbox", "sandbox plan"),
     ("Humanitl.SandboxBackends", "sandbox backends"),
     // Der Stand jeder Sitzung (GitHub #144).

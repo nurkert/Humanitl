@@ -45,7 +45,6 @@ const DENIED_BY_CONVENTION: &[&str] = &[
     // HUM-431: Das Backend wählt der Mensch; `sandbox.min_isolation` bleibt
     // erlaubt, weil dort der strengste Wert aller Ebenen gilt.
     "sandbox.backend",
-    "sandbox.podman.*",
     // HUM-464: die Gruppe der Kernel-Stufe aus demselben Grund.
     "sandbox.qemu.*",
     "agent.adapter",
@@ -663,23 +662,21 @@ fn the_rest_of_limits_stays_open_to_a_project_profile() {
     assert_eq!(resolved.config.limits.recorder_max_body_bytes, 1_048_576);
 }
 
-/// Ein geklontes Projekt wählt das Backend nicht und stellt Podman nicht ein
-/// (HUM-431); beides gehört dem Menschen.
+/// Ein geklontes Projekt wählt das Backend nicht und stellt die Kernel-Stufe
+/// nicht ein (HUM-431, HUM-464); beides gehört dem Menschen. Auch die
+/// entfallene Stufe bleibt dort gesperrt (GitHub #297).
 #[test]
-fn a_cloned_project_cannot_choose_the_backend_or_tune_podman() {
-    let mut lines = vec!["sandbox.backend = \"podman\"".to_owned()];
-    let engine: Vec<&str> = schema::leaf_paths()
-        .into_iter()
-        .filter(|path| path.starts_with("sandbox.podman."))
-        .collect();
-    assert_eq!(engine.len(), 8, "{engine:?}");
-    // Die Gruppe der Kernel-Stufe ebenso (HUM-464).
+fn a_cloned_project_cannot_choose_the_backend_or_tune_the_kernel_level() {
+    let mut lines = vec![
+        "sandbox.backend = \"podman\"".to_owned(),
+        "sandbox.backend = \"auto\"".to_owned(),
+    ];
     let kernel_level: Vec<&str> = schema::leaf_paths()
         .into_iter()
         .filter(|path| path.starts_with("sandbox.qemu."))
         .collect();
     assert_eq!(kernel_level.len(), 8, "{kernel_level:?}");
-    for path in engine.into_iter().chain(kernel_level) {
+    for path in kernel_level {
         let field = schema::field(path).expect("a leaf");
         lines.push(format!("{path} = {}", sample_literal(field)));
     }
@@ -953,8 +950,8 @@ fn the_cloud_lock_takes_the_strictest_layer_and_no_level_lifts_it() {
     assert_eq!(err.code.as_str(), "CONFIG_003", "{}", err.why);
 }
 
-/// Ein ungültiger Wert für das Backend, die Untergrenze oder Podman bricht
-/// das Laden aus jeder Ebene ab, auch aus der Umgebung, wo andere Schlüssel
+/// Ein ungültiger Wert für das Backend, die Untergrenze oder die Kernel-Stufe
+/// bricht das Laden aus jeder Ebene ab, auch aus der Umgebung, wo andere Schlüssel
 /// nur eine Warnung bekommen (HUM-431). Übergangen liefe der Start mit dem
 /// Wert der Ebene darunter, also mit einem anderen Backend als gewählt.
 #[test]
@@ -966,11 +963,7 @@ fn an_invalid_backend_or_floor_refuses_the_load_from_every_layer() {
             "HUMANITL_SANDBOX__MIN_ISOLATION",
             "none",
         ),
-        (
-            "sandbox.podman.cpus",
-            "HUMANITL_SANDBOX__PODMAN__CPUS",
-            "many",
-        ),
+        ("sandbox.qemu.cpus", "HUMANITL_SANDBOX__QEMU__CPUS", "many"),
     ] {
         let (group, key) = path.rsplit_once('.').expect("a dotted path");
         let scratch = Scratch::new();
@@ -1016,23 +1009,13 @@ fn an_invalid_backend_or_floor_refuses_the_load_from_every_layer() {
     );
 }
 
-/// Die frühere Laufzeit der Kernel-Stufe unter der Engine ist aus jeder Ebene
-/// `CONFIG_023`, mit dem Backend der Kernel-Stufe als Weg (HUM-464), und
-/// weder `CONFIG_003` noch eine Warnung, die den Wert der Ebene darunter
-/// gelten ließe.
-#[test]
-fn the_retired_runtime_is_refused_from_every_layer_with_the_way_to_the_kernel_level() {
-    let path = "sandbox.podman.runtime";
-    let retired = "krun";
+/// Dieselbe Zeile aus jeder Ebene, die der Mensch schreibt.
+fn from_every_layer(scratch: &Scratch, path: &str, value: &str) -> Vec<(&'static str, Sources)> {
     let (group, key) = path.rsplit_once('.').expect("a dotted path");
     let env_key = format!("HUMANITL_{}", path.to_uppercase().replace('.', "__"));
-    let scratch = Scratch::new();
-    let global = scratch.write(
-        "config.toml",
-        &format!("[{group}]\n{key} = \"{retired}\"\n"),
-    );
-    let profile = scratch.global_profile(&format!("{path} = \"{retired}\""));
-    let cases = [
+    let global = scratch.write("config.toml", &format!("[{group}]\n{key} = \"{value}\"\n"));
+    let profile = scratch.global_profile(&format!("{path} = \"{value}\""));
+    vec![
         (
             "file",
             Sources {
@@ -1042,9 +1025,9 @@ fn the_retired_runtime_is_refused_from_every_layer_with_the_way_to_the_kernel_le
         ),
         (
             "env",
-            Sources::empty().with_env(Env::from_pairs([(env_key.as_str(), retired)])),
+            Sources::empty().with_env(Env::from_pairs([(env_key.as_str(), value)])),
         ),
-        ("cli", Sources::empty().with_cli([(path, retired)])),
+        ("cli", Sources::empty().with_cli([(path, value)])),
         (
             "profile",
             Sources {
@@ -1052,29 +1035,95 @@ fn the_retired_runtime_is_refused_from_every_layer_with_the_way_to_the_kernel_le
                 ..Sources::empty()
             },
         ),
-    ];
-    for (layer, sources) in cases {
-        let err = expect_err(&sources);
-        assert_eq!(err.code.as_str(), "CONFIG_023", "{layer}: {}", err.why);
-        assert!(err.why.contains(path), "{layer}: {}", err.why);
-        assert!(
-            err.why.contains("sandbox.backend = \"qemu\""),
-            "{}",
-            err.why
-        );
+    ]
+}
+
+/// Eine gespeicherte Wahl der entfallenen Stufe bricht das Laden aus keiner
+/// Ebene ab und wird nicht still zu einer anderen Wahl (GitHub #297): Der
+/// Wert bleibt stehen, samt Herkunft, und der Start lehnt ihn ab.
+///
+/// Mutationsbeweis: Prüft `Merge::apply` den Wert wieder wie jeden anderen,
+/// scheitert das Laden mit `CONFIG_003`.
+#[test]
+fn a_saved_choice_of_the_removed_level_loads_and_stays_what_it_is() {
+    let scratch = Scratch::new();
+    for (layer, sources) in from_every_layer(&scratch, "sandbox.backend", "podman") {
+        let resolved = load(&sources).unwrap_or_else(|err| panic!("{layer}: {}", err.why));
         assert_eq!(
-            err.fix,
-            Some(humanitl_core::FixAction::ChangeSetting {
-                key: "sandbox.backend".to_owned(),
-                value: "qemu".to_owned(),
-            }),
+            resolved.config.sandbox.backend,
+            humanitl_config::SandboxBackendName::Removed,
+            "{layer}"
+        );
+        assert_ne!(
+            resolved.origin("sandbox.backend"),
+            Some(&Origin::Default),
             "{layer}"
         );
     }
-    // Die Vorgabe bleibt der eine Wert und lädt.
-    let kept = schema::field(path).expect("a leaf").default_literal();
-    load(&Sources::empty().with_cli([(path, kept.trim_matches('"'))]))
-        .expect("the remaining runtime loads");
+}
+
+/// Eine ganze Datei, wie sie eine frühere Fassung geschrieben hat, lädt: Die
+/// acht Schlüssel der entfallenen Stufe sind Warnungen, der Rest gilt, und
+/// die Untergrenze bleibt, was sie war (GitHub #297).
+///
+/// Mutationsbeweis: Fehlt einer der acht Einträge in `alias::RETIRED`,
+/// scheitert das Laden mit `CONFIG_002`.
+#[test]
+fn a_config_of_an_earlier_version_with_the_removed_level_still_loads() {
+    let scratch = Scratch::new();
+    let global = scratch.write(
+        "config.toml",
+        "[sandbox]\nbackend = \"podman\"\nmin_isolation = \"namespaces\"\n\
+         [sandbox.podman]\nprogram = \"/usr/bin/podman\"\nruntime = \"crun\"\n\
+         rootfs = \"image\"\nimage = \"docker.io/library/debian@sha256:00\"\n\
+         memory_mib = 2048\ncpus = 2\npids_limit = 512\nstart_timeout_secs = 30\n\
+         [hold]\ntimeout_secs = 77\n",
+    );
+    let resolved = load(&Sources {
+        global_toml: Some(global),
+        ..Sources::empty()
+    })
+    .expect("an old file loads");
+    let retired: Vec<&str> = resolved
+        .diagnostics
+        .iter()
+        .map(|found| found.code.as_str())
+        .collect();
+    assert_eq!(retired, ["CONFIG_005"; 8]);
+    assert_eq!(resolved.config.hold.timeout_secs, 77);
+    assert_eq!(
+        resolved.config.sandbox.min_isolation,
+        humanitl_config::MinIsolation::Namespaces
+    );
+    // `crun` aus einer Datei stellte nur ein; es verlangte keine Stufe.
+    assert_eq!(resolved.removed_runtime, None);
+}
+
+/// Eine Laufzeit der entfallenen Stufe, die eine Stufe verlangte, ist kein
+/// bloß übergangener Schlüssel (GitHub #297): Der eigene Gastkern aus jeder
+/// Ebene, jede Laufzeit aus Umgebung und Kommandozeile. Der Start hält daran
+/// an, statt still das Backend des Systems zu nehmen.
+///
+/// Mutationsbeweis: Ruft `Merge::apply` `note_removed_runtime` nicht, fehlt
+/// der Rest in jedem Fall.
+#[test]
+fn a_leftover_runtime_that_demanded_a_level_is_kept_for_the_start() {
+    let path = "sandbox.podman.runtime";
+    let scratch = Scratch::new();
+    for (layer, sources) in from_every_layer(&scratch, path, "krun") {
+        let resolved = load(&sources).unwrap_or_else(|err| panic!("{layer}: {}", err.why));
+        let kept = resolved.removed_runtime.expect(layer);
+        assert!(kept.own_kernel, "{layer}");
+    }
+    let scratch = Scratch::new();
+    for (layer, sources) in from_every_layer(&scratch, path, "crun") {
+        let resolved = load(&sources).unwrap_or_else(|err| panic!("{layer}: {}", err.why));
+        assert_eq!(
+            resolved.removed_runtime.map(|kept| kept.own_kernel),
+            matches!(layer, "env" | "cli").then_some(false),
+            "{layer}"
+        );
+    }
 }
 
 /// Die Kernel-Stufe erfüllt die Untergrenze `kernel`: Die Konfiguration

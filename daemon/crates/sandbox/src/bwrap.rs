@@ -68,7 +68,7 @@ use crate::bridge_env::{
 };
 use crate::bwrap_args::{IdentityFds, LaunchInputs, MaskFds, SourceFd};
 use crate::handle::{ReportSnapshot, SandboxHandle, Shared};
-use crate::inherit::{HOOK_ERRNO, above_stdio, inherit_in_child, inherit_renumbered};
+use crate::inherit::{HOOK_ERRNO, above_stdio, inherit_in_child};
 use crate::launcher::{
     CheckResult, DisposableLayer, Door, EnvDelivery, IsolationCheck, IsolationLevel, LaunchOnce,
     LaunchPlan, PlanPreview, PlanRequest, ResourceLimits, SandboxBackend, StdioMode, Teardown,
@@ -1049,7 +1049,6 @@ impl SandboxBackend for BwrapBackend {
             stdio: options.stdio,
             report_timeout: options.effective_report_timeout(),
             teardown: Teardown::Process,
-            renumbered: false,
             program: self.program.clone(),
             once: Mutex::new(Some(LaunchOnce {
                 inherit,
@@ -1316,7 +1315,6 @@ pub(crate) fn launch_plan(plan: &LaunchPlan) -> Result<SandboxHandle, Diagnostic
         Some(seed) if seed.is_stream() => StdioMode::Capture,
         _ => plan.stdio,
     };
-    let renumbered = plan.renumbered;
     let report_timeout = plan.report_timeout;
     let id = SandboxId::new();
     let shared = Arc::new(Shared::default());
@@ -1332,22 +1330,9 @@ pub(crate) fn launch_plan(plan: &LaunchPlan) -> Result<SandboxHandle, Diagnostic
     let args: Vec<OsString> = plan.argv.iter().skip(1).cloned().collect();
     // bwrap carries the environment in `--setenv` and starts with an
     // empty one; `sandbox-exec` hands its own environment to the command
-    // (HUM-323); with an inherited descriptor the shim reads it from there
-    // and the program starts with an empty one as well (HUM-430).
+    // (HUM-323).
     let mut env = plan.env_delivery.program_env(&plan.env);
     env.extend(plan.program_env.iter().cloned());
-    // Der memfd der Umgebung muss unter der Nummer ankommen, die der Shim
-    // liest; sonst liefe der Agent ohne seine Umgebung (HUM-430).
-    if let Some(fd) = plan.env_delivery.inherited_fd()
-        && !plan.fds.iter().any(|&(_, target)| target == fd)
-    {
-        return Err(Diagnostic::builder(SANDBOX_012, Severity::Blocking)
-            .why(format!(
-                "the plan names descriptor {fd} for the agent's environment, and no inherited \
-                 descriptor arrives there"
-            ))
-            .build());
-    }
 
     let (tx, rx) = mpsc::channel();
     let supervisor_shared = Arc::clone(&shared);
@@ -1360,7 +1345,6 @@ pub(crate) fn launch_plan(plan: &LaunchPlan) -> Result<SandboxHandle, Diagnostic
                 &env,
                 Handover {
                     inherit,
-                    renumbered,
                     door: handover.map(|listener| (listener, report_timeout)),
                 },
                 stdio,
@@ -1483,8 +1467,7 @@ fn door_check_with(
                 );
             } else {
                 why.push_str(
-                    "; find what mounts there (a property of the daemon's service unit, a \
-                     configuration of the container engine)",
+                    "; find what mounts there (for example a property of the daemon's service unit)",
                 );
             }
         }
@@ -1888,9 +1871,6 @@ fn after_program(env_values: Vec<(String, usize)>) -> Vec<(String, usize)> {
 struct Handover {
     /// In der Reihenfolge des Plans.
     inherit: Vec<OwnedFd>,
-    /// Fortlaufend ab 3 statt unter eigener Nummer
-    /// ([`LaunchPlan::renumbered`]).
-    renumbered: bool,
     /// Der Socket, über den der Shim die Deskriptoren bekommt, und wie lange
     /// er darauf wartet (HUM-434, [`crate::launcher::Detached::handover`]). Dann erbt das
     /// Programm keinen von ihnen.
@@ -1898,40 +1878,18 @@ struct Handover {
 }
 
 impl Handover {
-    /// Eine Engine gibt dem Container ihre eigenen Standardströme nicht
-    /// weiter; die Untertanenseite reist dann als letzter geerbter Deskriptor
-    /// mit, und der Shim legt sie auf 0, 1 und 2 (HUM-433, `--stdio-fd`).
-    fn add_terminal(&mut self, pty: Option<&Pty>) -> Result<(), Diagnostic> {
-        if let Some(pty) = pty
-            && self.renumbered
-        {
-            let slave = pty.slave.try_clone().map_err(|err| {
-                pty_failed(&format!("cannot hand the terminal to the sandbox: {err}"))
-            })?;
-            self.inherit.push(OwnedFd::from(slave));
-        }
-        Ok(())
-    }
-
     /// Setzt den Hook, der die Deskriptoren im Kind übergibt. `FD_CLOEXEC`
     /// fällt nur im Kind, zwischen `fork` und `exec`; im eigenen Prozess
     /// bleibt es stehen, damit kein anderer Start im selben Augenblick die
-    /// Deskriptoren miterbt (HUM-263). Zurück kommen die Platzhalter auf den
-    /// Zielnummern, die der Aufrufer bis nach `spawn` hält
-    /// ([`inherit_renumbered`]).
-    fn install(&self, command: &mut Command) -> Result<Vec<OwnedFd>, Diagnostic> {
+    /// Deskriptoren miterbt (HUM-263).
+    fn install(&self, command: &mut Command) -> Result<(), Diagnostic> {
         // Über die Übergabe erbt das Programm nichts: Es läuft womöglich gar
         // nicht als Kind des Daemons (HUM-434).
         if self.door.is_some() {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let borrowed: Vec<BorrowedFd<'_>> = self.inherit.iter().map(AsFd::as_fd).collect();
-        let handed = if self.renumbered {
-            inherit_renumbered(command, &borrowed)
-        } else {
-            inherit_in_child(command, &borrowed).map(|()| Vec::new())
-        };
-        handed.map_err(|err| handover_failed(&err))
+        inherit_in_child(command, &borrowed).map_err(|err| handover_failed(&err))
     }
 
     /// Gibt die Deskriptoren auf einem eigenen Faden über den Socket an den
@@ -2024,18 +1982,11 @@ fn supervise(
                 }
             }
         }
-        let installed = handover
-            .add_terminal(pty.as_ref())
-            .and_then(|()| handover.install(&mut command));
-        let reserved = match installed {
-            Ok(reserved) => reserved,
-            Err(diagnostic) => {
-                let _ = tx.send(Err(diagnostic));
-                return;
-            }
-        };
+        if let Err(diagnostic) = handover.install(&mut command) {
+            let _ = tx.send(Err(diagnostic));
+            return;
+        }
         let spawned = command.spawn();
-        drop(reserved);
         if spawned.is_ok() {
             handover.hand_over(shared);
         }
@@ -2607,7 +2558,7 @@ mod tests {
 
     /// HUM-433: Die Lebensleine geht zu, sobald der gestartete Prozess endet,
     /// auch wenn ein anderer Prozess die Ausgabe noch offen hält und die Leser
-    /// deshalb noch warten. Unter einer Engine ist das der Shim im Container,
+    /// deshalb noch warten. Unter der Kernel-Stufe ist das der Shim im Gast,
     /// der den Client überlebt; hier hält ein `sleep` im Hintergrund die
     /// Pipes drei Sekunden lang.
     #[cfg(target_os = "linux")]
@@ -2643,7 +2594,6 @@ mod tests {
             stdio: StdioMode::Capture,
             report_timeout: Duration::from_secs(1),
             teardown: Teardown::Process,
-            renumbered: false,
             program: PathBuf::from("/bin/sh"),
             once: Mutex::new(Some(LaunchOnce {
                 inherit: vec![report_writer],

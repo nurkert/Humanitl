@@ -11,13 +11,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use humanitl_core::Diagnostic;
 use humanitl_core::diagnostics::codes;
+use humanitl_core::{Diagnostic, FixAction};
 use humanitl_ipc::fake::FakeDaemon;
 use humanitl_ipc::{DaemonApi, v1};
 
 /// Wie der Fake von `setup` abweicht.
 #[derive(Clone, Debug, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent switches of a test double"
+)]
 pub struct SetupTweaks {
     /// Die erste Installation dieser Agenten scheitert.
     pub fail_first: Vec<&'static str>,
@@ -30,6 +34,11 @@ pub struct SetupTweaks {
     /// Kein Backend dieser Stufen startet: Die Liste nennt jedes als nicht
     /// verfügbar, mit einem Grund.
     pub unstartable: Vec<v1::IsolationLevel>,
+    /// Die Konfiguration nennt noch die entfallene Isolationsstufe, bis ein
+    /// `finish` mit gewählter Stufe kommt (GitHub #297).
+    pub removed_level: bool,
+    /// Dasselbe aus der Umgebung des Dienstes: `finish` lehnt jede Wahl ab.
+    pub removed_by_environment: bool,
 }
 
 /// Ein Wartungslauf des Fakes.
@@ -53,6 +62,8 @@ pub struct SetupState {
     pub calls: Vec<String>,
     /// Jeder gespeicherte Schlüssel: Agent und Schlüssel.
     pub keys: Vec<(String, String)>,
+    /// Je `finish`, ob der Client die Stufe als gewählt schickte.
+    pub chosen: Vec<bool>,
     tweaks: SetupTweaks,
     attempts: BTreeMap<String, u32>,
     installed: BTreeSet<String>,
@@ -265,6 +276,26 @@ pub fn llm_key(fake: &SetupFake, request: &v1::LlmKeyRequest) -> Option<v1::LlmK
     })
 }
 
+/// Der Befund des Dienstes, solange die entfallene Isolationsstufe in der
+/// Konfiguration steht (GitHub #297), oder in der Umgebung des Dienstes, wo
+/// keine Wahl des Clients sie ersetzt.
+fn removed_level(from_environment: bool) -> Diagnostic {
+    Diagnostic::builder(codes::SANDBOX_057, humanitl_core::Severity::Blocking)
+        .why("this version no longer has the saved isolation level".to_owned())
+        .fix(if from_environment {
+            FixAction::SetEnv {
+                key: "HUMANITL_SANDBOX__BACKEND".to_owned(),
+                value: humanitl_sandbox::PLATFORM_BACKEND_NAME.to_owned(),
+            }
+        } else {
+            FixAction::ChangeSetting {
+                key: "sandbox.backend".to_owned(),
+                value: humanitl_sandbox::PLATFORM_BACKEND_NAME.to_owned(),
+            }
+        })
+        .build()
+}
+
 /// `Onboarding` des Fakes mit dem Stand von `setup`.
 pub async fn onboarding(
     fake: &SetupFake,
@@ -282,9 +313,17 @@ pub async fn onboarding(
                     .push(format!("onboarding.status {}", level_word(asked.level)));
                 state.advance();
             }
-            Some(v1::onboarding_request::Op::Finish(asked)) => state
-                .calls
-                .push(format!("onboarding.finish {}", level_word(asked.level))),
+            Some(v1::onboarding_request::Op::Finish(asked)) => {
+                state
+                    .calls
+                    .push(format!("onboarding.finish {}", level_word(asked.level)));
+                state.chosen.push(asked.level_chosen);
+                let fixed = state.tweaks.removed_by_environment;
+                if fixed || (state.tweaks.removed_level && !asked.level_chosen) {
+                    return Err(removed_level(fixed));
+                }
+                state.tweaks.removed_level = false;
+            }
             Some(v1::onboarding_request::Op::Reset(_)) => {
                 state.calls.push("onboarding.reset".to_owned());
             }
@@ -298,6 +337,7 @@ pub async fn onboarding(
                 op: Some(v1::onboarding_request::Op::Finish(
                     v1::onboarding_request::Finish {
                         level: v1::IsolationLevel::Namespaces as i32,
+                        level_chosen: false,
                     },
                 )),
             })
@@ -306,6 +346,12 @@ pub async fn onboarding(
     let mut status = inner.onboarding(request).await?;
     let state = lock(fake);
     state.patch_onboarding(&mut status);
+    let fixed = state.tweaks.removed_by_environment;
+    if fixed || state.tweaks.removed_level {
+        status.removed_level = Some(humanitl_ipc::convert::diagnostic_to_proto(&removed_level(
+            fixed,
+        )));
+    }
     if let Some(list) = status.backends.as_mut() {
         for backend in &mut list.backends {
             if state

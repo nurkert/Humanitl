@@ -1,13 +1,13 @@
 ---
 source: adr/0020-podman-sandbox-backend.md
-source-sha256: 36b2a5e500e5e457ab6d50a8e282db6a91909bb66ffb5c029854c730638f30c7
+source-sha256: ebb7dc39739d41c94a87630952d41125a8effb57367efd3894a5215c25e2b1af
 lang: de
 ---
 # ADR-0020 · Podman als wählbares zweites Sandbox-Backend unter Linux
 
 Applies to: Humanitl 0.1
 
-Status: Accepted
+Status: Superseded by ADR-0031
 Date: 2026-11-11
 
 ## Kontext

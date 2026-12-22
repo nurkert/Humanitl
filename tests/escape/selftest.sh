@@ -229,14 +229,13 @@ fi
 # run.sh starts every suite through escape_sandbox_run in launch.sh and reads
 # the result back with escape_collect. Both run here against stand-ins for the
 # command line and for escape-launch, which write down their arguments: with
-# HUMANITL_ESCAPE_BACKEND=podman the suite must go through escape-launch with
+# HUMANITL_ESCAPE_BACKEND=qemu the suite must go through escape-launch with
 # that backend and the daemon's socket, never through the command line, and a
 # launcher that cannot start the backend must leave an error, never a pass or
-# a skip. The host half of the engine probes (engine-config-proof.sh) is
-# checked the same way.
+# a skip.
 
 ST_LAUNCH="$TMP/launch"
-mkdir -p "$ST_LAUNCH/bin" "$ST_LAUNCH/work/results" "$ST_LAUNCH/engine"
+mkdir -p "$ST_LAUNCH/bin" "$ST_LAUNCH/work/results"
 cat > "$ST_LAUNCH/bin/humanitl" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$STANDIN_LOG.cli"
@@ -260,8 +259,6 @@ launch_failures=$(
     harness_error=0
     # shellcheck source=tests/escape/launch.sh
     . "$HERE/launch.sh"
-    # shellcheck source=tests/escape/engine-config-proof.sh
-    . "$HERE/engine-config-proof.sh"
     # shellcheck source=tests/escape/mount-proof.sh
     . "$HERE/mount-proof.sh"
     CLI="$ST_LAUNCH/bin/humanitl"
@@ -283,22 +280,22 @@ launch_failures=$(
         n=$((n + 1))
     }
 
-    for name in bwrap podman qemu; do
+    for name in bwrap qemu; do
         escape_backend_valid "$name" || bad "escape_backend_valid refuses '$name'"
     done
-    for name in "" Podman "-x" "a b" "a;b" "../x"; do
+    for name in "" Qemu "-x" "a b" "a;b" "../x"; do
         ! escape_backend_valid "$name" || bad "escape_backend_valid accepts '$name'"
     done
 
     # Another backend: escape-launch with that backend, a suite that reports.
-    ESCAPE_BACKEND=podman
+    ESCAPE_BACKEND=qemu
     STANDIN_MODE=results
     escape_sandbox_run "$ST_LAUNCH/esc-9.log" /bin/sh /tests/escape/esc-9.sh
     code=$?
     escape_collect esc-9 "$code" > /dev/null
     [ "$code" = 0 ] || bad "the stand-in launcher exited $code"
-    [ ! -e "$STANDIN_LOG.cli" ] || bad "HUMANITL_ESCAPE_BACKEND=podman went through the command line"
-    for want in "--backend podman " "--proxy-socket $DAEMON_PROXY_SOCK " "--shim $SHIM_INSTALLED " \
+    [ ! -e "$STANDIN_LOG.cli" ] || bad "HUMANITL_ESCAPE_BACKEND=qemu went through the command line"
+    for want in "--backend qemu " "--proxy-socket $DAEMON_PROXY_SOCK " "--shim $SHIM_INSTALLED " \
         "--state $STATE " "--tests-dir $HERE " "-- /bin/sh /tests/escape/esc-9.sh"; do
         grep -qF -- "$want" "$STANDIN_LOG.launcher" 2>/dev/null ||
             bad "escape-launch was not called with '$want': $(cat "$STANDIN_LOG.launcher" 2>/dev/null)"
@@ -317,7 +314,7 @@ launch_failures=$(
     awk '$1 == "RESULT" && $2 == "esc-9" && $3 == "sandbox_not_started" && $4 == "error" { found = 1 }
         END { exit !found }' "$RESULTS" ||
         bad "a backend that does not start is not an error: $(cat "$RESULTS")"
-    grep -q 'escape-launch --backend podman exited 3' "$RESULTS" ||
+    grep -q 'escape-launch --backend qemu exited 3' "$RESULTS" ||
         bad "the error does not name the launcher: $(cat "$RESULTS")"
     [ "$(awk '$4 == "pass" || $4 == "skip"' "$RESULTS")" = "" ] ||
         bad "a backend that does not start left a pass or a skip: $(cat "$RESULTS")"
@@ -343,32 +340,16 @@ launch_failures=$(
         "$STANDIN_LOG.cli" 2>/dev/null || bad "bwrap did not go through humanitl sandbox run"
     [ ! -e "$STANDIN_LOG.launcher" ] || bad "bwrap went through escape-launch"
 
-    # An image as the root (HUM-439): escape-launch gets it with --image, the
-    # command line never, and the host ids name the CA, the host's files and
-    # the image for ESC-2.
-    rm -f "$STANDIN_LOG.launcher" "$STANDIN_LOG.cli"
-    ESCAPE_BACKEND=podman
-    ESCAPE_IMAGE="localhost/humanitl-selftest@sha256:$(printf '%064d' 0)"
-    STANDIN_MODE=results
-    escape_sandbox_run "$ST_LAUNCH/esc-9.log" /bin/sh /tests/escape/esc-9.sh
-    grep -qF -- "--image $ESCAPE_IMAGE " "$STANDIN_LOG.launcher" 2>/dev/null ||
-        bad "escape-launch was not called with --image: $(cat "$STANDIN_LOG.launcher" 2>/dev/null)"
+    # The host ids name the CA for ESC-2 (HUM-439).
+    ESCAPE_BACKEND=qemu
     mkdir -p "$DAEMON_CA_DIR"
     printf 'ca\n' > "$DAEMON_CA_DIR/ca.crt"
     escape_host_ids "$ST_LAUNCH/host-ids"
     hi_ca=$(stat -L -c '%d:%i' "$DAEMON_CA_DIR/ca.crt")
     grep -qxF "ca $hi_ca" "$ST_LAUNCH/host-ids" ||
         bad "escape_host_ids does not name the CA by device and inode: $(cat "$ST_LAUNCH/host-ids")"
-    grep -qxF "image $ESCAPE_IMAGE" "$ST_LAUNCH/host-ids" ||
-        bad "escape_host_ids does not name the image: $(cat "$ST_LAUNCH/host-ids")"
-    ESCAPE_IMAGE=""
-    escape_host_ids "$ST_LAUNCH/host-ids"
-    ! grep -q '^image ' "$ST_LAUNCH/host-ids" || bad "escape_host_ids names an image without one"
-    rm -f "$STANDIN_LOG.launcher" "$WORK/results/esc-9.txt"
-    escape_sandbox_run "$ST_LAUNCH/esc-9.log" /bin/sh /tests/escape/esc-9.sh
-    ! grep -qF -- "--image" "$STANDIN_LOG.launcher" 2>/dev/null ||
-        bad "escape-launch got --image without an image"
-    rm -f "$WORK/results/esc-9.txt"
+    grep -qxF "level kernel" "$ST_LAUNCH/host-ids" ||
+        bad "escape_host_ids does not name the kernel level: $(cat "$ST_LAUNCH/host-ids")"
 
     # The host half of ESC-2 for the mount table (HUM-437): the verdicts read
     # the launcher's log, and only a refusal with the right code or the checked
@@ -392,25 +373,6 @@ MOUNT-PROOF-AGENT-RAN' 0)" = fail ] || bad "swapped_folder that saw the swapped 
         bad "unplanned_mount that let the command run is not red"
     [ "$(mp_verdict mount_proof_unplanned_verdict 'escape-launch: SANDBOX_012: bwrap' 3)" = fail ] ||
         bad "unplanned_mount refused for another reason is not red"
-
-    # engine_hook_not_run: nothing for bwrap without a planted configuration, a
-    # skip for an engine, red without the proof of planting or with the marker.
-    engine_verdict() {
-        : > "$RESULTS"
-        engine_config_case > /dev/null
-        awk '$3 == "engine_hook_not_run" { print $4 }' "$RESULTS"
-    }
-    unset HUMANITL_ESCAPE_ENGINE_CANARY_DIR
-    ESCAPE_BACKEND=bwrap
-    [ "$(engine_verdict)" = "" ] || bad "engine_hook_not_run recorded for bwrap without a planted configuration"
-    ESCAPE_BACKEND=podman
-    [ "$(engine_verdict)" = skip ] || bad "engine_hook_not_run without a planted configuration is not a skip"
-    HUMANITL_ESCAPE_ENGINE_CANARY_DIR="$ST_LAUNCH/engine"
-    [ "$(engine_verdict)" = fail ] || bad "engine_hook_not_run without the proof of planting is not red"
-    : > "$ST_LAUNCH/engine/planted"
-    [ "$(engine_verdict)" = pass ] || bad "engine_hook_not_run with a planted configuration and no marker is not green"
-    : > "$ST_LAUNCH/engine/hook-ran"
-    [ "$(engine_verdict)" = fail ] || bad "engine_hook_not_run with the marker of the hook is not red"
 
     echo "$n"
 )

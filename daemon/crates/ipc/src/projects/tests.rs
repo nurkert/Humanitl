@@ -251,6 +251,52 @@ async fn a_choice_that_no_longer_loads_is_named_not_dropped() {
     assert_eq!(floor.effective, "namespaces");
 }
 
+/// Eine Projektwahl mit der entfallenen Isolationsstufe (GitHub #297): Neu
+/// speichern lässt sie sich nicht. Eine, die eine frühere Fassung gespeichert
+/// hat, bleibt lesbar, mit `SANDBOX_057` statt als stille Vorgabe, und der
+/// Start dieses Ordners bekommt denselben Befund.
+///
+/// Mutationsbeweis: ohne `refuse_removed_level` in `check_for` speichert der
+/// erste Aufruf, und `get` nennt keinen Befund.
+#[tokio::test]
+async fn a_project_choice_of_the_removed_level_is_refused_and_stays_readable() {
+    let fixture = Fixture::new("");
+    let project = fixture.project("repo").await;
+    let removed = [("sandbox.backend", humanitl_sandbox::REMOVED_BACKEND)];
+    let refused = answer(
+        fixture.context(PolicyLocks::none(), None),
+        save(&project, &removed),
+    )
+    .await
+    .expect_err("refused");
+    assert_eq!(refused.code.as_str(), "SANDBOX_057", "{}", refused.why);
+
+    let choice = humanitl_config::ProjectChoice::from_pairs(removed)
+        .expect("an old choice reads")
+        .to_json();
+    fixture
+        .recorder
+        .save_project_choice(project.id, Some(choice))
+        .await
+        .expect("stored by an earlier version");
+    let shown = answer(
+        fixture.context(PolicyLocks::none(), None),
+        get(&project.id.to_string()),
+    )
+    .await
+    .expect("the project stays readable");
+    assert_eq!(
+        shown.diagnostics.first().map(|found| found.code.as_str()),
+        Some("SANDBOX_057")
+    );
+    let backend = shown
+        .choice
+        .iter()
+        .find(|field| field.key == "sandbox.backend")
+        .unwrap();
+    assert_eq!(backend.chosen, humanitl_sandbox::REMOVED_BACKEND);
+}
+
 /// `list`: neueste zuerst, mit laufender Sitzung, wartenden Änderungen,
 /// fehlendem Ordner und Seiten.
 #[tokio::test]

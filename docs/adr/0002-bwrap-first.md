@@ -189,6 +189,12 @@ stays bubblewrap, so bubblewrap remains the default on Linux, and bubblewrap
 also stays part of the kernel level: each helper process of a session runs
 in its own bubblewrap jail inside the hardened unit.
 
+## Addendum 2026-12-22: Podman is gone again (GitHub #297)
+
+ADR-0031 removes the Podman backend described in the addendum of 2026-11-13.
+On Linux bubblewrap stays the default and "Own kernel" (`qemu`) the choice
+beside it; what the addendum of 2026-11-15 says about both is unchanged.
+
 ## Affected issues
 
 `HUM-010` (sandbox profile format), `HUM-011` (bwrap launcher), `HUM-012`

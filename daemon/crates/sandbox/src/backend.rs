@@ -17,20 +17,21 @@
 //! [`choose_backend`] entscheidet vor jedem Start und jeder Vorschau, ohne das
 //! System zu fragen, in dieser Reihenfolge:
 //!
-//! 1. `auto` wird das Backend des Systems ([`crate::PLATFORM_BACKEND_NAME`]).
-//! 2. Nennt das Sandbox-Profil ein anderes Backend: `SANDBOX_036`. Das Profil
+//! 1. Die entfallene Stufe mit Podman, gewählt oder vom Profil verlangt:
+//!    `SANDBOX_057` ([`crate::removed_level`], GitHub #297).
+//! 2. `auto` wird das Backend des Systems ([`crate::PLATFORM_BACKEND_NAME`]).
+//! 3. Nennt das Sandbox-Profil ein anderes Backend: `SANDBOX_036`. Das Profil
 //!    ist eine Anforderung, keine zweite Wahl (ADR-0011).
-//! 3. Liegt die Stufe unter `sandbox.min_isolation`: `SANDBOX_035`.
-//! 4. Steht die Stufe nicht in [`ADMITTED_BACKENDS`]: `SANDBOX_048`.
+//! 4. Liegt die Stufe unter `sandbox.min_isolation`: `SANDBOX_035`.
+//! 5. Steht die Stufe nicht in [`ADMITTED_BACKENDS`]: `SANDBOX_048`.
 //!
 //! Erst danach fragt [`Backend::detect`] das System; ein Backend, das dieser
 //! Build nicht hat, ist `SANDBOX_034`. Keiner der Schritte fällt auf ein
 //! anderes Backend zurück.
 
-use std::borrow::Cow;
 use std::path::Path;
 
-use humanitl_config::{Paths, PodmanRuntime, SandboxBackendName, SandboxRef};
+use humanitl_config::{Paths, SandboxBackendName, SandboxRef};
 use humanitl_core::diagnostics::codes::{
     CONFIG_003, SANDBOX_034, SANDBOX_035, SANDBOX_036, SANDBOX_048,
 };
@@ -39,17 +40,11 @@ use humanitl_core::{Diagnostic, FixAction, Severity};
 use crate::bwrap::BwrapBackend;
 use crate::handle::SandboxHandle;
 use crate::launcher::{
-    CheckResult, IsolationLevel, LaunchPlan, PlanPreview, PlanRequest, PullCancel, PulledImage,
-    SandboxBackend,
-};
-pub use crate::podman::with_image_root;
-use crate::podman::{
-    PodmanBackend, SHARED_KERNEL_STAGE, beyond_host as engine_beyond_host,
-    root_is_host as engine_root_is_host, search_files as engine_search_files,
-    static_lines as engine_static_lines,
+    CheckResult, IsolationLevel, LaunchPlan, PlanPreview, PlanRequest, SandboxBackend,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use crate::qemu::{self as vm, VmBackend};
+use crate::removed_level::{self, REMOVED_BACKEND};
 
 #[cfg(target_os = "macos")]
 use crate::seatbelt::SeatbeltBackend;
@@ -64,10 +59,6 @@ pub const BWRAP_BACKEND: &str = "bwrap";
 /// Der Name von Seatbelt in `sandbox.backend`, nur unter macOS ein Backend.
 pub const SEATBELT_BACKEND: &str = "seatbelt";
 
-/// Der Name der Container-Engine in `sandbox.backend` (HUM-431). Das Backend gibt es
-/// seit HUM-433; zugelassen ist seine gemeinsame Stufe seit HUM-448.
-pub const PODMAN_BACKEND: &str = "podman";
-
 /// Der Name des VM-Backends der Kernel-Stufe in `sandbox.backend` (HUM-464,
 /// ADR-0021), nur unter Linux auf x86-64. Den Adapter gibt es seit HUM-444;
 /// zugelassen ist er seit HUM-449.
@@ -75,27 +66,19 @@ pub const VM_BACKEND: &str = "qemu";
 
 /// Die Stufen, die ein Mensch wählen kann (HUM-431).
 ///
-/// Eine Stufe ist ein Backend, unter der Container-Engine mit ihrer Laufzeit.
-/// Sie kommt erst auf diese Liste, wenn ihre Einhänge-Prüfung gelandet und die
-/// Escape-Suite gegen sie in der CI grün ist (Tor in `backlog/sprint-7.md`):
-/// die gemeinsame Stufe mit HUM-448, das VM-Backend der Kernel-Stufe
-/// ([`VM_BACKEND`]) mit HUM-449. Eine Stufe, die nicht hier steht, lehnt jeder
-/// Start mit `SANDBOX_048` ab. `auto` löst nie auf die Container-Engine oder
-/// das VM-Backend auf, auch nicht auf eine zugelassene Stufe: Beide startet
-/// nur, wer sie wählt.
-pub const ADMITTED_BACKENDS: &[&str] = &[
-    BWRAP_BACKEND,
-    SHARED_KERNEL_STAGE,
-    VM_BACKEND,
-    SEATBELT_BACKEND,
-];
+/// Ein Backend kommt erst auf diese Liste, wenn seine Einhänge-Prüfung
+/// gelandet und die Escape-Suite gegen es in der CI grün ist (Tor in
+/// `backlog/sprint-7.md`): das VM-Backend der Kernel-Stufe ([`VM_BACKEND`])
+/// mit HUM-449. Eines, das nicht hier steht, lehnt jeder Start mit
+/// `SANDBOX_048` ab. `auto` löst nie auf das VM-Backend auf: Es startet nur,
+/// wer es wählt.
+pub const ADMITTED_BACKENDS: &[&str] = &[BWRAP_BACKEND, VM_BACKEND, SEATBELT_BACKEND];
 
 /// Ruft `$call` auf dem gewählten Backend auf, ein Zweig je Variante.
 macro_rules! dispatch {
     ($self:ident, $backend:ident => $call:expr) => {
         match $self {
             Backend::Bwrap($backend) => $call,
-            Backend::Podman($backend) => $call,
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             Backend::Vm($backend) => $call,
             #[cfg(target_os = "macos")]
@@ -109,17 +92,13 @@ macro_rules! dispatch {
 pub enum Backend {
     /// bubblewrap, unter Linux.
     Bwrap(BwrapBackend),
-    /// Die Container-Engine, gemeinsame Stufe (HUM-433). Bauen lässt sie sich nur über
-    /// [`Backend::detect`] und [`Backend::fallback`], die die Zulassung
-    /// prüfen, und über die Umgehung der Escape-Suite.
-    Podman(PodmanBackend),
     /// Das VM-Backend der Kernel-Stufe (HUM-444), nur unter Linux auf x86-64,
     /// zugelassen seit HUM-449. Bauen lässt es sich nur über
     /// [`Backend::detect`], das jede Voraussetzung prüft; einen Rückfall ohne
     /// diese Prüfung gibt es nicht, denn schon die Vorschau braucht die
     /// gefundenen Pfade (Module des Gastkernels).
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    Vm(VmBackend),
+    Vm(Box<VmBackend>),
     /// Seatbelt mit `sandbox-exec`, unter macOS (HUM-323).
     #[cfg(target_os = "macos")]
     Seatbelt(SeatbeltBackend),
@@ -131,32 +110,22 @@ pub enum Backend {
 pub struct BackendChoice {
     /// Der Name des Backends, `auto` schon aufgelöst.
     pub name: &'static str,
-    /// Die Laufzeit, falls das Backend eine hat (die Container-Engine).
-    pub runtime: Option<PodmanRuntime>,
-    /// Die Isolation, die diese Stufe bietet.
+    /// Die Isolation, die es bietet.
     pub isolation: IsolationLevel,
-}
-
-impl BackendChoice {
-    /// Der Name der Stufe, wie ihn [`ADMITTED_BACKENDS`] führt: das Backend,
-    /// unter Podman mit Laufzeit (`podman/crun`).
-    #[must_use]
-    pub fn stage(&self) -> Cow<'static, str> {
-        stage(self.name, self.runtime)
-    }
 }
 
 /// Wählt das Backend einer Sitzung aus der Konfiguration und dem
 /// Sandbox-Profil (HUM-431), ohne das System zu fragen.
 ///
-/// `sandbox` ist die aufgelöste Gruppe `sandbox` (Backend, Untergrenze,
-/// Laufzeit unter Podman), `profile_backend` das Feld `[sandbox] backend` des
+/// `sandbox` ist die aufgelöste Gruppe `sandbox` (Backend und Untergrenze),
+/// `profile_backend` das Feld `[sandbox] backend` des
 /// Sandbox-Profils. Die Reihenfolge der Prüfungen steht in der
 /// Modulbeschreibung.
 ///
 /// # Errors
 ///
-/// `SANDBOX_036`, wenn das Profil ein anderes Backend verlangt,
+/// `SANDBOX_057`, wenn Konfiguration oder Profil die entfallene Stufe mit
+/// Podman nennen, `SANDBOX_036`, wenn das Profil ein anderes Backend verlangt,
 /// `SANDBOX_035`, wenn die Stufe unter `sandbox.min_isolation` liegt,
 /// `SANDBOX_048`, wenn sie nicht zugelassen ist, `CONFIG_003` für einen Namen
 /// im Profil, den dieser Build nicht kennt.
@@ -164,12 +133,10 @@ pub fn choose_backend(
     sandbox: &SandboxRef,
     profile_backend: &str,
 ) -> Result<BackendChoice, Diagnostic> {
-    let name = resolve(backend_name(sandbox.backend))?;
-    let runtime = (name == PODMAN_BACKEND).then_some(sandbox.podman.runtime);
+    let name = configured(sandbox)?;
     let choice = BackendChoice {
         name,
-        runtime,
-        isolation: isolation_of(name, runtime),
+        isolation: isolation_of(name),
     };
     if let Some(required) = required_by_profile(profile_backend)?
         && required != name
@@ -180,64 +147,8 @@ pub fn choose_backend(
     if choice.isolation < floor {
         return Err(below_floor(&choice, floor));
     }
-    admitted(name, runtime)?;
+    admitted(name)?;
     Ok(choice)
-}
-
-/// Lehnt eine Laufzeit ab, die ein Mensch für diesen Lauf gewünscht hat,
-/// wenn das Backend gar nicht Podman ist (HUM-432).
-///
-/// `humanitl run --podman-runtime crun` bei `sandbox.backend = "auto"` hieße
-/// sonst: Der Mensch verlangt die Container-Engine und bekommt still bwrap. Als Wunsch gilt eine Laufzeit aus der Umgebung
-/// (`HUMANITL_SANDBOX__PODMAN__RUNTIME`) oder von der Kommandozeile, wozu
-/// auch `cli_overrides` des Start-RPC gehören; `runtime_origin` ist ihre
-/// Herkunft aus der Auflösung. Eine Laufzeit aus `config.toml` oder einem
-/// Profil ist eine Vorgabe für später und hält keinen Start auf.
-///
-/// # Errors
-///
-/// `SANDBOX_034`: Die gewünschte Laufzeit gibt es mit dem gewählten Backend
-/// nicht, und der Start nimmt nicht still eine andere Stufe.
-pub fn runtime_fits_backend(
-    sandbox: &SandboxRef,
-    runtime_origin: Option<&humanitl_config::Origin>,
-) -> Result<(), Diagnostic> {
-    use humanitl_config::Origin;
-    if !matches!(runtime_origin, Some(Origin::Env(_) | Origin::Cli)) {
-        return Ok(());
-    }
-    let name = resolve(backend_name(sandbox.backend))?;
-    if name == PODMAN_BACKEND {
-        return Ok(());
-    }
-    Err(Diagnostic::builder(SANDBOX_034, Severity::Blocking)
-        .why(format!(
-            "sandbox.podman.runtime = {:?} was asked for this session, and sandbox.backend chose \
-             {name:?}, which has no such runtime; the start does not run another isolation \
-             level than the one asked for. Start with --backend {PODMAN_BACKEND} for that \
-             runtime, or without --podman-runtime",
-            sandbox.podman.runtime.as_str()
-        ))
-        .fix(FixAction::CopyCommand(
-            "humanitl sandbox backends".to_owned(),
-        ))
-        .build())
-}
-
-/// What [`Backend::sees_host_system`] will answer for the backend this
-/// configuration and sandbox profile choose, without asking the system: for
-/// the doctor, which builds no backend.
-///
-/// Only the container engine can start a session from an image, and it is
-/// the one backend with a runtime ([`BackendChoice::runtime`]); its adapter
-/// reads the setting. A choice that fails ([`choose_backend`]) starts no
-/// session at all; the answer is then `true`, and the caller looks at this
-/// computer as it would for the platform's own backend.
-#[must_use]
-pub fn sees_host_system(sandbox: &SandboxRef, profile_backend: &str) -> bool {
-    choose_backend(sandbox, profile_backend).map_or(true, |choice| {
-        choice.runtime.is_none() || engine_root_is_host(sandbox)
-    })
 }
 
 impl Backend {
@@ -259,38 +170,24 @@ impl Backend {
         }
     }
 
-    /// Whether a session of this backend starts from the system folders of
-    /// this computer (GitHub #188, [`SandboxBackend::sees_host_system`]): its
-    /// `/usr` is then the host's, as the sandbox profile mounts it, and a
-    /// program an install script calls is one of this computer. `false` for
-    /// a backend that starts a session from an image: what lies in `/usr`
-    /// here then says nothing about what the session finds.
-    /// [`sees_host_system`] answers the same from the configuration, before
-    /// a backend is built.
-    #[must_use]
-    pub fn sees_host_system(&self) -> bool {
-        dispatch!(self, backend => backend.sees_host_system())
-    }
-
     /// Sucht das Backend mit diesem Namen und prüft, ob es auf dieser
     /// Maschine läuft. [`crate::AUTO_BACKEND`] ist das Backend des Systems
     /// ([`crate::PLATFORM_BACKEND_NAME`]). Ein Backend, das nicht in
     /// [`ADMITTED_BACKENDS`] steht, startet hier nie.
     ///
     /// `sandbox` ist die aufgelöste Gruppe `sandbox`; das Backend liest
-    /// daraus, was es betrifft (die Container-Engine ihre eigene Gruppe, HUM-433).
+    /// daraus, was es betrifft (die Kernel-Stufe ihre eigene Gruppe, HUM-464).
     ///
     /// # Errors
     ///
-    /// `SANDBOX_048` für eine Stufe, die nicht zugelassen ist, `SANDBOX_034`
-    /// für ein Backend, das dieser Build oder dieses System nicht hat, die
-    /// Befunde des Backends (`SANDBOX_001` bis `SANDBOX_003`, bei der Container-Engine
-    /// `SANDBOX_037` bis `SANDBOX_040` und `SANDBOX_044`, beim VM-Backend
-    /// `SANDBOX_045`), oder `CONFIG_003` für einen Namen, den das Schema nicht
+    /// `SANDBOX_057` für die entfallene Stufe mit Podman, `SANDBOX_048` für
+    /// eine Stufe, die nicht zugelassen ist, `SANDBOX_034` für ein Backend, das
+    /// dieser Build oder dieses System nicht hat, die Befunde des Backends
+    /// (`SANDBOX_001` bis `SANDBOX_003`, beim VM-Backend `SANDBOX_045`), oder `CONFIG_003` für einen Namen, den das Schema nicht
     /// kennt.
     pub fn detect(name: &str, paths: Paths, sandbox: &SandboxRef) -> Result<Self, Diagnostic> {
         let name = resolve(name)?;
-        admitted(name, runtime_of(name, sandbox))?;
+        admitted(name)?;
         detect_in_build(name, paths, sandbox)
     }
 
@@ -324,17 +221,15 @@ impl Backend {
     ///
     /// # Errors
     ///
-    /// `SANDBOX_048`, `SANDBOX_034` oder `CONFIG_003` wie [`Backend::detect`],
-    /// unter dem VM-Backend dazu `SANDBOX_045`.
+    /// `SANDBOX_057`, `SANDBOX_048`, `SANDBOX_034` oder `CONFIG_003` wie
+    /// [`Backend::detect`], unter dem VM-Backend dazu `SANDBOX_045`.
     pub fn fallback(name: &str, paths: Paths, sandbox: &SandboxRef) -> Result<Self, Diagnostic> {
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        let _ = sandbox;
         let name = resolve(name)?;
-        admitted(name, runtime_of(name, sandbox))?;
+        admitted(name)?;
         match name {
             BWRAP_BACKEND => Ok(Self::Bwrap(BwrapBackend::fallback(paths))),
-            PODMAN_BACKEND => Ok(Self::Podman(PodmanBackend::fallback(
-                paths,
-                &sandbox.podman,
-            ))),
             #[cfg(target_os = "macos")]
             SEATBELT_BACKEND => Ok(Self::Seatbelt(SeatbeltBackend::fallback(paths))),
             // Das VM-Backend plant schon die Vorschau gegen die gefundenen
@@ -346,7 +241,7 @@ impl Backend {
         }
     }
 
-    /// Das Programm, das startet: `bwrap`, `sandbox-exec` oder die Engine.
+    /// Das Programm, das startet: `bwrap`, `sandbox-exec` oder die Maschine.
     #[must_use]
     pub fn program(&self) -> &Path {
         dispatch!(self, backend => backend.program())
@@ -364,7 +259,6 @@ impl Backend {
     pub const fn paths(&self) -> &Paths {
         match self {
             Self::Bwrap(backend) => backend.paths(),
-            Self::Podman(backend) => backend.paths(),
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             Self::Vm(backend) => backend.paths(),
             #[cfg(target_os = "macos")]
@@ -414,10 +308,6 @@ impl SandboxBackend for Backend {
     fn isolation_check(&self, handle: &SandboxHandle) -> Vec<CheckResult> {
         dispatch!(self, backend => backend.isolation_check(handle))
     }
-
-    fn pull_image(&self, reference: &str, cancel: &PullCancel) -> Result<PulledImage, Diagnostic> {
-        dispatch!(self, backend => backend.pull_image(reference, cancel))
-    }
 }
 
 /// Der Name eines Werts von `sandbox.backend`, wie ihn `config.toml`, das
@@ -429,24 +319,35 @@ pub const fn backend_name(name: SandboxBackendName) -> &'static str {
     match name {
         SandboxBackendName::Auto => crate::AUTO_BACKEND,
         SandboxBackendName::Bubblewrap => BWRAP_BACKEND,
-        SandboxBackendName::Podman => PODMAN_BACKEND,
         SandboxBackendName::Seatbelt => SEATBELT_BACKEND,
         SandboxBackendName::Qemu => VM_BACKEND,
+        SandboxBackendName::Removed => REMOVED_BACKEND,
     }
 }
 
 /// Der Name des Backends, mit [`crate::AUTO_BACKEND`] aufgelöst. Jeder Name
 /// des Schemas ist bekannt, auch einer, den dieser Build nicht starten kann;
-/// das sagt erst [`detect_in_build`] mit `SANDBOX_034`.
+/// das sagt erst [`detect_in_build`] mit `SANDBOX_034`. Die entfallene Stufe
+/// mit Podman löst auf nichts auf (`SANDBOX_057`).
 pub(crate) fn resolve(name: &str) -> Result<&'static str, Diagnostic> {
     match name {
         crate::AUTO_BACKEND => Ok(crate::PLATFORM_BACKEND_NAME),
         BWRAP_BACKEND => Ok(BWRAP_BACKEND),
         SEATBELT_BACKEND => Ok(SEATBELT_BACKEND),
-        PODMAN_BACKEND => Ok(PODMAN_BACKEND),
         VM_BACKEND => Ok(VM_BACKEND),
+        REMOVED_BACKEND => Err(removed_level::chosen(&SandboxRef::default())),
         other => Err(unknown(other)),
     }
+}
+
+/// Das Backend, das die Gruppe `sandbox` wählt, mit [`crate::AUTO_BACKEND`]
+/// aufgelöst. Für die entfallene Stufe nennt der Befund einen Ersatz, der die
+/// Untergrenze dieser Gruppe erfüllt.
+fn configured(sandbox: &SandboxRef) -> Result<&'static str, Diagnostic> {
+    if sandbox.backend == SandboxBackendName::Removed {
+        return Err(removed_level::chosen(sandbox));
+    }
+    resolve(backend_name(sandbox.backend))
 }
 
 /// Sucht ein aufgelöstes Backend auf diesem System, ohne Zulassung.
@@ -455,13 +356,14 @@ pub(crate) fn detect_in_build(
     paths: Paths,
     sandbox: &SandboxRef,
 ) -> Result<Backend, Diagnostic> {
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let _ = sandbox;
     match name {
         BWRAP_BACKEND => BwrapBackend::detect(paths).map(Backend::Bwrap),
-        PODMAN_BACKEND => PodmanBackend::detect(paths, &sandbox.podman).map(Backend::Podman),
         // Fehlt eine Voraussetzung, startet nichts, und kein anderes Backend
         // springt ein (HUM-444).
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        VM_BACKEND => vm::detect(paths, sandbox).map(Backend::Vm),
+        VM_BACKEND => vm::detect(paths, sandbox).map(|vm| Backend::Vm(Box::new(vm))),
         #[cfg(target_os = "macos")]
         SEATBELT_BACKEND => SeatbeltBackend::detect(paths).map(Backend::Seatbelt),
         other => Err(not_in_build(other)),
@@ -488,7 +390,9 @@ pub(crate) fn search_files(
     if let Some(files) = vm::search_files(name, paths, sandbox) {
         return files;
     }
-    engine_search_files(name, paths, sandbox).unwrap_or_default()
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let _ = sandbox;
+    Vec::new()
 }
 
 /// `CONFIG_003`, wenn die gesetzten Ressourcen der Gruppe dieses Backends
@@ -501,26 +405,19 @@ pub(crate) fn beyond_host(
     host: humanitl_config::HostResources,
 ) -> Option<Diagnostic> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if let Some(beyond) = vm::beyond_host(name, sandbox, host) {
-        return Some(beyond);
+    return vm::beyond_host(name, sandbox, host);
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    {
+        let _ = (name, sandbox, host);
+        None
     }
-    engine_beyond_host(name, sandbox, host)
-}
-
-/// Die Laufzeit, die ein Backend ohne Angabe hat: unter Podman `crun`.
-fn default_runtime(name: &str) -> Option<PodmanRuntime> {
-    (name == PODMAN_BACKEND).then_some(PodmanRuntime::Crun)
-}
-
-/// Die Laufzeit, die die Konfiguration einem Backend gibt: der Container-Engine
-/// ihre eingestellte, sonst keine.
-pub(crate) fn runtime_of(name: &str, sandbox: &SandboxRef) -> Option<PodmanRuntime> {
-    (name == PODMAN_BACKEND).then_some(sandbox.podman.runtime)
 }
 
 /// Was eine frühere Sitzung dieses Daemons außerhalb seiner Prozesse liegen
-/// ließ (HUM-433): unter Linux die Container der Engine mit den Labels
-/// dieser Instanz und einer Sitzung.
+/// ließ: unter Linux auf x86-64 die Laufzeitverzeichnisse und Units der
+/// Kernel-Stufe (HUM-444). Container der entfallenen Stufe mit Podman sucht
+/// niemand mehr (GitHub #297); den Befehl dafür nennen die Hinweise zum
+/// Upgrade in `CHANGELOG.md`.
 ///
 /// Zwei Schritte, damit nichts weggeräumt wird, was nach dem Start des
 /// Daemons entstand: [`LeftSandboxes::find`] nimmt die Bestandsaufnahme
@@ -528,26 +425,23 @@ pub(crate) fn runtime_of(name: &str, sandbox: &SandboxRef) -> Option<PodmanRunti
 /// [`LeftSandboxes::remove`] entfernt danach genau diese, gern nebenher.
 #[derive(Debug, Default)]
 pub struct LeftSandboxes {
-    found: crate::podman::Leftovers,
-    /// Sitzungen der Kernel-Stufe: Laufzeitverzeichnisse und ihre Units
-    /// (HUM-444).
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     vm: vm::Leftovers,
 }
 
 impl LeftSandboxes {
-    /// Die Bestandsaufnahme. Ohne Engine auf dem System, und unter macOS,
-    /// ist sie leer. Blockiert, solange die Engine antwortet, höchstens
-    /// zehn Sekunden.
+    /// Die Bestandsaufnahme; leer, wo es die Kernel-Stufe nicht gibt.
     #[must_use]
-    pub fn find(paths: &Paths, sandbox: &SandboxRef) -> Self {
-        if cfg!(target_os = "linux") {
+    pub fn find(paths: &Paths) -> Self {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
             Self {
-                found: crate::podman::find_leftovers(paths, &sandbox.podman),
-                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
                 vm: vm::find_leftovers(paths),
             }
-        } else {
+        }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        {
+            let _ = paths;
             Self::default()
         }
     }
@@ -557,14 +451,14 @@ impl LeftSandboxes {
     /// Bestandsaufnahme selbst scheiterte.
     #[must_use]
     pub fn remove(self) -> Vec<Diagnostic> {
-        #[cfg_attr(
-            not(all(target_os = "linux", target_arch = "x86_64")),
-            allow(unused_mut)
-        )]
-        let mut removed = self.found.remove();
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        removed.extend(self.vm.remove());
-        removed
+        {
+            self.vm.remove()
+        }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        {
+            Vec::new()
+        }
     }
 }
 
@@ -589,14 +483,6 @@ pub fn release_runtime_dirs() {
     vm::release_instances();
 }
 
-/// Der Name der Stufe aus Backend und Laufzeit.
-pub(crate) fn stage(name: &'static str, runtime: Option<PodmanRuntime>) -> Cow<'static, str> {
-    match runtime {
-        Some(runtime) => Cow::Owned(format!("{name}/{}", runtime.as_str())),
-        None => Cow::Borrowed(name),
-    }
-}
-
 /// Die Voraussetzungen eines Backends, die sich ohne einen Start seines
 /// Programms prüfen lassen, als Zeilen des Doctors (HUM-436); leer für ein
 /// Backend, dessen Suche nichts davon kennt. Je Zeile die Kennung und was
@@ -610,16 +496,17 @@ pub(crate) fn static_checks(
     if name == VM_BACKEND {
         return vm::static_lines(paths, sandbox);
     }
-    engine_static_lines(name, paths, sandbox)
+    let _ = (name, paths, sandbox);
+    Vec::new()
 }
 
 /// Die Isolation einer Stufe, ohne sie zu bauen. Muss mit
 /// [`SandboxBackend::isolation`] des gebauten Backends übereinstimmen; der
 /// Test `the_isolation_of_a_name_is_that_of_its_backend` hält beides gleich.
-pub(crate) fn isolation_of(name: &str, runtime: Option<PodmanRuntime>) -> IsolationLevel {
-    match (name, runtime) {
-        (SEATBELT_BACKEND, _) => IsolationLevel::Policy,
-        (VM_BACKEND, _) => IsolationLevel::Kernel,
+pub(crate) fn isolation_of(name: &str) -> IsolationLevel {
+    match name {
+        SEATBELT_BACKEND => IsolationLevel::Policy,
+        VM_BACKEND => IsolationLevel::Kernel,
         _ => IsolationLevel::Namespaces,
     }
 }
@@ -636,6 +523,9 @@ pub(crate) fn required_by_profile(
     if profile_backend == crate::AUTO_BACKEND {
         return Ok(None);
     }
+    if profile_backend == REMOVED_BACKEND {
+        return Err(removed_level::required_by_the_profile());
+    }
     let required = resolve(profile_backend)?;
     if required == BWRAP_BACKEND && crate::PLATFORM_BACKEND_NAME != BWRAP_BACKEND {
         return Ok(None);
@@ -644,24 +534,14 @@ pub(crate) fn required_by_profile(
 }
 
 /// `SANDBOX_048`, wenn die Stufe nicht in [`ADMITTED_BACKENDS`] steht.
-pub(crate) fn admitted(
-    name: &'static str,
-    runtime: Option<PodmanRuntime>,
-) -> Result<(), Diagnostic> {
-    let stage = stage(name, runtime);
+pub(crate) fn admitted(name: &'static str) -> Result<(), Diagnostic> {
     let admitted = admitted_backends();
-    if admitted.contains(&stage.as_ref()) {
+    if admitted.contains(&name) {
         return Ok(());
     }
-    // Die Stufe nur, wo sie mehr sagt als der Name, etwa mit Laufzeit.
-    let named = if stage == name {
-        format!("{name:?}")
-    } else {
-        format!("{name:?} ({stage})")
-    };
     Err(Diagnostic::builder(SANDBOX_048, Severity::Blocking)
         .why(format!(
-            "sandbox.backend = {named} is not admitted yet: a backend becomes selectable only \
+            "sandbox.backend = {name:?} is not admitted yet: a backend becomes selectable only \
              after its mount check and the escape suite against it are green in CI. Admitted \
              are: {}",
             admitted.join(", ")
@@ -712,7 +592,7 @@ pub(crate) fn below_floor(choice: &BackendChoice, floor: IsolationLevel) -> Diag
             "sandbox.backend chose {} with the isolation level {}, and sandbox.min_isolation \
              asks for at least {}; the floor is the strictest value of all layers, and the start \
              does not pick another backend on its own",
-            choice.stage(),
+            choice.name,
             choice.isolation.as_str(),
             floor.as_str()
         ))
@@ -731,7 +611,7 @@ pub(crate) fn profile_requires_another(required: &'static str, chosen: &'static 
     ));
     // Ein Knopf nur zu einem Backend, das zugelassen ist: Sonst führte er
     // geradewegs in `SANDBOX_048`.
-    let builder = if admitted(required, default_runtime(required)).is_ok() {
+    let builder = if admitted(required).is_ok() {
         builder.fix(FixAction::ChangeSetting {
             key: "sandbox.backend".to_owned(),
             value: required.to_owned(),
@@ -748,7 +628,7 @@ fn unknown(name: &str) -> Diagnostic {
     Diagnostic::builder(CONFIG_003, Severity::Blocking)
         .why(format!(
             "sandbox.backend = {name:?}, the known names are \"{}\", \"{BWRAP_BACKEND}\", \
-             \"{PODMAN_BACKEND}\", \"{SEATBELT_BACKEND}\" and \"{VM_BACKEND}\"",
+             \"{SEATBELT_BACKEND}\" and \"{VM_BACKEND}\"",
             crate::AUTO_BACKEND
         ))
         .build()
@@ -761,6 +641,9 @@ mod tests {
     use humanitl_config::Env;
 
     use super::*;
+
+    /// Die Wahl der Kernel-Stufe in `sandbox.backend`.
+    const KERNEL: SandboxBackendName = SandboxBackendName::Qemu;
 
     /// Pfade, deren `PATH` auf einen leeren Ordner zeigt: Dort gibt es kein
     /// `bwrap`.
@@ -947,31 +830,6 @@ mod tests {
         assert_eq!(bwrap.program(), Path::new("bwrap"));
     }
 
-    /// Eine Laufzeit, die der Lauf wünscht, passt nur zu Podman; aus
-    /// `config.toml` hält sie keinen Start auf (HUM-432).
-    #[test]
-    fn a_runtime_wished_for_another_backend_refuses_the_start() {
-        use humanitl_config::MinIsolation::Policy;
-        use humanitl_config::Origin;
-        use humanitl_config::SandboxBackendName::{Auto, Podman, Qemu};
-        for backend in [Auto, Qemu] {
-            let other = sandbox(backend, Policy);
-            for wish in [
-                Origin::Cli,
-                Origin::Env("HUMANITL_SANDBOX__PODMAN__RUNTIME".into()),
-            ] {
-                let err = runtime_fits_backend(&other, Some(&wish)).expect_err("no podman");
-                assert_eq!(err.code.as_str(), "SANDBOX_034", "{}", err.why);
-                assert!(err.why.contains("crun"), "{}", err.why);
-            }
-            for preset in [None, Some(Origin::Default), Some(Origin::Global)] {
-                runtime_fits_backend(&other, preset.as_ref()).expect("a preset is no wish");
-            }
-        }
-        let podman = sandbox(Podman, Policy);
-        runtime_fits_backend(&podman, Some(&Origin::Cli)).expect("podman has runtimes");
-    }
-
     /// Die Gruppe `sandbox` mit Backend und Untergrenze.
     fn sandbox(
         backend: humanitl_config::SandboxBackendName,
@@ -986,41 +844,30 @@ mod tests {
 
     fn code_of(result: Result<BackendChoice, Diagnostic>) -> String {
         match result {
-            Ok(choice) => panic!("{} was expected to be refused", choice.stage()),
+            Ok(choice) => panic!("{} was expected to be refused", choice.name),
             Err(diagnostic) => diagnostic.code.as_str().to_owned(),
         }
     }
 
-    /// Die Zulassung seit HUM-449: bwrap, Seatbelt, die gemeinsame Stufe der
-    /// Container-Engine und das VM-Backend der Kernel-Stufe. Mit
+    /// Die Zulassung seit HUM-449: bwrap, Seatbelt und das VM-Backend der Kernel-Stufe. Mit
     /// `sandbox.min_isolation = "kernel"` und dem VM-Backend besteht die
     /// Wahl, ohne Untergrenze ebenso; `auto` löst trotzdem nie auf das
     /// VM-Backend auf, auch nicht unter der Untergrenze `kernel`.
     #[test]
-    fn the_shared_stage_and_the_kernel_level_are_admitted() {
+    fn the_platform_backends_and_the_kernel_level_are_admitted() {
         use humanitl_config::MinIsolation::{Kernel, Namespaces, Policy};
-        use humanitl_config::SandboxBackendName::{Auto, Podman, Qemu as Vm};
+        use humanitl_config::SandboxBackendName::Auto;
         assert_eq!(
             ADMITTED_BACKENDS,
-            [BWRAP_BACKEND, "podman/crun", VM_BACKEND, SEATBELT_BACKEND]
+            [BWRAP_BACKEND, VM_BACKEND, SEATBELT_BACKEND]
         );
-        assert_eq!(
-            stage(PODMAN_BACKEND, Some(PodmanRuntime::Crun)),
-            SHARED_KERNEL_STAGE
-        );
-        assert!(!ADMITTED_BACKENDS.contains(&PODMAN_BACKEND));
-        let chosen = choose_backend(&sandbox(Podman, Policy), "auto").expect("admitted");
-        assert_eq!(chosen.stage(), SHARED_KERNEL_STAGE);
-        assert_eq!(chosen.isolation, IsolationLevel::Namespaces);
         for floor in [Policy, Namespaces, Kernel] {
-            let chosen = choose_backend(&sandbox(Vm, floor), "auto")
+            let chosen = choose_backend(&sandbox(KERNEL, floor), "auto")
                 .unwrap_or_else(|err| panic!("{floor:?}: {}: {}", err.code, err.why));
             assert_eq!(chosen.name, VM_BACKEND);
-            assert_eq!(chosen.stage(), VM_BACKEND);
-            assert_eq!(chosen.runtime, None);
             assert_eq!(chosen.isolation, IsolationLevel::Kernel);
             // Ein Profil, das das VM-Backend verlangt, verlangt nichts anderes.
-            choose_backend(&sandbox(Vm, floor), VM_BACKEND).expect("the profile agrees");
+            choose_backend(&sandbox(KERNEL, floor), VM_BACKEND).expect("the profile agrees");
         }
         // `auto` bleibt das Backend des Systems, nie die Kernel-Stufe; unter
         // macOS liegt Seatbelt schon unter `namespaces`.
@@ -1049,7 +896,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let paths = without_bwrap(dir.path());
         let kernel = SandboxRef {
-            backend: humanitl_config::SandboxBackendName::Qemu,
+            backend: KERNEL,
             min_isolation: humanitl_config::MinIsolation::Kernel,
             ..SandboxRef::default()
         };
@@ -1068,30 +915,95 @@ mod tests {
         }
     }
 
-    /// `sandbox.backend = "podman"` kommt seit HUM-448 auf jedem Weg in den
-    /// Start an der Zulassung vorbei bis zum Adapter, der auf diesem `PATH`
-    /// keine Engine findet.
+    /// Die entfallene Stufe startet auf keinem Weg (GitHub #297): weder über
+    /// die Wahl, mit jeder Untergrenze, noch über den Namen, noch über ein
+    /// Sandbox-Profil. Nie steht am Ende ein anderes Backend.
+    ///
+    /// Mutationsbeweis: Löst `resolve` den Namen auf bwrap auf und entfällt
+    /// der Zweig in `configured`, besteht die Wahl.
     #[test]
-    fn the_engine_passes_admission_on_every_path() {
+    fn the_removed_level_is_refused_on_every_path_and_never_replaced() {
+        use humanitl_config::MinIsolation;
+        use humanitl_config::SandboxBackendName::{Auto, Removed};
         let dir = tempfile::tempdir().expect("tempdir");
         let paths = without_bwrap(dir.path());
-        let shared = SandboxRef::default();
-        let err = Backend::detect(PODMAN_BACKEND, paths.clone(), &shared).expect_err("no engine");
-        assert_eq!(err.code.as_str(), "SANDBOX_034", "{}", err.why);
-        assert!(err.why.contains("no executable podman"), "{}", err.why);
-        let preview = Backend::fallback(PODMAN_BACKEND, paths, &shared).expect("admitted");
-        assert_eq!(preview.name(), PODMAN_BACKEND);
-        assert_eq!(preview.isolation(), IsolationLevel::Namespaces);
+        let mut refusals = Vec::new();
+        for floor in MinIsolation::ALL {
+            // Vor Profil und Untergrenze: Der Text nennt den Grund, nicht
+            // eine Folge davon.
+            for profile in ["auto", "bwrap", VM_BACKEND] {
+                refusals.push(choose_backend(&sandbox(Removed, floor), profile).expect_err("gone"));
+            }
+        }
+        for other in [Auto, KERNEL] {
+            refusals.push(
+                choose_backend(&sandbox(other, MinIsolation::Policy), REMOVED_BACKEND)
+                    .expect_err("the profile requires it"),
+            );
+        }
+        let none = SandboxRef::default();
+        refusals.push(Backend::detect(REMOVED_BACKEND, paths.clone(), &none).expect_err("gone"));
+        refusals.push(Backend::fallback(REMOVED_BACKEND, paths, &none).expect_err("gone"));
+        for err in refusals {
+            assert_eq!(err.code.as_str(), "SANDBOX_057", "{}", err.why);
+            // Wo es keinen eigenen Kern gibt, hat die Untergrenze `kernel`
+            // keinen Ersatz zum Schreiben, nur einen Befehl zum Nachsehen.
+            if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+                assert!(
+                    matches!(err.fix, Some(FixAction::ChangeSetting { .. })),
+                    "{err:?}"
+                );
+            } else {
+                assert!(err.fix.is_some(), "{err:?}");
+            }
+        }
+    }
+
+    /// Podman zählte als `namespaces` (GitHub #297). Die Untergrenze behält
+    /// ihre Strenge: `namespaces` erfüllt keine schwächere Stufe, `kernel`
+    /// weiter nur das VM-Backend, und beides gilt auch, nachdem jemand den
+    /// Vorschlag des Befunds übernommen hat.
+    ///
+    /// Mutationsbeweis: Mit `choice.isolation <= floor` oder ohne den
+    /// Vergleich bestehen die abgelehnten Fälle.
+    #[test]
+    fn a_saved_floor_keeps_its_strictness_after_the_removal() {
+        use humanitl_config::MinIsolation::{Kernel, Namespaces, Policy};
+        use humanitl_config::SandboxBackendName::{Bubblewrap, Removed, Seatbelt};
+        let met = |backend, floor| choose_backend(&sandbox(backend, floor), "auto").is_ok();
+        assert!(met(Seatbelt, Policy) && !met(Seatbelt, Namespaces) && !met(Seatbelt, Kernel));
+        assert!(met(Bubblewrap, Namespaces) && !met(Bubblewrap, Kernel));
+        assert!(met(KERNEL, Namespaces) && met(KERNEL, Kernel));
+        for floor in [Policy, Namespaces, Kernel] {
+            assert!(!met(Removed, floor), "{floor:?}");
+        }
+        if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            for (floor, expected) in [
+                (Policy, BWRAP_BACKEND),
+                (Namespaces, BWRAP_BACKEND),
+                (Kernel, VM_BACKEND),
+            ] {
+                let err = choose_backend(&sandbox(Removed, floor), "auto").expect_err("gone");
+                assert_eq!(
+                    err.fix,
+                    Some(FixAction::ChangeSetting {
+                        key: "sandbox.backend".to_owned(),
+                        value: expected.to_owned(),
+                    }),
+                    "{floor:?}"
+                );
+            }
+        }
     }
 
     /// `auto` löst auf das Backend des Systems auf und nie auf ein anderes:
-    /// Liegt es unter der Untergrenze, lehnt die Wahl ab, statt zu Podman
-    /// oder zur Kernel-Stufe zu greifen. Die Untergrenze `kernel` erfüllt nur
+    /// Liegt es unter der Untergrenze, lehnt die Wahl ab, statt zur
+    /// Kernel-Stufe zu greifen. Die Untergrenze `kernel` erfüllt nur
     /// das VM-Backend (HUM-464).
     #[test]
     fn a_floor_above_the_backend_refuses_instead_of_choosing_another() {
         use humanitl_config::MinIsolation::{Kernel, Namespaces, Policy};
-        use humanitl_config::SandboxBackendName::{Auto, Bubblewrap as Bwrap, Podman, Qemu};
+        use humanitl_config::SandboxBackendName::{Auto, Bubblewrap as Bwrap};
         assert_eq!(
             code_of(choose_backend(&sandbox(Bwrap, Kernel), "auto")),
             "SANDBOX_035"
@@ -1100,14 +1012,8 @@ mod tests {
             code_of(choose_backend(&sandbox(Auto, Kernel), "auto")),
             "SANDBOX_035"
         );
-        // Podman teilt den Kern: unter `kernel` ist das 035, noch bevor die
-        // Zulassung gefragt wird (HUM-432 baut darauf).
-        let err = choose_backend(&sandbox(Podman, Kernel), "auto").expect_err("below");
-        assert_eq!(err.code.as_str(), "SANDBOX_035", "{}", err.why);
-        assert!(err.why.contains("podman/crun"), "{}", err.why);
-        assert!(err.why.contains("kernel"), "{}", err.why);
         // Das VM-Backend liegt nicht darunter und ist zugelassen (HUM-449).
-        let kernel = choose_backend(&sandbox(Qemu, Kernel), "auto").expect("met");
+        let kernel = choose_backend(&sandbox(KERNEL, Kernel), "auto").expect("met");
         assert_eq!(kernel.isolation, IsolationLevel::Kernel);
         // Die Untergrenze selbst und alles darunter geht.
         let platform = choose_backend(&sandbox(Auto, Policy), "auto").expect("default");
@@ -1115,7 +1021,7 @@ mod tests {
         if cfg!(not(target_os = "macos")) {
             let bwrap = choose_backend(&sandbox(Bwrap, Namespaces), "auto").expect("met");
             assert_eq!(bwrap.isolation, IsolationLevel::Namespaces);
-            assert_eq!(bwrap.stage(), "bwrap");
+            assert_eq!(bwrap.name, "bwrap");
         }
     }
 
@@ -1124,21 +1030,10 @@ mod tests {
     #[test]
     fn a_profile_that_requires_another_backend_refuses_the_start() {
         use humanitl_config::MinIsolation::Policy;
-        use humanitl_config::SandboxBackendName::{Auto, Podman};
-        // Ein Profil, das Podman verlangt, bei der Vorgabe `auto`; mit Knopf
-        // zu Podman, denn seine gemeinsame Stufe ist zugelassen (HUM-448).
-        let err = choose_backend(&sandbox(Auto, Policy), "podman").expect_err("requires");
-        assert_eq!(err.code.as_str(), "SANDBOX_036", "{}", err.why);
-        assert_eq!(
-            err.fix,
-            Some(FixAction::ChangeSetting {
-                key: "sandbox.backend".to_owned(),
-                value: PODMAN_BACKEND.to_owned(),
-            })
-        );
-        // Ein Profil, das bwrap verlangt, bei der Wahl `podman`.
+        use humanitl_config::SandboxBackendName::Auto;
+        // Ein Profil, das bwrap verlangt, bei der Wahl des VM-Backends.
         if cfg!(not(target_os = "macos")) {
-            let err = choose_backend(&sandbox(Podman, Policy), "bwrap").expect_err("requires");
+            let err = choose_backend(&sandbox(KERNEL, Policy), "bwrap").expect_err("requires");
             assert_eq!(err.code.as_str(), "SANDBOX_036", "{}", err.why);
             assert_eq!(
                 err.fix,
@@ -1199,12 +1094,8 @@ mod tests {
             &SandboxRef::default(),
         )
         .expect("auto");
-        assert_eq!(isolation_of(built.name(), None), built.isolation());
-        assert_eq!(
-            isolation_of(PODMAN_BACKEND, Some(PodmanRuntime::Crun)),
-            IsolationLevel::Namespaces
-        );
-        assert_eq!(isolation_of(VM_BACKEND, None), IsolationLevel::Kernel);
+        assert_eq!(isolation_of(built.name()), built.isolation());
+        assert_eq!(isolation_of(VM_BACKEND), IsolationLevel::Kernel);
         for floor in humanitl_config::MinIsolation::ALL {
             assert_eq!(IsolationLevel::from(floor).as_str(), floor.as_str());
         }

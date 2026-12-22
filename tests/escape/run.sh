@@ -4,11 +4,8 @@
 #   ./tests/escape/run.sh                 run everything, fail on a red probe
 #   ESCAPE_ALLOW_FAIL=1 ./tests/escape/run.sh   report, but do not fail the build
 #   ESCAPE_SKIP_BUILD=1 ./tests/escape/run.sh   use the binaries as they are
-#   HUMANITL_ESCAPE_BACKEND=podman ./tests/escape/run.sh   the same suites against
+#   HUMANITL_ESCAPE_BACKEND=qemu ./tests/escape/run.sh   the same suites against
 #                                         another sandbox backend (default bwrap)
-#   HUMANITL_ESCAPE_IMAGE=NAME@sha256:... with a backend that has images: the
-#                                         root of every sandbox is that local
-#                                         image (HUM-439); it is never pulled
 #
 # The command line, the daemon and the shim are built with cargo and read back
 # from the same target directory: CARGO_TARGET_DIR when it is set (a relative
@@ -70,10 +67,6 @@ CLI="$TARGET_DIR/debug/humanitl"
 # The launcher for a backend that is not admitted yet (HUM-435).
 LAUNCHER="$TARGET_DIR/debug/escape-launch"
 ESCAPE_BACKEND="${HUMANITL_ESCAPE_BACKEND:-bwrap}"
-# An image as the root of the sandbox (HUM-439), only with a backend that has
-# images; launch.sh passes it to escape-launch, and ESC-2 reads it from the
-# host ids.
-ESCAPE_IMAGE="${HUMANITL_ESCAPE_IMAGE:-}"
 # The profile is named, not pointed at: `humanitl` refuses a path in
 # sandbox.profile so that a cloned repository cannot bring the policy of the
 # sandbox with it. The first place it looks is
@@ -117,12 +110,6 @@ harness_error=0
 if ! escape_backend_valid "$ESCAPE_BACKEND"; then
     record_error harness backend \
         "HUMANITL_ESCAPE_BACKEND='$ESCAPE_BACKEND' is not a backend name (lower case letters, digits, dashes)"
-    sh "$HERE/junit.sh" "$RESULTS" > "$OUT/escape.xml"
-    exit 2
-fi
-if [ -n "$ESCAPE_IMAGE" ] && [ "$ESCAPE_BACKEND" = bwrap ]; then
-    record_error harness image \
-        "HUMANITL_ESCAPE_IMAGE needs a backend with images; bwrap runs on the host's files"
     sh "$HERE/junit.sh" "$RESULTS" > "$OUT/escape.xml"
     exit 2
 fi
@@ -329,11 +316,6 @@ stop_escape_daemon() {
 # shellcheck source=tests/escape/refusals-proof.sh
 . "$HERE/refusals-proof.sh"
 
-# The configuration of the user's container engine (HUM-435): a hook it adds
-# must not run for a sandbox.
-# shellcheck source=tests/escape/engine-config-proof.sh
-. "$HERE/engine-config-proof.sh"
-
 # The mount table and the checked folder (HUM-437): two more starts, each with
 # something changed between the plan and the start.
 # shellcheck source=tests/escape/mount-proof.sh
@@ -468,9 +450,6 @@ dns_host_cases
 # ESC-1, second half (HUM-138): what the filter refuses is also reported.
 echo "== esc-1 refusals (one more sandbox) =="
 refusals_case
-
-# ESC-2, host half (HUM-435): the user's engine configuration stayed out.
-engine_config_case
 
 # ESC-2, host half (HUM-437): a swapped folder and an unplanned mount refused.
 echo "== esc-2 mount table (two more starts) =="

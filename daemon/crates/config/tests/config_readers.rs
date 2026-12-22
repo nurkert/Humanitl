@@ -221,21 +221,6 @@ const REGISTER: &[(&str, &str)] = &[
     // Gelesen in `SandboxService::start`, wenn der Start keinen Modus nennt
     // (HUM-350), und in `humanitl run` für die Anfrage.
     ("sandbox.mode", "effective"),
-    // Die Gruppe `sandbox.podman` legt HUM-431 an; der Podman-Adapter liest
-    // sie (HUM-433): `program` bei der Suche, `runtime` (nur `crun`; den
-    // früheren Wert lehnt das Laden ab, HUM-464) und `rootfs` vor dem Plan, `memory_mib`, `cpus` und
-    // `pids_limit` als Grenzen der Zeile, `start_timeout_secs` als Frist bis
-    // zum Bericht. `image` ist mit `rootfs = "image"` die Wurzel, die der Plan
-    // vor jedem Start über ihren Digest prüft, und ohne Verweis das, was
-    // `humanitl sandbox image pull` zieht (HUM-439).
-    ("sandbox.podman.cpus", "effective"),
-    ("sandbox.podman.image", "effective"),
-    ("sandbox.podman.memory_mib", "effective"),
-    ("sandbox.podman.pids_limit", "effective"),
-    ("sandbox.podman.program", "effective"),
-    ("sandbox.podman.rootfs", "effective"),
-    ("sandbox.podman.runtime", "effective"),
-    ("sandbox.podman.start_timeout_secs", "effective"),
     ("sandbox.profile", "effective"),
     // Die Gruppe der Kernel-Stufe legt HUM-464 an; der Adapter liest sie
     // seit HUM-444: die Pfade und `kernel`, `modules` bei der Prüfung der
@@ -519,8 +504,8 @@ fn the_keys_without_a_reader_are_the_known_ones() {
     // `ui.theme`, die seit HUM-069 die Oberfläche liest. Sie steht hier, damit
     // ein weiterer Fall nicht unbemerkt dazukommt: Wer einen Schlüssel
     // verdrahtet oder streicht, zieht ihn hier und im Register zugleich nach.
-    // Die acht Schlüssel unter `sandbox.podman` (HUM-431) verdrahtet HUM-433,
-    // die acht unter `sandbox.qemu` (HUM-464) der Adapter aus HUM-444.
+    // Die acht Schlüssel unter `sandbox.qemu` (HUM-464) verdrahtet der Adapter
+    // aus HUM-444.
     // Die fünf `agents.<id>.credential_writeback` legt HUM-518 an; seit
     // HUM-520 liest sie der Start einer Sitzung aus dem Depot.
     let pending: Vec<&str> = register()
@@ -766,6 +751,30 @@ fn the_removed_port_map_is_gone_from_the_schema() {
     // geprüft und nie gelesen wird — genau der Fall, den das Register findet.
     assert!(!schema::known_paths().contains("experimental.upstream_port_map"));
     assert!(schema::leaf_paths().contains("experimental.h2_upstream"));
+}
+
+#[test]
+fn the_removed_podman_level_is_gone_from_the_schema() {
+    // GitHub #297: Die Stufe ist weg, ihre acht Schlüssel sind entfallen, und
+    // der Wert des Backends steht nicht mehr zur Wahl. Eine alte Datei lädt
+    // trotzdem; das prüft `project_scope.rs`.
+    for key in [
+        "cpus",
+        "image",
+        "memory_mib",
+        "pids_limit",
+        "program",
+        "rootfs",
+        "runtime",
+        "start_timeout_secs",
+    ] {
+        let path = format!("sandbox.podman.{key}");
+        assert!(!schema::known_paths().contains(path.as_str()), "{path}");
+        assert!(alias::retired(&path).is_some(), "{path}");
+    }
+    let backend = schema::field("sandbox.backend").expect("a leaf");
+    let offered = backend.allowed.as_ref().expect("a closed list");
+    assert!(!offered.iter().any(|name| name == "podman"), "{offered:?}");
 }
 
 #[test]

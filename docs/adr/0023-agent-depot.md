@@ -114,7 +114,7 @@ today.
    `--version`; versions come from `manifest.json`.
 
 3. **In a session** the depot is mounted through the backend-neutral
-   `LaunchPlan`, so bwrap, Podman, the kernel level and Seatbelt carry it the
+   `LaunchPlan`, so bwrap, the kernel level and Seatbelt carry it the
    same way:
    - `program/<version>/` read-only at `/run/humanitl/agent/`. The plan binds
      the resolved version directory, never the `current` link, so an update
@@ -224,7 +224,7 @@ today.
      replays it to `127.0.0.1:1455` inside the login sandbox, after checking
      that it is exactly that callback. The replay exists only on backends
      where the sandbox has a loopback of its own that the agent may bind
-     (bwrap, Podman, the kernel level). Under Seatbelt on macOS the profile
+     (bwrap, the kernel level). Under Seatbelt on macOS the profile
      lets the agent bind only the session's two ports and shares the host's
      loopback, so there the device flow is the only supported way; with
      the device flow switched off, the login ends with `AGENT_014`, whose
@@ -259,7 +259,7 @@ today.
   persistence into a change that ends with that session. The one file that must flow back is narrow enough to check:
   a token file has a known shape, a settings file does not.
 - Copying `config/` into a scratch instead of an overlay works on every
-  backend through the existing plan (bind mounts on bwrap and Podman,
+  backend through the existing plan (bind mounts on bwrap,
   virtiofs on the kernel level, path rules on Seatbelt); configuration
   directories are small.
 - Maintenance runs as sessions reuse what exists: the terminal stream, the

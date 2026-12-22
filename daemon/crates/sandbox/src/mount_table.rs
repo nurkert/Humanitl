@@ -2,11 +2,10 @@
 //! (HUM-437).
 //!
 //! bwrap hängt Deskriptoren ein (HUM-263); ein Tausch nach der Prüfung
-//! erreicht die Sandbox dort nicht. Eine Container-Engine nimmt Pfade und
-//! löst sie später in einem anderen Prozess auf (HUM-292 P13: ein Deskriptor
-//! ist dort keine Quelle), und ihre Konfiguration kann jeder Sandbox eine
-//! Einhängung hinzufügen, die keinen Socket trägt und deshalb an der
-//! Socket-Suche der zweiten Garantie vorbeigeht. Der Plan jedes Backends gibt
+//! erreicht die Sandbox dort nicht. Die Umgebung, aus der eine Sandbox
+//! startet, kann ihr aber eine Einhängung hinzufügen (HUM-529), die keinen
+//! Socket trägt und deshalb an der Socket-Suche der zweiten Garantie
+//! vorbeigeht. Der Plan jedes Backends gibt
 //! dem Shim deshalb zweierlei mit, in einem versiegelten memfd
 //! ([`crate::SHIM_PINS_FD`]):
 //!
@@ -207,9 +206,8 @@ impl ExpectedMount {
     }
 
     /// Derselbe Eintrag mit beliebigem Typ: für einen Punkt, dessen Typ vom
-    /// Host abhängt (das Terminal hinter `/dev/console`, die Dateien von
-    /// einer Container-Engine unter ihrer `runroot`). Punkt, Modus und Anzahl bleiben
-    /// verlangt; ein zweiter Mount auf demselben Punkt ist weiter zu viel.
+    /// Host abhängt (das Terminal hinter `/dev/console`). Punkt, Modus und
+    /// Anzahl bleiben verlangt; ein zweiter Mount auf demselben Punkt ist weiter zu viel.
     #[must_use]
     pub(crate) fn any_type(mut self) -> Self {
         self.fstype = None;

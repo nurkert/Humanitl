@@ -404,8 +404,12 @@ impl SetupScreen {
         );
     }
 
-    /// Wählt die markierte Stufe.
+    /// Wählt die markierte Stufe; keine, solange `finish` jede ablehnen
+    /// müsste ([`plan::level_blocked`]).
     fn choose_level(&mut self) -> Flow {
+        if plan::level_blocked(&self.status) {
+            return Flow::Continue;
+        }
         let Some(choice) = self.levels.get(self.level_cursor) else {
             return Flow::Continue;
         };
@@ -821,6 +825,14 @@ impl SetupScreen {
                     return Flow::Done;
                 }
                 self.step = Step::Level;
+                // Warum hier neu gewählt wird (GitHub #297); ist jede Wahl
+                // gesperrt, sagt es der Schritt selbst, und bleibend.
+                self.notice = self
+                    .status
+                    .removed_level
+                    .as_ref()
+                    .filter(|_| !plan::level_blocked(&self.status))
+                    .map(|found| found.why.clone());
             }
             _ => {}
         }

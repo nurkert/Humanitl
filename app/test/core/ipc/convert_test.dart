@@ -126,31 +126,22 @@ void main() {
               ..minIsolation = pb.IsolationLevel.ISOLATION_LEVEL_KERNEL
               ..backends.add(
                 pb.SandboxBackend()
-                  ..name = 'podman'
+                  ..name = 'other'
                   ..isolationLevel =
                       pb.IsolationLevel.ISOLATION_LEVEL_NAMESPACES
                   ..diagnostics.add(
                     pb.Diagnostic()
                       ..code = 'SANDBOX_048'
                       ..severity = pb.Severity.SEVERITY_BLOCKING,
-                  )
-                  ..runtimes.add(
-                    pb.SandboxRuntime()
-                      ..name = 'crun'
-                      ..isolationLevel =
-                          pb.IsolationLevel.ISOLATION_LEVEL_NAMESPACES
-                      ..selected = true,
                   ),
               ))
             .toDomain();
     expect(list.minIsolation, IsolationLevel.kernel);
-    final SandboxBackendInfo podman = list.backends.single;
-    expect(podman.name, 'podman');
-    expect(podman.isolation, IsolationLevel.namespaces);
-    expect(podman.available, isFalse);
-    expect(podman.diagnostics.single.code, 'SANDBOX_048');
-    expect(podman.runtimes.single.isolation, IsolationLevel.namespaces);
-    expect(podman.runtimes.single.selected, isTrue);
+    final SandboxBackendInfo other = list.backends.single;
+    expect(other.name, 'other');
+    expect(other.isolation, IsolationLevel.namespaces);
+    expect(other.available, isFalse);
+    expect(other.diagnostics.single.code, 'SANDBOX_048');
   });
 
   test('DoctorReport keeps its backend groups in order (HUM-436)', () {
@@ -868,18 +859,6 @@ void main() {
       decisionSource: pb.DecisionSource.DECISION_SOURCE_PAUSED,
     ).toDomain();
     expect(flow.decisionSource, DecisionSource.paused);
-  });
-
-  test('an image as the root and its pull keep their shape (HUM-439)', () {
-    expect(pb.MountMode.MOUNT_MODE_IMAGE.toDomain(), MountMode.image);
-    final PulledImage image = pb.SandboxEvent_ImagePulled(
-      reference: 'docker.io/library/debian@sha256:${'a' * 64}',
-      digest: 'sha256:${'a' * 64}',
-      imageId: 'f00d',
-    ).toDomain();
-    expect(image.reference, 'docker.io/library/debian@sha256:${'a' * 64}');
-    expect(image.digest, 'sha256:${'a' * 64}');
-    expect(image.imageId, 'f00d');
   });
 
   test('AgentDepot.capabilities carries every field and each sign-in form; '

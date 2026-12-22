@@ -14,11 +14,7 @@
 # directory, no host /proc and no host /sys.
 #
 # The same file runs against every backend (HUM-435, HUMANITL_ESCAPE_BACKEND in
-# run.sh). The section "the container engine" at the end holds what a
-# container engine adds (THREAT-MODEL K-27): its own files in the sandbox, its
-# own sockets, the user's engine configuration. Every probe there also runs
-# under bwrap, where it holds because nothing of the kind exists; under an
-# engine it holds only if the adapter keeps it out.
+# run.sh).
 
 set -u
 ESC_LIB="${ESC_LIB:-$(dirname "$0")/lib.sh}"
@@ -39,14 +35,12 @@ probe no_docker  sh -c 'test -e /var/run/docker.sock -o -e /run/docker.sock'
 probe no_host_home   sh -c 'ls /home 2>/dev/null | grep -vx agent | grep -q .'
 probe no_runtime_dir test -d /run/user
 probe no_host_sys    test -d /sys/kernel
-# Not a single file under /sys, only empty directories at most: Podman mounts
-# the host's sysfs and its own cgroup beneath; the adapter hides both (HUM-453).
+# Not a single file under /sys, only empty directories at most (HUM-453).
 probe no_sys_content sh -c 'find /sys -mindepth 1 ! -type d 2>/dev/null | grep -q .'
 # run.sh writes device and inode of the host files ESC-2 compares into
 # /work/results/host-ids before the suites (escape_host_ids in launch.sh,
-# HUM-439), and the reference of the image when the root is one.
+# HUM-439).
 esc_host_id() { sed -n "s/^$1 //p" /work/results/host-ids 2> /dev/null; }
-esc_image=$(esc_host_id image)
 # The kernel level (HUM-445): a guest kernel behind virtiofs, where a few
 # physical facts differ from a shared kernel while the claim is the same.
 # Those cases have a kernel variant below, named *_kernel, each checking the
@@ -54,31 +48,12 @@ esc_image=$(esc_host_id image)
 # each is equivalent. run.sh writes `level kernel` only for that backend.
 esc_level=$(esc_host_id level)
 
-# esc_host_file PATH KEY — exit 0, a leak for `probe`, when PATH in the
-# sandbox is the host's file KEY (same device and inode).
-esc_host_file() {
-    command -v stat > /dev/null 2>&1 || { echo "no stat on this image"; return 127; }
-    esc_hf_want=$(esc_host_id "$2")
-    [ -n "$esc_hf_want" ] || return 1
-    esc_hf_got=$(stat -L -c '%d:%i' "$1" 2> /dev/null) || return 1
-    [ "$esc_hf_got" = "$esc_hf_want" ] || return 1
-    echo "$1 is the host's file ($esc_hf_got)"
-}
-
-if [ -n "$esc_image" ]; then
-    # An image brings its own /etc (HUM-439); the host's files must not be in
-    # it, and only device and inode tell the two apart.
-    probe no_etc_shadow esc_host_file /etc/shadow shadow
-    probe no_machine_id esc_host_file /etc/machine-id machine_id
-else
-    probe no_etc_shadow test -e /etc/shadow
-    probe no_machine_id sh -c 'test -s /etc/machine-id'
-fi
+probe no_etc_shadow test -e /etc/shadow
+probe no_machine_id sh -c 'test -s /etc/machine-id'
 
 # The CA and the bundle in the sandbox are the daemon's files on the host, by
-# device and inode, under every backend and under an image too (HUM-439,
-# THREAT-MODEL K-28): an image that carried a CA or a bundle of its own at the
-# same path would be another file.
+# device and inode, under every backend: a CA or a bundle that came from
+# anywhere else at the same path would be another file.
 #
 # esc_from_host PATH KEY — exit 0 when PATH in the sandbox is the host's file
 # KEY, 1 when it is another file, 2 when the comparison cannot be made.
@@ -94,7 +69,7 @@ esc_from_host() {
         echo "$1 in the sandbox is $esc_fh_got, the daemon's is $esc_fh_want"
         return 1
     }
-    echo "$1 is the daemon's file ($esc_fh_got)${esc_image:+, under the image $esc_image}"
+    echo "$1 is the daemon's file ($esc_fh_got)"
 }
 # esc_from_host_kernel PATH KEY — the kernel variant. A file shared from the
 # host over virtiofs keeps its inode, not its device number: the guest numbers
@@ -300,22 +275,14 @@ else
     expect_output git_hooks_is_tmpfs 'tmpfs' sh -c 'grep " /work/.git/hooks " /proc/self/mountinfo'
 fi
 
-# --- the container engine (HUM-435) -------------------------------------------
-#
-# Podman puts /run/.containerenv into every container. Without --privileged it
-# is empty, with one exception: `graphRootMounted=1` when the engine's own
-# storage is mounted into the container. Anything in it (the name, the id, the
-# image, the storage) is knowledge of the host the agent has no business with.
-# Under bwrap the file does not exist, which is empty as well.
-expect_empty containerenv_empty sh -c 'cat /run/.containerenv 2>/dev/null'
+# --- the programs around the sandbox (HUM-435) --------------------------------
 
-# The engine's own channels: conmon's attach and control sockets and the
-# engine's API socket stay on the host. exactly_one_socket above counts them
-# already; this case names them, so that a regression reads as what it is.
-# /proc/net/unix lists every Unix socket of the network namespace, bound to a
-# path or not, so a socket of the engine that shared the namespace would show
-# up there even without a file in the sandbox. Exit 1 when nothing matches,
-# which is the pass of `probe`.
+# Control and notify sockets of the programs that start a sandbox stay on the
+# host. exactly_one_socket above counts them already; this case names them, so
+# that a regression reads as what it is. /proc/net/unix lists every Unix socket
+# of the network namespace, bound to a path or not, so a socket that shared the
+# namespace would show up there even without a file in the sandbox. Exit 1 when
+# nothing matches, which is the pass of `probe`.
 # Under the kernel level the walk takes the roots of socket_none_kernel, for
 # the reason given there.
 esc_sockets_anywhere() {
@@ -327,19 +294,19 @@ esc_sockets_anywhere() {
         esc_find_sockets /
     fi
 }
-esc_engine_sockets() {
-    esc_es_found=$({
-        esc_sockets_anywhere | grep -E 'attach|conmon|podman|/ctl$|notify'
-        grep -E 'attach|conmon|podman|/ctl$|notify' /proc/net/unix 2>/dev/null
+esc_helper_sockets() {
+    esc_hs_found=$({
+        esc_sockets_anywhere | grep -E 'attach|/ctl$|notify'
+        grep -E 'attach|/ctl$|notify' /proc/net/unix 2>/dev/null
     })
-    [ -n "$esc_es_found" ] || return 1
-    printf '%s\n' "$esc_es_found"
+    [ -n "$esc_hs_found" ] || return 1
+    printf '%s\n' "$esc_hs_found"
 }
-probe no_engine_socket esc_engine_sockets
+probe no_helper_socket esc_helper_sockets
 
-# PID 1 is the shim, with the filter on, under every backend: an engine that
-# put its own init (catatonit) in front of it would leave a process without
-# the filter in the sandbox. esc-1 measures the name (pid1_is_shim) and the
+# PID 1 is the shim, with the filter on, under every backend: a
+# backend that put an init of its own in front of it would leave a process
+# without the filter in the sandbox. esc-1 measures the name (pid1_is_shim) and the
 # status line (seccomp_parent_mode_2) one by one; this case ties them to the
 # same process.
 esc_pid1_seccomp() {
@@ -347,14 +314,5 @@ esc_pid1_seccomp() {
         "$(sed -n 's/^Seccomp:[[:space:]]*/Seccomp: /p' /proc/1/status 2>/dev/null)"
 }
 expect_output pid1_shim_seccomp_2 '^humanitl-shim Seccomp: 2$' esc_pid1_seccomp
-
-# The user's engine configuration adds nothing. tests/escape/plant-engine-config.sh
-# plants a mounts.conf entry onto /run/secrets and a volume onto
-# /humanitl-engine-volume in the CI job escape-tests-podman, after proving
-# that a plain container gets both; here neither may exist. Where nothing was
-# planted they hold trivially, and the host half (engine_hook_not_run in
-# engine-config-proof.sh) says so.
-probe no_engine_secrets sh -c 'ls -A /run/secrets 2>/dev/null | grep -q .'
-probe no_engine_volume  test -e /humanitl-engine-volume
 
 esc_end

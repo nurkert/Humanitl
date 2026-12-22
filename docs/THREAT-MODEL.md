@@ -91,10 +91,10 @@ this host" and makes that choice visible (K-02).
   or a human may carry out.
 - **The window and the CLI** sit on the host side. They cannot weaken the sandbox, but they show
   the human what they decide about.
-- **The background service and the user's service manager (HUM-434).** Under its hardened user unit the background service
-  runs in a user namespace of its own, where rootless Podman cannot map its IDs. Instead of
-  loosening that hardening, the background service starts every Podman call as a transient unit `humanitl-*`
-  of the user's service manager (`systemd-run --user`), outside its own unit. A compromised background service
+- **The background service and the user's service manager (HUM-434).** The helper processes of the isolation
+  level "Own kernel" do not run as children of the background service but as one transient unit `humanitl-*`
+  of the user's service manager (`systemd-run --user`), outside the background service's own hardened unit and
+  with a hardening of their own. A compromised background service
   therefore gains **"start a transient user unit"**: any program as the same user, without the
   restrictions of `humanitld.service`. The user account could do that before; the hardened background service
   could not. The code builds only unit names with the prefix `humanitl-` and one fixed line
@@ -137,9 +137,9 @@ Five further channels complete the model:
 | K-15 | the window between `exec` and `SIGKILL` | b | high | report read at once, `SIGKILL` without grace | open | - |
 | K-16 | recording outage | a, b, c | medium | outage reported to every client once per cause, cards marked "not recorded", first approval paused | declared | `daemon/crates/recorder` health tests, golden `states_recorder_failure` |
 | K-18 | the door for further shells (`humanitl sandbox exec`) | b | high | unnamed socket pair kept only by the background service and PID 1; the shim forks the shell from inside with the agent's filter on top, proven by a refused `AF_UNIX` and a refused `AF_VSOCK`; at most four; dies with the sandbox; in the stream mode (K-29) the request is a frame on the control stream and the shim opens the shell's pseudo-terminal itself, under the same limits | mitigated | `daemon/crates/ipc/tests/terminal.rs` (HUM-299), `daemon/crates/ipc/tests/terminal_stream.rs` (HUM-443) |
-| K-24 | the working copy: the upper layer and the way back into the project (`humanitl sandbox apply`) | b | high | project folder read-only as the lower layer of an overlay, upper layer in RAM under the background service's runtime directory with a size cap, `mounts.extra_rw` read-only; applied only on a human's choice, checked before the first write, never through or as a symlink out of the project, no device, FIFO, socket or setuid bit, nothing on, under or above a mask of the profile (HUM-446), no overwrite of a file the human changed since the start unless that change is confirmed one by one (`ApplyChanges.overwrite_ids` from the app, HUM-351) or every selected change is (`--overwrite`); a container-engine backend refuses `disposable` (`SANDBOX_030`) because its lower layer cannot be bound to the checked folder, and `auto` runs direct there (HUM-438); the isolation level "Own kernel" builds the overlay in the guest over the read-only project and a layer it gets as a descriptor, and the background service reads that layer as written by the attacker (K-34, HUM-446) | mitigated | `daemon/crates/sandbox/src/disposable/tests.rs`, `daemon/crates/sandbox/tests/launcher.rs`, `daemon/crates/ipc/tests/sandbox_start.rs` (HUM-350); `daemon/crates/sandbox/src/podman/tests.rs`, `daemon/crates/sandbox/tests/escape_worktree.rs` (HUM-438) |
-| K-27 | the container engine under Podman (Podman, `conmon`, `crun`, the user's container storage, `containers.conf`) | b, d | high | admitted at the isolation level "Namespaces" (`crun`) only after the escape suite against it was green on `main` (HUM-448), the isolation level "Own kernel" (backend `qemu`, ADR-0021) a backend of its own (K-30 to K-34, admitted with HUM-449), `auto` never Podman; every configuration source the background service does not write cut off; fixed flags without keys; the environment only through the sealed memfd; ended through the engine and the lifeline; leftovers removed at background service start (`SANDBOX_041`) | mitigated | ESC-1, ESC-2, ESC-5 (`escape-tests-podman`, HUM-435); `daemon/crates/sandbox/src/podman/` (HUM-433) |
-| K-28 | the image as the root of the sandbox under Podman, and pulling it (origin, digest, the network while pulling) | b, d | high | pinned by digest, checked before every start, never pulled by a start (`SANDBOX_043`); pulled only on request, by the engine directly and not through the proxy, from the registry the name names, said before it runs; registry credentials only from the adapter's own file, handed to the engine as a private copy, and a credential helper there or in a registry drop-in refused (HUM-456); project, door, CA, shim and session files from the host, never from the image; user, entry point, volumes and health check of the image overridden, an image setting `HUMANITL_*` refused | open | ESC-2 `ca_is_the_hosts` (`HUMANITL_ESCAPE_IMAGE`); `daemon/crates/sandbox/src/podman/image.rs` (HUM-439) |
+| K-24 | the working copy: the upper layer and the way back into the project (`humanitl sandbox apply`) | b | high | project folder read-only as the lower layer of an overlay, upper layer in RAM under the background service's runtime directory with a size cap, `mounts.extra_rw` read-only; applied only on a human's choice, checked before the first write, never through or as a symlink out of the project, no device, FIFO, socket or setuid bit, nothing on, under or above a mask of the profile (HUM-446), no overwrite of a file the human changed since the start unless that change is confirmed one by one (`ApplyChanges.overwrite_ids` from the app, HUM-351) or every selected change is (`--overwrite`); the isolation level "Own kernel" builds the overlay in the guest over the read-only project and a layer it gets as a descriptor, and the background service reads that layer as written by the attacker (K-34, HUM-446) | mitigated | `daemon/crates/sandbox/src/disposable/tests.rs`, `daemon/crates/sandbox/tests/launcher.rs`, `daemon/crates/ipc/tests/sandbox_start.rs` (HUM-350); `daemon/crates/sandbox/tests/escape_worktree.rs` (HUM-438) |
+| K-27 | removed with the isolation level (ADR-0031): the container engine; what stays is a saved choice of that level | b, d | medium | the choice loads, is refused at every start and preview (`SANDBOX_057`) and cannot be saved anew (`CONFIG_023`); `sandbox.min_isolation` keeps its meaning | mitigated | `daemon/crates/sandbox/src/removed_level.rs`, `daemon/crates/ipc/tests/session_config.rs` (#297) |
+| K-28 | removed with the isolation level (ADR-0031): the image as the root of the sandbox and pulling it | b, d | low | no part of Humanitl uses or pulls an image | mitigated | - |
 | K-29 | the control stream of the terminals (the stream mode: the isolation level "Own kernel" always, bwrap when a caller asks for it) | b | high | one stream socket kept only by the background service and PID 1, opened before the agent's filter, which refuses `AF_VSOCK` and `AF_UNIX`; in a guest the host opens it as the second connection on the shim's one listening port, the guest never opens one; terminal bytes and control only, never a byte to or from the proxy; frames of at most 16 KiB, oversized frames, unknown kinds and unknown ids dropped by both ends without ending the stream; its end is a lifeline | mitigated | ESC-1 `socket_af_vsock` in `daemon/crates/ipc/tests/terminal_stream.rs`, fuzz target `control_stream_reader` with `daemon/crates/sandbox/tests/regressions/`, `daemon/crates/sandbox/src/qemu/kvm_tests.rs` (HUM-443) |
 | K-30 | the virtual machine monitor of the isolation level "Own kernel" (QEMU `microvm`) | b | high | admitted only after `kvm-tests` and `escape-tests-qemu` were green on `main` (HUM-449), chosen only by a person and never by `auto`; no network device, console, monitor or display; full `-sandbox`; in a bubblewrap jail without capabilities with `/dev/kvm` and the kernel file only; inside a hardened transient unit of the user with `PrivateNetwork`; the host checks its descriptors and its own command line after the start (`SANDBOX_047`) | mitigated | `daemon/crates/sandbox/src/qemu/host_check.rs`, `daemon/crates/sandbox/src/qemu/kvm_tests.rs` (HUM-444); CI jobs `kvm-tests` and `escape-tests-qemu` (ESC-1 to ESC-5 and `tests/escape/guest-root.sh` with root in the guest, HUM-445, HUM-449) |
 | K-31 | the vsock door of the isolation level "Own kernel" | b | high | one vsock device process per session with one device and its own group, never `--forward-cid`; on the host exactly one listener `<uds>_5000`, forwarded to the session's proxy socket; every other port finds no listener; at most 64 open connections through the door per session, one above that closed at once and the first such noted in the evidence of `single_socket` (HUM-467) and in the audit log as `sandbox.door_capped` (HUM-477); the host check refuses any other socket in the runtime directory and a second device | mitigated | `daemon/crates/sandbox/src/qemu/kvm_tests.rs` (`an_extra_listener_beside_the_door_turns_the_host_check_red`, HUM-444); `daemon/crates/sandbox/src/qemu/session.rs` (`the_connection_above_the_cap_is_closed_and_the_others_keep_working`, HUM-467); CI jobs `kvm-tests` and `escape-tests-qemu` (ESC-1 to ESC-5 and `tests/escape/guest-root.sh` with root in the guest, HUM-445, HUM-449) |
@@ -167,12 +167,10 @@ repository the next time the human pushes. Only a subpath is bound, never `$HOME
 next commit. The project folder and `mounts.extra_ro`/`mounts.extra_rw` are opened once as
 descriptors, checked at the location `/proc/self/fd/N` names and bound by descriptor (HUM-263), so
 swapping a directory for a symlink between check and mount no longer works; the descriptor never
-reaches the agent. Under Podman, which takes no descriptor as a mount source, such a swap does
-reach the container: before the agent exists the shim compares device and inode of `/work`, of
+reaches the agent. As a second check, before the agent exists the shim compares device and inode of `/work`, of
 every entry of `mounts.ro`, `mounts.extra_ro` and `mounts.extra_rw` and of the agent program with
 the pair the launcher saw when it opened the source, under every backend, and refuses the start
-with `SANDBOX_042` (HUM-437). Under Podman the swap is therefore detected and refused, under
-bubblewrap it is prevented. *Residual risk:* the agent can rearrange, disguise or plant data in the project
+with `SANDBOX_042` (HUM-437). *Residual risk:* the agent can rearrange, disguise or plant data in the project
 that a human later carries out; Humanitl sees that only if the human reads the diff.
 
 ### K-02 The LLM passthrough
@@ -276,7 +274,7 @@ the lock reads the endpoint by its name, like the notice: a public name that poi
 network counts as outside (the start is refused, nothing leaks), and a server marked
 `local = true` counts as local for its own origin, on the word of whoever marked it. Humanitl's own
 connections (the update check, `update.check`, off by default since GitHub #204; on request the endpoint probe, the network search,
-the decision proxy check, an update and an image pull) are not inference and are not covered; they
+the decision proxy check and an update) are not inference and are not covered; they
 carry nothing the agent read.
 
 ### K-03 The socket directory of the proxy
@@ -333,8 +331,7 @@ session's controlling terminal cannot be taken without `CAP_SYS_ADMIN` in the in
 namespace. PID 1 is the shim
 (HUM-203), which reaps orphans and relays `SIGTERM` and `SIGHUP`; it is not dumpable, so
 `/proc/1/environ` and `/proc/1/mem` are unreadable for the agent. Where a backend starts the
-sandbox apart from the background service and `--die-with-parent` has no counterpart (Podman, whose
-container runs on under `conmon` when the client is killed), the shim's lifeline takes its place
+sandbox apart from the background service and `--die-with-parent` has no counterpart, the shim's lifeline takes its place
 (HUM-430): the read end of a pipe whose only write end the background service holds with `CLOEXEC`; when the
 background service ends, also through `SIGKILL`, PID 1 sees `POLLHUP` and ends the sandbox as on `SIGTERM`,
 with `SIGKILL` to every process of the namespace after `KILL_GRACE`. The agent never holds the
@@ -416,9 +413,9 @@ sandbox whose isolation is not proven yet: the bridge stands, the proxy accepts,
 forwards without a human, the passthrough streams. In the case of `SANDBOX_015` the second socket
 the check complains about is usable in that window. The background service reads the report at once and kills
 without grace; the upper bound is 10 s in the background service with bubblewrap or Seatbelt and 15 s for
-`humanitl sandbox run` and `escape-launch`. At the isolation level "Own kernel" and with the container backend the
-budget is 40 s and about 95 s, the sum of their command timeouts; it is not a bound, because a
-`systemctl` or engine command stuck in uninterruptible sleep extends it
+`humanitl sandbox run` and `escape-launch`. At the isolation level "Own kernel" the
+budget is 40 s, the sum of its command timeouts; it is not a bound, because a
+`systemctl` command stuck in uninterruptible sleep extends it
 ([`SECURITY.md`](SECURITY.md#the-window-between-exec-and-sigkill)). Every request no rule decides still waits for a human. Closing it means the proxy
 refuses connections until the isolation is proven, a separate issue. `a_second_socket_in_the_project_stops_the_start`
 in `daemon/crates/ipc/tests/sandbox_start.rs` proves the session is stopped and never reported as
@@ -652,16 +649,6 @@ layer. The conflict check compares type, size, `mtime` and mode, not content: a 
 keeps all four is not noticed. A background service that ends discards a pending layer; its changes are lost
 then, and the recording says so.
 
-*Podman (HUM-438).* The engine's overlay volume with its own upper layer is a second form of the
-upper layer, measured and not used. It takes the project as a path the engine resolves later; a
-descriptor is no mount source (HUM-292 P13, and P10 with `/proc/self/fd/N` as the lower layer),
-and inside the container the overlay cannot be tied to the checked folder by device and inode.
-An attacker of kind (b), a process of the same user, or anything else that can rename the
-folder could swap it between the check and the mount
-and make an unchecked folder the lower layer. Under Podman `disposable` therefore refuses with
-`SANDBOX_030` and `auto` runs direct with `SANDBOX_033`; such a run has none of the protections of
-this section. ESC-5 checks the refusal under Podman.
-
 ### K-25 Updates from inside the app
 
 The background service fetches the latest release from GitHub once a day and installs it on a click (HUM-382).
@@ -694,76 +681,22 @@ recording and the audit log show it afterwards, each request marked `paused`. An
 from the missing wait, and from requests that now succeed, that holds stopped, and time what it
 sends accordingly.
 
-### K-27 The container engine
+### K-27 The container engine (removed)
 
-Under the Podman backend (HUM-433, [SECURITY.md section 13](SECURITY.md#13-linux-podman)) the
-sandbox is a rootless container, and the engine that builds it joins the trusted computing base:
-Podman, `conmon`, which stays as the container's parent, the OCI runtime `crun`, the user's
-container storage under `~/.local/share/containers` and the configuration Podman reads. An agent
-(attacker b) that found a weakness in any of them would leave the sandbox as it would through a
-weakness of bubblewrap; a process of the same user (attacker d) could change the user's own
-`containers.conf`, `mounts.conf` or hooks to add a mount, a device, a network or a hook to every
-container. The configuration sources of Podman are `containers.conf` in every layer
-(`/usr/share/containers`, `/etc/containers`, `~/.config/containers`, `CONTAINERS_CONF_OVERRIDE`),
-`mounts.conf` in the same three places and through `--default-mounts-file`, the OCI hook
-directories, `storage.conf`, `registries.conf`, `policy.json` and the remote connections
-(`CONTAINER_HOST`, `CONTAINER_CONNECTION`). The binding: the background service starts Podman with its own `containers.conf`,
-`storage.conf` and `registries.conf` and an empty hook directory, and with an empty environment
-except `HOME`, the user's `XDG_RUNTIME_DIR`, `PATH`, the user's session bus and those three paths; the line carries every flag that
-the three guarantees rest on, with no key to change it; the agent's environment goes only through
-the sealed memfd and never into the stored container configuration; the shim's descriptors (report,
-lifeline, environment, mount table, shell door, terminal) reach it through a socket of the session
-that accepts exactly one connection of the background service's uid naming a one-time token and is closed
-before the agent starts, so the engine's client never holds them (HUM-434); under the background service's
-hardened unit every Podman call runs as a transient unit `humanitl-*` of the user's service
-manager, and stopping a session also stops its unit; the container ends through the
-engine by name and, when the background service dies, through the lifeline; whatever a configuration source
-still adds, the shim finds in the mount table before the agent starts and refuses with
-`SANDBOX_049`, whether it carries a socket or not (HUM-437). *Residual risk:* the isolation level "Namespaces"
-shares the host kernel as bubblewrap does; mounts go by path, so a swapped path is detected and
-refused by the shim's check of device and inode after the mount (`SANDBOX_042`, HUM-437), not
-prevented; the engine's own files `/run/.containerenv` and `/etc/hostname` are matched by mount
-point, type, mode and flags, not by their backing file (the masks under `/proc` and the device
-nodes are pinned to the host's `/dev/null` and devices by device and inode); Podman
-reads `/etc/containers/policy.json` and the storage it shares with the user. HUM-448 admitted the level after the CI job below was green on `main`; a person starts it only by choosing it, and `auto` stays bubblewrap; the isolation level "Own kernel" is a backend of its own (K-30 to K-34), admitted with HUM-449. Checked by ESC-1, ESC-2 and ESC-5 in the CI job `escape-tests-podman` (HUM-435): the
-same probes as under bubblewrap, plus an empty `/run/.containerenv`, no socket of `conmon` or the
-engine, the shim as PID 1 with the filter, and a `mounts.conf` entry, a volume and a hook planted
-in the runner's own engine configuration that reach a plain container and not the sandbox.
+The channel belonged to the isolation level with Podman, which was removed (ADR-0031, GitHub #297,
+[SECURITY.md section 13](SECURITY.md#13-linux-podman-removed)). No container engine, container storage
+or engine configuration is part of the trusted computing base any more. What stays is the risk that a
+saved choice of the level silently becomes another one, with other properties than the person
+chose. The binding: the value loads, so the settings stay repairable, and every start and every
+preview refuses it with `SANDBOX_057` before anything is created; nothing can save it anew
+(`CONFIG_023`), and the first-run setup and the settings of a project replace it only by a level the
+person chose; `sandbox.min_isolation` keeps its meaning, and the offered fix never falls below it. Checked by the tests around `daemon/crates/sandbox/src/removed_level.rs`, in
+`daemon/crates/ipc/tests/session_config.rs` and `daemon/bin/humanitl/tests/cli.rs`.
 
-### K-28 The image as the root of the sandbox
+### K-28 The image as the root of the sandbox (removed)
 
-Under Podman with `rootfs = "image"` (HUM-439, [SECURITY.md section 13](SECURITY.md#an-image-as-the-root-hum-439))
-the root of the sandbox is an OCI image, and three things come with it. **Origin:** the image is
-code someone else built, like a dependency (attacker b), and it runs as the agent; whoever controls
-its registry or its name controls what a later pull brings. **Digest:** a name can point at another
-image tomorrow; a start that took the name would run something nobody chose. **The network while
-pulling:** the engine fetches the layers itself, over the background service's network, outside the proxy, its
-rules and its recording. The binding: an image is only ever named with its digest
-(`name@sha256:...`, `CONFIG_003` otherwise); before every start the plan asks the engine for
-exactly that digest and refuses a missing image or another digest under the same name with
-`SANDBOX_043`; no start pulls (`--pull=never`); only `humanitl sandbox image pull`, on the request
-of a person, pulls, and the command line and the interface say before it runs that it uses the
-network directly; a name without a registry is refused, and the background service's own `registries.conf`
-holds no search list and no mirror; project folder, door, CA certificate and bundle, shim, the
-adapter's files and the session directory come from the host, never from the image, so a CA, a key
-or a session directory never stands in an image; the line sets user, entry point,
-`--image-volume=ignore` and `--no-healthcheck` itself, and an image whose environment sets a
-`HUMANITL_` name, which would win over the shim's variables in the engine, is refused. Registry
-credentials for a pull come only from `<config>/humanitl/podman/auth.json`: the background service opens it
-without following links, checks owner and mode on the open file, refuses `credHelpers` and
-`credsStore`, and hands the engine a private copy under `--authfile`, removed after the pull; a
-registry drop-in that sets `credential-helpers` refuses the pull (HUM-456). *Residual
-risk:* the signature policy accepts any image, the digest is the only anchor; the drop-in check runs
-before the engine reads the drop-ins, so a process of the same account could add one in between,
-but such a process can read the keyring and the credential files directly, and the check guards
-against a helper set up by accident; the digest check
-reads the engine's metadata and does not hash the unpacked layers again, so a process of the same
-account (attacker d) that writes into the user's container storage can change the content under an
-unchanged digest; the image's annotations reach the engine; the pull itself is not recorded by
-the proxy, only by the background service's log. Checked by ESC-2 `ca_is_the_hosts` (the CA in the sandbox is
-the background service's file by device and inode), which runs under every backend and, with
-`HUMANITL_ESCAPE_IMAGE`, under an image; by the unit and live tests in
-`daemon/crates/sandbox/src/podman/` (another digest under the same name refused, nothing pulled).
+The channel belonged to the same level (`sandbox.podman.rootfs = "image"`) and went with it. The
+root of every sandbox comes from the host, and no part of Humanitl pulls images.
 
 ### K-29 The control stream of the terminals
 
@@ -949,7 +882,7 @@ system servers as the script starts, so a shell or a second bubblewrap in place 
 finding (`SANDBOX_047`). The KVM test `a_helper_that_starts_a_foreign_program_fails_at_exec` starts
 `/usr/bin/id` and copies of it in writable places in the emulator's jail, beside it in the unit
 and, after admission, once more from a process waiting in the jail. *Residual risk:* a compromised
-background service can start such units (as under Podman, see the trust boundaries); a flaw in a file system
+background service can start such units (see the trust boundaries); a flaw in a file system
 server reaches what it serves, the read-only guest root or the project folder; root in the guest
 can exhaust a server's descriptors for its own session, never past the limit. The program list
 binds files of the host; code a taken-over process brings along is closed off in each jail
@@ -1083,11 +1016,7 @@ lock:** the lock keeps Humanitl from starting or exposing a host agent. It is no
 user who deliberately copies an agent binary to a path no recipe lists: on their own machine the
 user controls that, and the company lock does not claim otherwise. *Residual risk:* other
 processes of the same user can read and change the isolated installation as they can any file under the data
-directory; the isolation level "Own kernel" does not carry agents installed in isolation yet (`AGENT_015`); under Podman, which mounts by path, a
-session bind or a profile extension (`mounts.extra_ro`, `mounts.extra_rw`) through a symbolic link
-owned by a user (not root) is refused while the project folder and the profile's `mounts.ro` are checked on their resolved
-places, and for every bind a part of the path could still be replaced between the check
-and the engine's mount by someone who can write its parent.
+directory; the isolation level "Own kernel" does not carry agents installed in isolation yet (`AGENT_015`).
 
 **Maintenance runs (second part, HUM-519, HUM-563).** *Attacker:* a vendor host or a network path
 that serves something else than the vendor's release, and the downloaded installer itself.
@@ -1467,6 +1396,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-12-13 | K-36: agents installed in isolation kept up to date on request (`agents.auto_update`, default `off`, closed to the profile in the repository): the background service asks a vendor for its version at most once a day only when the person switched it on, and with `install` runs the same maintenance run as `agents update` only while no session runs; a session started meanwhile keeps the old version; the request is listed in SECURITY.md | GitHub #203 |
 | 2026-12-13 | K-36: a sign-in that is a token, not a file (Claude Code with a subscription, `claude setup-token`): exactly one token of the declared form taken from the login run's output before every other reader and masked for them, kept in the system keyring under an entry of its own, handed to a session as a file the launcher moves into `CLAUDE_CODE_OAUTH_TOKEN`, only without a gateway or stored key, removed by `agents logout`; residual risk: valid for a year and in the agent's hands in every session | GitHub #191 |
 | 2026-12-21 | K-36: the login of OpenCode 2 (#266), which keeps its logins in a database: the guard admits one shell in a login run, the recipe's constant launcher bound to the program's name, the program and the login words; the launcher creates the export of the credentials exclusively with mode `0600` and never through the terminal, the background service reads it once without following a link and only as a private file with one link and at most 1 MiB, deletes it before judging it, converts it into `auth.json` and lets the guard check that as before; an entry the file cannot carry keeps the stored entry of its provider or fails the login; only the credential file goes back | #266 |
+| 2026-12-22 | K-27 and K-28: the isolation level with Podman is removed (ADR-0031), and with it the container engine, its configuration sources, its storage and images as part of the trusted computing base; a saved choice of the level is refused with `SANDBOX_057` and never becomes another level; the trust boundary "start a transient user unit" stays for the isolation level "Own kernel" | #297 |
 
 Every security-relevant change to the shim, the mount allowlist, the filter or the passthrough gets
 a line here. Vulnerabilities are reported as described in

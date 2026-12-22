@@ -44,7 +44,7 @@ implementation:
 
 | Port | Defined in | MVP adapter | Later adapters |
 |---|---|---|---|
-| `SandboxBackend` | sandbox | bwrap | seatbelt (macOS, ADR-0019), podman (Linux, runtime `crun`, ADR-0020), qemu (Linux, kernel level, ADR-0021) |
+| `SandboxBackend` | sandbox | bwrap | seatbelt (macOS, ADR-0019), qemu (Linux, kernel level, ADR-0021) |
 | `AgentAdapter` | core | opencode | aider, codex, claude-code |
 | `Detector` | findings | regex/checksum | presidio-grpc, wasm |
 | `FlowStore` | recorder | sqlite | postgres (team) |
@@ -190,6 +190,13 @@ section `[qemu]` of `tools/coupling-baseline.toml`, and a count may fall,
 never rise (HUM-145); the adapter added no port. Since
 HUM-449 all four adapters are admitted: bwrap and Seatbelt, Podman with
 `crun` since HUM-448 and `qemu` since HUM-449.
+
+## Addendum 2026-12-22: `podman` is no adapter any more (GitHub #297)
+
+ADR-0031 removed the adapter `podman`; `SandboxBackend` has `bwrap`,
+`seatbelt` and `qemu`. The name survives only where a saved choice of the
+level is recognised and refused (`daemon/crates/sandbox/src/removed_level.rs`),
+and `tools/coupling-baseline.toml` keeps counting it so it does not come back.
 
 ## Addendum 2026-12-12: One descriptor per agent (GitHub #197)
 

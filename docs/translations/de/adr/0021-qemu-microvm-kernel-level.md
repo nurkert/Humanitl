@@ -209,6 +209,15 @@ Bedrohungen ihrer Bestandteile sind K-30 bis K-34 in
 [`THREAT-MODEL.md`](../THREAT-MODEL.md). Das `.deb` nennt `qemu-system-x86`, `virtiofsd` und
 `vhost-device-vsock` nur unter `Suggests` (Nachtrag aus HUM-447 in ADR-0010).
 
+## Nachtrag 2026-12-22: Die einzige Wahl neben bubblewrap (GitHub #297)
+
+ADR-0031 entfernt die Podman-Stufe, mit der diese Entscheidung noch als
+gemeinsamer Stufe neben bubblewrap rechnete. Für dieses Backend ändert sich nichts:
+Es bleibt das einzige, das `sandbox.min_isolation = "kernel"` erfüllt, und `auto`
+wählt es nie. Ein Rest `sandbox.podman.runtime = "krun"` hält das Laden der
+Konfiguration nicht mehr auf; der Start lehnt ihn mit `SANDBOX_057` ab, dessen Fix
+`sandbox.backend = "qemu"` nennt.
+
 ## Betroffene Issues
 
 `HUM-442` (der Spike und diese Entscheidung), `HUM-443` bis `HUM-449` (`backlog/sprint-7.md`,
