@@ -1150,7 +1150,7 @@
   "rulesDryRunFailedTitle": "Dry run not run",
   "@rulesDryRunFailedTitle": {"description": "Title over the daemon's own words when the dry run itself failed. Without it the panel would keep saying it is counting while nothing counts (docs/UX.md 4.4)."},
 
-  "historyExportContents": "The file carries hosts, full paths with their query, all headers and both bodies, in clear text.",
+  "historyExportContents": "The file carries hosts, full paths with their query, all headers and both bodies, in clear text. Values of headers that carry credentials are dots.",
   "@historyExportContents": {"description": "Said in the export modal before anything is written: whoever passes the file on has to know what is in it beforehand, not afterwards. There is no redaction yet (docs/SECURITY.md)."},
   "historyOpenRowInQueue": "Open in Decisions",
   "@historyOpenRowInQueue": {"description": "The affordance in the action slot of a row that is still held: it hands the request to the screen where it can be decided."},
@@ -2818,6 +2818,10 @@
   "@diagEDIT005Title": {"description": "Title of the diagnostic EDIT_005 (docs/DIAGNOSTICS.md). Shown instead of the daemon's register title, which is the same English text (DiagnosticL10n.resolve, HUM-052; GitHub #265)."},
   "diagEDIT005Why": "The edited body is larger than the limit the waiting request was buffered against.",
   "@diagEDIT005Why": {"description": "Generic cause of EDIT_005. Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own; the daemon's measured sentence always wins there (docs/UX.md 4.4, HUM-052)."},
+  "diagEDIT006Title": "Hidden header value changed in the edited request",
+  "@diagEDIT006Title": {"description": "Title of the diagnostic EDIT_006 (docs/DIAGNOSTICS.md): a header of the edited request still carries the dots of a hidden value and they match no value any more (GitHub #312)."},
+  "diagEDIT006Why": "A header still carries dots that stand for a hidden value, and they no longer match one value of the waiting request.",
+  "@diagEDIT006Why": {"description": "Generic cause of EDIT_006. Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own."},
   "diagHOLD004Title": "Confirmed secret locked",
   "@diagHOLD004Title": {"description": "Title of the diagnostic HOLD_004 (docs/DIAGNOSTICS.md). Shown instead of the daemon's register title, which is the same English text (DiagnosticL10n.resolve, HUM-052; GitHub #265)."},
   "diagHOLD004Why": "The request carries a secret confirmed by a checksum, and hold.hard_block_checksum_secrets is on.",
@@ -5590,5 +5594,15 @@
   "agentInstallNodeMissing": "This agent needs Node.js, and a session finds none on this computer. Get it here, install it for the whole computer, then try again.",
   "@agentInstallNodeMissing": {"description": "Above the link to the download page of Node.js, when a session finds no Node.js on this computer (AGENT_006, GitHub #307)."},
   "agentInstallNodeNewer": "Get a newer Node.js here, install it for the whole computer, then try again.",
-  "@agentInstallNodeNewer": {"description": "Above the link to the download page of Node.js, when the Node.js of this computer is too old for the agent (AGENT_024, GitHub #307)."}
+  "@agentInstallNodeNewer": {"description": "Above the link to the download page of Node.js, when the Node.js of this computer is too old for the agent (AGENT_024, GitHub #307)."},
+  "diagRECORDER006Title": "Old sign-in data may still be in the recording",
+  "@diagRECORDER006Title": {"description": "Title of the diagnostic RECORDER_006 (docs/DIAGNOSTICS.md, GitHub #312): the credentials an earlier version recorded could not be removed completely from the file of the recording."},
+  "diagRECORDER006Why": "The credentials that an earlier version recorded could not be removed completely from the file of the recording, usually because space is missing. Free up space, then restart the background service. They are shown nowhere.",
+  "@diagRECORDER006Why": {"description": "Generic cause of RECORDER_006. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "doctorCheckRecording": "Recording",
+  "@doctorCheckRecording": {"description": "Heading of the doctor line `recording` (GitHub #312): stands in the list only while credentials of an earlier version may still be in the file of the recording."},
+  "headerHiddenLength": "({count, plural, =1{1 character} other{{count} characters}})",
+  "@headerHiddenLength": {"description": "Behind the dots of a header whose value the background service hides (GitHub #312): how long the hidden value is.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "headerHiddenLengthUnusual": "({count} characters, unusually long)",
+  "@headerHiddenLengthUnusual": {"description": "Like headerHiddenLength, in the warning colour: longer than a credential in this header usually is, so it may carry something else.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}}
 }

@@ -382,7 +382,10 @@ impl HoldQueue {
         scanner: Arc<dyn crate::findings::Scanner>,
         cap_bytes: u64,
     ) -> Self {
-        self.counting_edits(Arc::new(crate::edit::SecondScan::new(scanner, cap_bytes)))
+        let masks = self.recorder().map(Recorder::masks).unwrap_or_default();
+        self.counting_edits(Arc::new(
+            crate::edit::SecondScan::new(scanner, cap_bytes).with_masks(masks),
+        ))
     }
 
     /// Die Aufzeichnung dieser Warteschlange, sofern eine verdrahtet ist.

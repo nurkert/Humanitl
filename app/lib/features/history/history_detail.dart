@@ -19,6 +19,7 @@ import '../../core/body/body_view.dart';
 import '../../core/domain/domain.dart';
 import '../../core/ipc/daemon_client.dart';
 import '../../core/ui/edited_badge.dart';
+import '../../core/ui/header_value.dart';
 import '../../core/ui/h_diagnostic_card.dart';
 import '../../core/ui/ui.dart';
 import '../../core/ui/untranslated_wording.dart';
@@ -725,12 +726,7 @@ class _HeadersState extends State<_Headers> {
                 ),
               ),
               SizedBox(width: tokens.spacing.x2),
-              Expanded(
-                child: Text(
-                  header.text,
-                  style: tokens.typography.mono12.tinted(tokens.colors.fg0),
-                ),
-              ),
+              Expanded(child: HeaderValue(header)),
             ],
           ),
         );

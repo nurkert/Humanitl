@@ -145,7 +145,8 @@ pub struct Finding {
     pub tier: Tier,
     /// SHA-256 über die Bytes des gefundenen Werts.
     pub value_hash: [u8; 32],
-    /// Höchstens [`DISPLAY_PREFIX_CHARS`] Zeichen des Originals, danach `…`.
+    /// Höchstens [`DISPLAY_PREFIX_CHARS`] Zeichen des Originals, danach `…`;
+    /// leer in einer Kopfzeile, die Zugangsdaten trägt.
     pub display_prefix: String,
 }
 
@@ -169,6 +170,20 @@ impl Finding {
             value_hash: sha256(value.as_bytes()),
             display_prefix: display_prefix(value),
         }
+        .without_credential()
+    }
+
+    /// Nimmt die gekürzte Anzeige weg, wenn der Fund in einer Kopfzeile
+    /// steht, die Zugangsdaten trägt (GitHub #312): Ein kurzer Wert stünde
+    /// dort sonst ganz.
+    #[must_use]
+    pub fn without_credential(mut self) -> Self {
+        if let FindingLocation::Header(name) = &self.location
+            && crate::credential_header::is_credential_header(name.as_str())
+        {
+            self.display_prefix.clear();
+        }
+        self
     }
 
     /// Der Hash des Werts als Kleinbuchstaben-Hex, 64 Zeichen.
@@ -223,7 +238,16 @@ mod tests {
             "ghp_0123456789abcdef",
         );
         assert_eq!(finding.value_hash_hex().len(), 64);
-        assert_eq!(finding.display_prefix, "ghp_0123…");
+        assert_eq!(
+            finding.display_prefix, "",
+            "a credential header shows no start"
+        );
+        let in_body = Finding {
+            location: FindingLocation::Body,
+            display_prefix: "ghp_0123…".to_owned(),
+            ..finding.clone()
+        };
+        assert_eq!(in_body.without_credential().display_prefix, "ghp_0123…");
         assert_eq!(finding.kind.as_str(), "api_key");
         assert_eq!(finding.location.as_str(), "authorization");
         assert_eq!(finding.tier.as_str(), "checksum");

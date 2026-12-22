@@ -35,13 +35,39 @@ String encodeCurl(
   for (final Header header in request?.headers ?? const <Header>[]) {
     out
       ..write(' \\\n  -H ')
-      ..write(shellQuote('${header.name}: ${header.text}'));
+      ..write(_headerArgument(header));
   }
   final int bodySize = entry.requestBody?.length ?? 0;
   if (bodySize > 0) {
     out
       ..write(' \\\n  --data-binary @')
       ..write(shellQuote(bodyFile));
+  }
+  return out.toString();
+}
+
+/// The argument of `-H` for [header].
+///
+/// The recording keeps no credential (GitHub #312), so the command cannot
+/// carry it. Where one is missing the shell refuses to run the command and
+/// names the variable to set, instead of sending the dots.
+String _headerArgument(Header header) {
+  final List<String> parts = '${header.name}: ${header.text}'.split(
+    credentialMask,
+  );
+  final String name = header.name.toUpperCase().replaceAll(
+    RegExp('[^A-Z0-9]'),
+    '_',
+  );
+  final StringBuffer out = StringBuffer(shellQuote(parts.first));
+  for (int i = 1; i < parts.length; i++) {
+    final String variable = parts.length == 2
+        ? 'HUMANITL_$name'
+        : 'HUMANITL_${name}_$i';
+    out.write('"\${$variable:?not recorded, set it to the credential}"');
+    if (parts[i].isNotEmpty) {
+      out.write(shellQuote(parts[i]));
+    }
   }
   return out.toString();
 }

@@ -256,6 +256,13 @@ enum UpstreamError {
 message Header {
   string name = 1;
   bytes value = 2;
+  // So viele Bytes verbirgt der Daemon hinter den Punkten in `value`
+  // (GitHub #312); 0, wenn nichts verborgen oder die Laenge nicht bekannt ist.
+  // Nur vom Daemon zum Client. Leer bei einem Daemon vor Minor 77.
+  uint64 hidden_length = 3;
+  // Ob das mehr ist, als Zugangsdaten in dieser Kopfzeile ueblicherweise
+  // sind; ein Client hebt es hervor.
+  bool hidden_unusual = 4;
 }
 
 // Verweis auf einen Body. Bodies reisen nie inline in Ereignissen; der Inhalt

@@ -58,6 +58,21 @@ section here and list their commits instead.
 
 ### Security
 
+- The values of headers that carry credentials (`Authorization`, `Cookie`,
+  `X-Api-Key` and others) are no longer recorded. The recording, exports, the
+  app and the command line show `••••` in their place, for every host and
+  session. The app and the command line also show the length of the hidden
+  value; an unusually long one is marked, because a hidden value can carry
+  something other than a credential. What the agent sends is unchanged.
+  Headers recorded by earlier versions are hidden the same way, and their
+  values are taken out of the file of the recording once, in the background
+  after the update. In a recording above 64 MiB, remains of deleted or moved
+  rows can stay in unused parts of the file. If the work fails, the setup
+  screen and `humanitl doctor` say so and name the next step. Exports and
+  backups made earlier keep what they hold. If you edit a waiting request and
+  leave the dots, the agent's value goes out; dots that stand for a hidden value
+  are never sent. A `curl` command exported from the history asks for the
+  missing value (#312).
 - With OpenCode 2.0.29 or newer on Linux, the permissions `websearch` and
   `external_directory` now stay denied for every agent: the managed
   configuration file enforces both denials, and a denial there wins over any

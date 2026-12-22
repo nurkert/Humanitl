@@ -131,6 +131,7 @@ String doctorCheckTitle(
   DoctorCheckId.rules => l10n.doctorCheckRules,
   DoctorCheckId.agentInstall => l10n.doctorCheckAgentInstall,
   DoctorCheckId.isolationLevel => l10n.doctorCheckIsolationLevel,
+  DoctorCheckId.recording => l10n.doctorCheckRecording,
   DoctorCheckId.tray => l10n.doctorCheckTray,
   DoctorCheckId.renderer => l10n.doctorCheckRenderer,
   DoctorCheckId.diskSpace => l10n.doctorCheckDiskSpace,

@@ -83,5 +83,8 @@ flate2.workspace = true
 # `tests/proto_contract.rs` uebersetzt die `.proto`-Dateien selbst und
 # vergleicht das Ergebnis mit dem eingecheckten `proto/descriptor.binpb`.
 protox.workspace = true
+# Der Test zur Doctor-Zeile `recording` (GitHub #312) baut die Aufzeichnung
+# einer früheren Fassung.
+rusqlite.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -1872,8 +1872,8 @@ mod tests {
     use humanitl_core::SessionId;
 
     use super::{
-        AgentContext, SandboxFile, SandboxLookup, SandboxView, files_inside_work, find_in_path,
-        is_executable_file,
+        AdapterRegistry, AgentContext, SandboxFile, SandboxLookup, SandboxView, files_inside_work,
+        find_in_path, is_executable_file,
     };
 
     /// Ein Kontext mit einem Projektverzeichnis, das es nicht gibt.
@@ -1883,6 +1883,28 @@ mod tests {
             PathBuf::from("/home/u/proj"),
             LlmConfig::default(),
         )
+    }
+
+    /// The header every adapter names for its key is one the recording always
+    /// masks, also when the agent signs in on its own and Humanitl knows no
+    /// key (GitHub #312).
+    #[test]
+    fn the_key_header_of_every_adapter_is_masked_by_its_name() {
+        let gateway = LlmConfig {
+            endpoint: Some("https://gateway.example/v1".parse().unwrap()),
+            ..LlmConfig::default()
+        };
+        for id in AdapterRegistry::builtin().ids() {
+            let registry = AdapterRegistry::builtin();
+            let adapter = registry.get(id).unwrap();
+            for llm in [&LlmConfig::default(), &gateway] {
+                let header = adapter.key_header(llm);
+                assert!(
+                    humanitl_core::credential_header::is_credential_header(header),
+                    "{id}: add {header} to CREDENTIAL_HEADERS"
+                );
+            }
+        }
     }
 
     /// Ein ausführbares Programm in diesem Verzeichnis.

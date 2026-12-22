@@ -1,6 +1,6 @@
 ---
 source: THREAT-MODEL.md
-source-sha256: e8be9d3464766c69f566b8ce26965581b514c05a87b65f284c996566b951af0e
+source-sha256: eca71f6e457fea369f5f23f3c7c0d1b9d1660fbe2916fe5451fd5aba7759edec
 lang: de
 ---
 # Bedrohungsmodell
@@ -211,8 +211,12 @@ startet; der Schlüssel steht nie in der Umgebung des Plans oder in einem `argv`
 bekommt dieselbe Shell, die `OPENAI_API_KEY` für den Anbieter exportiert, den der Adapter in seiner
 `config.toml` erklärt (HUM-515), ebenso die Antigravity CLI, für die sie `GEMINI_API_KEY`
 exportiert (HUM-517); der Schlüsselbund des Hosts, in dem `agy` eine Google-Anmeldung hält, und
-der Session-Bus kommen nie in eine Sandbox. In der
-Aufzeichnung und in einem Fund ist er überall verdeckt, außer in `Authorization`, für Claude Code
+der Session-Bus kommen nie in eine Sandbox. Zugangsdaten, die der Agent mit einer eigenen Anmeldung
+schickt, verbirgt in der Aufzeichnung der Name ihres Headers (#312,
+[`SECURITY.md`](SECURITY.md#zugangsdaten-in-headern-312)); in einem Body oder einer URL sucht nur der
+Scanner danach. *Restrisiko*: Der Agent kann in einen solchen Header etwas anderes schreiben als
+Zugangsdaten, und wer die Anfrage freigibt, sieht nur die Länge des verborgenen Werts. Der Zugangsschlüssel ist in der
+Aufzeichnung und in einem Fund überall verdeckt, außer in `Authorization`, für Claude Code
 in `X-Api-Key`, gegenüber dem Inferenz-Endpunkt des Agenten (`llm.endpoint`, für Claude Code ohne
 ihn `api.anthropic.com:443`, dessen Durchleitung nur `/v1/messages` und
 `/v1/messages/count_tokens` umfasst, für Codex mit Schlüssel und ohne ihn `api.openai.com:443`,
@@ -1399,6 +1403,7 @@ Gegen diese Angreifer gibt es keine Abwehr, und Humanitl behauptet das auch nich
 | 2026-12-21 | K-36: die Anmeldung von OpenCode 2 (#266), das seine Anmeldungen in einer Datenbank hält: Der Wächter lässt in einem Anmeldelauf eine Shell zu, den konstanten Starter des Rezepts, gebunden an den Namen des Programms, das Programm und die Anmeldewörter; der Starter legt den Export der Zugänge exklusiv mit Modus `0600` an und nie über das Terminal, der Hintergrunddienst liest ihn einmal ohne Folgen eines Links und nur als private Datei mit einem Link und höchstens 1 MiB, löscht ihn vor dem Beurteilen, wandelt ihn in `auth.json` um und lässt den Wächter das wie bisher prüfen; ein Eintrag, den die Datei nicht tragen kann, behält den gespeicherten Eintrag seines Providers oder lässt die Anmeldung scheitern; zurück geht nur die Zugangsdatei | #266 |
 | 2026-12-22 | K-27 und K-28: Die Isolationsstufe mit Podman ist entfernt (ADR-0031), und mit ihr die Container-Engine, ihre Konfigurationsquellen, ihr Speicher und Abbilder als Teil der vertrauenswürdigen Basis; eine gespeicherte Wahl der Stufe wird mit `SANDBOX_057` abgelehnt und nie zu einer anderen; die Vertrauensgrenze „eine vorübergehende Unit des Nutzers starten" bleibt für die Stufe „Eigener Kernel" | #297 |
 | 2026-12-22 | K-36: Das Node.js einer Session wird auf dem Host nach seiner Version gefragt (`node --version`), nur eine Datei, die allein root ändern kann (macOS: auch die von Homebrew, nie im Projekt oder in einer schreibbaren Einhängung; gehärtete Unit: nur unter `/usr`); alles andere ist unbekannt und wird nie gestartet | GitHub #307 |
+| 2026-12-22 | K-02: Die Werte von Headern mit Zugangsdaten verbirgt der Name des Headers in der Aufzeichnung und in allem, was der Hintergrunddienst einem Client gibt, bei jedem Host und in jeder Session; die eigene Anmeldung eines Agenten hinterlässt dort also keine Kopie; Zeilen früherer Fassungen werden nach der Aktualisierung einmal im Hintergrund verborgen; eine wartende Anfrage, die in ihrer verborgenen Form bearbeitet wurde, geht mit dem Wert des Agenten hinaus oder wird blockiert (`EDIT_006`); Restrisiko: Zugangsdaten in einem Body, einer URL oder einem Header mit anderem Namen, dazu Daten, die ein Agent in einem solchen Header versteckt und von denen der Mensch nur die Länge sieht | #312 |
 
 Jede sicherheitsrelevante Änderung am Shim, an der Mount-Erlaubnisliste, am Filter oder an der
 Durchleitung bekommt hier eine Zeile. Schwachstellen werden gemeldet, wie in

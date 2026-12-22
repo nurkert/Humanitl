@@ -1136,6 +1136,7 @@ fn header_of(line: &str) -> Result<v1::Header, Diagnostic> {
     Ok(v1::Header {
         name: name.trim().to_owned(),
         value: value.trim().as_bytes().to_vec(),
+        ..v1::Header::default()
     })
 }
 
@@ -1328,6 +1329,7 @@ mod tests {
             origin: String::new(),
             size: String::new(),
             findings: String::new(),
+            hidden: String::new(),
             catalog: String::new(),
             host: "api.github.com".to_owned(),
             path: "/graphql".to_owned(),
@@ -1381,6 +1383,7 @@ mod tests {
             headers: vec![v1::Header {
                 name: "Content-Type".to_owned(),
                 value: b"application/json".to_vec(),
+                ..v1::Header::default()
             }],
             body: None,
             version: "HTTP/1.1".to_owned(),
@@ -1421,6 +1424,7 @@ mod tests {
             headers: vec![v1::Header {
                 name: "Content-Type".to_owned(),
                 value: b"multipart/form-data; boundary=x".to_vec(),
+                ..v1::Header::default()
             }],
             body: None,
             version: "HTTP/1.1".to_owned(),

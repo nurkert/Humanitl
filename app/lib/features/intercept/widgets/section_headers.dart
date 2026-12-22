@@ -2,7 +2,10 @@
 ///
 /// Values that carry a credential are masked until the person asks to see
 /// them: a screenshot of the card, or a shoulder next to it, must not hand
-/// out a token that the request itself is being held for.
+/// out a token that the request itself is being held for. The background
+/// service sends such a value already hidden (GitHub #312); then there is
+/// nothing to uncover, and the row shows what it sent, scheme or cookie names
+/// included, and how much is hidden ([HeaderValue]).
 library;
 
 import 'package:flutter/gestures.dart';
@@ -12,6 +15,7 @@ import 'package:flutter/widgets.dart' hide Flow;
 
 import '../../../core/domain/domain.dart';
 import '../../../core/ui/h_collapsible.dart';
+import '../../../core/ui/header_value.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import 'key_value_table.dart';
@@ -27,6 +31,10 @@ const Set<String> maskedHeaders = <String>{
 
 /// True when the value of [name] is masked until it is revealed.
 bool isMaskedHeader(String name) => maskedHeaders.contains(name.toLowerCase());
+
+/// Whether the row starts covered and gets an eye: the app holds the value.
+bool _canReveal(Header header) =>
+    isMaskedHeader(header.name) && !header.hidesCredential;
 
 /// The collapsible header section.
 class SectionHeaders extends StatefulWidget {
@@ -61,7 +69,7 @@ class _SectionHeadersState extends State<SectionHeaders> {
       for (int i = 0; i < headers.length; i++)
         KeyValue(
           headers[i].name,
-          isMaskedHeader(headers[i].name) && !_revealed.contains(i)
+          _canReveal(headers[i]) && !_revealed.contains(i)
               ? l10n.interceptMaskedValue
               : headers[i].text,
         ),
@@ -75,8 +83,10 @@ class _SectionHeadersState extends State<SectionHeaders> {
             )
           : KeyValueTable(
               rows: rows,
+              valueOf: (BuildContext context, int index) =>
+                  HeaderValue(headers[index], text: rows[index].value),
               trailing: (BuildContext context, int index) {
-                if (!isMaskedHeader(headers[index].name)) {
+                if (!_canReveal(headers[index])) {
                   return null;
                 }
                 final bool shown = _revealed.contains(index);

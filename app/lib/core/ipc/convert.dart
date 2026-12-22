@@ -122,7 +122,12 @@ extension AuthorityToDomain on pb.Authority {
 /// `Header` to [Header].
 extension HeaderToDomain on pb.Header {
   /// The domain form.
-  Header toDomain() => Header(name: name, value: List<int>.unmodifiable(value));
+  Header toDomain() => Header(
+    name: name,
+    value: List<int>.unmodifiable(value),
+    hiddenLength: hiddenLength.toInt(),
+    hiddenUnusual: hiddenUnusual,
+  );
 }
 
 /// `BodyRef` to [BodyRef].

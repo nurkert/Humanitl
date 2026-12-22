@@ -192,6 +192,16 @@ impl SecretMasks {
         });
     }
 
+    /// Ob ein Adapter `name` als Kopfzeile seines Schlüssels genannt hat
+    /// ([`SecretMasks::add_for_header`]).
+    pub(crate) fn names_header(&self, name: &str) -> bool {
+        self.secrets
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|known| known.header.eq_ignore_ascii_case(name))
+    }
+
     /// Wo in `haystack` ein bekanntes Geheimnis steht, roh oder in einer URL
     /// kodiert, auch nur teilweise und in jeder Schreibung der Hex-Ziffern,
     /// sortiert und ohne Überlappung.

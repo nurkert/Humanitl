@@ -439,6 +439,7 @@ async fn an_edited_request_carries_its_body_into_the_fake() {
                     headers: vec![v1::Header {
                         name: "content-type".to_owned(),
                         value: b"application/json".to_vec(),
+                        ..v1::Header::default()
                     }],
                     body: body.clone(),
                 },

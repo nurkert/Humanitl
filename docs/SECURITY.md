@@ -285,6 +285,51 @@ flows from a time it also started a project keep their bodies, and so do those o
 (for example `--older-than DAYS`; see `docs/cli.md`) or "Clean up" in the start window of the
 app.
 
+#### Credentials in headers (#312)
+
+An agent signed in with an account of its own sends a credential Humanitl does not know. Its value
+is therefore hidden by the name of the header: for every host and every session, the values of
+`authorization`, `proxy-authorization`, `cookie`, `set-cookie`, `x-api-key`, `x-goog-api-key`,
+`api-key`, `x-amz-security-token`, `private-token`, `job-token`, `cf-aig-authorization`,
+`cf-access-client-secret`, `cf-access-jwt-assertion`, `cf-access-token`, `x-auth-token`,
+`x-access-token`, `x-csrf-token`, `x-xsrf-token`, `x-vault-token`, `x-gitlab-token`,
+`x-registry-auth`, `ocp-apim-subscription-key`, `x-functions-key` and `x-forwarded-authorization`
+become `••••` before they reach the recording or leave the background service for the app, the command line, an export or the clipboard. The
+list stands in `daemon/crates/core-types/src/credential_header.rs`. The name is compared without
+case. A known scheme word stays (`Bearer ••••`), a cookie keeps its name (`sid=••••`), and
+`set-cookie` keeps its attributes such as `Path`. The audit log never contained headers.
+
+The agent chooses what it writes into such a header, so a hidden value can carry something other than
+a credential, for example the content of a file, and you cannot read it before you approve the
+request. What you see is how long the hidden value is, beside the dots in the app and in the command
+line, for example `•••• (43 characters)`; a value longer than a credential in that header usually is
+is marked as unusually long. If in doubt, block the request.
+
+The request itself is unchanged: the destination, or your decision proxy, gets the bytes the agent
+sent, and the search for findings reads the real value. A finding in such a header keeps its place,
+and the hash of the value, but not the start of the value that other findings show. The stored hash
+lets someone who can read the recording check whether a guess is right. When you edit a waiting request, the app and the command line work on the hidden form;
+where the dots are unchanged the background service puts the agent's value back, and where they
+no longer match one value it blocks the request with `EDIT_006`. Dots that stand for a hidden value
+are never sent. A `curl`
+command exported from the history refuses to run until you set the missing value.
+
+Headers that an earlier version recorded are shown hidden at once, and are removed from the file of
+the recording once after the update. That happens in the background while the background service already
+works: it goes through the recording in small steps between new requests, and if the background
+service stops, the next start continues where it was. A recording of up to 64 MiB is then written anew
+as a whole; the copy is made in memory, not in a temporary directory. In a larger one the
+free pages are overwritten instead, so remains of rows that a version before 0.10 deleted or moved
+can stay in unused space inside pages still in use. At the end the write-ahead log is truncated. If
+the work cannot be finished, for example because the disk is full, `humanitl doctor` and the setup
+screen say so and name the next step.
+
+*Limits.* The name decides. A credential in a body, in a URL or in a header with another name is
+not hidden by this rule; there the scanner looks for secrets ([the access key of the
+model](#the-access-key-of-the-model-hum-140) is hidden wherever Humanitl knows it). Exports, backups
+and file system snapshots made earlier keep what they hold, and so does the history of a decision
+proxy.
+
 ### Trusted computing base
 
 The trusted computing base is the set of components whose failure voids the guarantees. It is
@@ -891,7 +936,7 @@ channels below are shown in the application, not hidden.
 | LLM passthrough | the agent has to send code to the model | a rule exactly on host, port, scheme, methods and exact inference endpoints; streamed, fully recorded, scanned for findings with a warning; amber line in the isolation panel | holding on findings, rate limits |
 | `/work` (read-write) | the agent has to write files | only a subpath is bound; hooks, CI and editor directories and secret files masked; session summary with touched files, outward symlinks and a secret scan over the diff | git operations from the window on the host side |
 | terminal output | the human reads what the agent writes | the background service filters every byte stream before a client sees it (allowlist); banner "agent output is not trustworthy" | |
-| host names in the log | blocked requests stay visible | documented; the export carries hosts, paths, headers and bodies in plain text and says so before writing | optional host redaction |
+| host names in the log | blocked requests stay visible | documented; the export carries hosts, paths, headers and bodies in plain text, except the values of [credential headers](#credentials-in-headers-312), and says so before writing | optional host redaction |
 | package caches | repeated installs | caches per project, never shared across trust levels | read-only seed caches |
 | the credential file of an agent installed in isolation | a renewed login has to outlive the session | only the one file the adapter names goes back, opened without following a link, at most 64 KiB, checked against the adapter's format and the stored file, never older and never another account, written atomically under a lock, every outcome in the audit log with the SHA-256 of both files; `agents.<id>.credential_writeback = false` turns it off; with `agents.encrypt_credentials = true` sealed at rest with a key from the keyring (HUM-523) | the background service decrypts for every session; the key does not rotate |
 
@@ -1572,9 +1617,10 @@ tried.
 
 *What Humanitl does.* The recording lives locally under `$XDG_DATA_HOME/humanitl`; nothing is
 uploaded. The export writes everything that was recorded: host, full path with query, all headers
-and both bodies in plain text, and the export dialog says so in one sentence before the file is
-written. Optional host redaction is planned after the MVP. *What the user should do:* treat an
-export like the requests themselves; it carries tokens in headers and secrets in bodies. Host
+and both bodies in plain text, without the values of
+[headers that carry credentials](#credentials-in-headers-312), and the export dialog says so before
+the file is written. Optional host redaction is planned after the MVP. *What the user should do:* treat an
+export like the requests themselves; it carries secrets in bodies and in URLs. Host
 names alone can reveal client projects.
 
 ### 5.5 Package caches

@@ -1,6 +1,7 @@
 // Widget-Tests des Intercept-Screens (HUM-020): Tastatur, Maskierung,
 // Ablauf und die Wirkung der Aktionsleiste, alles gegen den Fake.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -299,6 +300,42 @@ void main() {
     expect(find.text('••••'), findsNothing);
     // Der unverfängliche Header war nie maskiert.
     expect(find.text('application/json'), findsOneWidget);
+  });
+
+  // GitHub #312: the background service sends such a value already hidden.
+  // An eye that uncovers dots would promise something the app does not have.
+  testWidgets('a value the daemon hides shows as sent and has no eye', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = fake(
+      holdScript(<FlowDetail>[
+        github(
+          headers: <Header>[
+            Header(
+              name: 'authorization',
+              value: utf8.encode('Bearer ••••'),
+              hiddenLength: 43,
+            ),
+            Header(
+              name: 'x-csrf-token',
+              value: utf8.encode('••••'),
+              hiddenLength: 90000,
+              hiddenUnusual: true,
+            ),
+          ],
+        ),
+      ]),
+    );
+    await pumpIntercept(tester, client: client);
+    await playScript(tester);
+
+    // How much is hidden stands beside the dots; an unusual amount says so.
+    expect(find.text('Bearer •••• (43 characters)'), findsOneWidget);
+    expect(
+      find.text('•••• (90,000 characters, unusually long)'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('header-eye-authorization')), findsNothing);
   });
 
   testWidgets('timeout_marks_card', (WidgetTester tester) async {

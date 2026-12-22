@@ -149,6 +149,7 @@ fn header_value_survives_non_utf8_bytes() {
         headers: vec![v1::Header {
             name: "x-legacy".to_owned(),
             value: vec![0xff, 0xfe, 0x00, 0x41],
+            ..v1::Header::default()
         }],
         body: None,
         version: "HTTP/1.1".to_owned(),
@@ -205,6 +206,7 @@ fn decide_request_allow_edited_carries_the_full_body() {
                 headers: vec![v1::Header {
                     name: "content-type".to_owned(),
                     value: b"application/octet-stream".to_vec(),
+                    ..v1::Header::default()
                 }],
                 body: vec![0x00, 0xff, 0x7b, 0x22],
             },

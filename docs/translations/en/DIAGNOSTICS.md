@@ -986,6 +986,14 @@ Recording works again
 
 **Fix.** No fix: what happened during the disruption is missing from the history and is not added later.
 
+#### RECORDER_006
+
+Old sign-in data may still be in the recording
+
+**Trigger.** The background service could not remove the credentials that an earlier version recorded in clear text completely from the file of the recording, usually because space is missing. They are shown nowhere.
+
+**Fix.** `CopyCommand` with `humanitl daemon restart`, as soon as there is space in the data directory again.
+
 ### Area limits
 
 #### LIMIT_001
@@ -1391,6 +1399,14 @@ Edited body over the limit
 **Trigger.** The body of the edited request is larger than the limit against which the hold buffered (`limits.hold_body_cap_bytes`).
 
 **Fix.** `ChangeSetting` to `limits.hold_body_cap_bytes`, or send less.
+
+#### EDIT_006
+
+Hidden header value changed in the edited request
+
+**Trigger.** A header of the edited request still carries dots (`••••`), and they match no value of the waiting request any more, or several. Dots that stand for a hidden value are never sent; the request is blocked.
+
+**Fix.** No fix button: leave the shown text as it is and the agent's value goes out, or enter the whole value yourself. The agent can send the request again.
 
 ### Area hold
 

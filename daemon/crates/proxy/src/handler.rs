@@ -1128,8 +1128,17 @@ impl FlowHandler {
                 //
                 // Die Pruefung selbst und die Kopfzeilen, die der Daemon
                 // danach setzt, stehen in [`edit::apply_edit`] (HUM-047).
-                let checked =
-                    edit::apply_edit(&flow.request, *edited, self.inner.limits.body_cap_bytes);
+                let checked = edit::apply_edit(
+                    &flow.request,
+                    *edited,
+                    self.inner.limits.body_cap_bytes,
+                    &self
+                        .inner
+                        .recorder
+                        .as_ref()
+                        .map(Recorder::masks)
+                        .unwrap_or_default(),
+                );
                 let edit::Edited {
                     request: edited,
                     body: edited_body,

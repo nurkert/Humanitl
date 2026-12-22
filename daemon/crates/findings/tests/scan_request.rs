@@ -71,7 +71,8 @@ fn bearer_header_only() {
     assert_eq!(findings[0].kind, FindingKind::ApiKey("bearer".to_owned()));
     // Der Bereich ist nur der Token, nicht das Wort "Bearer".
     assert_eq!(findings[0].span, 7..value.len());
-    assert_eq!(findings[0].display_prefix, "abcdef…");
+    // In einer Kopfzeile mit Zugangsdaten steht kein Anfang des Werts.
+    assert_eq!(findings[0].display_prefix, "");
 
     // Derselbe Text im Body ist kein bearer-Fund.
     let plain = request("/v1", &[]);

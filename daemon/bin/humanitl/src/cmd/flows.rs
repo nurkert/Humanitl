@@ -216,11 +216,25 @@ async fn show(
         {
             object.insert("body_preview".to_owned(), Value::String(preview));
         }
+        if let Some(object) = value.as_object_mut() {
+            object.insert(
+                "hidden_headers".to_owned(),
+                hidden_headers_json(detail.as_ref()),
+            );
+        }
         ctx.render.value(&value);
         return Ok(EXIT_OK);
     }
 
-    let rows = detail_rows(&summary);
+    let mut rows = detail_rows(&summary);
+    let request = detail.as_ref().and_then(|detail| detail.request.as_ref());
+    let hidden = crate::ask_terminal::hidden_text(request);
+    if !hidden.is_empty() {
+        rows.push(vec![
+            "hidden".to_owned(),
+            crate::ask_terminal::display_text(&hidden),
+        ]);
+    }
     print!("{}", table(&["FIELD", "VALUE"], &rows));
     if let Some(detail) = detail.as_ref()
         && !detail.body_preview.is_empty()
@@ -229,6 +243,24 @@ async fn show(
         ctx.render.line(&detail.body_preview);
     }
     Ok(EXIT_OK)
+}
+
+/// Die Kopfzeilen der Anfrage, deren Wert verborgen ist, mit seiner Länge
+/// (GitHub #312).
+fn hidden_headers_json(detail: Option<&v1::FlowDetail>) -> Value {
+    detail
+        .iter()
+        .filter_map(|detail| detail.request.as_ref())
+        .flat_map(|request| &request.headers)
+        .filter(|header| header.hidden_length > 0)
+        .map(|header| {
+            json!({
+                "name": header.name,
+                "length": header.hidden_length,
+                "unusually_long": header.hidden_unusual,
+            })
+        })
+        .collect()
 }
 
 /// `flows show ID --body request|response`.

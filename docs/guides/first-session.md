@@ -224,7 +224,7 @@ ones. Traffic to the model server is hidden by default ("LLM traffic hidden").
 Select a row to see the request, the response and, for an edited request, the
 edited version. "Export" writes the selection or the filtered requests to a
 file; the file carries hosts, full paths, all headers and both bodies in clear
-text.
+text, except that the values of headers with credentials are hidden (`••••`).
 
 ## 10. Verify the tamper-evident log
 

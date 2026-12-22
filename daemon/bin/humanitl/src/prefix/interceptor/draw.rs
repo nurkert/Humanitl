@@ -246,6 +246,7 @@ fn selected(screen: &InterceptorScreen, frame: &mut Frame<'_>, area: Rect, theme
     field("from: ", &held.origin);
     field("size: ", &held.size);
     field("findings: ", &held.findings);
+    field("hidden: ", &held.hidden);
     field("catalog: ", &held.catalog);
     if screen.rule == RuleStep::Idle {
         lines.push(Line::raw(""));

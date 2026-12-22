@@ -213,7 +213,10 @@ abstract final class ProtoVersion {
   /// `Finish.level_chosen` whether the person chose the level. It also
   /// reads `OnboardingAgent.cannot_start` and shows the row of an installed
   /// agent that would not start as failed (GitHub #307).
-  static const int minor = 76;
+  /// Raised to 77 with the length of a hidden header value: the request card
+  /// and the history read `Header.hidden_length` and `Header.hidden_unusual`
+  /// (GitHub #312).
+  static const int minor = 77;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

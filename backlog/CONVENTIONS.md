@@ -4857,6 +4857,12 @@ eigenen Kern abgelehnt. Als Schlüssel eines Starts ist sie
 kein Programm. Podman erfüllte `policy` und `namespaces`, nie `kernel`; kein
 gespeichertes Minimum erfüllt jetzt etwas Schwächeres als vorher.
 
+**Protokoll 1.77 (GitHub #312).** `Header.hidden_length` (3) und
+`Header.hidden_unusual` (4) sagen, wie viel hinter den Punkten einer Kopfzeile
+mit Zugangsdaten steht und ob das ungewöhnlich viel ist. Der Dienst rechnet
+beides, ein Client zeigt es nur und schickt es nie zurück. Der Bericht des
+Doctors trägt die Zeile `recording`, solange `RECORDER_006` gilt.
+
 **Protokoll 1.76.** `SandboxRequest` 11 und 12, `SandboxEvent` 13 und 14,
 `SandboxBackend` 6 und `MountMode` 9 sind `reserved`; neu sind
 `OnboardingRequest.Finish.level_chosen` (2) und `OnboardingStatus.removed_level`

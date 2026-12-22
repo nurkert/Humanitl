@@ -150,6 +150,48 @@ ritual instead of a measure.
   applies only from HUM-026 onwards (`backlog/CONVENTIONS.md` 4.10) and is not
   claimed until then.
 
+## Addendum 2026-12-22: Credentials in headers are not stored (GitHub #312)
+
+"Headers per direction" above no longer means every byte of every value. The
+value of a header that carries a credential, recognised by its name, is
+replaced by `••••` before the row is written
+(`humanitl_core::credential_header`). The person who signs an agent in does not
+expect a copy of that credential in the recording, and the recording is
+evidence of what went where, not of the secret itself.
+
+- No hash covers the headers. The audit chain and its anchors hold no header
+  values, and a blob's address is the checksum of the body alone. Old and new
+  rows are therefore verified exactly as before.
+- The length of a hidden value is stored as a third element of the header's row
+  (`["cookie","sid=••••",32]`), so that a person who reads the history sees how
+  much the dots stand for. Rows without it stay valid.
+- Rows of earlier versions are rewritten once, and the start does not wait for
+  it: a service that is not ready after 20 seconds is taken for broken by
+  `humanitl daemon install`. `V16__credential_headers.sql` only notes the steps
+  in `pending_steps`. The writer thread carries them out between its
+  other work, in transactions of at most about 1 MB of rows that carry their own
+  position, so a killed process continues where it was. Reading masks as well,
+  so nothing is shown meanwhile.
+- `secure_delete` is on only since GitHub #281, so rows deleted before that
+  still lie in free pages. Up to 64 MiB one `VACUUM` writes the file anew, with
+  its copy in memory instead of the temporary directory. Above that it would
+  hold up the writer for too long; there a helper table takes in all free pages
+  as zeros, 1 MB at a time, and is dropped again. That needs no
+  additional space, and leaves unused space inside pages still in use as it is:
+  remains of deleted or moved rows can stay there.
+- Measured on an SSD with a request recorded, flushed and listed every 20 ms:
+  34 MB take 2 seconds, the longest wait is 0.5 seconds (`VACUUM`); 1.37 GB with
+  200,000 messages take 34 seconds, the longest wait is 0.55 seconds,
+  usually 1 ms. No event was lost; the queue of the writer has no limit, and a
+  held request does not wait for it. The data directory never grew by more than
+  the size of a small recording.
+- Without the space for the copy the rows are still masked and the free pages
+  overwritten; the rest is tried again at the next start, and
+  `humanitl doctor` says so (`RECORDER_006`). A step that fails is rolled back,
+  and the write-ahead log is truncated at once.
+- The original value cannot be recovered from the recording. A `curl` command
+  exported from the history asks for it instead of sending the dots.
+
 ## Affected issues
 
 `HUM-026` (recorder: SQLite, WAL, migrations, blob store, `ListFlows`),

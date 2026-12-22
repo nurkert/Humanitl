@@ -2,6 +2,8 @@
 // der Namensabgleich: `convert.dart` bildet Enums nach Position ab und ist
 // nur richtig, solange beide Seiten dieselbe Reihenfolge haben.
 
+import 'dart:convert';
+
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
@@ -1097,5 +1099,29 @@ void main() {
             .agents
             .single;
     expect(old.signIn, isNull, reason: 'a daemon before 1.69');
+  });
+
+  // GitHub #312: the length of a hidden value travels beside it and never goes
+  // back with an edit.
+  test('a header carries the length of what is hidden in it, one way', () {
+    final Header header =
+        (pb.Header()
+              ..name = 'x-csrf-token'
+              ..value = utf8.encode('••••')
+              ..hiddenLength = Int64(90000)
+              ..hiddenUnusual = true)
+            .toDomain();
+    expect(header.hiddenLength, 90000);
+    expect(header.hiddenUnusual, isTrue);
+    expect(header.text, '••••');
+
+    final pb.EditedRequest sent = EditedRequest(
+      method: Method.post,
+      url: 'https://api.github.com/repos',
+      headers: <Header>[header],
+      body: const <int>[],
+    ).toProto();
+    expect(sent.headers.single.hasHiddenLength(), isFalse);
+    expect(sent.headers.single.hasHiddenUnusual(), isFalse);
   });
 }

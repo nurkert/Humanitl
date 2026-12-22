@@ -51,6 +51,7 @@
 mod anchors;
 mod blob;
 mod cleanup;
+mod credential_rows;
 mod error;
 mod filter;
 mod health;
@@ -67,15 +68,17 @@ mod types;
 mod writer;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use bytes::Bytes;
+use humanitl_core::credential_header::ShownHeader;
+use humanitl_core::diagnostics::codes;
 use humanitl_core::ids::SandboxId;
 use humanitl_core::{
-    BodyRecording, BodyRef, Diagnostic, Finding, FindingLocation, FlowEvent, FlowId, HeaderMap,
-    Rule, RuleId, SecretMasks, SessionId,
+    BodyRecording, BodyRef, Diagnostic, Finding, FindingLocation, FixAction, FlowEvent, FlowId,
+    HeaderMap, Rule, RuleId, SecretMasks, SessionId, Severity,
 };
 use tokio::sync::{broadcast, oneshot};
 
@@ -140,6 +143,9 @@ pub struct Recorder {
     /// Geheimnisse, die in Kopfzeilen nie im Klartext gespeichert werden
     /// (HUM-140).
     masks: SecretMasks,
+    /// Warum alte Zugangsdaten noch in der Datei stehen können
+    /// ([`Recorder::old_credentials`]).
+    old_credentials: Arc<Mutex<Option<Diagnostic>>>,
     /// Ob [`Recorder::store_message`] und die Mitschnitte Bodies schreiben
     /// (GitHub #281); siehe [`Recorder::with_bodies`].
     bodies: BodyRecording,
@@ -167,7 +173,9 @@ impl Recorder {
     /// Dazu entfernt es die Blob-Dateien, die eine Migration zum Löschen
     /// vorgemerkt hat und auf die keine Zeile mehr zeigt: die Bodies, die
     /// eine frühere Fassung für die Wartung des Agent-Depots aufgezeichnet
-    /// hat (`V15__maintenance_bodies.sql`, GitHub #281).
+    /// hat (`V15__maintenance_bodies.sql`, GitHub #281). Die Zugangsdaten in
+    /// alten Kopfzeilen entfernt danach der Schreib-Thread nebenher
+    /// (`V16__credential_headers.sql`, GitHub #312); darauf wartet niemand.
     ///
     /// # Errors
     ///
@@ -239,6 +247,10 @@ impl Recorder {
                  checkpointed"
             );
         }
+        if before == 0 {
+            credential_rows::nothing_old(&conn)?;
+        }
+        let rework = credential_rows::Rework::pending(&conn, db)?;
         let referenced = query::referenced_blobs(&conn)?;
         let removed_orphans = store.sweep_orphans(&referenced, SystemTime::now());
         if removed_temp > 0 || removed_orphans > 0 {
@@ -252,7 +264,11 @@ impl Recorder {
         let (diagnostics, _idle) = broadcast::channel(DIAGNOSTIC_BUFFER);
         let diagnostics = Reporter::new(diagnostics);
         let (tx, rx) = mpsc::channel::<WriterCmd>();
-        let writer = Writer::new(conn, db, Arc::clone(&store), diagnostics.clone());
+        let old_credentials = Arc::new(Mutex::new(None));
+        let mut writer = Writer::new(conn, db, Arc::clone(&store), diagnostics.clone());
+        if let Some(rework) = rework {
+            writer = writer.with_rework(rework, Arc::clone(&old_credentials));
+        }
         let join = std::thread::Builder::new()
             .name("humanitl-recorder".to_owned())
             .spawn(move || writer.run(&rx))
@@ -268,6 +284,7 @@ impl Recorder {
             diagnostics,
             db: Arc::new(db.to_path_buf()),
             masks: SecretMasks::default(),
+            old_credentials,
             bodies: BodyRecording::Kept,
         })
     }
@@ -322,7 +339,7 @@ impl Recorder {
         self.masks.clone()
     }
 
-    /// `headers` als Paare aus Name und Text, so wie diese Aufzeichnung sie
+    /// `headers` mit Name und Text, so wie diese Aufzeichnung sie
     /// schreiben würde: Originalreihenfolge, jedes Geheimnis der Masken als
     /// `••••` (HUM-140).
     ///
@@ -330,7 +347,7 @@ impl Recorder {
     /// Live-Registry kommen (HUM-250): Sie verlassen den Daemon in derselben
     /// Form, in der sie aus der Aufzeichnung kämen.
     #[must_use]
-    pub fn masked_headers(&self, headers: &HeaderMap) -> Vec<[String; 2]> {
+    pub fn masked_headers(&self, headers: &HeaderMap) -> Vec<ShownHeader> {
         crate::message::masked_pairs(headers, &self.masks)
     }
 
@@ -379,6 +396,17 @@ impl Recorder {
     #[must_use]
     pub fn diagnostics(&self) -> broadcast::Receiver<Diagnostic> {
         self.diagnostics.subscribe()
+    }
+
+    /// `RECORDER_006`, wenn sich die Zugangsdaten früherer Fassungen in diesem
+    /// Lauf nicht ganz aus der Datei entfernen ließen; sonst `None`, auch
+    /// solange die Bereinigung noch läuft. `humanitl doctor` zeigt es.
+    #[must_use]
+    pub fn old_credentials(&self) -> Option<Diagnostic> {
+        self.old_credentials
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Die Befunde der laufenden Störung, ältester zuerst, je mit dem
@@ -946,6 +974,22 @@ impl Recorder {
             let _sent = self.diagnostics.report(diagnostic);
         }
     }
+}
+
+/// `RECORDER_006`: Die Zugangsdaten einer früheren Fassung ließen sich nicht
+/// ganz aus der Datei `db` entfernen.
+fn old_credentials_stay(db: &Path, err: RecorderError) -> Diagnostic {
+    Diagnostic::builder(codes::RECORDER_006, Severity::Warning)
+        .why(format!(
+            "sign-in data that an earlier version recorded in clear text may still be in {}: {}; \
+             Humanitl shows it nowhere and tries again at the next start of the background service",
+            db.display(),
+            err.into_diagnostic().why,
+        ))
+        .fix(FixAction::CopyCommand(
+            humanitl_core::diagnostics::RESTART_DAEMON_COMMAND.to_owned(),
+        ))
+        .build()
 }
 
 impl core::str::FromStr for FlowQuery {

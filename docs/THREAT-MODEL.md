@@ -195,7 +195,11 @@ towards a gateway) before it starts the agent; the key never stands in the plan'
 in an `argv` (HUM-514). Codex gets the same shell, which exports `OPENAI_API_KEY` for the provider
 the adapter declares in its `config.toml` (HUM-515), and so does the Antigravity CLI, which
 exports `GEMINI_API_KEY` (HUM-517); the host's keyring, where `agy` keeps a Google sign-in, and
-the session bus never enter a sandbox. It is masked in the recording and a
+the session bus never enter a sandbox. A credential the agent sends with a sign-in of its own is
+hidden in the recording by the name of its header (#312,
+[`SECURITY.md`](SECURITY.md#credentials-in-headers-312)); in a body or a URL only the scanner looks
+for it. *Residual risk*: the agent can put something else than a credential into such a header, and
+the person who approves the request sees only the length of the hidden value. The access key is masked in the recording and a
 finding everywhere except in `Authorization`, or `X-Api-Key` for Claude Code, towards the agent's
 inference endpoint (`llm.endpoint`, for Claude Code without it `api.anthropic.com:443`, whose
 passthrough covers only `/v1/messages` and `/v1/messages/count_tokens`, for Codex with a key and
@@ -1409,6 +1413,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-12-21 | K-36: the login of OpenCode 2 (#266), which keeps its logins in a database: the guard admits one shell in a login run, the recipe's constant launcher bound to the program's name, the program and the login words; the launcher creates the export of the credentials exclusively with mode `0600` and never through the terminal, the background service reads it once without following a link and only as a private file with one link and at most 1 MiB, deletes it before judging it, converts it into `auth.json` and lets the guard check that as before; an entry the file cannot carry keeps the stored entry of its provider or fails the login; only the credential file goes back | #266 |
 | 2026-12-22 | K-27 and K-28: the isolation level with Podman is removed (ADR-0031), and with it the container engine, its configuration sources, its storage and images as part of the trusted computing base; a saved choice of the level is refused with `SANDBOX_057` and never becomes another level; the trust boundary "start a transient user unit" stays for the isolation level "Own kernel" | #297 |
 | 2026-12-22 | K-36: the Node.js of a session is asked for its version on the host (`node --version`), only a file that root alone can change (macOS: also Homebrew's, never in the project or a writable mount; hardened unit: only below `/usr`); everything else is unknown and never started | GitHub #307 |
+| 2026-12-22 | K-02: the values of headers that carry credentials are hidden by the name of the header in the recording and in everything the background service hands to a client, for every host and session, so an agent's own sign-in leaves no copy there; rows of earlier versions are hidden once in the background after the update; a waiting request edited in its hidden form goes out with the agent's value or is blocked (`EDIT_006`); residual risk: a credential in a body, a URL or a header with another name, and data an agent hides in such a header, of which the person sees only the length | #312 |
 
 Every security-relevant change to the shim, the mount allowlist, the filter or the passthrough gets
 a line here. Vulnerabilities are reported as described in

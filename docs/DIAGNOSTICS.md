@@ -1294,6 +1294,14 @@ Recording works again
 
 **Fix.** Kein Fix: Was während der Störung geschah, fehlt in der History und wird nicht nachgetragen.
 
+#### RECORDER_006
+
+Old sign-in data may still be in the recording
+
+**Auslöser.** Der Hintergrunddienst konnte die Zugangsdaten, die eine frühere Fassung im Klartext aufgezeichnet hat, nicht ganz aus der Datei der Aufzeichnung entfernen, meist weil der Platz fehlt. Angezeigt werden sie nirgends.
+
+**Fix.** `CopyCommand` mit `humanitl daemon restart`, sobald im Datenverzeichnis wieder Platz frei ist.
+
 ### Bereich `limits`
 
 #### LIMIT_001
@@ -1843,6 +1851,14 @@ Edited body over the limit
 **Auslöser.** Der Body der bearbeiteten Anfrage ist größer als die Grenze, gegen die der Hold gepuffert hat (`limits.hold_body_cap_bytes`).
 
 **Fix.** `ChangeSetting` auf `limits.hold_body_cap_bytes`, oder weniger schicken.
+
+#### EDIT_006
+
+Hidden header value changed in the edited request
+
+**Auslöser.** Eine Kopfzeile der bearbeiteten Anfrage trägt noch Punkte (`••••`), und sie passen zu keinem Wert der wartenden Anfrage mehr oder zu mehreren. Punkte, die für einen verborgenen Wert stehen, gehen nie hinaus; die Anfrage ist blockiert.
+
+**Fix.** Kein Fix-Knopf: Den gezeigten Text unverändert lassen, dann geht der Wert des Agenten hinaus, oder den ganzen Wert selbst eintragen. Der Agent kann die Anfrage erneut stellen.
 
 ### Bereich `hold`
 

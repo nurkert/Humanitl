@@ -28,6 +28,7 @@ mod hex;
 
 pub mod agents;
 pub mod block;
+pub mod credential_header;
 pub mod diagnostics;
 pub mod event;
 pub mod finding;

@@ -99,7 +99,7 @@ pub fn finding(
     let value = core::str::from_utf8(bytes.get(span.clone())?).ok()?;
     let mut found = Finding::new(kind, span, location.clone(), tier, value);
     found.display_prefix = display_prefix(&found.kind, value);
-    Some(found)
+    Some(found.without_credential())
 }
 
 /// Das Zeichen unmittelbar vor `index`, wenn es sich lesen lässt.
