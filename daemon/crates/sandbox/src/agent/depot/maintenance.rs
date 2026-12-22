@@ -57,7 +57,7 @@ use super::recipe::{
 };
 use super::run_output::RunEnd;
 use super::run_step::RunStep;
-use super::store::{Depot, MANIFEST_FILE, Manifest, Reservation, version_name_ok};
+use super::store::{Depot, MANIFEST_CAP, MANIFEST_FILE, Manifest, Reservation, version_name_ok};
 use super::verify;
 
 /// Where the run's work directory lies in the sandbox: its `HOME`. Under
@@ -1476,11 +1476,21 @@ fn ensure_layout(depot: &Depot) -> Result<(), String> {
     Ok(())
 }
 
+/// Writes the manifest of a staged version. One larger than a start reads
+/// ([`MANIFEST_CAP`]) is refused here, before anything is published.
 fn write_manifest(path: &Path, manifest: &Manifest) -> Result<(), String> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     let text = serde_json::to_string_pretty(manifest)
         .map_err(|err| format!("the manifest cannot be written ({err})"))?;
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MANIFEST_CAP {
+        return Err(format!(
+            "the program brings {} files, and their list ({MANIFEST_FILE}) would have {} bytes; \
+             a session reads at most {MANIFEST_CAP}, so the agent would not start",
+            manifest.files.len(),
+            text.len()
+        ));
+    }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

@@ -14,7 +14,7 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use humanitl_config::{Env, Paths};
-use humanitl_core::diagnostics::codes::{AGENT_008, AGENT_011, AGENT_018};
+use humanitl_core::diagnostics::codes::{AGENT_008, AGENT_011, AGENT_013, AGENT_018};
 use humanitl_core::ids::SessionId;
 use humanitl_core::{Diagnostic, FixAction, HostName, Method, Scheme};
 use sha2::{Digest as _, Sha256};
@@ -1609,4 +1609,88 @@ fn a_failed_setting_back_is_reported_as_uncertain() {
         found.why
     );
     assert!(fixture.depot(&SIGNED).program_dir().join("2.0.0").exists());
+}
+
+/// Replaces the manifest of an installed version with `manifest`, written as
+/// an install writes it.
+fn rewrite_manifest(depot: &Depot, manifest: &Manifest) -> Result<(), String> {
+    let path = depot
+        .program_dir()
+        .join(&manifest.version)
+        .join(MANIFEST_FILE);
+    std::fs::remove_file(&path).unwrap();
+    write_manifest(&path, manifest)
+}
+
+/// GitHub #302: the npm package of pi brings about 16,300 files, and 0.9.0
+/// and 0.10.0 wrote a manifest of 3.2 MB they then refused to read. The
+/// format is unchanged, so such an installation starts without a new
+/// install. Mutation proof: with the old limit of 1 MiB this turns red.
+#[test]
+fn a_manifest_of_thirty_thousand_files_is_read() {
+    let fixture = Fixture::new();
+    let mut manifest = fixture
+        .install_of(&UNSIGNED, MaintenanceTask::Install, "1.0.0")
+        .manifest;
+    for n in 0..30_000 {
+        manifest.files.insert(
+            format!("lib/node_modules/@standin/agent/node_modules/package-{}/dist/esm/module-{n}.d.ts.map", n / 40),
+            hex_sum(n.to_string().as_bytes()),
+        );
+    }
+    let depot = fixture.depot(&UNSIGNED);
+    rewrite_manifest(&depot, &manifest).unwrap();
+    let size = std::fs::metadata(depot.program_dir().join("1.0.0").join(MANIFEST_FILE))
+        .unwrap()
+        .len();
+    assert!(size > 3 * 1024 * 1024, "{size}");
+    assert_eq!(depot.installed().unwrap().manifest, manifest);
+    assert_eq!(depot.versions(), vec!["1.0.0"]);
+}
+
+/// GitHub #302: writer and reader share one limit. The largest manifest an
+/// install writes is read; one byte more is refused by both. Mutation proof:
+/// without the check in `write_manifest`, or with a smaller limit in the
+/// reader, this turns red.
+#[test]
+fn the_largest_manifest_written_is_the_largest_one_read() {
+    let fixture = Fixture::new();
+    let mut manifest = fixture
+        .install_of(&UNSIGNED, MaintenanceTask::Install, "1.0.0")
+        .manifest;
+    let cap = usize::try_from(MANIFEST_CAP).unwrap();
+    let empty = serde_json::to_string_pretty(&manifest).unwrap().len() - manifest.source.len();
+    manifest.source = "x".repeat(cap - empty);
+    let depot = fixture.depot(&UNSIGNED);
+    rewrite_manifest(&depot, &manifest).unwrap();
+    assert_eq!(depot.installed().unwrap().manifest, manifest);
+
+    manifest.source.push('x');
+    let what = rewrite_manifest(&depot, &manifest).unwrap_err();
+    assert!(what.contains("would not start"), "{what}");
+
+    let path = depot.program_dir().join("1.0.0").join(MANIFEST_FILE);
+    std::fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let found = depot.installed().unwrap_err();
+    assert_eq!(found.code, AGENT_013);
+    assert!(found.why.contains("larger than"), "{}", found.why);
+}
+
+/// GitHub #302: an install whose manifest a start would refuse fails at the
+/// install, with the reason, and leaves nothing behind. The time of the
+/// install stands in for a list of files that long.
+#[test]
+fn an_install_whose_manifest_no_start_reads_is_refused() {
+    let fixture = Fixture::new();
+    let run = fixture.run(&UNSIGNED, MaintenanceTask::Install, Some("1.0.0"));
+    let release = fixture.release("1.0.0", None);
+    let ok = fixture.execute(&run, &release);
+    let at = "x".repeat(usize::try_from(MANIFEST_CAP).unwrap());
+    let found = run.commit_at(ok, &at).unwrap_err();
+    assert_eq!(found.code, AGENT_011);
+    assert!(found.why.contains("would not start"), "{}", found.why);
+    let depot = fixture.depot(&UNSIGNED);
+    assert_eq!(depot.installed().unwrap_err().code, AGENT_008);
+    assert!(!depot.program_dir().join("1.0.0").exists());
 }
