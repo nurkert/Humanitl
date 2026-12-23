@@ -137,6 +137,25 @@ pub fn exit_code(diagnostic: &Diagnostic) -> u8 {
     }
 }
 
+/// Gibt einem Aufruf mit leerer Umgebung die genannten Variablen von `env`.
+fn hand_on(command: &mut std::process::Command, env: &Env, keys: &[&str]) {
+    for key in keys {
+        if let Some(value) = env.non_empty(key) {
+            command.env(key, value);
+        }
+    }
+}
+
+/// An executable script for a search in a test. It fails when it runs.
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+fn test_program(path: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    std::fs::write(path, "#!/bin/sh\nexit 1\n").expect("the script");
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("0755");
+}
+
 /// Was jedes Unterkommando kennt.
 #[derive(Debug)]
 pub struct Context {

@@ -20,9 +20,10 @@
 //!   for its version ([`SessionNode::measure`]): `node --version`, with an
 //!   empty environment, a deadline and a bound on its answer.
 //! - **Only a Node.js of the system is asked** (`node/host.rs`). A path an agent
-//!   could have written to is never started on this computer; what a session
-//!   finds is then unknown and holds nothing up. Nothing of an installed
-//!   agent runs on this computer either.
+//!   could have written to is never started on this computer
+//!   ([`humanitl_config::host_program`]); what a session finds is then unknown
+//!   and holds nothing up. Nothing of an isolated installation runs on this
+//!   computer either.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
@@ -250,6 +251,19 @@ fn started_node(ctx: &AgentContext, interpreter: &OsStr) -> Option<(PathBuf, Hos
 /// The Node.js the npm package of `script` asks for, if it says so.
 pub(crate) fn range_of_script(script: &Path) -> Option<Range> {
     range_in(&package_json_of(script)?)
+}
+
+/// The version of an agent's program as its files name it: in the
+/// `package.json` of its npm package, or as the name of the file itself, as
+/// installers with one file per version leave it (`…/versions/2.1.90`).
+/// Nothing is started.
+pub(crate) fn version_in_files(program: &Path) -> Option<String> {
+    package_json_of(program)
+        .and_then(|package| version_in(&package))
+        .or_else(|| {
+            let real = std::fs::canonicalize(program).ok()?;
+            Release::parse(real.file_name()?.to_str()?).map(|version| version.to_string())
+        })
 }
 
 /// The version of a `package.json`, when it is a plain release.

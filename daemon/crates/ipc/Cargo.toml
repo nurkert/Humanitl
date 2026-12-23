@@ -67,6 +67,9 @@ tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 
+# Das Archiv eines Updates ist ein .tar.gz; `tar` bekommt es ohne gzip.
+flate2.workspace = true
+
 [build-dependencies]
 protox.workspace = true
 tonic-prost-build.workspace = true
@@ -79,7 +82,6 @@ tracing-subscriber.workspace = true
 # Die Tests zu `GetBody` mit `decoded` (HUM-119) packen ihre Rümpfe selbst;
 # entpackt wird im Code nur über `humanitl-findings`.
 brotli.workspace = true
-flate2.workspace = true
 # `tests/proto_contract.rs` uebersetzt die `.proto`-Dateien selbst und
 # vergleicht das Ergebnis mit dem eingecheckten `proto/descriptor.binpb`.
 protox.workspace = true

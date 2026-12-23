@@ -27,6 +27,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use humanitl_config::system_tool::first_tool;
 use humanitl_config::{Env, QemuConfig};
 use humanitl_core::diagnostics::codes::SANDBOX_045;
 use humanitl_core::{Diagnostic, FixAction, Severity};
@@ -1002,8 +1003,9 @@ fn kvm_usable(host: &Host) -> Result<(), Missing> {
     Ok(())
 }
 
-/// Das Programm: aus seinem Schlüssel, sonst das erste im `PATH`, beim
-/// Dienst der Dateisysteme danach unter `libexec`.
+/// Das Programm: aus seinem Schlüssel, sonst aus dem `PATH`, beim
+/// Dienst der Dateisysteme danach unter `libexec`, nach der Regel von
+/// [`humanitl_config::system_tool`].
 fn find(
     program: &Program,
     configured: Option<&Path>,
@@ -1033,26 +1035,26 @@ fn find(
     }
     let path = env.non_empty("PATH").unwrap_or(DEFAULT_PATH);
     let libexec = program.in_libexec.then(|| host.libexec.join(program.name));
-    std::env::split_paths(path)
-        .filter(|dir| !dir.as_os_str().is_empty())
+    let places = std::env::split_paths(path)
         .map(|dir| dir.join(program.name))
-        .chain(libexec)
-        .find(|candidate| crate::agent::is_executable_file(candidate))
-        .ok_or_else(|| {
-            let looked = if program.in_libexec {
-                format!("PATH={path} or {}", host.libexec.display())
-            } else {
-                format!("PATH={path}")
-            };
-            missing(
-                &format!("the program {}", program.name),
-                &format!(
-                    "the program {}, and there is no executable one in {looked}",
-                    program.name
-                ),
-                install(),
-            )
-        })
+        .chain(libexec);
+    let tool = first_tool(program.name, places).map_err(|none| {
+        let looked = if program.in_libexec {
+            format!("PATH={path} or {}", host.libexec.display())
+        } else {
+            format!("PATH={path}")
+        };
+        missing(
+            &format!("the program {}", program.name),
+            &format!(
+                "the program {}, and there is no executable one in {looked}{}",
+                program.name,
+                none.note()
+            ),
+            (!none.because_of_root()).then(install),
+        )
+    })?;
+    Ok(tool.path().to_path_buf())
 }
 
 /// Stellt dem Programm eine Frage und prüft, dass die Antwort jedes Wort nennt.
@@ -1452,6 +1454,7 @@ mod tests {
         }
 
         fn program(&self, name: &str, body: &str) {
+            humanitl_config::system_tool::stand_ins_in(&self.bin());
             crate::test_support::write_program(
                 &self.bin().join(name),
                 &format!("#!/bin/sh\n{body}"),
@@ -2079,6 +2082,7 @@ mod tests {
     fn libexec_and_configured_paths_replace_the_search() {
         let fixture = Fixture::complete();
         let daemon = fixture.bin().join("virtiofsd");
+        humanitl_config::system_tool::stand_ins_in(&fixture.host.libexec);
         std::fs::rename(&daemon, fixture.host.libexec.join("virtiofsd")).expect("move");
         fixture
             .check(&QemuConfig::default())

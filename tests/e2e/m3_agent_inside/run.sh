@@ -144,8 +144,8 @@ M3_OPENCODE_ASSERTIONS=26
 # braucht, fällt also dort auf und nicht als halbe Frage zwei Schritte später.
 M3_OC_TUI_SETTLE=0
 
-# Die Ports des Ziels. Im eigenen Netz-Namensraum ist der Lauf root und darf
-# auch die privilegierten binden.
+# Die Ports des Ziels. Im eigenen Netz-Namensraum darf jeder auch die
+# privilegierten binden (`e2e_netns`).
 M3_HTTP_PORT=80
 M3_HTTPS_PORT=443
 

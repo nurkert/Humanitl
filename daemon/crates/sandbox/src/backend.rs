@@ -241,6 +241,17 @@ impl Backend {
         }
     }
 
+    /// Der Rückfall mit dem Befund, an dem [`Backend::detect`] scheiterte. Er
+    /// steht, wo eine Antwort von der Fassung des Programms abhinge.
+    #[must_use]
+    pub fn because(self, found: &Diagnostic) -> Self {
+        match self {
+            Self::Bwrap(backend) => Self::Bwrap(backend.because(found)),
+            #[cfg(any(target_os = "macos", all(target_os = "linux", target_arch = "x86_64")))]
+            other => other,
+        }
+    }
+
     /// Das Programm, das startet: `bwrap`, `sandbox-exec` oder die Maschine.
     #[must_use]
     pub fn program(&self) -> &Path {

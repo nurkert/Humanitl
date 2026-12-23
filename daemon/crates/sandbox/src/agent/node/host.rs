@@ -1,38 +1,24 @@
-//! The one place that starts `node --version` on this computer, and what may
-//! be started there (GitHub #307).
+//! The one place that starts `node --version` on this computer (GitHub #307).
 //!
 //! A session's search path and a script's `#!` line are words an agent may
 //! have written, and so may the file they lead to be. So the only thing
-//! [`HostNode::version`] starts is a [`HostNode`], and one exists only after
-//! [`Owners::alone_write`] looked at it: **the file and every folder above
-//! it, all links resolved, belong to root, and neither group nor others may
-//! write to them.** Between that look and the start only root could put
-//! another file there, so no descriptor has to be held.
+//! [`HostNode::version`] starts is a [`HostNode`], and one exists only for a
+//! [`HostProgram`]: a file only root can change, or Homebrew's under macOS
+//! outside every folder a sandbox writes to ([`humanitl_config::host_program`]).
 //!
 //! Everything else is unknown. It is never started, and it never stops an
 //! install or a session.
-//!
-//! Two systems need a word more:
-//!
-//! - **The hardened service under Linux.** The unit of the background
-//!   service has `PrivateUsers=yes`; in it root is not mapped, and its files
-//!   appear as the kernel's overflow account, like those of every other
-//!   foreign account. Whether root owns them cannot be told there. That the
-//!   person's own account does not is certain, and that is the account an
-//!   agent writes with. There the rule holds only below `/usr`, which
-//!   belongs to the system's packages and to its administrator.
-//! - **Homebrew under macOS** installs as the person. Below its two prefixes
-//!   ([`HOMEBREW`]) the person's own files count too, unless they lie in the
-//!   project folder or in a folder the sandbox may write to.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::super::{Reach, SandboxLookup, SandboxView, is_executable_file};
+use humanitl_config::host_program::{HostProgram, Writable, settled};
+
+use super::super::{Reach, SandboxLookup, SandboxView};
 use super::Release;
 
 /// How long `node --version` may take.
@@ -46,170 +32,31 @@ const ANSWER_CAP: u64 = 4 * 1024;
 /// that hangs costs its deadline once in this time, not on every look.
 const ANSWER_FOR: Duration = Duration::from_secs(60);
 
-/// The prefixes of Homebrew.
-const HOMEBREW: &[&str] = if cfg!(target_os = "macos") {
-    &["/opt/homebrew", "/usr/local"]
-} else {
-    &[]
-};
-
-/// The group `admin` of macOS, which Homebrew lets write to its folders. Its
-/// members are the administrators of the computer.
-const ADMIN_GROUP: u32 = 80;
-
-/// Where files of an account without a name count as the system's
-/// (`PrivateUsers=yes`).
-const SYSTEM_TREE: &str = "/usr";
-
-/// Who owns a file and who may write to it.
-#[derive(Debug, Clone, Copy)]
-struct Rights {
-    uid: u32,
-    gid: u32,
-    mode: u32,
-}
-
-impl Rights {
-    fn of(path: &Path) -> Option<Self> {
-        let meta = std::fs::symlink_metadata(path).ok()?;
-        Some(Self {
-            uid: meta.uid(),
-            gid: meta.gid(),
-            mode: meta.mode(),
-        })
-    }
-}
-
-/// The accounts whose files may be started.
-#[derive(Debug, Clone, Copy)]
-struct Owners {
-    /// The number root's files carry for this process.
-    root: u32,
-    /// The only tree in which that number counts; `None`: everywhere.
-    only_below: Option<&'static str>,
-    /// This process, whose files count below `homebrew`.
-    me: u32,
-    homebrew: &'static [&'static str],
-}
-
-impl Owners {
-    /// `None` when root cannot be told from the account an agent writes
-    /// with: nothing is started then.
-    fn of_this_process() -> Option<Self> {
-        static OWNERS: OnceLock<Option<Owners>> = OnceLock::new();
-        *OWNERS.get_or_init(|| {
-            let me = rustix::process::geteuid().as_raw();
-            if cfg!(target_os = "linux") {
-                Self::on_linux(
-                    me,
-                    &std::fs::read_to_string("/proc/self/uid_map").ok()?,
-                    std::fs::read_to_string("/proc/sys/kernel/overflowuid")
-                        .ok()?
-                        .trim()
-                        .parse()
-                        .ok()?,
-                )
-            } else {
-                (me != 0).then_some(Self {
-                    root: 0,
-                    only_below: None,
-                    me,
-                    homebrew: HOMEBREW,
-                })
-            }
-        })
-    }
-
-    /// From the account map of this process. As root itself, or as the
-    /// overflow account, it cannot tell its own files from root's.
-    fn on_linux(me: u32, uid_map: &str, overflow: u32) -> Option<Self> {
-        if uid_map.trim().is_empty() {
-            return None;
-        }
-        let root_is_mapped = uid_map
-            .lines()
-            .any(|line| line.split_whitespace().next() == Some("0"));
-        let (root, only_below) = if root_is_mapped {
-            (0, None)
-        } else {
-            (overflow, Some(SYSTEM_TREE))
-        };
-        (me != root).then_some(Self {
-            root,
-            only_below,
-            me,
-            homebrew: &[],
-        })
-    }
-
-    /// Whether only root (and below Homebrew's prefixes the person) can
-    /// change what lies at `real`, a path without links. `writable` are the
-    /// folders a sandbox may write to.
-    fn alone_write(
-        &self,
-        real: &Path,
-        writable: &[PathBuf],
-        rights: impl Fn(&Path) -> Option<Rights>,
-    ) -> bool {
-        if self.only_below.is_some_and(|tree| !real.starts_with(tree)) {
-            return false;
-        }
-        let homebrew = self
-            .homebrew
-            .iter()
-            .find(|prefix| real.starts_with(prefix))
-            .filter(|_| !writable.iter().any(|tree| real.starts_with(tree)));
-        real.ancestors().all(|part| {
-            rights(part).is_some_and(|rights| {
-                let roots = rights.uid == self.root && rights.mode & 0o022 == 0;
-                let homebrews = homebrew.is_some_and(|prefix| {
-                    part.starts_with(prefix)
-                        && (rights.uid == self.root || rights.uid == self.me)
-                        && rights.mode & 0o002 == 0
-                        && (rights.mode & 0o020 == 0 || rights.gid == ADMIN_GROUP)
-                });
-                roots || homebrews
-            })
-        })
-    }
-}
-
-/// `path` without links, when only root can change what lies there.
-fn settled(path: &Path, writable: &[PathBuf]) -> Option<PathBuf> {
-    let real = std::fs::canonicalize(path).ok()?;
-    let writable: Vec<PathBuf> = writable
-        .iter()
-        .map(|tree| std::fs::canonicalize(tree).unwrap_or_else(|_| tree.clone()))
-        .collect();
-    Owners::of_this_process()?
-        .alone_write(&real, &writable, Rights::of)
-        .then_some(real)
-}
-
 /// A Node.js of this computer that may be asked for its version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct HostNode(Asked);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Asked {
-    /// The checked file, its links resolved.
-    Program(PathBuf),
+    /// A program only root can change.
+    Program(HostProgram),
     /// The answer a test gave ([`tell_version`]); nothing is started.
     Told(Option<Release>),
 }
 
 impl HostNode {
-    /// The program at `path`, when the rule of this module lets it start.
+    /// The program at `path`, when it is a [`HostProgram`].
     /// It has to be called like Node.js as well, whatever link led to it.
     fn at(path: &Path, writable: &[PathBuf]) -> Option<Self> {
         if let Some(told) = told(path) {
             return Some(Self(Asked::Told(told)));
         }
-        let real = settled(path, writable)?;
-        let is_node = real
+        let program = HostProgram::at(path, Writable::Only(writable))?;
+        let is_node = program
+            .path()
             .file_name()
             .is_some_and(|name| name.as_encoded_bytes().starts_with(b"node"));
-        (is_node && is_executable_file(&real)).then_some(Self(Asked::Program(real)))
+        is_node.then_some(Self(Asked::Program(program)))
     }
 
     /// The version it names, from memory while its file is unchanged and the
@@ -222,12 +69,13 @@ impl HostNode {
             Asked::Told(version) => return *version,
             Asked::Program(node) => node,
         };
-        let state = FileState::of(node)?;
+        let file = node.path();
+        let state = FileState::of(file)?;
         let known = ANSWERS
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get_or_insert_with(Answers::default)
-            .known(node, state, Instant::now());
+            .known(file, state, Instant::now());
         if let Some(answer) = known {
             return answer;
         }
@@ -236,16 +84,16 @@ impl HostNode {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get_or_insert_with(Answers::default)
-            .keep(node, state, answer, Instant::now());
+            .keep(file, state, answer, Instant::now());
         answer
     }
 }
 
 /// `node --version`, with nothing of this process in its environment. Only
 /// [`HostNode::version`] calls it.
-fn ask(node: &Path) -> Option<Release> {
-    let mut command = std::process::Command::new(node);
-    command.arg("--version").env_clear().current_dir("/");
+fn ask(node: &HostProgram) -> Option<Release> {
+    let mut command = node.command();
+    command.arg("--version");
     answer_of(command, VERSION_TIMEOUT)
 }
 
@@ -321,8 +169,8 @@ pub(super) enum Found {
 /// find another file than this computer shows, or one an agent put there: an
 /// empty or relative entry and one below `work` lead into the project, and a
 /// folder that is not mounted or lies under a temporary one is the session's
-/// own. Any other folder that holds a `name` has to pass the rule of this
-/// module itself. One that can be read and holds none decides nothing,
+/// own. Any other folder that holds a `name` has to pass the rule of a
+/// [`HostProgram`] itself. One that can be read and holds none decides nothing,
 /// whoever may write to it: older Debian systems search `/usr/local/bin`,
 /// open to the group `staff`, before `/usr/bin`.
 pub(super) fn first(
@@ -342,7 +190,7 @@ pub(super) fn first(
         match view.resolve(&folder) {
             Reach::Absent if view.shows_that_there_is_no(&folder) => continue,
             Reach::Host(host) if in_told_folder(&host) => {}
-            Reach::Host(host) if settled(&host, &view.writable).is_some() => {}
+            Reach::Host(host) if settled(&host, Writable::Only(&view.writable)).is_some() => {}
             Reach::Host(host) if holds_no(&host, name) => continue,
             Reach::Host(_) | Reach::Absent | Reach::Unknown => return Found::Unknown,
         }

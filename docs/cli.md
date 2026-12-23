@@ -1536,7 +1536,7 @@ On macOS there is no journal: the command reads
 `~/Library/Logs/Humanitl/humanitld.log`, with `-f` like `tail -f`, and a missing
 file ends with `DAEMON_008`. The rest of this section is about Linux.
 
-The command starts `journalctl --user -u humanitld.service` as a child and gives
+The command starts `journalctl --no-pager --user -u humanitld.service` as a child and gives
 it its own terminal. `-n N` and `-f` are passed on unchanged. If
 `journalctl` ends with 0, the command ends with 0, otherwise with 1: a 2 or 4 from
 `journalctl` would mean "background service not reachable" or

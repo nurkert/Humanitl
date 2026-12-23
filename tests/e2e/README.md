@@ -44,7 +44,9 @@ Jedes Demo läuft in einem eigenen Nutzer- und Netz-Namensraum. Der Grund ist
 in beiden Richtungen derselbe: Das Ziel braucht eine Adresse, die der Proxy
 erreichen darf — `198.51.100.7` aus TEST-NET-2, also keine private, denn eine
 private wiese der Proxy ab —, und der Namensraum hat keine Route nach draußen,
-der Lauf also kein Netz. Was der Lauf anlegt, liegt vollständig unter einem
+der Lauf also kein Netz. Im Namensraum bleibt der Lauf der eigene Nutzer und
+hat keine Capabilities (`e2e_netns` in `lib.sh`): Als root verweigert
+Humanitl den Dienst. Was der Lauf anlegt, liegt vollständig unter einem
 Wegwerf-Baum in `/tmp` und verschwindet mit ihm, auch nach einem Abbruch.
 
 ## Die Zahl der Zusicherungen

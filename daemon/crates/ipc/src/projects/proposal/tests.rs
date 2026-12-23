@@ -1050,6 +1050,7 @@ async fn a_slow_backend_search_does_not_hold_up_the_proposal() {
     let fixture = Fixture::new("");
     let dir = fixture.folder("repo");
     let bin = fixture.folder("slow-bin");
+    humanitl_config::system_tool::stand_ins_in(&bin);
     // Every listed backend's program name sleeps; the search of the
     // platform backend is the one the default start waits for.
     for name in humanitl_sandbox::LISTED_BACKENDS {

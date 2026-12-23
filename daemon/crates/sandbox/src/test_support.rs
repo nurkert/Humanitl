@@ -99,3 +99,18 @@ pub(crate) fn with_admitted<R>(admitted: &'static [&'static str], run: impl FnOn
     let _restore = Restore(ADMITTED.with(|list| list.replace(Some(admitted))));
     run()
 }
+
+/// Ein Wegwerf-Ordner und sein Ort ohne Verweise.
+///
+/// Die Suche nach Programmen des Systems nennt den Ort, den
+/// `canonicalize` liefert. Unter macOS liegt der Ordner für Temporäres hinter
+/// einem Verweis (`/var` zeigt auf `/private/var`), und ein Test, der mit
+/// `tempdir().path()` vergleicht, wäre dort rot. Wer mit dem Ergebnis einer
+/// solchen Suche vergleicht, nimmt den zweiten Wert; der erste hält den
+/// Ordner am Leben.
+#[allow(clippy::expect_used)]
+pub(crate) fn real_tempdir() -> (tempfile::TempDir, std::path::PathBuf) {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let real = std::fs::canonicalize(temp.path()).expect("the temporary folder resolves");
+    (temp, real)
+}

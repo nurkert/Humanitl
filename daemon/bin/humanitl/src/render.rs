@@ -16,8 +16,11 @@
 //! trägt, was schiefging und was man dagegen tun kann. Wer die Ausgabe in eine
 //! Pipe steckt, verliert damit keinen Befund und bekommt keinen dazu.
 
+use std::borrow::Cow;
+
+use humanitl_config::system_tool::{AS_ROOT, runs_as_root};
 use humanitl_core::block::{NOTE_MAX_CHARS, sanitize_note, sanitize_reason};
-use humanitl_core::diagnostics::lookup;
+use humanitl_core::diagnostics::{codes, lookup};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use serde_json::{Value, json};
 
@@ -107,6 +110,36 @@ impl Renderer {
     }
 }
 
+/// Ein Befund, wie ihn das Konto dieses Prozesses lesen soll.
+///
+/// Als root gibt es keinen Hintergrunddienst des Menschen und keine
+/// Nutzersitzung: `DAEMON_001`, `DAEMON_010` und die Zeile `daemon` des
+/// Doctors (`DOCTOR_006` mit dem Vorschlag, den Dienst einzurichten) nennen
+/// dann zuerst und als einzigen Ausweg, Humanitl als eigenes Konto zu
+/// starten. Ihr Vorschlag (`humanitl daemon install`, `loginctl
+/// enable-linger`) führte als root im Kreis oder zu einem Dienst von root,
+/// und entfällt. [`diagnostic_block`] und [`diagnostic_json`] wenden das
+/// selbst an, damit kein Aufrufer daran vorbei ausgibt.
+#[must_use]
+pub fn for_this_account(diagnostic: &Diagnostic, as_root: bool) -> Cow<'_, Diagnostic> {
+    let about_the_service = [codes::DAEMON_001, codes::DAEMON_010].contains(&diagnostic.code)
+        || (diagnostic.code == codes::DOCTOR_006
+            && diagnostic.fix == Some(FixAction::InstallService));
+    if !as_root || !about_the_service {
+        return Cow::Borrowed(diagnostic);
+    }
+    let mut seen = diagnostic.clone();
+    if !seen.why.starts_with(AS_ROOT) {
+        seen.why = format!(
+            "{AS_ROOT}: the background service belongs to the session of your own user, and \
+             root has none ({})",
+            diagnostic.why
+        );
+    }
+    seen.fix = None;
+    Cow::Owned(seen)
+}
+
 /// Eine Farbe, die wiederholt, was ein Wort schon sagt (ADR-0026 Punkt 2):
 /// nie die einzige Auskunft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,6 +197,25 @@ pub(crate) fn to_stdout(text: std::fmt::Arguments<'_>) {
 /// Der Befund als Block, wie ihn ein Mensch liest. Endet mit einem Zeilenumbruch.
 #[must_use]
 pub fn diagnostic_block(diagnostic: &Diagnostic) -> String {
+    let diagnostic = for_this_account(diagnostic, runs_as_root());
+    block_with(&diagnostic, diagnostic.fix.as_ref().map(fix_shown))
+}
+
+/// Wie [`diagnostic_block`] für einen Befund, dessen Vorschlag schon ein
+/// Block weiter oben nennt: Statt des Befehls steht dort, wo er steht, damit
+/// ein Text wie "Run the suggested command" nicht ins Leere zeigt.
+#[must_use]
+pub fn diagnostic_block_fix_above(diagnostic: &Diagnostic, earlier: &str) -> String {
+    let diagnostic = for_this_account(diagnostic, runs_as_root());
+    let line = diagnostic
+        .fix
+        .is_some()
+        .then(|| format!("as in {earlier} above"));
+    block_with(&diagnostic, line)
+}
+
+/// Der Block mit `fix_line` hinter `fix:`, oder ohne diese Zeile.
+fn block_with(diagnostic: &Diagnostic, fix_line: Option<String>) -> String {
     use std::fmt::Write as _;
 
     let mut out = format!(
@@ -178,8 +230,8 @@ pub fn diagnostic_block(diagnostic: &Diagnostic) -> String {
         "{INDENT}why: {}",
         one_line(&sanitize_reason(&diagnostic.why))
     );
-    if let Some(fix) = diagnostic.fix.as_ref() {
-        let _ = writeln!(out, "{INDENT}fix: {}", fix_shown(fix));
+    if let Some(line) = fix_line {
+        let _ = writeln!(out, "{INDENT}fix: {line}");
     }
     if let Some(docs) = docs_url(diagnostic) {
         let _ = writeln!(out, "{INDENT}docs: {docs}");
@@ -219,6 +271,7 @@ fn fix_shown(fix: &FixAction) -> String {
 /// Der Befund als JSON-Wert, eine Zeile für Werkzeuge.
 #[must_use]
 pub fn diagnostic_json(diagnostic: &Diagnostic) -> Value {
+    let diagnostic = for_this_account(diagnostic, runs_as_root());
     let mut value = json!({
         "code": diagnostic.code.as_str(),
         "severity": diagnostic.severity.as_str(),
@@ -229,7 +282,7 @@ pub fn diagnostic_json(diagnostic: &Diagnostic) -> Value {
         if let Some(fix) = diagnostic.fix.as_ref() {
             object.insert("fix".to_owned(), fix_json(fix));
         }
-        if let Some(docs) = docs_url(diagnostic) {
+        if let Some(docs) = docs_url(&diagnostic) {
             object.insert("docs".to_owned(), Value::String(docs));
         }
     }
@@ -454,6 +507,43 @@ pub const fn tick(passed: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use humanitl_config::system_tool::AS_ROOT;
+    use humanitl_core::diagnostics::codes::{DAEMON_010, SANDBOX_001};
+
+    fn finding(code: humanitl_core::diagnostics::DiagnosticCode, fix: &str) -> Diagnostic {
+        Diagnostic::builder(code, Severity::Blocking)
+            .why("cannot stat /tmp/humanitl-0")
+            .fix(FixAction::CopyCommand(fix.to_owned()))
+            .build()
+    }
+
+    /// Als root nennen `DAEMON_001` und `DAEMON_010` zuerst und allein das
+    /// eigene Konto: kein `humanitl daemon install`, der im Kreis führt, und
+    /// kein `loginctl enable-linger`.
+    #[test]
+    fn as_root_a_finding_about_the_service_names_the_own_account_only() {
+        for (code, fix) in [
+            (DAEMON_001, "humanitl daemon install"),
+            (DAEMON_010, "loginctl enable-linger $USER"),
+        ] {
+            let seen = super::for_this_account(&finding(code, fix), true).into_owned();
+            assert!(seen.why.starts_with(AS_ROOT), "{}", seen.why);
+            assert!(
+                seen.why.contains("cannot stat /tmp/humanitl-0"),
+                "{}",
+                seen.why
+            );
+            assert_eq!(seen.fix, None);
+            let block = super::diagnostic_block(&seen);
+            assert!(!block.contains(fix), "{block}");
+
+            let mine = finding(code, fix);
+            assert_eq!(*super::for_this_account(&mine, false), mine);
+        }
+        let other = finding(SANDBOX_001, "sudo apt install bubblewrap");
+        assert_eq!(*super::for_this_account(&other, true), other);
+    }
 
     /// Die lokale Zeit steht wie vorher mit `chrono::Local` (HUM-526): die
     /// Zeitzone samt Sommerzeit angewandt, die Felder mit führenden Nullen,

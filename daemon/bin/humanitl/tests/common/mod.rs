@@ -15,6 +15,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use humanitl_config::system_tool::STAND_INS_ENV;
 use humanitl_config::{Env, Paths};
 use humanitl_core::{Diagnostic, FlowId};
 use humanitl_ipc::fake::{FakeDaemon, FakeOptions, Session};
@@ -128,6 +129,7 @@ impl Harness {
             .env("XDG_DATA_HOME", self.path("data"))
             .env("XDG_RUNTIME_DIR", self.path("run"))
             .env("HUMANITL_SYSTEM_UNIT_DIR", self.path("system-units"))
+            .env(STAND_INS_ENV, self.stand_ins())
             // Der Text der Unit hängt am Schalter des Kernels (GitHub #343);
             // die Datei gibt es nur, wo ein Test sie schreibt.
             .env(
@@ -138,6 +140,10 @@ impl Harness {
             // Laufs den systemd des Menschen, auch dort nicht, wo ein Test
             // sich das `systemctl` aus dem `PATH` des Rechners holt.
             .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            // Kein Lauf eines Tests öffnet ein Fenster auf dem Bildschirm des
+            // Menschen.
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
             // Ein gesetztes `APPIMAGE` des Rechners ändert, welche Units
             // zählen (HUM-165); die Tests setzen es selbst, wo sie es brauchen.
             .env_remove("APPIMAGE")
@@ -147,6 +153,17 @@ impl Harness {
             // die Zeile misst, setzt `row` oder `plain` selbst.
             .env("HUMANITL_TERMINAL__STATUS_LINE", "off");
         command
+    }
+
+    /// Die Ordner dieser Umgebung, deren Programme für die des Systems stehen:
+    /// alle, die bis jetzt unter einem Namen mit `fakebin` am Anfang liegen.
+    pub fn stand_ins(&self) -> OsString {
+        let folders = std::fs::read_dir(self.dir.path())
+            .expect("the test directory")
+            .flatten()
+            .filter(|entry| entry.file_name().as_encoded_bytes().starts_with(b"fakebin"))
+            .map(|entry| entry.path());
+        std::env::join_paths(folders).expect("no colon in a test directory")
     }
 
     /// Ruft das Binary auf und wartet auf sein Ende.

@@ -42,6 +42,8 @@
 #   - laeuft das Programm nicht: Abbruch vor jeder Aenderung; --prefix /: Abbruch
 #   - APT: Paket und, auf eigene Frage, Quelle und Schluessel in einem sudo
 #   - scheitert `daemon uninstall`, bleibt das Programm
+#   - als root (DAEMON_010): keine Frage nach Dienst und Sitzungen, ein
+#     Hinweis fuer die Nutzerkonten, der Rest wird entfernt
 #   - Mutationsbeweise: ohne die Pruefung auf laufende Sitzungen wird der
 #     Fall rot; ohne die Rueckfrage vor --purge loescht die Antwort `n` die
 #     Daten, und der Fall wird rot; ohne die Aufloesung der Links loescht
@@ -171,10 +173,15 @@ case "$1" in
 esac
 EOF
 printf '#!/bin/sh\necho 15.1\n' > "$stubs/sw_vers"
+# STUB_UID=0 stellt root nach; sonst antwortet das echte id.
+cat > "$stubs/id" << 'EOF'
+#!/bin/sh
+if [ "$1" = -u ] && [ -n "${STUB_UID:-}" ]; then echo "$STUB_UID"; else exec /usr/bin/id "$@"; fi
+EOF
 chmod +x "$stubs"/* "$aur_stubs"/*
 
 # Das installierte Programm. STUB_SESSION: none, running, unknown oder
-# nodaemon; STUB_PATHS: ok, old (kennt `config paths` nicht) oder evil (nennt
+# nodaemon oder asroot (DAEMON_010 wie als root); STUB_PATHS: ok, old (kennt `config paths` nicht) oder evil (nennt
 # HOME); STUB_UNINSTALL_FAIL=1 laesst `daemon uninstall` scheitern;
 # STUB_CLI_BROKEN=1 laesst es gar nicht laufen.
 cat > "$work/cli-stub" << EOF
@@ -186,6 +193,7 @@ case "\$*" in
   "--json daemon status")
     case "\${STUB_SESSION:-none}" in
       nodaemon) echo '{"code":"DAEMON_001","severity":"blocking","why":"no daemon"}'; exit 2 ;;
+      asroot) echo '{"code":"DAEMON_010","severity":"blocking","why":"Humanitl runs as root; start it as your own user"}'; exit 2 ;;
       *) echo '{"socket":"/run/x","agent_session":"'"\${STUB_SESSION:-none}"'","session_id":"s"}' ;;
     esac
     ;;
@@ -295,7 +303,7 @@ env_for() {
     STUB_DPKG="${STUB_DPKG:-0}" STUB_RPM="${STUB_RPM:-0}" STUB_PACMAN="${STUB_PACMAN:-}"
     STUB_SESSION="${STUB_SESSION:-none}" STUB_PATHS="${STUB_PATHS:-ok}"
     STUB_UNINSTALL_FAIL="${STUB_UNINSTALL_FAIL:-0}" STUB_CLI_BROKEN="${STUB_CLI_BROKEN:-0}"
-    STUB_SWAP="${STUB_SWAP:-0}")
+    STUB_SWAP="${STUB_SWAP:-0}" STUB_UID="${STUB_UID:-}")
 }
 
 # go <os-release-id> <argumente...>: im vorhandenen HOME, ohne Terminal;
@@ -433,6 +441,27 @@ run_session_cases() {
   fi
 }
 run_session_cases
+
+# Als root fragt das Skript weder nach Sitzungen noch nach dem Dienst: Beide
+# gehoeren einem Nutzerkonto, und humanitl antwortet als root mit DAEMON_010.
+# Es sagt das und entfernt den Rest.
+run_root_case() {
+  fresh
+  with_tarball
+  STUB_UID=0 STUB_SESSION=asroot go example --yes
+  if [[ "$rc" -ne 0 ]]; then
+    bad uninstall_as_root "Exit $rc: $out"
+  elif grep -qE '^cli (--json daemon status|daemon uninstall)$' "$log"; then
+    bad uninstall_as_root "fragte als root nach Dienst oder Sitzung: $(cat "$log")"
+  elif ! has 'were not checked' || ! has 'runs `humanitl daemon uninstall` first'; then
+    bad uninstall_as_root "kein Hinweis fuer die Nutzerkonten: $out"
+  elif ! tarball_gone; then
+    bad uninstall_as_root "Reste: $(ls -la "$prefix/bin" "$prefix/lib" 2>&1)"
+  else
+    ok uninstall_as_root
+  fi
+}
+run_root_case
 
 # ---- Archiv-Weg ----------------------------------------------------------------------
 
@@ -781,6 +810,24 @@ if [[ -z "${UNINSTALL_SH:-}" ]]; then
       ok "mutation_session (ohne die Pruefung entfernt das Skript trotz laufender Sitzung)"
     else
       bad mutation_session "der Fall bleibt gruen ohne die Pruefung: $(cat "$work/mutant-session.out")"
+    fi
+  fi
+  # Fragt das Skript als root doch nach den Sitzungen, haelt DAEMON_010 es an.
+  mutant="$work/uninstall-asks-as-root.sh"
+  sed -e '/^check_sessions() {$/,/^}$/{/^  ! is_root || return 0$/d}' "$script" > "$mutant"
+  if [[ "$(diff "$script" "$mutant" | grep -c '^[<>]')" -ne 1 ]]; then
+    bad mutation_root "die Ausnahme fuer root steht nicht mehr so im Skript; Mutant passt nicht"
+  else
+    before_fails=$fails
+    saved="$script"
+    script="$mutant"
+    run_root_case > "$work/mutant-root.out"
+    script="$saved"
+    fails=$before_fails
+    if grep -q '^FAIL uninstall_as_root' "$work/mutant-root.out"; then
+      ok "mutation_root (ohne die Ausnahme bricht das Skript als root vor jedem Schritt ab)"
+    else
+      bad mutation_root "der Fall bleibt gruen ohne die Ausnahme: $(cat "$work/mutant-root.out")"
     fi
   fi
   # Ohne die Aufloesung der Links geht --purge durch den Link ins HOME.

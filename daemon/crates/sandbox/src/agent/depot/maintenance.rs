@@ -181,7 +181,7 @@ pub struct MaintenanceRun {
     depot: Depot,
     work: PathBuf,
     /// The host's `gpg`, which verifies a signed recipe's download.
-    gpg: Option<PathBuf>,
+    gpg: Option<humanitl_config::system_tool::SystemTool>,
     /// The Node.js a session would start the agent with (GitHub #307);
     /// unknown until [`MaintenanceRun::with_session_node`].
     node: SessionNode,
@@ -670,7 +670,10 @@ impl MaintenanceRun {
 
     /// The same run with another `gpg` on the host; for tests.
     #[cfg(test)]
-    pub(crate) fn with_gpg(mut self, gpg: Option<PathBuf>) -> Self {
+    pub(crate) fn with_gpg(
+        mut self,
+        gpg: Option<humanitl_config::system_tool::SystemTool>,
+    ) -> Self {
         self.gpg = gpg;
         self
     }
@@ -680,7 +683,7 @@ impl MaintenanceRun {
     /// recipe as the daemon found it when it prepared the run.
     #[must_use]
     pub fn missing_host_programs(&self, search: &HostSearch) -> Vec<&'static str> {
-        search.missing(&self.install, self.platform, self.gpg.as_deref())
+        search.missing(&self.install, self.platform, self.gpg.is_some())
     }
 
     /// Refuses the run before any sandbox starts when a program of the host
@@ -1277,12 +1280,8 @@ impl MaintenanceRun {
             write_private(&verify_dir.path().join(name), bytes)
                 .map_err(|what| failed(agent, Step::Signature, &what))?;
         }
-        verify::verify(
-            self.gpg.as_deref(),
-            verify_dir.path(),
-            signature.fingerprint,
-        )
-        .map_err(|why| failed(agent, Step::Signature, &why))?;
+        verify::verify(self.gpg.as_ref(), verify_dir.path(), signature.fingerprint)
+            .map_err(|why| failed(agent, Step::Signature, &why))?;
         // Version and checksum come from the bytes gpg verified, the
         // daemon's copy, never from the run's directory again.
         let manifest = signed

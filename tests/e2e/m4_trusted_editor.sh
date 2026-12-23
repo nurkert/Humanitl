@@ -108,8 +108,8 @@ M4_PACKAGE_OUT="$E2E_ROOT/target/e2e/m4-package"
 # als keines (`tests/e2e/README.md`, „Die Zahl der Zusicherungen").
 M4_EXPECTED_ASSERTIONS=38
 
-# Der Host der Anfrage und seine Ports im Namensraum. Root im eigenen
-# Namensraum darf 443 binden; der Proxy braucht damit keine Portumlenkung.
+# Der Host der Anfrage und seine Ports im Namensraum. Dort darf jeder 443
+# binden (`e2e_netns`); der Proxy braucht damit keine Portumlenkung.
 M4_HOST="api.example.test"
 M4_HTTPS_PORT=443
 M4_HTTP_PORT=80
@@ -210,12 +210,11 @@ if [ "${E2E_IN_NAMESPACE:-0}" != 1 ]; then
         #
         # Als Kind und nicht mit `exec` wie in `lib.sh`: Nach dem Namensraum
         # kommt noch Schritt 13, und der braucht das Netz für cargo.
-        unshare -rn true 2> /dev/null ||
-            e2e_die "unshare -rn failed: this machine forbids unprivileged user namespaces, so bwrap cannot start either; try: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
+        e2e_netns_ready
         e2e_say "entering an own user and network namespace"
         m4_inner_status=0
         E2E_IN_NAMESPACE=1 M4_PUB_CACHE="${PUB_CACHE:-$HOME/.pub-cache}" \
-            unshare -rn bash "$E2E_SCRIPT" || m4_inner_status=$?
+            e2e_netns run "$E2E_FAKE_ADDR" bash "$E2E_SCRIPT" || m4_inner_status=$?
         [ "$m4_inner_status" = 0 ] ||
             e2e_die "steps 2 to 12 failed (exit $m4_inner_status); the artefacts are in $M4_OUT"
     fi
@@ -531,7 +530,7 @@ e2e_step "6. humanitl run starts the fake agent with the request of the fixture"
 # Namensraum und mit einem Socket als Datei im Wegwerf-Baum. Der Bus eines
 # `dbus-run-session` draußen taugt dafür nicht: dbus 1.14 (Ubuntu 24.04)
 # lauscht mit `unix:tmpdir` auf einem abstrakten Socket, und abstrakte Sockets
-# gehören dem Netz-Namensraum, in dem sie entstanden; aus `unshare -rn`
+# gehören dem Netz-Namensraum, in dem sie entstanden; aus `e2e_netns`
 # heraus ist er unerreichbar. Ohne Diensteverzeichnis startet dieser Bus auch
 # keine Portale, die den Bildschirm des Aufrufers oder sein
 # `XDG_RUNTIME_DIR` anfassen könnten. Die Konfiguration ist die kleinste, die

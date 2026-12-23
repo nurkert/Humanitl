@@ -20,6 +20,9 @@
 use std::io::{BufRead as _, IsTerminal as _};
 use std::time::{Duration, Instant};
 
+use humanitl_config::Env;
+use humanitl_config::is_loader_key;
+use humanitl_config::system_tool::{NoTool, find_tool, system_folders};
 use humanitl_core::diagnostics::codes;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_ipc::v1;
@@ -504,15 +507,27 @@ async fn maintain(
     // Vor der Verbindung: Ein unlesbares Präfix soll nicht erst nach dem
     // Start des Laufs auffallen.
     let keys = resolve_keys(ctx, None)?;
+    // Ebenso vorher: Sobald der Lauf am Terminal hängt, gehört es ihm.
+    let browser = match task {
+        Task::Login { open: true } => opener(&ctx.env)
+            .map_err(|none| {
+                ctx.render.note(&format!(
+                    "no browser opens: {none}. Open the address the login shows yourself"
+                ));
+            })
+            .ok(),
+        _ => None,
+    };
     let started = start(ctx, task, agent, version).await?;
     if started.state == RUNNING && !started.sandbox_id.is_empty() {
-        let opener = match task {
-            Task::Login { open: true } => Some(tokio::spawn(open_login_url(
+        let opener = match browser {
+            Some(browser) => Some(tokio::spawn(open_login_url(
                 ctx.connect().await?,
                 agent.to_owned(),
                 started.sandbox_id.clone(),
+                browser,
             ))),
-            _ => None,
+            None => None,
         };
         let finished = attended(ctx, agent, &started, keys).await;
         if let Some(opener) = opener {
@@ -778,7 +793,12 @@ async fn callback(ctx: &Context, agent: &str, url: &str) -> Result<u8, Failure> 
 /// Öffnet mit `--open` die erste URL eines Anmeldelaufs, die der Daemon als
 /// öffenbar meldet (ein Anmeldehost des Adapters), genau einmal im Browser
 /// dieses Rechners. Jede andere URL bleibt ungeöffnet.
-async fn open_login_url(mut client: humanitl_ipc::client::Client, agent: String, sandbox: String) {
+async fn open_login_url(
+    mut client: humanitl_ipc::client::Client,
+    agent: String,
+    sandbox: String,
+    opener: std::process::Command,
+) {
     loop {
         tokio::time::sleep(OUTCOME_POLL).await;
         let Ok(status) = client
@@ -798,25 +818,57 @@ async fn open_login_url(mut client: humanitl_ipc::client::Client, agent: String,
             return;
         }
         if let Some(url) = run.login_urls.iter().find(|url| url.openable) {
-            open_on_host(&url.url);
+            open_on_host(opener, &url.url);
             return;
         }
     }
 }
 
-/// Der Browser des Rechners für eine geprüfte URL: ein Argument, keine Shell.
-fn open_on_host(url: &str) {
-    let opener = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let _ = std::process::Command::new(opener)
+/// Der Aufruf, der eine URL im Browser des Rechners öffnet; sie fehlt noch.
+/// macOS hat `open` an einem festen Ort, `xdg-open` ist ein Werkzeug des
+/// Systems ([`humanitl_config::system_tool`]). Es fragt weitere Programme
+/// nach dem Standardbrowser und bekommt dafür den Suchpfad ohne die Ordner,
+/// die dieses Konto ändern kann. Seine übrige Umgebung ist die des Menschen,
+/// denn dort steht, welchen Browser er will (`BROWSER`) und wie der ins Netz
+/// und auf den Bildschirm kommt; nur was den Linker lenkt, fehlt.
+fn opener(env: &Env) -> Result<std::process::Command, NoTool> {
+    if cfg!(target_os = "macos") {
+        return Ok(std::process::Command::new("/usr/bin/open"));
+    }
+    let search = env.non_empty("PATH").unwrap_or_default();
+    let mut command = find_tool(search, "xdg-open")?.command();
+    command
+        .envs(env.iter().filter(|(key, _)| !is_loader_key(key)))
+        .env("PATH", system_folders(search));
+    Ok(command)
+}
+
+/// Öffnet eine geprüfte URL: ein Argument, keine Shell. Gewartet wird
+/// nebenbei, denn der Aufruf kann so lange laufen wie der Browser. Scheitert
+/// er, sagt ein Satz, was der Mensch tun kann; das Terminal gehört gerade dem
+/// Lauf, deshalb steht der Zeilenanfang dabei.
+fn open_on_host(opener: std::process::Command, url: &str) {
+    let url = url.to_owned();
+    std::thread::spawn(move || {
+        if !opened(opener, &url) {
+            crate::render::to_stderr(format_args!("\r\n{NOT_OPENED}\r\n"));
+        }
+    });
+}
+
+/// Was ein Mensch liest, wenn der Browser nicht aufging.
+const NOT_OPENED: &str =
+    "[humanitl] the browser did not open; open the address the login shows yourself";
+
+/// Ob der Aufruf mit 0 endete.
+fn opened(mut opener: std::process::Command, url: &str) -> bool {
+    opener
         .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .spawn();
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 /// Wie das Anhängen ausging: am Terminal, oder der Lauf war schon vorbei.
@@ -1604,6 +1656,49 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
+
+    /// The browser is opened by a tool of the system, with the environment of
+    /// the person but for the search path and the loader. The call is built here and not started.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_browser_is_opened_by_a_tool_of_the_system() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::cmd::test_program(&dir.path().join("xdg-open"));
+        let search = format!("{}:/usr/bin", dir.path().display());
+        let pairs = |path: &str| {
+            Env::from_pairs([
+                ("PATH", path.to_owned()),
+                ("DISPLAY", ":7".to_owned()),
+                ("BROWSER", "my-browser".to_owned()),
+                ("LD_PRELOAD", "x".to_owned()),
+            ])
+        };
+        let none = opener(&pairs(dir.path().to_str().unwrap())).unwrap_err();
+        assert!(none.passed_over.is_some(), "{none}");
+
+        humanitl_config::system_tool::stand_ins_in(dir.path());
+        let command = opener(&pairs(&search)).unwrap();
+        let folder = std::fs::canonicalize(dir.path()).unwrap();
+        assert_eq!(command.get_program(), folder.join("xdg-open"));
+        let env: Vec<_> = command.get_envs().collect();
+        let keys: Vec<_> = env.iter().map(|(key, _)| *key).collect();
+        assert_eq!(keys, ["BROWSER", "DISPLAY", "PATH"]);
+        let path = env[2].1.unwrap().to_str().unwrap();
+        assert!(!path.contains(folder.to_str().unwrap()), "{path}");
+    }
+
+    /// A call that does not end with 0 opened nothing. The program is a script
+    /// of this test.
+    #[test]
+    fn a_failed_call_counts_as_not_opened() {
+        for (code, expected) in [(0, true), (3, false)] {
+            let mut call = std::process::Command::new("/bin/sh");
+            call.args(["-c", &format!("exit {code}")]);
+            assert_eq!(opened(call, "https://example.com/"), expected);
+        }
+        let missing = std::process::Command::new("/nonexistent/opener");
+        assert!(!opened(missing, "https://example.com/"));
+    }
 
     #[test]
     fn a_locked_source_names_the_policy() {

@@ -110,8 +110,8 @@ M2_UI_TEST="$E2E_ROOT/app/integration_test/m2_first_decision_test.dart"
 M2_EXPECTED_ASSERTIONS_CLI=71
 M2_EXPECTED_ASSERTIONS_SCREEN=77
 
-# Die Ports des Ziels. Im eigenen Netz-Namensraum ist der Lauf root und darf
-# auch die privilegierten binden; damit braucht der Proxy keine Portumlenkung
+# Die Ports des Ziels. Im eigenen Netz-Namensraum darf jeder auch die
+# privilegierten binden (`e2e_netns`); damit braucht der Proxy keine Portumlenkung
 # (`backlog/CONVENTIONS.md` 4.22).
 M2_HTTP_PORT=80
 M2_HTTPS_PORT=443

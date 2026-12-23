@@ -185,22 +185,17 @@ impl HostSearch {
 
     /// The programs a run of `install` for the vendor's platform name
     /// `platform` needs and does not find, in the recipe's order; `gpg` last,
-    /// when the recipe declares a signature and `gpg` is `None`
+    /// when the recipe declares a signature and `gpg` says there is none
     /// ([`super::verify::host_gpg`]).
     #[must_use]
-    pub fn missing(
-        &self,
-        install: &InstallRecipe,
-        platform: &str,
-        gpg: Option<&Path>,
-    ) -> Vec<&'static str> {
+    pub fn missing(&self, install: &InstallRecipe, platform: &str, gpg: bool) -> Vec<&'static str> {
         let mut missing: Vec<&'static str> = install
             .host_programs
             .iter()
             .filter(|program| program.needed_for(platform) && !self.finds(program.name))
             .map(|program| program.name)
             .collect();
-        if install.signature.is_some() && gpg.is_none() {
+        if install.signature.is_some() && !gpg {
             missing.push(GPG);
         }
         missing
@@ -496,7 +491,7 @@ pub fn doctor_line(
     agents: &[(KnownAgent, Stake)],
     platform: Option<HostPlatform>,
     search: &HostSearch,
-    gpg: Option<&Path>,
+    gpg: bool,
     installer: Option<Installer>,
 ) -> DoctorLine {
     if cfg!(target_os = "macos") {
@@ -765,11 +760,11 @@ mod tests {
         let (_dir, search) = host();
         let install = recipe(BY_PLATFORM);
         assert_eq!(
-            search.missing(&install, "linux-x64.tar.gz", None),
+            search.missing(&install, "linux-x64.tar.gz", false),
             ["no-such-program-188", "no-such-tar-188"]
         );
         assert_eq!(
-            search.missing(&install, "darwin-arm64.zip", None),
+            search.missing(&install, "darwin-arm64.zip", false),
             ["no-such-program-188", "no-such-unzip-188"]
         );
     }
@@ -784,15 +779,11 @@ mod tests {
             ..CLAUDE_INSTALL
         };
         assert!(signed.signature.is_some());
-        assert_eq!(search.missing(&signed, "linux-x64", None), [GPG]);
+        assert_eq!(search.missing(&signed, "linux-x64", false), [GPG]);
+        assert!(search.missing(&signed, "linux-x64", true).is_empty());
         assert!(
             search
-                .missing(&signed, "linux-x64", Some(Path::new("/usr/bin/gpg")))
-                .is_empty()
-        );
-        assert!(
-            search
-                .missing(&recipe(PRESENT), "linux-x64", None)
+                .missing(&recipe(PRESENT), "linux-x64", false)
                 .is_empty()
         );
     }
@@ -1079,7 +1070,7 @@ mod tests {
             &[(signed, Stake::Needed)],
             Some(HostPlatform::LinuxX64),
             &search,
-            None,
+            false,
             Some(PackageManager::Dnf.into()),
         );
         assert_eq!(
@@ -1104,7 +1095,7 @@ mod tests {
             &[(fine, Stake::Needed)],
             Some(HostPlatform::LinuxX64),
             &search,
-            Some(Path::new("/usr/bin/gpg")),
+            true,
             None,
         );
         assert_eq!(
@@ -1115,8 +1106,8 @@ mod tests {
 
         // No recipe for this platform, or no agent at all: nothing to check.
         for line in [
-            doctor_line(&[(fine, Stake::Needed)], None, &search, None, None),
-            doctor_line(&[], Some(HostPlatform::LinuxX64), &search, None, None),
+            doctor_line(&[(fine, Stake::Needed)], None, &search, false, None),
+            doctor_line(&[], Some(HostPlatform::LinuxX64), &search, false, None),
         ] {
             assert_eq!(line.finding, None);
             assert!(
@@ -1331,7 +1322,7 @@ mod tests {
             &agents,
             Some(HostPlatform::LinuxX64),
             &search,
-            None,
+            false,
             Some(PackageManager::Apt.into()),
         );
         assert_eq!(
@@ -1361,7 +1352,7 @@ mod tests {
             &agents,
             Some(HostPlatform::LinuxX64),
             &search,
-            Some(Path::new("/usr/bin/gpg")),
+            true,
             Some(Installer::Homebrew),
         );
         assert_eq!(
@@ -1420,7 +1411,7 @@ mod tests {
                 agents,
                 Some(HostPlatform::LinuxX64),
                 &search,
-                Some(Path::new("/usr/bin/gpg")),
+                true,
                 Some(PackageManager::Apt.into()),
             )
         };

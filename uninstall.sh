@@ -439,11 +439,18 @@ setup_root() {
 
 # ---- Questions to the program ------------------------------------------------------
 
+# Whether this script runs as root. The background service and the agent
+# sessions belong to a user account, and humanitl refuses to ask about them as
+# root (DAEMON_010); step_sessions says what that leaves to each user.
+is_root() { [ "$(id -u)" = 0 ]; }
+
 # Stops when an agent session runs, and when that cannot be told. Asks
 # `humanitl daemon status`, which says agent_session none, running or unknown;
-# no daemon at all (DAEMON_001) means no session. Ends nothing.
+# no daemon at all (DAEMON_001) means no session. Ends nothing. As root there
+# is nothing to ask.
 check_sessions() {
   [ -n "$cli" ] || return 0
+  ! is_root || return 0
   cs_out=$("$cli" --json daemon status </dev/null 2>/dev/null)
   cs_rc=$?
   case $cs_out in
@@ -650,6 +657,11 @@ confirm() {
 }
 
 step_sessions() {
+  if is_root; then
+    heading "The background service and the agent sessions of user accounts were not checked:"
+    say "    This runs as root. The service and the sessions belong to a user account, and humanitl does not look at them as root. Each user who used Humanitl runs \`humanitl daemon uninstall\` first, as that user."
+    return 0
+  fi
   heading "No agent session may run; this script ends none."
   if [ "$phase" = plan ]; then
     printf '    %s\n' "$cli --json daemon status: no agent session runs"
@@ -660,6 +672,7 @@ step_sessions() {
 }
 
 step_service() {
+  ! is_root || return 0
   heading "Stop and remove the background service, while humanitl is still there:"
   confirm "Remove the background service ($cli daemon uninstall)?"
   if ! try "$cli" daemon uninstall; then

@@ -4702,8 +4702,9 @@ impl Inner {
             Ok(match pick {
                 BackendPick::Detect => {
                     Backend::detect(choice.name, self.paths.clone(), &config.sandbox)
-                        .or_else(|_| {
+                        .or_else(|found| {
                             Backend::fallback(choice.name, self.paths.clone(), &config.sandbox)
+                                .map(|backend| backend.because(&found))
                         })
                         .map_err(|refused| {
                             let wanted = &profile.sandbox.backend;
@@ -4724,6 +4725,7 @@ impl Inner {
                             return Err(found);
                         }
                         Backend::fallback(choice.name, self.paths.clone(), &config.sandbox)
+                            .map(|backend| backend.because(&found))
                     })?,
             })
         }
@@ -6846,7 +6848,7 @@ mod tests {
 
     /// Eine Attrappe von `secret-tool`, die ihre Einträge unter `dir/keyring`
     /// ablegt. Der Schlüsselbund des Menschen bleibt unberührt.
-    fn fake_secret_tool(dir: &Path) -> PathBuf {
+    fn fake_secret_tool(dir: &Path) -> humanitl_config::system_tool::SystemTool {
         let store = dir.join("keyring");
         std::fs::create_dir_all(&store).unwrap();
         let script = dir.join("secret-tool");
@@ -6857,7 +6859,7 @@ mod tests {
             store.display()
         );
         crate::test_support::write_executable(&script, &body);
-        script
+        humanitl_config::system_tool::SystemTool::stand_in(script)
     }
 
     /// Ein `tracing`-Schreiber in einen geteilten Puffer.
@@ -8548,6 +8550,38 @@ mod tests {
         let direct = prepared.mode_choice(SandboxMode::Direct).unwrap();
         assert_eq!(direct.mode, SandboxMode::Direct);
         assert!(direct.notice.is_none());
+    }
+
+    /// Ohne Programm des Backends lehnt eine Wegwerf-Sandbox mit dem Befund der
+    /// Suche ab und nennt keine Fassung, denn gemessen wurde keine.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_explicit_disposable_without_a_backend_says_that_it_is_missing() {
+        let home = tempfile::TempDir::new().unwrap();
+        let usual = service_configured(&home, "opencode", None, SandboxPorts::none(), |config| {
+            config.sandbox.mode = SandboxMode::Disposable;
+        });
+        let env = usual.inner.paths.env().clone().with("PATH", "/nonexistent");
+        let service = SandboxService::new(
+            crate::session::SessionResolver::for_config(
+                humanitl_config::Paths::new(env),
+                (*usual.inner.config()).clone(),
+            ),
+            SessionId::new(),
+            SandboxPorts::none(),
+        );
+        let plan = v1::sandbox_request::Plan::default();
+        let refused = service
+            .inner
+            .launch(&plan, &[], None, None)
+            .map(drop)
+            .expect_err("there is no backend");
+        assert_eq!(refused.code.as_str(), "SANDBOX_001", "{}", refused.why);
+        assert!(refused.fix.is_some());
+        let status = service.inner.snapshot(&plan).unwrap();
+        let notice = status.sandbox_mode_notice.expect("the refusal to come");
+        assert_eq!(notice.code, "SANDBOX_001");
+        assert!(!notice.why.contains("0.8.0"), "{}", notice.why);
     }
 
     /// Die Momentaufnahme nennt den Modus des nächsten Starts und den Grund

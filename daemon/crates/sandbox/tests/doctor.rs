@@ -21,10 +21,10 @@ use std::time::Duration;
 use humanitl_core::{Severity, diagnostics};
 use humanitl_sandbox::Version;
 use humanitl_sandbox::doctor::{
-    AgentFacts, BwrapFacts, CheckId, CheckOutcome, CheckStatus, CommandRun, DaemonFacts, DiskFacts,
-    DoctorReport, LlmFacts, MachineFacts, NOT_MEASURED, PROBE_LLM_COMMAND, Platform, Reading,
-    RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine, SystemdFacts, TrayFacts,
-    UnitHardening, UsernsFacts, run,
+    AgentFacts, AgentVersion, BwrapFacts, CheckId, CheckOutcome, CheckStatus, CommandRun,
+    DaemonFacts, DiskFacts, DoctorReport, LlmFacts, MachineFacts, NOT_MEASURED, PROBE_LLM_COMMAND,
+    Platform, Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine,
+    SystemdFacts, TrayFacts, UnitHardening, UsernsFacts, run,
 };
 use humanitl_sandbox::userns::ProfileWay;
 
@@ -62,6 +62,7 @@ fn healthy() -> MachineFacts {
         bwrap: BwrapFacts::Found {
             program: PathBuf::from("/usr/bin/bwrap"),
             version: Version(0, 11, 0),
+            passed_over: None,
         },
         userns: UsernsFacts {
             probe: Reading::Found(CommandRun::new(
@@ -93,6 +94,7 @@ fn healthy() -> MachineFacts {
                 String::new(),
             )),
             searched: "/usr/bin".to_owned(),
+            passed_over: None,
             hardening: UnitHardening::Usual,
         },
         daemon: DaemonFacts::Reachable {
@@ -106,7 +108,7 @@ fn healthy() -> MachineFacts {
             adapter: "opencode".to_owned(),
             command: "opencode".to_owned(),
             program: PathBuf::from("/usr/local/bin/opencode"),
-            version: Reading::Found("1.18.25".to_owned()),
+            version: AgentVersion::Known("1.18.25".to_owned()),
         },
         llm: LlmFacts::Answered {
             endpoint: "http://192.168.1.50:11434".to_owned(),
@@ -140,6 +142,7 @@ fn broken() -> MachineFacts {
         platform: Platform::Linux,
         bwrap: BwrapFacts::Missing {
             searched: "/usr/bin:/bin".to_owned(),
+            passed_over: None,
         },
         userns: UsernsFacts {
             probe: Reading::Found(CommandRun::new(
@@ -162,6 +165,7 @@ fn broken() -> MachineFacts {
         systemd_user: SystemdFacts {
             state: Reading::Absent,
             searched: "/usr/bin".to_owned(),
+            passed_over: None,
             hardening: UnitHardening::Usual,
         },
         daemon: DaemonFacts::Unreachable {
@@ -230,6 +234,7 @@ fn blind() -> MachineFacts {
         systemd_user: SystemdFacts {
             state: Reading::Unreadable("EACCES".to_owned()),
             searched: "/usr/bin".to_owned(),
+            passed_over: None,
             hardening: UnitHardening::Usual,
         },
         daemon: DaemonFacts::NotTried {
@@ -240,7 +245,7 @@ fn blind() -> MachineFacts {
             adapter: "opencode".to_owned(),
             command: "opencode".to_owned(),
             program: PathBuf::from("/usr/local/bin/opencode"),
-            version: Reading::Unreadable("EACCES".to_owned()),
+            version: AgentVersion::Unreadable("EACCES".to_owned()),
         },
         llm: LlmFacts::NotContacted {
             endpoint: "http://192.168.1.50:11434".to_owned(),
@@ -289,7 +294,9 @@ fn assert_report_invariants(report: &DoctorReport) {
                     .diagnostic()
                     .unwrap_or_else(|| panic!("{id} is not green and carries no finding"));
                 assert!(!diagnostic.why.is_empty(), "{id} has no why");
-                assert!(diagnostic.fix.is_some(), "{id} has no fix");
+                // Ohne `bwrap` nennt dessen Zeile den Schritt auch für `userns`.
+                let elsewhere = diagnostic.why.contains("the check bwrap names");
+                assert!(diagnostic.fix.is_some() || elsewhere, "{id} has no fix");
                 // Auf dem Weg zur Oberfläche geht jedes `why` durch
                 // `sanitize_note` und wird dort auf `NOTE_MAX_CHARS` gekappt.
                 // Ein längerer Grund kommt beim Menschen mitten im Wort

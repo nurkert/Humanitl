@@ -355,7 +355,7 @@ impl CredentialKeys {
         let text = self
             .store
             .lookup_in_keyring(KEY_NAME)
-            .map_err(|found| self.no_keyring(&found.why))?
+            .map_err(no_keyring)?
             .ok_or_else(no_entry)?;
         let key = SealKey::from_hex(text.expose()).ok_or_else(not_a_key)?;
         *self.memory() = Some(key.clone());
@@ -369,10 +369,7 @@ impl CredentialKeys {
     /// `may_create` (no file is sealed); a keyring that does not answer is
     /// never taken for an empty one.
     fn key_for_enabling(&self, may_create: bool) -> Result<SealKey, Diagnostic> {
-        let entry = self
-            .store
-            .lookup_in_keyring(KEY_NAME)
-            .map_err(|found| self.no_keyring(&found.why))?;
+        let entry = self.store.lookup_in_keyring(KEY_NAME).map_err(no_keyring)?;
         match entry {
             Some(text) => {
                 let key = SealKey::from_hex(text.expose()).ok_or_else(not_a_key)?;
@@ -396,7 +393,7 @@ impl CredentialKeys {
                     ApiKey::new(&key.to_hex()).map_err(|found| unavailable(&found.why, None))?;
                 self.store
                     .store_in_keyring(KEY_NAME, &text)
-                    .map_err(|found| self.no_keyring(&found.why))?;
+                    .map_err(no_keyring)?;
                 *self.memory() = Some(key.clone());
                 Ok(key)
             }
@@ -407,19 +404,18 @@ impl CredentialKeys {
     fn memory(&self) -> std::sync::MutexGuard<'_, Option<SealKey>> {
         self.cached.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
 
-    /// `AGENT_020` for a keyring that cannot be used, with what helps.
-    fn no_keyring(&self, why: &str) -> Diagnostic {
-        let fix = (!self.keyring_available() && !cfg!(target_os = "macos"))
-            .then(|| FixAction::CopyCommand("sudo apt-get install libsecret-tools".to_owned()));
-        unavailable(
-            &format!(
-                "the system keyring cannot be used ({why}); the key of the credential files of the \
-                 isolated installation lies only there, never in a file next to the data"
-            ),
-            fix,
-        )
-    }
+/// `AGENT_020` for a keyring that cannot be used, with what helps.
+fn no_keyring(found: Diagnostic) -> Diagnostic {
+    unavailable(
+        &format!(
+            "the system keyring cannot be used ({}); the key of the credential files of the \
+             isolated installation lies only there, never in a file next to the data",
+            found.why
+        ),
+        found.fix,
+    )
 }
 
 fn no_entry() -> Diagnostic {

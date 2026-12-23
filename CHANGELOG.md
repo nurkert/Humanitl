@@ -55,9 +55,21 @@ section here and list their commits instead.
   `podman image rm REFERENCE` removes the one you had set in
   `sandbox.podman.image`. If you stored registry credentials for it, delete
   the folder `~/.config/humanitl/podman`.
+- Programs of the system, such as `bwrap`, `secret-tool` or `systemctl`, come
+  from a place that root alone can change. Install them with the package of
+  your distribution; a multi-user Nix store counts too. `humanitl doctor`
+  names a program it passed over. For a `bwrap` in `/usr/local/bin`,
+  `sudo chmod g-w /usr/local /usr/local/bin` can help.
+- Run Humanitl as your own user, not as root; as root it says so. Before you
+  run `uninstall.sh` as root, each user runs `humanitl daemon uninstall`.
 
 ### Changed
 
+- The setup check reads the version of an agent from its files. Where they do
+  not name it, the line may say that the version was not checked; that is no
+  finding.
+- `humanitl daemon logs` prints without a pager; pipe it into one, or limit it
+  with `-n`.
 - A new computer opens with the welcome instead of an error: "Set up" or
   "Skip" starts the background service, and nothing starts before that click.
   When the service does not run later, the app shows the four setup steps in
@@ -230,6 +242,11 @@ section here and list their commits instead.
   same on every computer, also where neither is installed, and lines no longer
   break elsewhere. Characters they do not have, such as Chinese or emoji, still
   come from your system (#318).
+- Without `bwrap`, a start says that it is missing and how to install it
+  (`SANDBOX_001`), and `humanitl doctor` proposes each command only once.
+- A `secret-tool` installed while the background service runs counts at its
+  next use. When it is there and no key store answers, the finding proposes
+  `gnome-keyring`.
 - pi installed in isolation starts. Its package brings about 16,300 files, and
   the list Humanitl writes about them was larger than what it read at a start,
   so every session ended with `AGENT_013` although the install had reported

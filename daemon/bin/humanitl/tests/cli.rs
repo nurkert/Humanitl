@@ -35,6 +35,7 @@ use common::{
     BIN, FakeServer, Harness, PATIENCE, SETUP_VERSION, SetupTweaks, code, image_data, profile_file,
     sandbox_required, setup_state, stderr, stdout,
 };
+use humanitl_config::system_tool::STAND_INS_ENV;
 
 /// `--help` ist kurz und nennt keine Konfigurations-Flags; Exit-Codes und
 /// jedes Konfigurations-Flag stehen auf der Handbuchseite, die `--man` ausgibt
@@ -3112,6 +3113,7 @@ fn install_run(harness: &Harness, bin: &Path, args: &[&str]) -> Output {
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(STAND_INS_ENV, harness.stand_ins())
         .env(
             "HUMANITL_USERNS_RESTRICTION_FILE",
             harness.path("userns-restricted"),
@@ -3368,6 +3370,7 @@ fn daemon_install_refuses_when_no_humanitld_lies_next_to_it() {
         .args(["daemon", "install"])
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(STAND_INS_ENV, harness.stand_ins())
         .env(
             "HUMANITL_USERNS_RESTRICTION_FILE",
             harness.path("userns-restricted"),
@@ -3453,6 +3456,7 @@ fn install_run_with_path(harness: &Harness, bin: &Path, path: &Path, args: &[&st
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(STAND_INS_ENV, harness.stand_ins())
         .env(
             "HUMANITL_USERNS_RESTRICTION_FILE",
             harness.path("userns-restricted"),
@@ -4870,6 +4874,7 @@ fn daemon_install_appimage_resolves_a_relative_bin_dir() {
         .current_dir(&bin)
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(STAND_INS_ENV, harness.stand_ins())
         .env(
             "HUMANITL_USERNS_RESTRICTION_FILE",
             harness.path("userns-restricted"),
@@ -4972,11 +4977,17 @@ fn daemon_logs_without_a_user_session_is_daemon_010() {
 #[test]
 fn daemon_logs_hands_its_arguments_to_journalctl() {
     let harness = Harness::new();
-    let (fake, log) = logging_systemctl(&harness, "journalctl");
+    let env = harness.path("journalctl.env");
+    let (fake, log) = fake_program(
+        &harness,
+        "journalctl",
+        &format!("/usr/bin/env > '{}'", env.display()),
+    );
 
     let mut command = harness.command();
     command
         .args(["daemon", "logs", "-n", "5"])
+        .env("PAGER", "less")
         .env("PATH", &fake);
     let output = command.output().expect("the binary runs");
     assert_eq!(code(&output), 0, "{}", stderr(&output));
@@ -4990,6 +5001,12 @@ fn daemon_logs_hands_its_arguments_to_journalctl() {
         !calls.contains("-f"),
         "without --follow nothing follows: {calls}"
     );
+    assert!(calls.contains("--no-pager"), "{calls}");
+    let env = std::fs::read_to_string(env).expect("the environment of journalctl");
+    assert!(env.contains("XDG_RUNTIME_DIR="), "{env}");
+    for key in ["PATH=/", "PAGER=", "HOME="] {
+        assert!(!env.lines().any(|line| line.starts_with(key)), "{env}");
+    }
 }
 
 /// Mit `NO_COLOR` und in einer Pipe geht keine einzige ANSI-Sequenz hinaus.
@@ -5605,6 +5622,7 @@ fn daemon_install_without_a_user_session_writes_nothing() {
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(STAND_INS_ENV, harness.stand_ins())
         .env(
             "HUMANITL_USERNS_RESTRICTION_FILE",
             harness.path("userns-restricted"),
@@ -5804,6 +5822,7 @@ fn appimage_install(harness: &Harness, bin: &Path, args: &[&str]) -> Output {
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(STAND_INS_ENV, harness.stand_ins())
         .env(
             "HUMANITL_USERNS_RESTRICTION_FILE",
             harness.path("userns-restricted"),
@@ -5968,6 +5987,7 @@ fn daemon_install_appimage_failed_enable_takes_the_copy_back() {
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(STAND_INS_ENV, harness.stand_ins())
         .env(
             "HUMANITL_USERNS_RESTRICTION_FILE",
             harness.path("userns-restricted"),

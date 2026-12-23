@@ -54,7 +54,7 @@ use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -65,6 +65,7 @@ use zeroize::Zeroizing;
 
 use crate::paths::{DIR_MODE, FILE_MODE, Paths};
 use crate::private_dir::process_uid;
+use crate::system_tool::{NoTool, SystemTool, find_tool};
 
 /// Das Schema eines Verweises in den Schlüsselbund.
 pub const SECRET_SERVICE_SCHEME: &str = "secret-service";
@@ -417,6 +418,25 @@ pub struct Stored {
     pub note: Option<Diagnostic>,
 }
 
+/// Woher ein [`KeyStore`] sein `secret-tool` nimmt.
+#[derive(Debug, Clone)]
+enum SecretTool {
+    /// Bei jedem Gebrauch in diesem Suchpfad gesucht, nach der Regel von
+    /// [`crate::system_tool`].
+    Search(String),
+    /// Fest gesetzt: von einem Test, oder keines (macOS, kein Suchpfad).
+    Fixed(Option<SystemTool>),
+}
+
+/// Dass es kein `secret-tool` des Systems gibt, und welches die Suche
+/// überging.
+fn no_secret_tool(missing: Option<&NoTool>) -> String {
+    match missing {
+        Some(none) if none.passed_over.is_some() => none.to_string(),
+        _ => "secret-tool is not installed".to_owned(),
+    }
+}
+
 /// Der Zugang zu beiden Orten eines Schlüssels.
 ///
 /// Billig zu klonen. `system` ist der Schlüsselbund, in dem diese Maschine
@@ -429,8 +449,15 @@ pub struct Stored {
 pub struct KeyStore {
     key_dir: PathBuf,
     system: StoreKind,
-    secret_tool: Option<PathBuf>,
-    keychain_tool: Option<PathBuf>,
+    /// Woher `secret-tool` kommt: gesucht wird bei jedem Gebrauch
+    /// ([`KeyStore::secret_tool`]), nicht einmal beim Bau des Speichers.
+    secret_tool: SecretTool,
+    keychain_tool: Option<SystemTool>,
+    /// Was die Werkzeuge an Umgebung bekommen dürfen ([`TOOL_ENV`]).
+    env: Vec<(&'static str, String)>,
+    /// Der Mensch sitzt an einem KDE-Desktop; dort heißt der Schlüsselbund
+    /// `KWallet`.
+    on_kde: bool,
     timeout: Duration,
     uid: u32,
 }
@@ -461,7 +488,9 @@ impl KeyStore {
         let search = paths.env().non_empty("PATH");
         let secret_tool = search
             .filter(|_search| system == StoreKind::SecretService)
-            .and_then(|search| find_program(search, "secret-tool"));
+            .map_or(SecretTool::Fixed(None), |search| {
+                SecretTool::Search(search.to_owned())
+            });
         let keychain_tool = search
             .filter(|search| {
                 system == StoreKind::Keychain
@@ -469,12 +498,17 @@ impl KeyStore {
                         .split(':')
                         .any(|dir| matches!(dir, "/usr/bin" | "/usr/bin/"))
             })
-            .map(|_search| PathBuf::from(KEYCHAIN_TOOL));
+            .and_then(|_search| SystemTool::at(Path::new(KEYCHAIN_TOOL)));
         Self {
             key_dir: paths.key_dir(),
             system,
             secret_tool,
             keychain_tool,
+            env: TOOL_ENV
+                .iter()
+                .filter_map(|key| Some((*key, paths.env().non_empty(key)?.to_owned())))
+                .collect(),
+            on_kde: is_kde(paths.env()),
             timeout: TOOL_TIMEOUT,
             uid: process_uid(),
         }
@@ -483,9 +517,9 @@ impl KeyStore {
     /// Derselbe Speicher mit diesem Programm für den Secret Service, oder
     /// ohne Schlüsselbund (`None`), auf jedem System.
     #[must_use]
-    pub fn with_secret_tool(mut self, program: Option<PathBuf>) -> Self {
+    pub fn with_secret_tool(mut self, program: Option<SystemTool>) -> Self {
         self.system = StoreKind::SecretService;
-        self.secret_tool = program;
+        self.secret_tool = SecretTool::Fixed(program);
         self.keychain_tool = None;
         self
     }
@@ -493,9 +527,9 @@ impl KeyStore {
     /// Derselbe Speicher mit diesem Programm an der Stelle von
     /// [`KEYCHAIN_TOOL`], auf jedem System.
     #[must_use]
-    pub fn with_keychain_tool(mut self, program: Option<PathBuf>) -> Self {
+    pub fn with_keychain_tool(mut self, program: Option<SystemTool>) -> Self {
         self.system = StoreKind::Keychain;
-        self.secret_tool = None;
+        self.secret_tool = SecretTool::Fixed(None);
         self.keychain_tool = program;
         self
     }
@@ -585,10 +619,13 @@ impl KeyStore {
         }
         let keyring = self.system.keyring_label();
         let stored = match self.system {
-            StoreKind::Keychain => self.store_keychain(name, key),
+            StoreKind::Keychain => self.store_keychain(name, key).map_err(|why| Refused {
+                why,
+                fix: self.unlock_keychain(name, key),
+            }),
             StoreKind::SecretService | StoreKind::File => self.store_secret_service(name, key),
         };
-        let reason = match stored {
+        let Refused { why: reason, fix } = match stored {
             Ok(()) => {
                 // Ein Rest aus einer Zeit ohne Schlüsselbund liegt sonst als
                 // Klartext neben dem Eintrag, der jetzt gilt; bleibt er
@@ -625,13 +662,9 @@ impl KeyStore {
              instead, readable by this account only",
             self.file_path(name).display()
         ));
-        let note = match self.fallback_fix(name, key) {
-            Some(fix) => builder.fix(fix).build(),
-            None => builder.build(),
-        };
         Ok(Stored {
             key_ref: named_ref(StoreKind::File, name),
-            note: Some(note),
+            note: Some(builder.maybe_fix(fix).build()),
         })
     }
 
@@ -692,7 +725,7 @@ impl KeyStore {
     pub fn keyring_ref(&self, name: &str) -> Option<KeyRef> {
         let reachable = match self.system {
             StoreKind::Keychain => self.keychain_tool.is_some(),
-            StoreKind::SecretService | StoreKind::File => self.secret_tool.is_some(),
+            StoreKind::SecretService | StoreKind::File => self.secret_tool().is_ok(),
         };
         (reachable && is_key_name(name)).then(|| named_ref(self.system, name))
     }
@@ -713,14 +746,13 @@ impl KeyStore {
     /// nicht fragen lässt, nicht antwortet oder einen Eintrag liefert, der
     /// kein Schlüssel ist.
     pub fn lookup_in_keyring(&self, name: &str) -> Result<Option<ApiKey>, Diagnostic> {
-        self.keyring_lookup(name)
-            .map_err(|why| keyring_failed(&why))
+        self.keyring_lookup(name).map_err(keyring_failed)
     }
 
-    fn keyring_lookup(&self, name: &str) -> Result<Option<ApiKey>, String> {
+    fn keyring_lookup(&self, name: &str) -> Result<Option<ApiKey>, Refused> {
         let key_ref = self
             .keyring_ref(name)
-            .ok_or_else(|| self.no_keyring_reason())?;
+            .ok_or_else(|| self.no_keyring(self.secret_tool().err().flatten().as_ref()))?;
         let output = match key_ref.store() {
             StoreKind::Keychain => {
                 let output = self.find_in_keychain(name)?;
@@ -728,28 +760,22 @@ impl KeyStore {
                     return Ok(None);
                 }
                 if !output.status.success() {
-                    return Err(describe(&output, &SECURITY_TOOL));
+                    return Err(describe(&output, &SECURITY_TOOL).into());
                 }
                 output
             }
             StoreKind::SecretService | StoreKind::File => {
                 let tool = self
-                    .secret_tool
-                    .as_ref()
-                    .ok_or_else(|| self.no_keyring_reason())?;
-                let output = run_tool(
-                    tool,
-                    &attributes("lookup", name),
-                    None,
-                    self.timeout,
-                    &SECRET_TOOL,
-                )?;
+                    .secret_tool()
+                    .map_err(|missing| self.no_keyring(missing.as_ref()))?;
+                let output =
+                    run_tool(&tool, &attributes("lookup", name), None, self, &SECRET_TOOL)?;
                 if !output.status.success() {
                     if output.stdout.is_empty() && output.stderr.iter().all(u8::is_ascii_whitespace)
                     {
                         return Ok(None);
                     }
-                    return Err(describe(&output, &SECRET_TOOL));
+                    return Err(self.secret_service_refused(&output));
                 }
                 output
             }
@@ -758,7 +784,7 @@ impl KeyStore {
             .map_err(|_not_text| "the keyring entry is not text".to_owned())?;
         ApiKey::from_pasted(text)
             .map(Some)
-            .map_err(|_refused| "the keyring entry is not a usable key".to_owned())
+            .map_err(|_refused| "the keyring entry is not a usable key".to_owned().into())
     }
 
     /// Legt `key` unter `name` allein im Schlüsselbund ab, nie in der Datei
@@ -770,14 +796,13 @@ impl KeyStore {
     /// Schlüsselbund nicht fragen lässt, den Schlüssel nicht nimmt oder ihn
     /// nicht unverändert zurückgibt. Eine Datei entsteht in keinem Fall.
     pub fn store_in_keyring(&self, name: &str, key: &ApiKey) -> Result<KeyRef, Diagnostic> {
-        self.keyring_store(name, key)
-            .map_err(|why| keyring_failed(&why))
+        self.keyring_store(name, key).map_err(keyring_failed)
     }
 
-    fn keyring_store(&self, name: &str, key: &ApiKey) -> Result<KeyRef, String> {
+    fn keyring_store(&self, name: &str, key: &ApiKey) -> Result<KeyRef, Refused> {
         let key_ref = self
             .keyring_ref(name)
-            .ok_or_else(|| self.no_keyring_reason())?;
+            .ok_or_else(|| self.no_keyring(self.secret_tool().err().flatten().as_ref()))?;
         match key_ref.store() {
             StoreKind::Keychain => self.store_keychain(name, key)?,
             StoreKind::SecretService | StoreKind::File => self.store_secret_service(name, key)?,
@@ -787,22 +812,61 @@ impl KeyStore {
             _ => Err(format!(
                 "{} reported success, and the entry does not read back as the key",
                 self.system.keyring_label()
-            )),
+            )
+            .into()),
         }
     }
 
-    /// Warum sich der Schlüsselbund hier nicht fragen lässt.
-    fn no_keyring_reason(&self) -> String {
-        match self.system {
+    /// Warum sich der Schlüsselbund hier nicht fragen lässt, und was hilft.
+    fn no_keyring(&self, missing: Option<&NoTool>) -> Refused {
+        let why = match self.system {
             StoreKind::Keychain => {
                 format!(
                     "{KEYCHAIN_TOOL} cannot be used here, so the macOS Keychain cannot be asked"
                 )
             }
             StoreKind::SecretService | StoreKind::File => {
-                "secret-tool is not installed, so the system keyring cannot be asked".to_owned()
+                format!(
+                    "{}, so the system keyring cannot be asked",
+                    no_secret_tool(missing)
+                )
             }
+        };
+        Refused {
+            why,
+            fix: self.missing_tool_fix(missing),
         }
+    }
+
+    /// Das `secret-tool` des Systems, gesucht in diesem Moment: Ein Paket,
+    /// das nach dem Start des Hintergrunddienstes kam, zählt sofort, und ein
+    /// Ordner, den inzwischen auch andere ändern können, zählt nicht mehr.
+    /// `Err(None)`: Es wird keines gesucht (macOS, kein Suchpfad, oder ein
+    /// Test hat keines gesetzt); `Err(Some)`: Die Suche fand keines.
+    fn secret_tool(&self) -> Result<SystemTool, Option<NoTool>> {
+        match &self.secret_tool {
+            SecretTool::Fixed(Some(tool)) => Ok(tool.clone()),
+            SecretTool::Fixed(None) => Err(None),
+            SecretTool::Search(search) => find_tool(search, "secret-tool").map_err(Some),
+        }
+    }
+
+    /// Das Paket mit `secret-tool`, wo es unter Linux fehlt. Als root hilft es
+    /// nicht: Dort liegt das Programm, und der Befund sagt, was stattdessen
+    /// gilt.
+    #[must_use]
+    pub fn keyring_tool_fix(&self) -> Option<FixAction> {
+        match self.secret_tool() {
+            Ok(_tool) => None,
+            Err(missing) => self.missing_tool_fix(missing.as_ref()),
+        }
+    }
+
+    /// [`KeyStore::keyring_tool_fix`] zu einer Suche, die schon lief.
+    fn missing_tool_fix(&self, missing: Option<&NoTool>) -> Option<FixAction> {
+        let of_root = missing.is_some_and(NoTool::because_of_root);
+        (self.system != StoreKind::Keychain && !of_root)
+            .then(|| FixAction::CopyCommand("sudo apt-get install libsecret-tools".to_owned()))
     }
 
     /// Ob `key_ref` in den Schlüsselbund des anderen Systems zeigt.
@@ -810,18 +874,12 @@ impl KeyStore {
         key_ref.store() != StoreKind::File && key_ref.store() != self.system
     }
 
-    /// Was gegen den Rückfall hilft. Unter macOS gibt es nichts zu
-    /// installieren; hilft das Entsperren nicht, weil `security` einen solchen
-    /// Schlüssel gar nicht tragen kann, schlägt der Befund nichts vor.
-    fn fallback_fix(&self, name: &str, key: &ApiKey) -> Option<FixAction> {
-        match self.system {
-            StoreKind::Keychain => (self.keychain_tool.is_some()
-                && keychain_add_line(name, key).is_ok())
-            .then(|| FixAction::CopyCommand("security unlock-keychain".to_owned())),
-            StoreKind::SecretService | StoreKind::File => Some(FixAction::CopyCommand(
-                "sudo apt-get install libsecret-tools".to_owned(),
-            )),
-        }
+    /// Was gegen den Rückfall unter macOS hilft. Kann `security` einen
+    /// solchen Schlüssel gar nicht tragen, hilft auch das Entsperren nicht,
+    /// und der Befund schlägt nichts vor.
+    fn unlock_keychain(&self, name: &str, key: &ApiKey) -> Option<FixAction> {
+        (self.keychain_tool.is_some() && keychain_add_line(name, key).is_ok())
+            .then(|| FixAction::CopyCommand("security unlock-keychain".to_owned()))
     }
 
     fn lookup_secret_service(
@@ -829,29 +887,37 @@ impl KeyStore {
         key_ref: &KeyRef,
         parse: ParseKey,
     ) -> Result<ApiKey, Diagnostic> {
-        let Some(tool) = &self.secret_tool else {
-            // Unter macOS gibt es nichts zu installieren: Der Verweis stammt
-            // von einer Linux-Maschine, und das Setzen legt ihn neu an.
-            if self.system == StoreKind::Keychain {
+        let tool = match self.secret_tool() {
+            Ok(tool) => tool,
+            Err(missing) => {
+                // Unter macOS gibt es nichts zu installieren: Der Verweis stammt
+                // von einer Linux-Maschine, und das Setzen legt ihn neu an.
+                if self.system == StoreKind::Keychain {
+                    return Err(unavailable(
+                        key_ref,
+                        "this reference points to the Secret Service of a Linux desktop, which \
+                     this system does not have",
+                        Some(set_again()),
+                    ));
+                }
                 return Err(unavailable(
                     key_ref,
-                    "this reference points to the Secret Service of a Linux desktop, which \
-                     this system does not have",
-                    Some(set_again()),
+                    &format!(
+                        "{}, so the system keyring cannot be asked",
+                        no_secret_tool(missing.as_ref())
+                    ),
+                    self.missing_tool_fix(missing.as_ref()),
                 ));
             }
-            return Err(unavailable(
-                key_ref,
-                "secret-tool is not installed, so the system keyring cannot be asked",
-                Some(FixAction::CopyCommand(
-                    "sudo apt-get install libsecret-tools".to_owned(),
-                )),
-            ));
         };
         let args = attributes("lookup", key_ref.name());
-        let output = run_tool(tool, &args, None, self.timeout, &SECRET_TOOL)
+        let output = run_tool(&tool, &args, None, self, &SECRET_TOOL)
             .map_err(|why| unavailable(key_ref, &why, Some(set_again())))?;
         if !output.status.success() {
+            if Unanswered::of(&output).is_some() {
+                let refused = self.secret_service_refused(&output);
+                return Err(unavailable(key_ref, &refused.why, refused.fix));
+            }
             return Err(unavailable(
                 key_ref,
                 &format!(
@@ -902,10 +968,10 @@ impl KeyStore {
         let tool = self.keychain_program()?;
         let mut args = keychain_item("find-generic-password", name);
         args.push(OsString::from("-w"));
-        run_tool(tool, &args, None, self.timeout, &SECURITY_TOOL)
+        run_tool(tool, &args, None, self, &SECURITY_TOOL)
     }
 
-    fn keychain_program(&self) -> Result<&PathBuf, String> {
+    fn keychain_program(&self) -> Result<&SystemTool, String> {
         self.keychain_tool
             .as_ref()
             .ok_or_else(|| format!("{KEYCHAIN_TOOL} cannot be used here"))
@@ -919,13 +985,7 @@ impl KeyStore {
         let tool = self.keychain_program()?;
         let line = keychain_add_line(name, key)?;
         let args = [OsString::from("-i")];
-        let output = run_tool(
-            tool,
-            &args,
-            Some(line.as_bytes()),
-            self.timeout,
-            &SECURITY_TOOL,
-        )?;
+        let output = run_tool(tool, &args, Some(line.as_bytes()), self, &SECURITY_TOOL)?;
         if !output.status.success() {
             return Err(describe_interactive(&output));
         }
@@ -945,7 +1005,7 @@ impl KeyStore {
     fn clear_keychain(&self, name: &str) -> Result<(), String> {
         let tool = self.keychain_program()?;
         let args = keychain_item("delete-generic-password", name);
-        let output = run_tool(tool, &args, None, self.timeout, &SECURITY_TOOL)?;
+        let output = run_tool(tool, &args, None, self, &SECURITY_TOOL)?;
         // Anders als `secret-tool clear` meldet `security` einen fehlenden
         // Eintrag als Fehler; hier heißt das nur: schon weg.
         if output.status.success() || output.status.code() == Some(KEYCHAIN_NOT_FOUND) {
@@ -955,11 +1015,11 @@ impl KeyStore {
         }
     }
 
-    fn store_secret_service(&self, name: &str, key: &ApiKey) -> Result<(), String> {
-        let tool = self
-            .secret_tool
-            .as_ref()
-            .ok_or_else(|| "secret-tool is not installed".to_owned())?;
+    fn store_secret_service(&self, name: &str, key: &ApiKey) -> Result<(), Refused> {
+        let tool = self.secret_tool().map_err(|missing| Refused {
+            why: no_secret_tool(missing.as_ref()),
+            fix: self.missing_tool_fix(missing.as_ref()),
+        })?;
         let mut args = vec![
             OsString::from("store"),
             OsString::from("--label"),
@@ -967,36 +1027,56 @@ impl KeyStore {
         ];
         args.extend(attributes("", name).into_iter().skip(1));
         let output = run_tool(
-            tool,
+            &tool,
             &args,
             Some(key.expose().as_bytes()),
-            self.timeout,
+            self,
             &SECRET_TOOL,
         )?;
         if output.status.success() {
             Ok(())
         } else {
-            Err(describe(&output, &SECRET_TOOL))
+            Err(self.secret_service_refused(&output))
+        }
+    }
+
+    /// Der Grund aus einem gescheiterten Aufruf von `secret-tool`. Das Programm
+    /// ist da; sein Paket hilft hier nie.
+    fn secret_service_refused(&self, output: &ToolOutput) -> Refused {
+        let said = describe(output, &SECRET_TOOL);
+        match Unanswered::of(output) {
+            Some(Unanswered::NoService) if self.on_kde => format!(
+                "no key store answers: switch on KWallet in the system settings of KDE ({said})"
+            )
+            .into(),
+            Some(Unanswered::NoService) => Refused {
+                why: format!(
+                    "no key store answers: gnome-keyring or KWallet is missing or not running \
+                     ({said})"
+                ),
+                fix: Some(FixAction::CopyCommand(
+                    "sudo apt-get install gnome-keyring".to_owned(),
+                )),
+            },
+            Some(Unanswered::NoBus) => {
+                format!("there is no session bus, and a key store is reached only over it ({said})")
+                    .into()
+            }
+            None => said.into(),
         }
     }
 
     fn clear_secret_service(&self, name: &str) -> Result<(), String> {
-        let Some(tool) = &self.secret_tool else {
-            return Err("secret-tool is not installed".to_owned());
-        };
-        let output = run_tool(
-            tool,
-            &attributes("clear", name),
-            None,
-            self.timeout,
-            &SECRET_TOOL,
-        )?;
+        let tool = self
+            .secret_tool()
+            .map_err(|missing| no_secret_tool(missing.as_ref()))?;
+        let output = run_tool(&tool, &attributes("clear", name), None, self, &SECRET_TOOL)?;
         // `secret-tool clear` endet auch ohne passenden Eintrag mit 0; ein
         // anderer Code ist ein Fehler des Schlüsselbunds.
         if output.status.success() {
             Ok(())
         } else {
-            Err(describe(&output, &SECRET_TOOL))
+            Err(self.secret_service_refused(&output).why)
         }
     }
 
@@ -1137,10 +1217,62 @@ impl KeyStore {
 /// `CONFIG_020` für einen Schlüsselbund, der ohne den Rückfall in die Datei
 /// nicht nahm oder nicht herausgab (HUM-523). Der Grund ist der Text des
 /// Werkzeugs ohne den Wert.
-fn keyring_failed(why: &str) -> Diagnostic {
+fn keyring_failed(refused: Refused) -> Diagnostic {
     Diagnostic::builder(CONFIG_020, Severity::Error)
-        .why(why.to_owned())
+        .why(refused.why)
+        .maybe_fix(refused.fix)
         .build()
+}
+
+/// Warum der Schlüsselbund einen Schlüssel nicht nahm oder nicht herausgab,
+/// und der eine Schritt dagegen, wo es einen gibt.
+#[derive(Debug)]
+struct Refused {
+    why: String,
+    fix: Option<FixAction>,
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Self {
+        Self { why, fix: None }
+    }
+}
+
+/// Warum hinter `secret-tool` niemand antwortet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Unanswered {
+    /// Der Sitzungsbus kennt keinen Dienst `org.freedesktop.secrets`.
+    NoService,
+    /// Es gibt keinen Sitzungsbus.
+    NoBus,
+}
+
+impl Unanswered {
+    /// Aus den Meldungen von `dbus-daemon`, `dbus-broker` und `GLib`. Eine
+    /// Meldung, die hier niemand kennt, ist keines von beiden.
+    fn of(output: &ToolOutput) -> Option<Self> {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let says = |words: &[&str]| words.iter().any(|word| stderr.contains(word));
+        if says(&[
+            "org.freedesktop.secrets was not provided",
+            "name is not activatable",
+        ]) {
+            Some(Self::NoService)
+        } else if says(&["Cannot autolaunch D-Bus", "Could not connect: "]) {
+            Some(Self::NoBus)
+        } else {
+            None
+        }
+    }
+}
+
+/// Ob der Mensch an einem KDE-Desktop sitzt. Dort ist `KWallet` da und höchstens
+/// ausgeschaltet.
+fn is_kde(env: &crate::Env) -> bool {
+    env.non_empty("KDE_FULL_SESSION").is_some()
+        || env
+            .non_empty("XDG_CURRENT_DESKTOP")
+            .is_some_and(|names| names.split(':').any(|name| name == "KDE"))
 }
 
 /// Der Verweis auf den Schlüssel `name` an diesem Ort.
@@ -1263,16 +1395,15 @@ fn nofollow_flag() -> i32 {
     i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).unwrap_or(0)
 }
 
-/// Sucht `program` in einem Suchpfad.
-fn find_program(search: &str, program: &str) -> Option<PathBuf> {
-    search
-        .split(':')
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| Path::new(dir).join(program))
-        .find(|candidate| {
-            fs::metadata(candidate).is_ok_and(|meta| meta.is_file() && meta.mode() & 0o111 != 0)
-        })
-}
+/// Was `secret-tool` und `security` von der Umgebung brauchen: den
+/// Sitzungsbus, das Laufzeitverzeichnis mit seinem Socket, das
+/// Heimverzeichnis (dort liegt der Schlüsselbund von macOS). Mehr bekommen sie
+/// nicht, auch nicht die Sprache: Ihre Meldungen werden gelesen und kommen
+/// deshalb immer auf Englisch ([`TOOL_LOCALE`]).
+const TOOL_ENV: &[&str] = &["DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "HOME"];
+
+/// Englische Meldungen, und Namen in UTF-8 bleiben heil.
+const TOOL_LOCALE: (&str, &str) = ("LC_ALL", "C.UTF-8");
 
 /// Wie Befunde ein Werkzeug nennen.
 struct ToolName {
@@ -1338,32 +1469,41 @@ fn sentence(output: &ToolOutput, tool: &ToolName, stderr: &str) -> String {
     }
 }
 
-/// Startet `program` mit `args`, schreibt `input` auf `stdin` und wartet
-/// höchstens `timeout` auf das Ende.
+/// Startet `program` mit `args` und nichts als [`KeyStore::env`] in der
+/// Umgebung, schreibt `input` auf `stdin` und wartet höchstens
+/// [`KeyStore::timeout`] auf das Ende.
 ///
 /// Blockierend; der Daemon ruft es auf einem eigenen Faden. Läuft die Frist ab,
 /// wird das Programm beendet.
 fn run_tool(
-    program: &Path,
+    program: &SystemTool,
     args: &[OsString],
     input: Option<&[u8]>,
-    timeout: Duration,
+    store: &KeyStore,
     tool: &ToolName,
 ) -> Result<ToolOutput, String> {
-    let mut child = Command::new(program)
+    let mut child = program
+        .command()
+        .envs(store.env.iter().map(|(key, value)| (key, value)))
+        .env(TOOL_LOCALE.0, TOOL_LOCALE.1)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("{} could not be started ({error})", program.display()))?;
+        .map_err(|error| {
+            format!(
+                "{} could not be started ({error})",
+                program.path().display()
+            )
+        })?;
     if let Some(mut stdin) = child.stdin.take() {
         // Ein Programm, das `stdin` nicht liest, schließt es; dann zählt allein
         // sein Ausgang. Der Schlüssel ist kürzer als der Puffer einer Pipe,
         // also blockiert das Schreiben nicht.
         let _ignored = stdin.write_all(input.unwrap_or_default());
     }
-    let status = wait_with_timeout(&mut child, timeout, tool)?;
+    let status = wait_with_timeout(&mut child, store.timeout, tool)?;
     let mut stdout = Zeroizing::new(Vec::new());
     if let Some(mut out) = child.stdout.take() {
         let _ignored = out.read_to_end(&mut stdout);
@@ -1416,7 +1556,7 @@ mod tests {
 
     /// Eine Attrappe von `secret-tool`, die ihre Einträge als Dateien in
     /// `dir/store` ablegt. Der Schlüsselbund des Menschen bleibt unberührt.
-    fn fake_tool(dir: &Path) -> PathBuf {
+    fn fake_tool(dir: &Path) -> SystemTool {
         let store = dir.join("store");
         fs::create_dir_all(&store).unwrap();
         let script = dir.join("secret-tool");
@@ -1431,25 +1571,27 @@ mod tests {
                 dir.join("argv.log").display()
             ),
         );
-        script
+        SystemTool::stand_in(script)
     }
 
     /// Eine Attrappe, deren Sitzungsbus nie antwortet: Sie scheitert immer.
-    fn broken_tool(dir: &Path) -> PathBuf {
+    fn broken_tool(dir: &Path) -> SystemTool {
         let script = dir.join("secret-tool-broken");
         write_executable(
             &script,
             "#!/bin/sh\necho 'Cannot autolaunch D-Bus without X11 $DISPLAY' >&2\nexit 1\n",
         );
-        script
+        SystemTool::stand_in(script)
     }
 
-    fn store_in(dir: &Path, tool: Option<PathBuf>) -> KeyStore {
+    fn store_in(dir: &Path, tool: Option<SystemTool>) -> KeyStore {
         KeyStore {
             key_dir: dir.join("keys"),
             system: StoreKind::SecretService,
-            secret_tool: tool,
+            secret_tool: SecretTool::Fixed(tool),
             keychain_tool: None,
+            env: Vec::new(),
+            on_kde: false,
             timeout: Duration::from_secs(5),
             uid: process_uid(),
         }
@@ -1741,7 +1883,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("secret-tool-hangs");
         write_executable(&script, "#!/bin/sh\nexec sleep 30\n");
-        let store = store_in(dir.path(), Some(script)).with_timeout(Duration::from_millis(200));
+        let store = store_in(dir.path(), Some(SystemTool::stand_in(script)))
+            .with_timeout(Duration::from_millis(200));
         let started = Instant::now();
         let diagnostic = store
             .lookup(&KeyRef::secret_service("llm").unwrap())
@@ -1759,7 +1902,7 @@ mod tests {
     /// `-i` liest den Befehl von `stdin`, `find -w` hängt einen Zeilenumbruch
     /// an, und ein fehlender Eintrag endet mit 44. Sie legt ihre Einträge als
     /// Dateien in `dir/keychain` ab; die Argumente landen in `argv.log`.
-    fn fake_security(dir: &Path) -> PathBuf {
+    fn fake_security(dir: &Path) -> SystemTool {
         let store = dir.join("keychain");
         fs::create_dir_all(&store).unwrap();
         let script = dir.join("security");
@@ -1800,17 +1943,17 @@ esac
                 log = dir.join("argv.log").display()
             ),
         );
-        script
+        SystemTool::stand_in(script)
     }
 
     /// Eine Attrappe, die mit `body` antwortet, ohne etwas abzulegen.
-    fn scripted_security(dir: &Path, body: &str) -> PathBuf {
+    fn scripted_security(dir: &Path, body: &str) -> SystemTool {
         let script = dir.join("security-scripted");
         write_executable(&script, &format!("#!/bin/sh\ncat > /dev/null\n{body}\n"));
-        script
+        SystemTool::stand_in(script)
     }
 
-    fn keychain_in(dir: &Path, tool: Option<PathBuf>) -> KeyStore {
+    fn keychain_in(dir: &Path, tool: Option<SystemTool>) -> KeyStore {
         store_in(dir, None).with_keychain_tool(tool)
     }
 
@@ -2102,7 +2245,8 @@ esac
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("security-hangs");
         write_executable(&script, "#!/bin/sh\nexec sleep 30\n");
-        let store = keychain_in(dir.path(), Some(script)).with_timeout(Duration::from_millis(200));
+        let store = keychain_in(dir.path(), Some(SystemTool::stand_in(script)))
+            .with_timeout(Duration::from_millis(200));
         let stored = store.store(&ApiKey::new(SECRET).unwrap()).unwrap();
         let note = stored.note.expect("the fallback is reported");
         assert!(note.why.contains("security did not answer"), "{}", note.why);
@@ -2130,6 +2274,150 @@ esac
         assert_eq!(foreign.code, LLM_009);
         assert!(foreign.why.contains("macOS Keychain"), "{}", foreign.why);
         assert_eq!(foreign.fix, Some(set_again()));
+    }
+
+    /// Eine Attrappe, die nichts tut als mit diesem Fehlertext zu enden.
+    fn tool_that_says(dir: &Path, stderr: &str) -> SystemTool {
+        let script = dir.join("secret-tool-says");
+        write_executable(
+            &script,
+            &format!("#!/bin/sh\necho '{stderr}' >&2\nexit 1\n"),
+        );
+        SystemTool::stand_in(script)
+    }
+
+    /// Ist `secret-tool` da und kein Schlüsselbund dahinter, nennt der Befund
+    /// den fehlenden Dienst und nie das Paket von `secret-tool`.
+    #[test]
+    fn a_missing_key_store_is_told_from_a_missing_tool() {
+        let no_service = "secret-tool: The name org.freedesktop.secrets was not provided by any \
+                          .service files";
+        let keyring = Some(FixAction::CopyCommand(
+            "sudo apt-get install gnome-keyring".to_owned(),
+        ));
+        for (stderr, says, fix) in [
+            (
+                no_service,
+                "gnome-keyring or KWallet is missing or not running",
+                keyring.clone(),
+            ),
+            (
+                "secret-tool: The name is not activatable",
+                "gnome-keyring or KWallet",
+                keyring,
+            ),
+            (
+                "Cannot autolaunch D-Bus without X11",
+                "there is no session bus",
+                None,
+            ),
+            (
+                "secret-tool: Cannot create an item in a locked collection",
+                "locked",
+                None,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = store_in(dir.path(), Some(tool_that_says(dir.path(), stderr)));
+            assert_eq!(store.keyring_tool_fix(), None, "the tool is there");
+            let key = ApiKey::new(SECRET).unwrap();
+            let note = store
+                .store(&key)
+                .unwrap()
+                .note
+                .expect("the fallback is reported");
+            assert_eq!(note.code, CONFIG_019);
+            assert!(note.why.contains(says), "{}", note.why);
+            assert!(note.why.contains("it is stored in"), "{}", note.why);
+            assert_eq!(note.fix, fix, "{stderr}");
+
+            let only_there = store.lookup_in_keyring("llm").expect_err("nothing answers");
+            assert!(only_there.why.contains(says), "{}", only_there.why);
+            assert_eq!(only_there.fix, fix, "{stderr}");
+        }
+    }
+
+    /// Unter KDE ist `KWallet` der Schlüsselbund: einschalten, nichts
+    /// installieren.
+    #[test]
+    fn on_kde_the_key_store_to_switch_on_is_kwallet() {
+        for (key, value, on_kde) in [
+            ("XDG_CURRENT_DESKTOP", "KDE", true),
+            ("XDG_CURRENT_DESKTOP", "ubuntu:KDE", true),
+            ("KDE_FULL_SESSION", "true", true),
+            ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME", false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().display().to_string();
+            let paths = Paths::new(crate::Env::from_pairs([
+                ("HOME", home.as_str()),
+                (key, value),
+            ]));
+            let stderr = "The name org.freedesktop.secrets was not provided by any .service files";
+            let found = KeyStore::for_system(&paths, StoreKind::SecretService)
+                .with_secret_tool(Some(tool_that_says(dir.path(), stderr)))
+                .lookup_in_keyring("llm")
+                .expect_err("nothing answers");
+            assert_eq!(
+                found.why.contains("switch on KWallet"),
+                on_kde,
+                "{}",
+                found.why
+            );
+            assert_eq!(found.fix.is_none(), on_kde, "{value}");
+        }
+    }
+
+    /// Ein Werkzeug, dessen Meldungen der Sprache des Menschen folgen, wird
+    /// trotzdem verstanden.
+    #[test]
+    fn a_translated_tool_is_asked_in_english() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("secret-tool-translated");
+        write_executable(
+            &script,
+            "#!/bin/sh\ncase \"${LC_ALL:-$LANG}\" in\n  \
+             de*) echo 'D-Bus kann nicht automatisch gestartet werden' ;;\n  \
+             *) echo 'Cannot autolaunch D-Bus without X11' ;;\nesac >&2\nexit 1\n",
+        );
+        let home = dir.path().display().to_string();
+        let paths = Paths::new(crate::Env::from_pairs([
+            ("HOME", home.as_str()),
+            ("LANG", "de_DE.UTF-8"),
+            ("LC_ALL", "de_DE.UTF-8"),
+        ]));
+        let found = KeyStore::for_system(&paths, StoreKind::SecretService)
+            .with_secret_tool(Some(SystemTool::stand_in(script)))
+            .lookup(&KeyRef::secret_service("llm").unwrap())
+            .expect_err("nothing answers");
+        assert!(
+            found.why.contains("there is no session bus"),
+            "{}",
+            found.why
+        );
+    }
+
+    /// Ein Verweis, hinter dem kein Schlüsselbund antwortet, ist kein
+    /// fehlender Eintrag.
+    #[test]
+    fn a_reference_without_a_key_store_names_the_key_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = tool_that_says(
+            dir.path(),
+            "The name org.freedesktop.secrets was not provided by any .service files",
+        );
+        let found = store_in(dir.path(), Some(tool))
+            .lookup(&KeyRef::secret_service("llm").unwrap())
+            .expect_err("nothing answers");
+        assert_eq!(found.code, LLM_009);
+        assert!(found.why.contains("gnome-keyring"), "{}", found.why);
+        assert!(!found.why.contains("holds no such entry"), "{}", found.why);
+        assert_eq!(
+            found.fix,
+            Some(FixAction::CopyCommand(
+                "sudo apt-get install gnome-keyring".to_owned()
+            ))
+        );
     }
 
     /// Die Texte unter Linux bleiben, wie sie waren.
@@ -2170,11 +2458,122 @@ esac
             let paths = paths_with(search, dir.path());
             let store = KeyStore::for_system(&paths, StoreKind::Keychain);
             assert_eq!(store.system, StoreKind::Keychain);
-            assert_eq!(store.keychain_tool.as_deref(), expected.map(Path::new));
+            assert_eq!(
+                store.keychain_tool.as_ref().map(SystemTool::path),
+                expected.map(Path::new).filter(|tool| tool.exists())
+            );
         }
         let paths = paths_with(Some("/usr/bin"), dir.path());
         let linux = KeyStore::for_system(&paths, StoreKind::SecretService);
         assert!(linux.keychain_tool.is_none());
+    }
+
+    /// Ein Werkzeug bekommt den Sitzungsbus, das Laufzeitverzeichnis, das
+    /// Heimverzeichnis, sonst nichts aus der Umgebung. Seine Meldungen sind
+    /// englisch, was auch der Mensch eingestellt hat.
+    #[test]
+    fn a_tool_gets_only_what_it_needs_from_the_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = dir.path().join("seen");
+        let tool = dir.path().join("tool");
+        write_executable(
+            &tool,
+            &format!("#!/bin/sh\n/usr/bin/env > '{}'\nexit 1\n", seen.display()),
+        );
+        let paths = Paths::new(crate::Env::from_pairs([
+            ("HOME", "/home/u"),
+            ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/x/bus"),
+            ("XDG_RUNTIME_DIR", "/run/x"),
+            ("LANG", "de_DE.UTF-8"),
+            ("LANGUAGE", "de"),
+            ("LC_ALL", "de_DE.UTF-8"),
+            ("LC_MESSAGES", "de_DE.UTF-8"),
+            ("PATH", "/nonexistent"),
+            ("LD_PRELOAD", "/nonexistent.so"),
+        ]));
+        KeyStore::for_paths(&paths)
+            .with_secret_tool(Some(SystemTool::stand_in(tool)))
+            .lookup(&KeyRef::secret_service("llm").unwrap())
+            .unwrap_err();
+        let seen = fs::read_to_string(seen).unwrap();
+        let mut keys: Vec<&str> = seen
+            .lines()
+            .filter_map(|line| line.split('=').next())
+            // What a shell sets itself.
+            .filter(|key| !matches!(*key, "PWD" | "SHLVL" | "_" | "OLDPWD"))
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "DBUS_SESSION_BUS_ADDRESS",
+                "HOME",
+                "LC_ALL",
+                "XDG_RUNTIME_DIR"
+            ],
+            "{seen}"
+        );
+        assert!(seen.contains("unix:path=/run/x/bus"), "{seen}");
+        assert!(seen.contains("LC_ALL=C.UTF-8\n"), "{seen}");
+    }
+
+    /// Ein `secret-tool`, das erst nach dem Bau des Speichers kommt, zählt
+    /// beim nächsten Gebrauch: Der Hintergrunddienst baut ihn einmal beim
+    /// Start, und ein Paket, das danach kam, braucht keinen Neustart.
+    #[test]
+    fn a_secret_tool_installed_after_the_start_counts_without_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        crate::system_tool::stand_ins_in(&bin);
+        let search = bin.display().to_string();
+        let store = KeyStore::for_system(
+            &paths_with(Some(&search), dir.path()),
+            StoreKind::SecretService,
+        );
+        assert_eq!(store.keyring_ref("llm"), None, "no secret-tool yet");
+
+        fake_tool(&bin);
+        assert_eq!(
+            store.keyring_ref("llm"),
+            Some(KeyRef::secret_service("llm").unwrap())
+        );
+        let stored = store.store(&ApiKey::new(SECRET).unwrap()).unwrap();
+        assert_eq!(stored.key_ref, KeyRef::secret_service("llm").unwrap());
+        assert!(stored.note.is_none(), "{:?}", stored.note);
+        assert_eq!(store.lookup(&stored.key_ref).unwrap().expose(), SECRET);
+    }
+
+    /// Ein `secret-tool`, das beim Bau des Speichers zählte, wird nicht mehr
+    /// gefragt, sobald es nach der Regel nicht mehr zählt, etwa weil sein
+    /// Ordner inzwischen auch für andere schreibbar ist. Der Befund nennt das
+    /// übergangene.
+    #[test]
+    fn a_secret_tool_that_no_longer_counts_is_not_asked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        fake_tool(&bin);
+        crate::system_tool::stand_ins_in(&bin);
+        let search = bin.display().to_string();
+        let store = KeyStore::for_system(
+            &paths_with(Some(&search), dir.path()),
+            StoreKind::SecretService,
+        );
+        let stored = store.store(&ApiKey::new(SECRET).unwrap()).unwrap();
+        assert_eq!(stored.key_ref, KeyRef::secret_service("llm").unwrap());
+        let argv = bin.join("argv.log");
+        let asked = fs::read_to_string(&argv).unwrap();
+
+        crate::system_tool::stand_ins_out(&bin);
+        let refused = store.lookup(&stored.key_ref).unwrap_err();
+        assert!(refused.why.contains("was passed over"), "{}", refused.why);
+        assert_eq!(store.keyring_ref("llm"), None);
+        assert_eq!(
+            fs::read_to_string(&argv).unwrap(),
+            asked,
+            "the program was started after it stopped counting"
+        );
     }
 
     /// Ein `secret-tool` im Suchpfad von macOS wird nicht gefunden, also
@@ -2182,23 +2581,26 @@ esac
     #[test]
     fn a_secret_tool_on_the_search_path_of_macos_is_never_asked() {
         let dir = tempfile::tempdir().unwrap();
-        let tool = fake_tool(dir.path());
-        let search = dir.path().display().to_string();
-        let paths = paths_with(Some(&search), dir.path());
+        // Die Suche nennt den Ort ohne Verweise; unter macOS liegt `/var`
+        // hinter einem (`/private/var`).
+        let root = fs::canonicalize(dir.path()).unwrap();
+        let tool = fake_tool(&root);
+        crate::system_tool::stand_ins_in(&root);
+        let search = root.display().to_string();
+        let paths = paths_with(Some(&search), &root);
         assert_eq!(
-            KeyStore::for_system(&paths, StoreKind::SecretService).secret_tool,
+            KeyStore::for_system(&paths, StoreKind::SecretService)
+                .secret_tool()
+                .ok(),
             Some(tool)
         );
         let on_macos = KeyStore::for_system(&paths, StoreKind::Keychain);
-        assert_eq!(on_macos.secret_tool, None);
+        assert!(matches!(on_macos.secret_tool(), Err(None)));
         let foreign = on_macos
             .lookup(&KeyRef::secret_service("llm").unwrap())
             .unwrap_err();
         assert!(foreign.why.contains("Linux desktop"), "{}", foreign.why);
-        assert!(
-            !dir.path().join("argv.log").exists(),
-            "the tool was started"
-        );
+        assert!(!root.join("argv.log").exists(), "the tool was started");
     }
 
     /// Ein Verweis des anderen Systems lässt sich entfernen, ohne ein

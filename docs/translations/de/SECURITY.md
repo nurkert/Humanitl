@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: 29c14f7ef472a38827adbd88829ab86648c9f047606cdce76c28f4bebccd7010
+source-sha256: 985826ac3c4685c5b52f09b3441ffbe0448a4d581e05d6350f069c117f7d431f
 lang: de
 ---
 # Sicherheit
@@ -2032,13 +2032,37 @@ Updates suchen" im Abschnitt Agenten und in der geführten Einrichtung). Ebenfal
 Das ist Verkehr des Agenten, entschieden von den Regeln und von einem Menschen, nie eine eigene
 Anfrage von Humanitl.
 
-Ein weiterer Aufruf geschieht ohne Klick und hat keinen Schalter, weil er keine Anfrage von
-Humanitl ist: Die Prüfung der Einrichtung (`Doctor`, den die App von sich aus fragt) startet das
-Programm des Agenten auf dem Host als `<agent> --version`, um seine Version zu lesen. Ob ein fremdes
-Programm dabei ins Netz geht, kann Humanitl weder sehen noch entscheiden. Es startet das Programm
-mit einer Umgebung, die nur `PATH`, `HOME`, `XDG_RUNTIME_DIR` und `DBUS_SESSION_BUS_ADDRESS`
-enthält, dazu den Schaltern, die die Hersteller gegen Update-Prüfung und
-Nebenverkehr dokumentieren, denselben, die die Adapter für eine Session setzen:
+Zwei weitere Aufrufe geschehen ohne Klick und haben keinen Schalter, weil sie keine Anfragen von
+Humanitl sind: Es liest die Version eines Agenten und die des Node.js dieses Rechners.
+
+**Was dafür starten darf.** Eine Einstellung, ein Suchpfad und die `#!`-Zeile eines Skripts sind Wörter,
+die zu Dateien sehr verschiedener Besitzer führen, und manche davon kann ein Agent geschrieben haben.
+Deshalb startet Humanitl außerhalb einer Sandbox einen Agenten oder ein Node.js nur, wenn kein Agent
+die Datei ändern kann:
+
+- Der Pfad gilt mit aufgelösten Verweisen. Die Datei und jeder Ordner darüber müssen root gehören, und
+  weder Gruppe noch andere dürfen in einen davon schreiben. Zwischen dieser Prüfung und dem Start
+  könnte nur root dort eine andere Datei hinlegen.
+- Unter macOS zählen beim Node.js auch Dateien des Nutzers unter Homebrews Orten `/opt/homebrew` und
+  `/usr/local`, außer sie liegen im Projektordner oder in einem Ordner aus `mounts.extra_rw`. Der
+  Hintergrunddienst
+  kennt nur die Ordner des heutigen Profils und, bei einem Start, dieses Projekts; ein Node.js, das
+  eine frühere Session mit Schreibzugriff auf Homebrew ersetzt hat, erkennt er nicht.
+- In der gehärteten Unit (`PrivateUsers=yes`) sehen Dateien von root und von jedem anderen fremden
+  Konto gleich aus. Dort gilt die Regel nur unter `/usr`, für Dateien eines solchen Kontos. Sicher
+  ist, dass keine davon dem Konto des Nutzers gehört, mit dem ein Agent schreibt.
+
+**Die Version eines Agenten** steht in der Zeile `agent` der Einrichtungsprüfung (`Doctor`, den die App
+von sich aus fragt, und `humanitl doctor`). Sie kommt aus Dateien, wo diese sie nennen: aus der
+`package.json` eines npm-Pakets oder aus dem Namen der Programmdatei, wo ein Installationsprogramm eine
+Datei je Version behält. Übernommen wird daraus nur eine Versionsnummer, und eine `package.json`, die
+ein Verweis, keine gewöhnliche Datei oder größer als 1 MiB ist, wird nicht gelesen. Sonst fragt Humanitl
+das Programm (`<agent> --version`), aber nur ein natives, das die Regel oben erfüllt, ohne die Ausnahme
+für Homebrew. Bei jedem anderen Programm sagt die Zeile, wo es liegt und dass seine Version nicht
+geprüft wurde; das ist kein Befund und hält nichts auf. Ob ein fremdes Programm ins Netz geht, wenn es
+gefragt wird, kann Humanitl weder sehen noch entscheiden. Es startet es im Ordner `/` mit einer
+Umgebung, die nur die Schalter enthält, die die Hersteller gegen Update-Prüfung und
+Nebenverkehr dokumentieren, dieselben, die die Adapter für eine Session setzen:
 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_UPDATES=1`,
 `OPENCODE_DISABLE_AUTOUPDATE=true`, `OPENCODE_DISABLE_MODELS_FETCH=true`, `PI_OFFLINE=1`,
 `PI_SKIP_VERSION_CHECK=1`, `PI_TELEMETRY=0` und `AGY_CLI_DISABLE_AUTO_UPDATE=true`. Der Schalter
@@ -2046,22 +2070,10 @@ von Codex ist eine Einstellung in seiner eigenen Konfigurationsdatei
 (`check_for_update_on_startup`), die die Probe nicht schreibt; was ein Programm über seine dokumentierten Schalter hinaus tut,
 liegt außerhalb dessen, was Humanitl steuert.
 
-`node --version` ist der zweite solche Aufruf (#307). Ein Agent aus einem npm-Paket läuft auf dem
-Node.js dieses Rechners, und Humanitl vergleicht dessen Version mit der, die das Paket verlangt: im
-Status, im Startvorschlag, vor einer Session und bei einer Installation. Ein Suchpfad und die `#!`-Zeile eines Skripts
-sind Wörter, die ein Agent geschrieben haben kann. Deshalb startet der Hintergrunddienst nur eine Datei, die
-kein Agent ändern kann:
+**Die Version des Node.js** (`node --version`, #307) zählt für einen Agenten aus einem npm-Paket, der auf
+dem Node.js dieses Rechners läuft. Humanitl vergleicht sie mit der, die das Paket verlangt: im
+Status, im Startvorschlag, vor einer Session und bei einer Installation.
 
-- Der Pfad gilt mit aufgelösten Verweisen. Die Datei und jeder Ordner darüber müssen root gehören, und
-  weder Gruppe noch andere dürfen in einen davon schreiben. Zwischen dieser Prüfung und dem Start
-  könnte nur root dort eine andere Datei hinlegen.
-- Unter macOS zählen auch Dateien des Nutzers unter Homebrews Orten `/opt/homebrew` und `/usr/local`,
-  außer sie liegen im Projektordner oder in einem Ordner aus `mounts.extra_rw`. Der Hintergrunddienst
-  kennt nur die Ordner des heutigen Profils und, bei einem Start, dieses Projekts; ein Node.js, das
-  eine frühere Session mit Schreibzugriff auf Homebrew ersetzt hat, erkennt er nicht.
-- In der gehärteten Unit (`PrivateUsers=yes`) sehen Dateien von root und von jedem anderen fremden
-  Konto gleich aus. Dort gilt die Regel nur unter `/usr`, für Dateien eines solchen Kontos. Sicher
-  ist, dass keine davon dem Konto des Nutzers gehört, mit dem ein Agent schreibt.
 - Alles andere auf dem Weg ist unbekannt: ein leerer oder relativer Eintrag des Suchpfads, einer, der
   ins Projekt führt, ein `node` in einem Ordner, der die Regel nicht erfüllt, ein Ordner, den die
   Sandbox nicht von diesem Rechner bekommt. Ein lesbarer Ordner ohne `node` wird übergangen, wer auch
@@ -2069,6 +2081,53 @@ kein Agent ändern kann:
 
 Das Programm bekommt eine leere Umgebung, `/` als Ordner und fünf Sekunden; gelesen werden höchstens
 4 KiB seiner Antwort, und übernommen wird nur eine Versionsnummer. Die Antwort gilt eine Minute.
+
+**Die Werkzeuge des Systems** sind die Programme, die Humanitl startet, ohne dass ein Mensch eines nennt:
+`bwrap`, `systemctl`, `systemd-run`, `journalctl`, `secret-tool`, die Programme der Isolationsstufe „Eigener
+Kernel", `tar` und `cp` für eine Aktualisierung aus dem Archiv, `pkexec` mit `apt-get` oder `dnf` für ein Paket
+und `xdg-open` für die Adresse einer Anmeldung. Hintergrunddienst und Kommandozeile suchen sie nach einer Regel
+(`humanitl_config::system_tool`): Der Suchpfad wird der Reihe nach durchgegangen, und es zählt das erste
+Programm, das das Konto, unter dem Humanitl läuft, nicht ändern kann. Weder der Ordner mit dem Namen noch die
+Datei, zu der er führt, noch ein Ordner oder Verweis auf dem Weg darf diesem Konto gehören, für alle oder für
+eine Gruppe dieses Kontos schreibbar sein.
+
+- Ein leerer oder relativer Eintrag des Pfads zählt nie. Ein Eintrag, der selbst ein Verweis ist, steht für den
+  Ordner, zu dem er führt, und von dort startet das Programm.
+- Liegt dort kein solches Programm, gibt es keines. Der Befund nennt das erste übergangene und rät, das Paket
+  des Systems zu installieren. Ist das gefundene `bwrap` für etwas zu alt, nennt der Befund auch eines, das
+  davor übergangen wurde. In der Zeile `bwrap` nennt `humanitl doctor` es auch neben einem tauglichen, als
+  Auskunft.
+- Eine POSIX-Zugriffsliste wird nicht zerlegt: Eine Datei oder ein Ordner mit einer solchen Liste, deren
+  Gruppenrechte (dann die Maske der Liste) das Schreiben erlauben, gilt als offen für das Konto.
+- In einem Ordner mit Sticky-Bit kann nur der Besitzer eines Eintrags oder des Ordners den Eintrag ersetzen.
+  Dort zählt die Gruppe nicht, und der Eintrag muss dem Besitzer des Ordners gehören; ein Nix-Store für mehrere
+  Nutzer, der seiner Baugruppe offensteht, enthält also Werkzeuge des Systems.
+- In der gehärteten Unit (`PrivateUsers=yes`) lassen sich fremde Gruppen nicht unterscheiden. Ein Ordner, der
+  einer solchen Gruppe offensteht, gilt als offen für den Nutzer, wenn dieser in irgendeiner fremden Gruppe ist.
+  Ein Ordner muss also root allein gehören, wie `/usr/local/bin` unter Debian 13. Steht er einer Gruppe wie
+  `staff` offen, zählen seine Programme nach `sudo chmod g-w /usr/local /usr/local/bin`.
+- Gesucht wird bei jedem Gebrauch eines Werkzeugs, nie einmal für die Lebenszeit des Hintergrunddienstes: Ein
+  Paket, das installiert wird, während er läuft, zählt beim nächsten Gebrauch, und ein Programm, dessen Ordner
+  inzwischen dem Konto offensteht, startet nicht mehr.
+- `gpg`, das die Signatur eines Herstellers prüft, folgt derselben Regel an seinen zwei Orten, `/usr/bin` und
+  `/usr/local/bin`.
+- Root kann jedes Programm ändern, für root gibt es also keines. Humanitl ist nicht dafür gemacht, als root zu
+  laufen; der Befund rät, es als eigener Nutzer zu starten.
+
+Nicht gelesen werden Zugriffslisten, die nicht Teil der Rechte sind: die von NFSv4 und die von macOS
+(`chmod +a`). Unter macOS zählt jede Gruppe als eine des Kontos, und die Programme, die Humanitl dort startet,
+haben feste Orte in Ordnern des Systems.
+
+Selbst gebaute Programme unter dem Heimverzeichnis, Linuxbrew und ein Nix-Store für einen einzelnen Nutzer,
+deren Ordner einem Nutzer gehören, enthalten keine Werkzeuge des Systems. Ein Pfad, den ein Mensch für ein
+Programm der Stufe „Eigener Kernel" setzt (`sandbox.qemu.*`), gilt, wie er dasteht; das Profil im Repository
+kann keinen setzen. Editor und App kommen aus dem eigenen Suchpfad des Menschen, wie in seiner Shell. Ein
+Werkzeug bekommt eine eigene Umgebung mit nur dem, was es braucht: `secret-tool` den Sitzungsbus, das
+Laufzeitverzeichnis und das Heimverzeichnis, `journalctl` (immer ohne Pager) und `pkexec` Terminal
+und Sprache neben der Session. `tar` startet kein weiteres Programm, denn das gzip packt Humanitl selbst aus.
+`xdg-open` sucht den Browser, den der Mensch gewählt hat; es bekommt die Umgebung des Menschen ohne die
+Variablen, die den Linker lenken, und den Suchpfad ohne die Ordner, die das Konto ändern kann. Ein Browser in
+`BROWSER` ist die eigene Wahl des Menschen, wie der Editor.
 
 Wer `update.check = true` in seiner `config.toml` stehen hatte, behält die tägliche Prüfung; nur
 die Vorgabe hat sich geändert. Bis die Einrichtung beim ersten Start die Frage einmal stellt

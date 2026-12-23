@@ -711,11 +711,40 @@ mod tests {
     use super::{BackendCheckId, ProbeMode, group};
     use crate::doctor::{CheckStatus, ProbeCache};
 
+    /// Die Startprobe des ersten Laufs (GitHub #346) startet kein `bwrap`,
+    /// das dieses Konto ändern kann; den Befund dazu nennt die Liste der
+    /// Backends.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_start_check_starts_no_bwrap_this_account_can_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let (paths, calls) = counting_programs(dir.path());
+        let bin = dir.path().join("bin");
+        let shim = bin.join("humanitl-shim");
+        let check = || {
+            super::start_check(
+                crate::backend::BWRAP_BACKEND,
+                &SandboxRef::default(),
+                &paths,
+                &shim,
+            )
+        };
+        humanitl_config::system_tool::stand_ins_out(&bin);
+        assert!(check().is_ok());
+        assert!(!calls.exists(), "{:?}", std::fs::read_to_string(&calls));
+
+        // Gegenprobe: Als Werkzeug des Systems wird es gefragt.
+        humanitl_config::system_tool::stand_ins_in(&bin);
+        let _ = check();
+        assert!(calls.exists());
+    }
+
     /// Ein Ordner mit `bwrap` und `humanitl-shim` im `PATH`, die jeden
     /// Aufruf in die Datei `calls` schreiben, und sonst keinem Programm.
     fn counting_programs(dir: &std::path::Path) -> (Paths, std::path::PathBuf) {
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
+        humanitl_config::system_tool::stand_ins_in(&bin);
         let calls = dir.join("calls");
         for name in ["bwrap", "humanitl-shim"] {
             crate::test_support::write_program(
@@ -821,12 +850,12 @@ mod tests {
     /// da und `admitted` ist `ok`.
     #[test]
     fn before_admission_the_probe_is_refused_and_starts_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let (paths, calls) = counting_programs(dir.path());
+        let (_temp, dir) = crate::test_support::real_tempdir();
+        let (paths, calls) = counting_programs(&dir);
         let sandbox = kernel_level();
-        let cache = ProbeCache::at(dir.path().join("doctor-probe.json"));
+        let cache = ProbeCache::at(dir.join("doctor-probe.json"));
         let mode = ProbeMode::Start {
-            shim: dir.path().join("bin").join("humanitl-shim"),
+            shim: dir.join("bin").join("humanitl-shim"),
         };
 
         let search = || group(crate::VM_BACKEND, &sandbox, &paths, &mode, &cache);
@@ -859,7 +888,7 @@ mod tests {
                 calls.lines().collect::<Vec<_>>(),
                 [format!(
                     "{} --help",
-                    dir.path().join("bin").join("bwrap").display()
+                    dir.join("bin").join("bwrap").display()
                 )],
                 "a process was started"
             );

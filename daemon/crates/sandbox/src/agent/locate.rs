@@ -310,6 +310,15 @@ const ELF64_HEADER_LEN: usize = 64;
 /// table of a universal Mach-O file with up to 16 entries of 32 bytes.
 const HEADER_READ_LEN: usize = 8 + 16 * 32;
 
+/// Whether the regular file at `path` is a native executable of this system.
+/// For a path only root can change: it is opened by its name.
+pub(crate) fn is_native_program(path: &Path) -> bool {
+    let mut header = Vec::with_capacity(HEADER_READ_LEN);
+    std::fs::File::open(path)
+        .and_then(|file| file.take(HEADER_READ_LEN as u64).read_to_end(&mut header))
+        .is_ok_and(|_| is_native_header(&header))
+}
+
 /// Whether these bytes start a native executable of this system: ELF on
 /// Linux, Mach-O on macOS (HUM-312).
 fn is_native_header(bytes: &[u8]) -> bool {

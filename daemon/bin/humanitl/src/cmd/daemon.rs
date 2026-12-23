@@ -48,6 +48,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use humanitl_config::system_tool::{NoTool, SystemTool, find_tool};
 use humanitl_core::diagnostics::codes;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_ipc::{PROTO_MAJOR, PROTO_MINOR, v1};
@@ -115,6 +116,19 @@ const SESSION_ENV_KEYS: &[&str] = &[
     "DBUS_SESSION_BUS_ADDRESS",
 ];
 
+/// Was `journalctl` von der Umgebung bekommt: die Sitzung, das Terminal für
+/// die Farben, Sprache und Zeitzone.
+const JOURNAL_ENV: &[&str] = &[
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "TERM",
+    "NO_COLOR",
+    "LANG",
+    "LC_ALL",
+    "LC_TIME",
+    "TZ",
+];
+
 /// Führt `humanitl daemon <cmd>` aus.
 ///
 /// # Errors
@@ -130,6 +144,7 @@ pub async fn run(ctx: &Context, cmd: &DaemonCmd) -> Result<u8, Failure> {
     if cfg!(target_os = "macos") {
         return launchd::run(ctx, cmd).await;
     }
+    refuse_root(cmd, humanitl_config::system_tool::runs_as_root())?;
     match cmd {
         DaemonCmd::Status => status(ctx).await,
         DaemonCmd::Install(args) => {
@@ -229,9 +244,9 @@ async fn install(ctx: &Context, args: &InstallArgs) -> Result<u8, Failure> {
     let daemon = exec_start(ctx, args, &current, &source, appimage)?;
     let contents = unit::render(&daemon, userns_restricted(ctx)).map_err(Failure::new)?;
     let path = unit::unit_path(&ctx.paths);
-    let systemctl = find_in_path(ctx, "systemctl");
+    let systemctl = systemctl_or_note(ctx);
     let names = [unit::UNIT_NAME];
-    let commands = planned_commands(args.no_start, systemctl.as_deref(), &names);
+    let commands = planned_commands(args.no_start, systemctl.as_ref(), &names);
 
     // Ohne Nutzersitzung nimmt systemd die Unit nicht an. Das steht vor dem
     // ersten Schreibzugriff fest, und der Befund nennt den einen Fix, der
@@ -259,7 +274,7 @@ async fn install(ctx: &Context, args: &InstallArgs) -> Result<u8, Failure> {
                 &headline(&path, None),
                 &contents,
                 args,
-                systemctl.as_deref(),
+                systemctl.as_ref(),
                 &names,
             );
         }
@@ -279,7 +294,7 @@ async fn install(ctx: &Context, args: &InstallArgs) -> Result<u8, Failure> {
             &headline(&path, Some(&plan)),
             &contents,
             args,
-            systemctl.as_deref(),
+            systemctl.as_ref(),
             &names,
         );
     }
@@ -296,7 +311,7 @@ async fn install(ctx: &Context, args: &InstallArgs) -> Result<u8, Failure> {
     // gescheiterten Neustart ([`restart_service`]).
     let enabled_before = unit::Enablement::read_for(&unit::unit_dir(&ctx.paths), &names);
     let finished = match unit::write(&path, &contents, &plan) {
-        Ok(()) => start(ctx, args, systemctl.as_deref(), &names, &written).await,
+        Ok(()) => start(ctx, args, systemctl.as_ref(), &names, &written).await,
         Err(diagnostic) => Err(Failure::new(diagnostic)),
     };
     // Scheitert es, ist die Unit zurückgenommen (`activate`) oder nie
@@ -306,13 +321,13 @@ async fn install(ctx: &Context, args: &InstallArgs) -> Result<u8, Failure> {
     let started = match finished {
         Ok(started) => started,
         Err(failure) => {
-            return Err(take_back(ctx, systemctl.as_deref(), staged.as_ref(), failure).await);
+            return Err(take_back(ctx, systemctl.as_ref(), staged.as_ref(), failure).await);
         }
     };
 
     let (restarted, ready) = settle(
         ctx,
-        systemctl.as_deref(),
+        systemctl.as_ref(),
         &started,
         &written,
         staged.as_ref(),
@@ -353,7 +368,7 @@ fn userns_restricted(ctx: &Context) -> bool {
 /// `/proc`.
 async fn take_back(
     ctx: &Context,
-    systemctl: Option<&Path>,
+    systemctl: Option<&SystemTool>,
     staged: Option<&Staged>,
     failure: Failure,
 ) -> Failure {
@@ -400,7 +415,7 @@ async fn take_back(
 /// `systemctl`) wird ohnehin nichts geräumt (HUM-077, Fallstricke).
 async fn settle(
     ctx: &Context,
-    systemctl: Option<&Path>,
+    systemctl: Option<&SystemTool>,
     started: &Started,
     written: &UnitOnDisk<'_>,
     staged: Option<&Staged>,
@@ -436,7 +451,7 @@ async fn settle(
 ///
 /// Geht die Frage nicht durch, bleibt sie offen, und offen heißt beim
 /// Aufräumen: Die Kopien bleiben.
-async fn main_pid(ctx: &Context, systemctl: &Path) -> running::MainPid {
+async fn main_pid(ctx: &Context, systemctl: &SystemTool) -> running::MainPid {
     let call = ["--user", "show", "-p", "MainPID", unit::UNIT_NAME];
     match systemctl_capture(ctx, systemctl, &call).await {
         Ok(output) => running::MainPid::parse(&output),
@@ -466,7 +481,7 @@ async fn main_pid(ctx: &Context, systemctl: &Path) -> running::MainPid {
 /// geantwortet hat.
 async fn restart_service(
     ctx: &Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     written: &UnitOnDisk<'_>,
     staged: Option<&Staged>,
     before: &Before<'_>,
@@ -744,7 +759,7 @@ fn report_refresh_skip(ctx: &Context, skip: &RefreshSkip) {
 async fn start(
     ctx: &Context,
     args: &InstallArgs,
-    systemctl: Option<&Path>,
+    systemctl: Option<&SystemTool>,
     names: &[&str],
     written: &UnitOnDisk<'_>,
 ) -> Result<Started, Failure> {
@@ -841,13 +856,13 @@ fn exec_start(
 }
 
 /// Die Aufrufe, die nach dem Schreiben folgen, als Text für die Ausgabe.
-fn planned_commands(no_start: bool, systemctl: Option<&Path>, names: &[&str]) -> Vec<String> {
+fn planned_commands(no_start: bool, systemctl: Option<&SystemTool>, names: &[&str]) -> Vec<String> {
     match (no_start, systemctl) {
         (false, Some(systemctl)) => vec![
-            format!("{} --user daemon-reload", systemctl.display()),
+            format!("{} --user daemon-reload", systemctl.path().display()),
             format!(
                 "{} --user enable --now {}",
-                systemctl.display(),
+                systemctl.path().display(),
                 names.join(" ")
             ),
         ],
@@ -1224,15 +1239,22 @@ fn logs(ctx: &Context, args: &LogsArgs) -> Result<u8, Failure> {
              to read a journal from",
         )));
     }
-    let Some(journalctl) = find_in_path(ctx, "journalctl") else {
-        return Err(Failure::new(no_journalctl(
-            "journalctl is not in PATH, and the journal of a user service is \
+    let journalctl = find_in_path(ctx, "journalctl").map_err(|none| {
+        let mut finding = no_journalctl(&format!(
+            "journalctl is not in PATH{}, and the journal of a user service is \
              only readable through it",
-        )));
-    };
+            none.note()
+        ));
+        if none.because_of_root() {
+            finding.fix = None;
+        }
+        Failure::new(finding)
+    })?;
 
-    let mut command = std::process::Command::new(journalctl);
-    command.args(["--user", "-u", unit::UNIT_NAME]);
+    // Kein Pager: Den startete `journalctl` über seinen Namen.
+    let mut command = journalctl.command();
+    super::hand_on(&mut command, &ctx.env, JOURNAL_ENV);
+    command.args(["--no-pager", "--user", "-u", unit::UNIT_NAME]);
     if let Some(lines) = args.lines {
         command.arg("-n").arg(lines.to_string());
     }
@@ -1252,11 +1274,12 @@ fn logs(ctx: &Context, args: &LogsArgs) -> Result<u8, Failure> {
 /// `daemon restart` unter Linux: `systemctl --user restart humanitld`
 /// (HUM-324; unter macOS `launchd::run`).
 async fn restart(ctx: &Context) -> Result<u8, Failure> {
-    let Some(systemctl) = find_in_path(ctx, "systemctl") else {
-        return Err(Failure::new(no_user_session(
-            "systemctl is not in PATH, so there is no systemd user service to restart",
-        )));
-    };
+    let systemctl = find_in_path(ctx, "systemctl").map_err(|none| {
+        Failure::new(no_user_session(&format!(
+            "systemctl is not in PATH{}, so there is no systemd user service to restart",
+            none.note()
+        )))
+    })?;
     systemctl_run(ctx, &systemctl, &["--user", "restart", unit::UNIT_NAME])
         .await
         .map_err(|why| {
@@ -1271,6 +1294,27 @@ async fn restart(ctx: &Context) -> Result<u8, Failure> {
         })?;
     ctx.render.line(&format!("restarted {}", unit::UNIT_NAME));
     Ok(EXIT_OK)
+}
+
+/// Als root gibt es keinen Hintergrunddienst des Menschen: Jedes
+/// Unterkommando außer `install --print`, das nur zeigt, endet vor dem ersten
+/// Schritt mit einem `DAEMON_010`, dessen einziger Ausweg das eigene Konto ist.
+/// Sonst stünde vorher eine Notiz über `systemctl`, danach ein Vorschlag wie
+/// `loginctl enable-linger`, der als root einen Dienst von root anlegte.
+fn refuse_root(cmd: &DaemonCmd, as_root: bool) -> Result<(), Failure> {
+    let shows_only = matches!(cmd, DaemonCmd::Install(args) if args.print);
+    if !as_root || shows_only {
+        return Ok(());
+    }
+    Err(Failure::new(
+        Diagnostic::builder(codes::DAEMON_010, Severity::Blocking)
+            .why(format!(
+                "{}: the background service belongs to the session of your own user, and root \
+                 has none",
+                humanitl_config::system_tool::AS_ROOT
+            ))
+            .build(),
+    ))
 }
 
 /// `DAEMON_010`: Es gibt keine Nutzersitzung, in der ein Nutzerdienst lebt.
@@ -1337,7 +1381,7 @@ fn no_bus(why: &str) -> bool {
 /// Review).
 async fn activate(
     ctx: &Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     names: &[&str],
     written: &UnitOnDisk<'_>,
     stop: &[&str],
@@ -1438,7 +1482,11 @@ async fn activate(
 /// dieser Lauf systemd neu laden lassen (`reload` mit dem `systemctl`), gleicht
 /// ein zweites `daemon-reload` dessen Bild wieder an; unter `--no-start` hat
 /// systemd nichts gelesen, und es bleibt dabei.
-async fn unit_taken_back(ctx: &Context, reload: Option<&Path>, written: &UnitOnDisk<'_>) -> String {
+async fn unit_taken_back(
+    ctx: &Context,
+    reload: Option<&SystemTool>,
+    written: &UnitOnDisk<'_>,
+) -> String {
     let UnitOnDisk { path, plan } = *written;
     let undone = match (plan, unit::rollback(path, plan)) {
         (unit::Written::Unchanged, _) => "nothing had been written".to_owned(),
@@ -1458,7 +1506,7 @@ async fn unit_taken_back(ctx: &Context, reload: Option<&Path>, written: &UnitOnD
 /// Ein `systemctl`-Aufruf mit Frist und ohne die Umgebung des Nutzers.
 ///
 /// `Ok(())` bei Exit 0, sonst ein Satz, der sagt, woran es lag.
-async fn systemctl_run(ctx: &Context, systemctl: &Path, args: &[&str]) -> Result<(), String> {
+async fn systemctl_run(ctx: &Context, systemctl: &SystemTool, args: &[&str]) -> Result<(), String> {
     systemctl_capture(ctx, systemctl, args).await.map(drop)
 }
 
@@ -1466,10 +1514,10 @@ async fn systemctl_run(ctx: &Context, systemctl: &Path, args: &[&str]) -> Result
 /// Ausgabe, oder ein Satz, warum es keine gibt.
 async fn systemctl_output(
     ctx: &Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     args: &[&str],
 ) -> Result<std::process::Output, String> {
-    let mut command = tokio::process::Command::new(systemctl);
+    let mut command = tokio::process::Command::new(systemctl.path());
     command.args(args).env_clear().kill_on_drop(true);
     for key in SESSION_ENV_KEYS {
         if let Some(value) = ctx.env.non_empty(key) {
@@ -1490,7 +1538,7 @@ async fn systemctl_output(
 /// `stdout` eines `systemctl`-Aufrufs, gleich mit welchem Exit; leer, wenn er
 /// nicht lief. Für `is-enabled`, das einen nicht aktivierten Stand mit Exit 1
 /// und dem Wort auf `stdout` meldet (HUM-217).
-async fn systemctl_stdout(ctx: &Context, systemctl: &Path, args: &[&str]) -> String {
+async fn systemctl_stdout(ctx: &Context, systemctl: &SystemTool, args: &[&str]) -> String {
     systemctl_output(ctx, systemctl, args)
         .await
         .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
@@ -1501,7 +1549,7 @@ async fn systemctl_stdout(ctx: &Context, systemctl: &Path, args: &[&str]) -> Str
 /// `systemctl --user show` (HUM-211).
 async fn systemctl_capture(
     ctx: &Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     args: &[&str],
 ) -> Result<String, String> {
     match systemctl_output(ctx, systemctl, args).await {
@@ -1582,7 +1630,7 @@ fn announce(
     headline: &str,
     contents: &str,
     args: &InstallArgs,
-    systemctl: Option<&Path>,
+    systemctl: Option<&SystemTool>,
     names: &[&str],
 ) {
     eprintln!("{headline}");
@@ -1598,7 +1646,7 @@ fn announce(
             eprintln!("no systemctl in PATH: nothing is started");
         }
         (false, false, Some(systemctl)) => {
-            let shown = systemctl.display();
+            let shown = systemctl.path().display();
             eprintln!("then: {shown} --user daemon-reload");
             eprintln!(
                 "then: {shown} --user enable --now {} (never with sudo)",
@@ -1733,14 +1781,23 @@ fn report(ctx: &Context, result: &InstallReport<'_>) {
     }
 }
 
-/// Sucht ein Programm im `PATH` der übergebenen Umgebung, nie in der des
-/// Prozesses.
-fn find_in_path(ctx: &Context, program: &str) -> Option<PathBuf> {
-    let path = ctx.env.non_empty("PATH")?;
-    path.split(':')
-        .filter(|dir| !dir.is_empty())
-        .map(|dir| Path::new(dir).join(program))
-        .find(|candidate| candidate.is_file())
+/// Sucht ein Werkzeug des Systems im `PATH` der übergebenen Umgebung, nie in
+/// der des Prozesses, nach der Regel von [`humanitl_config::system_tool`]:
+/// Diese Befehle nennt kein Mensch.
+fn find_in_path(ctx: &Context, program: &str) -> Result<SystemTool, NoTool> {
+    find_tool(ctx.env.non_empty("PATH").unwrap_or_default(), program)
+}
+
+/// `systemctl`, oder ein Hinweis, welches überging, weil dieses Konto es
+/// ändern kann.
+fn systemctl_or_note(ctx: &Context) -> Option<SystemTool> {
+    find_in_path(ctx, "systemctl")
+        .map_err(|none| {
+            if none.passed_over.is_some() {
+                ctx.render.note(&none.to_string());
+            }
+        })
+        .ok()
 }
 
 /// Ein Vorschlag, der beweisbar dieselben Wörter bleibt.
@@ -1816,8 +1873,8 @@ async fn is_active(ctx: &Context) -> Option<String> {
     if cfg!(target_os = "macos") {
         return launchd::is_active().await;
     }
-    let systemctl = find_in_path(ctx, "systemctl")?;
-    let mut command = tokio::process::Command::new(systemctl);
+    let systemctl = find_in_path(ctx, "systemctl").ok()?;
+    let mut command = tokio::process::Command::new(systemctl.path());
     command
         .args(["--user", "is-active", unit::UNIT_NAME])
         .env_clear()
@@ -1861,6 +1918,49 @@ pub fn check_proto(info: &v1::Info) -> Result<(), Failure> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    fn daemon_cmd(args: &[&str]) -> crate::cli::DaemonCmd {
+        use clap::Parser as _;
+        let cli =
+            crate::cli::Cli::try_parse_from(["humanitl", "daemon"].iter().chain(args)).unwrap();
+        match cli.cmd {
+            crate::cli::Cmd::Daemon { cmd } => cmd,
+            _ => panic!("not a daemon command"),
+        }
+    }
+
+    /// Als root endet jedes Unterkommando, das den Dienst anfasst, vor dem
+    /// ersten Schritt, und der einzige Ausweg ist das eigene Konto; nur
+    /// `install --print` zeigt weiter, was es täte.
+    #[test]
+    fn as_root_the_only_way_out_is_the_own_account() {
+        for args in [
+            &["status"][..],
+            &["install"],
+            &["install", "--no-start"],
+            &["logs"],
+            &["restart"],
+            &["uninstall"],
+            &["retire-if-idle"],
+        ] {
+            let refused = super::refuse_root(&daemon_cmd(args), true).unwrap_err();
+            let finding = refused.diagnostic;
+            assert_eq!(finding.code, super::codes::DAEMON_010, "{args:?}");
+            assert!(
+                finding
+                    .why
+                    .starts_with(humanitl_config::system_tool::AS_ROOT),
+                "{args:?}: {}",
+                finding.why
+            );
+            assert_eq!(finding.fix, None, "{args:?}");
+            assert!(
+                super::refuse_root(&daemon_cmd(args), false).is_ok(),
+                "{args:?}"
+            );
+        }
+        assert!(super::refuse_root(&daemon_cmd(&["install", "--print"]), true).is_ok());
+    }
 
     #[test]
     fn the_appimage_path_is_recorded_for_the_daemon_only() {

@@ -267,7 +267,7 @@ impl Launcher {
         Self {
             backend: BwrapBackend::unchecked(
                 self.backend.program(),
-                self.backend.version(),
+                self.version(),
                 Paths::new(env),
             ),
             options: self.options,
@@ -275,7 +275,7 @@ impl Launcher {
     }
 
     fn version(&self) -> Version {
-        self.backend.version()
+        self.backend.version().expect("a found backend")
     }
 
     fn program(&self) -> &Path {
@@ -2019,4 +2019,86 @@ fn a_clone_is_no_disposable_layer_for_bwrap() {
         .expect_err("a clone under bwrap");
     assert_eq!(err.code.as_str(), "SANDBOX_030");
     assert!(err.why.contains("not the clone"), "{}", err.why);
+}
+
+/// The plan of the fallback names bwrap without its place. It is for display
+/// only: a launch says what is missing and starts nothing.
+#[test]
+fn a_plan_without_a_found_bwrap_is_for_display_only() {
+    let fx = fixture();
+    let env = fx.paths.env().clone().with("PATH", "/nonexistent");
+    let backend = BwrapBackend::fallback(humanitl_config::Paths::new(env));
+    let plan = backend
+        .plan(&PlanRequest::new(
+            &profile("default"),
+            &fx.context(&["true"]),
+            &LaunchOptions::default(),
+        ))
+        .expect("the plan builds");
+    let err = backend.launch(&plan).expect_err("nothing was found");
+    assert_eq!(err.code.as_str(), "SANDBOX_001");
+    assert!(err.why.contains("/nonexistent"), "{}", err.why);
+}
+
+/// Without any bwrap a working copy is refused for that reason, with the step
+/// that brings one. No version is named, for none was measured.
+#[test]
+fn a_working_copy_without_any_bwrap_says_that_there_is_none() {
+    let fx = fixture();
+    let env = fx.paths.env().clone().with("PATH", "/nonexistent");
+    let paths = humanitl_config::Paths::new(env);
+    let missing = BwrapBackend::detect(paths.clone()).expect_err("no bwrap there");
+    let fallback = BwrapBackend::fallback(paths);
+    assert_eq!(fallback.version(), None);
+    assert_eq!(fallback.tool_version(), "");
+    let (profile, session, options) = (
+        profile("default"),
+        fx.context(&["true"]),
+        LaunchOptions::default(),
+    );
+    let request = PlanRequest::new(&profile, &session, &options);
+    let err = fallback
+        .clone()
+        .because(&missing)
+        .disposable_support(&request)
+        .expect_err("no bwrap there");
+    assert_eq!(err.code.as_str(), "SANDBOX_001");
+    assert_eq!(err.fix, missing.fix);
+    assert!(err.fix.is_some());
+    let bare = fallback.disposable_support(&request).expect_err("unasked");
+    assert_eq!(bare.code.as_str(), "SANDBOX_001");
+    for why in [&err.why, &bare.why] {
+        assert!(!why.contains("0.8.0"), "{why}");
+    }
+}
+
+/// Where the bwrap found is too old for a working copy, the finding names the
+/// one the search passed over before it.
+#[test]
+fn an_old_bwrap_names_the_one_that_was_passed_over() {
+    let fx = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let [first, second] = ["first", "second"].map(|name| {
+        let folder = dir.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        write_executable(&folder.join("bwrap"), "#!/bin/sh\necho bubblewrap 0.10.0\n");
+        folder
+    });
+    humanitl_config::system_tool::stand_ins_in(&second);
+    let search = std::env::join_paths([&first, &second]).unwrap();
+    let env = fx
+        .paths
+        .env()
+        .clone()
+        .with("PATH", search.to_str().unwrap());
+    let backend = BwrapBackend::detect(humanitl_config::Paths::new(env)).expect("the second one");
+    let layer = layer(&fx);
+    let err = Launcher::from(backend)
+        .with_overlay(layer.dirs())
+        .plan(&profile("default"), &fx.context(&["true"]))
+        .expect_err("0.10 has no --overlay");
+    assert_eq!(err.code.as_str(), "SANDBOX_030");
+    let place = first.join("bwrap").display().to_string();
+    assert!(err.why.contains(&place), "{}", err.why);
+    assert!(err.why.contains("passed over"), "{}", err.why);
 }

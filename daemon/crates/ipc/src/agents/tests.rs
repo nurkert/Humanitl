@@ -42,7 +42,9 @@ fn fake_keyring(paths: &Paths, dir: &Path) -> CredentialKeys {
         ),
     );
     CredentialKeys::new(
-        humanitl_config::secret::KeyStore::for_paths(paths).with_secret_tool(Some(script)),
+        humanitl_config::secret::KeyStore::for_paths(paths).with_secret_tool(Some(
+            humanitl_config::system_tool::SystemTool::stand_in(script),
+        )),
     )
 }
 

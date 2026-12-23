@@ -1,6 +1,6 @@
 ---
 source: cli.md
-source-sha256: 96962d32ac78177619e89c1f5a595b1a4cb56cc2c9be651afe07fc92418259fb
+source-sha256: 7961ca87fea4fb992b13bd9a7226afc5b10a9eeb4df5c4ea79699ebd1ef7a5fb
 lang: de
 ---
 # Die Kommandozeile
@@ -1404,7 +1404,7 @@ Unter macOS gibt es kein Journal: Der Befehl liest
 `~/Library/Logs/Humanitl/humanitld.log`, mit `-f` wie `tail -f`, und eine fehlende
 Datei endet mit `DAEMON_008`. Der Rest dieses Abschnitts betrifft Linux.
 
-Der Befehl startet `journalctl --user -u humanitld.service` als Kind und gibt ihm
+Der Befehl startet `journalctl --no-pager --user -u humanitld.service` als Kind und gibt ihm
 sein eigenes Terminal. `-n N` und `-f` werden unverändert weitergegeben. Endet
 `journalctl` mit 0, endet der Befehl mit 0, sonst mit 1: Eine 2 oder 4 von
 `journalctl` hieße hier „Hintergrunddienst nicht erreichbar" oder „Sicherheitsverletzung",

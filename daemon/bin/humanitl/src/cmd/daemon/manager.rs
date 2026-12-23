@@ -29,6 +29,7 @@
 
 use std::path::{Path, PathBuf};
 
+use humanitl_config::system_tool::SystemTool;
 use humanitl_core::diagnostics::codes;
 use humanitl_core::{Diagnostic, Severity};
 
@@ -49,7 +50,11 @@ pub(super) struct ManagerEnablement {
 
 impl ManagerEnablement {
     /// Fragt systemd nach dem Stand jeder Unit, bevor `enable` etwas anlegt.
-    pub(super) async fn read(ctx: &crate::cmd::Context, systemctl: &Path, names: &[&str]) -> Self {
+    pub(super) async fn read(
+        ctx: &crate::cmd::Context,
+        systemctl: &SystemTool,
+        names: &[&str],
+    ) -> Self {
         let mut before = Vec::with_capacity(names.len());
         for name in names {
             let output = systemctl_stdout(ctx, systemctl, &["--user", "is-enabled", name]).await;
@@ -94,7 +99,7 @@ impl ManagerEnablement {
     pub(super) async fn undo(
         &self,
         ctx: &crate::cmd::Context,
-        systemctl: &Path,
+        systemctl: &SystemTool,
     ) -> Result<(), String> {
         let names = self.not_enabled_before();
         if names.is_empty() {
@@ -192,7 +197,7 @@ pub(super) enum Elsewhere {
 /// Wo systemd die Unit stattdessen sieht ([`Elsewhere`]).
 pub(super) async fn check_loaded_from(
     ctx: &crate::cmd::Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     path: &Path,
 ) -> Result<(), Elsewhere> {
     let call = ["--user", "show", "-p", "FragmentPath", unit::UNIT_NAME];
@@ -223,7 +228,7 @@ pub(super) async fn check_loaded_from(
 /// oder [`Elsewhere::Silent`], wenn es das nicht sagt.
 pub(super) async fn check_searched(
     ctx: &crate::cmd::Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     path: &Path,
 ) -> Result<(), Elsewhere> {
     let Some(dir) = path.parent() else {

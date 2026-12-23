@@ -830,7 +830,7 @@ show_plan() {
   if [ "$method" = tarball ] && [ "$(id -u)" = 0 ]; then
     say ""
     warn "running as root: the archive goes to $prefix and would serve root, not you."
-    warn "Better run this as your own user; as root, call it by its full path $prefix/bin/humanitl."
+    warn "Do not run Humanitl as root; start it as your own user, and this script too."
   fi
   say ""
   if [ -n "$sudo" ]; then
@@ -877,7 +877,7 @@ after_install() {
     fi
   fi
   if [ "$(id -u)" = 0 ]; then
-    say "Running as root: set up the service as your own user, not as root:"
+    say "Do not run Humanitl as root; start it as your own user:"
     say "  humanitl daemon install"
     say "  humanitl sandbox check"
     return 0

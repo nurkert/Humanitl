@@ -38,17 +38,19 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use humanitl_config::host_program::{HostProgram, Writable};
+use humanitl_config::system_tool::{NoTool, SystemTool, find_tool};
 use humanitl_config::{Env, Paths};
 use rustix::fs::{Access, access};
 
 use super::{
-    AgentFacts, BwrapFacts, CommandRun, DaemonFacts, DiskFacts, LlmFacts, MachineFacts, Reading,
-    RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine, SystemdFacts, TrayFacts,
-    UnitHardening, UsernsFacts,
+    AgentFacts, AgentVersion, BwrapFacts, CommandRun, DaemonFacts, DiskFacts, LlmFacts,
+    MachineFacts, Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine,
+    SystemdFacts, TrayFacts, UnitHardening, UsernsFacts,
 };
 use crate::agent::SandboxView;
 use crate::agent::locate;
-use crate::bwrap::{BwrapBackend, Version};
+use crate::bwrap::Version;
 
 /// Wie lange ein einzelner Aufruf des Doctors höchstens laufen darf.
 ///
@@ -89,9 +91,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(10);
 /// und sie haben in einem Programm nichts zu suchen, das der Doctor startet.
 /// Nicht die leere Umgebung: `systemctl --user` findet ohne
 /// `$XDG_RUNTIME_DIR` und `$DBUS_SESSION_BUS_ADDRESS` den Bus der Sitzung
-/// nicht und antwortet „Failed to connect to user scope bus", und das
-/// Startskript von `OpenCode` bricht ohne `$HOME` mit `unbound variable` ab —
-/// beides sah nach einer kaputten Maschine aus, war aber der Doctor.
+/// nicht und antwortet „Failed to connect to user scope bus". Das sah nach
+/// einer kaputten Maschine aus, war aber der Doctor.
 ///
 /// Die drei Lader-Variablen (`LD_PRELOAD`, `LD_AUDIT`, `LD_LIBRARY_PATH`)
 /// stehen mit Absicht nicht darunter (`humanitl_config::is_loader_key`).
@@ -106,7 +107,8 @@ const SESSION_ENV_KEYS: &[&str] = &[
 /// (GitHub #204).
 ///
 /// Die Probe der Version läuft, ohne dass jemand in diesem Augenblick darum
-/// bittet: Die Einrichtung der App fragt `Doctor` von sich aus. Ob ein
+/// bittet: Die Einrichtung der App fragt `Doctor` von sich aus. Gestartet wird
+/// nur ein Programm des Systems ([`Probe::agent_version`]). Ob ein
 /// fremdes Programm dabei ins Netz geht, entscheidet Humanitl nicht; es setzt
 /// nur die Schalter, die die Adapter ohnehin für eine Session setzen und die
 /// die Hersteller dokumentieren (`docs/guides/agent-profiles.md`): keine
@@ -125,7 +127,7 @@ static AGENT_VERSION_ENV: std::sync::LazyLock<Vec<(&'static str, &'static str)>>
 /// Mit welcher Umgebung ein Aufruf startet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RunEnv {
-    /// Keine einzige Variable, wie in [`BwrapBackend::scrubbed_command`].
+    /// Keine einzige Variable, wie in [`crate::BwrapBackend::scrubbed_command`].
     ///
     /// Für jeden Start von `bwrap`. `bwrap` bleibt als PID 1 des Namensraums
     /// stehen, und `/proc/1/environ` zeigte sonst die Umgebung des Nutzers
@@ -134,14 +136,11 @@ enum RunEnv {
     Empty,
     /// Die wenigen Variablen aus [`SESSION_ENV_KEYS`].
     Session,
-    /// Wie [`RunEnv::Session`], dazu [`AGENT_VERSION_ENV`]: für
-    /// `<agent> --version` (GitHub #204).
-    AgentVersion,
 }
 
 /// Die Argumente der Namensraum-Probe.
 ///
-/// Wortgleich mit [`BwrapBackend::probe_user_namespaces`], und mit Absicht
+/// Wortgleich mit [`crate::BwrapBackend::probe_user_namespaces`], und mit Absicht
 /// nicht dieselbe Funktion: Die dortige Probe hat keine Frist und wertet nur
 /// die bekannten Fehlerbilder als Befund, weil dort gleich darauf ein echter
 /// Start folgt. Der Doctor braucht das rohe Ergebnis samt Frist, um zwischen
@@ -318,8 +317,8 @@ impl<'a> Probe<'a> {
     /// einer Frist bleibt und nicht unter vieren.
     #[must_use]
     pub fn collect(&self, daemon: DaemonFacts, llm: LlmFacts) -> MachineFacts {
-        let bwrap_program = BwrapBackend::find_program(self.env).ok();
-        let systemctl = self.find_executable("systemctl");
+        let bwrap_program = find_tool(self.path(), "bwrap");
+        let systemctl = find_tool(self.path(), "systemctl");
         let agent_command = self
             .agent_command
             .clone()
@@ -357,27 +356,26 @@ impl<'a> Probe<'a> {
                 let version = scope.spawn(|| {
                     bwrap_program
                         .as_ref()
+                        .ok()
                         .map(|program| self.run(program, &["--version"], RunEnv::Empty))
                 });
                 let userns = scope.spawn(|| {
                     bwrap_program
                         .as_ref()
+                        .ok()
                         .map(|program| self.run(program, USERNS_ARGS, RunEnv::Empty))
                 });
-                let systemd = scope.spawn(|| {
-                    systemctl.as_ref().map(|program| {
-                        self.run(program, &["--user", "is-system-running"], RunEnv::Session)
-                    })
-                });
-                let unit = scope.spawn(|| {
-                    systemctl
-                        .as_ref()
-                        .map(|program| self.run(program, UNIT_HARDENING_ARGS, RunEnv::Session))
-                });
+                // Beide Fragen an dasselbe gefundene `systemctl`.
+                let ask = |args: &[&str]| {
+                    let program = systemctl.as_ref().ok()?;
+                    Some(self.run(program, args, RunEnv::Session))
+                };
+                let systemd = scope.spawn(move || ask(&["--user", "is-system-running"]));
+                let unit = scope.spawn(move || ask(UNIT_HARDENING_ARGS));
                 let agent = scope.spawn(|| {
                     agent_program
                         .as_ref()
-                        .map(|program| self.run(program, &["--version"], RunEnv::AgentVersion))
+                        .map(|program| self.agent_version(program))
                 });
                 (
                     version.join().ok().flatten(),
@@ -396,7 +394,7 @@ impl<'a> Probe<'a> {
 
         MachineFacts {
             platform: self.platform(),
-            bwrap: bwrap_facts(bwrap_program.as_deref(), bwrap_version, self.path()),
+            bwrap: bwrap_facts(bwrap_program, bwrap_version, self.path()),
             userns: UsernsFacts {
                 probe: reading(userns_probe),
                 apparmor_restrict,
@@ -411,6 +409,7 @@ impl<'a> Probe<'a> {
             systemd_user: SystemdFacts {
                 state: reading(systemd_state),
                 searched: self.path().to_owned(),
+                passed_over: systemctl.err().and_then(|none| none.passed_over),
                 hardening: self.hardening(restricted, unit.and_then(Result::ok)),
             },
             daemon,
@@ -752,13 +751,47 @@ impl<'a> Probe<'a> {
     /// Startet ein Programm mit leerer Umgebung und einer Frist.
     ///
     /// Wie viel von der Umgebung mitgeht, sagt `env` ([`RunEnv`]): `bwrap`
-    /// bekommt nichts, `systemctl --user` und der Agent die vier Variablen
-    /// aus [`SESSION_ENV_KEYS`], ohne die sie ihre eigene Sitzung nicht
-    /// finden. Ausgabe und Fehlerausgabe landen in je einem `memfd`, damit
-    /// kein voller Pipe-Puffer den Aufruf anhalten kann.
-    fn run(&self, program: &Path, args: &[&str], env: RunEnv) -> Result<CommandRun, String> {
-        let words: Vec<String> = std::iter::once(program.to_string_lossy().into_owned())
-            .chain(args.iter().map(|arg| (*arg).to_owned()))
+    /// bekommt nichts, `systemctl --user` die vier Variablen aus
+    /// [`SESSION_ENV_KEYS`], ohne die es seine Sitzung nicht findet. Ausgabe und
+    /// Fehlerausgabe landen in je einem `memfd`, damit kein voller
+    /// Pipe-Puffer den Aufruf anhalten kann.
+    fn run(&self, program: &SystemTool, args: &[&str], env: RunEnv) -> Result<CommandRun, String> {
+        let mut command = program.command();
+        command.args(args);
+        if env != RunEnv::Empty {
+            for key in SESSION_ENV_KEYS {
+                if let Some(value) = self.env.non_empty(key) {
+                    command.env(key, value);
+                }
+            }
+        }
+        self.run_command(command)
+    }
+
+    /// Die Fassung des Agenten unter `program`: aus seinen Dateien, sonst
+    /// von ihm selbst, wenn nur root es ändern kann ([`HostProgram`]), sonst
+    /// unbekannt.
+    ///
+    /// Die Probe kennt die Ordner, in die eine Sitzung schreibt, nicht alle
+    /// ([`Writable::Unknown`]). Gefragt wird nur ein natives Programm: Ein
+    /// Skript startet weitere, über die diese Regel nichts sagt.
+    fn agent_version(&self, program: &Path) -> AgentVersion {
+        if let Some(version) = crate::agent::node::version_in_files(program) {
+            return AgentVersion::Known(version);
+        }
+        let Some(program) = HostProgram::at(program, Writable::Unknown)
+            .filter(|program| locate::is_native_program(program.path()))
+        else {
+            return AgentVersion::NotChecked;
+        };
+        answered(self.run_command(version_call(&program)))
+    }
+
+    /// Startet `command`, wie er ist, mit einer Frist.
+    fn run_command(&self, mut command: Command) -> Result<CommandRun, String> {
+        let words: Vec<String> = std::iter::once(command.get_program())
+            .chain(command.get_args())
+            .map(|word| word.to_string_lossy().into_owned())
             .collect();
 
         let (Ok(mut out), Ok(mut err)) = (scratch_file(), scratch_file()) else {
@@ -768,18 +801,6 @@ impl<'a> Probe<'a> {
             return Err("the output file could not be duplicated".to_owned());
         };
 
-        let mut command = Command::new(program);
-        command.args(args).env_clear();
-        if env != RunEnv::Empty {
-            for key in SESSION_ENV_KEYS {
-                if let Some(value) = self.env.non_empty(key) {
-                    command.env(key, value);
-                }
-            }
-        }
-        if env == RunEnv::AgentVersion {
-            command.envs(AGENT_VERSION_ENV.iter().copied());
-        }
         let mut child = match command
             .stdin(Stdio::null())
             .stdout(Stdio::from(out_handle))
@@ -899,16 +920,19 @@ fn install_command(adapter: &str) -> String {
 
 /// Die Tatsachen über `bwrap` aus Fund und Fassungsabfrage.
 fn bwrap_facts(
-    program: Option<&Path>,
+    program: Result<SystemTool, NoTool>,
     version: Option<Result<CommandRun, String>>,
     searched: &str,
 ) -> BwrapFacts {
-    let Some(program) = program else {
-        return BwrapFacts::Missing {
-            searched: searched.to_owned(),
-        };
+    let (program, passed_over) = match program {
+        Ok(program) => (program.path().to_path_buf(), program.passed_over().cloned()),
+        Err(none) => {
+            return BwrapFacts::Missing {
+                searched: searched.to_owned(),
+                passed_over: none.passed_over,
+            };
+        }
     };
-    let program = program.to_path_buf();
     let run = match version {
         Some(Ok(run)) => run,
         Some(Err(error)) => return BwrapFacts::Unreadable { program, error },
@@ -926,7 +950,11 @@ fn bwrap_facts(
         };
     }
     match parse_version(&run.stdout) {
-        Ok(version) => BwrapFacts::Found { program, version },
+        Ok(version) => BwrapFacts::Found {
+            program,
+            version,
+            passed_over,
+        },
         Err(error) => BwrapFacts::Unreadable { program, error },
     }
 }
@@ -973,7 +1001,7 @@ fn agent_facts(
     adapter: &str,
     command: &str,
     program: Option<&Path>,
-    version: Option<Result<CommandRun, String>>,
+    version: Option<AgentVersion>,
     searched: &str,
     host_search: Option<&locate::Search>,
     host_path: &str,
@@ -1002,28 +1030,40 @@ fn agent_facts(
             install: install_command(adapter),
         };
     };
-    let version = match version {
-        None => Reading::Absent,
-        Some(Err(error)) => Reading::Unreadable(error),
-        Some(Ok(run)) if run.outcome.is_success() && !run.stdout.is_empty() => Reading::Found(
-            run.stdout
-                .lines()
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_owned(),
-        ),
-        Some(Ok(run)) => Reading::Unreadable(format!(
-            "{}: {}",
-            run.outcome.describe(),
-            run.first_message()
-        )),
-    };
     AgentFacts::Found {
         adapter: adapter.to_owned(),
         command: command.to_owned(),
         program: program.to_path_buf(),
-        version,
+        version: version.unwrap_or(AgentVersion::NotChecked),
+    }
+}
+
+/// `<agent> --version`: nichts von diesem Prozess in der Umgebung, nur die
+/// Schalter aus [`AGENT_VERSION_ENV`]. `HOME` und `PATH` gehören nicht dazu;
+/// für die Antwort braucht ein Agent sie nicht.
+fn version_call(program: &HostProgram) -> Command {
+    let mut command = program.command();
+    command
+        .arg("--version")
+        .envs(AGENT_VERSION_ENV.iter().copied());
+    command
+}
+
+/// Was `<agent> --version` geantwortet hat: seine erste Zeile.
+fn answered(run: Result<CommandRun, String>) -> AgentVersion {
+    let run = match run {
+        Ok(run) => run,
+        Err(error) => return AgentVersion::Unreadable(error),
+    };
+    match run.stdout.lines().next().map(str::trim) {
+        Some(version) if run.outcome.is_success() && !version.is_empty() => {
+            AgentVersion::Known(version.to_owned())
+        }
+        _ => AgentVersion::Unreadable(format!(
+            "{}: {}",
+            run.outcome.describe(),
+            run.first_message()
+        )),
     }
 }
 
@@ -1063,7 +1103,10 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     use super::super::RuntimeDirFacts;
     use super::super::{BwrapFacts, DaemonFacts, LlmFacts, Reading, SeccompLine, UnitHardening};
-    use super::{DEFAULT_PATH, Probe, is_nvidia_module, parse_version, unit_hardening};
+    use super::{
+        AgentVersion, DEFAULT_PATH, HostProgram, Probe, Writable, is_nvidia_module, parse_version,
+        unit_hardening,
+    };
     use crate::bwrap::{BwrapBackend, Version};
 
     /// Die Unit gegen den Schalter, in beiden Richtungen (GitHub #343). Der
@@ -1128,6 +1171,7 @@ mod tests {
     fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
         crate::test_support::write_program(&path, &format!("#!/bin/sh\n{body}\n"));
+        humanitl_config::system_tool::stand_ins_in(dir);
         path
     }
 
@@ -1152,17 +1196,52 @@ mod tests {
 
     #[test]
     fn a_fake_bwrap_in_path_is_found_and_its_version_read() {
-        let dir = tempfile::tempdir().unwrap();
-        script(dir.path(), "bwrap", "echo 'bubblewrap 0.9.1'");
-        let env = env_with(&[("PATH", &dir.path().display().to_string())]);
+        let (_temp, dir) = crate::test_support::real_tempdir();
+        script(&dir, "bwrap", "echo 'bubblewrap 0.9.1'");
+        let env = env_with(&[("PATH", &dir.display().to_string())]);
         let (daemon, llm) = nothing();
         let facts = probe(&env).collect(daemon, llm);
 
-        let BwrapFacts::Found { version, program } = facts.bwrap else {
+        let BwrapFacts::Found {
+            version, program, ..
+        } = facts.bwrap
+        else {
             panic!("a fake bwrap in PATH must be found: {:?}", facts.bwrap);
         };
         assert_eq!(version, Version(0, 9, 1));
-        assert_eq!(program, dir.path().join("bwrap"));
+        assert_eq!(program, dir.join("bwrap"));
+    }
+
+    /// Keine der Fragen des Doctors geht an ein Programm, das dieses Konto
+    /// ändern kann, auch nicht die nach der geladenen Unit.
+    #[test]
+    fn no_question_starts_a_program_this_account_can_change() {
+        let (_temp, dir) = crate::test_support::real_tempdir();
+        let asked = dir.join("asked");
+        for name in ["bwrap", "systemctl"] {
+            crate::test_support::write_program(
+                &dir.join(name),
+                &format!("#!/bin/sh\necho \"$0 $*\" >> '{}'\n", asked.display()),
+            );
+        }
+        let env = env_with(&[("PATH", &dir.display().to_string())]);
+        let (daemon, llm) = nothing();
+        let facts = probe(&env).collect(daemon, llm);
+        assert!(!asked.exists(), "{:?}", std::fs::read_to_string(&asked));
+        assert_eq!(
+            facts.systemd_user.passed_over.map(|over| over.program),
+            Some(dir.join("systemctl"))
+        );
+        assert_eq!(facts.systemd_user.hardening, UnitHardening::Usual);
+
+        // Gegenprobe: Als Werkzeug des Systems bekommt es beide Fragen.
+        humanitl_config::system_tool::stand_ins_in(&dir);
+        let (daemon, llm) = nothing();
+        let _ = probe(&env).collect(daemon, llm);
+        let calls = std::fs::read_to_string(&asked).unwrap();
+        for question in ["is-system-running", "humanitld.service"] {
+            assert!(calls.contains(question), "{question}: {calls}");
+        }
     }
 
     #[test]
@@ -1190,7 +1269,8 @@ mod tests {
         assert_eq!(
             facts.bwrap,
             BwrapFacts::Missing {
-                searched: "/does/not/exist".to_owned()
+                searched: "/does/not/exist".to_owned(),
+                passed_over: None,
             }
         );
     }
@@ -1209,7 +1289,7 @@ mod tests {
         let BwrapFacts::Found { program, .. } = facts.bwrap else {
             panic!("both sides must find the same bwrap");
         };
-        assert_eq!(program, found);
+        assert_eq!(program, found.path());
         assert!(DEFAULT_PATH.contains("/usr/bin"), "{DEFAULT_PATH}");
     }
 
@@ -1417,11 +1497,11 @@ mod tests {
     }
 
     #[test]
-    fn the_agent_and_systemctl_see_the_four_variables_of_their_own_session() {
+    fn systemctl_sees_the_four_variables_of_its_own_session() {
         let dir = tempfile::tempdir().unwrap();
         script(
             dir.path(),
-            "my-agent",
+            "systemctl",
             "echo \"HOME=[${HOME:-}] BUS=[${DBUS_SESSION_BUS_ADDRESS:-}] \
              PRELOAD=[${LD_PRELOAD:-}]\"",
         );
@@ -1429,18 +1509,12 @@ mod tests {
             ("PATH", &dir.path().display().to_string()),
             ("HOME", "/home/u"),
             ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/4242/bus"),
-            ("LD_PRELOAD", "/tmp/evil.so"),
+            ("LD_PRELOAD", "/tmp/other.so"),
         ]);
         let (daemon, llm) = nothing();
-        let facts = probe(&env)
-            .with_agent("opencode", Some("my-agent".to_owned()))
-            .collect(daemon, llm);
-        let super::AgentFacts::Found { version, .. } = facts.agent else {
-            panic!("the fake agent must be found: {:?}", facts.agent);
-        };
-        let Reading::Found(line) = version else {
-            panic!("the agent answered: {version:?}");
-        };
+        let facts = probe(&env).collect(daemon, llm);
+        let run = facts.systemd_user.state.found().expect("the call ran");
+        let line = &run.stdout;
         assert!(line.contains("HOME=[/home/u]"), "{line}");
         assert!(
             line.contains("BUS=[unix:path=/run/user/4242/bus]"),
@@ -1491,28 +1565,95 @@ mod tests {
         );
     }
 
+    /// Die Antwort eines gefragten Agenten: ihre erste Zeile, und nur aus
+    /// einem Lauf, der gelang und lesbar schrieb.
     #[test]
-    fn an_agent_whose_version_is_not_utf8_is_unreadable() {
+    fn the_answer_of_an_agent_is_its_first_line_or_unreadable() {
         let dir = tempfile::tempdir().unwrap();
         let raw = dir.path().join("answer.bin");
         std::fs::write(&raw, b"\xff1.2.3\n").unwrap();
-        script(
-            dir.path(),
-            "my-agent",
-            &format!("/bin/cat {}", raw.display()),
+        let env = env_with(&[]);
+        let answer = |body: &str| {
+            let program = script(dir.path(), "my-agent", body);
+            super::answered(probe(&env).run(
+                &humanitl_config::system_tool::SystemTool::stand_in(program),
+                &["--version"],
+                super::RunEnv::Empty,
+            ))
+        };
+        assert_eq!(
+            answer("echo 1.2.3; echo more"),
+            AgentVersion::Known("1.2.3".to_owned())
         );
-        let env = env_with(&[("PATH", &dir.path().display().to_string())]);
-        let (daemon, llm) = nothing();
-        let facts = probe(&env)
-            .with_agent("opencode", Some("my-agent".to_owned()))
-            .collect(daemon, llm);
-        let super::AgentFacts::Found { version, .. } = facts.agent else {
-            panic!("the fake agent must be found: {:?}", facts.agent);
-        };
-        let Reading::Unreadable(error) = version else {
-            panic!("bytes that are not UTF-8 were not read: {version:?}");
-        };
-        assert!(error.contains("not valid UTF-8"), "{error}");
+        for (body, why) in [
+            (format!("/bin/cat {}", raw.display()), "not valid UTF-8"),
+            ("echo 1.2.3; exit 3".to_owned(), "3"),
+            ("exit 0".to_owned(), ""),
+        ] {
+            let AgentVersion::Unreadable(error) = answer(&body) else {
+                panic!("{body} names no version");
+            };
+            assert!(error.contains(why), "{error}");
+        }
+    }
+
+    /// Eine Fassung kommt aus den Dateien des Agenten, ohne dass etwas
+    /// startet; ein Programm, das jemand anderes als root ändern kann, wird
+    /// nie gefragt, und eines des Systems nur, wenn es nativ ist.
+    #[test]
+    fn a_version_is_read_from_files_or_asked_of_the_system_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("ran");
+        let body = format!(": > '{}'\necho 9.9.9", mark.display());
+        let env = env_with(&[]);
+        let version = |path: &std::path::Path| probe(&env).agent_version(path);
+
+        let own = script(dir.path(), "my-agent", &body);
+        assert_eq!(version(&own), AgentVersion::NotChecked);
+
+        // Ein Installationsprogramm mit einer Datei je Fassung.
+        let versions = dir.path().join("versions");
+        std::fs::create_dir_all(&versions).unwrap();
+        script(&versions, "2.1.90", &body);
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink("versions/2.1.90", &link).unwrap();
+        assert_eq!(version(&link), AgentVersion::Known("2.1.90".to_owned()));
+
+        // Ein npm-Paket, dessen Datei keine ist, die sich lesen lässt.
+        let package = dir.path().join("node_modules/agent");
+        std::fs::create_dir_all(&package).unwrap();
+        let cli = script(&package, "cli.js", &body);
+        let json = package.join("package.json");
+        std::fs::write(&json, r#"{"version":"3.2.1"}"#).unwrap();
+        assert_eq!(version(&cli), AgentVersion::Known("3.2.1".to_owned()));
+        std::fs::write(&json, r#"{"version":"3.2.1\nand more"}"#).unwrap();
+        assert_eq!(version(&cli), AgentVersion::NotChecked);
+        std::fs::write(&json, vec![b' '; 2 * 1024 * 1024]).unwrap();
+        assert_eq!(version(&cli), AgentVersion::NotChecked);
+        let other = dir.path().join("other.json");
+        std::fs::write(&other, r#"{"version":"3.2.1"}"#).unwrap();
+        std::fs::remove_file(&json).unwrap();
+        std::os::unix::fs::symlink(&other, &json).unwrap();
+        assert_eq!(version(&cli), AgentVersion::NotChecked, "a link");
+        std::fs::remove_file(&json).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&json).status();
+        assert!(made.unwrap().success());
+        assert_eq!(version(&cli), AgentVersion::NotChecked, "a FIFO");
+        assert!(!mark.exists(), "a program was started");
+
+        // `/bin/sh` ist nativ und gehört root; ein Lauf als root kann seine
+        // Dateien nicht von denen des Systems unterscheiden.
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        assert_ne!(version("/bin/sh".as_ref()), AgentVersion::NotChecked);
+        // Ein Skript des Systems, wo dieses Rechners eines hat.
+        for script in ["/usr/bin/ldd", "/usr/bin/which"] {
+            let path = std::path::Path::new(script);
+            if std::fs::read(path).is_ok_and(|bytes| bytes.starts_with(b"#!")) {
+                assert_eq!(version(path), AgentVersion::NotChecked, "{script}");
+            }
+        }
     }
 
     /// Eine Fassung, die nicht zu lesen ist, wird nicht stillschweigend null.
@@ -1576,7 +1717,7 @@ mod tests {
             panic!("the configured command must be found: {:?}", facts.agent);
         };
         assert_eq!(command, "my-agent");
-        assert_eq!(version, Reading::Found("9.9.9".to_owned()));
+        assert_eq!(version, AgentVersion::NotChecked);
     }
 
     /// GitHub #265: Ein Agent aus der isolierten Installation wird weder
@@ -1618,8 +1759,8 @@ mod tests {
     ///
     /// Genau die Lage der Vorführung am 2026-09-07: ein Wrapper unter
     /// `~/.local/bin` auf dem Host, das eingehängte Programm in
-    /// `~/.opencode/bin`. Gestartet wird das der Sandbox, und der Doctor nennt
-    /// dessen Fassung.
+    /// `~/.opencode/bin`. Eine Sitzung startet das der Sandbox, und der Doctor
+    /// nennt es.
     #[test]
     fn the_sandbox_wins_over_the_host_when_both_have_an_agent() {
         let host = tempfile::tempdir().unwrap();
@@ -1639,14 +1780,10 @@ mod tests {
             )
             .collect(daemon, llm);
 
-        let super::AgentFacts::Found {
-            program, version, ..
-        } = facts.agent
-        else {
+        let super::AgentFacts::Found { program, .. } = facts.agent else {
             panic!("both sides have the agent: {:?}", facts.agent);
         };
         assert_eq!(program, mounted.path().join("opencode"));
-        assert_eq!(version, Reading::Found("sandbox-1.2.3".to_owned()));
     }
 
     /// Ein Agent, den nur der Suchpfad der Sandbox erreicht, gilt als da
@@ -1669,17 +1806,13 @@ mod tests {
             )
             .collect(daemon, llm);
 
-        let super::AgentFacts::Found {
-            program, version, ..
-        } = facts.agent
-        else {
+        let super::AgentFacts::Found { program, .. } = facts.agent else {
             panic!(
                 "the agent is under a read-only mount that the sandbox PATH names: {:?}",
                 facts.agent
             );
         };
         assert_eq!(program, dir.path().join("opencode"));
-        assert_eq!(version, Reading::Found("1.2.3".to_owned()));
     }
 
     /// `<agent> --version` startet mit den Schaltern gegen Update-Prüfung
@@ -1688,34 +1821,17 @@ mod tests {
     /// nicht von sich aus ins Netz.
     #[test]
     fn the_agent_version_probe_carries_the_offline_switches() {
-        let dir = tempfile::tempdir().unwrap();
-        let line: Vec<String> = super::AGENT_VERSION_ENV
-            .iter()
-            .map(|(key, _)| format!("{key}=${{{key}:-unset}}"))
-            .collect();
-        script(
-            dir.path(),
-            "opencode",
-            &format!("echo \"{}\"", line.join(",")),
-        );
-        let env = env_with(&[("PATH", "/does/not/exist")]);
-        let (daemon, llm) = nothing();
-
-        let facts = probe(&env)
-            .with_sandbox(
-                crate::agent::SandboxView::same_path(vec![dir.path().to_path_buf()], Vec::new()),
-                Some(dir.path().display().to_string()),
-            )
-            .collect(daemon, llm);
-
-        let super::AgentFacts::Found { version, .. } = facts.agent else {
-            panic!("the fake agent must be found: {:?}", facts.agent);
-        };
-        let expected: Vec<String> = super::AGENT_VERSION_ENV
-            .iter()
-            .map(|(key, value)| format!("{key}={value}"))
-            .collect();
-        assert_eq!(version, Reading::Found(expected.join(",")));
+        // Root kann seine Dateien nicht von denen des Systems unterscheiden.
+        if let Some(program) = HostProgram::at("/bin/sh".as_ref(), Writable::Unknown) {
+            let call = super::version_call(&program);
+            let args: Vec<_> = call.get_args().collect();
+            assert_eq!(args, ["--version"]);
+            let env: std::collections::BTreeMap<_, _> = call
+                .get_envs()
+                .map(|(key, value)| (key.to_str().unwrap(), value.unwrap().to_str().unwrap()))
+                .collect();
+            assert_eq!(env, super::AGENT_VERSION_ENV.iter().copied().collect());
+        }
         for key in [
             "PI_OFFLINE",
             "DISABLE_UPDATES",
