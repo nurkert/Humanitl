@@ -753,10 +753,10 @@ final int _setupSectionIndex = navigationKeys.length - 1;
 /// and the one action that changes it.
 ///
 /// Two cases (HUM-306). Without a session the action leads to the start.
-/// While the agent of a session runs, the queue is empty because the agent
-/// works without asking, and "Start session" would send somebody to start
-/// what already runs; the sentence then says that the agent works, and the
-/// action leads to its terminal.
+/// While a session stands, "Start session" would send somebody to start what
+/// already runs; the sentence then says that the session runs, and the action
+/// leads to its terminal, where an agent that waits for its person asks, and
+/// where one that ended says why (GitHub #344).
 class QueueEmptyState extends ConsumerWidget {
   /// Creates the empty state.
   const QueueEmptyState({super.key});
@@ -831,8 +831,8 @@ class QueueEmptyState extends ConsumerWidget {
             // einem anderen Feature; diese Zeile führt dorthin, und dort
             // steht der Knopf, der den Zustand der Maschine kennt (ADR-018).
             //
-            // Läuft der Agent einer Session, zeigt sie stattdessen sein
-            // Terminal (HUM-306): seit HUM-315 schwebend über diesem
+            // Steht eine Session, zeigt sie stattdessen das
+            // Terminal ihres Agenten (HUM-306): seit HUM-315 schwebend über diesem
             // Abschnitt, mit der Tastatur, wie ``Ctrl+` `` es tut. Die Leiste
             // bleibt, die Warteschlange auch, und die nächste Anfrage steht
             // neben dem Terminal statt einen Abschnitt weiter. Welcher Wirt

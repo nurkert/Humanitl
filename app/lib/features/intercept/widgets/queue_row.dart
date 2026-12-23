@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/domain/domain.dart';
 import '../../../core/text/format.dart';
+import '../../../core/text/shown_request.dart';
 import '../../../core/ui/edited_badge.dart';
 import '../../../core/ui/flow_visual_state.dart';
 import '../../../core/ui/hold_to_confirm.dart';
@@ -149,11 +150,11 @@ class _QueueRowState extends ConsumerState<QueueRow> {
       inSelection: widget.member,
       onTap: _tap,
       semanticsLabel: l10n.interceptRowSemantics(
-        flow.methodLabel,
-        flow.host,
-        flow.path,
+        flow.shownMethod,
+        flow.hostOnOneLine,
+        flow.shownPath,
       ),
-      leading: HMethodBadge(method: flow.methodLabel),
+      leading: HMethodBadge(method: flow.shownMethod),
       title: _Title(flow: flow),
       // No second line, in any state: it would only repeat what the card two
       // panes away shows, and the row would grow by twenty pixels on every
@@ -222,7 +223,7 @@ class _ConfirmationStrip extends StatelessWidget {
     final HFlowState state = flow.visualState;
     final String text = switch (flow.decision) {
       DecisionKind.allow || DecisionKind.allowEdited => l10n.interceptSentTo(
-        flow.host,
+        flow.hostOnOneLine,
         formatBytes(flow.requestSize),
       ),
       DecisionKind.timedOut => l10n.interceptBlockedTimedOut,
@@ -281,7 +282,7 @@ class _Title extends StatelessWidget {
       children: <Widget>[
         Flexible(
           child: Text(
-            flow.host,
+            flow.hostOnOneLine,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: tokens.typography.ui13.medium.tinted(tokens.colors.fg0),
@@ -295,7 +296,7 @@ class _Title extends StatelessWidget {
               builder: (BuildContext context, BoxConstraints constraints) =>
                   Text(
                     middleEllipsis(
-                      flow.path,
+                      flow.shownPath,
                       (constraints.maxWidth / monoCharWidth12).floor(),
                     ),
                     maxLines: 1,

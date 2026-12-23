@@ -23,8 +23,6 @@
 // - Der Fake vergleicht ein Muster mit dem Namen nur gegen das A-Label:
 //   `the_fake_matches_a_written_name_against_both_forms` wird rot.
 
-import 'dart:async';
-
 import 'package:flutter/widgets.dart' hide Flow;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
@@ -32,7 +30,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/client_providers.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
-import 'package:humanitl/core/ipc/flow_events.dart';
 import 'package:humanitl/features/intercept/providers/flows.dart';
 import 'package:humanitl/features/intercept/providers/now.dart';
 import 'package:humanitl/features/intercept/rule_sentence.dart';
@@ -178,32 +175,11 @@ void main() {
     expect(hostPattern(draft, (String host) => ''), uLabel);
   });
 
-  test('the_terminal_strip_names_the_a_label', () async {
-    final StreamController<FlowEvent> events =
-        StreamController<FlowEvent>.broadcast();
-    addTearDown(events.close);
-    final ProviderContainer container = ProviderContainer(
-      overrides: <Override>[
-        flowEventsProvider.overrideWith((Ref ref) => events.stream),
-      ],
-    );
+  test('the_terminal_strip_names_the_a_label', () {
+    final ProviderContainer container = ProviderContainer();
     addTearDown(container.dispose);
-    final ProviderSubscription<TerminalNotice?> notice = container.listen(
-      heldNoticeProvider,
-      (TerminalNotice? previous, TerminalNotice? next) {},
-    );
-    final Flow flow = idnFlow().copyWith(state: FlowState.received);
-    events
-      ..add(FlowEvent.received(at: testStart, flow: flow))
-      ..add(
-        FlowEvent.held(
-          at: testStart,
-          flowId: flow.id,
-          deadline: testStart.add(const Duration(minutes: 5)),
-        ),
-      );
-    await pumpEventQueue();
-    expect(notice.read()?.host, aLabel);
+    container.read(heldNoticeProvider.notifier).report(<Flow>[idnFlow()]);
+    expect(container.read(heldNoticeProvider)?.host, aLabel);
   });
 
   testWidgets('the_unicode_line_speaks_german', (WidgetTester tester) async {

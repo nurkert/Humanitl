@@ -8,18 +8,21 @@
 //! Cloud-Inferenz (`Inner::pick_default_agent` im Sandbox-Dienst, GitHub
 //! #214) dieselbe Regel:
 //!
-//! 1. den Agenten des letzten Starts mit Agent auf diesem Rechner, wenn sein
-//!    Adapter im Register steht;
+//! 1. den Agenten des letzten Starts mit Agent auf diesem Rechner, wenn er
+//!    noch startet: installiert, höchstens ohne Anmeldung (GitHub #344);
 //! 2. sonst den ersten bereiten Agenten in der Reihenfolge des Registers:
 //!    auf diesem Rechner installiert, oder isoliert installiert und
 //!    angemeldet, mit dem eingerichteten Modellserver oder mit einem
 //!    hinterlegten Zugangsschlüssel (GitHub #320);
-//! 3. sonst den ersten Agenten des Registers, die Vorgabe des Schemas
+//! 3. sonst den ersten installierten Agenten, dem nur die Anmeldung fehlt: Er
+//!    startet und fragt nach ihr, ein nicht installierter startet nicht
+//!    (GitHub #344);
+//! 4. sonst den ersten Agenten des Registers, die Vorgabe des Schemas
 //!    (`AgentRef::default`).
 //!
 //! Die Herkunft des Felds `agent` nennt die Regel: `last_used`,
-//! `only_installed` (genau ein bereiter Agent) oder `first_installed`
-//! (mehrere); die dritte Regel bleibt `default`. `humanitl go` und der
+//! `only_installed` (genau ein Agent, auf den die Regel zutrifft) oder
+//! `first_installed` (mehrere); die vierte Regel bleibt `default`. `humanitl go` und der
 //! Erststart der App speichern die Wahl des Vorschlags mit `agent.adapter`,
 //! danach gilt die Projektwahl. Wer ohne Vorschlag startet (`humanitl run`,
 //! ein bekannter Ordner ohne gespeicherte Wahl, ein Start über die
@@ -48,9 +51,10 @@ const ADAPTER_KEY: &str = "agent.adapter";
 pub enum AgentRule {
     /// Der Agent des letzten Starts auf diesem Rechner.
     LastUsed,
-    /// Der einzige bereite Agent.
+    /// Der einzige bereite Agent, ohne einen bereiten der einzige
+    /// installierte.
     OnlyInstalled,
-    /// Der erste von mehreren bereiten Agenten.
+    /// Der erste von mehreren solchen Agenten.
     FirstInstalled,
 }
 
@@ -90,10 +94,16 @@ pub fn ready(agent: &AgentFacts, own_kernel: bool) -> bool {
     super::fields::source_state(agent, source, own_kernel).is_ok_and(|notes| notes.is_empty())
 }
 
+/// Ob ein Agent überhaupt startet: bereit, oder ihm fehlt nur die Anmeldung,
+/// nach der er im Terminal fragt (GitHub #344).
+fn starts(agent: &AgentFacts, own_kernel: bool) -> bool {
+    let source = super::fields::preselected(agent, own_kernel);
+    super::fields::source_state(agent, source, own_kernel).is_ok()
+}
+
 /// Der Agent der Vorgabe, wenn keine Ebene `agent.adapter` setzt; `None`
 /// lässt die Auflösung, wie sie ist: gesetzt, mit eigenem Befehl, oder
-/// ohne bereiten und ohne zuletzt benutzten Agenten (dann gilt der erste
-/// des Registers).
+/// ohne installierten Agenten (dann gilt der erste des Registers).
 #[must_use]
 pub fn pick(
     resolved: &Resolved,
@@ -106,19 +116,28 @@ pub fn pick(
     if set || resolved.config.agent.command.is_some() {
         return None;
     }
-    if let Some(last) = last_used.filter(|last| agents.iter().any(|agent| agent.id == *last)) {
+    let own_kernel =
+        super::fields::configured_level(&resolved.config.sandbox) >= IsolationLevel::Kernel;
+    let last = agents
+        .iter()
+        .find(|agent| last_used == Some(agent.id.as_str()) && starts(agent, own_kernel));
+    if let Some(last) = last {
         return Some(AgentPick {
-            id: last.to_owned(),
+            id: last.id.clone(),
             rule: AgentRule::LastUsed,
         });
     }
-    let own_kernel =
-        super::fields::configured_level(&resolved.config.sandbox) >= IsolationLevel::Kernel;
-    let mut installed = agents.iter().filter(|agent| ready(agent, own_kernel));
-    let first = installed.next()?;
+    first_of(agents, |agent| ready(agent, own_kernel))
+        .or_else(|| first_of(agents, |agent| starts(agent, own_kernel)))
+}
+
+/// Der erste Agent, auf den `rule` zutrifft, und ob er der einzige ist.
+fn first_of(agents: &[AgentFacts], rule: impl Fn(&AgentFacts) -> bool) -> Option<AgentPick> {
+    let mut found = agents.iter().filter(|agent| rule(agent));
+    let first = found.next()?;
     Some(AgentPick {
         id: first.id.clone(),
-        rule: if installed.next().is_none() {
+        rule: if found.next().is_none() {
             AgentRule::OnlyInstalled
         } else {
             AgentRule::FirstInstalled

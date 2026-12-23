@@ -192,16 +192,13 @@ Future<void> settle(WidgetTester tester) async {
   }
 }
 
-/// Der Leerzustand sagt, dass der Agent arbeitet, und bietet sein Terminal an.
+/// Der Leerzustand sagt, dass die Session läuft, und bietet ihr Terminal an.
 void expectWorking() {
   expect(find.byType(QueueEmptyState), findsOneWidget);
   expect(find.byKey(const Key('queue-start-session')), findsNothing);
   expect(find.byKey(const Key('queue-go-to-terminal')), findsOneWidget);
-  expect(find.text('The agent is working'), findsOneWidget);
-  expect(
-    find.text('Every request that needs you appears here.'),
-    findsOneWidget,
-  );
+  expect(find.text('The session runs'), findsOneWidget);
+  expect(find.text('Requests that wait for you appear here.'), findsOneWidget);
   expect(find.text('Go to terminal'), findsOneWidget);
   expect(find.text('The queue is open'), findsNothing);
   expectKeysTaught();
@@ -219,13 +216,13 @@ void expectIdle() {
     ),
     findsOneWidget,
   );
-  expect(find.text('The agent is working'), findsNothing);
+  expect(find.text('The session runs'), findsNothing);
   expectKeysTaught();
 }
 
 /// Die Lehrzeile mit den drei Tasten steht in beiden Fällen.
 void expectKeysTaught() => expect(
-  find.text('`B` block · `Enter` send (final) · `J`/`K` move'),
+  find.text('B block · Enter send (final) · J/K move'),
   findsOneWidget,
 );
 
@@ -269,14 +266,22 @@ void main() {
     expect(container.read(navigationProvider), Section.setup);
   });
 
-  testWidgets('a sandbox whose agent has exited offers the start again', (
+  // Mutation proof: with `agentRunning` in place of `isUp` in the feed of the
+  // shell, the queue offers "Start session"; without the branch for an ended
+  // agent in `_focusTerminal`, the button leads nowhere.
+  testWidgets('a session whose agent ended still leads to its terminal', (
     WidgetTester tester,
   ) async {
     final FakeDaemonClient client = emptyQueue(agentRunning: true);
     client.sandbox = client.sandbox.copyWith(agentRunning: false);
     await pumpIntercept(tester, client: client);
     await settle(tester);
-    expectIdle();
+    expectWorking();
+    final ProviderContainer container = containerOf(tester);
+
+    await tester.tap(find.byKey(const Key('queue-go-to-terminal')));
+    await settle(tester);
+    expect(container.read(navigationProvider), Section.sandbox);
   });
 
   testWidgets('the empty state follows the session as it starts and stops', (
@@ -340,23 +345,26 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('the end of the agent on the start stream reaches the queue', (
-    WidgetTester tester,
-  ) async {
-    final SessionClient client = SessionClient()..agentEnd = Completer<void>();
-    await pumpIntercept(tester, client: client);
-    await settle(tester);
-    final ProviderContainer container = containerOf(tester);
-    unawaited(container.read(sandboxStatusProvider.notifier).start());
-    await settle(tester);
-    expectWorking();
+  testWidgets(
+    'the end of the agent on the start stream keeps the way to the terminal',
+    (WidgetTester tester) async {
+      final SessionClient client = SessionClient()
+        ..agentEnd = Completer<void>();
+      await pumpIntercept(tester, client: client);
+      await settle(tester);
+      final ProviderContainer container = containerOf(tester);
+      unawaited(container.read(sandboxStatusProvider.notifier).start());
+      await settle(tester);
+      expectWorking();
 
-    // Kein Warten auf die nächste Frage: Das `Exit` selbst ändert den Stand.
-    client.agentEnd!.complete();
-    await settle(tester);
-    expect(container.read(agentSessionProvider), isFalse);
-    expectIdle();
-  });
+      // Kein Warten auf die nächste Frage: Das `Exit` selbst ändert den Stand.
+      client.agentEnd!.complete();
+      await settle(tester);
+      expect(container.read(sandboxStatusProvider).value?.agentExited, isTrue);
+      expect(container.read(agentSessionProvider), isTrue);
+      expectWorking();
+    },
+  );
 
   testWidgets('a session of the command line appears and ends in the queue', (
     WidgetTester tester,
@@ -421,7 +429,7 @@ void main() {
     expectWorking();
   });
 
-  testWidgets('without a link the queue does not claim that the agent works', (
+  testWidgets('without a link the queue does not claim that a session runs', (
     WidgetTester tester,
   ) async {
     await pumpIntercept(
@@ -438,7 +446,7 @@ void main() {
     container.read(fakeLinkProvider.notifier).set(live: false);
     await settle(tester);
     expect(container.read(agentSessionProvider), isFalse);
-    expect(find.text('The agent is working'), findsNothing);
+    expect(find.text('The session runs'), findsNothing);
 
     container.read(fakeLinkProvider.notifier).set(live: true);
     await settle(tester);
@@ -488,15 +496,13 @@ void main() {
       // Der Agent endet, dann kommt die alte Antwort: „läuft".
       client.agentEnd!.complete();
       await settle(tester);
-      expectIdle();
+      bool? runs() => container.read(sandboxStatusProvider).value?.agentRunning;
+      expect(runs(), isFalse);
       client.holdStatus = null;
       late.complete();
       await settle(tester);
-      expect(
-        container.read(sandboxStatusProvider).value?.agentRunning,
-        isFalse,
-      );
-      expectIdle();
+      expect(runs(), isFalse);
+      expectWorking();
     },
   );
 

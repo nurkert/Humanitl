@@ -45,6 +45,11 @@ pub struct SetupTweaks {
     /// Die Einstellungen verlangen `kernel`, und jedes Backend startet;
     /// `finish` lehnt eine niedrigere Stufe ab (GitHub #321).
     pub asks_for_kernel: bool,
+    /// Einstellungen, die schon jemand gesetzt hat: Schlüssel und Wert.
+    pub set: Vec<(&'static str, &'static str)>,
+    /// `SetConfig` lehnt jeden Schlüssel ab, wie bei einer Datei, die sich
+    /// nicht schreiben lässt (GitHub #344).
+    pub refuse_set: bool,
 }
 
 /// Ein Wartungslauf des Fakes.
@@ -103,6 +108,20 @@ impl SetupState {
     /// Ob `Onboarding` `UNIMPLEMENTED` antwortet.
     pub const fn unimplemented(&self) -> bool {
         self.tweaks.unimplemented
+    }
+
+    /// Die Einstellungen, die schon jemand gesetzt hat.
+    pub fn already_set(&self) -> Vec<(&'static str, &'static str)> {
+        self.tweaks.set.clone()
+    }
+
+    /// Der Befund, mit dem `SetConfig` ablehnt; `None`, wenn es schreibt.
+    pub fn set_refusal(&self) -> Option<Diagnostic> {
+        self.tweaks.refuse_set.then(|| {
+            Diagnostic::builder(codes::CONFIG_003, humanitl_core::Severity::Error)
+                .why("the stand-in settings file cannot be written".to_owned())
+                .build()
+        })
     }
 
     /// Jede Frage nach dem Stand bringt laufende Installationen weiter.

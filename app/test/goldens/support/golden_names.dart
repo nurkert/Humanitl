@@ -276,6 +276,10 @@ const List<String> goldenNames = <String>[
   'path_dialog_error_1280',
   'path_dialog_save_900',
   'path_dialog_waiting_900',
+  // GitHub #344: die leere Warteschlange ohne Session und mit einer, die
+  // läuft.
+  'intercept_empty',
+  'intercept_empty_working',
   // GitHub #318: vier Bildschirme mit den Schriften der App statt mit Blöcken.
   'type_welcome',
   'type_start_window',

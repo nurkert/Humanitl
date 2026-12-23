@@ -3832,9 +3832,11 @@ message ProposalField {
   // Die Herkunft der Vorgabe wie in `FieldOrigin.origin`. Das Feld `agent`
   // kennt drei weitere Werte fuer eine Vorgabe, die keine Ebene setzt und
   // die der Dienst aufloest (GitHub #200): `last_used` (der Agent des
-  // letzten Starts auf diesem Rechner), `only_installed` (noch kein Start,
-  // genau ein Agent bereit) und `first_installed` (noch kein Start, mehrere
-  // bereit, der erste der Liste). Ohne bereiten Agenten bleibt `default`.
+  // letzten Starts auf diesem Rechner, solange er installiert ist),
+  // `only_installed` (genau ein Agent bereit) und `first_installed` (mehrere
+  // bereit, der erste der Liste). Ist keiner bereit, zaehlen die
+  // installierten, denen nur die Anmeldung fehlt (GitHub #344); ohne einen
+  // solchen bleibt `default`.
   string origin = 4;
   // Gesetzt, wenn eine Firmenvorgabe einen Schluessel des Felds festlegt.
   SettingLock lock = 5;

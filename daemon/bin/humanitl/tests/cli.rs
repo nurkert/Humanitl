@@ -8070,6 +8070,170 @@ fn setup_without_flags_takes_the_recommended_level_and_a_second_run_asks_again()
     assert_eq!(finishes(&calls), 2, "{calls:?}");
 }
 
+/// The answer of `setup --json --level namespaces` with `args` against a
+/// stand-in with `tweaks`, and each `SetConfig` it sent.
+#[cfg(target_os = "linux")]
+fn setup_presets(tweaks: SetupTweaks, args: &[&str]) -> (serde_json::Value, Vec<String>) {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(&harness, tweaks);
+    let all: Vec<&str> = ["setup", "--json", "--level", "namespaces"]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect();
+    let output = harness.run_bounded(all, PATIENCE).expect("setup ends");
+    let value = serde_json::from_str(stdout(&output).trim()).expect("one JSON value");
+    let calls = setup_state(&fake).calls.clone();
+    let written: Vec<String> = calls
+        .iter()
+        .filter_map(|call| call.strip_prefix("config.set "))
+        .map(ToOwned::to_owned)
+        .collect();
+    if !written.is_empty() {
+        assert_eq!(
+            calls.iter().rev().nth(1).map(String::as_str),
+            Some("config.get"),
+            "read right before the one write, after `finish`: {calls:?}"
+        );
+    }
+    (value, written)
+}
+
+/// GitHub #344: The first run writes the chosen agent as the preset of new
+/// projects: the first ready one, else the first installed one, never one
+/// whose install failed; without a chosen agent nothing.
+///
+/// Mutation proof: taking the first candidate without looking for a ready one
+/// writes `claude` in the second case.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_makes_the_first_ready_agent_the_preset_of_new_projects() {
+    let two = ["--agent", "claude", "--agent", "pi"];
+    for (tweaks, args, expected) in [
+        (
+            SetupTweaks::default(),
+            &two[..],
+            Some("agent.adapter claude"),
+        ),
+        (
+            SetupTweaks {
+                keyed: Some("pi"),
+                ..SetupTweaks::default()
+            },
+            &two,
+            Some("agent.adapter pi"),
+        ),
+        (
+            SetupTweaks {
+                fail_first: vec!["claude"],
+                ..SetupTweaks::default()
+            },
+            &two,
+            Some("agent.adapter pi"),
+        ),
+        (
+            SetupTweaks {
+                fail_first: vec!["claude"],
+                ..SetupTweaks::default()
+            },
+            &two[..2],
+            None,
+        ),
+        (SetupTweaks::default(), &[], None),
+    ] {
+        let case = format!("{tweaks:?} {args:?}");
+        let (value, written) = setup_presets(tweaks, args);
+        assert_eq!(value["finished"], true, "{case}: {value}");
+        assert_eq!(
+            written,
+            expected.into_iter().collect::<Vec<_>>(),
+            "{case}: {value}"
+        );
+    }
+}
+
+/// An agent or a command somebody set stays, whatever `setup` chose.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_keeps_an_agent_somebody_set() {
+    for set in [("agent.adapter", "opencode"), ("agent.command", "my-agent")] {
+        let (value, written) = setup_presets(
+            SetupTweaks {
+                set: vec![set],
+                ..SetupTweaks::default()
+            },
+            &["--agent", "claude"],
+        );
+        assert_eq!(value["finished"], true, "{set:?}: {value}");
+        assert!(written.is_empty(), "{set:?}: {written:?}");
+    }
+}
+
+/// Neither `--skip` nor a later run writes a preset.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_presets_no_agent_on_skip_or_on_a_later_run() {
+    for (finished, args) in [
+        (false, &["setup", "--json", "--skip"][..]),
+        (
+            true,
+            &["setup", "--json", "--again", "--agent", "claude"][..],
+        ),
+    ] {
+        let harness = Harness::new();
+        let (_server, fake) = FakeServer::start_with_setup(
+            &harness,
+            SetupTweaks {
+                finished,
+                ..SetupTweaks::default()
+            },
+        );
+        let output = harness.run_bounded(args, PATIENCE).expect("setup ends");
+        assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+        let calls = setup_state(&fake).calls.clone();
+        assert!(
+            calls
+                .iter()
+                .any(|call| call.starts_with("onboarding.finish")),
+            "{calls:?}"
+        );
+        assert!(
+            calls.iter().all(|call| !call.starts_with("config.")),
+            "{args:?}: {calls:?}"
+        );
+    }
+}
+
+/// A refused preset is a finding; the setup is done all the same, with exit
+/// code 0.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_is_done_when_the_preset_is_refused() {
+    let refusing = || SetupTweaks {
+        refuse_set: true,
+        ..SetupTweaks::default()
+    };
+    let (value, written) = setup_presets(refusing(), &["--agent", "claude"]);
+    assert_eq!(value["finished"], true, "{value}");
+    assert_eq!(value["diagnostics"][0]["code"], "CONFIG_003", "{value}");
+    assert_eq!(written, ["agent.adapter claude"]);
+
+    let harness = Harness::new();
+    let (_server, _fake) = FakeServer::start_with_setup(&harness, refusing());
+    let output = harness
+        .run_bounded(
+            ["setup", "--level", "namespaces", "--agent", "claude"],
+            PATIENCE,
+        )
+        .expect("setup ends");
+    assert_eq!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let said = format!("{}{}", stdout(&output), stderr(&output));
+    assert!(
+        said.contains("the stand-in settings file cannot be written"),
+        "{said}"
+    );
+    assert!(said.contains("humanitl go claude"), "{said}");
+}
+
 /// Nennt die Konfiguration noch die entfallene Isolationsstufe (GitHub #297),
 /// wählt `setup` ohne `--level` keine andere, auch nicht mit `--skip`:
 /// `SANDBOX_057`, und nichts ist geschrieben oder installiert. Mit `--level`

@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/config_providers.dart';
 import '../../../core/ui/service_start.dart';
+import '../../../core/ui/terminal_placement.dart';
 import '../../sandbox/providers/disposable_review.dart';
 import '../../sandbox/providers/sandbox_status_provider.dart';
 import '../../sandbox/widgets/cloud_confirm_dialog.dart';
@@ -66,21 +67,60 @@ class _SetupHostState extends ConsumerState<SetupHost> {
   /// setup (HUM-516).
   bool _askingCloud = false;
 
-  /// Starts through [run] and goes to the queue once a sandbox is up; a
-  /// failed start leaves the setup where it is, with the daemon's card.
+  /// The start of this page that has not brought its session yet, and the
+  /// number of the last one.
+  int? _starting;
+  int _lastStart = 0;
+
+  /// Starts through [run] and shows the terminal once a sandbox is up, with
+  /// the keyboard in it, as a start from the start window does (GitHub #344);
+  /// a failed start leaves the setup where it is, with the daemon's card. Who
+  /// went to another page meanwhile stays there and keeps the keyboard.
+  ///
+  /// The daemon keeps the stream of a start open for the whole session, so
+  /// the snapshot says when it is up, not the end of [run]. That end can come
+  /// after the next start, so it only ends the wait for its own.
+  ///
+  /// A second click while one start is under way is none: the service would
+  /// refuse it, and its end would be taken for the end of the first.
   Future<void> _startThenGo(Future<void> Function() run) async {
-    await run();
-    if (!mounted) {
+    if (_starting != null) {
       return;
     }
-    if (ref.read(sandboxStatusProvider).value?.isUp ?? false) {
-      ref.read(navigationProvider.notifier).go(Section.intercept);
+    final int start = _starting = ++_lastStart;
+    await run();
+    if (mounted && _starting == start) {
+      _goOnceUp();
+      _starting = null;
     }
+  }
+
+  void _goOnceUp() {
+    if (_starting == null ||
+        !(ref.read(sandboxStatusProvider).value?.isUp ?? false)) {
+      return;
+    }
+    _starting = null;
+    if (ref.read(navigationProvider) != Section.setup) {
+      return;
+    }
+    ref.read(navigationProvider.notifier).go(Section.sandbox);
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted) {
+        ref.read(terminalFocusRequestProvider.notifier).request();
+      }
+    });
   }
 
   @override
   void initState() {
     super.initState();
+    ref.listenManual<bool>(
+      sandboxStatusProvider.select(
+        (AsyncValue<SandboxStatus> status) => status.value?.isUp ?? false,
+      ),
+      (bool? _, bool _) => _goOnceUp(),
+    );
     // Die Auslöser der einen Probe, die das Setup von selbst macht. Was dann
     // geschieht, entscheidet allein [_contactNow].
     ref.listenManual<Section>(navigationProvider, (
@@ -322,21 +362,19 @@ class _SetupHostState extends ConsumerState<SetupHost> {
         ref.read(sandboxStatusProvider.notifier).plan(workMode: mode),
       ),
       // Der Start geht denselben Weg wie der Knopf des Sandbox-Bildschirms:
-      // `Sandbox(Start)`. Der Wechsel in die Warteschlange kommt aber erst,
+      // `Sandbox(Start)`. Der Wechsel zum Terminal kommt aber erst,
       // wenn der Start wirklich gelungen ist.
       //
-      // Die Spezifikation nennt die Reihenfolge (`backlog/sprint-3.md`,
-      // HUM-044: „Start agent" enabled, `Sandbox(Start)`, Isolation checks,
-      // Intercept screen), und der Grund steht in `docs/UX.md` 4.2: Wer in
-      // eine leere Warteschlange geworfen wird, weil der Start scheiterte,
-      // sieht den Befund nicht, der auf dem Bildschirm hinter ihm stehen
-      // bleibt. Scheitert der Start, bleibt die Einrichtung stehen, und die
-      // Zeile trägt die Karte des Daemons.
+      // Der Grund steht in `docs/UX.md` 4.2: Wer vor ein leeres Terminal
+      // gesetzt wird, weil der Start scheiterte, sieht den Befund nicht, der
+      // auf dem Bildschirm hinter ihm steht (GitHub #344). Scheitert der
+      // Start, bleibt die Einrichtung stehen, und die Zeile trägt die Karte
+      // des Daemons.
       //
-      // `start()` läuft, bis der Strom der Sitzung endet; danach sagt
-      // `isUp`, ob eine Sandbox läuft. Ein Fehlschlag hinterlässt entweder
-      // einen Befund im Schnappschuss oder einen `AsyncError`, und beide
-      // lassen `isUp` falsch.
+      // `start()` läuft, bis der Strom der Sitzung endet; dass eine Sandbox
+      // läuft, sagt `isUp`. Ein Fehlschlag hinterlässt entweder einen Befund
+      // im Schnappschuss oder einen `AsyncError`, und beide lassen `isUp`
+      // falsch.
       //
       // Schickt der Agent seine Inferenz zu einem Anbieter außerhalb dieses
       // Rechners, fragt der erste Start mit dieser Kombination hier dieselbe

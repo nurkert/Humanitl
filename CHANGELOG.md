@@ -149,6 +149,21 @@ section here and list their commits instead.
   (`SANDBOX_060`), with the sandbox program's message under Details.
   `humanitl sandbox check` and `humanitl doctor` show bubblewrap's own
   message instead of "no CHECK line from the shim" (#346).
+- The first project takes the agent you chose in the first run, and a start
+  shows it: the Sandbox page opens with the agent's terminal and the keyboard
+  in it, so an agent that asks for its sign-in is seen asking. Before, a new
+  project could propose an agent that was not installed, and the app opened
+  the empty queue. The choice becomes `agent.adapter`: the app and
+  `humanitl setup` write it once, when the first run has ended and the agent is
+  installed, and never over a setting that is there; a set `agent.command` counts as
+  a choice too. An installed agent whose sign-in is missing now goes before one
+  that is not installed, and the agent used last is proposed only while it is
+  installed (#344).
+- Requests that wait are named above the terminal, with "Decide" to open them,
+  also over the whole window. An agent that ended keeps its last output and
+  its exit code there, with "Start again" (#344).
+- The empty queue says "The session runs" while one does, with the way to its
+  terminal, and shows its keys without backticks (#344, #345).
 - After `humanitl agents cancel`, the first-run setup starts nothing else by
   itself. The agents still waiting name the button that continues (#325).
 - "Install and continue" in the first-run setup starts on the first click after

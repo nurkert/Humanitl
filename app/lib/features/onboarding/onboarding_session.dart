@@ -79,6 +79,7 @@ final class OnboardingSession {
     this.updates,
     this.updatesWriting = false,
     this.updatesRefusal,
+    this.presetRefusal,
   });
 
   /// The last answer of `Onboarding`.
@@ -193,6 +194,11 @@ final class OnboardingSession {
   /// Why the background service refused the last choice.
   final Diagnostic? updatesRefusal;
 
+  /// Why the background service refused the agent for new projects (GitHub
+  /// #344). It stands on the ready screen until a later try, whatever the
+  /// readings there find; they clear [refusal].
+  final Diagnostic? presetRefusal;
+
   /// The level the flow goes on with: after `finish` the one the
   /// background service took (it may be higher than the chosen one, never
   /// lower), before it the chosen one, else the preset.
@@ -234,6 +240,8 @@ final class OnboardingSession {
     bool? updatesWriting,
     Diagnostic? updatesRefusal,
     bool clearUpdatesRefusal = false,
+    Diagnostic? presetRefusal,
+    bool clearPresetRefusal = false,
   }) => OnboardingSession(
     status: status ?? this.status,
     step: step ?? this.step,
@@ -264,6 +272,9 @@ final class OnboardingSession {
     updatesRefusal: clearUpdatesRefusal
         ? null
         : (updatesRefusal ?? this.updatesRefusal),
+    presetRefusal: clearPresetRefusal
+        ? null
+        : (presetRefusal ?? this.presetRefusal),
   );
 
   /// True while no level chosen here can replace the removed one (GitHub
@@ -292,7 +303,7 @@ final class OnboardingSession {
       // eine andere Karte.
       refusal: step == OnboardingStep.isolation && levelBlocked
           ? status.removedLevel
-          : refusal,
+          : refusal ?? (step == OnboardingStep.ready ? presetRefusal : null),
       levelBlocked: levelBlocked,
       busy: busy,
       waiting: waiting,

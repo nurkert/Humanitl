@@ -772,7 +772,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('setup-start')));
     await tester.pumpAndSettle();
-    expect(containerOf(tester).read(navigationProvider), Section.intercept);
+    expect(containerOf(tester).read(navigationProvider), Section.sandbox);
 
     await pressCtrl(tester, LogicalKeyboardKey.digit6);
     await tester.pumpAndSettle();

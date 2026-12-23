@@ -256,11 +256,11 @@ void main() {
     await tester.pump();
     expect(client.startCalls, 1);
 
-    // Der Start kommt durch; die Sandbox läuft, und die Anwendung wechselt in
-    // die Warteschlange.
+    // Der Start kommt durch; die Sandbox läuft, und die Anwendung zeigt
+    // das Terminal des Agenten (GitHub #344).
     client.release.complete();
     await tester.pumpAndSettle();
-    expect(containerOf(tester).read(navigationProvider), Section.intercept);
+    expect(containerOf(tester).read(navigationProvider), Section.sandbox);
 
     // Und wer mit `Ctrl+6` zurückkommt, findet den Knopf aus.
     await pressCtrl(tester, LogicalKeyboardKey.digit6);

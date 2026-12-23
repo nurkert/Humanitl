@@ -355,7 +355,7 @@ Der erste Bildschirm ist nicht die leere Warteschlange, sondern die Frage, ob ü
 
 1. **Der Hintergrunddienst antwortet noch nicht.** Splash, bildschirmfüllend, nach den Schwellen aus 2.11: unter `HMotion.waitVisible` nichts, danach sichtbar und mindestens `HMotion.waitMinVisible` lang stehend. Kein Spinner, kein Fortschrittsbalken für etwas, dessen Dauer niemand kennt. Ein Splash, der bei einem schnellen Start aufblitzt, ist schlimmer als kein Splash.
 2. **Der Hintergrunddienst fehlt beim Start.** Auf einem neuen Rechner ist das die Begrüßung des Erstlaufs, auf jedem anderen die Übersicht der Einrichtung (4.10). Beide sagen in einer schlichten Zeile, dass der Klick den Hintergrunddienst einrichtet und startet, und sein Start ist der einzige gefüllte Knopf. Hinter „Details" steht der Befehl, den der Klick ausführt, zum Kopieren, in der Übersicht auch Code und Pfad.
-3. **Der Hintergrunddienst läuft, aber keine Session.** Die Warteschlange sagt nicht, der Agent arbeite ohne Netz; niemand arbeitet. Sie nennt das nächste Ereignis, das der Mensch auslöst: en "Once a session runs, every request the agent makes appears here.", de "Sobald eine Session läuft, erscheint hier jede Anfrage des Agenten." Die einzige Aktion ist en "Start session" / de "Session starten", und sie ist gefüllt, weil der Bildschirm leer ist (3.1).
+3. **Der Hintergrunddienst läuft, aber keine Session.** Die Warteschlange sagt nicht, der Agent arbeite ohne Netz; niemand arbeitet. Sie nennt das nächste Ereignis, das der Mensch auslöst: en "Once a session runs, every request the agent makes appears here.", de "Sobald eine Session läuft, erscheint hier jede Anfrage des Agenten." Die einzige Aktion ist en "Start session" / de "Session starten", und sie ist gefüllt, weil der Bildschirm leer ist (3.1). Solange eine Session steht, auch nach dem Ende ihres Agenten, sagt die Warteschlange en "The session runs" / de "Die Session läuft" und führt zum Terminal (#344).
 4. **Die Verbindung bricht ab, während die Warteschlange läuft.** Die Shell bleibt. Der Einrichtungsbildschirm ersetzt sie nur bei einem Kaltstart, nie mitten in der Arbeit; wer zwölf wartende Anfragen auf dem Bildschirm hat, verlöre sonst den Bildschirm und erführe nicht, was mit dem Agenten geschehen ist. Stattdessen: Die Warteschlange wird als eingefrorener Snapshot markiert (Zeitstempel im Kopf, alle Countdowns halten an, alle Entscheidungstasten still), darüber ein Banner mit der Folge für den Agenten, der einen Aktion en "Reconnect" / de "Erneut verbinden" und dem Grund hinter „Details“ (#325), denn die Worte des Transports helfen nur dem, der die Ursache sucht.
 
 Sobald es Verkehr gibt, aber nichts ausgewählt ist, zeigt der Kontextbereich die Zusammenfassung der Session, die zu seiner Ansicht gehört (gesehene Hosts, die fünf häufigsten, Funde insgesamt); ein Bereich, dessen einziger Inhalt seine eigene Überschrift ist, wirkt kaputt.
@@ -475,6 +475,8 @@ Einrichten ist ein kurzes Onboarding und keine Liste von Karten (HUM-287). Der E
 
 **Wo die App öffnet.** Seit HUM-537 öffnet die App das Startfenster (4.13), sobald ein Hintergrunddienst antwortet und keine Session-Ansicht hängt, auch wenn `sandbox.work_dir` gesetzt ist und wenn schon eine Session läuft; die Ansicht einer Session ohne Projekt öffnet sie nie. Ohne Hintergrunddienst öffnet sie die Begrüßung oder die Übersicht der Einrichtung, wie oben beschrieben. In einer Session-Ansicht öffnet Einrichten einmal, wenn die erste feststehende Antwort einen Schritt hat, der den Start blockiert oder noch erfragt wird (`SetupState.needsSetup`), und sonst Entscheidungen; der Client hält kein eigenes „erster Start"-Flag. Ein Modellserver, den niemand anzusprechen gebeten hat, blockiert nicht, sodass eine gewöhnliche Session die Warteschlange öffnet.
 
+**Ein Start zeigt den Agenten (#344).** Nach „Starten", aus dem Startfenster wie aus Einrichten, öffnet die Sandbox-Seite mit dem Terminal des Agenten und der Tastatur darin: Ein Agent, der nach seiner Anmeldung fragt, wird dabei gesehen. Einrichten öffnet sich nicht darüber. Der Start schlägt den beim ersten Start gewählten Agenten vor: Endet der Ablauf dieses ersten Starts durch die Wahl der Person, wird der erste gewählte Agent, der bereit ist, zu `agent.adapter`; die App und `humanitl setup` schreiben das einmal. Ist keiner bereit, ist es der erste installierte, dem nur die Anmeldung fehlt, sobald keine Installation eines gewählten Agenten mehr läuft oder wartet, auch nach „Ordner öffnen", solange die App offen bleibt; nie einer, dessen Installation gescheitert ist. Ein gesetztes `agent.adapter` bleibt, ebenso ein gesetztes `agent.command`, das auch als Wahl gilt. „Überspringen" schreibt nichts, und den Ablauf erneut zu öffnen ändert nichts.
+
 **Geprüft durch** `app/test/features/setup/setup_onboarding_test.dart`, `app/test/features/shell/cold_start_test.dart` und die Goldens `setup_firstrun`, `setup_partial`, `setup_ready_*`, `setup_window_*` und `setup_cold_*`.
 
 ---
@@ -570,7 +572,8 @@ Hover bewegt hat (`enter_goes_to_the_terminal_only_once_the_focus_moved`).
 ``Ctrl+` `` gibt die Tastatur dem angezeigten Terminal und ändert
 nichts am Layout. Ohne Terminal auf dem Bildschirm und mit laufendem Agenten
 lässt es das Terminal schweben (HUM-300) und gibt dem schwebenden Terminal die
-Tastatur; ohne Agenten tut es nichts. Es fragt nach der physischen Taste
+Tastatur; nach dem Ende des Agenten zeigt es die Sandbox-Seite mit seiner
+letzten Ausgabe, und ohne Session tut es nichts. Es fragt nach der physischen Taste
 links von `1`, weil der Backtick auf vielen Belegungen eine Tottaste ist oder hinter
 `AltGr` liegt; auf einer deutschen Tastatur ist die Kombination `Strg+^`. Es ist eine weitere
 Ausnahme im Terminal und nimmt den Weg der anderen über
@@ -578,6 +581,19 @@ Ausnahme im Terminal und nimmt den Weg der anderen über
 über der Arbeit hält den Fokus auch gegen das Kürzel; ein Textfeld tut das
 nicht, weil das Kürzel bewusst fragt. Die Palette listet es, solange ein
 Terminal angezeigt wird.
+
+**Was wartet, steht über dem Terminal (#344).** Solange Anfragen warten, nennt
+die Zeile über dem Terminal ihre Zahl und die nächste, und „Entscheiden" zeigt
+sie in der Warteschlange, auch aus dem ganzen Fenster. Es ist die Liste der
+Warteschlange, keine zweite Zählung. Die Zeile behält ihre Höhe, und der Satz
+über die nicht vertrauenswürdige Ausgabe bleibt in ihr stehen, sodass sich im
+Terminal nichts bewegt; gekürzt wird nur der Pfad. Das schwebende Fenster zeigt
+es in einer eigenen Zeile.
+
+**Ein beendeter Agent behält sein Terminal (#344).** Solange seine Session
+steht, zeigen der Bereich und das ganze Fenster die letzte Ausgabe und darunter
+den Exit-Code mit „Erneut starten", das eine Session im selben Projekt startet.
+Ein leeres Terminal steht nie für einen beendeten Agenten.
 
 **Das Terminal schwebt als Bild im Bild (HUM-300).** Während ein
 Agent läuft, lässt `Ctrl+Shift+P` oder der Knopf links vom Ganzfenster-Knopf im

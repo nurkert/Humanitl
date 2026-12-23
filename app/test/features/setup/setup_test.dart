@@ -19,6 +19,7 @@ import 'package:humanitl/features/setup/setup_screen.dart';
 import 'package:humanitl/features/setup/widgets/doctor_list.dart';
 import 'package:humanitl/features/setup/widgets/setup_check_row.dart';
 import 'package:humanitl/features/intercept/intercept_screen.dart';
+import 'package:humanitl/features/sandbox/widgets/terminal_pane.dart';
 import 'package:humanitl/features/shell/providers/navigation.dart';
 import 'package:humanitl/features/shell/section.dart';
 import 'package:humanitl/features/shell/shell_screen.dart';
@@ -350,10 +351,10 @@ void main() {
   });
 
   /// Die Reihenfolge aus der Spezifikation: `Sandbox(Start)`, die Prüfungen
-  /// der Isolation, **dann** der Wechsel in die Warteschlange. Vorher zu
-  /// wechseln hieße, jemanden in eine leere Liste zu setzen und den Befund
-  /// hinter ihm stehen zu lassen (`docs/UX.md` 4.2).
-  testWidgets('the queue opens only after the start really came up', (
+  /// der Isolation, **dann** der Wechsel zum Terminal des Agenten (GitHub
+  /// #344). Vorher zu wechseln hieße, jemanden vor ein leeres Terminal zu
+  /// setzen und den Befund hinter ihm stehen zu lassen (`docs/UX.md` 4.2).
+  testWidgets('the terminal opens only after the start really came up', (
     WidgetTester tester,
   ) async {
     await pumpApp(tester, client: healthy());
@@ -364,12 +365,12 @@ void main() {
     await tester.tap(find.byKey(const Key('setup-start')));
     await tester.pumpAndSettle();
 
-    // Und zwar in die Warteschlange, nicht irgendwohin. `find.byType` allein
+    // Und zwar zum Terminal, nicht irgendwohin. `find.byType` allein
     // sagt das nicht: Die sechs Abschnitte stehen in einem `IndexedStack`, der
     // nur den sichtbaren besucht, also ist `SetupScreen` bei jedem anderen
     // Abschnitt „nicht da" (Akzeptanzkriterium 3).
-    expect(containerOf(tester).read(navigationProvider), Section.intercept);
-    expect(find.byType(InterceptScreen), findsOneWidget);
+    expect(containerOf(tester).read(navigationProvider), Section.sandbox);
+    expect(find.byType(TerminalPane), findsOneWidget);
     expect(find.byType(SetupScreen), findsNothing);
   });
 

@@ -1167,7 +1167,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final FakeDaemonClient client = FakeDaemonClient()
-      ..proposalMissingAgents = <String>{'codex', 'opencode'}
+      ..proposalMissingAgents = <String>{'opencode'}
       ..projects = <ProjectEntry>[
         ProjectEntry(
           projectId: 'p-old',
@@ -1191,6 +1191,16 @@ void main() {
     )).field('agent')!;
     expect(agent.value, 'codex');
     expect(agent.origin, 'last_used');
+
+    // Nicht mehr installiert startet er nicht (GitHub #344).
+    client.proposalMissingAgents = <String>{'codex', 'opencode'};
+    expect(
+      (await client.projectsProposal(path: '/home/dev/fresh'))
+          .field('agent')!
+          .value,
+      'claude',
+    );
+    client.proposalMissingAgents = <String>{'opencode'};
 
     await _pump(tester, client);
     await _openNew(tester);

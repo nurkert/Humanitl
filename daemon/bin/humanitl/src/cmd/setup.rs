@@ -5,7 +5,8 @@
 //! Alles kommt aus `Onboarding` (#231): Stufen, Empfehlung, Agenten, ob
 //! die Strecke schon lief. Geschrieben wird über `Agents.set_source`,
 //! `Agents.install`, `LlmKey` mit `agent` und zuletzt `Onboarding.finish`,
-//! das nur hebt, nie senkt (ADR-018).
+//! das nur hebt, nie senkt (ADR-018). Endet damit der erste Lauf, wird der
+//! gewählte Agent die Vorgabe neuer Projekte ([`preset`], GitHub #344).
 //!
 //! Drei Wege:
 //!
@@ -47,6 +48,8 @@ use crate::tui::setup::{self as screen, Exit, SetupScreen, plan};
 use crate::tui::signals::Signal;
 use crate::tui::{Options, Outcome, TerminalGuard, Theme, Unavailable};
 
+mod preset;
+
 /// Die erste Minor des Vertrags, die `Onboarding` kennt (GitHub #231).
 pub const ONBOARDING_MINOR: u32 = 70;
 
@@ -77,7 +80,8 @@ pub async fn run(ctx: &Context, args: &SetupArgs) -> Result<u8, Failure> {
     require_onboarding(&mut client).await?;
     let mut status = onboarding(&mut client, status_op(None)).await?;
     let walk = walk_wanted(ctx.render.is_json(), crate::tui::available(), args);
-    if plan::needs_reset(&status) {
+    let first = !plan::needs_reset(&status);
+    if !first {
         if !args.again {
             show_state(ctx, &status);
             if !walk || !ask_again() {
@@ -95,9 +99,9 @@ pub async fn run(ctx: &Context, args: &SetupArgs) -> Result<u8, Failure> {
     }
     let current = current_sources(&mut client).await;
     if walk {
-        return Box::pin(walk_screen(ctx, &client, status, current)).await;
+        return Box::pin(walk_screen(ctx, &client, status, current, first)).await;
     }
-    unattended(ctx, &mut client, status, &current, args).await
+    unattended(ctx, &mut client, status, &current, args, first).await
 }
 
 /// Ob der Bildschirm erscheint: an einem Terminal, ohne `--json` und ohne
@@ -267,12 +271,14 @@ fn ask_again() -> bool {
 // Der Bildschirm
 // ---------------------------------------------------------------------------
 
-/// Zeigt den Bildschirm, bis die Strecke fertig ist oder endet.
+/// Zeigt den Bildschirm, bis die Strecke fertig ist oder endet; `first`, wenn
+/// sie auf diesem Rechner noch nie lief.
 async fn walk_screen(
     ctx: &Context,
     client: &Client,
     status: v1::OnboardingStatus,
     current: BTreeMap<String, String>,
+    first: bool,
 ) -> Result<u8, Failure> {
     let (link, worker) = crate::cmd::settings::spawn_calls(client.clone());
     let mut screen = SetupScreen::new(link, status, current);
@@ -326,8 +332,21 @@ async fn walk_screen(
             Exit::Finish(level) => {
                 match onboarding(&mut finisher, plan::finish_op(level, true)).await {
                     Ok(done) => {
+                        // Vor der Frage nach Updates, die auf den Menschen
+                        // wartet: Die Vorgabe steht, auch wenn er sie abbricht.
+                        let preset = if first {
+                            preset::write(&mut finisher, &preset::of_screen(&screen)).await
+                        } else {
+                            Ok(None)
+                        };
+                        if let Err(found) = &preset {
+                            crate::render::to_stderr(format_args!(
+                                "{}",
+                                crate::render::diagnostic_block(found)
+                            ));
+                        }
                         ask_agent_updates(&mut finisher, &done).await;
-                        ready(ctx, &screen, &done);
+                        ready(ctx, &screen, &done, preset.ok().flatten());
                         break EXIT_OK;
                     }
                     Err(failure) if plan::back_to_level(failure.diagnostic.code.as_str()) => {
@@ -421,8 +440,9 @@ fn signal_code(signal: Signal) -> u8 {
     crate::cmd::go::first_start::signalled(Some(signal)).unwrap_or(EXIT_CANCELLED)
 }
 
-/// Der Satz am Ende: die Stufe und der Befehl, mit dem der Agent startet.
-fn ready(ctx: &Context, screen: &SetupScreen, done: &v1::OnboardingStatus) {
+/// Der Satz am Ende: die Stufe und der Befehl, mit dem der Agent startet;
+/// `preset` ist der Agent, der eben die Vorgabe wurde.
+fn ready(ctx: &Context, screen: &SetupScreen, done: &v1::OnboardingStatus, preset: Option<String>) {
     let level = done
         .finished
         .as_ref()
@@ -433,7 +453,7 @@ fn ready(ctx: &Context, screen: &SetupScreen, done: &v1::OnboardingStatus) {
         .filter(|row| row.progress != screen::Progress::Skipped)
         .map(|row| row.agent.agent.clone())
         .collect();
-    let agent = default_agent(ctx, &chosen);
+    let agent = preset.unwrap_or_else(|| default_agent(ctx, &chosen));
     ctx.render.line(&format!(
         "Humanitl is set up with the isolation level {level}. Start an agent in a project \
          folder: humanitl go {agent}"
@@ -601,13 +621,15 @@ struct Done {
     found: Option<Diagnostic>,
 }
 
-/// Die Strecke ohne Bildschirm: Schalter statt Fragen, keine Anmeldung.
+/// Die Strecke ohne Bildschirm: Schalter statt Fragen, keine Anmeldung;
+/// `first`, wenn sie auf diesem Rechner noch nie lief.
 async fn unattended(
     ctx: &Context,
     client: &mut Client,
     status: v1::OnboardingStatus,
     current: &BTreeMap<String, String>,
     args: &SetupArgs,
+    first: bool,
 ) -> Result<u8, Failure> {
     refuse_unchosen(&status, args)?;
     let level = chosen_level(&status, args)?;
@@ -654,7 +676,21 @@ async fn unattended(
             .await
             .unwrap_or(measured),
     };
-    report(ctx, level, &results, &after, finished.as_ref().err());
+    // Ohne `--agent` und mit `--skip` gibt es keine Wahl und nichts zu
+    // schreiben.
+    let preset = if first && finished.is_ok() {
+        preset::write(client, &preset::of_flags(&results, &after)).await
+    } else {
+        Ok(None)
+    };
+    report(
+        ctx,
+        level,
+        &results,
+        &after,
+        finished.as_ref().err(),
+        &preset,
+    );
     let failed = results.iter().any(|done| done.install == "failed");
     match finished {
         Err(failure) if !ctx.render.is_json() => Err(failure),
@@ -837,12 +873,16 @@ fn sign_in_command(agent: &v1::OnboardingAgent) -> Option<String> {
 }
 
 /// Das Ergebnis ohne Bildschirm: ein Objekt mit `--json`, sonst Zeilen.
+/// `preset` ist der Agent, der eben die Vorgabe wurde, oder warum der Dienst
+/// sie ablehnte; der Befund ändert nichts daran, dass die Einrichtung fertig
+/// ist.
 fn report(
     ctx: &Context,
     level: MinIsolation,
     results: &[Done],
     after: &v1::OnboardingStatus,
     refused: Option<&Failure>,
+    preset: &Result<Option<String>, Diagnostic>,
 ) {
     let entry = |id: &str| after.agents.iter().find(|agent| agent.agent == id);
     if ctx.render.is_json() {
@@ -877,8 +917,11 @@ fn report(
                 })
             }).collect::<Vec<Value>>(),
             "diagnostics": refused
-                .map(|failure| vec![crate::render::diagnostic_json(&failure.diagnostic)])
-                .unwrap_or_default(),
+                .map(|failure| &failure.diagnostic)
+                .into_iter()
+                .chain(preset.as_ref().err())
+                .map(crate::render::diagnostic_json)
+                .collect::<Vec<Value>>(),
         }));
         return;
     }
@@ -904,6 +947,9 @@ fn report(
             ctx.render.line(&format!("  sign in: {command}"));
         }
     }
+    if let Err(found) = preset {
+        ctx.render.diagnostic(found);
+    }
     if refused.is_none() {
         let finished = after.finished.as_ref().map_or_else(
             || level_name(plan::wire(level)),
@@ -917,7 +963,11 @@ fn report(
         ctx.render.line(&format!(
             "Humanitl is set up with the isolation level {finished}. Start an agent in a project \
              folder: humanitl go {}",
-            default_agent(ctx, &chosen)
+            preset
+                .as_ref()
+                .ok()
+                .and_then(Clone::clone)
+                .unwrap_or_else(|| default_agent(ctx, &chosen))
         ));
     }
 }
