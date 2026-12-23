@@ -31,8 +31,9 @@ use humanitl_config::{Env, QemuConfig};
 use humanitl_core::diagnostics::codes::SANDBOX_045;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 
-use crate::doctor::StaticLine;
-use crate::os_release::PackageManager;
+use crate::agent::depot::own_kernel::DETAILS;
+use crate::doctor::{Lacking, StaticLine};
+use crate::os_release::{Distribution, Release};
 
 /// Der Suchpfad, wenn die Umgebung keinen hat; derselbe wie bei bwrap.
 const DEFAULT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
@@ -61,6 +62,29 @@ struct Host {
     /// Der Weg zur heutigen Unit des Daemons, wenn eine ältere die Module
     /// verbirgt (HUM-529, [`crate::service_unit`]).
     service_fix: FixAction,
+    /// Ob dieser Prozess in die Prozesse einer Sitzung sehen kann
+    /// ([`sees_other_units`]).
+    sees_other_units: bool,
+}
+
+/// Ob dieser Prozess im selben Nutzer-Namensraum läuft wie der, der ihn
+/// gestartet hat (GitHub #309). Die Helfer einer Sitzung laufen in eigenen
+/// Units neben dem Dienst; aus einem eigenen Namensraum (`PrivateUsers=yes`)
+/// gibt der Kernel ihre Programme und Deskriptoren nicht preis, und die
+/// Prüfung vor jeder Sitzung kann nichts belegen. Die Zuordnung der Nummern
+/// darf jeder lesen; bleibt die des Starters verborgen, ist es auch er.
+fn sees_other_units() -> bool {
+    let map = |process: &str| std::fs::read_to_string(format!("/proc/{process}/uid_map"));
+    let starter = rustix::process::getppid()
+        .map(|pid| pid.as_raw_nonzero().to_string())
+        .and_then(|pid| map(&pid).ok());
+    map("self").map_or(true, |own| same_user_namespace(&own, starter.as_deref()))
+}
+
+/// Ob die eigene Zuordnung die des ersten Namensraums ist oder die des
+/// Starters.
+fn same_user_namespace(own: &str, starter: Option<&str>) -> bool {
+    !crate::user_unit::outside_first_user_namespace(own) || starter == Some(own)
 }
 
 impl Host {
@@ -79,6 +103,7 @@ impl Host {
                 &humanitl_config::Paths::from_process(),
             )
             .fix(),
+            sees_other_units: sees_other_units(),
         }
     }
 }
@@ -98,29 +123,84 @@ enum Package {
     Kernel,
 }
 
+/// Ob eine Distribution ein Paket hat, mit dem die Stufe läuft.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Offer {
+    /// Ja, unter diesem Namen.
+    Yes(&'static str),
+    /// Nein: Es gibt keines, oder es ist zu alt.
+    No,
+    /// Humanitl kennt die Pakete dieses Systems nicht.
+    Unknown,
+}
+
 impl Package {
-    /// Der Befehl, der das Paket mit diesem Paketverwalter installiert. Eine
-    /// Auswahl fester Zeichenketten, wie in [`crate::os_release`].
-    const fn install(self, manager: PackageManager) -> &'static str {
-        match (self, manager) {
-            (Self::Bubblewrap, manager) => manager.install_bubblewrap(),
-            (Self::Emulator, PackageManager::Apt) => "sudo apt install qemu-system-x86",
-            (Self::Emulator, PackageManager::Dnf) => "sudo dnf install qemu-system-x86-core",
-            (Self::Emulator, PackageManager::Pacman) => "sudo pacman -S qemu-system-x86",
-            (Self::Emulator, PackageManager::Zypper) => "sudo zypper install qemu-x86",
-            (Self::FileDaemon, PackageManager::Apt) => "sudo apt install virtiofsd",
-            (Self::FileDaemon, PackageManager::Dnf) => "sudo dnf install virtiofsd",
-            (Self::FileDaemon, PackageManager::Pacman) => "sudo pacman -S virtiofsd",
-            (Self::FileDaemon, PackageManager::Zypper) => "sudo zypper install virtiofsd",
-            (Self::VsockDevice, PackageManager::Apt) => "sudo apt install vhost-device-vsock",
-            (Self::VsockDevice, PackageManager::Dnf) => "sudo dnf install vhost-device-vsock",
-            (Self::VsockDevice, PackageManager::Pacman) => "sudo pacman -S vhost-device-vsock",
-            (Self::VsockDevice, PackageManager::Zypper) => "sudo zypper install vhost-device-vsock",
-            (Self::Kernel, PackageManager::Apt) => "sudo apt install linux-image-amd64",
-            (Self::Kernel, PackageManager::Dnf) => "sudo dnf install kernel-core",
-            (Self::Kernel, PackageManager::Pacman) => "sudo pacman -S linux",
-            (Self::Kernel, PackageManager::Zypper) => "sudo zypper install kernel-default",
+    /// Ob `distribution` dieses Paket hat (GitHub #321). Eine Auswahl fester
+    /// Zeichenketten, wie in [`crate::os_release`]. Der Stand der Archive ist
+    /// vom 2026-12-22: `vhost-device-vsock` gibt es in Debian ab 14, in Ubuntu
+    /// ab 26.10 und in Fedora; virtiofsd kennt `--readonly` in Debian ab 13
+    /// und in Ubuntu ab 25.10. bubblewrap kennt `--bind-fd` seit 0.10.0, das
+    /// Debian ab 13 und Ubuntu ab 25.04 haben; ob eine ältere Fassung es als
+    /// Sicherheitskorrektur bekam, ist hier nicht bekannt.
+    fn offered(self, distribution: Distribution) -> Offer {
+        let since = |has: bool, name| if has { Offer::Yes(name) } else { Offer::No };
+        match (distribution.release, self) {
+            (Release::Other, _) => Offer::Unknown,
+            (Release::Debian(version), Self::VsockDevice) => {
+                since(newer(version, 14), "vhost-device-vsock")
+            }
+            (Release::Debian(version), Self::FileDaemon) => since(newer(version, 13), "virtiofsd"),
+            (Release::Ubuntu(year, month), Self::VsockDevice) => {
+                since(year * 100 + month >= 2610, "vhost-device-vsock")
+            }
+            (Release::Ubuntu(year, month), Self::FileDaemon) => {
+                since(year * 100 + month >= 2510, "virtiofsd")
+            }
+            (Release::Ubuntu(year, month), Self::Bubblewrap) => {
+                if year * 100 + month >= 2504 {
+                    Offer::Yes("bubblewrap")
+                } else {
+                    Offer::Unknown
+                }
+            }
+            (Release::Debian(version), Self::Bubblewrap) if !newer(version, 13) => Offer::Unknown,
+            (Release::Fedora, Self::VsockDevice) => Offer::Yes("vhost-device-vsock"),
+            (Release::Arch | Release::OpenSuse, Self::VsockDevice) => Offer::No,
+            (Release::Debian(_) | Release::Ubuntu(..) | Release::Arch, Self::Emulator) => {
+                Offer::Yes("qemu-system-x86")
+            }
+            (Release::Fedora, Self::Emulator) => Offer::Yes("qemu-system-x86-core"),
+            (Release::OpenSuse, Self::Emulator) => Offer::Yes("qemu-x86"),
+            (Release::Fedora | Release::Arch | Release::OpenSuse, Self::FileDaemon) => {
+                Offer::Yes("virtiofsd")
+            }
+            (_, Self::Bubblewrap) => Offer::Yes("bubblewrap"),
+            (Release::Debian(_), Self::Kernel) => Offer::Yes("linux-image-amd64"),
+            (Release::Ubuntu(..), Self::Kernel) => Offer::Yes("linux-image-generic"),
+            (Release::Fedora, Self::Kernel) => Offer::Yes("kernel-core"),
+            (Release::Arch, Self::Kernel) => Offer::Yes("linux"),
+            (Release::OpenSuse, Self::Kernel) => Offer::Yes("kernel-default"),
         }
+    }
+
+    /// Wie das Paket heißt, wenn ein Satz es nennt statt eines Befehls.
+    const fn plain_name(self) -> &'static str {
+        match self {
+            Self::Emulator => "qemu-system-x86",
+            Self::FileDaemon => "virtiofsd",
+            Self::VsockDevice => "vhost-device-vsock",
+            Self::Bubblewrap => "bubblewrap",
+            Self::Kernel => "the Linux kernel",
+        }
+    }
+}
+
+/// Ob Debian mindestens `least` ist; Testing und Unstable nennen keine
+/// Fassung und sind neuer als jede.
+const fn newer(version: Option<u32>, least: u32) -> bool {
+    match version {
+        Some(version) => version >= least,
+        None => true,
     }
 }
 
@@ -310,44 +390,68 @@ pub(crate) struct Resolved {
     pub(crate) no_announce_submounts: bool,
 }
 
-/// Jede Voraussetzung mit ihrem Pfad, oder die erste fehlende als
-/// `SANDBOX_045`; `env` liefert den `PATH`.
+/// Jede Voraussetzung mit ihrem Pfad, oder alle fehlenden in einem
+/// `SANDBOX_045` (GitHub #321); `env` liefert den `PATH`.
 pub(crate) fn resolve(env: &Env, config: &QemuConfig) -> Result<Resolved, Diagnostic> {
-    missing_on(&Host::system(), env, config, PackageManager::detect())
+    missing_on(&Host::system(), env, config, Distribution::detect())
 }
 
-/// [`resolve`] auf diesen Orten, in dieser Reihenfolge: `/dev/kvm`, die
-/// Programme samt Fähigkeiten, das Kernel-Abbild, die Module.
+/// [`resolve`] auf diesen Orten, aus derselben Messung wie die Zeilen des
+/// Doctors ([`measure`]).
 fn missing_on(
     host: &Host,
     env: &Env,
     config: &QemuConfig,
-    manager: PackageManager,
+    distribution: Distribution,
 ) -> Result<Resolved, Diagnostic> {
-    kvm_usable(host)?;
-    let usable = |program: &Program, configured: Option<&Path>| {
-        let found = find(program, configured, env, host, manager)?;
-        for question in program.questions {
-            ask(program, &found, question, manager)?;
+    let mut all = Vec::new();
+    let mut paths = Vec::new();
+    for (which, state) in measure(host, env, config) {
+        match state {
+            State::Ready { path, .. } => paths.push((which, path)),
+            State::Missing(parts) => all.extend(parts),
+            State::Waits => {}
         }
-        Ok::<_, Diagnostic>(found)
+    }
+    let path = |which: Prerequisite| {
+        paths
+            .iter()
+            .find(|(found, _)| *found == which)
+            .map(|(_, path)| path.clone())
     };
-    let emulator = usable(&EMULATOR, config.qemu.as_deref())?;
-    let file_daemon = usable(&FILE_DAEMON, config.virtiofsd.as_deref())?;
-    let vsock_device = usable(&VSOCK_DEVICE, config.vhost_device_vsock.as_deref())?;
-    let bubblewrap = usable(&BUBBLEWRAP, None)?;
-    let kernel = kernel_readable(host, config, manager)?;
-    virtio_fs_built_in(&kernel)?;
-    Ok(Resolved {
-        no_announce_submounts: help_text(&file_daemon, &["--help"])
-            .is_some_and(|help| names_word(&help, NO_ANNOUNCE_SUBMOUNTS)),
-        emulator,
-        file_daemon,
-        vsock_device,
-        bubblewrap,
-        kernel,
-        modules: modules_present(host, config, manager)?,
-    })
+    let resolved = || {
+        let file_daemon = path(Prerequisite::FileDaemon)?;
+        Some(Resolved {
+            no_announce_submounts: help_text(&file_daemon, &["--help"])
+                .is_some_and(|help| names_word(&help, NO_ANNOUNCE_SUBMOUNTS)),
+            emulator: path(Prerequisite::Emulator)?,
+            file_daemon,
+            vsock_device: path(Prerequisite::VsockDevice)?,
+            bubblewrap: path(Prerequisite::Bubblewrap)?,
+            kernel: path(Prerequisite::Kernel)?,
+            modules: path(Prerequisite::Modules)?,
+        })
+    };
+    if all.is_empty()
+        && let Some(resolved) = resolved()
+    {
+        return Ok(resolved);
+    }
+    Err(finding_of_all(&all, distribution))
+}
+
+/// Das Programm, wenn es da ist und auf jede Frage antwortet.
+fn usable(
+    program: &Program,
+    configured: Option<&Path>,
+    env: &Env,
+    host: &Host,
+) -> Result<PathBuf, Missing> {
+    let found = find(program, configured, env, host)?;
+    for question in program.questions {
+        ask(program, configured.is_some(), &found, question)?;
+    }
+    Ok(found)
 }
 
 /// Eine Voraussetzung der Kernel-Stufe als Zeile des Doctors (HUM-444).
@@ -372,18 +476,114 @@ pub(crate) enum Prerequisite {
     Modules,
 }
 
-/// Jede Voraussetzung für sich, in der Reihenfolge der Prüfung, mit dem Beleg
-/// oder dem Befund; anders als [`resolve`] hört es beim ersten Fehlenden
-/// nicht auf. `env` liefert den `PATH`.
+/// Der Stand einer Voraussetzung.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum State {
+    /// Da: der Pfad, den ein Start benutzt, und der Beleg für die Zeile.
+    Ready {
+        /// Der Pfad.
+        path: PathBuf,
+        /// Der Beleg.
+        evidence: String,
+    },
+    /// Etwas fehlt, jedes Teil mit seinem Schritt; nie leer.
+    Missing(Vec<Missing>),
+    /// Nicht zu messen, solange das Kernel-Abbild fehlt.
+    Waits,
+}
+
+impl State {
+    /// Da, mit dem Pfad selbst als Beleg.
+    fn at(found: Result<PathBuf, Missing>) -> Self {
+        match found {
+            Ok(path) => Self::Ready {
+                evidence: path.display().to_string(),
+                path,
+            },
+            Err(missing) => Self::Missing(vec![missing]),
+        }
+    }
+}
+
+/// Jede Voraussetzung der Stufe mit ihrem Stand und dem Schritt gegen das,
+/// was fehlt, in der Reihenfolge der Prüfung. Die einzige Messung: Der
+/// Befund `SANDBOX_045`, die Zeilen des Doctors und die Pfade eines Starts
+/// kommen alle aus ihr (GitHub #321), und eine geführte Einrichtung fragt
+/// sie auch (GitHub #324).
 ///
 /// Eine Prüfung, die eine fehlende Voraussetzung braucht, ist ohne Messung
-/// und verweist auf deren Zeile (HUM-495): virtiofs liest die Konfiguration
-/// neben dem Kernel-Abbild, und fehlt das Abbild, gibt es nichts zu lesen.
+/// (HUM-495): virtiofs liest die Konfiguration neben dem Kernel-Abbild, und
+/// fehlt das Abbild, gibt es nichts zu lesen.
+fn measure(host: &Host, env: &Env, config: &QemuConfig) -> Vec<(Prerequisite, State)> {
+    let program = |program: &Program, configured: Option<&Path>| {
+        State::at(usable(program, configured, env, host))
+    };
+    let kvm: Vec<Missing> = [service_can_check(host), kvm_usable(host)]
+        .into_iter()
+        .filter_map(Result::err)
+        .collect();
+    let kvm = if kvm.is_empty() {
+        State::at(Ok(host.kvm.clone()))
+    } else {
+        State::Missing(kvm)
+    };
+    let kernel = kernel_readable(host, config);
+    let virtio_fs = match &kernel {
+        Ok(image) => match virtio_fs_built_in(image) {
+            Ok(evidence) => State::Ready {
+                path: image.clone(),
+                evidence,
+            },
+            Err(missing) => State::Missing(vec![missing]),
+        },
+        Err(_) => State::Waits,
+    };
+    vec![
+        (Prerequisite::Kvm, kvm),
+        (
+            Prerequisite::Emulator,
+            program(&EMULATOR, config.qemu.as_deref()),
+        ),
+        (
+            Prerequisite::FileDaemon,
+            program(&FILE_DAEMON, config.virtiofsd.as_deref()),
+        ),
+        (
+            Prerequisite::VsockDevice,
+            program(&VSOCK_DEVICE, config.vhost_device_vsock.as_deref()),
+        ),
+        (Prerequisite::Bubblewrap, program(&BUBBLEWRAP, None)),
+        (Prerequisite::Kernel, State::at(kernel)),
+        (Prerequisite::VirtioFs, virtio_fs),
+        (
+            Prerequisite::Modules,
+            State::at(modules_present(host, config)),
+        ),
+    ]
+}
+
+/// [`measure`] als Zeilen des Doctors, jede mit ihrem Beleg oder dem Befund.
+/// `env` liefert den `PATH`.
 pub(crate) fn each_prerequisite(
     env: &Env,
     config: &QemuConfig,
 ) -> Vec<(Prerequisite, StaticLine<Prerequisite>)> {
-    each_on(&Host::system(), env, config, PackageManager::detect())
+    each_on(&Host::system(), env, config, Distribution::detect())
+}
+
+/// [`each_prerequisite`], wie ein Dienst in einem eigenen Nutzer-Namensraum
+/// sie auf diesem Rechner sieht (`PrivateUsers=yes` der Unit), für den
+/// Vergleich mit dem, was er wirklich sieht.
+#[cfg(test)]
+pub(super) fn each_prerequisite_kept_apart(
+    env: &Env,
+    config: &QemuConfig,
+) -> Vec<(Prerequisite, StaticLine<Prerequisite>)> {
+    let host = Host {
+        sees_other_units: false,
+        ..Host::system()
+    };
+    each_on(&host, env, config, Distribution::detect())
 }
 
 /// [`each_prerequisite`] auf diesen Orten.
@@ -391,57 +591,57 @@ fn each_on(
     host: &Host,
     env: &Env,
     config: &QemuConfig,
-    manager: PackageManager,
+    distribution: Distribution,
 ) -> Vec<(Prerequisite, StaticLine<Prerequisite>)> {
-    let usable = |program: &Program, configured: Option<&Path>| {
-        let found = find(program, configured, env, host, manager)?;
-        for question in program.questions {
-            ask(program, &found, question, manager)?;
+    let states = measure(host, env, config);
+    let all: Vec<Missing> = states
+        .iter()
+        .filter_map(|(_, state)| match state {
+            State::Missing(parts) => Some(parts.clone()),
+            State::Ready { .. } | State::Waits => None,
+        })
+        .flatten()
+        .collect();
+    let finding = finding_of_all(&all, distribution);
+    let curable = finding.fix.is_some();
+    states
+        .into_iter()
+        .map(|(which, state)| {
+            let line = match state {
+                State::Ready { evidence, .. } => StaticLine::Checked(Ok(evidence)),
+                State::Missing(parts) => StaticLine::Checked(Err(Lacking {
+                    reason: parts
+                        .iter()
+                        .map(|part| reason(part, curable, distribution))
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                    finding: finding.clone(),
+                })),
+                State::Waits => StaticLine::Unchecked {
+                    after: Prerequisite::Kernel,
+                    needs: "the kernel image",
+                },
+            };
+            (which, line)
+        })
+        .collect()
+}
+
+/// Was einer Zeile fehlt, mit ihrem Schritt. Einen Befehl nennt sie nur,
+/// wenn die Stufe mit allen Schritten zusammen startet (`curable`).
+fn reason(missing: &Missing, curable: bool, distribution: Distribution) -> String {
+    let what = &missing.what;
+    let step = step_for_all(std::slice::from_ref(missing), distribution);
+    match (step, &missing.step) {
+        (Some(FixAction::CopyCommand(line)), _) if curable => format!("{what}; run {line}"),
+        (_, Some(Step::Install(package))) if package.offered(distribution) == Offer::No => {
+            format!(
+                "{what}; {} has no suitable package of it",
+                distribution.release
+            )
         }
-        Ok::<_, Diagnostic>(found.display().to_string())
-    };
-    let kernel = kernel_readable(host, config, manager);
-    // Ohne Abbild gibt es keine Konfiguration daneben: Die Zeile wiederholt
-    // dann nicht den Befund des Abbilds, sondern verweist auf ihn.
-    let virtio_fs = match &kernel {
-        Ok(image) => StaticLine::Checked(virtio_fs_built_in(image)),
-        Err(_) => StaticLine::Unchecked {
-            after: Prerequisite::Kernel,
-            needs: "the kernel image",
-        },
-    };
-    vec![
-        (
-            Prerequisite::Kvm,
-            kvm_usable(host)
-                .map(|()| host.kvm.display().to_string())
-                .into(),
-        ),
-        (
-            Prerequisite::Emulator,
-            usable(&EMULATOR, config.qemu.as_deref()).into(),
-        ),
-        (
-            Prerequisite::FileDaemon,
-            usable(&FILE_DAEMON, config.virtiofsd.as_deref()).into(),
-        ),
-        (
-            Prerequisite::VsockDevice,
-            usable(&VSOCK_DEVICE, config.vhost_device_vsock.as_deref()).into(),
-        ),
-        (Prerequisite::Bubblewrap, usable(&BUBBLEWRAP, None).into()),
-        (
-            Prerequisite::Kernel,
-            kernel.map(|image| image.display().to_string()).into(),
-        ),
-        (Prerequisite::VirtioFs, virtio_fs),
-        (
-            Prerequisite::Modules,
-            modules_present(host, config, manager)
-                .map(|dir| dir.display().to_string())
-                .into(),
-        ),
-    ]
+        _ => what.clone(),
+    }
 }
 
 /// Die Konfiguration neben dem Abbild: `config-<rest>` neben
@@ -490,12 +690,13 @@ fn config_release(text: &str) -> Option<(u32, u32)> {
 ///
 /// Der Beleg bei Erfolg: die Zeile der Konfiguration und die Fassung aus
 /// ihrem Kopf, oder dass sie unbekannt ist.
-fn virtio_fs_built_in(image: &Path) -> Result<String, Diagnostic> {
+fn virtio_fs_built_in(image: &Path) -> Result<String, Missing> {
     // Welcher Kernel der richtige ist, weiß nur der Mensch: Der Rat steht im
     // Satz, ein leerer Wert wäre keiner, den `config set` nimmt (HUM-507).
-    let fix = || None::<FixAction>;
+    let fix = || None::<Step>;
     let Some(config) = config_beside(image) else {
         return Err(missing(
+            "a kernel with the file system virtiofs",
             &format!(
                 "the configuration of the kernel {} to see that virtiofs is built in, and its \
                 name is neither vmlinuz nor vmlinuz-<release>, so there is no config beside \
@@ -515,6 +716,7 @@ fn virtio_fs_built_in(image: &Path) -> Result<String, Diagnostic> {
         Ok(text) => text,
         Err(err) => {
             return Err(missing(
+                "a kernel with the file system virtiofs",
                 &format!(
                     "the configuration of the kernel to see that virtiofs is built in, and {} \
                     cannot be read ({err}); without it nothing says the guest can boot from \
@@ -540,6 +742,7 @@ fn virtio_fs_built_in(image: &Path) -> Result<String, Diagnostic> {
         .find(|line| line.starts_with("CONFIG_VIRTIO_FS=") || line.contains("CONFIG_VIRTIO_FS "))
         .map_or_else(|| "no CONFIG_VIRTIO_FS line".to_owned(), str::to_owned);
     Err(missing(
+        "a kernel with the file system virtiofs",
         &format!(
             "a kernel with virtiofs built in ({VIRTIO_FS_BUILT_IN}), and {} says {found:?}; such \
             a kernel boots no virtiofs root without an initramfs. Name another kernel in \
@@ -550,37 +753,250 @@ fn virtio_fs_built_in(image: &Path) -> Result<String, Diagnostic> {
     ))
 }
 
-/// `SANDBOX_045` mit dem, was fehlt, und dem Weg dorthin.
-fn missing(what: &str, fix: impl Into<Option<FixAction>>) -> Diagnostic {
+/// Was einer Voraussetzung fehlt, und der Schritt dagegen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Missing {
+    /// Was fehlt, in einem Wort für den ersten Satz.
+    name: String,
+    /// Dasselbe mit dem Grund, als Fortsetzung von „needs".
+    what: String,
+    /// Der Schritt; `None`, wenn nur der Mensch ihn kennt und er im Satz
+    /// steht.
+    step: Option<Step>,
+}
+
+/// Ein Schritt gegen etwas, das fehlt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Step {
+    /// Ein Paket installieren, wo die Distribution es hat.
+    Install(Package),
+    /// Alles andere.
+    Fix(FixAction),
+    /// Keiner: Diese Version von Humanitl kann es noch nicht.
+    NotYet,
+}
+
+/// Ein Befehl für das Terminal.
+fn command(line: &str) -> Step {
+    Step::Fix(FixAction::CopyCommand(line.to_owned()))
+}
+
+fn missing(name: &str, what: &str, step: impl Into<Option<Step>>) -> Missing {
+    Missing {
+        name: name.to_owned(),
+        what: what.to_owned(),
+        step: step.into(),
+    }
+}
+
+/// `SANDBOX_045` mit allem, was fehlt, und einem Befehl für alles, wofür es
+/// einen gibt (GitHub #321). Zuerst in einfachen Worten, was fehlt und was zu
+/// tun ist; Suchpfade und Antworten der Programme stehen danach unter
+/// „Details" ([`DETAILS`]). Den Weg auf eine niedrigere Stufe kennt nur, wer
+/// weiß, woher die Werte kommen; ihn setzt der Start davor
+/// (`humanitl_ipc::own_kernel`). Braucht ein Teil ein Paket, das diese
+/// Distribution nicht hat, oder eine spätere Version von Humanitl, geht die
+/// Stufe hier nicht; ein Befehl für den Rest führte dann nirgendwohin.
+fn finding_of_all(all: &[Missing], distribution: Distribution) -> Diagnostic {
+    let names: Vec<&str> = all.iter().map(|missing| missing.name.as_str()).collect();
+    let details = all
+        .iter()
+        .map(|missing| missing.what.as_str())
+        .collect::<Vec<_>>()
+        .join("; and it needs ");
+    let (action, fix) = way_out(all, distribution);
     Diagnostic::builder(SANDBOX_045, Severity::Blocking)
         .why(format!(
-            "the isolation level \"Own kernel\" needs {what}; nothing starts, and no other \
-             backend takes over. Start with --backend bwrap for the level Namespaces"
+            "the isolation level \"Own kernel\" cannot start here yet. Missing: {}. \
+             {action}{DETAILS}the level needs {details}. Nothing was started",
+            listed(&names),
         ))
-        .maybe_fix(fix.into())
+        .maybe_fix(fix)
         .build()
 }
 
+/// Was zu tun ist, als Satz und als Schritt.
+fn way_out(all: &[Missing], distribution: Distribution) -> (String, Option<FixAction>) {
+    if all.iter().any(|missing| missing.step == Some(Step::NotYet)) {
+        return (
+            "This version of Humanitl cannot use the level on this computer.".to_owned(),
+            None,
+        );
+    }
+    let without_package = |offer: Offer| -> Vec<&'static str> {
+        packages_of(all)
+            .filter(|package| package.offered(distribution) == offer)
+            .map(Package::plain_name)
+            .collect()
+    };
+    let release = distribution.release;
+    let absent = without_package(Offer::No);
+    if !absent.is_empty() {
+        return (
+            format!(
+                "{release} has no suitable package of {}, so this level cannot be used on this \
+                 version of the system.",
+                listed(&absent)
+            ),
+            None,
+        );
+    }
+    let unknown = without_package(Offer::Unknown);
+    if !unknown.is_empty() {
+        return (
+            format!(
+                "Humanitl does not know whether {release} has a suitable package of {}.",
+                listed(&unknown)
+            ),
+            None,
+        );
+    }
+    let fix = step_for_all(all, distribution);
+    let commands_only = all.iter().all(|missing| {
+        matches!(
+            missing.step,
+            Some(Step::Install(_) | Step::Fix(FixAction::CopyCommand(_)))
+        )
+    });
+    let restart = all.iter().any(asks_for_a_restart);
+    let action = match &fix {
+        Some(FixAction::CopyCommand(line)) if line == REBOOT_COMMAND => {
+            if all.iter().all(asks_for_a_restart) {
+                "Restart the computer."
+            } else {
+                "Restart the computer first; the details say what else to do."
+            }
+        }
+        Some(FixAction::CopyCommand(_)) if commands_only && restart => {
+            "Run the suggested command in a terminal, then restart the computer."
+        }
+        Some(FixAction::CopyCommand(_)) if commands_only => {
+            "Run the suggested command in a terminal."
+        }
+        Some(_) if all.len() == 1 => "Take the suggested step.",
+        Some(_) => "Take the suggested step first; the details say what else to do.",
+        None => "The details say what to do.",
+    };
+    (action.to_owned(), fix)
+}
+
+/// Eine Aufzählung in einem Satz, jeder Eintrag einmal.
+fn listed(names: &[&str]) -> String {
+    let mut distinct: Vec<&str> = Vec::new();
+    for name in names {
+        if !distinct.contains(name) {
+            distinct.push(name);
+        }
+    }
+    match distinct.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// Die Pakete unter den Schritten, jedes einmal.
+fn packages_of(all: &[Missing]) -> impl Iterator<Item = Package> {
+    let mut packages: Vec<Package> = Vec::new();
+    for missing in all {
+        if let Some(Step::Install(package)) = missing.step
+            && !packages.contains(&package)
+        {
+            packages.push(package);
+        }
+    }
+    packages.into_iter()
+}
+
+/// Ob der Schritt ein Neustart ist.
+fn asks_for_a_restart(missing: &Missing) -> bool {
+    matches!(&missing.step, Some(Step::Fix(FixAction::CopyCommand(line))) if line == REBOOT_COMMAND)
+}
+
+/// Der eine Schritt für alles: die Pakete in einem Befehl, danach die anderen
+/// Befehle. Ein Neustart steht nie in einem gemeinsamen Befehl, weil er ohne
+/// Rückfrage alles Offene schlösse; der Satz nennt ihn als Nächstes
+/// ([`way_out`]). Ein Schritt, der kein Befehl ist, steht nur
+/// allein da; sonst nennt ihn sein Satz.
+fn step_for_all(all: &[Missing], distribution: Distribution) -> Option<FixAction> {
+    let names: Vec<&'static str> = packages_of(all)
+        .filter_map(|package| match package.offered(distribution) {
+            Offer::Yes(name) => Some(name),
+            Offer::No | Offer::Unknown => None,
+        })
+        .collect();
+    let mut commands: Vec<String> = Vec::new();
+    if !names.is_empty() {
+        commands.push(distribution.manager.install_packages(&names));
+    }
+    let mut other = None;
+    for missing in all {
+        match &missing.step {
+            Some(Step::Fix(FixAction::CopyCommand(command))) if !commands.contains(command) => {
+                commands.push(command.clone());
+            }
+            Some(Step::Fix(fix)) => other = other.or_else(|| Some(fix.clone())),
+            Some(Step::Install(_) | Step::NotYet) | None => {}
+        }
+    }
+    if commands.len() > 1 || other.is_some() {
+        commands.retain(|command| command != REBOOT_COMMAND);
+    }
+    match commands.as_slice() {
+        [] => other,
+        [one] => Some(FixAction::CopyCommand(one.clone())),
+        several => Some(FixAction::CopyCommand(
+            several
+                .iter()
+                .map(|command| {
+                    if command.contains("||") {
+                        format!("({command})")
+                    } else {
+                        command.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" && "),
+        )),
+    }
+}
+
+/// Der Dienst kann vor einer Sitzung prüfen, was auf dem Rechner läuft
+/// ([`Host::sees_other_units`]). Dagegen gibt es keinen Schritt.
+fn service_can_check(host: &Host) -> Result<(), Missing> {
+    if host.sees_other_units {
+        return Ok(());
+    }
+    Err(missing(
+        "a background service that can check such a session",
+        "a background service that can inspect the processes of a session before it starts, and \
+         this one runs in a user namespace of its own, as under the installed service unit",
+        Step::NotYet,
+    ))
+}
+
 /// `/dev/kvm` gibt es, und dieser Nutzer darf es lesen und schreiben.
-fn kvm_usable(host: &Host) -> Result<(), Diagnostic> {
+fn kvm_usable(host: &Host) -> Result<(), Missing> {
     let device = host.kvm.display();
     if !host.kvm.exists() {
         return Err(missing(
+            "hardware virtualization (/dev/kvm)",
             &format!(
                 "{device} for hardware virtualization, and there is none: virtualization is off \
                  in the firmware, or the module of the processor is not loaded"
             ),
-            FixAction::CopyCommand("sudo modprobe kvm_intel || sudo modprobe kvm_amd".to_owned()),
+            command("sudo modprobe kvm_intel || sudo modprobe kvm_amd"),
         ));
     }
     let access = rustix::fs::Access::READ_OK | rustix::fs::Access::WRITE_OK;
     if let Err(err) = rustix::fs::access(&host.kvm, access) {
         return Err(missing(
+            "access to /dev/kvm for your user (log in again afterwards)",
             &format!(
                 "{device} readable and writable for this user, and it is not ({err}); after \
                  joining the group kvm, log in again"
             ),
-            FixAction::CopyCommand("sudo usermod -aG kvm \"$USER\"".to_owned()),
+            command("sudo usermod -aG kvm \"$USER\""),
         ));
     }
     Ok(())
@@ -593,21 +1009,26 @@ fn find(
     configured: Option<&Path>,
     env: &Env,
     host: &Host,
-    manager: PackageManager,
-) -> Result<PathBuf, Diagnostic> {
-    let install = || FixAction::CopyCommand(program.package.install(manager).to_owned());
+) -> Result<PathBuf, Missing> {
+    let install = || Step::Install(program.package);
     if let Some(path) = configured {
         if crate::agent::is_executable_file(path) {
             return Ok(path.to_path_buf());
         }
         let key = program.key.unwrap_or(program.name);
+        // Ein Paket hülfe nicht, solange der Schlüssel woandershin zeigt.
         return Err(missing(
+            &format!("the program {}", program.name),
             &format!(
-                "the program {}, and {key} = {:?} is not an executable file",
+                "the program {}, and {key} = {:?} is not an executable file; name one there, or \
+                 remove the setting to search the PATH",
                 program.name,
                 path.display().to_string()
             ),
-            install(),
+            find(program, None, env, host)
+                .ok()
+                .and_then(|_| humanitl_config::value::reset_fix(key))
+                .map(Step::Fix),
         ));
     }
     let path = env.non_empty("PATH").unwrap_or(DEFAULT_PATH);
@@ -624,6 +1045,7 @@ fn find(
                 format!("PATH={path}")
             };
             missing(
+                &format!("the program {}", program.name),
                 &format!(
                     "the program {}, and there is no executable one in {looked}",
                     program.name
@@ -636,20 +1058,20 @@ fn find(
 /// Stellt dem Programm eine Frage und prüft, dass die Antwort jedes Wort nennt.
 fn ask(
     program: &Program,
+    configured: bool,
     found: &Path,
     question: &Question,
-    manager: PackageManager,
-) -> Result<(), Diagnostic> {
+) -> Result<(), Missing> {
     let asked = question.args.join(" ");
-    let fix = || FixAction::CopyCommand(program.package.install(manager).to_owned());
     let Some(answer) = help_text(found, question.args) else {
         return Err(missing(
+            &format!("an answer from the program {}", program.name),
             &format!(
                 "{} to answer `{asked}`, and it did not within {} s",
                 found.display(),
                 HELP_TIMEOUT.as_secs()
             ),
-            fix(),
+            None,
         ));
     };
     if let Some(word) = question
@@ -658,12 +1080,14 @@ fn ask(
         .find(|word| !names_word(&answer, word))
     {
         return Err(missing(
+            &format!("a newer version of the program {}", program.name),
             &format!(
                 "{word} from {}, and its answer to `{asked}` does not name it; the installed \
                  version is too old or built without it",
                 found.display()
             ),
-            fix(),
+            // Wer das Programm selbst nennt, dem hilft kein Paket.
+            (!configured).then_some(Step::Install(program.package)),
         ));
     }
     Ok(())
@@ -761,11 +1185,7 @@ fn read_in_background<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiv
 /// Das Kernel-Abbild: aus `sandbox.qemu.kernel`, sonst das des laufenden
 /// Kernels unter `/boot`; es muss eine Datei sein, die dieser Nutzer lesen
 /// kann. Ubuntu legt sie mit `0600` ab.
-fn kernel_readable(
-    host: &Host,
-    config: &QemuConfig,
-    manager: PackageManager,
-) -> Result<PathBuf, Diagnostic> {
+fn kernel_readable(host: &Host, config: &QemuConfig) -> Result<PathBuf, Missing> {
     let image = match (&config.kernel, &host.release) {
         (Some(image), _) => image.clone(),
         (None, Some(release)) => host.boot.join(format!("vmlinuz-{release}")),
@@ -777,11 +1197,12 @@ fn kernel_readable(
     let shown = image.display();
     if image.is_file() {
         return Err(missing(
+            "a kernel image this user can read",
             &format!(
                 "a kernel image this user can read, and {shown} is not readable; make it \
                  readable, or name a readable copy in sandbox.qemu.kernel"
             ),
-            FixAction::CopyCommand(format!(
+            command(&format!(
                 "sudo chmod 0644 {}",
                 humanitl_core::shell::shell_path(&image)
             )),
@@ -789,21 +1210,22 @@ fn kernel_readable(
     }
     if config.kernel.is_some() {
         return Err(missing(
+            "a kernel image this user can read",
             &format!(
                 "a kernel image, and sandbox.qemu.kernel names {shown}, where there is no file; \
                  name an existing image there, or leave it empty for the running kernel's"
             ),
             // Leer heißt: der Kernel, der läuft; `-` entfernt den Schlüssel
             // (HUM-507).
-            humanitl_config::value::reset_fix("sandbox.qemu.kernel"),
+            humanitl_config::value::reset_fix("sandbox.qemu.kernel").map(Step::Fix),
         ));
     }
     let others = other_kernels(&host.boot, host.release.as_deref());
     Err(not_installed(
+        "the image of the running kernel",
         &format!("a kernel image, and there is no file at {shown}"),
         "images",
         &others,
-        manager,
     ))
 }
 
@@ -832,26 +1254,19 @@ fn other_kernels(boot: &Path, running: Option<&str>) -> Vec<String> {
 /// Upgrade das Paket des laufenden entfernt: Dann hilft ein Neustart in einen
 /// installierten Kernel, und der Befehl, der das Paket installiert, täte
 /// nichts. Sonst fehlt der Kernel und das Paket bringt ihn.
-fn not_installed(
-    what_missing: &str,
-    what: &str,
-    others: &[String],
-    manager: PackageManager,
-) -> Diagnostic {
+fn not_installed(name: &str, what_missing: &str, what: &str, others: &[String]) -> Missing {
     if others.is_empty() {
-        return missing(
-            what_missing,
-            FixAction::CopyCommand(Package::Kernel.install(manager).to_owned()),
-        );
+        return missing(name, what_missing, Step::Install(Package::Kernel));
     }
     missing(
+        name,
         &format!(
             "{what_missing}. The {what} of {} are installed, so an upgrade most likely removed the \
              package of the running kernel; installing the kernel package again changes nothing \
              while this kernel is running. Restart the computer into an installed kernel",
             others.join(", ")
         ),
-        FixAction::CopyCommand(REBOOT_COMMAND.to_owned()),
+        command(REBOOT_COMMAND),
     )
 }
 
@@ -864,11 +1279,7 @@ fn not_installed(
 /// `ProtectKernelModules` (Humanitl 0.4.0); fehlt es, aber Module anderer
 /// Kernel liegen daneben, hat meist ein Upgrade das Paket des laufenden
 /// entfernt ([`not_installed`]).
-fn modules_present(
-    host: &Host,
-    config: &QemuConfig,
-    manager: PackageManager,
-) -> Result<PathBuf, Diagnostic> {
+fn modules_present(host: &Host, config: &QemuConfig) -> Result<PathBuf, Missing> {
     let dir = match (&config.modules, &host.release) {
         (Some(dir), _) => dir.clone(),
         (None, Some(release)) => host.modules_root.join(release),
@@ -877,10 +1288,11 @@ fn modules_present(
     let shown = dir.display();
     // Das richtige Verzeichnis kennt nur der Mensch; der Rat steht im Satz
     // (HUM-507).
-    let setting = || None::<FixAction>;
+    let setting = || None::<Step>;
     match std::fs::metadata(&dir) {
         Ok(meta) if meta.is_dir() => Ok(dir),
         Ok(_) if config.modules.is_some() => Err(missing(
+            "the modules of the kernel",
             &format!(
                 "the module directory of the kernel, and sandbox.qemu.modules names {shown}, \
                  which is not a directory"
@@ -888,19 +1300,22 @@ fn modules_present(
             setting(),
         )),
         Ok(_) => Err(missing(
+            "the modules of the kernel",
             &format!("the module directory of the running kernel, and {shown} is not a directory"),
-            FixAction::CopyCommand(Package::Kernel.install(manager).to_owned()),
+            Step::Install(Package::Kernel),
         )),
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(missing(
+            "the modules of the kernel",
             &format!(
                 "the module directory of the kernel, and {shown} is hidden from the background \
                  service ({err}). A service unit with ProtectKernelModules hides it, as the unit \
                  of Humanitl 0.4.0 did; the current unit leaves it visible: {}",
                 crate::service_unit::BOTH_WAYS
             ),
-            host.service_fix.clone(),
+            Step::Fix(host.service_fix.clone()),
         )),
         Err(_) if config.modules.is_some() => Err(missing(
+            "the modules of the kernel",
             &format!(
                 "the module directory of the kernel, and sandbox.qemu.modules names {shown}, \
                  where there is nothing; name the module directory of the kernel in \
@@ -912,13 +1327,13 @@ fn modules_present(
         Err(_) => {
             let others = other_module_dirs(&host.modules_root, host.release.as_deref());
             Err(not_installed(
+                "the modules of the running kernel",
                 &format!(
                     "the module directory of the running kernel, and there is no directory at \
                      {shown}"
                 ),
                 "modules",
                 &others,
-                manager,
             ))
         }
     }
@@ -945,14 +1360,15 @@ fn other_module_dirs(root: &Path, running: Option<&str>) -> Vec<String> {
 }
 
 /// Die Fassung des laufenden Kernels ist unbekannt, und `key` ist leer.
-fn release_unknown(key: &str) -> Diagnostic {
+fn release_unknown(key: &str) -> Missing {
     missing(
+        "the release of the running kernel",
         &format!(
             "the release of the running kernel to find its files, and \
              /proc/sys/kernel/osrelease is unreadable; name the path in {key}"
         ),
         // Den Pfad kennt nur der Mensch; der Rat steht im Satz (HUM-507).
-        None::<FixAction>,
+        None::<Step>,
     )
 }
 
@@ -961,6 +1377,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
+    use crate::os_release::PackageManager;
 
     /// Ein Rechner in einem Ordner: Gerät, Kernel und Module da, die vier
     /// Programme als Attrappen im `PATH`, deren Hilfe alles nennt.
@@ -971,6 +1388,12 @@ mod tests {
     }
 
     const RELEASE: &str = "7.3.4+deb14-amd64";
+
+    /// A distribution that has every package.
+    const FORKY: Distribution = Distribution {
+        manager: PackageManager::Apt,
+        release: Release::Debian(Some(14)),
+    };
 
     impl Fixture {
         fn complete() -> Self {
@@ -984,6 +1407,7 @@ mod tests {
                 libexec: dir.path().join("libexec"),
                 release: Some(RELEASE.to_owned()),
                 service_fix: FixAction::InstallService,
+                sees_other_units: true,
             };
             std::fs::write(&host.kvm, "").expect("kvm");
             std::fs::create_dir_all(&host.boot).expect("boot");
@@ -1035,18 +1459,18 @@ mod tests {
         }
 
         fn check(&self, config: &QemuConfig) -> Result<(), Diagnostic> {
-            missing_on(&self.host, &self.env, config, PackageManager::Apt).map(drop)
+            missing_on(&self.host, &self.env, config, FORKY).map(drop)
         }
 
         fn finding(&self, config: &QemuConfig) -> Diagnostic {
             let err = self.check(config).expect_err("a prerequisite is missing");
             assert_eq!(err.code.as_str(), "SANDBOX_045", "{}", err.why);
-            assert!(err.why.contains("--backend bwrap"), "{}", err.why);
+            assert!(err.why.ends_with("Nothing was started"), "{}", err.why);
             err
         }
     }
 
-    fn command(err: &Diagnostic) -> String {
+    fn copied(err: &Diagnostic) -> String {
         match &err.fix {
             Some(FixAction::CopyCommand(command)) => command.clone(),
             other => panic!("expected a command, got {other:?}"),
@@ -1077,16 +1501,11 @@ mod tests {
         let fixture = Fixture::complete();
         let config = fixture.host.boot.join(format!("config-{RELEASE}"));
         let virtio = |fixture: &Fixture| {
-            each_on(
-                &fixture.host,
-                &fixture.env,
-                &QemuConfig::default(),
-                PackageManager::Apt,
-            )
-            .into_iter()
-            .find(|(which, _)| *which == Prerequisite::VirtioFs)
-            .map(|(_, line)| checked(line))
-            .unwrap()
+            each_on(&fixture.host, &fixture.env, &QemuConfig::default(), FORKY)
+                .into_iter()
+                .find(|(which, _)| *which == Prerequisite::VirtioFs)
+                .map(|(_, line)| checked(line))
+                .unwrap()
         };
 
         for (version, shown) in [
@@ -1112,12 +1531,7 @@ mod tests {
         fixture
             .check(&QemuConfig::default())
             .expect("everything is there");
-        let lines = each_on(
-            &fixture.host,
-            &fixture.env,
-            &QemuConfig::default(),
-            PackageManager::Apt,
-        );
+        let lines = each_on(&fixture.host, &fixture.env, &QemuConfig::default(), FORKY);
         assert_eq!(lines.len(), 8);
         assert!(
             lines
@@ -1150,12 +1564,7 @@ mod tests {
             // steht im Satz, kein leerer Wert als `ChangeSetting` (HUM-507).
             assert!(err.why.contains("sandbox.qemu.kernel"), "{}", err.why);
             assert_eq!(err.fix, None);
-            let lines = each_on(
-                &fixture.host,
-                &fixture.env,
-                &QemuConfig::default(),
-                PackageManager::Apt,
-            );
+            let lines = each_on(&fixture.host, &fixture.env, &QemuConfig::default(), FORKY);
             let failed: Vec<_> = lines
                 .iter()
                 .filter(|(_, line)| matches!(line, StaticLine::Checked(Err(_))))
@@ -1180,13 +1589,13 @@ mod tests {
     /// ein Fehler des Tests.
     fn checked(line: StaticLine<Prerequisite>) -> Result<String, Diagnostic> {
         match line {
-            StaticLine::Checked(result) => result,
+            StaticLine::Checked(result) => result.map_err(|lacking| lacking.finding),
             StaticLine::Unchecked { after, .. } => panic!("unchecked after {after:?}"),
         }
     }
 
     fn modules_line(fixture: &Fixture, config: &QemuConfig) -> Result<String, Diagnostic> {
-        each_on(&fixture.host, &fixture.env, config, PackageManager::Apt)
+        each_on(&fixture.host, &fixture.env, config, FORKY)
             .into_iter()
             .find(|(which, _)| *which == Prerequisite::Modules)
             .map(|(_, line)| checked(line))
@@ -1202,12 +1611,7 @@ mod tests {
     fn without_a_kernel_image_virtio_fs_is_unchecked_and_names_the_kernel_line() {
         let fixture = Fixture::complete();
         std::fs::remove_file(fixture.host.boot.join(format!("vmlinuz-{RELEASE}"))).unwrap();
-        let lines = each_on(
-            &fixture.host,
-            &fixture.env,
-            &QemuConfig::default(),
-            PackageManager::Apt,
-        );
+        let lines = each_on(&fixture.host, &fixture.env, &QemuConfig::default(), FORKY);
         let line = |which: Prerequisite| {
             lines
                 .iter()
@@ -1257,7 +1661,7 @@ mod tests {
         let packaged = modules_line(&fixture, &QemuConfig::default());
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(
-            command(&packaged.expect_err("hidden as well")),
+            copied(&packaged.expect_err("hidden as well")),
             crate::service_unit::RESTART_COMMAND
         );
         let hidden = line.expect_err("the daemon cannot see it");
@@ -1280,8 +1684,7 @@ mod tests {
     /// HUM-529: Fehlen die Module des laufenden Kernels, aber andere sind
     /// installiert, hat ein Upgrade das Paket entfernt; der Weg ist ein
     /// Neustart, nie `apt install`, das nichts täte. Dasselbe für das
-    /// Abbild unter `/boot`. Ohne einen anderen Kernel bleibt es das Paket,
-    /// und ein gesetzter Pfad zeigt auf seinen Schlüssel. Mutationsbeweis:
+    /// Abbild unter `/boot`. Ein gesetzter Pfad zeigt auf seinen Schlüssel. Mutationsbeweis:
     /// `not_installed` ohne den Zweig für andere Kernel wird hier rot.
     #[test]
     fn a_running_kernel_removed_by_an_upgrade_asks_for_a_reboot() {
@@ -1292,7 +1695,7 @@ mod tests {
         std::fs::create_dir_all(fixture.host.modules_root.join("7.3.5+deb14-amd64")).unwrap();
         std::fs::create_dir_all(fixture.host.modules_root.join(".hidden")).unwrap();
         let err = modules_line(&fixture, &QemuConfig::default()).expect_err("removed");
-        assert_eq!(command(&err), REBOOT_COMMAND, "{}", err.why);
+        assert_eq!(copied(&err), REBOOT_COMMAND, "{}", err.why);
         assert!(
             err.why.contains("modules of 7.3.5+deb14-amd64 are"),
             "{}",
@@ -1304,19 +1707,28 @@ mod tests {
             err.why
         );
 
+        // Hat nur eine der beiden Hälften einen anderen Kernel, bringt das
+        // Paket die fehlende, und danach kommt der Neustart (GitHub #321).
+        let both = "sudo apt install linux-image-amd64";
         std::fs::remove_file(fixture.host.boot.join(format!("vmlinuz-{RELEASE}"))).unwrap();
         let err = fixture.finding(&QemuConfig::default());
         assert!(err.why.contains("kernel image"), "{}", err.why);
-        assert_eq!(command(&err), "sudo apt install linux-image-amd64");
+        assert_eq!(copied(&err), both, "{}", err.why);
+        assert!(
+            err.why.contains("then restart the computer. Details:"),
+            "{}",
+            err.why
+        );
         std::fs::write(fixture.host.boot.join("vmlinuz-7.3.5+deb14-amd64"), "k").unwrap();
         let err = fixture.finding(&QemuConfig::default());
-        assert_eq!(command(&err), REBOOT_COMMAND, "{}", err.why);
+        assert_eq!(copied(&err), REBOOT_COMMAND, "{}", err.why);
         assert!(err.why.contains("7.3.5+deb14-amd64"), "{}", err.why);
 
         std::fs::remove_dir_all(fixture.host.modules_root.join("7.3.5+deb14-amd64")).unwrap();
         let err = modules_line(&fixture, &QemuConfig::default()).expect_err("no modules at all");
-        assert_eq!(command(&err), "sudo apt install linux-image-amd64");
+        assert_eq!(copied(&err), both, "{}", err.why);
 
+        std::fs::write(fixture.host.boot.join(format!("vmlinuz-{RELEASE}")), "k").unwrap();
         let configured = QemuConfig {
             modules: Some(fixture.dir.path().join("own-modules")),
             ..QemuConfig::default()
@@ -1328,35 +1740,276 @@ mod tests {
         assert_eq!(err.fix, None);
     }
 
-    /// Der erste fehlende Punkt wird genannt, mit dem Paket, das ihn bringt;
-    /// die Reihenfolge ist Gerät, Programme, Kernel, Module.
+    /// GitHub #321: everything that is missing stands in one finding, and one
+    /// command brings all of it.
+    ///
+    /// Mutation proof: stop after the first missing part, and the others are
+    /// absent from the text and the command.
     #[test]
-    fn the_first_missing_piece_is_named_with_its_package() {
+    fn every_missing_piece_is_named_with_one_command() {
         let fixture = Fixture::complete();
-        std::fs::remove_dir_all(fixture.host.modules_root.join(RELEASE)).expect("rm modules");
-        let err = fixture.finding(&QemuConfig::default());
-        assert!(err.why.contains("module directory"), "{}", err.why);
-        assert_eq!(command(&err), "sudo apt install linux-image-amd64");
-
-        std::fs::remove_file(fixture.host.boot.join(format!("vmlinuz-{RELEASE}"))).expect("rm");
-        let err = fixture.finding(&QemuConfig::default());
-        assert!(err.why.contains("kernel image"), "{}", err.why);
-
-        for (name, package) in [
-            ("bwrap", "sudo apt install bubblewrap"),
-            ("vhost-device-vsock", "sudo apt install vhost-device-vsock"),
-            ("virtiofsd", "sudo apt install virtiofsd"),
-            ("qemu-system-x86_64", "sudo apt install qemu-system-x86"),
-        ] {
+        let steps = [
+            ("bwrap", "bubblewrap"),
+            ("vhost-device-vsock", "vhost-device-vsock"),
+            ("virtiofsd", "virtiofsd"),
+            ("qemu-system-x86_64", "qemu-system-x86"),
+        ];
+        let mut packages: Vec<&str> = Vec::new();
+        for (name, package) in steps {
             std::fs::remove_file(fixture.bin().join(name)).expect("rm program");
+            packages.insert(0, package);
             let err = fixture.finding(&QemuConfig::default());
-            assert!(err.why.contains(name), "{name}: {}", err.why);
-            assert_eq!(command(&err), package, "{name}");
+            for (gone, _) in steps.iter().take(packages.len()) {
+                assert!(
+                    err.why.contains(&format!("the program {gone},")),
+                    "{gone}: {}",
+                    err.why
+                );
+            }
+            assert_eq!(
+                copied(&err),
+                format!("sudo apt install {}", packages.join(" "))
+            );
         }
 
+        std::fs::remove_dir_all(fixture.host.modules_root.join(RELEASE)).expect("rm modules");
+        std::fs::remove_file(fixture.host.boot.join(format!("vmlinuz-{RELEASE}"))).expect("rm");
+        std::fs::remove_file(&fixture.host.kvm).expect("rm kvm");
+        let err = fixture.finding(&QemuConfig::default());
+        for part in [
+            "hardware virtualization",
+            "kernel image",
+            "module directory",
+        ] {
+            assert!(err.why.contains(part), "{part}: {}", err.why);
+        }
+        assert_eq!(
+            copied(&err),
+            "sudo apt install qemu-system-x86 virtiofsd vhost-device-vsock bubblewrap \
+             linux-image-amd64 && (sudo modprobe kvm_intel || sudo modprobe kvm_amd)"
+        );
+    }
+
+    /// GitHub #321: where the distribution has no such package, one sentence
+    /// says so and there is no command; the parts it does have are named, but
+    /// a command for them alone would lead to the next refusal.
+    ///
+    /// Mutation proof: answer `Offer::Yes` for `vhost-device-vsock` on every
+    /// Debian, and Debian 13 shows a command that cannot work.
+    #[test]
+    fn a_package_the_distribution_does_not_have_gets_no_command() {
+        let on = |text: &str| Distribution::from_os_release(text);
+        let fixture = Fixture::complete();
+        for name in ["vhost-device-vsock", "qemu-system-x86_64"] {
+            std::fs::remove_file(fixture.bin().join(name)).expect("rm program");
+        }
+        let finding = |distribution| {
+            missing_on(
+                &fixture.host,
+                &fixture.env,
+                &QemuConfig::default(),
+                distribution,
+            )
+            .expect_err("two programs are missing")
+        };
+        for (text, shown) in [
+            ("ID=debian\nVERSION_ID=\"13\"\n", "Debian 13"),
+            ("ID=ubuntu\nVERSION_ID=\"26.04\"\n", "Ubuntu 26.04"),
+            ("ID=arch\n", "Arch Linux"),
+        ] {
+            let err = finding(on(text));
+            assert_eq!(err.fix, None, "{shown}");
+            assert!(
+                err.why.contains(&format!(
+                    "{shown} has no suitable package of vhost-device-vsock, so this level cannot \
+                     be used on this version of the system"
+                )),
+                "{}",
+                err.why
+            );
+            assert!(err.why.contains("qemu-system-x86_64"), "{}", err.why);
+        }
+        let err = finding(on(
+            "ID=linuxmint\nID_LIKE=\"ubuntu debian\"\nVERSION_ID=22\n",
+        ));
+        assert_eq!(err.fix, None);
+        assert!(
+            err.why
+                .contains("Humanitl does not know whether this system"),
+            "{}",
+            err.why
+        );
+        for (text, step) in [
+            (
+                "ID=debian\nVERSION_ID=\"14\"\n",
+                "sudo apt install qemu-system-x86 vhost-device-vsock",
+            ),
+            (
+                "ID=debian\n",
+                "sudo apt install qemu-system-x86 vhost-device-vsock",
+            ),
+            (
+                "ID=ubuntu\nVERSION_ID=\"26.10\"\n",
+                "sudo apt install qemu-system-x86 vhost-device-vsock",
+            ),
+            (
+                "ID=fedora\nVERSION_ID=44\n",
+                "sudo dnf install qemu-system-x86-core vhost-device-vsock",
+            ),
+        ] {
+            assert_eq!(copied(&finding(on(text))), step);
+        }
+    }
+
+    /// GitHub #321: the finding begins with what is missing and what to do, in
+    /// plain words; paths, answers and the other way to start come after
+    /// "Details". A step is named as the way out only where it is all of it.
+    ///
+    /// Mutation proof: put the reasons into the first sentence.
+    #[test]
+    fn the_finding_begins_with_plain_words() {
+        let plain = |fixture: &Fixture| {
+            let err = fixture.finding(&QemuConfig::default());
+            let (plain, details) = err.why.split_once(" Details: ").expect("details");
+            for word in ["PATH", "--", "backend", "/usr"] {
+                assert!(!plain.contains(word), "{word}: {plain}");
+            }
+            assert!(details.ends_with("Nothing was started"), "{details}");
+            plain.to_owned()
+        };
+        let fixture = Fixture::complete();
+        for name in ["vhost-device-vsock", "qemu-system-x86_64"] {
+            std::fs::remove_file(fixture.bin().join(name)).expect("rm program");
+        }
+        std::fs::remove_file(&fixture.host.kvm).expect("rm kvm");
+        assert_eq!(
+            plain(&fixture),
+            "the isolation level \"Own kernel\" cannot start here yet. Missing: hardware \
+             virtualization (/dev/kvm), the program qemu-system-x86_64 and the program \
+             vhost-device-vsock. Run the suggested command in a terminal."
+        );
+        let config = fixture.host.boot.join(format!("config-{RELEASE}"));
+        std::fs::write(config, "CONFIG_VIRTIO_FS=m\n").expect("config");
+        assert!(
+            plain(&fixture)
+                .ends_with("Take the suggested step first; the details say what else to do."),
+            "{}",
+            plain(&fixture)
+        );
+    }
+
+    /// GitHub #321: each line of the doctor carries its own reason, and its
+    /// step only where every step together makes the level start; all of them
+    /// carry the one finding, so it stands once below the table.
+    ///
+    /// Mutation proof: name the command although a package does not exist.
+    #[test]
+    fn a_line_of_the_doctor_names_its_reason_and_a_step_that_helps() {
+        let fixture = Fixture::complete();
+        for name in ["vhost-device-vsock", "qemu-system-x86_64"] {
+            std::fs::remove_file(fixture.bin().join(name)).expect("rm program");
+        }
+        let lines = |distribution| -> Vec<Lacking> {
+            each_on(
+                &fixture.host,
+                &fixture.env,
+                &QemuConfig::default(),
+                distribution,
+            )
+            .into_iter()
+            .filter_map(|(_, line)| match line {
+                StaticLine::Checked(Err(lacking)) => Some(lacking),
+                _ => None,
+            })
+            .collect()
+        };
+        let forky = lines(FORKY);
+        assert_eq!(forky.len(), 2, "{forky:?}");
+        assert!(
+            forky[0].reason.contains("the program qemu-system-x86_64")
+                && forky[0]
+                    .reason
+                    .ends_with("run sudo apt install qemu-system-x86"),
+            "{}",
+            forky[0].reason
+        );
+        assert_eq!(forky[0].finding, forky[1].finding);
+
+        let trixie = lines(Distribution::from_os_release("ID=debian\nVERSION_ID=13\n"));
+        assert!(!trixie[0].reason.contains("sudo"), "{}", trixie[0].reason);
+        assert!(
+            trixie[1]
+                .reason
+                .ends_with("Debian 13 has no suitable package of it"),
+            "{}",
+            trixie[1].reason
+        );
+    }
+
+    /// GitHub #321: a program that is too old is not cured by the package of
+    /// the same age, and one the settings name by no package at all.
+    #[test]
+    fn an_old_program_gets_only_a_step_that_helps() {
+        let fixture = Fixture::complete();
+        fixture.program("virtiofsd", "printf '  --fd <FD>\\n  --cache <C>\\n'\n");
+        let on = |text: &str, config: &QemuConfig| {
+            missing_on(
+                &fixture.host,
+                &fixture.env,
+                config,
+                Distribution::from_os_release(text),
+            )
+            .expect_err("too old")
+        };
+        let plain = QemuConfig::default();
+        let noble = on("ID=ubuntu\nVERSION_ID=\"24.04\"\n", &plain);
+        assert_eq!(noble.fix, None);
+        assert!(noble.why.contains("Ubuntu 24.04"), "{}", noble.why);
+        let forky = on("ID=debian\nVERSION_ID=\"14\"\n", &plain);
+        assert_eq!(copied(&forky), "sudo apt install virtiofsd");
+        let own = QemuConfig {
+            virtiofsd: Some(fixture.bin().join("virtiofsd")),
+            ..QemuConfig::default()
+        };
+        assert_eq!(on("ID=debian\nVERSION_ID=\"14\"\n", &own).fix, None);
+    }
+
+    /// A service in a user namespace of its own cannot inspect a session, so
+    /// the level is not usable and no step claims otherwise; a service in the
+    /// namespace of whoever started it can.
+    ///
+    /// Mutation proof: let `service_can_check` pass always.
+    #[test]
+    fn a_service_kept_apart_from_its_sessions_does_not_offer_the_level() {
+        let mut fixture = Fixture::complete();
+        fixture.host.sees_other_units = false;
+        let err = fixture.finding(&QemuConfig::default());
+        assert!(err.why.contains("inspect the processes"), "{}", err.why);
+        assert_eq!(err.fix, None);
+        // Nothing else that is missing gets a command either, and all of it is
+        // named.
         std::fs::remove_file(&fixture.host.kvm).expect("rm kvm");
         let err = fixture.finding(&QemuConfig::default());
         assert!(err.why.contains("hardware virtualization"), "{}", err.why);
+        assert_eq!(err.fix, None);
+        // The line of a part that has a step names it only where the service
+        // can check a session, because only there it leads to a start.
+        for (sees, named) in [(true, true), (false, false)] {
+            fixture.host.sees_other_units = sees;
+            let lines = each_on(&fixture.host, &fixture.env, &QemuConfig::default(), FORKY);
+            let StaticLine::Checked(Err(kvm)) = &lines[0].1 else {
+                panic!("{lines:?}");
+            };
+            assert_eq!(kvm.reason.contains("; run "), named, "{}", kvm.reason);
+        }
+
+        let first = "         0          0 4294967295\n";
+        let own = "      1000       1000          1\n";
+        assert!(same_user_namespace(first, Some(first)));
+        assert!(same_user_namespace(first, None));
+        assert!(same_user_namespace(own, Some(own)));
+        assert!(!same_user_namespace(own, Some(first)));
+        assert!(!same_user_namespace(own, None));
     }
 
     /// Eine Fähigkeit, die in der Hilfe fehlt, ist eine fehlende
@@ -1488,7 +2141,7 @@ mod tests {
         });
         assert!(err.why.contains("not readable"), "{}", err.why);
         assert_eq!(
-            command(&err),
+            copied(&err),
             format!(
                 "sudo chmod 0644 {}",
                 humanitl_core::shell::shell_path(&image)
@@ -1579,20 +2232,5 @@ mod tests {
             !crate::test_support::process_alive(forked),
             "the forked child {forked} survived"
         );
-    }
-
-    #[test]
-    fn every_package_has_a_command_for_every_manager() {
-        for manager in PackageManager::ALL {
-            for package in [
-                Package::Emulator,
-                Package::FileDaemon,
-                Package::VsockDevice,
-                Package::Bubblewrap,
-                Package::Kernel,
-            ] {
-                assert!(package.install(manager).starts_with("sudo "));
-            }
-        }
     }
 }

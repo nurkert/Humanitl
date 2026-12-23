@@ -167,7 +167,7 @@ pub use crate::agent_exit::{FirstOutput, did_not_start};
 pub use crate::backend::with_test_guest_kernel;
 pub use crate::backend::{
     ADMITTED_BACKENDS, BWRAP_BACKEND, Backend, BackendChoice, LeftSandboxes, SEATBELT_BACKEND,
-    VM_BACKEND, backend_name, choose_backend, release_runtime_dirs,
+    VM_BACKEND, backend_name, choose_backend, isolation_of, release_runtime_dirs,
 };
 pub use crate::backend_list::{
     BackendEntry, LISTED_BACKENDS, list_backends, list_backends_with, list_backends_within,

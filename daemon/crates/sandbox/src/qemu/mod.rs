@@ -583,49 +583,14 @@ fn refuse_writable_extensions(profile: &SandboxProfile) -> Result<(), Diagnostic
         .build())
 }
 
-/// The kernel level does not carry the agent depot yet (HUM-518): its guest
-/// root is read-only and the project is its one writable share, so the
-/// session's scratch would need a share of its own, and a mask over a host
-/// install a mount the guest plan does not know. Refused rather than started
-/// without the depot's mount or masks.
+/// The kernel level does not carry the agent depot yet (HUM-518): refused by
+/// the one rule ([`crate::agent::depot::own_kernel`], GitHub #321) rather
+/// than started without the depot's mount or masks.
 fn refuse_depot(session: &SessionContext) -> Result<(), Diagnostic> {
     let depot = &session.agent_depot;
-    let masks = depot.masks();
-    if depot.mount.is_none() && masks.is_empty() && depot.maintenance_home.is_none() {
-        return Ok(());
-    }
-    let what =
-        if depot.maintenance_home.is_some() {
-            // A maintenance run's work directory lies under the daemon's data
-            // directory; the guest would need a share of it (HUM-563).
-            "the session is a maintenance run of the isolated installation".to_owned()
-        } else {
-            depot.mount.as_ref().map_or_else(
-        || {
-            format!(
-                "the host install at {} of an agent installed in isolation would need a mask",
-                masks
-                    .first()
-                    .map(|mask| mask.listed.display().to_string())
-                    .unwrap_or_default()
-            )
-        },
-            |mount| format!("the session takes {} from the isolated installation", mount.agent),
-        )
-        };
-    Err(Diagnostic::builder(
-        humanitl_core::diagnostics::codes::AGENT_015,
-        Severity::Blocking,
-    )
-    .why(format!(
-        "{what}, and the isolation level \"Own kernel\" cannot bind the isolated installation \
-         or mask a host install yet"
-    ))
-    .fix(FixAction::ChangeSetting {
-        key: "sandbox.backend".to_owned(),
-        value: "auto".to_owned(),
+    crate::agent::depot::own_kernel::Obstacle::of_session(depot).map_or(Ok(()), |obstacle| {
+        Err(obstacle.finding(depot.own_kernel_way.clone()))
     })
-    .build())
 }
 
 /// `SANDBOX_011` mit `why`.

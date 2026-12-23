@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use humanitl_config::{Env, QemuConfig};
 
-use super::super::prerequisites::each_prerequisite;
+use super::super::prerequisites::{Prerequisite, each_prerequisite, each_prerequisite_kept_apart};
 use super::unavailable;
 use crate::doctor::StaticLine;
 
@@ -80,16 +80,19 @@ fn packaged_unit() -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()))
 }
 
-/// Was dieser Prozess sieht, eine Zeile je Befund: jede Voraussetzung der
-/// Kernel-Stufe mit der Vorgabe (dem laufenden Kernel) als `ok <Beleg>`
+/// Was dieser Prozess sieht, eine Zeile je Befund: jede der gemessenen
+/// Voraussetzungen der Kernel-Stufe mit der Vorgabe (dem laufenden Kernel) als `ok <Beleg>`
 /// oder `missing <Code> <Grund>`, dann jeder Einhängepunkt unter `/usr`.
-fn view() -> Vec<String> {
-    let mut lines: Vec<String> = each_prerequisite(&Env::from_process(), &QemuConfig::default())
+fn view(prerequisites: Vec<(Prerequisite, StaticLine<Prerequisite>)>) -> Vec<String> {
+    let mut lines: Vec<String> = prerequisites
         .into_iter()
         .map(|(which, line)| match line {
             StaticLine::Checked(Ok(evidence)) => format!("{which:?} ok {evidence:?}"),
-            StaticLine::Checked(Err(missing)) => {
-                format!("{which:?} missing {} {:?}", missing.code, missing.why)
+            StaticLine::Checked(Err(lacking)) => {
+                format!(
+                    "{which:?} missing {} {:?}",
+                    lacking.finding.code, lacking.reason
+                )
             }
             StaticLine::Unchecked { after, .. } => format!("{which:?} unchecked after {after:?}"),
         })
@@ -207,7 +210,22 @@ fn the_hardened_unit_hides_no_module_and_mounts_nothing_under_usr() {
         // erste Ausgabe des Tests.
         .filter_map(|line| line.split_once(MARK).map(|(_, rest)| rest))
         .collect();
-    let outside = view();
+    // Das eine, was sich unterscheiden muss (GitHub #309): In seinem eigenen
+    // Nutzer-Namensraum kann der Dienst keine Sitzung prüfen. Die Stufe ist
+    // dort mit keinem Schritt wählbar, und keine Zeile nennt deshalb einen,
+    // auch keine zu etwas anderem, das auf diesem Rechner fehlt
+    // (`prerequisites::reason`). Verglichen wird darum mit der Sicht außerhalb
+    // der Unit, in der allein diese Tatsache gesetzt ist; ein Pfad oder ein
+    // Programm, das die Härtung verbirgt, fällt weiter auf.
+    let outside = view(each_prerequisite_kept_apart(
+        &Env::from_process(),
+        &QemuConfig::default(),
+    ));
+    let kvm = inner.first().copied().unwrap_or_default();
+    assert!(
+        kvm.starts_with("Kvm missing SANDBOX_045") && kvm.contains("inspect the processes"),
+        "{shown}"
+    );
     assert_eq!(inner, outside, "{shown}");
     assert!(
         outside.iter().any(|line| line.starts_with("Modules ok ")),
@@ -226,7 +244,10 @@ fn inner_view_under_the_hardened_unit() {
         crate::user_unit::outside_first_user_namespace(&uid_map),
         "not in the hardened unit: {uid_map}"
     );
-    for line in view() {
+    for line in view(each_prerequisite(
+        &Env::from_process(),
+        &QemuConfig::default(),
+    )) {
         println!("{MARK}{line}");
     }
 }

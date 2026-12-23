@@ -45,6 +45,10 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
 
+mod release;
+
+pub use self::release::{Distribution, Release};
+
 /// Wo die Kennung der Distribution steht (`os-release(5)`).
 pub const OS_RELEASE_PATH: &str = "/etc/os-release";
 
@@ -178,27 +182,7 @@ impl PackageManager {
     /// auf dieser Maschine nicht gibt (`AGENT_021`, GitHub #188).
     #[must_use]
     pub fn identify(text: &str) -> Option<Self> {
-        let mut id = None;
-        let mut id_like = None;
-        for line in text.lines() {
-            // Der Wagenrücklauf einer Datei mit CRLF-Zeilenenden ist hier
-            // schon weg: `str::lines` trennt an `\n` und schneidet ein
-            // vorangehendes `\r` ab. `trim` nimmt, was danach noch stört —
-            // eingerückte Zeilen und Leerzeichen am Zeilenende.
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            match key.trim_end() {
-                "ID" => id = Some(unquote(value.trim())),
-                "ID_LIKE" => id_like = Some(unquote(value.trim())),
-                _ => {}
-            }
-        }
-
+        let [id, id_like] = values(text, ["ID", "ID_LIKE"]);
         if let Some(manager) = id.as_deref().and_then(Self::from_id) {
             return Some(manager);
         }
@@ -271,6 +255,29 @@ impl PackageManager {
             .collect::<Vec<_>>()
             .join(" ")
     }
+}
+
+/// Die Werte dieser Schlüssel im Text einer `os-release`, ohne ihre
+/// Anführungszeichen.
+fn values<const N: usize>(text: &str, keys: [&str; N]) -> [Option<String>; N] {
+    let mut found = std::array::from_fn(|_| None);
+    for line in text.lines() {
+        // Der Wagenrücklauf einer Datei mit CRLF-Zeilenenden ist hier
+        // schon weg: `str::lines` trennt an `\n` und schneidet ein
+        // vorangehendes `\r` ab. `trim` nimmt, was danach noch stört —
+        // eingerückte Zeilen und Leerzeichen am Zeilenende.
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if let Some(at) = keys.iter().position(|wanted| *wanted == key.trim_end()) {
+            found[at] = Some(unquote(value.trim()));
+        }
+    }
+    found
 }
 
 /// Der Befehl, der `bubblewrap` auf dieser Maschine nachinstalliert.

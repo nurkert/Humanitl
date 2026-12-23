@@ -4857,6 +4857,15 @@ eigenen Kern abgelehnt. Als Schlüssel eines Starts ist sie
 kein Programm. Podman erfüllte `policy` und `namespaces`, nie `kernel`; kein
 gespeichertes Minimum erfüllt jetzt etwas Schwächeres als vorher.
 
+**Protokoll 1.78 (GitHub #321).** `OnboardingAgent.starts` (13) nennt je
+Quelle, `host` und `depot`, die Stufen, auf denen der Agent hier startet, ob er
+da ist und warum ihn „Eigener Kernel" nicht trägt. Die eine Regel dazu steht in
+`humanitl_sandbox::agent::depot::own_kernel`; Startauswahl, Vorauswahl, erster
+Lauf und die Ablehnung eines Starts (`AGENT_015`) fragen sie, und den Schritt
+am Ort des Werts nennt `humanitl_ipc::own_kernel`. Welche Distribution ein
+Paket der Stufe hat, steht in `Package::offered`
+(`crates/sandbox/src/qemu/prerequisites.rs`).
+
 **Protokoll 1.77 (GitHub #312).** `Header.hidden_length` (3) und
 `Header.hidden_unusual` (4) sagen, wie viel hinter den Punkten einer Kopfzeile
 mit Zugangsdaten steht und ob das ungewöhnlich viel ist. Der Dienst rechnet

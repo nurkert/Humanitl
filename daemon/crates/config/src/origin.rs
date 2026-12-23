@@ -301,6 +301,24 @@ pub struct Resolved {
     /// an (`SANDBOX_057`), solange niemand `sandbox.backend` gewählt hat;
     /// `None` ohne einen solchen Rest.
     pub removed_runtime: Option<RemovedRuntime>,
+    /// Every layer that sets the isolation level, from the lowest to the
+    /// highest (GitHub #321).
+    pub level_layers: Vec<LevelLayer>,
+}
+
+/// One layer that sets `sandbox.backend` or `sandbox.min_isolation`.
+///
+/// [`Resolved::origins`] names only the layer that won. Whoever wants to
+/// leave a level needs all of them: the minimum is the strictest of every
+/// layer, and the value beneath a changed one applies next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LevelLayer {
+    /// The setting, `sandbox.backend` or `sandbox.min_isolation`.
+    pub key: String,
+    /// Its value in this layer.
+    pub value: String,
+    /// The layer.
+    pub origin: Origin,
 }
 
 /// Eine Laufzeit der entfallenen Isolationsstufe, die eine Ebene noch

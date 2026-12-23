@@ -50,7 +50,8 @@ pub mod why;
 pub use crate::diagnostics as diag;
 
 pub use crate::block::{
-    BlockResponse, block_response, failed_response, note_header_value, sanitize_note, sanitize_text,
+    BlockResponse, block_response, failed_response, note_header_value, sanitize_note,
+    sanitize_reason, sanitize_text,
 };
 pub use crate::diagnostics::{
     Diagnostic, DiagnosticBuilder, DiagnosticCode, FixAction, Severity, lookup,

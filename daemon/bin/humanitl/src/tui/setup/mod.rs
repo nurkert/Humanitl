@@ -75,6 +75,7 @@ pub const POLL: Duration = Duration::from_secs(1);
 
 /// Die Zeilenkennungen der Anfragen.
 const MEASURE: &str = "measure";
+const LOWER: &str = "lower";
 const POLLED: &str = "poll";
 const REFRESHED: &str = "refresh";
 const RECHECK: &str = "recheck:";
@@ -154,6 +155,14 @@ pub struct Row {
     pub rejection: Option<v1::AgentSignInRejection>,
 }
 
+/// Warum der Dienst die gewählte Stufe ablehnte.
+struct LevelRefusal {
+    found: Diagnostic,
+    /// Wahr vor den Agenten: Nach der nächsten Wahl geht die Strecke dort
+    /// weiter und nicht gleich an `finish`.
+    early: bool,
+}
+
 /// Der Bildschirm.
 pub struct SetupScreen {
     /// Die Leitung zum Daemon.
@@ -173,7 +182,7 @@ pub struct SetupScreen {
     /// Die gewählte Stufe.
     level: Option<MinIsolation>,
     /// Warum der Daemon `finish` ablehnte.
-    level_refusal: Option<Diagnostic>,
+    level_refusal: Option<LevelRefusal>,
     /// Die Agenten.
     rows: Vec<Row>,
     /// Die markierte Zeile; im Schritt „Installieren" ist die Zahl der
@@ -287,7 +296,10 @@ impl SetupScreen {
     /// dem Grund wieder da, und `Enter` dort schickt die neue Stufe gleich
     /// an `finish`; installiert und angemeldet ist schon.
     pub fn refused(&mut self, diagnostic: Diagnostic) {
-        self.level_refusal = Some(diagnostic);
+        self.level_refusal = Some(LevelRefusal {
+            found: diagnostic,
+            early: false,
+        });
         self.step = Step::Level;
     }
 
@@ -418,13 +430,28 @@ impl SetupScreen {
             return Flow::Continue;
         }
         self.level = Some(choice.level);
-        if self.level_refusal.take().is_some() {
+        if self
+            .level_refusal
+            .take()
+            .is_some_and(|refusal| !refusal.early)
+        {
             // Nach einer Ablehnung ist alles andere schon getan.
             self.exit = Some(Exit::Finish(choice.level));
             return Flow::Done;
         }
         self.measuring = true;
-        self.ask_status(MEASURE, false);
+        if plan::below_the_settings(&self.status, choice.level) {
+            // Der Dienst lehnt sie ab und sagt, wo die Einstellung steht;
+            // gefragt wird vor jeder Installation.
+            self.send(
+                LOWER.to_owned(),
+                Request::Onboarding(v1::OnboardingRequest {
+                    op: Some(plan::finish_op(choice.level, true)),
+                }),
+            );
+        } else {
+            self.ask_status(MEASURE, false);
+        }
         Flow::Continue
     }
 
@@ -621,6 +648,12 @@ impl SetupScreen {
     fn take_one(&mut self, reply: Reply) {
         let row = reply.row.unwrap_or_default();
         match (row.as_str(), reply.result) {
+            // Inzwischen erlauben die Einstellungen die Stufe.
+            (LOWER, Ok(_)) => self.ask_status(MEASURE, false),
+            (LOWER, Err(found)) => {
+                self.measuring = false;
+                self.level_refusal = Some(LevelRefusal { found, early: true });
+            }
             (MEASURE, Ok(Answer::Onboarding(status))) => {
                 self.measuring = false;
                 self.status = status;
@@ -887,7 +920,12 @@ impl SetupScreen {
                     (self.level_cursor + 1).min(self.levels.len().saturating_sub(1));
             }
             KeyCode::Enter | KeyCode::Char(' ') => return self.choose_level(),
-            KeyCode::Backspace | KeyCode::Char('b') if self.level_refusal.is_none() => {
+            KeyCode::Backspace | KeyCode::Char('b')
+                if self
+                    .level_refusal
+                    .as_ref()
+                    .is_none_or(|refusal| refusal.early) =>
+            {
                 self.step = Step::Welcome;
             }
             _ => {}

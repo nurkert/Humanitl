@@ -336,6 +336,7 @@ fn chosen_in(paths: &Paths, config: &Config) -> DoctorAgents {
         diagnostics: Vec::new(),
         beneath: std::collections::BTreeMap::new(),
         removed_runtime: None,
+        level_layers: Vec::new(),
     };
     DoctorAgents::of(
         paths,

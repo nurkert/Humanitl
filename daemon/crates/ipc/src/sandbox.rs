@@ -1467,7 +1467,8 @@ impl Inner {
         self.consistent_with(
             plan,
             Ok(&NO_PROJECT),
-            |config, refused| {
+            |planned| {
+                let (config, refused) = (&planned.config, planned.refused.as_ref());
                 // Die entfallene Stufe hält die Liste nicht auf: Sie ist der
                 // Weg, eine andere zu wählen (GitHub #297).
                 if let Some(found) = refused
@@ -1526,9 +1527,13 @@ impl Inner {
         &self,
         plan: &v1::sandbox_request::Plan,
         choice: ChoiceLoad<'_>,
-    ) -> (Arc<Config>, Option<Diagnostic>) {
+    ) -> PlanConfig {
         if self.holds_session_config() {
-            return (self.config(), None);
+            return PlanConfig {
+                config: self.config(),
+                refused: None,
+                origins: None,
+            };
         }
         let (choice, last_used, unloaded) = match choice {
             Ok(project) => (project.choice.as_ref(), project.last_used.as_deref(), None),
@@ -1564,7 +1569,15 @@ impl Inner {
                 // (GitHub #297), auch ein Rest von ihr neben `auto`.
                 let refused =
                     unloaded.or_else(|| humanitl_sandbox::refuse_removed_level(&now).err());
-                (Arc::new(now.config), refused)
+                PlanConfig {
+                    config: Arc::new(now.config),
+                    refused,
+                    origins: Some(Arc::new(status_facts::SessionOrigins {
+                        origins: now.origins,
+                        beneath: now.beneath,
+                        level_layers: now.level_layers,
+                    })),
+                }
             }
             Err(diagnostic) => {
                 tracing::debug!(
@@ -1572,7 +1585,11 @@ impl Inner {
                     why = %diagnostic.why,
                     "configuration not read afresh; the previous one answers"
                 );
-                (self.config(), unloaded.or(asked.then_some(diagnostic)))
+                PlanConfig {
+                    config: self.config(),
+                    refused: unloaded.or(asked.then_some(diagnostic)),
+                    origins: None,
+                }
             }
         }
     }
@@ -1685,6 +1702,7 @@ impl Inner {
             work_dir,
             work_dir_source,
             work_mode,
+            origins: None,
         })
     }
 
@@ -1715,6 +1733,7 @@ impl Inner {
             work_dir,
             work_dir_source,
             work_mode: pending.work_mode,
+            origins: None,
         }
     }
 
@@ -1730,6 +1749,7 @@ impl Inner {
             },
             work_dir: wish.work_dir.clone().or(now.work_dir),
             work_mode: wish.work_mode.or(now.work_mode),
+            origins: None,
         }
     }
 
@@ -1848,8 +1868,8 @@ impl Inner {
         let (events, wish) = self.consistent_with(
             plan,
             choice,
-            |config, refused| {
-                let built = self.plan_events(config, refused, plan);
+            |planned| {
+                let built = self.plan_events(planned, plan);
                 between();
                 built
             },
@@ -1872,10 +1892,15 @@ impl Inner {
     fn consistent<T>(
         &self,
         plan: &v1::sandbox_request::Plan,
-        build: impl FnMut(&Arc<Config>, Option<&Diagnostic>) -> T,
+        mut build: impl FnMut(&Arc<Config>, Option<&Diagnostic>) -> T,
         discard: impl FnMut(T),
     ) -> T {
-        self.consistent_with(plan, Ok(&NO_PROJECT), build, discard)
+        self.consistent_with(
+            plan,
+            Ok(&NO_PROJECT),
+            |planned| build(&planned.config, planned.refused.as_ref()),
+            discard,
+        )
     }
 
     /// [`Inner::consistent`] with the project choice of the plan's folder
@@ -1884,14 +1909,13 @@ impl Inner {
         &self,
         plan: &v1::sandbox_request::Plan,
         choice: ChoiceLoad<'_>,
-        mut build: impl FnMut(&Arc<Config>, Option<&Diagnostic>) -> T,
+        mut build: impl FnMut(&PlanConfig) -> T,
         mut discard: impl FnMut(T),
     ) -> T {
         let mut attempt = 1;
         loop {
             let before = self.generation();
-            let (config, refused) = self.plan_config_with(plan, choice);
-            let answer = build(&config, refused.as_ref());
+            let answer = build(&self.plan_config_with(plan, choice));
             if self.generation() == before || attempt >= SNAPSHOT_ATTEMPTS {
                 return answer;
             }
@@ -1912,10 +1936,10 @@ impl Inner {
     /// The events of a `Plan`, from this one configuration.
     fn plan_events(
         &self,
-        config: &Arc<Config>,
-        refused: Option<&Diagnostic>,
+        planned: &PlanConfig,
         plan: &v1::sandbox_request::Plan,
     ) -> (Vec<v1::SandboxEvent>, Option<PlanChoice>) {
+        let (config, refused) = (&planned.config, planned.refused.as_ref());
         let mut events = Vec::new();
         // Ein Profil der Sitzung, das sich nicht auflösen lässt (HUM-400):
         // derselbe Befund wie beim Start, und kein Schnappschuss, der ein
@@ -1938,11 +1962,14 @@ impl Inner {
                 return (events, None);
             }
         };
-        let staged = self.staged(&wish);
+        let staged = PlanChoice {
+            origins: planned.origins.clone(),
+            ..self.staged(&wish)
+        };
         // Erst die Befunde, dann der Zustand: Der Client trägt die Befunde des
         // laufenden Vorgangs am Zustand mit, und einer, der nach dem Zustand
         // käme, stünde ohne ihn da.
-        events.extend(self.preflight(config).iter().map(diagnostic_event));
+        events.extend(self.preflight(config, &staged).iter().map(diagnostic_event));
         match self.snapshot_with_config(config, &staged, plan, None) {
             Ok(status) => events.push(status_event(status)),
             Err(diagnostic) => {
@@ -1993,7 +2020,7 @@ impl Inner {
     /// `SANDBOX_048`), meldet der Schnappschuss, der daran scheitert; hier
     /// steht nur, was einem gebauten Backend auf diesem System fehlt, damit
     /// kein Befund zweimal kommt.
-    fn preflight(&self, config: &Config) -> Vec<Diagnostic> {
+    fn preflight(&self, config: &Config, staged: &PlanChoice) -> Vec<Diagnostic> {
         let Ok(choice) =
             humanitl_sandbox::choose_backend(&config.sandbox, humanitl_sandbox::AUTO_BACKEND)
         else {
@@ -2003,7 +2030,13 @@ impl Inner {
             Err(diagnostic)
                 if Backend::fallback(choice.name, self.paths.clone(), &config.sandbox).is_ok() =>
             {
-                vec![diagnostic]
+                let named = self.with_levels(
+                    config,
+                    humanitl_sandbox::AUTO_BACKEND,
+                    staged.levels_in(staged.work_dir.as_deref().unwrap_or(Path::new(""))),
+                    |levels| crate::own_kernel::with_lower_level(levels, diagnostic.clone()),
+                );
+                vec![named.unwrap_or(diagnostic)]
             }
             Ok(_) | Err(_) => Vec::new(),
         }
@@ -2043,11 +2076,14 @@ impl Inner {
         match self.consistent_with(
             plan,
             choice,
-            |config, refused| match refused {
+            |planned| match &planned.refused {
                 Some(diagnostic) => Err(diagnostic.clone()),
                 None => self.prepare_keyed_with(
-                    config,
-                    &self.pending_choice(),
+                    &planned.config,
+                    &PlanChoice {
+                        origins: planned.origins.clone(),
+                        ..self.pending_choice()
+                    },
                     plan,
                     &[],
                     KeyNeed::Plan,
@@ -2714,6 +2750,7 @@ impl Inner {
         *origins = Arc::new(status_facts::SessionOrigins {
             origins: resolved.origins,
             beneath: resolved.beneath,
+            level_layers: resolved.level_layers,
         });
         drop(origins);
         let mut slot = self.config.write().unwrap_or_else(PoisonError::into_inner);
@@ -4476,20 +4513,12 @@ impl Inner {
         //
         // An adapter that does not exist is `CONFIG_003` for every command;
         // without that, an empty command would silently start a shell.
-        let agent = self.agent_contribution(&config, &work_src, &profile, command, need)?;
+        let mut agent = self.agent_contribution(&config, &work_src, &profile, command, need)?;
         if agent.keyless && need == KeyNeed::Start {
             self.passthrough_without_key(&config);
         }
 
-        let mut session_env = vec![(ENV_SESSION.to_owned(), self.session.to_string())];
-        session_env.extend(agent.env.iter().cloned());
-        session_env.extend(
-            config
-                .sandbox
-                .env
-                .iter()
-                .map(|(key, value)| (key.clone(), value.clone())),
-        );
+        let session_env = self.session_env(&config, &agent.env);
 
         // Wer welchen Wert geschrieben hat ([`env_origins`]): dieselbe
         // Funktion, mit der `humanitl sandbox argv` zurückhält (HUM-450). Zwei
@@ -4503,6 +4532,13 @@ impl Inner {
             config.sandbox.env.keys().map(String::as_str),
         );
 
+        agent.depot.own_kernel_way = self.own_kernel_way(
+            &config,
+            &profile,
+            choice.levels_in(&work_src),
+            pick,
+            &agent.depot,
+        );
         let session = SessionContext {
             session: self.session,
             work_src,
@@ -4531,8 +4567,7 @@ impl Inner {
             agent_program: agent.program,
             agent_depot: agent.depot,
         };
-        let warnings = agent.warnings;
-        let refusal = agent.refusal;
+        let (warnings, refusal) = (agent.warnings, agent.refusal);
         let depot_scratch = Mutex::new(agent.scratch);
 
         // Ein Schnappschuss ist eine Anzeige, kein Start: Ohne `bwrap` steht
@@ -4543,7 +4578,8 @@ impl Inner {
         // und dem Sandbox-Profil (HUM-431). Was die Wahl ablehnt, lehnt
         // Vorschau und Start ab; zurückgefallen wird nur von der Prüfung des
         // Systems auf dasselbe Backend ohne Prüfung, nie auf ein anderes.
-        let backend = self.pick_backend(&config, &profile, pick)?;
+        let backend =
+            self.pick_backend(&config, &profile, choice.levels_in(&session.work_src), pick)?;
         let options = LaunchOptions {
             approved_work_dir: approved,
             // Der Kanal in den Ereignisstrom reist mit jedem Plan; der Start
@@ -4571,6 +4607,81 @@ impl Inner {
         }))
     }
 
+    /// The variables of this session: its id, those of the adapter, and
+    /// `sandbox.env` last, so that a value of the person wins.
+    fn session_env(&self, config: &Config, agent: &[(String, String)]) -> Vec<(String, String)> {
+        let own = (ENV_SESSION.to_owned(), self.session.to_string());
+        let set = config.sandbox.env.iter();
+        std::iter::once(own)
+            .chain(agent.iter().cloned())
+            .chain(set.map(|(key, value)| (key.clone(), value.clone())))
+            .collect()
+    }
+
+    /// Runs `with` on the values behind the isolation level of `config`: as
+    /// the plan resolved them, else as the last start did, or as the
+    /// configuration of the service says now. `None` when they do not give
+    /// the level of `config`; a wrong place would be worse than none.
+    fn with_levels<T>(
+        &self,
+        config: &Config,
+        profile_backend: &str,
+        source: LevelSource<'_>,
+        with: impl FnOnce(&crate::own_kernel::Levels<'_>) -> T,
+    ) -> Option<T> {
+        let known = source.origins.cloned().unwrap_or_else(|| {
+            Arc::clone(&self.origins.read().unwrap_or_else(PoisonError::into_inner))
+        });
+        let levels = crate::own_kernel::Levels {
+            sandbox: &config.sandbox,
+            origins: &known.origins,
+            layers: &known.level_layers,
+            profile_backend,
+            folder: source.folder,
+        };
+        if levels.explain_the_level() {
+            return Some(with(&levels));
+        }
+        if source.origins.is_some() {
+            return None;
+        }
+        let now = self.resolver.current().ok()?;
+        let levels = crate::own_kernel::Levels {
+            origins: &now.origins,
+            layers: &now.level_layers,
+            ..levels
+        };
+        levels.explain_the_level().then(|| with(&levels))
+    }
+
+    /// The way out of a session the isolation level "Own kernel" does not
+    /// carry ([`crate::own_kernel::way_out`]). A proposal names none: source
+    /// and level are chosen on its own screen.
+    fn own_kernel_way(
+        &self,
+        config: &Config,
+        profile: &SandboxProfile,
+        source: LevelSource<'_>,
+        pick: &BackendPick<'_>,
+        depot: &humanitl_sandbox::agent::depot::DepotSession,
+    ) -> Option<humanitl_sandbox::agent::depot::own_kernel::WayOut> {
+        if depot.is_empty() || !matches!(pick, BackendPick::Detect) {
+            return None;
+        }
+        self.with_levels(config, &profile.sandbox.backend, source, |levels| {
+            crate::own_kernel::way_out(
+                &crate::own_kernel::Start {
+                    config,
+                    levels: *levels,
+                    lock: &self.source_lock,
+                    paths: &self.paths,
+                },
+                depot,
+            )
+        })
+        .flatten()
+    }
+
     /// The backend of a preparation: the given one (escape suite), else the
     /// one `sandbox.backend` chooses with floor and sandbox profile, found as
     /// `pick` says; a search that fails falls back to the unchecked backend
@@ -4579,6 +4690,7 @@ impl Inner {
         &self,
         config: &Config,
         profile: &SandboxProfile,
+        source: LevelSource<'_>,
         pick: &BackendPick<'_>,
     ) -> Result<Backend, Diagnostic> {
         if let Some(given) = &self.backend {
@@ -4589,9 +4701,17 @@ impl Inner {
                 humanitl_sandbox::choose_backend(&config.sandbox, &profile.sandbox.backend)?;
             Ok(match pick {
                 BackendPick::Detect => {
-                    Backend::detect(choice.name, self.paths.clone(), &config.sandbox).or_else(
-                        |_| Backend::fallback(choice.name, self.paths.clone(), &config.sandbox),
-                    )?
+                    Backend::detect(choice.name, self.paths.clone(), &config.sandbox)
+                        .or_else(|_| {
+                            Backend::fallback(choice.name, self.paths.clone(), &config.sandbox)
+                        })
+                        .map_err(|refused| {
+                            let wanted = &profile.sandbox.backend;
+                            self.with_levels(config, wanted, source, |levels| {
+                                crate::own_kernel::with_lower_level(levels, refused.clone())
+                            })
+                            .unwrap_or(refused)
+                        })?
                 }
                 BackendPick::Searched { searches, deadline } => searches
                     .backend_within(choice.name, &config.sandbox, &self.paths, *deadline)
@@ -6038,6 +6158,39 @@ struct PlanChoice {
     /// Where `work_dir` came from (HUM-293); set exactly when it is.
     work_dir_source: Option<WorkDirSource>,
     work_mode: Option<WorkMode>,
+    /// The layers behind the configuration of this plan; `None` for the ones
+    /// of the running or last session. Never kept for a later request.
+    origins: Option<Arc<status_facts::SessionOrigins>>,
+}
+
+impl PlanChoice {
+    /// The layers of this plan with the project folder `folder`.
+    fn levels_in<'a>(&'a self, folder: &'a Path) -> LevelSource<'a> {
+        LevelSource {
+            folder,
+            origins: self.origins.as_ref(),
+        }
+    }
+}
+
+/// Where the values behind the isolation level come from
+/// ([`Inner::with_levels`]).
+#[derive(Clone, Copy)]
+struct LevelSource<'a> {
+    /// The project folder; empty for none.
+    folder: &'a Path,
+    /// The layers of the plan; `None` for those of the last start.
+    origins: Option<&'a Arc<status_facts::SessionOrigins>>,
+}
+
+/// The configuration one `Plan` or `Argv` answers from
+/// ([`Inner::plan_config_with`]).
+struct PlanConfig {
+    config: Arc<Config>,
+    /// Why the start with this plan is refused.
+    refused: Option<Diagnostic>,
+    /// The layers of this resolution; `None` when the slot answered.
+    origins: Option<Arc<status_facts::SessionOrigins>>,
 }
 
 /// How a preparation finds its backend.

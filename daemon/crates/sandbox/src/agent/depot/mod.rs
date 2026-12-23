@@ -64,6 +64,7 @@ pub mod host_programs;
 pub mod login_url;
 pub mod maintenance;
 pub mod node_gate;
+pub mod own_kernel;
 pub mod recipe;
 pub mod run_output;
 pub mod run_step;
@@ -118,6 +119,24 @@ pub struct ReservedAgent {
     pub host_installs: Vec<PathBuf>,
     /// The policy that fixes it, if one does.
     pub locked_by: Option<String>,
+}
+
+impl ReservedAgent {
+    /// Its host install locations that exist, resolved ([`HostMask`]).
+    fn masks(&self) -> Vec<HostMask> {
+        self.host_installs
+            .iter()
+            .filter_map(|listed| {
+                let meta = std::fs::metadata(listed).ok()?;
+                let target = std::fs::canonicalize(listed).ok()?;
+                Some(HostMask {
+                    target,
+                    listed: listed.clone(),
+                    dir: meta.is_dir(),
+                })
+            })
+            .collect()
+    }
 }
 
 /// The depot's mount kind of the daemon (next to the single-file
@@ -202,6 +221,10 @@ pub struct DepotSession {
     /// the fresh copy before the sandbox runs: afterwards the agent may write
     /// the copy, so nothing reads it for this again. Empty in a preview.
     pub stored_logins: Vec<String>,
+    /// The way out the refusal at the isolation level "Own kernel" names
+    /// ([`own_kernel::Obstacle::finding`]). The start path sets it, because
+    /// only it knows where the values come from; `None` names none.
+    pub own_kernel_way: Option<own_kernel::WayOut>,
 }
 
 impl DepotSession {
@@ -222,16 +245,7 @@ impl DepotSession {
         let mut masks: Vec<HostMask> = self
             .reserved
             .iter()
-            .flat_map(|agent| agent.host_installs.iter())
-            .filter_map(|listed| {
-                let meta = std::fs::metadata(listed).ok()?;
-                let target = std::fs::canonicalize(listed).ok()?;
-                Some(HostMask {
-                    target,
-                    listed: listed.clone(),
-                    dir: meta.is_dir(),
-                })
-            })
+            .flat_map(ReservedAgent::masks)
             .collect();
         masks.sort_by(|a, b| (a.dir, &a.target).cmp(&(b.dir, &b.target)));
         masks.dedup_by(|a, b| a.target == b.target);
@@ -427,6 +441,22 @@ pub struct DepotPlan {
     pub warnings: Vec<Diagnostic>,
 }
 
+/// The agents whose source is the depot or locked there.
+fn reserved_agents(config: &Config, lock: &SourceLock) -> Vec<ReservedAgent> {
+    known_agents()
+        .iter()
+        .filter_map(|agent| {
+            let source = effective_source(agent.id, config, lock);
+            source.is_depot().then(|| ReservedAgent {
+                agent: agent.id.to_owned(),
+                program: agent.program.to_owned(),
+                host_installs: agent.host_installs.iter().map(PathBuf::from).collect(),
+                locked_by: source.locked.map(|locked| locked.by),
+            })
+        })
+        .collect()
+}
+
 /// Which agents are reserved, which one the session takes from the depot,
 /// and its mount (ADR-0023 points 1 and 3).
 ///
@@ -441,18 +471,7 @@ pub struct DepotPlan {
 /// the session finds and `AGENT_006` when it finds none (GitHub #307), `AGENT_017` when the agent's own command names a host
 /// program of a depot agent.
 pub fn plan_session(input: &DepotInput<'_>) -> Result<DepotPlan, Diagnostic> {
-    let reserved: Vec<ReservedAgent> = known_agents()
-        .iter()
-        .filter_map(|agent| {
-            let source = effective_source(agent.id, input.config, input.lock);
-            source.is_depot().then(|| ReservedAgent {
-                agent: agent.id.to_owned(),
-                program: agent.program.to_owned(),
-                host_installs: agent.host_installs.iter().map(PathBuf::from).collect(),
-                locked_by: source.locked.map(|locked| locked.by),
-            })
-        })
-        .collect();
+    let reserved = reserved_agents(input.config, input.lock);
     let mut plan = DepotPlan {
         command: input.command.to_vec(),
         host_bind: true,

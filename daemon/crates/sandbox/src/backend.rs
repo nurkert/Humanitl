@@ -503,7 +503,8 @@ pub(crate) fn static_checks(
 /// Die Isolation einer Stufe, ohne sie zu bauen. Muss mit
 /// [`SandboxBackend::isolation`] des gebauten Backends übereinstimmen; der
 /// Test `the_isolation_of_a_name_is_that_of_its_backend` hält beides gleich.
-pub(crate) fn isolation_of(name: &str) -> IsolationLevel {
+#[must_use]
+pub fn isolation_of(name: &str) -> IsolationLevel {
     match name {
         SEATBELT_BACKEND => IsolationLevel::Policy,
         VM_BACKEND => IsolationLevel::Kernel,
@@ -911,7 +912,9 @@ mod tests {
         ] {
             let err = refused.expect_err("a prerequisite is missing");
             assert_eq!(err.code.as_str(), expected, "{}", err.why);
-            assert!(err.fix.is_some(), "{err:?}");
+            // Ob es gegen eine fehlende Voraussetzung einen Befehl gibt, hängt
+            // an der Distribution (GitHub #321).
+            assert!(err.fix.is_some() || expected == "SANDBOX_045", "{err:?}");
         }
     }
 

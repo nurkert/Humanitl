@@ -1271,3 +1271,120 @@ async fn an_undeclared_folder_outside_home_is_named_in_the_proposal() {
 
 mod default_agent;
 mod source;
+
+/// GitHub #321: the field of the source and the field of the isolation judge
+/// each other. While the agent comes from the isolated installation, "Own
+/// kernel" is not available and says why; at "Own kernel" the isolated
+/// installation is not, and the program on this computer is preselected.
+///
+/// Mutation proof: leave the obstacle out of `isolation_field`, and the first
+/// half turns red; out of `source_state`, and the second does.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn own_kernel_and_an_isolated_agent_exclude_each_other() {
+    let built = |backend: humanitl_config::SandboxBackendName, host: bool| {
+        let mut resolved = humanitl_config::load(&humanitl_config::Sources::empty()).unwrap();
+        resolved.config.sandbox.backend = backend;
+        "claude".clone_into(&mut resolved.config.agent.adapter);
+        let backends = humanitl_sandbox::list_backends_with(
+            &resolved.config.sandbox,
+            humanitl_sandbox::AUTO_BACKEND,
+            |_| None,
+        );
+        let lock = humanitl_config::agents::SourceLock::none();
+        build(&Inputs {
+            resolved: &resolved,
+            removed: None,
+            locks: &PolicyLocks::none(),
+            plan: super::assumed_plan(&resolved.config),
+            backends: &backends,
+            outer_floor: humanitl_sandbox::IsolationLevel::Policy,
+            agents: vec![super::AgentFacts {
+                id: "claude".to_owned(),
+                display_name: "Claude Code".to_owned(),
+                source: AgentSource::Host,
+                fixed: false,
+                locked_by: None,
+                host: if host {
+                    Ok(())
+                } else {
+                    Err(no_kvm(humanitl_sandbox::VM_BACKEND).unwrap())
+                },
+                depot: Ok(Vec::new()),
+                own_kernel: super::own_kernel_facts(&resolved.config, &lock, "claude"),
+                cloud: None,
+            }],
+            agent_rule: None,
+            servers: Vec::new(),
+            profiles: vec![default_profile()],
+            cloud: None,
+        })
+    };
+    let of = |built: &super::Built, id: &str| {
+        built
+            .fields
+            .iter()
+            .find(|field| field.id == id)
+            .unwrap()
+            .clone()
+    };
+    let shared = built(humanitl_config::SandboxBackendName::Auto, false);
+    assert_eq!(of(&shared, AGENT_SOURCE).value, "depot");
+    let isolation = of(&shared, ISOLATION);
+    let kernel = option(&isolation, KERNEL);
+    assert!(!kernel.available, "{kernel:?}");
+    assert_eq!(codes(&kernel.reasons), ["AGENT_015"]);
+    assert!(option(&isolation, NAMESPACES).available);
+
+    let here = built(humanitl_config::SandboxBackendName::Auto, true);
+    assert!(option(&of(&here, ISOLATION), KERNEL).available);
+
+    let own = built(
+        serde_json::from_value(humanitl_sandbox::VM_BACKEND.into()).unwrap(),
+        true,
+    );
+    let source = of(&own, AGENT_SOURCE);
+    assert_eq!(source.value, "host");
+    assert!(option(&source, "host").available);
+    let depot = option(&source, "depot");
+    assert!(!depot.available, "{depot:?}");
+    assert_eq!(codes(&depot.reasons), ["AGENT_015"]);
+    let isolation = of(&own, ISOLATION);
+    assert_eq!(isolation.value, KERNEL);
+    assert!(option(&isolation, KERNEL).available);
+}
+
+/// GitHub #321: a minimum of "Own kernel" for all projects leaves the start
+/// screen with a way to the lower level: the sentence says where to change it
+/// and what that means, and the step stands beside it.
+///
+/// Mutation proof: leave `below_the_outer_minimum` out of `isolation_field`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[tokio::test]
+async fn a_minimum_of_all_projects_names_where_to_lower_it() {
+    let fixture = Fixture::new(&format!(
+        "[sandbox]\nbackend = \"{}\"\nmin_isolation = \"kernel\"\n",
+        humanitl_sandbox::VM_BACKEND
+    ));
+    let dir = fixture.folder("repo");
+    let proposal = propose(
+        fixture.context(PolicyLocks::none(), nothing_missing),
+        ask(&dir, &[]),
+    )
+    .await;
+    let isolation = field(&proposal, ISOLATION);
+    let shared = option(isolation, NAMESPACES);
+    assert!(!shared.available, "{shared:?}");
+    let reason = shared
+        .reasons
+        .iter()
+        .find(|reason| reason.code == "SANDBOX_035")
+        .unwrap();
+    for part in [
+        "set sandbox.min_isolation to namespaces in config.toml",
+        "for all projects",
+    ] {
+        assert!(reason.why.contains(part), "{part}: {}", reason.why);
+    }
+    assert!(reason.fix.is_some(), "{reason:?}");
+}

@@ -4255,6 +4255,28 @@ message OnboardingAgent {
   // gibt. Fehlt, wenn nichts dagegen spricht. Ein Client zeigt die Zeile
   // dann als gescheitert, auch wenn eine Anmeldung gespeichert ist.
   Diagnostic cannot_start = 12;
+  // Je Quelle, auf welchen Stufen der Agent hier startet (GitHub #321,
+  // PROTO_MINOR 78): zuerst `host`, dann `depot`. Leer bei einem Dienst vor
+  // Minor 78; ein Client weiss es dann nicht und verspricht nichts.
+  repeated OnboardingAgentStart starts = 13;
+}
+
+// Wo ein Agent aus einer Quelle startet, nach derselben Regel wie die
+// Startauswahl und die Ablehnung eines Starts (GitHub #321, PROTO_MINOR 78).
+message OnboardingAgentStart {
+  // `host` (auf diesem Rechner) oder `depot` (isoliert installiert).
+  string source = 1;
+  // Ob er aus dieser Quelle schon da ist. Ohne ihn sagt `levels`, wo er nach
+  // einer Installation startete.
+  bool present = 2;
+  // Die Stufen, die auf diesem Rechner starten und ihn aus dieser Quelle
+  // tragen, von schwach nach stark. Leer, wenn keine es tut oder eine
+  // Firmenvorgabe die Quelle sperrt.
+  repeated IsolationLevel levels = 3;
+  // Warum ihn die Stufe `KERNEL` aus dieser Quelle nicht traegt
+  // (`AGENT_015`); fehlt, wenn sie es tut. Was der Stufe selbst auf diesem
+  // Rechner fehlt, steht bei ihrem Backend in `OnboardingStatus.backends`.
+  Diagnostic not_own_kernel = 4;
 }
 
 // Die Frage der Strecke, ob der Dienst isoliert installierte Agenten
@@ -4286,7 +4308,9 @@ message OnboardingStatus {
   // laeuft, unter keiner Untergrenze einer Ebene; sperrt eine Firmenvorgabe
   // `sandbox.min_isolation`, genau deren Wert, sperrt sie `sandbox.backend`,
   // nur die Stufe dieses Backends. `UNSPECIFIED`, wenn keine solche Stufe
-  // startet. Nie eine Stufe, die nicht startet.
+  // startet. Nie eine Stufe, die nicht startet, und `KERNEL` nur, wenn ein
+  // Agent, der schon da ist, dort startet (`OnboardingAgent.starts`, GitHub
+  // #321).
   IsolationLevel recommended = 2;
   // Je bekanntem Agenten ein Eintrag, in der Reihenfolge von `agents.<id>`.
   repeated OnboardingAgent agents = 3;

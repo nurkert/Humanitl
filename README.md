@@ -131,6 +131,7 @@ the guest, and the escape suite runs against it with root in the guest in the CI
 It needs `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` and a guest kernel with
 virtiofs built in; a missing prerequisite refuses the start with `SANDBOX_045`, never a fallback to
 another backend, and it is the only backend that meets `sandbox.min_isolation = "kernel"`.
+With the background service installed as a user service, this version does not start the level yet.
 
 ### Check it yourself
 

@@ -721,6 +721,69 @@ mod tests {
         );
     }
 
+    /// The preview names the place that asks for the level in its own
+    /// resolution (GitHub #321), not in the one of the last start, which was
+    /// for another project and had the level from `config.toml`.
+    ///
+    /// Mutation proof: leave the layers of the plan out of
+    /// `Inner::plan_config_with`.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_preview_names_the_place_of_its_own_resolution() {
+        let fixture = Fixture::new();
+        let vm = humanitl_sandbox::VM_BACKEND;
+        // The emulator is missing whatever this computer has.
+        let config = fixture.paths().config_path();
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let absent = fixture.home.path().join("absent").display().to_string();
+        std::fs::write(&config, format!("[sandbox.{vm}]\n{vm} = {absent:?}\n")).unwrap();
+        let service = fixture.live_service();
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(
+            file.path(),
+            format!("[sandbox]\nbackend = \"{vm}\"\nmin_isolation = \"kernel\"\n"),
+        )
+        .unwrap();
+        let mut sources = humanitl_config::Sources::empty();
+        sources.global_toml = Some(file.path().to_path_buf());
+        let last = humanitl_config::load(&sources).unwrap();
+        *service.inner.origins.write().unwrap() =
+            std::sync::Arc::new(crate::sandbox::status_facts::SessionOrigins {
+                origins: last.origins,
+                beneath: last.beneath,
+                level_layers: last.level_layers,
+            });
+
+        let dir = known(
+            &fixture,
+            "project",
+            &format!(r#"{{"sandbox.min_isolation":"kernel","sandbox.backend":"{vm}"}}"#),
+        )
+        .await;
+        let plan: Vec<v1::SandboxEvent> = service
+            .stream(v1::SandboxRequest {
+                op: Some(v1::sandbox_request::Op::Plan(plan_for(&dir))),
+            })
+            .collect()
+            .await;
+        let missing = plan
+            .iter()
+            .find_map(|event| match &event.event {
+                Some(v1::sandbox_event::Event::Diagnostic(found))
+                    if found.code == "SANDBOX_045" =>
+                {
+                    Some(found.why.clone())
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the programs of the level are missing: {plan:?}"));
+        assert!(
+            missing.contains("in the settings of this project"),
+            "{missing}"
+        );
+        assert!(!missing.contains("config.toml"), "{missing}");
+    }
+
     /// Die Ereignisse eines `Plan`, und der Status darin.
     async fn plan_answer(
         service: &SandboxService,

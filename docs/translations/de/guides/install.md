@@ -1,6 +1,6 @@
 ---
 source: guides/install.md
-source-sha256: f8e858a6bc1d5aadc5ba337c77076fad4eae59e27bcd93313636970e7ae62f38
+source-sha256: a072b0a322530b63c3759fe054f14ad037fc65cbfc57caefbe85fe94b953a3fd
 lang: de
 ---
 # Humanitl installieren
@@ -110,9 +110,10 @@ Tray-Bibliothek und `libsecret-tools` sind optional; das Paket empfiehlt
 und läuft mit bubblewrap allein (`apt install --no-install-recommends` lässt sie weg).
 Die Programme der Stufe „Eigener Kernel" schlägt es nur vor, also installiert apt sie
 nicht; `sudo apt install qemu-system-x86 virtiofsd vhost-device-vsock` tut es dort, wo alle drei
-paketiert sind (Debian testing und unstable); unter Debian 13 oder Ubuntu 24.04 fehlt
-`vhost-device-vsock`, und die Stufe „Eigener Kernel" bleibt dort nicht verfügbar (`SANDBOX_045`), bis es
-kommt.
+paketiert sind (Debian testing und unstable, Ubuntu ab 26.10); unter Debian 13 oder Ubuntu 24.04
+fehlt `vhost-device-vsock`, und die Stufe „Eigener Kernel" lässt sich dort nicht nutzen
+(`SANDBOX_045`). Unter der installierten Unit dieser Version startet die Stufe noch auf keiner
+Distribution; `humanitl doctor` sagt es, solange der Hintergrunddienst läuft.
 Das RPM schlägt dieselben Programme vor, und das AUR-Paket führt sie als
 optionale Abhängigkeiten.
 Unter macOS braucht es dafür nichts: Der Zugangsschlüssel liegt in deinem

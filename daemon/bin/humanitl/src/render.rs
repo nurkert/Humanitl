@@ -16,7 +16,7 @@
 //! trägt, was schiefging und was man dagegen tun kann. Wer die Ausgabe in eine
 //! Pipe steckt, verliert damit keinen Befund und bekommt keinen dazu.
 
-use humanitl_core::block::{NOTE_MAX_CHARS, sanitize_note};
+use humanitl_core::block::{NOTE_MAX_CHARS, sanitize_note, sanitize_reason};
 use humanitl_core::diagnostics::lookup;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use serde_json::{Value, json};
@@ -173,7 +173,11 @@ pub fn diagnostic_block(diagnostic: &Diagnostic) -> String {
         plain(&diagnostic.title)
     );
     // Ein `String` nimmt jedes `write!` an; der `Result` kann nicht scheitern.
-    let _ = writeln!(out, "{INDENT}why: {}", plain(&diagnostic.why));
+    let _ = writeln!(
+        out,
+        "{INDENT}why: {}",
+        one_line(&sanitize_reason(&diagnostic.why))
+    );
     if let Some(fix) = diagnostic.fix.as_ref() {
         let _ = writeln!(out, "{INDENT}fix: {}", fix_shown(fix));
     }

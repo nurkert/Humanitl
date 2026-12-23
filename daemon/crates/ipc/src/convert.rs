@@ -32,6 +32,7 @@ use humanitl_core::rule::{Expiry, Rule};
 use humanitl_core::{
     BlockReason, Decision, DecisionSource, Diagnostic, Finding, FixAction, FlowEvent, FlowId,
     FlowState, HostName, RuleId, SecretMasks, SessionId, Severity, UpstreamError, sanitize_note,
+    sanitize_reason,
 };
 use humanitl_findings::decode::ContentEncoding;
 use humanitl_proxy::registry::{FlowRecord, FlowRegistry};
@@ -83,7 +84,7 @@ pub enum EditedRequestError {
 
 /// Übersetzt einen Befund in seine Wire-Form.
 ///
-/// `why` geht durch [`sanitize_note`]. Es ist der einzige Teil eines Befunds,
+/// `why` geht durch [`sanitize_reason`]. Es ist der einzige Teil eines Befunds,
 /// den der Daemon zur Laufzeit zusammensetzt, und in mehr als einem Fall
 /// steht darin Text, den nicht er geschrieben hat: der Socket-Dateiname aus
 /// `/work` in `SANDBOX_015`, ein Hostname, ein Pfad. Er landet ungefiltert in
@@ -97,7 +98,7 @@ pub fn diagnostic_to_proto(diagnostic: &Diagnostic) -> v1::Diagnostic {
         code: diagnostic.code.as_str().to_owned(),
         severity: severity_to_proto(diagnostic.severity) as i32,
         title: diagnostic.title.clone(),
-        why: sanitize_note(&diagnostic.why),
+        why: sanitize_reason(&diagnostic.why),
         fix: diagnostic.fix.as_ref().map(fix_to_proto),
         docs_url: diagnostic.docs.clone().unwrap_or_default(),
     }
@@ -2805,10 +2806,9 @@ mod tests {
             assert!(!proto.why.contains(invisible), "{invisible:?} survived");
         }
         assert!(proto.why.contains("/work/kcos.evil"), "{:?}", proto.why);
-        assert!(
-            proto.why.chars().count() <= humanitl_core::block::NOTE_MAX_CHARS,
-            "{} characters survived",
-            proto.why.chars().count()
+        assert_eq!(
+            proto.why.chars().count(),
+            humanitl_core::block::REASON_MAX_CHARS
         );
     }
 

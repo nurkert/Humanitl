@@ -1124,6 +1124,30 @@ fn exit_code_of(status: ExitStatus) -> u8 {
         .unwrap_or(1)
 }
 
+/// Ein gespeicherter Ordner geht hier wie im Daemon durch alle drei Stufen,
+/// gegen seinen heutigen aufgelösten Pfad (HUM-294): Sonst hängte dieser
+/// Weg ohne Daemon einen Ordner ein, dessen Elternverzeichnis inzwischen
+/// ein Verweis nach außerhalb des Heimatverzeichnisses ist. Der
+/// freigegebene Ort geht an das Backend, das nur einen Deskriptor an genau
+/// diesem Ort bindet. `--work` und das aktuelle Verzeichnis bleiben bei der
+/// Politik allein, wie bisher auf diesem Weg.
+fn approved_work_dir(
+    wiring: &Wiring,
+    paths: &Paths,
+    work_src: &Path,
+    work_source: &WorkDirSource,
+) -> Result<Option<PathBuf>, Failure> {
+    match (wiring, work_source) {
+        (
+            Wiring::Daemon,
+            WorkDirSource::ConfigFile(_) | WorkDirSource::Profile(_) | WorkDirSource::Env(_),
+        ) => humanitl_ipc::work_dir::check_requested(paths, Some(work_src), work_src, work_source)
+            .map(Some)
+            .map_err(Failure::new),
+        _ => Ok(None),
+    }
+}
+
 /// Profil, Sitzung und Backend für einen Lauf.
 fn prepare(
     ctx: &Context,
@@ -1154,28 +1178,7 @@ fn prepare(
         humanitl_sandbox::check_project_dir(&policy, &work_src, &work_source)
             .map_err(Failure::new)?;
     }
-    // Ein gespeicherter Ordner geht hier wie im Daemon durch alle drei Stufen,
-    // gegen seinen heutigen aufgelösten Pfad (HUM-294): Sonst hängte dieser
-    // Weg ohne Daemon einen Ordner ein, dessen Elternverzeichnis inzwischen
-    // ein Verweis nach außerhalb des Heimatverzeichnisses ist. Der
-    // freigegebene Ort geht an das Backend, das nur einen Deskriptor an genau
-    // diesem Ort bindet. `--work` und das aktuelle Verzeichnis bleiben bei der
-    // Politik allein, wie bisher auf diesem Weg.
-    let approved = match (&wiring, &work_source) {
-        (
-            Wiring::Daemon,
-            WorkDirSource::ConfigFile(_) | WorkDirSource::Profile(_) | WorkDirSource::Env(_),
-        ) => Some(
-            humanitl_ipc::work_dir::check_requested(
-                &paths,
-                Some(&work_src),
-                &work_src,
-                &work_source,
-            )
-            .map_err(Failure::new)?,
-        ),
-        _ => None,
-    };
+    let approved = approved_work_dir(&wiring, &paths, &work_src, &work_source)?;
     // Der Beitrag des Agent-Adapters gilt dem Agenten, und zwar am wirksamen
     // Kommando: `sandbox run -- /bin/sh` (so laufen die Escape-Tests) ist keiner
     // und bekommt nichts, `sandbox run -- opencode` ist einer und bekommt
@@ -1215,6 +1218,23 @@ fn prepare(
             .iter()
             .map(|(key, value)| (key.clone(), value.clone())),
     );
+    // Der Weg aus der Stufe „Eigener Kernel" an der Stelle der Werte (GitHub
+    // #321), wie im Daemon.
+    let folder = work_src.clone();
+    let levels = humanitl_ipc::own_kernel::Levels {
+        profile_backend: &profile.sandbox.backend,
+        folder: &folder,
+        ..humanitl_ipc::own_kernel::Levels::of(resolved)
+    };
+    agent.depot.own_kernel_way = humanitl_ipc::own_kernel::way_out(
+        &humanitl_ipc::own_kernel::Start {
+            config,
+            levels,
+            lock: &ctx.source_lock,
+            paths: &ctx.paths,
+        },
+        &agent.depot,
+    );
     let session = SessionContext {
         session: id,
         work_src,
@@ -1251,7 +1271,11 @@ fn prepare(
         Err(_) if matches!(wiring, Wiring::Preview) => {
             Backend::fallback(choice.name, paths, &config.sandbox).map_err(Failure::new)?
         }
-        Err(diagnostic) => return Err(Failure::new(diagnostic)),
+        Err(refused) => {
+            return Err(Failure::new(humanitl_ipc::own_kernel::with_lower_level(
+                &levels, refused,
+            )));
+        }
     };
 
     Ok(Setup {

@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use humanitl_config::WorkMode;
 use humanitl_core::ids::SessionId;
 use humanitl_ipc::auth;
-use humanitl_sandbox::{LaunchInputs, SandboxProfile, SessionContext};
+use humanitl_sandbox::{LaunchInputs, SandboxProfile, SessionContext, VM_BACKEND};
 
 mod common;
 
@@ -374,12 +374,18 @@ fn assert_json_shape(report: &serde_json::Value, exit: i32) {
         );
     }
 
-    // Je Backend eine Gruppe (HUM-436): Name, Stufe, Wahl und Zeilen mit
-    // derselben Form; jede nicht-grüne Zeile trägt einen Befund mit `why`
-    // und `fix`, und ohne `--probe` gibt es nur einen gespeicherten
-    // Probestart, hier also keinen.
     let groups = report["backends"].as_array().expect("backends is an array");
     assert!(!groups.is_empty(), "{report}");
+    assert_backend_shape(groups);
+}
+
+/// Je Backend eine Gruppe (HUM-436): Name, Stufe, Wahl und Zeilen mit
+/// derselben Form; jede nicht-grüne Zeile trägt einen Befund mit `why` und
+/// `fix`, und ohne `--probe` gibt es nur einen gespeicherten Probestart, hier
+/// also keinen. Ohne `fix` steht genau ein Befund da: die Stufe „Eigener
+/// Kernel" auf einem System, das ein Paket dafür nicht hat, solange keine
+/// Einstellung sie verlangt ([`has_no_step`]).
+fn assert_backend_shape(groups: &[serde_json::Value]) {
     for group in groups {
         assert!(group["name"].as_str().is_some_and(|name| !name.is_empty()));
         assert!(
@@ -400,8 +406,86 @@ fn assert_json_shape(report: &serde_json::Value, exit: i32) {
                     .is_some_and(|why| !why.is_empty()),
                 "{check}"
             );
-            assert!(!diagnostic["fix"].is_null(), "{check}");
+            assert!(
+                !diagnostic["fix"].is_null() || has_no_step(diagnostic),
+                "{check}"
+            );
         }
+    }
+}
+
+/// Der eine Befund ohne Schritt (GitHub #321): Der Distribution fehlt ein
+/// Paket der Stufe „Eigener Kernel", und der Satz sagt es.
+fn has_no_step(diagnostic: &serde_json::Value) -> bool {
+    diagnostic["code"] == "SANDBOX_045"
+        && diagnostic["why"].as_str().is_some_and(|why| {
+            why.contains("so this level cannot be used on this version of the system")
+        })
+}
+
+/// Welche Zeile ohne `fix` durchgeht, hängt nicht am Rechner des Tests
+/// (GitHub #321): der Satz über das fehlende Paket, und kein anderer.
+#[test]
+fn only_a_missing_package_of_the_distribution_leaves_no_step() {
+    let groups = |code: &str, why: &str| {
+        let line = serde_json::json!({
+            "id": "available",
+            "status": "warn",
+            "diagnostic": {"code": code, "why": why},
+        });
+        [serde_json::json!({
+            "name": VM_BACKEND, "stage": VM_BACKEND, "selected": false, "checks": [line],
+        })]
+    };
+    let absent = "Ubuntu 24.04 has no suitable package of a program, so this level cannot be used \
+                  on this version of the system. Details: nothing";
+    assert_backend_shape(&groups("SANDBOX_045", absent));
+    for (code, why) in [
+        ("SANDBOX_045", "a program is missing"),
+        ("SANDBOX_001", absent),
+    ] {
+        let refused = std::panic::catch_unwind(|| assert_backend_shape(&groups(code, why)));
+        assert!(refused.is_err(), "{code}: {why}");
+    }
+}
+
+/// Verlangt eine Einstellung die Stufe „Eigener Kernel" und fehlt dem Rechner
+/// etwas dafür, nennt auch der Doctor den Weg auf die niedrigere Stufe, und
+/// jede Zeile hat damit einen Schritt, gleich welche Pakete die Distribution
+/// hat (GitHub #321). Das Emulatorprogramm fehlt hier auf jedem Rechner.
+///
+/// Mutation proof: leave `with_lower_level_in` out of `local_backends`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn doctor_names_the_lower_level_where_the_settings_ask_for_own_kernel() {
+    let harness = Harness::new();
+    let file = config_file(&harness);
+    std::fs::create_dir_all(file.parent().expect("a parent")).expect("the config directory");
+    let absent = harness.path("absent").display().to_string();
+    std::fs::write(
+        &file,
+        format!(
+            "[sandbox]\nmin_isolation = \"kernel\"\n[sandbox.{VM_BACKEND}]\n{VM_BACKEND} = \
+             {absent:?}\n"
+        ),
+    )
+    .expect("the config");
+    let (report, _) = doctor_json(&harness, &[]);
+    let findings: Vec<&serde_json::Value> = report["backends"]
+        .as_array()
+        .expect("backends is an array")
+        .iter()
+        .flat_map(|group| group["checks"].as_array().expect("checks of a group"))
+        .map(|check| &check["diagnostic"])
+        .filter(|found| found["code"] == "SANDBOX_045")
+        .collect();
+    assert!(!findings.is_empty(), "{report}");
+    for found in findings {
+        let why = found["why"].as_str().unwrap_or_default();
+        assert!(why.contains("To start at the lower level"), "{why}");
+        let consequence = "this lowers the minimum isolation for all projects";
+        assert!(why.contains(consequence), "{why}");
+        assert!(!found["fix"].is_null(), "{found}");
     }
 }
 
@@ -8031,6 +8115,45 @@ fn setup_with_a_level_that_does_not_start_writes_nothing() {
             .all(|call| !call.starts_with("agents.set_source")
                 && !call.starts_with("agents.install")
                 && !call.starts_with("onboarding.finish")),
+        "{calls:?}"
+    );
+}
+
+/// `setup --level namespaces`, während die Einstellungen `kernel` verlangen
+/// (GitHub #321): Der Dienst lehnt ab, bevor eine Quelle geschrieben oder ein
+/// Agent installiert ist, und sein Satz steht da.
+///
+/// Mutation proof: without `below_the_settings` in `unattended` the source is
+/// written and the agent installed before `finish` refuses.
+// Nur unter Linux: Die Stufe `namespaces` hat unter macOS kein Backend, dort
+// lehnt `setup` sie schon deshalb ab.
+#[cfg(target_os = "linux")]
+#[test]
+fn setup_with_a_level_below_the_settings_installs_nothing() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            asks_for_kernel: true,
+            ..SetupTweaks::default()
+        },
+    );
+    let output = harness
+        .run_bounded(
+            ["setup", "--level", "namespaces", "--agent", "claude"],
+            PATIENCE,
+        )
+        .expect("setup ends");
+    assert_ne!(code(&output), 0, "{}{}", stdout(&output), stderr(&output));
+    let said = stderr(&output);
+    assert!(said.contains("SANDBOX_056"), "{said}");
+    assert!(said.contains("ask for a higher isolation level"), "{said}");
+    let calls = setup_state(&fake).calls.clone();
+    assert!(
+        calls
+            .iter()
+            .all(|call| !call.starts_with("agents.set_source")
+                && !call.starts_with("agents.install")),
         "{calls:?}"
     );
 }

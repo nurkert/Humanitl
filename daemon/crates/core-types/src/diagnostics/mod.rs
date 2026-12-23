@@ -105,7 +105,7 @@ impl fmt::Display for Severity {
 ///
 /// Ausgeführt wird nichts von allein: die Oberfläche zeigt einen Knopf, die
 /// Kommandozeile zeigt den Befehl.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FixAction {
     /// Eine Umgebungsvariable setzen.
     SetEnv {

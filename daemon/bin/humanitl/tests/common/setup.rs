@@ -39,6 +39,9 @@ pub struct SetupTweaks {
     pub removed_level: bool,
     /// Dasselbe aus der Umgebung des Dienstes: `finish` lehnt jede Wahl ab.
     pub removed_by_environment: bool,
+    /// Die Einstellungen verlangen `kernel`, und jedes Backend startet;
+    /// `finish` lehnt eine niedrigere Stufe ab (GitHub #321).
+    pub asks_for_kernel: bool,
 }
 
 /// Ein Wartungslauf des Fakes.
@@ -323,6 +326,15 @@ pub async fn onboarding(
                     return Err(removed_level(fixed));
                 }
                 state.tweaks.removed_level = false;
+                if state.tweaks.asks_for_kernel && asked.level != v1::IsolationLevel::Kernel as i32
+                {
+                    return Err(Diagnostic::builder(
+                        codes::SANDBOX_056,
+                        humanitl_core::Severity::Error,
+                    )
+                    .why("the settings ask for a higher isolation level".to_owned())
+                    .build());
+                }
             }
             Some(v1::onboarding_request::Op::Reset(_)) => {
                 state.calls.push("onboarding.reset".to_owned());
@@ -353,6 +365,12 @@ pub async fn onboarding(
         )));
     }
     if let Some(list) = status.backends.as_mut() {
+        if state.tweaks.asks_for_kernel {
+            list.min_isolation = v1::IsolationLevel::Kernel as i32;
+            for backend in &mut list.backends {
+                backend.available = true;
+            }
+        }
         for backend in &mut list.backends {
             if state
                 .tweaks

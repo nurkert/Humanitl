@@ -103,8 +103,10 @@ bubblewrap alone (`apt install --no-install-recommends` leaves them out). `nodej
 adds them when you choose an agent that needs them. The
 programs of the isolation level "Own kernel" it only suggests too, so apt does not install them;
 `sudo apt install qemu-system-x86 virtiofsd vhost-device-vsock` does where all three are
-packaged (Debian testing and unstable); on Debian 13 or Ubuntu 24.04 `vhost-device-vsock` is
-missing, and the isolation level "Own kernel" stays unavailable there (`SANDBOX_045`) until it is. The RPM
+packaged (Debian testing and unstable, Ubuntu from 26.10 on); on Debian 13 or Ubuntu 24.04
+`vhost-device-vsock` is missing, and the isolation level "Own kernel" cannot be used there
+(`SANDBOX_045`). Under the installed service unit of this version the level does not start yet
+on any distribution; `humanitl doctor` says so while the background service is running. The RPM
 suggests the same programs, and the AUR package lists them as optional
 dependencies.
 On macOS nothing is needed for this: the access key lives in your login Keychain,

@@ -111,7 +111,7 @@ pub use crate::model::{
     TerminalConfig, Theme, TlsConfig, UiConfig, UpdateConfig, WorkMode,
 };
 pub use crate::origin::{
-    Origin, RemovedRuntime, Resolved, SESSION_SETTING_KEYS, SettingLevel, visible_level,
+    LevelLayer, Origin, RemovedRuntime, Resolved, SESSION_SETTING_KEYS, SettingLevel, visible_level,
 };
 pub use crate::paths::{
     APP_DIR, DIR_MODE, DataLocation, FILE_MODE, MAC_APP_DIR, Paths, RuntimeDir,

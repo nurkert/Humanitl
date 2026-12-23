@@ -64,17 +64,21 @@
 //! change of `sandbox.*` since the last full answer; the client reads the
 //! full form when it enters the screen and once after a run ended.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use humanitl_config::agents::{AgentSource, SourceLock};
 use humanitl_config::{Config, MinIsolation, Origin, Paths, PolicyLocks, Resolved};
 use humanitl_core::diagnostics::codes::{
-    AGENT_006, AGENT_023, AGENT_024, CONFIG_003, CONFIG_015, SANDBOX_035, SANDBOX_056,
+    AGENT_001, AGENT_006, AGENT_023, AGENT_024, CONFIG_003, CONFIG_015, SANDBOX_035, SANDBOX_056,
 };
 use humanitl_core::{Diagnostic, FixAction, Severity};
+use humanitl_sandbox::agent::depot::own_kernel::WayOut;
 use humanitl_sandbox::{AdapterRegistry, AgentAdapter, AgentCapabilities};
 
+use crate::projects::proposal::AgentFacts;
 use crate::{convert, v1};
 
 /// The key of the minimum [`finish`] raises.
@@ -104,6 +108,8 @@ pub struct Context<'a> {
     pub agents: &'a v1::AgentsStatus,
     /// The company locks.
     pub locks: &'a PolicyLocks,
+    /// The company lock of the agents' sources.
+    pub source_lock: &'a SourceLock,
     /// Whether installs in isolation do not exist on this system (macOS).
     pub no_isolated_installs: bool,
 }
@@ -224,10 +230,18 @@ pub fn status_with(
     level: Option<MinIsolation>,
     finished: Option<Finished>,
 ) -> v1::OnboardingStatus {
+    let facts = agent_facts(context);
+    // An agent that is here and that the level carries, from the source a
+    // start takes it from.
+    let own_kernel = facts
+        .iter()
+        .any(|agent| crate::projects::proposal::default_agent::ready(agent, true));
+    let starts = agent_starts(context, facts);
     let recommended = recommended(
         context.backends,
         context.resolved.config.sandbox.min_isolation,
         context.locks,
+        own_kernel,
     );
     let measured = level
         .or(finished.as_ref().map(|done| done.level))
@@ -240,7 +254,7 @@ pub fn status_with(
             .ids()
             .into_iter()
             .filter_map(|id| context.registry.get(id))
-            .map(|adapter| agent(context, adapter, measured))
+            .map(|adapter| agent(context, adapter, measured, &starts))
             .collect(),
         finished: finished.map(|done| v1::OnboardingFinished {
             at: done.at,
@@ -322,12 +336,14 @@ pub fn update_hosts(adapter: &dyn AgentAdapter) -> Vec<String> {
 
 /// The strongest level a start takes after [`finish`] with it: one
 /// [`plan`] accepts and that does not stay below the level of today, never
-/// below `minimum`. `None` when no level starts here.
+/// below `minimum`. "Own kernel" only with `own_kernel`: an agent of this
+/// computer starts there (GitHub #321). `None` when no level starts here.
 #[must_use]
 pub fn recommended(
     backends: &v1::SandboxBackendList,
     minimum: MinIsolation,
     locks: &PolicyLocks,
+    own_kernel: bool,
 ) -> Option<MinIsolation> {
     [
         MinIsolation::Kernel,
@@ -335,7 +351,7 @@ pub fn recommended(
         MinIsolation::Policy,
     ]
     .into_iter()
-    .filter(|level| *level >= minimum)
+    .filter(|level| *level >= minimum && (*level != MinIsolation::Kernel || own_kernel))
     .find(|level| {
         plan(backends, minimum, locks, *level).is_ok_and(|planned| planned.level == *level)
     })
@@ -418,7 +434,8 @@ pub fn plan(
 ///
 /// # Errors
 ///
-/// `SANDBOX_057` as above, and the findings of [`plan`].
+/// `SANDBOX_057` as above, `SANDBOX_056` for a chosen level below the one the
+/// settings ask for, and the findings of [`plan`].
 pub fn plan_finish(
     context: &Context<'_>,
     level: MinIsolation,
@@ -426,7 +443,11 @@ pub fn plan_finish(
 ) -> Result<Plan, Diagnostic> {
     let minimum = context.resolved.config.sandbox.min_isolation;
     let Err(removed) = humanitl_sandbox::refuse_removed_level(context.resolved) else {
-        return plan(context.backends, minimum, context.locks, level);
+        let planned = plan(context.backends, minimum, context.locks, level)?;
+        if chosen && level < planned.level {
+            return Err(stays(context, planned.level));
+        }
+        return Ok(planned);
     };
     if !chosen || !matches!(removed.fix, Some(FixAction::ChangeSetting { .. })) {
         return Err(removed);
@@ -446,6 +467,30 @@ pub fn plan_finish(
         },
         context.locks,
     )
+}
+
+/// `SANDBOX_056`: the person chose a lower level than the settings ask for.
+/// The flow never lowers a setting, and it does not count as finished with a
+/// level nobody chose; the sentence says how to lower it.
+fn stays(context: &Context<'_>, today: MinIsolation) -> Diagnostic {
+    let way = if today == MinIsolation::Kernel {
+        crate::own_kernel::lower_level(&crate::own_kernel::Levels::of(context.resolved)).way
+    } else {
+        WayOut {
+            sentence: "Change sandbox.min_isolation and sandbox.backend in the settings first"
+                .to_owned(),
+            fix: None,
+        }
+    };
+    Diagnostic::builder(SANDBOX_056, Severity::Error)
+        .why(format!(
+            "the settings ask for the isolation level \"{}\", and the setup never lowers a \
+             setting; no isolation setting was changed, and the setup is not finished. {}",
+            humanitl_config::isolation_levels::level_words(today).name,
+            way.sentence
+        ))
+        .maybe_fix(way.fix)
+        .build()
 }
 
 /// The first backend of `level` that starts here, in the order of the list.
@@ -500,13 +545,13 @@ fn does_not_start(of_level: &[&v1::SandboxBackend], level: MinIsolation) -> Diag
     let why = lacks.map_or_else(
         || {
             format!(
-                "the isolation level \"{}\" does not exist on this computer; nothing was written",
+                "the isolation level \"{}\" does not exist on this computer; no isolation setting was changed",
                 words.name
             )
         },
         |found| {
             format!(
-                "the isolation level \"{}\" does not start on this computer: {}; nothing was written",
+                "the isolation level \"{}\" does not start on this computer: {}; no isolation setting was changed",
                 words.name, found.why
             )
         },
@@ -654,6 +699,7 @@ fn agent(
     context: &Context<'_>,
     adapter: &dyn AgentAdapter,
     level: Option<MinIsolation>,
+    starts: &BTreeMap<String, Vec<v1::OnboardingAgentStart>>,
 ) -> v1::OnboardingAgent {
     let descriptor = adapter.descriptor();
     let depot = context
@@ -691,7 +737,112 @@ fn agent(
         version_check_hosts: version_check_hosts(adapter),
         update_hosts: update_hosts(adapter),
         cannot_start: depot.and_then(cannot_start),
+        starts: starts.get(descriptor.id()).cloned().unwrap_or_default(),
     }
+}
+
+/// Where every agent is, as the start proposal measures it, with the search of
+/// a start for the program on this computer ([`on_host`]).
+fn agent_facts(context: &Context<'_>) -> Vec<AgentFacts> {
+    let config = &context.resolved.config;
+    let mut all = crate::projects::proposal::agents_in(
+        context.registry,
+        context.paths,
+        config,
+        context.source_lock,
+    );
+    // Whether `agents.source` is set says its layer, not its value.
+    let all_set = context
+        .resolved
+        .origin("agents.source")
+        .is_some_and(|origin| *origin != Origin::Default);
+    for facts in &mut all {
+        facts.fixed |= all_set;
+        let program = context
+            .registry
+            .get(&facts.id)
+            .map_or("", |adapter| adapter.descriptor().program());
+        if facts.host.is_ok() && !on_host(context.paths.env(), config, &facts.id, program) {
+            facts.host = Err(Diagnostic::builder(AGENT_001, Severity::Blocking)
+                .why(format!(
+                    "{} on this computer is no program a session can start",
+                    facts.display_name
+                ))
+                .build());
+        }
+    }
+    all
+}
+
+/// Whether a start finds the program of agent `id` on this computer, by the
+/// same search as [`presence`].
+pub(crate) fn on_host(
+    env: &humanitl_config::Env,
+    config: &Config,
+    id: &str,
+    program: &str,
+) -> bool {
+    presence(
+        env,
+        &program_of(config, id, program),
+        false,
+        &humanitl_sandbox::agent::locate::Trust::of_this_process(),
+    ) == v1::OnboardingPresence::Host
+}
+
+/// Per agent and source, on which isolation levels it starts on this computer
+/// (GitHub #321), by the rule of the start proposal and of the start itself
+/// ([`humanitl_sandbox::agent::depot::own_kernel`]).
+///
+/// The levels are those of the backends that start here; whether the agent is
+/// here from that source stands beside them, so a client can say what an
+/// install would lead to.
+fn agent_starts(
+    context: &Context<'_>,
+    facts: Vec<AgentFacts>,
+) -> BTreeMap<String, Vec<v1::OnboardingAgentStart>> {
+    let mut here: Vec<i32> = context
+        .backends
+        .backends
+        .iter()
+        .filter(|backend| startable(backend))
+        .map(|backend| backend.isolation_level)
+        .collect();
+    here.sort_unstable();
+    here.dedup();
+    facts
+        .into_iter()
+        .map(|facts| {
+            let starts = [AgentSource::Host, AgentSource::Depot]
+                .into_iter()
+                .map(|source| {
+                    let refused = match source {
+                        AgentSource::Host => facts.locked_by.is_some(),
+                        AgentSource::Depot => context.no_isolated_installs,
+                    };
+                    let obstacle = facts.own_kernel.of(source);
+                    v1::OnboardingAgentStart {
+                        source: source.as_str().to_owned(),
+                        present: match source {
+                            AgentSource::Host => facts.host.is_ok(),
+                            AgentSource::Depot => facts.depot.is_ok(),
+                        },
+                        levels: here
+                            .iter()
+                            .copied()
+                            .filter(|level| {
+                                !refused
+                                    && (obstacle.is_none()
+                                        || *level != v1::IsolationLevel::Kernel as i32)
+                            })
+                            .collect(),
+                        not_own_kernel: obstacle.map(convert::diagnostic_to_proto),
+                    }
+                })
+                .collect();
+            (facts.id, starts)
+        })
+        .collect()
 }
 
 /// Why the version of `entry` in isolation does not start on this computer:

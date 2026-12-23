@@ -64,7 +64,7 @@ use toml::Value as TomlValue;
 use crate::alias;
 use crate::env::Env;
 use crate::model::{Config, SandboxBackendName};
-use crate::origin::{Origin, RemovedRuntime, Resolved};
+use crate::origin::{LevelLayer, Origin, RemovedRuntime, Resolved};
 use crate::policy::PolicyLocks;
 use crate::profile::{ConfigOverlay, DEFAULT_PROFILE, Profile, ProfileSource, builtin_text};
 use crate::project_choice::{ProjectChoice, is_choice_key};
@@ -277,6 +277,7 @@ pub fn load(sources: &Sources) -> Result<Resolved, Diagnostic> {
         beneath,
         set_aside,
         removed_runtime,
+        level_layers,
     } = merge;
 
     let mut diagnostics = notes;
@@ -328,6 +329,7 @@ pub fn load(sources: &Sources) -> Result<Resolved, Diagnostic> {
         diagnostics,
         beneath,
         removed_runtime,
+        level_layers,
     })
 }
 
@@ -613,9 +615,25 @@ struct Merge {
     /// Ein Rest der entfallenen Stufe, der den Start anhält
     /// ([`Resolved::removed_runtime`]).
     removed_runtime: Option<RemovedRuntime>,
+    /// Jede Ebene, die die Stufe setzt ([`Resolved::level_layers`]).
+    level_layers: Vec<LevelLayer>,
 }
 
 impl Merge {
+    /// Hält fest, dass diese Ebene die Isolationsstufe setzt
+    /// ([`Resolved::level_layers`]).
+    fn note_level(&mut self, entry: &Entry) {
+        if [BACKEND, MIN_ISOLATION].contains(&entry.path.as_str())
+            && let Some(value) = entry.value.as_str()
+        {
+            self.level_layers.push(LevelLayer {
+                key: entry.path.clone(),
+                value: value.to_owned(),
+                origin: entry.origin.clone(),
+            });
+        }
+    }
+
     /// Hält eine Laufzeit der entfallenen Stufe fest, die eine Stufe
     /// verlangte und nicht nur einstellte: aus Umgebung oder Kommandozeile
     /// jede, aus einer Datei nur die mit eigenem Gastkern. Der Schlüssel
@@ -670,6 +688,7 @@ impl Merge {
             beneath: BTreeMap::new(),
             set_aside: BTreeMap::new(),
             removed_runtime: None,
+            level_layers: Vec::new(),
         }
     }
 
@@ -850,6 +869,8 @@ impl Merge {
                 self.diagnostics.push(diagnostic);
                 continue;
             }
+
+            self.note_level(&entry);
 
             // Die Untergrenze der Isolation steigt nur (HUM-431), die Sperre
             // der Cloud-Inferenz geht nur an (GitHub #113): Ein Wert aus

@@ -318,6 +318,7 @@ mod tests {
             diagnostics: Vec::new(),
             beneath: std::collections::BTreeMap::new(),
             removed_runtime: None,
+            level_layers: Vec::new(),
         }
     }
 

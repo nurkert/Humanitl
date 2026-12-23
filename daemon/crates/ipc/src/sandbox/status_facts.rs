@@ -68,6 +68,7 @@ impl Inner {
 pub(super) struct SessionOrigins {
     pub(super) origins: std::collections::BTreeMap<String, humanitl_config::Origin>,
     pub(super) beneath: std::collections::BTreeMap<String, humanitl_config::Origin>,
+    pub(super) level_layers: Vec<humanitl_config::LevelLayer>,
 }
 
 /// Die gemerkte Momentaufnahme einer Generation.

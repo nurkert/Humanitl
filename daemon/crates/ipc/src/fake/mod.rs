@@ -1067,6 +1067,7 @@ impl DaemonApi for FakeDaemon {
             backends: &backends,
             agents: &agents,
             locks: &locks,
+            source_lock: &humanitl_config::agents::SourceLock::none(),
             no_isolated_installs: cfg!(target_os = "macos"),
         };
         let mut record = self

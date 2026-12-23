@@ -3134,8 +3134,9 @@ system server with `--readonly`, `--fd` and `--cache`, the vsock device with
 `--uds-path` and `--groups`, bubblewrap with `--bind-fd` and `--size`, a readable kernel image with virtiofs
 built in (`CONFIG_VIRTIO_FS=y` in the configuration beside the image)
 and the module directory of that kernel. A missing prerequisite refuses the start with `SANDBOX_045`; the start never falls back to
-another backend. `humanitl doctor` names the first missing prerequisite in the line `available`
-of the isolation level "Own kernel", as `humanitl sandbox backends` does, and below it one line per
-prerequisite, so it says everything that is missing (HUM-488). The user's service manager
+another backend. `humanitl doctor` has one line per prerequisite of the isolation level "Own kernel" with its reason,
+and below the tables one finding with everything that is missing, as `humanitl sandbox backends` does
+(HUM-488, #321). One prerequisite is the service itself: in a user namespace of its own, as under the
+installed service unit, it cannot inspect the processes of a session, and the level is refused (#309). The user's service manager
 needs the cgroup controllers `memory` and `pids` (systemd delegates them by default); without them
 a start is refused with `SANDBOX_052` (HUM-485), which `humanitl doctor --probe` shows as well.

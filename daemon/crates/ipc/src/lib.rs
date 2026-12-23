@@ -53,6 +53,10 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
+/// `78` seit den Stufen je Agent und Quelle (GitHub #321):
+/// `OnboardingAgent.starts` sagt für `host` und `depot`, auf welchen Stufen
+/// der Agent hier startet, und `OnboardingStatus.recommended` nennt `KERNEL`
+/// nur noch, wenn ein Agent, der schon da ist, dort startet;
 /// `77` seit der Länge eines verborgenen Werts (GitHub #312):
 /// `Header.hidden_length` und `Header.hidden_unusual`; der Bericht des Doctors
 /// kann die Zeile `recording` tragen;
@@ -429,7 +433,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 77;
+pub const PROTO_MINOR: u32 = 78;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).
@@ -478,6 +482,7 @@ pub mod llm_key;
 pub mod llm_reach;
 pub mod llm_servers;
 pub mod onboarding;
+pub mod own_kernel;
 pub mod policy_guard;
 pub mod projects;
 pub mod removed_level;

@@ -1,6 +1,6 @@
 ---
 source: cli.md
-source-sha256: 82129c3c71a300c13e44fc03f2923dc35059525c52cb98851cf3b113f2e77075
+source-sha256: 96962d32ac78177619e89c1f5a595b1a4cb56cc2c9be651afe07fc92418259fb
 lang: de
 ---
 # Die Kommandozeile
@@ -362,7 +362,7 @@ dem Glossar, der sagt, wogegen sie schützt und was sie kostet (#156). Darunter
 nennt jede Zeile ein Backend dieser Stufe, ob ein Start damit durchginge, und
 mit `*` das, welches `sandbox.backend` wählt. Unter der
 Tabelle einer Stufe steht für jedes Backend, das nicht verfügbar ist, der
-Befund, der es aufhält, mit seinem Fix: ein fehlendes Programm (`SANDBOX_001`), die erste fehlende Voraussetzung
+Befund, der es aufhält, mit seinem Fix: ein fehlendes Programm (`SANDBOX_001`), jede fehlende Voraussetzung
 der Stufe „Eigener Kernel" (`SANDBOX_045`), eine Stufe unter der Untergrenze
 (`SANDBOX_035`). Die Untergrenze `sandbox.min_isolation` geht als Hinweis nach
 `stderr`. Mit `--json` ist die Liste ein Wert mit denselben Feldern, und
@@ -423,8 +423,10 @@ Stufe „Eigener Kernel" gibt der Doctor eine Zeile je Voraussetzung: `kvm` (`/d
 `emulator`, `file_daemon`, `vsock_device`, `bubblewrap` (mit `--bind-fd` und
 `--size`), `kernel` (das Abbild des Gastkerns), `virtio_fs` (virtiofs
 eingebaut) und `modules` (sein Modulverzeichnis). Jede fehlende trägt
-`SANDBOX_045` mit dem Fix, der ihr Paket oder ihre Einstellung nennt, sodass
-alles Fehlende auf einmal zu sehen ist. Eine Zeile, die eine andere braucht,
+`SANDBOX_045` mit einem Fix für alles, was fehlt, wo es einen gibt; auf einer
+Distribution ohne die Pakete sagt der Satz stattdessen das. Solange die
+Einstellungen diese Stufe verlangen, nennt der Befund auch den Weg auf eine
+niedrigere. Eine Zeile, die eine andere braucht,
 wiederholt deren Befund nie: Ohne Kernel-Abbild gibt es keine Konfiguration
 daneben, die sich lesen ließe, also ist `virtio_fs` dann `not measured`
 (`DOCTOR_012`), nennt das Kernel-Abbild, das ihr fehlt, und sagt, dass zuerst
