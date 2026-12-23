@@ -64,13 +64,13 @@ pub fn builtin_rules() -> Result<Vec<RuleSpec>, Diagnostic> {
     let parsed: RuleFile = toml::from_str(BUILTIN_RULES).map_err(|error| {
         Diagnostic::builder(FINDINGS_001, Severity::Error)
             .why(format!(
-                "das eingebaute Regel-Set der Secret-Detektoren ist kein gültiges TOML: {error}"
+                "the built-in rule set of the secret detectors is not valid TOML: {error}"
             ))
             .build()
     })?;
     for rule in &parsed.rules {
         if rule.source.trim().is_empty() {
-            return Err(rule_error(&rule.id, "das Feld source ist leer"));
+            return Err(rule_error(&rule.id, "the field source is empty"));
         }
         kind_of(rule)?;
     }
@@ -83,18 +83,18 @@ fn kind_of(rule: &RuleSpec) -> Result<FindingKind, Diagnostic> {
             .provider
             .clone()
             .map(FindingKind::ApiKey)
-            .ok_or_else(|| rule_error(&rule.id, "kind = \"api_key\" braucht ein Feld provider")),
+            .ok_or_else(|| rule_error(&rule.id, "kind = \"api_key\" needs a field provider")),
         "jwt" => Ok(FindingKind::Jwt),
         other => Err(rule_error(
             &rule.id,
-            &format!("kind = \"{other}\" ist unbekannt, erlaubt sind api_key und jwt"),
+            &format!("kind = \"{other}\" is unknown, allowed are api_key and jwt"),
         )),
     }
 }
 
 fn rule_error(id: &str, why: &str) -> Diagnostic {
     Diagnostic::builder(FINDINGS_001, Severity::Error)
-        .why(format!("die Regel \"{id}\" ist unbrauchbar: {why}"))
+        .why(format!("the rule \"{id}\" cannot be used: {why}"))
         .build()
 }
 

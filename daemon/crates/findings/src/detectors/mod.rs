@@ -77,7 +77,7 @@ pub fn build_regex(rule: &str, pattern: &str) -> Result<Regex, Diagnostic> {
 pub fn regex_error(rule: &str, message: &str) -> Diagnostic {
     Diagnostic::builder(FINDINGS_001, Severity::Error)
         .why(format!(
-            "das Muster der Regel \"{rule}\" ließ sich nicht übersetzen: {message}"
+            "the pattern of the rule \"{rule}\" does not compile: {message}"
         ))
         .build()
 }

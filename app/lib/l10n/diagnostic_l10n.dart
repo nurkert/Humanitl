@@ -1,9 +1,9 @@
 /// Title and cause of a diagnostic in the person's language (HUM-052).
 ///
 /// Der Daemon liefert zu jedem Befund einen `code`, die Überschrift aus seinem
-/// Register und einen Satz `why`. Die Überschrift ist Deutsch, der Satz meist
-/// Englisch, und keins von beiden folgt der Sprache der Oberfläche. Übersetzt
-/// wird deshalb anhand des Codes: `diag<CODE>Title` und `diag<CODE>Why` in
+/// Register und einen Satz `why`. Beide sind Englisch (GitHub #271), keins von
+/// beiden folgt der Sprache der Oberfläche. Übersetzt wird deshalb anhand des
+/// Codes: `diag<CODE>Title` und `diag<CODE>Why` in
 /// `l10n/app_*.arb`, der Code ohne Unterstrich (`diagSANDBOX001Title`).
 ///
 /// Zwei Regeln bestimmen, was auf dem Schirm steht:

@@ -118,12 +118,12 @@ impl FindingsSettings {
 pub fn parse_hash(text: &str) -> Result<[u8; 32], Diagnostic> {
     let bytes = text.as_bytes();
     if bytes.len() != 64 {
-        return Err(hash_error(text, "64 Hex-Zeichen erwartet"));
+        return Err(hash_error(text, "64 hex characters expected"));
     }
     let mut out = [0u8; 32];
     for (index, pair) in bytes.chunks_exact(2).enumerate() {
         let (Some(high), Some(low)) = (nibble(pair[0]), nibble(pair[1])) else {
-            return Err(hash_error(text, "nur 0-9, a-f und A-F erlaubt"));
+            return Err(hash_error(text, "only 0-9, a-f and A-F are allowed"));
         };
         out[index] = (high << 4) | low;
     }
@@ -142,7 +142,7 @@ const fn nibble(byte: u8) -> Option<u8> {
 fn hash_error(value: &str, why: &str) -> Diagnostic {
     Diagnostic::builder(CONFIG_003, Severity::Error)
         .why(format!(
-            "findings.ignored_hashes enthält \"{value}\": {why}"
+            "findings.ignored_hashes contains \"{value}\": {why}"
         ))
         .build()
 }

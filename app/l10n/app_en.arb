@@ -5818,5 +5818,7 @@
   "onboardingNoteStoredKey": "Needs no sign-in: uses a stored access key.",
   "@onboardingNoteStoredKey": {"description": "Same place: the agent needs no sign-in, since it uses an access key stored for it (GitHub #320)."},
   "onboardingNoteThisComputer": "Uses the installation on this computer; Humanitl cannot see its sign-in.",
-  "@onboardingNoteThisComputer": {"description": "Same place: sessions start the program installed on this computer, whose sign-in Humanitl does not know (GitHub #325)."}
+  "@onboardingNoteThisComputer": {"description": "Same place: sessions start the program installed on this computer, whose sign-in Humanitl does not know (GitHub #325)."},
+  "agentAbout": "{agent, select, agy{The coding agent by Google, for the terminal.} claude{The coding agent by Anthropic, for the terminal.} codex{The coding agent by OpenAI, for the terminal.} opencode{An open-source coding agent that works with many model servers.} pi{A small coding agent you can extend.} other{}}",
+  "@agentAbout": {"description": "One sentence on what an agent is, under its name on the agents screen of the first-run flow (GitHub #271). agent is the id of the agent. The English sentences are the ones of the adapters (`about` of `AgentDescriptor`); a test there holds both files to them. Empty for an agent this build does not know: the sentence of the background service stands in then.", "placeholders": {"agent": {"type": "String", "example": "pi"}}}
 }

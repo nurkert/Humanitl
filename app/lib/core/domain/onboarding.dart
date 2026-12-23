@@ -71,7 +71,8 @@ final class OnboardingAgentState {
   final AgentPresence presence;
 
   /// One English sentence about the agent, from its adapter; empty when it
-  /// has none. Shown as it comes.
+  /// has none. The app has its own sentence for the agents it knows
+  /// (`agentAbout`) and shows this one for any other.
   final String about;
 
   /// Why it cannot be installed in isolation here; null when it can.

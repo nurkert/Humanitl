@@ -41,9 +41,10 @@ pub struct AgentDescriptor {
     /// Die Dokumentation des Agenten; steht in `docs` seiner Befunde.
     pub docs_url: &'static str,
     /// Ein Satz auf Englisch, was der Agent ist; die Strecke des ersten
-    /// Laufs zeigt ihn unter dem Namen (GitHub #231). Übersetzt wird er
-    /// nicht: Der Hintergrunddienst hält keine übersetzten Texte, und der
-    /// Client zeigt den Satz, wie er kommt. Leer, wenn es keinen gibt.
+    /// Laufs zeigt ihn unter dem Namen (GitHub #231). Die Übersetzung
+    /// hält die App unter `agentAbout` in ihren ARB-Dateien (GitHub #271);
+    /// für einen Agenten, den sie nicht kennt, zeigt sie diesen Satz, die
+    /// Kommandozeile zeigt ihn immer. Leer, wenn es keinen gibt.
     pub about: &'static str,
     /// Die Variablen, die der Adapter setzt und deren Wert der Bildschirm
     /// der Sitzung zeigen darf: keine trägt ein Geheimnis. Namen, kein
@@ -371,6 +372,32 @@ mod tests {
             assert!(about.ends_with('.'), "{}: {about}", descriptor.id());
             assert!(about.is_ascii(), "{}: {about}", descriptor.id());
             assert!(seen.insert(about), "{} repeats {about}", descriptor.id());
+        }
+    }
+
+    /// GitHub #271: the app shows the same English sentence and a German one
+    /// for every built-in agent (`agentAbout` in its ARB files), so a new
+    /// agent does not bring an English line into the German app.
+    #[test]
+    fn the_app_has_every_sentence_in_both_languages() {
+        let arb = |language: &str| -> String {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../../app/l10n/app_{language}.arb"));
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let messages: serde_json::Value = serde_json::from_str(&text)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            messages["agentAbout"]
+                .as_str()
+                .unwrap_or_else(|| panic!("app_{language}.arb has no agentAbout"))
+                .to_owned()
+        };
+        let (en, de) = (arb("en"), arb("de"));
+        for descriptor in AdapterRegistry::builtin().descriptors() {
+            let (id, about) = (descriptor.id(), descriptor.about);
+            assert!(en.contains(&format!(" {id}{{{about}}}")), "{id}: {en}");
+            assert!(de.contains(&format!(" {id}{{")), "{id}: {de}");
+            assert!(!de.contains(about), "{id} is English in app_de.arb");
         }
     }
 

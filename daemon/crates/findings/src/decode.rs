@@ -324,7 +324,7 @@ pub fn decode_body(
             diagnostic: Some(
                 Diagnostic::builder(FINDINGS_002, Severity::Warning)
                     .why(format!(
-                        "der Body ist mit \"{}\" kodiert und wurde nicht durchsucht: {why}",
+                        "the body is encoded with \"{}\" and was not searched: {why}",
                         encoding.as_str()
                     ))
                     .build(),
@@ -341,7 +341,7 @@ pub fn decode_body(
 #[derive(Debug, thiserror::Error)]
 pub enum InflateError {
     /// Für diese Kodierung gibt es in dieser Crate keinen Entpacker.
-    #[error("für \"{0}\" gibt es keinen Entpacker")]
+    #[error("there is no decoder for \"{0}\"")]
     UnsupportedEncoding(String),
     /// Der Strom endet zu früh oder ist beschädigt.
     ///
@@ -350,7 +350,7 @@ pub enum InflateError {
     /// und ein Fund ohne Ende ist keiner. `GetBody` dagegen darf den Anfang
     /// ausliefern, wenn die Aufzeichnung ohnehin nur einen Präfix hat
     /// (HUM-119); ein Mensch liest lieber den Anfang als eine Wand aus Hex.
-    #[error("der Strom ist unvollständig oder beschädigt ({source})")]
+    #[error("the stream is incomplete or damaged ({source})")]
     BrokenStream {
         /// Der Fehler des Entpackers.
         #[source]
@@ -365,7 +365,7 @@ pub enum InflateError {
     /// Entpacker auf der Gegenseite kann es aber als weiteren Inhalt lesen.
     /// `decoded` trägt den vollständig entpackten Teil davor; der Scan
     /// durchsucht ihn und meldet den Rest als Lücke (`FINDINGS_002`).
-    #[error("hinter dem Ende des Stroms liegen weitere Bytes")]
+    #[error("more bytes follow the end of the stream")]
     TrailingBytes {
         /// Was bis zum Ende des Stroms entpackt wurde.
         decoded: Vec<u8>,
@@ -480,7 +480,7 @@ pub fn inflate(
         ContentEncoding::Brotli if is_large_window_brotli(raw) => Err(broken(
             std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
-                "Large-Window-Brotli steht nicht in RFC 7932 und wird nicht entpackt",
+                "large-window brotli is not part of RFC 7932 and is not unpacked",
             ),
             Vec::new(),
         )),
@@ -781,9 +781,9 @@ fn ratio_exceeded(
 ) -> Diagnostic {
     Diagnostic::builder(LIMIT_003, Severity::Warning)
         .why(format!(
-            "der Body ist mit \"{}\" kodiert und wäre beim Entpacken über das Verhältnis \
-             {max_ratio}:1 gewachsen (limits.max_decompress_ratio); aus {packed} gepackten Bytes \
-             wurden die ersten {produced} entpackt und durchsucht, dann brach das Entpacken ab",
+            "the body is encoded with \"{}\" and would have grown beyond the ratio {max_ratio}:1 \
+             when unpacked (limits.max_decompress_ratio); of {packed} packed bytes the first \
+             {produced} were unpacked and searched, then unpacking stopped",
             encoding.as_str(),
         ))
         .build()
@@ -800,10 +800,9 @@ fn cap_exceeded(
 ) -> Diagnostic {
     Diagnostic::builder(FINDINGS_002, Severity::Warning)
         .why(format!(
-            "der Body ist mit \"{}\" kodiert und beim Entpacken über das Budget \
-             gelaufen; durchsucht wurden die ersten {produced} Bytes \
-             (limits.preview_cap_bytes = {cap_bytes}, \
-             limits.max_decompress_ratio = {max_ratio}, gepackt {packed} Bytes)",
+            "the body is encoded with \"{}\" and ran over the budget for unpacking; the first \
+             {produced} bytes were searched (limits.preview_cap_bytes = {cap_bytes}, \
+             limits.max_decompress_ratio = {max_ratio}, {packed} bytes packed)",
             encoding.as_str(),
         ))
         // Hier zog das Cap und nicht das Verhältnis (das meldet `LIMIT_003`),
@@ -838,18 +837,18 @@ pub(crate) fn doubled_cap(cap_bytes: usize) -> usize {
 fn ambiguous_frame(ambiguity: Ambiguity, packed: usize, scanned: usize) -> Diagnostic {
     let why = match ambiguity {
         Ambiguity::Readings => format!(
-            "der Body ist mit \"deflate\" kodiert und ergibt als zlib-Rahmen (RFC 1950) und als \
-             nackter Strom (RFC 1951) Verschiedenes; durchsucht wurden die {scanned} Bytes der \
-             zlib-Lesart, die nackte Lesart nicht (gepackt {packed} Bytes). Ein Empfänger, der \
-             nur den nackten Strom liest, bekommt Inhalt, den der Scan nicht gesehen hat; ein \
-             gewöhnlicher Server erzeugt so einen Body nicht"
+            "the body is encoded with \"deflate\" and reads differently as a zlib frame (RFC 1950) \
+             and as a raw stream (RFC 1951); the {scanned} bytes of the zlib reading were \
+             searched, the raw reading was not ({packed} bytes packed). A receiver that reads \
+             only the raw stream gets content the scan has not seen; an ordinary server does \
+             not produce such a body"
         ),
         Ambiguity::PresetDictionary => format!(
-            "der Body ist mit \"deflate\" kodiert und beginnt mit einem zlib-Kopf (RFC 1950), der \
-             ein voreingestelltes Wörterbuch verlangt (FDICT); das Wörterbuch hat der Scan nicht. \
-             Durchsucht wurden die {scanned} Bytes der Lesart als nackter Strom (RFC 1951), die \
-             zlib-Lesart nicht (gepackt {packed} Bytes). Ein Empfänger mit dem Wörterbuch \
-             bekommt Inhalt, den der Scan nicht gesehen hat"
+            "the body is encoded with \"deflate\" and begins with a zlib header (RFC 1950) that \
+             asks for a preset dictionary (FDICT), which the scan does not have. The {scanned} \
+             bytes of the reading as a raw stream (RFC 1951) were searched, the zlib reading was \
+             not ({packed} bytes packed). A receiver with the dictionary gets content the scan \
+             has not seen"
         ),
     };
     Diagnostic::builder(FINDINGS_002, Severity::Warning)
@@ -864,10 +863,9 @@ fn ambiguous_frame(ambiguity: Ambiguity, packed: usize, scanned: usize) -> Diagn
 fn trailing_gap(encoding: &ContentEncoding, packed: usize, scanned: usize) -> Diagnostic {
     Diagnostic::builder(FINDINGS_002, Severity::Warning)
         .why(format!(
-            "der Body ist mit \"{}\" kodiert, und hinter dem Ende des Stroms liegen weitere \
-             Bytes; durchsucht wurden die {scanned} entpackten Bytes davor, der Rest nicht \
-             (gepackt {packed} Bytes). Ein anderer Entpacker kann den Rest als weiteren Inhalt \
-             lesen",
+            "the body is encoded with \"{}\", and more bytes follow the end of the stream; the \
+             {scanned} unpacked bytes before it were searched, the rest was not ({packed} bytes \
+             packed). Another decoder can read the rest as further content",
             encoding.as_str(),
         ))
         .build()
@@ -877,7 +875,7 @@ fn trailing_gap(encoding: &ContentEncoding, packed: usize, scanned: usize) -> Di
 fn over_cap(size: usize, scanned: usize, cap_bytes: usize) -> Diagnostic {
     Diagnostic::builder(FINDINGS_002, Severity::Warning)
         .why(format!(
-            "der Body ist {size} Bytes groß; durchsucht wurden die ersten {scanned} \
+            "the body is {size} bytes long; the first {scanned} were searched \
              (limits.preview_cap_bytes = {cap_bytes})"
         ))
         .fix(humanitl_core::FixAction::ChangeSetting {
@@ -1301,7 +1299,7 @@ mod tests {
         let decoded = decode_body(polyglot(), &ContentEncoding::Deflate, 1024, 100);
         assert!(decoded.truncated);
         assert_eq!(decoded.bytes.len(), 1024);
-        assert!(decoded.diagnostic.unwrap().why.contains("Budget"));
+        assert!(decoded.diagnostic.unwrap().why.contains("budget"));
     }
 
     #[test]
@@ -1359,7 +1357,7 @@ mod tests {
             assert_eq!(code(&decoded), Some("FINDINGS_002"), "{tail:?}");
             assert!(decoded.bytes.starts_with(plain), "{tail:?}");
             let why = &decoded.diagnostic.as_ref().unwrap().why;
-            assert!(why.contains("hinter dem Ende des Stroms"), "{why}");
+            assert!(why.contains("follow the end of the stream"), "{why}");
         }
     }
 
@@ -1376,7 +1374,7 @@ mod tests {
                 // Was vor dem Ende stand, ist entpackt und wird durchsucht.
                 assert_eq!(decoded.bytes, plain);
                 let why = &decoded.diagnostic.as_ref().unwrap().why;
-                assert!(why.contains("hinter dem Ende des Stroms"), "{why}");
+                assert!(why.contains("follow the end of the stream"), "{why}");
             }
         }
     }
@@ -1423,7 +1421,7 @@ mod tests {
         assert!(decoded.bytes.is_empty());
         assert_eq!(code(&decoded), Some("FINDINGS_002"));
         let why = &decoded.diagnostic.as_ref().unwrap().why;
-        assert!(why.contains("Large-Window-Brotli"), "{why}");
+        assert!(why.contains("large-window brotli"), "{why}");
         // Das gesetzte achte Bit ändert nichts an der Kennung.
         assert!(is_large_window_brotli(&[0x91]));
     }
