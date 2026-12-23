@@ -230,11 +230,14 @@ Das Sandbox-Terminal bildet die 16 ANSI-Farben auf dieselbe Leiter ab
 
 ### Typografie
 
-Zwei Familien. Inter für die Oberfläche, mit Tabellenziffern (`tnum`) und dem
-einstöckigen `cv11`. JetBrains Mono für URLs, Header, Bodies, Hashes, Regeln und
-Methoden-Badges, ohne Ligaturen und mit Tabellenziffern. Die Schriftdateien
-werden nicht mitgeliefert; jede Familie hat einen Fallback-Stapel
-(`HType.uiFallback`, `HType.monoFallback`).
+Zwei Familien. Inter für die Oberfläche, mit dem einstöckigen `cv11`. Ihre
+Tabellenziffern (`tnum`) verbreitern auch Leerzeichen, Punkt und Bindestrich;
+nur Zahlen, die in einer Spalte stehen oder zählen, haben sie (`.figures`).
+JetBrains Mono für URLs, Header, Bodies, Hashes, Regeln und Methoden-Badges, mit
+Tabellenziffern. Keine der beiden verbindet Zeichen: `->` bleibt zwei Zeichen.
+Die Anwendung bringt beide mit (`app/assets/fonts`) und sieht deshalb auf jedem
+Rechner gleich aus. Jede Familie hat einen Fallback-Stapel (`HType.uiFallback`,
+`HType.monoFallback`) für die Zeichen, die sie nicht hat, etwa CJK und Emoji.
 
 | Token | Familie | Größe/Zeile (px) | Gewicht |
 |---|---|---|---|

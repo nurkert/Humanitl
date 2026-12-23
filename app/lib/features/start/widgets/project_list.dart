@@ -46,13 +46,22 @@ const double _timeColumn = 104;
 /// Height of the name line, the height of a badge.
 const double _nameLine = 26;
 
+/// Height a badge takes beside the buttons of a running project.
+const double _sideBadge = 21;
+
 /// Width of the button column.
 const double _buttonColumn = 104;
 
 /// Width added to the button column for "Start choice…"; on a running
-/// project it stays empty, so the other columns stand under each other in
-/// both cards.
-const double _choiceColumn = 120;
+/// project it holds the badges for waiting changes and for a session without
+/// a terminal, so the other columns stand under each other in both cards. It
+/// is wide enough for the German name of that button, also while the button
+/// beside it says that the project starts (GitHub #318).
+const double _choiceColumn = 146;
+
+/// Below this width of a row, agent and time stand under each other: the name
+/// of the project would keep too little of the line otherwise.
+const double _narrowRow = 720;
 
 /// The projects tab.
 class ProjectsPane extends ConsumerStatefulWidget {
@@ -381,6 +390,14 @@ class _ProjectRow extends ConsumerWidget {
             liveSessionsProvider.select((LiveSessions s) => s.heldFor(entry)),
           )
         : 0;
+    final bool changesWaiting = entry.running && entry.changesWaiting;
+    // Die Sitzung läuft, aber kein Terminal hängt an ihr (#13): das Terminal
+    // von `humanitl go` ist zu, oder der Bereich der App. Die Zahl sagt der
+    // Daemon; einer vor 1.62 zählt nicht, dann steht hier nichts.
+    final bool noTerminal =
+        entry.running &&
+        entry.terminalClients == 0 &&
+        (info?.countsTerminalClients ?? false);
     final Widget button = dimWhenOff(
       off: !live,
       // Ein Knopf für „Wieder öffnen" und „Entscheiden", mit festem
@@ -420,174 +437,221 @@ class _ProjectRow extends ConsumerWidget {
             (Preselection? p) => p?.projectId == entry.projectId,
           ),
         );
+    // Ohne den Ordner sind auch die Änderungen nicht zu übernehmen; das
+    // Abzeichen dafür geht vor.
+    final bool changesLeft =
+        !entry.running && entry.changesWaiting && !entry.missing;
+    final bool preselectedBadge =
+        preselected && held == 0 && !entry.missing && !changesLeft;
     final Widget row = Padding(
       key: Key('start-project-${entry.projectId}'),
       padding: EdgeInsets.symmetric(
         horizontal: tokens.spacing.x4,
         vertical: tokens.spacing.x3,
       ),
-      child: Row(
-        children: <Widget>[
-          _InitialTile(entry: entry, dim: dim),
-          SizedBox(width: tokens.spacing.x3),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                // Eine feste Höhe für die Namenszeile: Mit und ohne Badge
-                // sind alle Zeilen der Karte gleich hoch.
-                SizedBox(
-                  height: _nameLine,
-                  child: Row(
-                    children: <Widget>[
-                      Flexible(
-                        child: Text(
-                          entry.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tokens.typography.ui13
-                              .copyWith(fontWeight: FontWeight.w600)
-                              .tinted(primary),
-                        ),
-                      ),
-                      if (preselected) ...<Widget>[
-                        SizedBox(width: tokens.spacing.x2),
-                        HBadge(
-                          key: Key('start-preselected-${entry.projectId}'),
-                          text: l10n.startPreselected,
-                          color: tokens.colors.accent,
-                        ),
-                      ],
-                      if (entry.missing) ...<Widget>[
-                        SizedBox(width: tokens.spacing.x2),
-                        HBadge(
-                          key: Key('start-missing-${entry.projectId}'),
-                          text: l10n.startMissing,
-                          color: tokens.colors.warning,
-                        ),
-                      ],
-                      // Fest und ungekürzt: Die Zahl ist der Grund, die
-                      // Zeile anzusehen. Weichen müssen Name und das Abzeichen
-                      // ohne Terminal (GitHub #327, im VM-Gang gesehen).
-                      if (held > 0) ...<Widget>[
-                        SizedBox(width: tokens.spacing.x2),
-                        HBadge(
-                          key: Key('start-held-${entry.projectId}'),
-                          text: l10n.startHeldBadge(held),
-                          semanticsLabel: l10n.startHeldBadge(held),
-                          color: tokens.state.held,
-                        ),
-                      ],
-                      if (entry.changesWaiting) ...<Widget>[
-                        SizedBox(width: tokens.spacing.x2),
-                        HBadge(
-                          text: l10n.startChangesWaiting,
-                          color: tokens.state.held,
-                        ),
-                      ],
-                      // Die Sitzung läuft, aber kein Terminal hängt an ihr
-                      // (#13): das Terminal von `humanitl go` ist zu, oder
-                      // der Bereich der App. Die Zahl sagt der Daemon; einer
-                      // vor 1.62 zählt nicht, dann steht hier nichts.
-                      if (entry.running &&
-                          entry.terminalClients == 0 &&
-                          (info?.countsTerminalClients ?? false)) ...<Widget>[
-                        SizedBox(width: tokens.spacing.x2),
-                        // Biegsam und mit Auslassung, wie das Abzeichen der
-                        // Cloud-Inferenz (HUM-516): In einem schmalen Fenster
-                        // weicht es vor dem Namen und den anderen Abzeichen.
-                        Flexible(
-                          child: HBadge(
-                            key: Key('start-no-terminal-${entry.projectId}'),
-                            text: l10n.startNoTerminal,
-                            semanticsLabel: l10n.startNoTerminal,
-                            color: tokens.colors.fg2,
-                            overflow: TextOverflow.ellipsis,
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          final bool narrow = box.maxWidth < _narrowRow;
+          final Widget agent = ProjectAgentCell(
+            entry: entry,
+            dim: dim,
+            enabled: !entry.running && entry.startable && !busy && live,
+          );
+          final Widget age = Text(
+            startAge(l10n, entry.lastStarted, now),
+            key: Key('start-age-${entry.projectId}'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: tokens.typography.ui12.figures.tinted(tokens.colors.fg2),
+          );
+          return Row(
+            children: <Widget>[
+              _InitialTile(entry: entry, dim: dim),
+              SizedBox(width: tokens.spacing.x3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    // Eine feste Höhe für die Namenszeile: Mit und ohne Badge
+                    // sind alle Zeilen der Karte gleich hoch.
+                    SizedBox(
+                      height: _nameLine,
+                      child: Row(
+                        children: <Widget>[
+                          Flexible(
+                            child: Text(
+                              entry.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.typography.ui13
+                                  .copyWith(fontWeight: FontWeight.w600)
+                                  .tinted(primary),
+                              // Fläche und Balken hört niemand.
+                              semanticsLabel: preselected && !preselectedBadge
+                                  ? '${entry.displayName}, '
+                                        '${l10n.startPreselected}'
+                                  : null,
+                            ),
                           ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                HMiddleEllipsis(
-                  entry.path,
-                  style: tokens.typography.mono11.tinted(tokens.colors.fg2),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(width: tokens.spacing.x4),
-          SizedBox(
-            width: _agentColumn,
-            child: ProjectAgentCell(
-              entry: entry,
-              dim: dim,
-              enabled: !entry.running && entry.startable && !busy && live,
-            ),
-          ),
-          SizedBox(
-            width: _timeColumn,
-            child: Text(
-              startAge(l10n, entry.lastStarted, now),
-              key: Key('start-age-${entry.projectId}'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.typography.ui12.tinted(tokens.colors.fg2),
-            ),
-          ),
-          // „Startwahl…" und der Knopf stehen rechtsbündig in einer Spalte
-          // fester Breite: Agent und Zeit fluchten so in beiden Karten, und
-          // zwischen den beiden Knöpfen bleibt nur der übliche Abstand.
-          SizedBox(
-            width: _choiceColumn + _buttonColumn,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: <Widget>[
-                if (!entry.running) ...<Widget>[
-                  // Schmal geworden (große Schrift, längere Übersetzung)
-                  // kürzt sich die Beschriftung, der Startknopf nie.
-                  Flexible(
-                    child: dimWhenOff(
-                      off: !live,
-                      child: HButton(
-                        key: Key('start-choice-${entry.projectId}'),
-                        variant: HButtonVariant.ghost,
-                        semanticsLabel: l10n.firstStartChangeChoiceLabel(
-                          entry.displayName,
-                        ),
-                        onPressed:
-                            entry.startable && !busy && !oldDaemon && live
-                            ? () => unawaited(
-                                ref
-                                    .read(firstStartProvider.notifier)
-                                    .openProject(entry),
-                              )
-                            : null,
-                        child: Text(
-                          l10n.firstStartChangeChoice,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                          // Neben einem zweiten Abzeichen bliebe dem Namen in
+                          // einem schmalen Fenster nichts; Fläche und Balken
+                          // markieren die Zeile auch ohne dieses.
+                          if (preselectedBadge) ...<Widget>[
+                            SizedBox(width: tokens.spacing.x2),
+                            HBadge(
+                              key: Key('start-preselected-${entry.projectId}'),
+                              text: l10n.startPreselected,
+                              color: tokens.colors.accent,
+                            ),
+                          ],
+                          if (entry.missing) ...<Widget>[
+                            SizedBox(width: tokens.spacing.x2),
+                            HBadge(
+                              key: Key('start-missing-${entry.projectId}'),
+                              text: l10n.startMissing,
+                              color: tokens.colors.warning,
+                            ),
+                          ],
+                          // Eine beendete Sitzung hat ihre Änderungen
+                          // zurückgelassen. Neben dem Knopf ist hier kein
+                          // Platz, dort steht „Projekteinstellungen…".
+                          if (changesLeft) ...<Widget>[
+                            SizedBox(width: tokens.spacing.x2),
+                            HBadge(
+                              key: Key('start-changes-${entry.projectId}'),
+                              text: l10n.startChangesWaiting,
+                              color: tokens.state.held,
+                            ),
+                          ],
+                          // Fest und ungekürzt: Die Zahl ist der Grund, die
+                          // Zeile anzusehen. Weichen muss der Name
+                          // (GitHub #327).
+                          if (held > 0) ...<Widget>[
+                            SizedBox(width: tokens.spacing.x2),
+                            HBadge(
+                              key: Key('start-held-${entry.projectId}'),
+                              text: l10n.startHeldBadge(held),
+                              semanticsLabel: l10n.startHeldBadge(held),
+                              color: tokens.state.held,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
+                    HMiddleEllipsis(
+                      entry.path,
+                      style: tokens.typography.mono11.tinted(tokens.colors.fg2),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: narrow ? tokens.spacing.x2 : tokens.spacing.x4),
+              if (narrow)
+                SizedBox(
+                  width: _agentColumn,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[agent, age],
                   ),
-                  SizedBox(width: tokens.spacing.x2),
-                ],
-                if (entry.missing || oldDaemon)
-                  HoverLabel(
-                    label: entry.missing
-                        ? l10n.startMissingWhy
-                        : l10n.startDaemonTooOld,
-                    side: HoverLabelSide.below,
-                    child: button,
-                  )
-                else
-                  button,
+                )
+              else ...<Widget>[
+                SizedBox(width: _agentColumn, child: agent),
+                SizedBox(width: _timeColumn, child: age),
               ],
-            ),
-          ),
-        ],
+              // „Startwahl…" und der Knopf stehen rechtsbündig in einer Spalte
+              // fester Breite: Agent und Zeit fluchten so in beiden Karten, und
+              // zwischen den beiden Knöpfen bleibt nur der übliche Abstand.
+              SizedBox(
+                width: _choiceColumn + _buttonColumn,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: <Widget>[
+                    if (!entry.running) ...<Widget>[
+                      // Schmal geworden (große Schrift, längere Übersetzung)
+                      // kürzt sich die Beschriftung, der Startknopf nie.
+                      Flexible(
+                        child: dimWhenOff(
+                          off: !live,
+                          child: HButton(
+                            key: Key('start-choice-${entry.projectId}'),
+                            variant: HButtonVariant.ghost,
+                            semanticsLabel: l10n.firstStartChangeChoiceLabel(
+                              entry.displayName,
+                            ),
+                            onPressed:
+                                entry.startable && !busy && !oldDaemon && live
+                                ? () => unawaited(
+                                    ref
+                                        .read(firstStartProvider.notifier)
+                                        .openProject(entry),
+                                  )
+                                : null,
+                            child: Text(
+                              l10n.firstStartChangeChoice,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: tokens.spacing.x2),
+                    ],
+                    // Den Platz von „Projekteinstellungen…" lässt eine
+                    // laufende Zeile frei. Hier stehen ihre leiseren
+                    // Abzeichen untereinander; in der Namenszeile nähmen sie
+                    // dem Namen die Breite (GitHub #318).
+                    if (changesWaiting || noTerminal) ...<Widget>[
+                      Flexible(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: <Widget>[
+                            // Zwei Abzeichen sind so hoch wie Name und Pfad:
+                            // Alle Zeilen der Karte bleiben gleich hoch.
+                            for (final HBadge badge in <HBadge>[
+                              if (changesWaiting)
+                                HBadge(
+                                  key: Key('start-changes-${entry.projectId}'),
+                                  text: l10n.startChangesWaiting,
+                                  semanticsLabel: l10n.startChangesWaiting,
+                                  color: tokens.state.held,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              if (noTerminal)
+                                HBadge(
+                                  key: Key(
+                                    'start-no-terminal-${entry.projectId}',
+                                  ),
+                                  text: l10n.startNoTerminal,
+                                  semanticsLabel: l10n.startNoTerminal,
+                                  color: tokens.colors.fg2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ])
+                              SizedBox(height: _sideBadge, child: badge),
+                          ],
+                        ),
+                      ),
+                      SizedBox(width: tokens.spacing.x3),
+                    ],
+                    if (entry.missing || oldDaemon)
+                      HoverLabel(
+                        label: entry.missing
+                            ? l10n.startMissingWhy
+                            : l10n.startDaemonTooOld,
+                        side: HoverLabelSide.below,
+                        child: button,
+                      )
+                    else
+                      button,
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (!preselected) {

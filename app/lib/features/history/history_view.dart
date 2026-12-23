@@ -211,11 +211,12 @@ String formatHistoryIso8601(DateTime at) {
 
 String _two(int value) => value.toString().padLeft(2, '0');
 
-/// [bytes] in the shortest form the 72 px size column can carry: `0`, `512`,
+/// [bytes] in the short form of the size column: `0`, `512`,
 /// `2.1k`, `48k`, `1.2M`.
 ///
 /// Decimal units, the same base the daemon logs in. Below ten the value keeps
-/// one decimal, above it drops it: `9.9k` and `48k` are both four characters.
+/// one decimal, above it drops it, so it has at most four characters. What
+/// rounds up to a thousand takes the next unit: `1.0M`, never `1000k`.
 String formatHistoryCompactSize(int bytes) {
   if (bytes < 1000) {
     return '$bytes';
@@ -223,11 +224,11 @@ String formatHistoryCompactSize(int bytes) {
   const List<String> units = <String>['k', 'M', 'G', 'T'];
   double value = bytes / 1000;
   int unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
+  while (value >= 999.5 && unit < units.length - 1) {
     value /= 1000;
     unit++;
   }
-  final String text = value >= 10
+  final String text = value >= 9.95
       ? value.round().toString()
       : value.toStringAsFixed(1);
   return '$text${units[unit]}';

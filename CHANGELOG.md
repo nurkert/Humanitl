@@ -174,6 +174,16 @@ section here and list their commits instead.
   the audit export, the certificate of an upstream proxy and the export of the
   history, which overwrites a file only where the desktop's dialog asked you
   (#319).
+- Names that were cut off stand whole: "Projekteinstellungen…" in the German
+  start window, "Entscheidungen" in the side bar, a check in the setup, and the
+  state and size columns of the history. In a narrow start window agent and time
+  stand under each other, so nothing runs over the edge. The history shortens a
+  long host in the middle and always shows its end, which says whose it is
+  (#318).
+- The app brings its typefaces along, Inter and JetBrains Mono. It looks the
+  same on every computer, also where neither is installed, and lines no longer
+  break elsewhere. Characters they do not have, such as Chinese or emoji, still
+  come from your system (#318).
 - pi installed in isolation starts. Its package brings about 16,300 files, and
   the list Humanitl writes about them was larger than what it read at a start,
   so every session ended with `AGENT_013` although the install had reported

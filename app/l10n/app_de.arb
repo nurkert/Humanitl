@@ -145,7 +145,7 @@
   "historyChipPassthroughHidden": "LLM-Verkehr ausgeblendet",
   "historyChipPassthroughShown": "LLM-Verkehr eingeblendet",
   "historyColumnTime": "Zeit",
-  "historyColumnState": "Zustand",
+  "historyColumnState": "Stand",
   "historyColumnMethod": "Methode",
   "historyColumnHost": "Host",
   "historyColumnPath": "Pfad",

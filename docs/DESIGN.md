@@ -220,11 +220,14 @@ The sandbox terminal maps the 16 ANSI colours onto the same ladder
 
 ### Typography
 
-Two families. Inter for the UI, with tabular figures (`tnum`) and the
-single-storey `cv11`. JetBrains Mono for URLs, headers, bodies, hashes, rules
-and method badges, with ligatures off and tabular figures. The font files are
-not bundled; each family has a fallback stack (`HType.uiFallback`,
-`HType.monoFallback`).
+Two families. Inter for the UI, with the single-storey `cv11`. Its tabular
+figures (`tnum`) also widen the space, the full stop and the hyphen, so only
+numbers that stand in a column or count have them (`.figures`). JetBrains Mono
+for URLs, headers, bodies, hashes, rules and method badges, with tabular
+figures. Neither family joins characters: `->` stays two signs. The application
+brings both along (`app/assets/fonts`), so it looks the same on every computer.
+Each family has a fallback stack (`HType.uiFallback`, `HType.monoFallback`) for
+the characters it does not have, such as CJK and emoji.
 
 | Token | Family | Size/line (px) | Weight |
 |---|---|---|---|

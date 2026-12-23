@@ -566,5 +566,6 @@ go through [`SECURITY.md`](SECURITY.md), not public issues.
 GPL-3.0-only. See [`LICENSE`](LICENSE). Domain data from the
 [Public Suffix List](https://publicsuffix.org/) and the
 [Majestic Million](https://majestic.com/reports/majestic-million) under CC BY 3.0
-(`catalog/RANKS-LICENSE`). The app icon is based on Font Awesome Free (CC BY 4.0); see
+(`catalog/RANKS-LICENSE`). The app icon is based on Font Awesome Free (CC BY 4.0), and the app
+brings along the typefaces Inter and JetBrains Mono (SIL OFL 1.1); see
 [`THIRD_PARTY.md`](THIRD_PARTY.md).

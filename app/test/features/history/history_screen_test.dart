@@ -48,7 +48,14 @@ void main() {
     // The footer counts what is loaded against what the filter matches, and
     // the second number is exact because the daemon said so.
     expect(find.textContaining('$visible of $visible loaded'), findsOneWidget);
-    expect(find.text('registry.npmjs.org'), findsWidgets);
+    // The test font is twice as wide as Inter, so the cell shortens the host.
+    expect(
+      find.byWidgetPredicate(
+        (Widget widget) =>
+            widget is HMiddleEllipsis && widget.text == 'registry.npmjs.org',
+      ),
+      findsWidgets,
+    );
   });
 
   testWidgets('paging_loads_more_at_80pct', (WidgetTester tester) async {

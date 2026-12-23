@@ -1002,7 +1002,7 @@ class _FirstLine extends ConsumerWidget {
         key: const Key('intercept-timeout-warning'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: tokens.typography.ui12.medium.tinted(tokens.colors.fg0),
+        style: tokens.typography.ui12.medium.figures.tinted(tokens.colors.fg0),
       );
     }
     return Text(

@@ -21,11 +21,13 @@ import 'package:humanitl/features/intercept/widgets/queue_row.dart';
 import 'package:humanitl/core/ipc/client_providers.dart';
 import 'package:humanitl/features/shell/providers/connection.dart';
 import 'package:humanitl/features/shell/providers/theme.dart';
+import 'package:humanitl/features/shell/providers/language.dart';
 import 'package:humanitl/l10n/l10n.dart';
 
 import '../features/intercept/fixtures.dart';
 import '../harness/ui_state.dart';
 import '../harness/session_view.dart';
+import 'support/golden_variants.dart' show VariantLanguage;
 
 /// Die Uhr aller Goldens: 40 Sekunden nach dem Anhalten.
 final DateTime goldenNow = testStart.add(const Duration(seconds: 40));
@@ -134,16 +136,20 @@ Widget piece({
 
 /// Die ganze App mit fester Queue.
 ///
-/// [found] steht über der Warteschlange; leer heißt: kein Streifen.
+/// [found] steht über der Warteschlange; leer heißt: kein Streifen. Ohne
+/// [language] gilt die Sprache der App.
 Widget screen({
   required HThemeMode mode,
   required List<FlowDetail> details,
   List<SessionDiagnostic> found = const <SessionDiagnostic>[],
   bool working = false,
+  AppLanguage? language,
 }) => ProviderScope(
   overrides: <Override>[
     ...overridesFor(details),
     themeModeProvider.overrideWith(() => FixedTheme(mode)),
+    if (language != null)
+      languageProvider.overrideWith(() => VariantLanguage(language)),
     if (working) agentSessionProvider.overrideWith(WorkingAgent.new),
     if (found.isNotEmpty)
       diagnosticsProvider.overrideWith(() => FixedDiagnostics(found)),

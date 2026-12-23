@@ -1730,6 +1730,7 @@ void main() {
         expect(style.fontFamily, HType.monoFamily);
         expect(style.fontFamilyFallback, HType.monoFallback);
         expect(style.fontFeatures, contains(const FontFeature.disable('liga')));
+        expect(style.fontFeatures, contains(const FontFeature.disable('calt')));
         expect(
           style.fontFeatures,
           contains(const FontFeature.tabularFigures()),
@@ -1770,14 +1771,22 @@ void main() {
       expect(HType.semibold.value, lessThan(FontWeight.w700.value));
     });
 
-    test('the ui family carries tabular figures and cv11', () {
+    test('the ui family carries cv11, and tabular figures only on demand', () {
       expect(HType.ui13.fontFamily, HType.uiFamily);
       expect(HType.ui13.fontFamilyFallback, HType.uiFallback);
       expect(HType.ui13.fontFeatures, contains(const FontFeature('cv11')));
       expect(
         HType.ui13.fontFeatures,
-        contains(const FontFeature.tabularFigures()),
+        contains(const FontFeature.disable('calt')),
       );
+      expect(
+        HType.ui13.fontFeatures,
+        isNot(contains(const FontFeature.tabularFigures())),
+      );
+      expect(HType.ui13.figures.fontFeatures, <FontFeature>[
+        ...HType.uiFeatures,
+        const FontFeature.tabularFigures(),
+      ]);
     });
   });
 

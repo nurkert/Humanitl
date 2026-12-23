@@ -83,6 +83,9 @@ Widget _screen(GoldenVariant variant, OnboardingView view) => goldenFrame(
   ),
 );
 
+/// The welcome screen of the first run.
+Widget welcomeScreen(GoldenVariant variant) => _screen(variant, welcome);
+
 void main() {
   // Die Namen stehen ausgeschrieben: der Meta-Test liest sie aus dem
   // Quelltext (`golden_variants_complete_test.dart`).

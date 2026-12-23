@@ -276,4 +276,9 @@ const List<String> goldenNames = <String>[
   'path_dialog_error_1280',
   'path_dialog_save_900',
   'path_dialog_waiting_900',
+  // GitHub #318: vier Bildschirme mit den Schriften der App statt mit Blöcken.
+  'type_welcome',
+  'type_start_window',
+  'type_waiting_request',
+  'type_diff',
 ];

@@ -4,8 +4,8 @@
 // schneidet den Text ab oder drückt die Leiste auseinander. Die Goldens
 // `action_bar_de` und `intercept_card_de` kommen mit HUM-054.
 //
-// Gemessen wird mit Roboto statt mit den Quadraten der Testschrift
-// (`harness/layout_fonts.dart`, HUM-307): Mit den Quadraten ist jedes Wort
+// Gemessen wird mit den Schriften der App statt mit den Quadraten der
+// Testschrift (`harness/layout_fonts.dart`, HUM-307): Mit den Quadraten ist jedes Wort
 // doppelt so breit wie auf dem Bildschirm. Und mit eigenem Zustandsspeicher:
 // Bis HUM-307 las dieser Test `~/.local/state/humanitl/ui-state.json` des
 // Menschen, der ihn laufen ließ. Wer die Leiste der Shell aufgeklappt hatte,

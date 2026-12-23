@@ -103,6 +103,9 @@ done
 echo "$(wc -l </tmp/man.txt) manual pages under /usr/share/man/man1"
 echo "rpm -V: every file as the package describes it"
 
+echo "== typefaces"
+"$(dirname "$0")/../release/check-fonts.sh" /usr/lib/humanitl/data/flutter_assets
+
 echo "== libraries"
 missing=0
 while IFS= read -r f; do

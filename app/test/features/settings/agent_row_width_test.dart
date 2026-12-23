@@ -4,9 +4,9 @@
 // the choices of the daemon's catalog, named as the daemon names them. In
 // the sheet of a window at its minimum size (`appMinimumLayoutSize`) the
 // button must stay whole inside its row with the longest name of the
-// catalog chosen, in English and German, with Roboto
-// (`harness/layout_fonts.dart`). The button cuts a long name with an
-// ellipsis at 200 pixels, so a seventh agent with a long name widens
+// catalog chosen, in English and German, with the typefaces of the
+// application (`harness/layout_fonts.dart`). The button cuts a long name with
+// an ellipsis at 200 pixels, so a seventh agent with a long name widens
 // nothing. An overflow of the row is a Flutter error and fails the test by
 // itself.
 

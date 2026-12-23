@@ -124,6 +124,12 @@ void main() {
       expect(formatHistoryCompactSize(2100), '2.1k');
       expect(formatHistoryCompactSize(48000), '48k');
       expect(formatHistoryCompactSize(1200000), '1.2M');
+      // Gerundet wird, bevor Einheit und Nachkommastelle feststehen.
+      expect(formatHistoryCompactSize(9949), '9.9k');
+      expect(formatHistoryCompactSize(9990), '10k');
+      expect(formatHistoryCompactSize(999499), '999k');
+      expect(formatHistoryCompactSize(999500), '1.0M');
+      expect(formatHistoryCompactSize(999999), '1.0M');
     });
 
     test('an unfinished response says unknown instead of zero', () {

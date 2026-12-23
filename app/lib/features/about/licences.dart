@@ -1,5 +1,5 @@
-/// Die Lizenzen der Daten, die mit der Anwendung ausgeliefert werden, auf
-/// Flutters Lizenzseite (HUM-031).
+/// Die Lizenzen der Daten und Schriften, die mit der Anwendung ausgeliefert
+/// werden, auf Flutters Lizenzseite (HUM-031, GitHub #318).
 ///
 /// Die Seite listet ohnehin jedes Paket mit seiner Lizenz; die Rangliste steht
 /// dort daneben, im Wortlaut von `catalog/RANKS-LICENSE` und nicht in einer
@@ -14,6 +14,8 @@ library;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/ui/ui.dart';
+
 /// Wo die Lizenz der Rangliste im Asset-Bündel liegt.
 ///
 /// Eine Kopie von `catalog/RANKS-LICENSE`; ein Test hält sie Byte für Byte
@@ -26,12 +28,28 @@ const String ranksLicenceAsset = 'assets/catalog/RANKS-LICENSE';
 /// einen `BuildContext` und damit eine Sprache gibt.
 const String ranksLicencePackage = 'Majestic Million';
 
+/// Die Schriften der App und wo ihre Lizenz im Asset-Bündel liegt; sie steht
+/// dort neben der Schriftdatei, wie es die SIL OFL verlangt.
+const Map<String, String> fontLicenceAssets = <String, String>{
+  HType.uiFamily: 'assets/fonts/Inter-OFL.txt',
+  HType.monoFamily: 'assets/fonts/JetBrainsMono-OFL.txt',
+};
+
 /// Trägt die Lizenzen der gebündelten Daten in die [LicenseRegistry] ein.
 ///
 /// Einmal je Prozess, vor `runApp`. Gelesen wird erst, wenn jemand die
 /// Lizenzseite öffnet.
 void registerBundledLicences() {
   LicenseRegistry.addLicense(_ranksLicence);
+  LicenseRegistry.addLicense(_fontLicences);
+}
+
+Stream<LicenseEntry> _fontLicences() async* {
+  for (final MapEntry<String, String> font in fontLicenceAssets.entries) {
+    yield LicenseEntryWithLineBreaks(<String>[
+      font.key,
+    ], await rootBundle.loadString(font.value));
+  }
 }
 
 Stream<LicenseEntry> _ranksLicence() async* {

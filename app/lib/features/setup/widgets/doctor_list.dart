@@ -158,8 +158,9 @@ class _DoctorRow extends StatelessWidget {
     );
   }
 
-  /// Width of the heading column, so eleven headings line up.
-  static const double headingWidth = 120;
+  /// Width of the heading column, so eleven headings line up. The longest one,
+  /// German, needs it for its two lines (GitHub #318).
+  static const double headingWidth = 140;
 }
 
 /// The reason of a notice on an `ok` line: the title of its finding in the

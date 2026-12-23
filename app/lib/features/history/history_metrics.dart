@@ -112,7 +112,8 @@ enum HistoryColumn {
     HistoryColumn.host => 220,
     HistoryColumn.path => historyPathMinWidth,
     HistoryColumn.status => 56,
-    HistoryColumn.size => 72,
+    // Elf Zeichen im längsten Fall, „999k / 999k“ (GitHub #318).
+    HistoryColumn.size => 96,
     HistoryColumn.duration => 64,
     HistoryColumn.findings => 64,
     HistoryColumn.rule => 140,
