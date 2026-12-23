@@ -71,7 +71,7 @@ typed-errors-lint: ## Typed errors (HUM-063) and the test reporter (HUM-133) che
 # Die Werkzeuge, die entscheiden, ob ein Issue-Zweig nach main kommt (HUM-237):
 # das CI-Tor gegen eine nachgestellte API, der Commit-Ablauf gegen ein
 # Wegwerf-origin. Beide brauchen nur bash, git und python3.
-tools-test: ## Tests of tools/ci-gate.sh, tools/commit-issue.sh --ci (HUM-237), tools/release.sh (HUM-363), the CI path rules (HUM-424), the runner-loss classifier (HUM-531), commit-issue.sh --pr, issue-spec.sh, the label sync and the term check (#138)
+tools-test: ## Tests of tools/ci-gate.sh, tools/commit-issue.sh --ci (HUM-237), tools/release.sh (HUM-363), the CI path rules (HUM-424), the runner-loss classifier (HUM-531), commit-issue.sh --pr, issue-spec.sh, the label sync, the term check (#138) and mirror-retry.sh (#338)
 	./tools/tests/ci_gate_test.sh
 	./tools/tests/ci_changes_test.sh
 	python3 tools/tests/ci_plan_test.py
@@ -83,6 +83,7 @@ tools-test: ## Tests of tools/ci-gate.sh, tools/commit-issue.sh --ci (HUM-237), 
 	./tools/tests/issue_spec_test.sh
 	python3 tools/tests/sync_labels_test.py
 	python3 tools/tests/check_terms_test.py
+	./tools/tests/mirror_retry_test.sh
 
 # install.sh gegen nachgestellte Werkzeuge (HUM-528), ohne Container und ohne root. Die
 # Container-Matrix und den macOS-Lauf fahren tools/tests/install_sh_containers.sh und
