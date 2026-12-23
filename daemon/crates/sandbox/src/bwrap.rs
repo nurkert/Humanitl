@@ -287,12 +287,12 @@ impl BwrapBackend {
     ///
     /// Nur die bekannten Fehlerbilder von `bwrap` (`setting up uid map`,
     /// `Creating new namespace failed`, `No permissions to create a new
-    /// namespace`) sind ein Befund; scheitert die Probe aus einem anderen
+    /// namespace`, unter `AppArmor` `Failed RTM_NEWADDR`) sind ein Befund; scheitert die Probe aus einem anderen
     /// Grund, entscheidet der echte Start, nicht die Probe.
     ///
     /// # Errors
     ///
-    /// `SANDBOX_003` mit dem Befehl, der die Sperre aufhebt.
+    /// `SANDBOX_058`, wenn `AppArmor` sie sperrt, sonst `SANDBOX_003`.
     pub fn probe_user_namespaces(program: &Path) -> Result<(), Diagnostic> {
         let output = Self::scrubbed_command(program)
             .args([
@@ -2314,20 +2314,52 @@ pub fn is_userns_failure(stderr: &str) -> bool {
         "user namespace",
         "unprivileged_userns",
         "No permissions to creat",
+        // Unter der Sperre von AppArmor (GitHub #343) gibt es den
+        // Namensraum, aber ohne Rechte darin; `bwrap` scheitert erst, wenn es
+        // `lo` hochbringt.
+        "loopback: Failed RTM_NEWADDR: Operation not permitted",
     ]
     .iter()
     .any(|needle| stderr.contains(needle))
 }
 
-/// Der Befund `SANDBOX_003` mit dem Befehl, der die Sperre aufhebt.
+/// Der Befund zu einem Start ohne Nutzer-Namensraum: `SANDBOX_058`, wenn
+/// `AppArmor` sie sperrt und Humanitl kein Profil hat (GitHub #343), sonst
+/// `SANDBOX_003`.
 pub(crate) fn userns_diagnostic(stderr: &str) -> Diagnostic {
+    if crate::userns::restriction_in_force()
+        && let Some(blocked) =
+            crate::userns::blocked(&crate::userns::ProfileWay::of_this_process(), stderr.trim())
+    {
+        return blocked;
+    }
     Diagnostic::builder(SANDBOX_003, Severity::Blocking)
         .why(format!(
             "unprivileged user namespaces are disabled (Ubuntu: AppArmor userns restriction, elsewhere kernel.unprivileged_userns_clone); bwrap said: {stderr}"
         ))
-        .fix(FixAction::CopyCommand(USERNS_SYSCTL_COMMAND.to_owned()))
+        .fix(FixAction::CopyCommand(
+            userns_fix(
+                std::fs::read_to_string("/proc/sys/kernel/unprivileged_userns_clone")
+                    .ok()
+                    .as_deref(),
+            )
+            .to_owned(),
+        ))
         .docs(USERNS_DOCS_URL)
         .build()
+}
+
+/// Der Befehl zu `SANDBOX_003`. Die Sperre von `AppArmor` ist hier nicht der
+/// Grund, sonst hieße der Befund `SANDBOX_058`; sie aufzuheben hülfe nicht und
+/// öffnete Nutzer-Namensräume für jedes Programm (GitHub #343). Steht der
+/// Schalter `kernel.unprivileged_userns_clone` auf 0, ist er es; sonst misst
+/// der Doctor, welche Grenze gilt.
+fn userns_fix(userns_clone: Option<&str>) -> &'static str {
+    if userns_clone.map(str::trim) == Some("0") {
+        "sudo sysctl -w kernel.unprivileged_userns_clone=1"
+    } else {
+        "humanitl doctor"
+    }
 }
 
 /// Die Deskriptoren ließen sich `bwrap` nicht übergeben (HUM-263).
@@ -2630,6 +2662,77 @@ mod tests {
         );
     }
 
+    /// Unter der Sperre von `AppArmor` scheitert `bwrap` erst an `lo`, und die
+    /// Pipe des Berichts ist zu, bevor sein Ende feststeht (GitHub #343). Der
+    /// Start nennt trotzdem die Ursache und nicht `SANDBOX_013`. Eine Shell
+    /// spielt `bwrap`: Pipe zu, Meldung, Ende nach 200 ms.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "GitHub #346 makes launch wait for the end of the backend; drop this line there"]
+    fn a_start_blocked_by_apparmor_names_the_cause() {
+        use std::os::fd::AsRawFd as _;
+        use std::sync::Mutex;
+        use std::time::Duration;
+
+        use humanitl_core::ids::SessionId;
+
+        use crate::launcher::{EnvDelivery, LaunchOnce, LaunchPlan, StdioMode, Teardown};
+
+        let (report, report_writer) = BwrapBackend::inherited_pipe("report").unwrap();
+        let script = format!(
+            "n={}; exec {{n}}>&-; \
+             echo 'bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted' >&2; \
+             sleep 0.2; exit 1",
+            report_writer.as_raw_fd()
+        );
+        let plan = LaunchPlan {
+            session_dir: None,
+            argv: ["/bin/bash", "-c", &script].map(Into::into).to_vec(),
+            argv_env: Vec::new(),
+            env: Vec::new(),
+            fds: Vec::new(),
+            files: Vec::new(),
+            session: SessionId::new(),
+            profile: "probe".into(),
+            warnings: Vec::new(),
+            unprotected: Vec::new(),
+            env_delivery: EnvDelivery::Argv,
+            program_env: Vec::new(),
+            stdio: StdioMode::Capture,
+            report_timeout: Duration::from_secs(1),
+            teardown: Teardown::Process,
+            program: "/bin/bash".into(),
+            once: Mutex::new(Some(LaunchOnce {
+                inherit: vec![report_writer],
+                report,
+                status: None,
+                output_sink: None,
+                shells: None,
+                detached: None,
+            })),
+        };
+        let err = super::launch_plan(&plan).expect_err("the start names its cause");
+        // Welcher der beiden, hängt am Rechner, auf dem der Test läuft.
+        assert!(
+            ["SANDBOX_003", "SANDBOX_058"].contains(&err.code.as_str()),
+            "{err}"
+        );
+        assert!(err.why.contains("RTM_NEWADDR"), "{}", err.why);
+    }
+
+    /// Ohne die Sperre von `AppArmor` als Grund rät kein Befund dazu, sie
+    /// abzuschalten (GitHub #343).
+    #[test]
+    fn the_general_finding_never_turns_apparmor_off() {
+        assert_eq!(
+            super::userns_fix(Some("0\n")),
+            "sudo sysctl -w kernel.unprivileged_userns_clone=1"
+        );
+        for other in [None, Some("1\n"), Some("")] {
+            assert_eq!(super::userns_fix(other), "humanitl doctor");
+        }
+    }
+
     /// Die Frist des Berichts kommt aus den Optionen des Starts und reist mit
     /// dem Handle (HUM-428): Die Prüfung wartet so lange, wie der Start sagte,
     /// nicht so lange, wie die Vorgabe sagt, auch wenn eine andere Instanz des
@@ -2682,6 +2785,7 @@ mod tests {
             "bwrap: setting up uid map: Permission denied",
             "bwrap: Creating new namespace failed, likely because the kernel does not support user namespaces.",
             "bwrap: No permissions to creating new namespace, likely because the kernel does not allow non-privileged user namespaces.",
+            "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted",
         ] {
             assert!(is_userns_failure(message), "{message}");
         }

@@ -3112,6 +3112,10 @@ fn install_run(harness: &Harness, bin: &Path, args: &[&str]) -> Output {
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(
+            "HUMANITL_USERNS_RESTRICTION_FILE",
+            harness.path("userns-restricted"),
+        )
         .env("PATH", "")
         .env("HOME", harness.path("home"))
         .env("XDG_CONFIG_HOME", harness.path("config"))
@@ -3272,6 +3276,33 @@ fn daemon_install_twice_writes_nothing_the_second_time() {
     assert_eq!(second["action"], "unchanged");
 }
 
+/// GitHub #343: Wo `AppArmor` Nutzer-Namensräume sperrt, nimmt die Unit
+/// zurück, was einen braucht; fällt die Sperre weg, schreibt der nächste Lauf
+/// sie wieder ganz.
+#[cfg(target_os = "linux")]
+#[test]
+fn daemon_install_takes_back_what_a_restricted_system_refuses() {
+    let harness = Harness::new();
+    let bin = installed_tree(&harness);
+    let install = || {
+        let output = install_run(&harness, &bin, &["daemon", "install"]);
+        assert_eq!(code(&output), 0, "{}", stderr(&output));
+        std::fs::read_to_string(unit_path(&harness)).expect("the unit")
+    };
+    let addition = "\n[Service]\nPrivateUsers=no\n";
+
+    let shipped = install();
+    assert!(!shipped.contains(addition), "{shipped}");
+
+    std::fs::write(harness.path("userns-restricted"), "1\n").expect("the switch");
+    let reduced = install();
+    assert!(reduced.starts_with(&shipped), "{reduced}");
+    assert!(reduced.contains(addition), "{reduced}");
+
+    std::fs::write(harness.path("userns-restricted"), "0\n").expect("the switch");
+    assert_eq!(install(), shipped);
+}
+
 // systemd und AppImage; unter macOS richtet `daemon install` einen launchd-Agenten ein (HUM-324).
 #[cfg(target_os = "linux")]
 #[test]
@@ -3337,6 +3368,10 @@ fn daemon_install_refuses_when_no_humanitld_lies_next_to_it() {
         .args(["daemon", "install"])
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(
+            "HUMANITL_USERNS_RESTRICTION_FILE",
+            harness.path("userns-restricted"),
+        )
         .env("PATH", "")
         .env("HOME", harness.path("home"))
         .env("XDG_CONFIG_HOME", harness.path("config"));
@@ -3418,6 +3453,10 @@ fn install_run_with_path(harness: &Harness, bin: &Path, path: &Path, args: &[&st
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(
+            "HUMANITL_USERNS_RESTRICTION_FILE",
+            harness.path("userns-restricted"),
+        )
         .env("PATH", path)
         .env("HOME", harness.path("home"))
         .env("XDG_CONFIG_HOME", harness.path("config"))
@@ -4831,6 +4870,10 @@ fn daemon_install_appimage_resolves_a_relative_bin_dir() {
         .current_dir(&bin)
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(
+            "HUMANITL_USERNS_RESTRICTION_FILE",
+            harness.path("userns-restricted"),
+        )
         .env("PATH", "")
         .env("APPIMAGE", "/tmp/Humanitl-0.0.0-x86_64.AppImage")
         .env("HOME", harness.path("home"))
@@ -5562,6 +5605,10 @@ fn daemon_install_without_a_user_session_writes_nothing() {
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(
+            "HUMANITL_USERNS_RESTRICTION_FILE",
+            harness.path("userns-restricted"),
+        )
         .env("PATH", &fake)
         .env("HOME", harness.path("home"))
         .env("XDG_CONFIG_HOME", harness.path("config"))
@@ -5757,6 +5804,10 @@ fn appimage_install(harness: &Harness, bin: &Path, args: &[&str]) -> Output {
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(
+            "HUMANITL_USERNS_RESTRICTION_FILE",
+            harness.path("userns-restricted"),
+        )
         .env("PATH", "")
         .env("APPIMAGE", "/tmp/Humanitl-0.0.0-x86_64.AppImage")
         .env("HOME", harness.path("home"))
@@ -5917,6 +5968,10 @@ fn daemon_install_appimage_failed_enable_takes_the_copy_back() {
         .current_dir(harness.path("work"))
         .env_clear()
         .env("HUMANITL_SYSTEM_UNIT_DIR", harness.path("system-units"))
+        .env(
+            "HUMANITL_USERNS_RESTRICTION_FILE",
+            harness.path("userns-restricted"),
+        )
         .env("PATH", &fake)
         .env("APPIMAGE", "/tmp/Humanitl-0.0.0-x86_64.AppImage")
         .env("HOME", harness.path("home"))

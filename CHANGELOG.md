@@ -118,6 +118,18 @@ section here and list their commits instead.
 
 ### Fixed
 
+- On a fresh Ubuntu 23.10 or later, the background service starts and sessions
+  run after installing the `.deb`, with no command in the terminal. The package
+  brings an AppArmor profile for its own programs and what they start; programs
+  that do not go through Humanitl stay restricted. The service runs there
+  without the part of its own hardening that needs a user namespace, and
+  `humanitl doctor` says so.
+  Without root (archive, AppImage) the first start and `humanitl doctor` show
+  one command that writes such a profile (`SANDBOX_058`), instead of the advice
+  to switch the restriction off (#343).
+- A few restarts of the background service within ten seconds, for example
+  while repairing one that crashed in a loop, no longer lock the service and
+  its socket (#343).
 - After `humanitl agents cancel`, the first-run setup starts nothing else by
   itself. The agents still waiting name the button that continues (#325).
 - "Install and continue" in the first-run setup starts on the first click after

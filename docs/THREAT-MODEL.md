@@ -84,7 +84,9 @@ this host" and makes that choice visible (K-02).
   boundary, and Humanitl switches them off for fetching and commands
   ([`SECURITY.md`](SECURITY.md#the-agents-own-permission-prompts-hum-308)).
 - **B2, the one door.** The proxy socket file. Every byte through it is parsed by the background service,
-  which is why the background service is memory-safe Rust and hardened by systemd.
+  which is why the background service is memory-safe Rust and hardened by systemd (on Ubuntu with
+  restricted user namespaces without the part that needs one,
+  [`SECURITY.md`](SECURITY.md#service-hardening)).
 - **B3, background service to the network.** Only after a rule or a human allowed the request, resolved once
   after the decision, pinned to the address found.
 - **B4, `/work`.** Shared by design. What the agent writes there, the host's tools may later run
@@ -1260,7 +1262,7 @@ whose app window was closed before #13.
 
 | ID | Assumption | How to check it | If it breaks |
 |---|---|---|---|
-| A-1 | `bubblewrap` 0.8 or newer is installed and may create unprivileged user namespaces | `bwrap --version`; `sysctl kernel.unprivileged_userns_clone` or `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` | no session starts; no weaker fallback, a diagnostic with the fixing command |
+| A-1 | `bubblewrap` 0.8 or newer is installed and may create unprivileged user namespaces | `bwrap --version`; `sysctl kernel.unprivileged_userns_clone` or `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`; where that is `1`, an AppArmor profile for the programs of Humanitl and what they start (the `.deb` brings it) | no session starts; no weaker fallback, a diagnostic with the fixing command |
 | A-2 | the kernel is 5.4 or newer (the minimum `humanitl doctor` checks, tested from 5.10) with seccomp-BPF | `uname -r`; `grep Seccomp /proc/self/status` | the shim child cannot install the filter and stops before `exec` (`SANDBOX_016`, or `SANDBOX_013` without a report) |
 | A-3 | the human reads what they approve | not technically checkable; the window makes reading cheap: findings first, full body, destination as identity | Humanitl is a recorder, not a protection; the history still shows what was approved |
 | A-4 | the LLM host is under the user's control | `humanitl config get llm.endpoint`; line 4 of the isolation panel | the model channel is full access to everything the agent sends the model |
@@ -1414,6 +1416,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-12-22 | K-27 and K-28: the isolation level with Podman is removed (ADR-0031), and with it the container engine, its configuration sources, its storage and images as part of the trusted computing base; a saved choice of the level is refused with `SANDBOX_057` and never becomes another level; the trust boundary "start a transient user unit" stays for the isolation level "Own kernel" | #297 |
 | 2026-12-22 | K-36: the Node.js of a session is asked for its version on the host (`node --version`), only a file that root alone can change (macOS: also Homebrew's, never in the project or a writable mount; hardened unit: only below `/usr`); everything else is unknown and never started | GitHub #307 |
 | 2026-12-22 | K-02: the values of headers that carry credentials are hidden by the name of the header in the recording and in everything the background service hands to a client, for every host and session, so an agent's own sign-in leaves no copy there; rows of earlier versions are hidden once in the background after the update; a waiting request edited in its hidden form goes out with the agent's value or is blocked (`EDIT_006`); residual risk: a credential in a body, a URL or a header with another name, and data an agent hides in such a header, of which the person sees only the length | #312 |
+| 2026-12-23 | B2 and A-1: on Ubuntu with restricted user namespaces the background service runs without the unit lines that need a user namespace (`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem`, `ReadWritePaths`, `ProtectClock`, `ProtectControlGroups`, `CapabilityBoundingSet`), so a compromised background service there reaches what the user account reaches; the guarantees of the sandbox are unchanged. An AppArmor profile gives `humanitl`, `humanitld` and what they start the right to user namespaces; programs that do not go through Humanitl stay restricted. Residual risk, with the `.deb` as well: a program that already runs in the same account can reach that right through Humanitl; it gives no root and no way out of a sandbox. In an installation without root it can also replace the files the profile names | GitHub #343 |
 
 Every security-relevant change to the shim, the mount allowlist, the filter or the passthrough gets
 a line here. Vulnerabilities are reported as described in

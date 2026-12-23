@@ -10,13 +10,17 @@
 # es entfernt ist (`daemon/bin/humanitld/src/replaced.rs`). Er laeuft weiter,
 # bis sein Mensch ihn anhaelt (`systemctl --user stop humanitld.service
 # humanitld.socket`). Bei einem Update (`upgrade`) tut dieses Skript
-# nichts; dann laedt der `postinst` der neuen Fassung neu.
+# nichts; dann laedt der `postinst` der neuen Fassung neu. Das
+# AppArmor-Profil geht mit dem Paket (`packaging/deb/maintscript-apparmor.sh`).
 set -e
 
 #HUMANITL_USERS#
 
+#HUMANITL_APPARMOR#
+
 case "$1" in
   remove | purge)
+    humanitl_profile_remove "$1" || true
     humanitl_refresh_users reload || true
     ;;
   upgrade | failed-upgrade | abort-install | abort-upgrade | disappear)

@@ -1795,7 +1795,7 @@ enum Started {
 }
 
 /// Die Befunde, die von der Maschine sprechen und nicht vom Daemon.
-const MACHINE_FACTS: &[&str] = &["SANDBOX_001", "SANDBOX_002", "SANDBOX_003"];
+const MACHINE_FACTS: &[&str] = &["SANDBOX_001", "SANDBOX_002", "SANDBOX_003", "SANDBOX_058"];
 
 /// Liest den Strom eines Starts, bis die Sandbox läuft, und liefert die PID
 /// aus der Startzeile.

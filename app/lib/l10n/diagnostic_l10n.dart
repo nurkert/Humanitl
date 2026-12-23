@@ -425,5 +425,7 @@ abstract final class DiagnosticL10n {
   'SANDBOX_056' => (l10n.diagSANDBOX056Title, l10n.diagSANDBOX056Why),
   'SANDBOX_057' => (l10n.diagSANDBOX057Title, l10n.diagSANDBOX057Why),
   'TERM_003' => (l10n.diagTERM003Title, l10n.diagTERM003Why),
+  'SANDBOX_058' => (l10n.diagSANDBOX058Title, l10n.diagSANDBOX058Why),
+  'DOCTOR_016' => (l10n.diagDOCTOR016Title, l10n.diagDOCTOR016Why),
   _ => null,
 };

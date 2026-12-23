@@ -126,8 +126,9 @@ humanitl sandbox check        # three green lines?
 humanitl-app
 ```
 
-A fresh Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor;
-the sandbox then reports `SANDBOX_003`, and `humanitl doctor` names the fix.
+Ubuntu 23.10 and later lets only programs with an AppArmor profile start a
+sandbox. The package brings one for its own programs. For the archive and the
+AppImage `humanitl doctor` prints one command that writes it (`SANDBOX_058`).
 
 The package sets nothing up by itself; `humanitl daemon install` only
 activates the units it ships. To remove: `humanitl daemon uninstall`, then
@@ -342,7 +343,7 @@ Built from commit `@SHA@` on `main`, after its CI run was green.
 ## Install (amd64)
 EOF
 )"
-actual_head="$(sed -E 's/`[0-9a-f]{12}`/`@SHA@`/' <<<"$release_notes" | sed '/^## Install (amd64)$/q')"
+actual_head="$(sed -E 's/`[0-9a-f]{12}`/`@SHA@`/' <<<"$release_notes" | sed -n '1,/^## Install (amd64)$/p')"
 if [[ "$actual_head" != "$expected_head" ]]; then
   fail "the 0.1.0 notes do not start with the notice and the changelog section (diff: expected, actual)"
   diff <(echo "$expected_head") <(echo "$actual_head") >&2 || true

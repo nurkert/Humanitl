@@ -23,7 +23,9 @@
 #   3. The program goes the way it came: apt-get remove --purge (the package
 #      only, nothing in your home), dnf remove, the AUR helper or pacman -R,
 #      exactly the paths in INSTALLED-FILES, the app. sudo only for the
-#      package step, and the command is printed first. With the APT package,
+#      package step and for the AppArmor profile `humanitl doctor` gave you
+#      for the archive (/etc/apparmor.d/humanitl-<your uid>, on a question of
+#      its own), and the command is printed first. With the APT package,
 #      on a question of its own asked before that step, the source and the
 #      key of apt.nurkert.de go in the same sudo call.
 #
@@ -52,6 +54,7 @@
 # Environment, for tests:
 #   HUMANITL_OS_RELEASE    os-release file, default /etc/os-release
 #   HUMANITL_PACKAGE_BIN   where a package puts humanitl, default /usr/bin
+#   HUMANITL_APPARMOR_DIR  where AppArmor keeps profiles, default /etc/apparmor.d
 #
 # Source: https://github.com/nurkert/Humanitl/blob/main/uninstall.sh
 # License: GPL-3.0-or-later
@@ -288,6 +291,7 @@ detect() {
   found_rpm=
   found_aur=
   found_tarball=
+  found_profile=
   found_dmg=
   if [ "$os" = Darwin ]; then
     if wanted dmg; then
@@ -317,6 +321,8 @@ detect() {
   fi
   if wanted tarball && [ -f "$prefix/lib/humanitl/INSTALLED-FILES" ]; then
     found_tarball="$prefix/lib/humanitl"
+    dt_profile="${HUMANITL_APPARMOR_DIR:-/etc/apparmor.d}/humanitl-$(id -u)"
+    [ ! -f "$dt_profile" ] || found_profile=$dt_profile
   fi
 }
 
@@ -420,8 +426,13 @@ EOF
 
 setup_root() {
   sudo=
-  [ -n "$found_apt$found_rpm$found_aur" ] || return 0
+  [ -n "$found_apt$found_rpm$found_aur$found_profile" ] || return 0
   [ "$(id -u)" = 0 ] && return 0
+  if [ -z "$found_apt$found_rpm$found_aur" ] && ! command -v sudo >/dev/null 2>&1; then
+    warn "$found_profile stays, because removing it needs root and sudo is not installed"
+    found_profile=
+    return 0
+  fi
   command -v sudo >/dev/null 2>&1 || die "the package step needs root, and sudo is not installed; run this as root"
   sudo=sudo
 }
@@ -739,6 +750,25 @@ EOF
   [ "$phase" = plan ] || changed=1
 }
 
+# The profile that let this archive use the sandbox on an Ubuntu that
+# restricts user namespaces (GitHub #343). It names programs that are gone
+# now, but whoever puts a file at their path gets its right, so it goes too.
+step_profile() {
+  heading "Remove the AppArmor profile for the archive installation:"
+  # shellcheck disable=SC2016 # $1 is expanded by the inner shell
+  sf_undo='apparmor_parser -R "$1"; rm -f "$1"'
+  if [ "$phase" = plan ]; then
+    printf '    %s\n' "${sudo:+$sudo }apparmor_parser -R $found_profile; ${sudo:+$sudo }rm -f $found_profile"
+    return 0
+  fi
+  if ask "Remove $found_profile?"; then
+    as_root sh -c "$sf_undo" sh "$found_profile"
+    changed=1
+  else
+    say "$found_profile stays."
+  fi
+}
+
 step_dmg() {
   while IFS= read -r sd_app; do
     [ -n "$sd_app" ] || continue
@@ -790,6 +820,7 @@ steps() {
   [ -z "$found_rpm" ] || step_rpm
   [ -z "$found_aur" ] || step_aur
   [ -z "$found_tarball" ] || step_tarball
+  [ -z "$found_profile" ] || step_profile
   [ -z "$found_dmg" ] || step_dmg
   [ "$opt_purge" = 0 ] || step_purge
 }

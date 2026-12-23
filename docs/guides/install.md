@@ -135,27 +135,41 @@ exceptions worth knowing:
   sudo sysctl -w kernel.unprivileged_userns_clone=1
   ```
 
-  The general limit `user.max_user_namespaces` must not be `0` either
-  (`sysctl user.max_user_namespaces`).
-
-- **The AppArmor restriction of Ubuntu 23.10 and later.** Ubuntu restricts
-  unprivileged user namespaces through AppArmor
-  (`kernel.apparmor_restrict_unprivileged_userns = 1`). The `bwrap` from the
-  Ubuntu archive carries an AppArmor profile and is allowed even so; a
-  bubblewrap from somewhere else is not. If the doctor line `userns` fails and
-  names this switch, either use the distribution's `bwrap` or, knowing that it
-  lifts the restriction for every program, turn it off:
-
-  ```sh
-  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-  ```
-
   `sysctl -w` lasts until the next boot. To keep a setting, put it in a file
   under `/etc/sysctl.d/`.
 
+  The general limit `user.max_user_namespaces` must not be `0` either
+  (`sysctl user.max_user_namespaces`).
+
+- **The AppArmor restriction of Ubuntu 23.10 and later.** Ubuntu gives user
+  namespaces only to programs with an AppArmor profile
+  (`kernel.apparmor_restrict_unprivileged_userns = 1`), and its `bwrap` has
+  none on 24.04. The `.deb` package brings a profile for `humanitl`,
+  `humanitld` and what they start. You have nothing to do, and programs that do
+  not go through Humanitl stay restricted. A program that already runs in your
+  account can reach the right through Humanitl; it gives no root and no way out
+  of a sandbox.
+
+  The archive and the AppImage run without root, so nobody could load a
+  profile. The background service starts, but no session does, and the first
+  start and `humanitl doctor` show one command (`SANDBOX_058`). It prints the
+  profile it writes to `/etc/apparmor.d/humanitl-<your uid>`, asks for your
+  password and names only the programs of this installation. Know the
+  difference: these programs lie in a folder of yours, so another program of
+  your account could also replace them. The files of the
+  package belong to root. With the AppImage the profile covers the installed
+  background service, so sessions run; commands that start a sandbox
+  themselves, such as `--cli sandbox check`, stay blocked, because the mounted
+  image has another path at every start.
+
+  On such a system the service also runs without the part of its own hardening
+  that needs a user namespace; `humanitl doctor` says so in its line
+  `systemd_user`, and [`SECURITY.md`](../SECURITY.md#service-hardening) lists
+  it.
+
 `humanitl doctor` measures this with bubblewrap itself (`bwrap --unshare-user`),
 not with `unshare`, because that is the path the sandbox takes. Its `userns`
-line names the switch that is in the way and the command for it (`DOCTOR_002`).
+line names what is in the way and the command for it.
 
 ## Install the Debian package
 
@@ -183,8 +197,12 @@ What the package puts where:
 | `/usr/share/humanitl/profiles/sandbox/default.toml` | the sandbox profile |
 | `/usr/share/applications/`, `/usr/share/icons/hicolor/` | menu entry and icons |
 
-The package writes nothing under `/etc`, `/var` or your home directory. Its
-only maintainer scripts reload the user units of logged-in users after an
+The package writes nothing to your home directory, and nothing under `/etc` or
+`/var` except on a kernel with the switch for the
+[AppArmor restriction](#user-namespaces) of Ubuntu: there it installs and loads
+`/etc/apparmor.d/humanitl` and keeps a copy of it in `/var/lib/humanitl`. A
+profile you changed stays as it is on an update, and removing the package
+unloads it. Its maintainer scripts also reload the user units of logged-in users after an
 install, an upgrade or a removal, and restart a running background service that has no
 agent session (see [Update](#update) and `docs/INSTALL.md`).
 
@@ -240,7 +258,7 @@ On openSUSE the release is not signed, so zypper asks for it explicitly:
 sudo zypper install --allow-unsigned-rpm ./humanitl-<version>-1.x86_64.rpm
 ```
 
-Like the `.deb`, the package writes nothing under `/etc`, `/var` or your home
+The package writes nothing under `/etc`, `/var` or your home
 directory, and `humanitl daemon install` only enables the socket it ships (see
 [Enable the user service](#enable-the-user-service)). Its scriptlets reload the
 user units of logged-in users after an install, an upgrade or a removal, and
@@ -552,6 +570,9 @@ sudo pacman -Rns humanitl-bin
 ```sh
 ./Humanitl-<version>-x86_64.AppImage --cli daemon uninstall --purge-binaries
 rm Humanitl-<version>-x86_64.AppImage
+# only if you ran the AppArmor command on Ubuntu:
+sudo apparmor_parser -R /etc/apparmor.d/humanitl-$(id -u)
+sudo rm /etc/apparmor.d/humanitl-$(id -u)
 ```
 
 This disables the service and removes the unit, its links, a leftover socket
@@ -562,6 +583,9 @@ and everything `daemon install` placed under `~/.local/lib/humanitl/`.
 ```sh
 humanitl-<version>-linux-x86_64/bin/humanitl daemon uninstall
 rm -r humanitl-<version>-linux-x86_64
+# only if you ran the AppArmor command on Ubuntu:
+sudo apparmor_parser -R /etc/apparmor.d/humanitl-$(id -u)
+sudo rm /etc/apparmor.d/humanitl-$(id -u)
 ```
 
 ### Your data

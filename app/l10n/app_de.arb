@@ -2591,5 +2591,9 @@
   "onboardingNoteModelServer": "Braucht keine Anmeldung: nutzt den Modellserver.",
   "onboardingNoteStoredKey": "Braucht keine Anmeldung: nutzt einen hinterlegten Zugangsschlüssel.",
   "onboardingNoteThisComputer": "Nutzt die Installation auf diesem Rechner; ihre Anmeldung sieht Humanitl nicht.",
-  "agentAbout": "{agent, select, agy{Der Coding-Agent von Google, fürs Terminal.} claude{Der Coding-Agent von Anthropic, fürs Terminal.} codex{Der Coding-Agent von OpenAI, fürs Terminal.} opencode{Ein quelloffener Coding-Agent, der mit vielen Modellservern arbeitet.} pi{Ein kleiner Coding-Agent, den du erweitern kannst.} other{}}"
+  "agentAbout": "{agent, select, agy{Der Coding-Agent von Google, fürs Terminal.} claude{Der Coding-Agent von Anthropic, fürs Terminal.} codex{Der Coding-Agent von OpenAI, fürs Terminal.} opencode{Ein quelloffener Coding-Agent, der mit vielen Modellservern arbeitet.} pi{Ein kleiner Coding-Agent, den du erweitern kannst.} other{}}",
+  "diagSANDBOX058Title": "AppArmor sperrt die Sandbox",
+  "diagSANDBOX058Why": "Auf diesem System dürfen nur Programme mit einem AppArmor-Profil eine Sandbox starten, und für Humanitl ist keines geladen. Der Befehl unten lädt eines für Humanitl und was es startet; Programme, die nicht über Humanitl gehen, bleiben gesperrt.",
+  "diagDOCTOR016Title": "Der Dienst passt nicht zu diesem System",
+  "diagDOCTOR016Why": "Die Regeln von AppArmor auf diesem System haben sich geändert, nachdem der Hintergrunddienst eingerichtet wurde. Er startet nicht oder läuft ohne einen Teil seines eigenen Schutzes. Richte ihn neu ein, dann passt er wieder."
 }

@@ -51,6 +51,7 @@ use std::time::Duration;
 use humanitl_core::diagnostics::codes;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_ipc::{PROTO_MAJOR, PROTO_MINOR, v1};
+use humanitl_sandbox::userns;
 use serde_json::json;
 
 use crate::cli::{DaemonCmd, InstallArgs, LogsArgs};
@@ -226,7 +227,7 @@ async fn install(ctx: &Context, args: &InstallArgs) -> Result<u8, Failure> {
         return install_packaged(ctx, args, &units).await;
     }
     let daemon = exec_start(ctx, args, &current, &source, appimage)?;
-    let contents = unit::render(&daemon).map_err(Failure::new)?;
+    let contents = unit::render(&daemon, userns_restricted(ctx)).map_err(Failure::new)?;
     let path = unit::unit_path(&ctx.paths);
     let systemctl = find_in_path(ctx, "systemctl");
     let names = [unit::UNIT_NAME];
@@ -325,6 +326,17 @@ async fn install(ctx: &Context, args: &InstallArgs) -> Result<u8, Failure> {
     result.ready = ready.as_deref();
     report(ctx, &result);
     Ok(EXIT_OK)
+}
+
+/// Ob `AppArmor` hier Nutzer-Namensräume sperrt (GitHub #343).
+///
+/// `HUMANITL_USERNS_RESTRICTION_FILE` nennt eine andere Datei als den Schalter
+/// des Kernels; nur für Tests, wie `HUMANITL_SYSTEM_UNIT_DIR`.
+fn userns_restricted(ctx: &Context) -> bool {
+    match ctx.env.non_empty("HUMANITL_USERNS_RESTRICTION_FILE") {
+        Some(file) => userns::restriction_in(Path::new(&file)),
+        None => userns::restriction_in_force(),
+    }
 }
 
 /// Nimmt die Kopie nach einer gescheiterten Aktivierung zurück

@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: 5c8b0d5b853036372a7a85a472745d9a975cbdfc27c074d3a53022b95968638f
+source-sha256: c659cabdf99aab717f9f39df74973d22fd5e5a9622ee9336a015f9a23e5930a5
 lang: de
 ---
 # Sicherheit
@@ -2081,6 +2081,28 @@ werden; der Hintergrunddienst läuft ohnehin als derselbe Nutzer. `ProtectSystem
 von `$HOME` und dem Laufzeitverzeichnis schreibgeschützt: Ein Projekt außerhalb von `$HOME` ist in
 der Sandbox schreibgeschützt, bis der Mensch eine eigene `ReadWritePaths`-Zeile hinzufügt
 ([`INSTALL.md`](INSTALL.md)).
+
+**Ubuntu mit eingeschränkten User-Namespaces (GitHub #343).** Wo AppArmor User-Namespaces nur
+Programmen mit einem Profil gibt (`kernel.apparmor_restrict_unprivileged_userns = 1`, Vorgabe seit
+Ubuntu 23.10), bekommt der Dienstverwalter eines Nutzers keinen, und die Unit verliert die Zeilen, die
+einen brauchen: `PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem=strict` mit
+`ReadWritePaths`, `ProtectClock`, `ProtectControlGroups` und `CapabilityBoundingSet`. Dort sieht der
+Hintergrunddienst das `/tmp` und die IPC-Objekte des Systems, und von Systemdateien halten ihn nur die
+Rechte des Benutzerkontos ab, wie jedes andere Programm dieses Kontos. `NoNewPrivileges`, beide
+Systemaufruf-Filter, `RestrictAddressFamilies`, `RestrictFileSystems`, `ProtectProc`, `KeyringMode`,
+`LockPersonality` und `RestrictRealtime` bleiben. `humanitl doctor` sagt das in seiner Zeile
+`systemd_user`. Die Sandbox selbst ist dieselbe: Die drei Garantien stützen sich nicht auf die Unit, und
+der Agent kann weiterhin keinen eigenen User-Namespace anlegen.
+
+Das AppArmor-Profil, mit dem die Sandbox dort startet, schränkt nichts ein. Es gibt `humanitl`,
+`humanitld` und jedem Programm, das sie außerhalb der Sandbox starten, das Recht, User-Namespaces
+anzulegen. Für Programme, die nicht über Humanitl gehen, bleibt die Einschränkung: `bwrap`, von einem
+anderen Programm gestartet, bleibt gesperrt. Innerhalb eines Kontos ist sie keine Schranke: Ein Programm,
+das schon als derselbe Nutzer läuft, kann das Recht über Humanitl erreichen, auch beim `.deb`. Das Recht
+gibt kein root und keinen Weg aus einer Sandbox. Das `.deb` nennt zwei Dateien, die nur root ersetzen
+kann. Eine Installation ohne root braucht ein Profil für Dateien in einem Ordner des Menschen, und ein
+anderes Programm desselben Kontos kann diese außerdem ersetzen; der Befehl, der das Profil schreibt, sagt
+das.
 
 **Die Stufe „Eigener Kernel" unter der Unit (HUM-434, HUM-444).** Keine Eigenschaft der Unit wird für sie
 gelockert, keine für bubblewrap. Jede Eigenschaft mit eigenem Mount-Namensraum (`PrivateTmp`,

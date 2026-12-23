@@ -653,6 +653,9 @@ pub struct UsernsFacts {
     pub apparmor_restrict: Reading<String>,
     /// `/proc/sys/kernel/unprivileged_userns_clone`, roh.
     pub userns_clone: Reading<String>,
+    /// Wie die laufenden Programme zu einem `AppArmor`-Profil kommen
+    /// (GitHub #343).
+    pub profile: crate::userns::ProfileWay,
 }
 
 /// Die Zeile `Seccomp:` aus `/proc/self/status`.
@@ -719,6 +722,23 @@ pub struct SystemdFacts {
     pub state: Reading<CommandRun>,
     /// Der `PATH`, in dem nach `systemctl` gesucht wurde.
     pub searched: String,
+    /// Ob die Härtung der geladenen Unit zu diesem System passt.
+    pub hardening: UnitHardening,
+}
+
+/// Der Teil der Härtung, der einen Nutzer-Namensraum braucht, gegen den
+/// Schalter von `AppArmor` gehalten (GitHub #343).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnitHardening {
+    /// Keine Sperre und keine Ausnahme, oder keine Unit; nichts zu sagen.
+    Usual,
+    /// Die Sperre gilt, und die Unit ist ohne diesen Teil geladen.
+    Reduced,
+    /// Die Sperre gilt, die Unit verlangt den Namensraum trotzdem: Der
+    /// Dienst startet nicht.
+    Blocked,
+    /// Die Sperre gilt nicht mehr, die Unit läuft noch ohne diesen Teil.
+    Outdated,
 }
 
 /// Was über den Daemon bekannt ist.

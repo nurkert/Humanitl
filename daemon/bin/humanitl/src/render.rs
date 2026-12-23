@@ -7,7 +7,7 @@
 //! ```text
 //! error[SANDBOX_003]: User namespaces not allowed
 //!   why: bwrap: setting up uid map: Permission denied
-//!   fix: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+//!   fix: sudo sysctl -w kernel.unprivileged_userns_clone=1
 //!   docs: https://github.com/nurkert/Humanitl/blob/main/docs/DIAGNOSTICS.md#sandbox_003
 //! ```
 //!

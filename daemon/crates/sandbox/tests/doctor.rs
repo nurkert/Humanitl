@@ -24,8 +24,9 @@ use humanitl_sandbox::doctor::{
     AgentFacts, BwrapFacts, CheckId, CheckOutcome, CheckStatus, CommandRun, DaemonFacts, DiskFacts,
     DoctorReport, LlmFacts, MachineFacts, NOT_MEASURED, PROBE_LLM_COMMAND, Platform, Reading,
     RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine, SystemdFacts, TrayFacts,
-    UsernsFacts, run,
+    UnitHardening, UsernsFacts, run,
 };
+use humanitl_sandbox::userns::ProfileWay;
 
 /// So lang darf ein Beleg werden, damit er in eine Tabellenzeile passt.
 ///
@@ -71,6 +72,7 @@ fn healthy() -> MachineFacts {
             )),
             apparmor_restrict: Reading::Found("0".to_owned()),
             userns_clone: Reading::Found("1".to_owned()),
+            profile: ProfileWay::Load,
         },
         seccomp: SeccompFacts {
             line: Reading::Found(SeccompLine::Present("0".to_owned())),
@@ -91,6 +93,7 @@ fn healthy() -> MachineFacts {
                 String::new(),
             )),
             searched: "/usr/bin".to_owned(),
+            hardening: UnitHardening::Usual,
         },
         daemon: DaemonFacts::Reachable {
             socket: PathBuf::from("/run/user/1000/humanitl/daemon.sock"),
@@ -147,6 +150,7 @@ fn broken() -> MachineFacts {
             )),
             apparmor_restrict: Reading::Found("1".to_owned()),
             userns_clone: Reading::Absent,
+            profile: ProfileWay::Load,
         },
         seccomp: SeccompFacts {
             line: Reading::Found(SeccompLine::Missing),
@@ -158,6 +162,7 @@ fn broken() -> MachineFacts {
         systemd_user: SystemdFacts {
             state: Reading::Absent,
             searched: "/usr/bin".to_owned(),
+            hardening: UnitHardening::Usual,
         },
         daemon: DaemonFacts::Unreachable {
             socket: PathBuf::from("/run/user/1000/humanitl/daemon.sock"),
@@ -212,6 +217,7 @@ fn blind() -> MachineFacts {
             probe: Reading::Absent,
             apparmor_restrict: Reading::Unreadable("EACCES".to_owned()),
             userns_clone: Reading::Unreadable("EACCES".to_owned()),
+            profile: ProfileWay::Load,
         },
         seccomp: SeccompFacts {
             line: Reading::Unreadable("EACCES".to_owned()),
@@ -224,6 +230,7 @@ fn blind() -> MachineFacts {
         systemd_user: SystemdFacts {
             state: Reading::Unreadable("EACCES".to_owned()),
             searched: "/usr/bin".to_owned(),
+            hardening: UnitHardening::Usual,
         },
         daemon: DaemonFacts::NotTried {
             socket: PathBuf::from("/run/user/1000/humanitl/daemon.sock"),
@@ -304,7 +311,12 @@ fn assert_report_invariants(report: &DoctorReport) {
                     check.evidence()
                 );
                 let code = diagnostic.code.as_str();
-                assert!(code.starts_with("DOCTOR_"), "{id} carries {code}");
+                // Unter der Sperre von AppArmor ist es derselbe Befund wie
+                // beim Start einer Sandbox (GitHub #343).
+                assert!(
+                    code.starts_with("DOCTOR_") || code == "SANDBOX_058",
+                    "{id} carries {code}"
+                );
                 assert!(
                     diagnostics::lookup(diagnostic.code).is_some(),
                     "{code} is not in the register"

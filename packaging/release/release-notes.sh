@@ -101,8 +101,9 @@ humanitl sandbox check        # three green lines?
 humanitl-app
 \`\`\`
 
-A fresh Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor;
-the sandbox then reports \`SANDBOX_003\`, and \`humanitl doctor\` names the fix.
+Ubuntu 23.10 and later lets only programs with an AppArmor profile start a
+sandbox. The package brings one for its own programs. For the archive and the
+AppImage \`humanitl doctor\` prints one command that writes it (\`SANDBOX_058\`).
 
 The package sets nothing up by itself; \`humanitl daemon install\` only
 activates the units it ships. To remove: \`humanitl daemon uninstall\`, then

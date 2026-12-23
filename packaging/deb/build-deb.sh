@@ -15,6 +15,8 @@
 #   /usr/bin/humanitl-app              Symlink auf die Anwendung
 #   /usr/lib/systemd/user/humanitld.service
 #   /usr/lib/systemd/user/humanitld.socket
+#   /usr/lib/systemd/user-generators/humanitl
+#   /usr/share/humanitl/{apparmor,systemd}/  Ubuntu mit AppArmor-Sperre (#343)
 #   /usr/share/applications/dev.humanitl.humanitl.desktop
 #   /usr/share/icons/hicolor/scalable/apps/humanitl.svg
 #   /usr/share/icons/hicolor/{64x64,128x128,256x256}/apps/humanitl.png
@@ -106,6 +108,18 @@ if grep -q '{humanitld}' "$pkg/usr/lib/systemd/user/"*; then
   exit 1
 fi
 
+# Ubuntu ab 23.10 sperrt Nutzer-Namensraeume (GitHub #343): Der Generator
+# nimmt dort zurueck, was die Unit nicht bekommt, und das Profil erlaubt der
+# Sandbox ihren Namensraum. `postinst` bringt es nach /etc/apparmor.d, wo
+# AppArmor es versteht (`maintscript-apparmor.sh`).
+install -d -m 0755 "$pkg/usr/lib/systemd/user-generators" \
+  "$pkg/usr/share/humanitl/systemd" "$pkg/usr/share/humanitl/apparmor"
+install -m 0755 "$root/packaging/systemd/user-generator.sh" \
+  "$pkg/usr/lib/systemd/user-generators/humanitl"
+install -m 0644 "$root/packaging/systemd/humanitld-restricted-userns.conf" \
+  "$pkg/usr/share/humanitl/systemd/"
+install -m 0644 "$root/packaging/apparmor/humanitl" "$pkg/usr/share/humanitl/apparmor/humanitl"
+
 # Der Name der Desktop-Datei ist die Anwendungs-ID, damit Fensterleiste und
 # Dock das Fenster ihr zuordnen (Begruendung in der Datei selbst, HUM-259).
 install -m 0644 "$here/dev.humanitl.humanitl.desktop" \
@@ -156,7 +170,8 @@ chmod 0644 "$pkg/usr/share/doc/humanitl/changelog.gz"
 # Programme 0755. Die Bibliotheken des Bundles sind keine Programme.
 find "$pkg" -type d -exec chmod 0755 {} +
 find "$pkg/usr" -type f -exec chmod 0644 {} +
-chmod 0755 "$lib/humanitl" "$lib/bin/humanitld" "$lib/bin/humanitl" "$lib/bin/humanitl-shim"
+chmod 0755 "$lib/humanitl" "$lib/bin/humanitld" "$lib/bin/humanitl" "$lib/bin/humanitl-shim" \
+  "$pkg/usr/lib/systemd/user-generators/humanitl"
 
 # Depends: abgeleitet, nicht geraten. dpkg-shlibdeps liest die dynamischen
 # Abhaengigkeiten aller ELF-Dateien und uebersetzt sie in Pakete des Systems,

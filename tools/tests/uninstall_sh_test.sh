@@ -290,6 +290,7 @@ snapshot() { (cd "$home" && find . -printf '%y %p\n' | LC_ALL=C sort); }
 env_for() {
   envs=(PATH="${EXTRA_PATH:+$EXTRA_PATH:}$stubs:/usr/bin:/bin" HOME="$home" TMPDIR="$work/tmp" LANG=C
     HUMANITL_OS_RELEASE="$osr.$1" HUMANITL_PACKAGE_BIN="$pkgbin"
+    HUMANITL_APPARMOR_DIR="$work/apparmor.d"
     STUB_UNAME_S="${STUB_UNAME_S:-Linux}" STUB_UNAME_M="${STUB_UNAME_M:-x86_64}"
     STUB_DPKG="${STUB_DPKG:-0}" STUB_RPM="${STUB_RPM:-0}" STUB_PACMAN="${STUB_PACMAN:-}"
     STUB_SESSION="${STUB_SESSION:-none}" STUB_PATHS="${STUB_PATHS:-ok}"
@@ -454,6 +455,29 @@ elif grep -q '^sudo' "$log"; then
 else
   ok tarball
 fi
+
+# Das AppArmor-Profil fuer das Archiv (GitHub #343): eigene Frage, ein
+# sudo-Aufruf fuer genau diese Datei; --dry-run ruft nichts.
+mkdir -p "$work/apparmor.d"
+profile="$work/apparmor.d/humanitl-$(id -u)"
+echo profile > "$profile"
+echo profile > "$work/apparmor.d/humanitl-1"
+fresh
+with_tarball
+go example --dry-run
+if [[ "$rc" -eq 0 ]] && has "apparmor_parser -R $profile" && ! grep -q '^sudo' "$log"; then
+  ok tarball_profile_plan
+else
+  bad tarball_profile_plan "rc=$rc $(cat "$log"): $out"
+fi
+go example --yes
+if [[ "$rc" -eq 0 ]] && tarball_gone && [[ "$(grep -c '^sudo' "$log")" -eq 1 ]] &&
+  grep -q "^sudo sh -c .* sh $profile\$" "$log"; then
+  ok tarball_profile
+else
+  bad tarball_profile "rc=$rc $(cat "$log"): $out"
+fi
+rm -r "$work/apparmor.d"
 
 fresh
 with_tarball

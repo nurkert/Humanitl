@@ -53,6 +53,13 @@
 [Unit]
 Description=Humanitl moderation daemon
 Documentation=https://github.com/nurkert/Humanitl/blob/main/docs/INSTALL.md
+# Keine Startsperre (GitHub #343). Mit der Vorgabe von systemd, 5 Starts in
+# 10 s, zählen auch Neustarts von Hand: Wer einen Dienst repariert, der in
+# einer Absturzschleife hängt (vier bis fünf Starts in 10 s), traf mit dem
+# nächsten `restart` „Start request repeated too quickly", und systemd nahm
+# den Socket gleich mit. Die Schleife selbst bremst `RestartSec`, nie die
+# Sperre: Der sechste Start liegt immer hinter den 10 s.
+StartLimitIntervalSec=0
 
 [Service]
 # `Type=notify`: Der Daemon meldet `READY=1`, sobald Token und Socket stehen

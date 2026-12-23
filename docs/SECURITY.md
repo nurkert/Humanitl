@@ -2272,6 +2272,27 @@ runs as the same user anyway. `ProtectSystem=strict` makes everything outside `$
 runtime directory read-only: a project outside `$HOME` is read-only in the sandbox until the human
 adds an own `ReadWritePaths` line ([`INSTALL.md`](INSTALL.md)).
 
+**Ubuntu with restricted user namespaces (GitHub #343).** Where AppArmor gives user namespaces only
+to programs with a profile (`kernel.apparmor_restrict_unprivileged_userns = 1`, the default since
+Ubuntu 23.10), the service manager of a user gets none, and the unit loses the lines that need one:
+`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem=strict` with
+`ReadWritePaths`, `ProtectClock`, `ProtectControlGroups` and `CapabilityBoundingSet`. There the
+background service sees the system's `/tmp` and IPC objects and is kept from system files only by the
+rights of the user account, like any other program of that account. `NoNewPrivileges`, both system call
+filters, `RestrictAddressFamilies`, `RestrictFileSystems`, `ProtectProc`, `KeyringMode`,
+`LockPersonality` and `RestrictRealtime` stay. `humanitl doctor` says so in its line `systemd_user`.
+The sandbox itself is the same: the three guarantees do not rest on the unit, and the agent still
+cannot create a user namespace of its own.
+
+The AppArmor profile that lets the sandbox start there confines nothing. It gives `humanitl`,
+`humanitld` and every program they start outside the sandbox the right to create user namespaces. The
+restriction stays for programs that do not go through Humanitl: `bwrap` started by another program
+stays blocked. It is no barrier inside one account: a program that already runs as the same user can
+reach the right through Humanitl, with the `.deb` as well. The right gives no root and no way out of a
+sandbox. The `.deb` names two files that only root can replace. An installation without root needs a
+profile for files in a folder of the person, and another program of the same account can also replace
+those; the command that writes the profile says so.
+
 **The isolation level "Own kernel" under the unit (HUM-434, HUM-444).** No property of the unit is loosened for
 it, and none for bubblewrap. Every property with a mount namespace of its own (`PrivateTmp`,
 `ProtectSystem`, `PrivateMounts`, `ProtectClock`, `ProtectControlGroups`, `ProtectKernelModules`,

@@ -128,6 +128,12 @@ impl Harness {
             .env("XDG_DATA_HOME", self.path("data"))
             .env("XDG_RUNTIME_DIR", self.path("run"))
             .env("HUMANITL_SYSTEM_UNIT_DIR", self.path("system-units"))
+            // Der Text der Unit hängt am Schalter des Kernels (GitHub #343);
+            // die Datei gibt es nur, wo ein Test sie schreibt.
+            .env(
+                "HUMANITL_USERNS_RESTRICTION_FILE",
+                self.path("userns-restricted"),
+            )
             // Ohne Bus der Sitzung erreicht kein `systemctl --user` dieses
             // Laufs den systemd des Menschen, auch dort nicht, wo ein Test
             // sich das `systemctl` aus dem `PATH` des Rechners holt.

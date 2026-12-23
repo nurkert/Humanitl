@@ -1,6 +1,6 @@
 ---
 source: adr/0002-bwrap-first.md
-source-sha256: 9eafe66c06d09aa704c22f536ccad03abf3ef9d27f52cd70027f99bfaf79446a
+source-sha256: 2ef818f9dd410e0cfda88c7b6f843dde438b39f2917d77b879e36e2232c15237
 lang: de
 ---
 # ADR-0002 · Zuerst bubblewrap, Docker später als zweites Backend
@@ -73,8 +73,9 @@ bwrap ist in Debian und Ubuntu paketiert und wird von Flatpak in großem Umfang 
 es ist also weder exotisch noch unbeobachtet.
 
 Die Grenzen werden nicht verschwiegen: bwrap braucht unprivilegierte User-Namespaces.
-Ab Ubuntu 24.04 schränkt ein AppArmor-Profil sie ein; `humanitl doctor` (HUM-075) prüft
-`unprivileged_userns_clone` und das AppArmor-Profil und liefert bei einem Fehlschlag
+Ab Ubuntu 23.10 gibt AppArmor sie nur Programmen mit einem Profil; das `.deb` bringt eines
+für Humanitl mit (GitHub #343), und `humanitl doctor` (HUM-075) prüft
+`unprivileged_userns_clone` und die AppArmor-Einschränkung und liefert bei einem Fehlschlag
 eine konkrete Abhilfe statt einer Fehlermeldung.
 
 ## Verworfene Alternativen

@@ -3,8 +3,9 @@
 #
 # Aufruf: packaging/deb/maintscripts.sh <out-dir>
 #
-# Die Zeile `#HUMANITL_USERS#` in `postinst.in` und `postrm.in` wird durch
-# `maintscript-users.sh` ersetzt, so wie debhelper `#DEBHELPER#` ersetzt;
+# Die Zeilen `#HUMANITL_USERS#` und `#HUMANITL_APPARMOR#` in `postinst.in` und
+# `postrm.in` werden durch `maintscript-users.sh` und
+# `maintscript-apparmor.sh` (GitHub #343) ersetzt, so wie debhelper `#DEBHELPER#` ersetzt;
 # danach steht in keinem Skript mehr eine Marke. `build-deb.sh` ruft das fuer
 # `DEBIAN/`, `maintscripts-test.sh` fuer seine Probe: Beide pruefen damit
 # dieselben Skripte.
@@ -15,19 +16,20 @@ out="$1"
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$out"
 
-fragment="$here/maintscript-users.sh"
 for name in postinst postrm; do
   template="$here/$name.in"
-  [[ "$(grep -c '^#HUMANITL_USERS#$' "$template")" -eq 1 ]] \
-    || { echo "error: $template must carry the line #HUMANITL_USERS# exactly once" >&2; exit 1; }
+  for marker in '#HUMANITL_USERS#' '#HUMANITL_APPARMOR#'; do
+    [[ "$(grep -cx "$marker" "$template")" -eq 1 ]] \
+      || { echo "error: $template must carry the line $marker exactly once" >&2; exit 1; }
+  done
   while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" == '#HUMANITL_USERS#' ]]; then
-      cat "$fragment"
-    else
-      printf '%s\n' "$line"
-    fi
+    case "$line" in
+      '#HUMANITL_USERS#') cat "$here/maintscript-users.sh" ;;
+      '#HUMANITL_APPARMOR#') cat "$here/maintscript-apparmor.sh" ;;
+      *) printf '%s\n' "$line" ;;
+    esac
   done <"$template" >"$out/$name"
-  if grep -q '^#HUMANITL_USERS#$' "$out/$name"; then
+  if grep -q '^#HUMANITL_[A-Z]*#$' "$out/$name"; then
     echo "error: a marker is left in $out/$name" >&2
     exit 1
   fi

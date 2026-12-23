@@ -302,6 +302,7 @@ env_for() {
   envs=(PATH="$stubs:/usr/bin:/bin" HOME="$work/home" TMPDIR="$work/tmp" LANG=C
     HUMANITL_RELEASES_URL="${URL_OVERRIDE:-file://$rel}" HUMANITL_APT_URL="file://${APT_DIR:-$work/apt}"
     HUMANITL_APT_KEY_SHA256="$key_sha" HUMANITL_OS_RELEASE="$osr.$1"
+    HUMANITL_USERNS_RESTRICTION_FILE="$work/restricted"
     STUB_UNAME_S="${STUB_UNAME_S:-Linux}" STUB_UNAME_M="${STUB_UNAME_M:-x86_64}"
     STUB_GLIBC="${STUB_GLIBC:-2.41}" STUB_AUR="${STUB_AUR:-0}" STUB_MV_FAIL="${STUB_MV_FAIL:-0}"
     STUB_BLOCKED="${STUB_BLOCKED:-0}")
@@ -502,6 +503,22 @@ elif [[ "$(ls -A "$prefix/lib")" != humanitl ]]; then
 else
   ok tarball_install
 fi
+
+# Unter der AppArmor-Sperre nennt der Archiv-Weg den Weg zum Profil (GitHub
+# #343), sonst sagt er nichts davon.
+if has 'AppArmor'; then
+  bad tarball_unrestricted "ein Hinweis ohne Sperre: $out"
+else
+  ok tarball_unrestricted
+fi
+echo 1 > "$work/restricted"
+go example --yes --no-setup --version 9.9.9
+if [[ "$rc" -eq 0 ]] && has 'AppArmor profile' && has 'humanitl doctor' && ! has 'sysctl'; then
+  ok tarball_restricted
+else
+  bad tarball_restricted "rc=$rc: $out"
+fi
+rm "$work/restricted"
 
 # Die Handbuchseiten liegen als Links unter PREFIX/share/man/man1, wo man sie
 # fuer ein Programm in PREFIX/bin findet, und stehen in INSTALLED-FILES

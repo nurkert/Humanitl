@@ -20,7 +20,10 @@
 # ohne Terminal und mit stdin `/dev/null`; ein haengendes `systemctl` haelt
 # `postinst` nicht auf; ein scheiterndes `daemon-reload` oder `restart`
 # bricht nichts ab; `policy-rc.d` mit 101, ein chroot und ein Rechner ohne
-# systemd lassen alles aus; `postrm remove` laedt nur neu. Liegt `shellcheck`
+# systemd lassen alles aus; `postrm remove` laedt nur neu. Das
+# AppArmor-Profil (GitHub #343) kommt nur dorthin, wo AppArmor es versteht,
+# eine geaenderte Fassung bleibt, und der Generator schreibt nur unter der
+# Sperre. Liegt `shellcheck`
 # im `PATH` (die CI-Laeufer haben es), prueft es beide Skripte als POSIX-sh.
 set -euo pipefail
 
@@ -183,6 +186,17 @@ case "$*" in
   *) exit 98 ;;
 esac
 EOF
+
+# `apparmor_parser`: schreibt mit; `aa-rejects` lehnt die Probe ab,
+# `aa-load-fails` das Laden.
+cat >"$stubs/apparmor_parser" <<'EOF'
+#!/bin/sh
+echo "apparmor_parser $*" >>"$STUB_STATE/log"
+case "$1" in
+  -Q) [ ! -e "$STUB_STATE/aa-rejects" ] ;;
+  -r) [ ! -e "$STUB_STATE/aa-load-fails" ] ;;
+esac
+EOF
 chmod 0755 "$stubs"/*
 
 # --- Werkzeug ----------------------------------------------------------------
@@ -210,6 +224,8 @@ run() {
   env -i PATH="$stubs:/usr/bin:/bin" STUB_STATE="$state" STUB_DIR="$stubs" TMPDIR=/nonexistent HUMANITL_OUT_DIR="$work/tmp" \
     HUMANITL_SYSTEMD_DIR="${SYSTEMD_DIR:-$systemd_dir}" \
     HUMANITL_STEP_SECONDS="${STEP_SECONDS:-60}" \
+    HUMANITL_AA_SWITCH="$state/switch" HUMANITL_AA_DIR="$state/apparmor.d" \
+    HUMANITL_AA_SHIPPED="$state/shipped" HUMANITL_AA_RECORD="$state/lib/profile" \
     sh "$scripts/$script" "$@" <"$work/stdin" >"$state/out" 2>"$state/err" || rc=$?
 }
 
@@ -367,6 +383,7 @@ rm "$state/chroot"
 mv "$stubs/loginctl" "$work/loginctl.away"
 rc=0
 env -i PATH="$stubs" STUB_STATE="$state" STUB_DIR="$stubs" HUMANITL_SYSTEMD_DIR="$systemd_dir" \
+  HUMANITL_AA_SWITCH="$state/switch" \
   /bin/sh "$scripts/postinst" configure >"$state/out" 2>"$state/err" || rc=$?
 mv "$work/loginctl.away" "$stubs/loginctl"
 [[ "$rc" -eq 0 ]] || fail "postinst without loginctl exits with $rc: $(cat "$state/err")"
@@ -394,10 +411,139 @@ has "/run/user/1000/bus: systemctl --user restart humanitld.service" "TMPDIR is 
 leftover=$(find "$work/tmp" -type f | wc -l)
 [[ "$leftover" -eq 0 ]] || fail "postinst left $leftover temporary file(s) behind"
 
+# 9. Das AppArmor-Profil (GitHub #343).
+profile="$state/apparmor.d/humanitl"
+restricted() {
+  reset_state
+  mkdir -p "$state/apparmor.d/abi" "$state/apparmor.d/disable"
+  : >"$state/apparmor.d/abi/4.0"
+  echo 1 >"$state/switch"
+  echo "version one" >"$state/shipped"
+}
+kept() {
+  [[ "$(cat "$profile" 2>/dev/null)" == "$1" ]] || fail "$2: the profile is '$(cat "$profile" 2>&1)'"
+}
+
+# Ohne Schalter, ohne die Sprache 4.0 oder mit einem Parser, der die Datei
+# ablehnt, bleibt /etc unberuehrt.
+for missing in switch apparmor.d/abi/4.0; do
+  restricted
+  rm "$state/$missing"
+  run postinst configure
+  [[ ! -e "$profile" ]] || fail "without $missing no profile is installed"
+  lacks "apparmor_parser" "without $missing"
+done
+restricted
+: >"$state/aa-rejects"
+run postinst configure
+[[ "$rc" -eq 0 && ! -e "$profile" ]] || fail "a rejected profile is not installed (exit $rc)"
+
+# Installieren, vor dem Neustart des Dienstes geladen; entfernen.
+restricted
+echo "1000 alice" >"$state/users"
+: >"$state/manager-1000"
+run postinst configure
+kept "version one" "installed"
+has "apparmor_parser -r -T -W $profile" "the profile is loaded"
+[[ "$(line_of "apparmor_parser -r")" -lt "$(line_of "daemon-reload")" ]] \
+  || fail "the profile is loaded before any service restarts"
+# Ein Update ersetzt die unveraenderte Fassung.
+echo "version two" >"$state/shipped"
+run postinst configure 0.11.0
+kept "version two" "an unchanged profile follows the package"
+run postrm upgrade 0.12.0
+kept "version two" "an upgrade removes nothing"
+run postrm remove
+has "apparmor_parser -R" "remove unloads the profile"
+[[ ! -e "$profile" && ! -e "$state/lib" ]] || fail "remove leaves the profile or its record behind"
+
+# Eine geaenderte Fassung bleibt bei Update und remove, purge raeumt sie weg.
+restricted
+run postinst configure
+echo "mine" >"$profile"
+echo "version two" >"$state/shipped"
+run postinst configure 0.11.0
+kept "mine" "a changed profile survives an update"
+said "was changed and stays as it is" "a changed profile"
+run postrm remove
+kept "mine" "a changed profile survives remove"
+run postrm purge
+[[ ! -e "$profile" && ! -e "$state/lib" ]] || fail "purge leaves the profile or its record behind"
+
+# Eine geloeschte bleibt geloescht, eine abgeschaltete wird nicht geladen, und
+# ein Fehler beim Laden bricht nichts ab.
+restricted
+run postinst configure
+rm "$profile"
+run postinst configure 0.11.0
+[[ ! -e "$profile" ]] || fail "a deleted profile comes back"
+restricted
+ln -s "$profile" "$state/apparmor.d/disable/humanitl"
+run postinst configure
+lacks "apparmor_parser -r" "a disabled profile is not loaded"
+run postrm remove
+[[ -L "$state/apparmor.d/disable/humanitl" ]] || fail "remove takes the choice to disable the profile"
+run postrm purge
+[[ ! -L "$state/apparmor.d/disable/humanitl" ]] || fail "purge after remove leaves the disable link"
+# Laesst sich das Profil nicht schreiben, gibt es auch keine Kopie: Sie hiesse
+# beim naechsten Mal, ein Mensch haette es geloescht.
+restricted
+mkdir "$profile.dpkg-new"
+run postinst configure
+[[ "$rc" -eq 0 && ! -e "$profile" && ! -e "$state/lib/profile" ]] \
+  || fail "a profile that could not be written leaves a record (exit $rc)"
+said "could not be written" "a profile that could not be written"
+rmdir "$profile.dpkg-new"
+run postinst configure 0.11.0
+kept "version one" "the next installation writes it"
+restricted
+: >"$state/aa-load-fails"
+run postinst configure
+[[ "$rc" -eq 0 ]] || fail "a profile that does not load fails the installation (exit $rc)"
+said "could not be loaded" "a profile that does not load"
+# In einem chroot gehoert der Kernel dem Wirt.
+restricted
+: >"$state/chroot"
+run postinst configure
+kept "version one" "in a chroot the file is installed"
+lacks "apparmor_parser -r" "in a chroot nothing is loaded"
+
+# 10. Der Generator (GitHub #343): derselbe Text, nur die beiden Pfade zeigen
+#     hierher.
+units="$work/units"
+sed -e "s|^switch=.*|switch=$state/switch|" -e "s|^addition=.*|addition=$state/addition|" \
+  "$here/../systemd/user-generator.sh" >"$work/generator"
+generate() {
+  rm -rf "$units"
+  mkdir -p "$units"
+  env -i PATH=/nonexistent /bin/sh "$work/generator" "$@" >"$state/out" 2>&1 \
+    || fail "the generator exits with $? ($*)"
+  [[ ! -s "$state/out" ]] || fail "the generator prints: $(cat "$state/out")"
+}
+dropin="$units/humanitld.service.d/zz-humanitl-restricted-userns.conf"
+reset_state
+: >"$state/addition"
+echo 1 >"$state/switch"
+generate "$units" "$units" "$units"
+[[ "$(readlink "$dropin")" == "$state/addition" ]] || fail "under the restriction the addition is there"
+generate
+generate "$state/addition"
+echo 0 >"$state/switch"
+generate "$units"
+[[ -z "$(ls -A "$units")" ]] || fail "without the restriction nothing is added"
+rm "$state/switch"
+generate "$units"
+[[ -z "$(ls -A "$units")" ]] || fail "without the switch nothing is added"
+echo 1 >"$state/switch"
+rm "$state/addition"
+generate "$units"
+[[ -z "$(ls -A "$units")" ]] || fail "without the file nothing is added"
+
 # --- shellcheck --------------------------------------------------------------
 
 if command -v shellcheck >/dev/null 2>&1; then
   shellcheck -s sh "$scripts/postinst" "$scripts/postrm" || fail "shellcheck found problems"
+  shellcheck "$here/../systemd/user-generator.sh" || fail "shellcheck found problems in the generator"
   shellcheck "$here/maintscripts.sh" "$0" || fail "shellcheck found problems in the tooling"
 else
   echo "note: shellcheck is not installed; skipped (CI runs it)"

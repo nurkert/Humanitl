@@ -1,6 +1,6 @@
 ---
 source: INSTALL.md
-source-sha256: b99d75439862eb0795f5c419036fc66f792ccabced590d76026a8b841c044a47
+source-sha256: 28a7ea5bb9b73b74550b48c9de165bbb4b6c0f0b9b43f42596cf4c655f9c42db
 lang: de
 ---
 # Installation: Notizen für Maintainer
@@ -99,6 +99,14 @@ Menü und Icon-Cache aktualisieren die Trigger von `desktop-file-utils` und
   Nutzer läuft unter einem `timeout` auf der Root-Seite, vom Terminal gelöst, und eine
   `policy-rc.d`, die 101 liefert, verbietet den Neustart.
 - `postrm` führt dasselbe `daemon-reload` nach `remove` und `purge` aus.
+- Davor installiert `postinst` das AppArmor-Profil, wo der Kernel den Schalter der
+  Einschränkung von Ubuntu hat und AppArmor die Regel `userns` kennt (GitHub #343): von
+  `/usr/share/humanitl/apparmor/humanitl` nach `/etc/apparmor.d/humanitl`, mit
+  `apparmor_parser -Q` geprüft und dann geladen. Es ist kein conffile, weil dpkg es dann auch
+  unter Debian 12 ablegte, dessen AppArmor es bei jedem Start ablehnt. Es gelten trotzdem die
+  Regeln eines conffiles: Eine geänderte Datei bleibt, eine gelöschte bleibt gelöscht, `remove`
+  löscht eine unveränderte, `purge` löscht beide. `/var/lib/humanitl/apparmor-profile` ist die
+  Kopie, mit der verglichen wird.
 
 Keines von beiden lässt die Installation je scheitern. Was nicht geklappt hat, steht im
 Journal (`journalctl -t humanitl`) und in der Ausgabe von apt, mit dem Befehl, den man von
@@ -183,6 +191,27 @@ dem `systemd-analyze` es kann, erneut und hält beide bei 4,0 oder darunter.
 | `ProtectKernelModules=yes` | Legt im Mount-Namensraum des Hintergrunddienstes ein nur lesbares tmpfs über `/usr/lib/modules`. bubblewrap bindet `/usr` rekursiv und nimmt diese Einhängung mit in die Sandbox, wo der Shim sie als Einhängung außerhalb des Plans ablehnt (`SANDBOX_049`): Mit Humanitl 0.4.0 startete keine Session über den Hintergrunddienst. Die Stufe „Eigener Kernel" verlor dazu die Module ihres Gastkernels (`SANDBOX_045`). Ein Benutzerdienst hat kein `CAP_SYS_MODULE` und lädt ohnehin kein Modul; die Aufrufe dafür bleiben gefiltert (`SystemCallFilter=~@module`). Exposure 3.7 vorher, 3.8 ohne die Zeile (HUM-529). |
 | `PrivateNetwork`, `IPAddressDeny` | Der Proxy muss das Ziel erreichen, das ein Mensch freigibt. |
 
+### Ubuntu mit eingeschränkten User-Namespaces
+
+Wo `kernel.apparmor_restrict_unprivileged_userns` auf 1 steht, kann der Dienstverwalter eines
+Nutzers den User-Namespace nicht anlegen, den neun dieser Zeilen brauchen. Jede Zeile wurde am
+2026-12-22 einzeln auf Ubuntu 24.04 gemessen (Kernel 6.8, systemd 255): Die Unit endet mit
+`218/CAPABILITIES`, oder der Hintergrunddienst läuft ohne das Recht, eine Sandbox zu starten.
+Das Drop-in `packaging/systemd/humanitld-restricted-userns.conf` nimmt genau diese zurück:
+`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem`, `ReadWritePaths`,
+`ProtectClock`, `ProtectControlGroups` und `CapabilityBoundingSet`. Alles andere aus der Tabelle
+oben bleibt.
+
+Die Unit-Datei des Pakets ist überall dieselbe. Der Nutzer-Generator
+`/usr/lib/systemd/user-generators/humanitl` fügt das Drop-in beim Anmelden und bei jedem
+`daemon-reload` hinzu, solange der Schalter auf 1 steht, und sonst nichts. Ein eigenes Drop-in
+namens `zz-humanitl-restricted-userns.conf` ersetzt es. `humanitl daemon install` aus Archiv und
+AppImage hängt denselben Text an die Unit, die es schreibt; ändert sich der Schalter, führe es
+noch einmal aus. Passen beide nicht zusammen, sagt es `humanitl doctor` (`DOCTOR_016`).
+
+`packaging/deb/check-restricted-userns.sh` beweist Paket, Dienst und Session mit eingeschalteter
+Einschränkung in der CI.
+
 ### Projekte außerhalb von `$HOME`
 
 Unter `ProtectSystem=strict` ist ein Projekt außerhalb des Home-Verzeichnisses, zum Beispiel
@@ -195,6 +224,11 @@ systemctl --user edit humanitld.service
 # ReadWritePaths=/srv/demo-project
 systemctl --user restart humanitld.service
 ```
+
+**Nicht auf
+[Ubuntu mit eingeschränkten User-Namespaces](#ubuntu-with-restricted-user-namespaces).** Dort ist
+das Projekt ohne dieses Drop-in beschreibbar; mit ihm verlangt der Dienst einen Namespace, den er
+nicht bekommt, endet mit `218/CAPABILITIES` und startet nicht.
 
 Ein Projekt unter `/tmp` ist für den Hintergrunddienst wegen `PrivateTmp` unsichtbar.
 
