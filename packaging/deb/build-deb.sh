@@ -190,12 +190,22 @@ bwrap_min="$(sed -n 's/^pub const MIN_BWRAP_VERSION: Version = Version(\([0-9]*\
 # libegl1 und libgles2: Flutters Engine laedt libEGL.so.1 und libGLESv2.so.2
 # ueber libepoxy mit dlopen. Das sieht weder ldd noch dpkg-shlibdeps; ohne
 # die beiden bricht `humanitl-app` beim Start mit "Couldn't open libEGL.so.1"
-# ab. `check-install.sh` startet die Anwendung deshalb einmal unter Xvfb.
-depends="$shlibs, bubblewrap (>= $bwrap_min), libegl1, libgles2"
+# ab. Dasselbe gilt fuer libGL.so.1 oder libOpenGL.so.0, die libepoxy beim
+# Start ebenfalls sucht ("Couldn't open libGL.so.1 or libOpenGL.so.0",
+# GitHub #328). Verlangt ist libgl1 und nicht die Alternative mit
+# libopengl0: Am 2026-12-23 in der VM gemessen, zeichnet die Anwendung mit
+# libopengl0 allein unter Wayland, unter X11 aber nur ein schwarzes Fenster
+# ("No GL implementation is available"), weil GTK dort GLX aus libGL.so.1
+# braucht; mit libgl1 allein zeichnet sie unter beiden. `check-install.sh`
+# startet die Anwendung einmal unter Xvfb, nur mit dem, was das Paket verlangt.
+depends="$shlibs, bubblewrap (>= $bwrap_min), libegl1, libgles2, libgl1"
 
 installed_size="$(du -sk --apparent-size --exclude=DEBIAN "$pkg" | cut -f1)"
+# `|` trennt in Depends Alternativen und ist zugleich der Trenner der
+# sed-Ausdruecke; er und `&` und `\` stehen deshalb maskiert in der Ersetzung.
+depends_sed="$(sed 's/[|&\\]/\\&/g' <<<"$depends")"
 sed -e "s|@VERSION@|$version|" -e "s|@INSTALLED_SIZE@|$installed_size|" \
-  -e "s|@DEPENDS@|$depends|" "$here/control.in" >"$pkg/DEBIAN/control"
+  -e "s|@DEPENDS@|$depends_sed|" "$here/control.in" >"$pkg/DEBIAN/control"
 (cd "$pkg" && find usr -type f -print0 | sort -z | xargs -0 md5sum) >"$pkg/DEBIAN/md5sums"
 chmod 0644 "$pkg/DEBIAN/control" "$pkg/DEBIAN/md5sums"
 # `postinst` und `postrm` (HUM-284); `maintscripts.sh` setzt sie mit 0755.

@@ -129,11 +129,60 @@ echo "== the app starts"
 #    wuerde sonst ebenfalls mit 124 enden. Harmlose Zeilen, die GTK, GIO und
 #    AT-SPI in einem Container ohne D-Bus schreiben ("Failed to load module",
 #    "Failed to connect to bus"), zaehlen nicht.
+#
+# Nur mit dem, was das Paket verlangt (GitHub #328): xvfb zieht libgl1 nach,
+# und damit faende die Anwendung libGL.so.1 auch dann, wenn das Paket keine
+# der Bibliotheken verlangt, die sie mit dlopen laedt. Solange die Anwendung
+# laeuft, liegen deshalb deren Dateien beiseite, wenn ihr Paket nicht zur
+# Abhaengigkeitshuelle von humanitl gehoert. Xvfb hat libGL.so.1 da schon
+# geladen; die Anwendung startet erst danach.
 smoke_dir="$(mktemp -d)"
 chown smoke "$smoke_dir"
+closure="$(apt-cache depends --recurse --installed --no-recommends --no-suggests --no-conflicts \
+  --no-breaks --no-replaces --no-enhances humanitl 2>/dev/null | grep -v '^ ' | sed 's/:.*//' | sort -u)"
+hidden=()
+restore_libs() {
+  local f
+  for f in "${hidden[@]}"; do mv -f "$f.hidden-by-check" "$f"; done
+  hidden=()
+}
+trap restore_libs EXIT
+# Kann das Beiseitelegen nicht gelingen (eine Bibliothek ohne Paket, ein
+# `mv`, das scheitert), ist der Start nichts wert: Er faende sie trotzdem.
+# Dann sagt die Funktion es und gibt 1 zurueck.
+hide_unrequired_libs() {
+  local soname path owner f
+  for soname in libGL.so.1 libOpenGL.so.0 libEGL.so.1 libGLESv2.so.2; do
+    path="$(ldconfig -p | awk -v s="$soname" '$1 == s && /x86-64/ { print $NF; exit }')"
+    [[ -n "$path" ]] || continue
+    owner="$(dpkg -S "*/$(basename "$(readlink -f "$path")")" 2>/dev/null | head -n 1 | sed 's/[:,].*//')"
+    if [[ -z "$owner" ]]; then
+      echo "error: $path ($soname) belongs to no package; the start cannot be checked without it" >&2
+      return 1
+    fi
+    grep -qxF "$owner" <<<"$closure" && continue
+    for f in "$path" "$(readlink -f "$path")"; do
+      [[ -e "$f" && ! -e "$f.hidden-by-check" ]] || continue
+      if ! mv "$f" "$f.hidden-by-check"; then
+        echo "error: could not set $f aside" >&2
+        return 1
+      fi
+      hidden+=("$f")
+    done
+    echo "set aside while the app runs: $soname of $owner, which humanitl does not ask for"
+  done
+}
 set +e
 # shellcheck disable=SC2016 # Das innere Skript expandiert selbst, mit $1.
 runuser -u smoke -- timeout 90 xvfb-run -a -s '-screen 0 1600x1000x24' sh -c '
+  # Erst wenn die Bibliotheken beiseite liegen (Datei libs.ready); ohne
+  # sie startet nichts.
+  n=0
+  while [ ! -e "$1/libs.ready" ] && [ ! -e "$1/libs.failed" ] && [ "$n" -lt 30 ]; do
+    sleep 1
+    n=$((n + 1))
+  done
+  [ -e "$1/libs.ready" ] || exit 3
   timeout 20 humanitl-app >"$1/app.log" 2>&1 &
   app=$!
   # Lebt der Prozess wirklich? `kill -0` genuegt nicht: Ist `timeout`
@@ -167,9 +216,25 @@ runuser -u smoke -- timeout 90 xvfb-run -a -s '-screen 0 1600x1000x24' sh -c '
   xwininfo -root -tree >"$1/windows.txt" 2>&1
   wait "$app"
   echo "$?" >"$1/app.rc"
-' smoke "$smoke_dir" >"$smoke_dir/xvfb-run.log" 2>&1
+' smoke "$smoke_dir" >"$smoke_dir/xvfb-run.log" 2>&1 &
+runner=$!
+for _ in $(seq 30); do
+  pgrep -u smoke -x Xvfb >/dev/null && break
+  sleep 1
+done
+hide_failed=0
+if hide_unrequired_libs; then
+  touch "$smoke_dir/libs.ready"
+else
+  hide_failed=1
+  touch "$smoke_dir/libs.failed"
+fi
+wait "$runner"
 outer=$?
+restore_libs
 set -e
+[[ "$hide_failed" -eq 0 ]] \
+  || { echo "error: the app start was not checked, because nothing could be set aside (above)" >&2; exit 1; }
 app_rc="$(cat "$smoke_dir/app.rc" 2>/dev/null || echo none)"
 echo "window polling ended after $(cat "$smoke_dir/poll.seconds" 2>/dev/null || echo '?') s"
 echo "--- output of humanitl-app (last 15 lines)"
@@ -193,7 +258,11 @@ if ! grep -q "Using the Impeller rendering backend" "$smoke_dir/app.log" 2>/dev/
   echo "error: the engine never reported its rendering backend" >&2
   start_failed=1
 fi
-if grep -Ei "Unhandled exception|FlutterError|error while loading shared libraries|Couldn't open" "$smoke_dir/app.log" >&2; then
+# Unter Xvfb (GLX) stirbt die Anwendung ohne libGL.so.1 nicht, sie meldet
+# nur "Failed to create OpenGL context: No GL implementation is available";
+# unter Wayland bricht sie mit "Couldn't open libGL.so.1 or libOpenGL.so.0"
+# ab (GitHub #328, gemessen 2026-12-23).
+if grep -Ei "Unhandled exception|FlutterError|error while loading shared libraries|Couldn't open|No GL implementation" "$smoke_dir/app.log" >&2; then
   echo "error: humanitl-app reported a startup error (lines above)" >&2
   start_failed=1
 fi

@@ -181,6 +181,13 @@ section here and list their commits instead.
   login opencode`. With a model server configured it ended about five seconds
   after the start with "Unexpected server error", because Humanitl's model
   catalog did not contain the provider of the stored login (#304).
+- The desktop app starts on a system that has no OpenGL library besides EGL.
+  It stopped with "Couldn't open libGL.so.1 or libOpenGL.so.0", because the
+  packages did not ask for that library: the `.deb` now asks for `libgl1`,
+  the `.rpm` for `libGL.so.1`. `libopengl0` alone is not enough, because on
+  X11 the window stays black without `libGL.so.1`. The install check of the
+  `.deb` starts the app with only what the package asks for, and the one of
+  the `.rpm` checks the requirement (#328).
 
 ## [0.10.0] - 2026-12-22
 

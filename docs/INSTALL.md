@@ -298,7 +298,8 @@ SHA-256 sums before running them.
 `Depends` of the `.deb` is derived, not written by hand: `dpkg-shlibdeps` reads
 the libraries of the built programs, and `build-deb.sh` adds
 `bubblewrap (>= MIN_BWRAP_VERSION)` from `daemon/crates/sandbox/src/bwrap.rs`,
-`libegl1` and `libgles2`. The packages are built on Ubuntu 24.04, so the
+`libegl1`, `libgles2` and `libgl1`, the libraries the app loads with dlopen at
+its start. The packages are built on Ubuntu 24.04, so the
 derived library versions are those of that system.
 
 The PNG icons under `packaging/deb/icons/` are rendered from

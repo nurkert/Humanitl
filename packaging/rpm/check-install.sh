@@ -72,6 +72,16 @@ installed="$(rpm -q --qf '%{VERSION}-%{RELEASE}' humanitl)"
 [[ "$installed" == "$version-1" ]] \
   || { echo "error: installed humanitl is $installed, expected $version-1" >&2; exit 1; }
 
+# Die Bibliothek, die libepoxy beim Start sucht und GTK unter X11 fuer GLX
+# braucht (GitHub #328): libGL.so.1, verlangt, weil libglvnd-egl sie nicht
+# mitbringt.
+echo "== OpenGL requirement"
+# Ohne `-q`: grep liest bis zum Ende, sonst scheiterte `rpm` unter pipefail
+# an der geschlossenen Pipe.
+rpm -q --requires humanitl | grep -xF 'libGL.so.1()(64bit)' >/dev/null \
+  || { echo "error: the package does not require libGL.so.1()(64bit)" >&2; rpm -q --requires humanitl >&2; exit 1; }
+echo "ok: libGL.so.1()(64bit)"
+
 echo "== files of the package"
 rpm -ql humanitl | sort >/tmp/owned.txt
 wc -l </tmp/owned.txt
@@ -184,7 +194,9 @@ if ! grep -q "Using the Impeller rendering backend" "$smoke_dir/app.log" 2>/dev/
   echo "error: the engine never reported its rendering backend" >&2
   start_failed=1
 fi
-if grep -Ei "Unhandled exception|FlutterError|error while loading shared libraries|Couldn't open" "$smoke_dir/app.log" >&2; then
+# "No GL implementation" wie im .deb: Unter Xvfb meldet die Anwendung ohne
+# libGL.so.1 nur diese Warnung und stirbt nicht (GitHub #328).
+if grep -Ei "Unhandled exception|FlutterError|error while loading shared libraries|Couldn't open|No GL implementation" "$smoke_dir/app.log" >&2; then
   echo "error: humanitl-app reported a startup error (lines above)" >&2
   start_failed=1
 fi

@@ -134,8 +134,9 @@ x86_64-Runner ist das nicht nötig.
 `depends` stammt aus den NEEDED-Einträgen der Programme und des Bundles,
 übersetzt in Arch-Pakete: `glibc>=2.39 libgcc libstdc++ zlib gtk3 glib2 pango harfbuzz
 cairo gdk-pixbuf2 at-spi2-core libepoxy fontconfig`. Dazu `libglvnd`, weil die
-Flutter-Engine `libEGL.so.1` und `libGLESv2.so.2` mit dlopen lädt (wie
-`libegl1, libgles2` im .deb), und `bubblewrap>=<MIN_BWRAP_VERSION>`, das der
+Flutter-Engine `libEGL.so.1` und `libGLESv2.so.2` mit dlopen lädt und libepoxy
+beim Start `libGL.so.1` sucht, die GTK unter X11 auch für GLX braucht (wie
+`libegl1, libgles2, libgl1` im .deb), und `bubblewrap>=<MIN_BWRAP_VERSION>`, das der
 Daemon startet. `at-spi2-core` liefert auf heutigem Arch `libatk-1.0.so`.
 
 glibc 2.39 ist die Untergrenze, weil die Programme auf Ubuntu 24.04 gebaut
