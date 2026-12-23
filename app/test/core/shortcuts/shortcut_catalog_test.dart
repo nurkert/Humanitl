@@ -96,6 +96,8 @@ const Map<String, String> keyHandlerAllowlist = <String, String>{
       'list navigation, read from the catalogue',
   'lib/features/settings/widgets/servers/server_list.dart':
       'list navigation, read from the catalogue',
+  'lib/core/ui/path_dialog/path_dialog.dart':
+      'the keys of the path field, read from the catalogue',
   'lib/features/settings/categories/models_category.dart':
       'Esc from the detail back to the list, read from the catalogue',
   'lib/features/settings/settings_panel.dart':

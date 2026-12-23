@@ -74,6 +74,9 @@ enum ShortcutScope {
   /// Die Befehlspalette.
   palette,
 
+  /// Der eigene Dialog für Ordner und Dateien (GitHub #319).
+  pathDialog,
+
   /// Die Bildschirme des ersten Starts (GitHub #190).
   onboarding,
 
@@ -92,6 +95,7 @@ enum ShortcutScope {
     ShortcutScope.settings => l10n.shortcutScopeSettings,
     ShortcutScope.lists => l10n.shortcutScopeLists,
     ShortcutScope.palette => l10n.shortcutScopePalette,
+    ShortcutScope.pathDialog => l10n.shortcutScopePathDialog,
     ShortcutScope.onboarding => l10n.shortcutScopeOnboarding,
     ShortcutScope.controls => l10n.shortcutScopeControls,
   };
@@ -512,6 +516,32 @@ enum AppShortcut {
     SingleActivator(LogicalKeyboardKey.escape),
   ]),
 
+  // --- Dialog für Ordner und Dateien (GitHub #319) --------------------------
+  //
+  // Der Dialog liest diese Tasten in einem eigenen `onKeyEvent`, solange das
+  // Feld den Fokus hat ([matches]); `Esc` schließt ihn wie jedes Modal.
+
+  /// `↓`: die nächste Zeile der Vorschläge.
+  pathNext(ShortcutScope.pathDialog, <ShortcutActivator>[
+    SingleActivator(LogicalKeyboardKey.arrowDown),
+  ]),
+
+  /// `↑`.
+  pathPrevious(ShortcutScope.pathDialog, <ShortcutActivator>[
+    SingleActivator(LogicalKeyboardKey.arrowUp),
+  ]),
+
+  /// `Tab`: ergänzt den Pfad; ist nichts zu ergänzen, geht der Fokus weiter.
+  pathComplete(ShortcutScope.pathDialog, <ShortcutActivator>[
+    SingleActivator(LogicalKeyboardKey.tab),
+  ]),
+
+  /// `Enter`: öffnet die markierte Zeile, ohne Markierung nimmt es den Pfad.
+  pathUse(ShortcutScope.pathDialog, <ShortcutActivator>[
+    SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false),
+    SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false),
+  ]),
+
   // --- Dialoge und Bedienelemente -------------------------------------------
 
   /// `Esc` im Notizfeld, im Dialog der Gruppenentscheidung, in der Pille der
@@ -652,6 +682,10 @@ enum AppShortcut {
     AppShortcut.palettePrevious => l10n.shortcutPalettePrevious,
     AppShortcut.paletteRun => l10n.shortcutPaletteRun,
     AppShortcut.paletteClose => l10n.shortcutPaletteClose,
+    AppShortcut.pathNext => l10n.shortcutPathNext,
+    AppShortcut.pathPrevious => l10n.shortcutPathPrevious,
+    AppShortcut.pathComplete => l10n.shortcutPathComplete,
+    AppShortcut.pathUse => l10n.shortcutPathUse,
     AppShortcut.closeLayer => l10n.shortcutCloseLayer,
     AppShortcut.dividerBack => l10n.shortcutDividerBack,
     AppShortcut.dividerForward => l10n.shortcutDividerForward,

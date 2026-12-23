@@ -458,8 +458,9 @@ void main() {
       ],
       creatorVersion: '0.0.0-test',
     );
-    final List<String> written = await const FilePickerExportTarget()
-        .writeBeside(result, '${dir.path}/command.sh');
+    final List<String> written = await DialogExportTarget(
+      ({required String fileName, required String dialogTitle}) async => null,
+    ).writeBeside(result, '${dir.path}/command.sh');
 
     expect(written, hasLength(2));
     expect(written.first, '${dir.path}/command.sh');
@@ -659,7 +660,7 @@ void main() {
     addTearDown(container.dispose);
     expect(
       container.read(historyExportTargetProvider),
-      isA<FilePickerExportTarget>(),
+      isA<DialogExportTarget>(),
     );
   });
 

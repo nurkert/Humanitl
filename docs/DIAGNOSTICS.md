@@ -1620,7 +1620,7 @@ No room for the tray icon
 
 The folder dialog did not open
 
-**Auslöser.** Die Arbeitsumgebung konnte den Dialog zur Wahl des Projektordners nicht öffnen; der Grund des Portals steht im Text.
+**Auslöser.** Die Wahl des Projektordners brach mit einem Fehler ab, der im Text steht. Eine Arbeitsumgebung ohne Ordnerdialog oder eine, die nicht antwortet, löst das nicht aus: Dann öffnet die App ihren eigenen Dialog.
 
 **Fix.** `CopyCommand` mit `humanitl run`, im Projektordner auszuführen.
 

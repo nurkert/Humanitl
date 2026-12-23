@@ -21,7 +21,7 @@ import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/connection.dart';
 import '../../../core/ipc/daemon_client.dart';
 import '../../../core/ui/shell_command.dart';
-import '../../../core/ui/work_dir_picker.dart';
+import '../../../core/ui/path_dialog/path_chooser.dart';
 
 /// Der Kopf der Kette: Nummer, Hash, Zahl der Records und der Anker.
 ///
@@ -325,7 +325,8 @@ typedef AuditFolderChooser = Future<String?> Function({
   required String dialogTitle,
 });
 
-/// Der Ordner-Dialog des Schreibtischs.
+/// Der Ordner-Dialog des Schreibtischs, oder der eigene der Anwendung, wo der
+/// Schreibtisch keinen hat (#319).
 ///
 /// Gefragt wird nach einem **Ordner**, nicht nach einer Datei. Der
 /// Speichern-Dialog von `file_picker` verlangt Bytes und legt die Datei selbst
@@ -340,8 +341,9 @@ typedef AuditFolderChooser = Future<String?> Function({
 final Provider<AuditFolderChooser> auditFolderChooserProvider =
     Provider<AuditFolderChooser>(
       (Ref ref) =>
-          ({required String dialogTitle}) =>
-              chooseDirectory(dialogTitle: dialogTitle),
+          ({required String dialogTitle}) => ref
+              .read(pathDialogsProvider.notifier)
+              .choose(PathQuestion(PathKind.folder, title: dialogTitle)),
     );
 
 /// Ob unter einem Pfad schon etwas liegt. Ersetzbar in Tests.

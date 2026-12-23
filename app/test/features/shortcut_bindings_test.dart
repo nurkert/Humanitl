@@ -11,14 +11,18 @@
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/shortcuts/shortcut_catalog.dart';
 import 'package:humanitl/core/ui/h_resizable_panes.dart';
 import 'package:humanitl/core/ui/isolation_level_cards.dart';
+import 'package:humanitl/core/ui/path_dialog/path_chooser.dart';
+import 'package:humanitl/core/ui/path_dialog/path_question.dart';
 import 'package:humanitl/features/intercept/widgets/note_field.dart';
 
+import '../core/ui/path_dialog/harness.dart';
 import '../goldens/support/golden_variants.dart';
 import '../harness/app_harness.dart';
 import '../harness/shortcut_press.dart';
@@ -111,6 +115,47 @@ Future<void> inPalette(WidgetTester tester) async {
   await pressCtrl(tester, LogicalKeyboardKey.keyK);
   await tester.pumpAndSettle();
 }
+
+/// Der eigene Dialog für Ordner, das Feld mit dem Fokus und [typed] darin.
+Future<void> Function(WidgetTester) inPathDialog(String typed) =>
+    (WidgetTester tester) async {
+      final ProviderContainer container = await pumpHost(
+        tester,
+        FakeDesktop()..atOnce = const PathUnavailable(PathGap.noDialog),
+      );
+      container
+          .read(pathDialogsProvider.notifier)
+          .choose(const PathQuestion(PathKind.project))
+          .ignore();
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), typed);
+      await tester.pumpAndSettle();
+    };
+
+/// Die markierte Zeile des Dialogs: der Pfad, den sie einträgt.
+String markedPath(WidgetTester tester) {
+  final Finder rows = find.byWidgetPredicate(
+    (Widget w) =>
+        w.key is ValueKey<String> &&
+        (w.key! as ValueKey<String>).value.startsWith('path-choice-'),
+  );
+  final Element marked = rows.evaluate().singleWhere(
+    (Element row) => find
+        .descendant(
+          of: find.byWidget(row.widget),
+          matching: find.byWidgetPredicate(
+            (Widget w) => w is Semantics && (w.properties.selected ?? false),
+          ),
+        )
+        .evaluate()
+        .isNotEmpty,
+  );
+  return (marked.widget.key! as ValueKey<String>).value.substring(12);
+}
+
+/// Was im Feld des Dialogs steht.
+String pathTyped(WidgetTester tester) =>
+    tester.widget<EditableText>(find.byType(EditableText)).controller.text;
 
 Future<void> inNoteField(WidgetTester tester) async {
   await tester.pumpWidget(
@@ -276,6 +321,36 @@ void main() {
               (WidgetTester t) =>
                   expect(find.byKey(const Key('palette-input')), findsNothing),
             ),
+          ],
+        },
+        ShortcutScope.pathDialog: <AppShortcut, List<Case>>{
+          AppShortcut.pathNext: <Case>[
+            at(
+              inPathDialog('~/projects/'),
+              (WidgetTester t) =>
+                  expect(markedPath(t), '~/projects/analytical-engine/'),
+            ),
+          ],
+          AppShortcut.pathPrevious: <Case>[
+            at(
+              inPathDialog('~/projects/'),
+              (WidgetTester t) =>
+                  expect(markedPath(t), '~/projects/bernoulli/'),
+            ),
+          ],
+          AppShortcut.pathComplete: <Case>[
+            at(
+              inPathDialog('~/projects/b'),
+              (WidgetTester t) => expect(pathTyped(t), '~/projects/bernoulli/'),
+            ),
+          ],
+          AppShortcut.pathUse: <Case>[
+            for (int i = 0; i < 2; i++)
+              at(
+                inPathDialog('~/projects/bernoulli'),
+                (WidgetTester t) =>
+                    expect(find.byKey(const Key('path-dialog')), findsNothing),
+              ),
           ],
         },
         ShortcutScope.controls: <AppShortcut, List<Case>>{

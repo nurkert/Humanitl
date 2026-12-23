@@ -21,42 +21,28 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/domain.dart';
 import '../ipc/client_diagnostics.dart';
 import 'hover_label.dart';
+import 'path_dialog/path_chooser.dart';
 import 'ui.dart';
 
-/// Asks the desktop for a directory. Replaced in tests.
+/// Asks for a project folder; null when the person cancelled. Replaced in
+/// tests.
 typedef DirectoryChooser = Future<String?> Function();
 
-/// The chooser the picker uses. `file_picker` speaks to the XDG desktop
-/// portal on Linux; a widget test has no portal, so the test overrides this
-/// provider instead of the whole picker.
+/// The chooser of every place that picks a project folder: the dialog of the
+/// desktop, and the application's own where that has none (#319).
 final Provider<DirectoryChooser> directoryChooserProvider =
-    Provider<DirectoryChooser>((Ref ref) => chooseDirectory);
-
-/// The folder dialog of the system.
-///
-/// On macOS the Runner opens it (HUM-379): `file_picker` never allows new
-/// folders there, and a project often starts as one. The XDG portal on Linux
-/// offers them by itself.
-Future<String?> chooseDirectory({String? dialogTitle}) {
-  if (defaultTargetPlatform == TargetPlatform.macOS) {
-    return folderChannel.invokeMethod<String>('chooseFolder', <String, Object?>{
-      'title': dialogTitle,
-    });
-  }
-  return FilePicker.getDirectoryPath(dialogTitle: dialogTitle);
-}
-
-/// The channel to the folder dialog of the Runner.
-const MethodChannel folderChannel = MethodChannel('humanitl/folder');
+    Provider<DirectoryChooser>(
+      (Ref ref) =>
+          () => ref
+              .read(pathDialogsProvider.notifier)
+              .choose(const PathQuestion(PathKind.project)),
+    );
 
 /// What went wrong the last time the folder dialog was asked for, or null.
 ///
@@ -315,13 +301,20 @@ class WorkDirPicker extends ConsumerWidget {
 /// beside it would be a second place where a cancelled dialog could be read
 /// differently.
 ///
-/// A dialog that throws instead of answering -- no desktop portal, a portal
-/// that fails -- lands in [folderDialogFailureProvider], and the screen shows
-/// it with the command line as the way around (`UI_003`).
-Future<void> chooseWorkDir(
+/// A desktop without a dialog is no failure: the application shows its own
+/// (#319). Whatever throws all the same lands in
+/// [folderDialogFailureProvider], and the screen shows it with the command
+/// line as the way around (`UI_003`).
+///
+/// False when a question for a path is open already: this call then asked
+/// nothing, and its end says nothing about the answer.
+Future<bool> chooseWorkDir(
   WidgetRef ref,
   void Function(String workDir) onPick,
 ) async {
+  if (ref.read(pathDialogsProvider.notifier).isAsking) {
+    return false;
+  }
   final DirectoryChooser chooser = ref.read(directoryChooserProvider);
   // Vor dem `await` gelesen: Nach dem Dialog kann das Widget, das gefragt
   // hat, schon fort sein, und ein `ref` danach wirft.
@@ -333,13 +326,14 @@ Future<void> chooseWorkDir(
     chosen = await chooser();
   } on Object catch (error) {
     failure.failed(error);
-    return;
+    return true;
   }
   // Under a Wayland portal a cancelled dialog answers null. That is an
   // answer, not a failure: nothing changes and nothing is reported
   // (HUM-040 Fallstricke).
   if (chosen == null || chosen.isEmpty) {
-    return;
+    return true;
   }
   onPick(chosen);
+  return true;
 }

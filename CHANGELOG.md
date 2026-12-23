@@ -148,6 +148,15 @@ section here and list their commits instead.
   while your settings ask for "Own kernel". Under the installed
   background service the level cannot start yet, and Humanitl now says so
   before you choose it (#321).
+- Choosing a folder or a file always works. Where your desktop has no dialog
+  for it, or the dialog does not answer, Humanitl shows its own within a few
+  seconds: type a path with completion, or pick the start folder, a recent
+  project or your home folder, with the keyboard alone if you like. One
+  sentence names the package that adds the desktop's dialog. A desktop dialog
+  that is already open is never replaced. This holds for the project folder,
+  the audit export, the certificate of an upstream proxy and the export of the
+  history, which overwrites a file only where the desktop's dialog asked you
+  (#319).
 - pi installed in isolation starts. Its package brings about 16,300 files, and
   the list Humanitl writes about them was larger than what it read at a start,
   so every session ended with `AGENT_013` although the install had reported
