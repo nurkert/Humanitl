@@ -33,8 +33,8 @@ final NotifierProvider<InstallQueue, List<String>> installQueueProvider =
 class InstallQueue extends Notifier<List<String>> {
   Timer? _next;
 
-  /// The agent whose run the queue waits for.
-  String? _after;
+  /// The run the queue waits for.
+  AwaitedRun _after = AwaitedRun();
 
   @override
   List<String> build() {
@@ -44,8 +44,8 @@ class InstallQueue extends Notifier<List<String>> {
 
   /// Takes over [agents], which wait for the run of [after]; an empty list
   /// ends the queue.
-  void take(List<String> agents, {String? after}) {
-    _after = after;
+  void take(List<String> agents, {AwaitedRun? after}) {
+    _after = after ?? AwaitedRun();
     state = List<String>.unmodifiable(agents);
     _schedule();
   }
@@ -71,16 +71,11 @@ class InstallQueue extends Notifier<List<String>> {
       final OnboardingStatus? status = await client.onboarding(
         const OnboardingOp.poll(),
       );
-      final OnboardingAgentState? running = status?.agents
-          .where((OnboardingAgentState a) => a.maintenance?.running ?? false)
-          .firstOrNull;
-      if (running != null) {
-        _after = running.agent;
-      } else if (status != null &&
-          _after != null &&
-          runOf(status, _after!)?.state == AgentRunState.cancelled) {
+      final String? running = status == null ? null : runningAgent(status);
+      if (status != null && _after.stoppedIn(status)) {
+        // Zuerst der Abbruch: Er gilt auch, wenn schon etwas anderes läuft.
         stopped = true;
-      } else if (status != null) {
+      } else if (status != null && running == null) {
         final bool missing = status.agents.any(
           (OnboardingAgentState agent) =>
               agent.agent == before.first &&
@@ -91,8 +86,7 @@ class InstallQueue extends Notifier<List<String>> {
           if (!ref.mounted || !identical(state, before)) {
             return;
           }
-          await client.agents(AgentsOp.install(before.first));
-          _after = before.first;
+          await _install(client, before.first, status);
         }
         done = true;
       }
@@ -111,6 +105,24 @@ class InstallQueue extends Notifier<List<String>> {
       state = List<String>.unmodifiable(before.skip(1));
     }
     _schedule();
+  }
+
+  /// Sends the install. The queue waits for its run also when the answer gets
+  /// lost, since the run may go; only a refusal means that there is none.
+  Future<void> _install(
+    DaemonClient client,
+    String agent,
+    OnboardingStatus status,
+  ) async {
+    final AwaitedRun after = _after..expect(agent, status);
+    try {
+      await client.agents(AgentsOp.install(agent));
+    } on DaemonException catch (error) {
+      if (!connectionLost(error.diagnostic)) {
+        after.clear();
+      }
+      rethrow;
+    }
   }
 
   /// Whether the sessions of [agent] start the copy in isolation.

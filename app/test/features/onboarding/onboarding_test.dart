@@ -513,16 +513,17 @@ void main() {
   });
 
   group('install', () {
-    testWidgets('Continue stays off until one agent is ready', (
+    testWidgets('Enter presses Continue only once one agent is ready', (
       WidgetTester tester,
     ) async {
       final _Calls calls = await _pump(tester, installNothingReady);
-      expect(
-        tester
-            .widget<HButton>(find.byKey(const Key('onboarding-primary')))
-            .enabled,
-        isFalse,
+      final HButton next = tester.widget<HButton>(
+        find.byKey(const Key('onboarding-primary')),
       );
+      // An, weil die Installation ohne den Bildschirm weitergeht (GitHub
+      // #325), aber noch nicht die nächste Handlung.
+      expect(next.enabled, isTrue);
+      expect(next.variant, HButtonVariant.secondary);
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       expect(calls.log, isEmpty);
@@ -542,7 +543,8 @@ void main() {
         ],
       );
       expect(later.canLeaveInstall, isTrue);
-      expect(installNothingReady.canLeaveInstall, isFalse);
+      expect(installNothingReady.installSettled, isFalse);
+      expect(installNothingReady.canLeaveInstall, isTrue);
       expect(installFailedRow.canLeaveInstall, isTrue);
     });
 

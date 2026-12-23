@@ -257,6 +257,8 @@ const List<String> goldenNames = <String>[
   'onboarding_isolation_details_1280',
   'onboarding_ready_no_agent_900',
   'onboarding_ready_put_off_900',
+  'onboarding_ready_held_900',
+  'onboarding_ready_sign_ins_900',
   'onboarding_install_service_waiting_900',
   'onboarding_close_question_900',
   // GitHub #289: die Doctor-Liste mit zwei `ok`-Zeilen, die einen Hinweis

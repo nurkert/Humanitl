@@ -120,6 +120,27 @@ ProviderContainer _container(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(StartScreen)));
 
 void main() {
+  // Mutation proof: `startFrozenConsequence` in both branches of
+  // `connection_gate.dart` speaks of the start window (GitHub #325).
+  testWidgets('over the first run the banner speaks of the setup, with the '
+      'raw text behind Details', (WidgetTester tester) async {
+    final FakeDaemonClient client = FakeDaemonClient()
+      ..onboardingFinished = null;
+    await _pumpStart(tester, client);
+    expect(find.byKey(const Key('onboarding-welcome-lead')), findsOneWidget);
+    await _break(tester, client);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('shell-frozen-consequence')))
+          .data,
+      'Setup goes on from here once the service answers again.',
+    );
+    expect(find.textContaining('no daemon answers'), findsNothing);
+    await tester.tap(find.byKey(const Key('shell-frozen-details-toggle')));
+    await tester.pump();
+    expect(find.textContaining('no daemon answers'), findsOneWidget);
+  });
+
   testWidgets('nothing_that_needs_the_service_is_offered_while_frozen', (
     WidgetTester tester,
   ) async {

@@ -36,12 +36,20 @@ import 'package:flutter/widgets.dart';
 /// The terminal relies on the scope too: it takes the keyboard only from a
 /// node in its own scope or one around it, and the scope of a layer is never
 /// one of those (`TerminalPane._mayTakeKeyboard`).
+///
+/// **What lies behind the layer is out of reach for assistive technology too**
+/// (GitHub #325). The pointer cannot get past a modal or a menu, so a screen
+/// reader must not press "Allow" behind one either. A sheet beside the work,
+/// which the pointer does get past, passes [coversWork] false.
 class HLayerScope extends StatefulWidget {
   /// Creates the scope around [child].
-  const HLayerScope({required this.child, super.key});
+  const HLayerScope({required this.child, this.coversWork = true, super.key});
 
   /// The content of the layer.
   final Widget child;
+
+  /// Whether nothing behind the layer can be used while it is open.
+  final bool coversWork;
 
   /// The holder [claimKeyboard] took the keyboard from, until a layer is
   /// built and takes it over.
@@ -216,6 +224,8 @@ class _HLayerScopeState extends State<HLayerScope> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      FocusScope(node: _scope, autofocus: true, child: widget.child);
+  Widget build(BuildContext context) => BlockSemantics(
+    blocking: widget.coversWork,
+    child: FocusScope(node: _scope, autofocus: true, child: widget.child),
+  );
 }

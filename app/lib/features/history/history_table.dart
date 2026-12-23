@@ -732,6 +732,7 @@ class _HeaderCellState extends ConsumerState<_HeaderCell> {
                 ? l10n.historySortedDescending(label)
                 : l10n.historySortedAscending(label))
           : l10n.historySortBy(label),
+      onTap: () => ref.read(historyQueryProvider.notifier).orderBy(sort),
       excludeSemantics: true,
       child: FocusableActionDetector(
         onFocusChange: (bool value) => setState(() => _focused = value),

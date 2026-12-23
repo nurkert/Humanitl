@@ -6694,17 +6694,27 @@ mixin FakeAgents {
           ],
         );
 
+  /// How many runs of an agent and task went before; every run has an id of
+  /// its own, as in the daemon.
+  final Map<String, int> _runsBefore = <String, int>{};
+
   void _start(
     AgentDepot entry,
     String task, {
     List<AgentLoginUrl> urls = const <AgentLoginUrl>[],
     bool callbackPaste = false,
   }) {
+    final String name = 'maint-${entry.agent}-$task';
+    final int before = _runsBefore.update(
+      name,
+      (int n) => n + 1,
+      ifAbsent: () => 0,
+    );
     _put(
       _copy(
         entry,
         maintenance: AgentMaintenance(
-          sandboxId: 'maint-${entry.agent}-$task',
+          sandboxId: before == 0 ? name : '$name-${before + 1}',
           task: task,
           state: AgentRunState.running,
           loginUrls: urls,

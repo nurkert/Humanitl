@@ -5664,7 +5664,15 @@
   "onboardingSignInInterrupted": "The sign-in was interrupted. Start a new one; it shows a new sign-in page.",
   "@onboardingSignInInterrupted": {"description": "Reason under an agent of the install screen (GitHub #274) whose sign-in run the background service lost, for example in a restart."},
   "onboardingContinueInstalling": "Continue installing",
-  "@onboardingContinueInstalling": {"description": "Button of the install screen (GitHub #274) after the app was opened again beside a running install: the installs and sign-ins still waiting start only on this click."},
+  "@onboardingContinueInstalling": {"description": "Button of the install screen (GitHub #274) after the app was opened again beside a running install, and of the install and the last screen after a run was cancelled outside the flow (GitHub #325): the installs still waiting start only on this click."},
+  "onboardingContinueSignIns": "Continue with the sign-ins",
+  "@onboardingContinueSignIns": {"description": "The button of onboardingContinueInstalling when only sign-ins still wait for the click (GitHub #325)."},
+  "onboardingRowHeld": "Waits for “{button}”.",
+  "@onboardingRowHeld": {"description": "Line under an agent of the first-run flow (GitHub #325) that starts only on a click, since a run was cancelled or the app was opened again.", "placeholders": {"button": {"type": "String"}}},
+  "onboardingReadyChoose": "Choose an agent",
+  "@onboardingReadyChoose": {"description": "Button of the last screen of the first-run flow (GitHub #325) when no agent was chosen: it leads back to the list of agents."},
+  "onboardingFrozenConsequence": "Setup goes on from here once the service answers again.",
+  "@onboardingFrozenConsequence": {"description": "What a lost connection means during the first-run flow, in the banner above it (GitHub #325)."},
   "serviceStartExplain": "Sets up the background service and starts it.",
   "@serviceStartExplain": {
     "description": "Line over the two actions of the welcome and beside the start button of the setup overview (GitHub #317): what a click does first."
@@ -5802,5 +5810,13 @@
   "pathDialogNotWritable": "You cannot save in this folder. Choose another one.",
   "@pathDialogNotWritable": {"description": "Error under the path field when a new file cannot be created in the chosen folder."},
   "pathDialogUnreadable": "This cannot be read right now.",
-  "@pathDialogUnreadable": {"description": "Error under the path field for anything but a missing path or missing rights: a disk that fails, or something that is no plain file."}
+  "@pathDialogUnreadable": {"description": "Error under the path field for anything but a missing path or missing rights: a disk that fails, or something that is no plain file."},
+  "onboardingNoteSignsInAtStart": "Asks for its sign-in in its first session.",
+  "@onboardingNoteSignsInAtStart": {"description": "Line under an installed agent on the install and the last screen of the first-run flow (GitHub #325): it asks for the sign-in itself, in the terminal of its first session."},
+  "onboardingNoteModelServer": "Needs no sign-in: uses the model server.",
+  "@onboardingNoteModelServer": {"description": "Same place: the agent has no stored sign-in and needs none, since it uses the configured model server (GitHub #320)."},
+  "onboardingNoteStoredKey": "Needs no sign-in: uses a stored access key.",
+  "@onboardingNoteStoredKey": {"description": "Same place: the agent needs no sign-in, since it uses an access key stored for it (GitHub #320)."},
+  "onboardingNoteThisComputer": "Uses the installation on this computer; Humanitl cannot see its sign-in.",
+  "@onboardingNoteThisComputer": {"description": "Same place: sessions start the program installed on this computer, whose sign-in Humanitl does not know (GitHub #325)."}
 }

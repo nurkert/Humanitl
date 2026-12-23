@@ -165,6 +165,7 @@ class HBadge extends StatelessWidget {
     return Semantics(
       label: semanticsLabel ?? text,
       button: onTap != null,
+      onTap: onTap,
       excludeSemantics: true,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: HSize.hitMin),

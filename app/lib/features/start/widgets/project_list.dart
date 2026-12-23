@@ -55,12 +55,61 @@ const double _buttonColumn = 104;
 const double _choiceColumn = 120;
 
 /// The projects tab.
-class ProjectsPane extends ConsumerWidget {
+class ProjectsPane extends ConsumerStatefulWidget {
   /// Creates the tab.
   const ProjectsPane({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProjectsPane> createState() => _ProjectsPaneState();
+}
+
+class _ProjectsPaneState extends ConsumerState<ProjectsPane> {
+  /// Around whatever stands here: the lists, the first-start screen or the
+  /// guided setup. It holds the focus itself while a new screen has no control
+  /// of its own to take it.
+  final FocusNode _page = FocusNode(
+    debugLabel: 'start-projects-page',
+    skipTraversal: true,
+  );
+  final FocusNode _new = FocusNode(debugLabel: 'start-new-project');
+
+  @override
+  void dispose() {
+    _page.dispose();
+    _new.dispose();
+    super.dispose();
+  }
+
+  /// Gives the focus of a screen that goes to the one that comes (GitHub
+  /// #325): to "New project" when the lists come back and it can be pressed,
+  /// else to the page. A screen that takes the focus itself keeps it, and
+  /// nothing happens when it was elsewhere.
+  void _keepFocus() {
+    if (!_page.hasFocus) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      // Ein Knopf, der eben ausging, hat den Fokus noch bis nach diesem Bild.
+      final FocusNode? now = FocusManager.instance.primaryFocus;
+      final bool taken =
+          _page.hasFocus &&
+          now != _page &&
+          (now?.canRequestFocus ?? false) &&
+          (now?.context?.mounted ?? false);
+      if (!mounted || taken) {
+        return;
+      }
+      final bool ready =
+          (_new.context?.mounted ?? false) && _new.canRequestFocus;
+      (ready ? _new : _page).requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(focusNode: _page, includeSemantics: false, child: _screen(context));
+
+  Widget _screen(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final AsyncValue<List<ProjectEntry>> projects = ref.watch(projectsProvider);
@@ -71,10 +120,21 @@ class ProjectsPane extends ConsumerWidget {
     // Start (GitHub #111); dieselbe Quelle wie die Einstellungen.
     ref
       ..watch(agentsProvider)
+      ..listen<FirstStart?>(firstStartProvider, (
+        FirstStart? previous,
+        FirstStart? next,
+      ) {
+        if (previous != null && next == null) {
+          _keepFocus();
+        }
+      })
       ..listen<AgentSetup?>(agentSetupProvider, (
         AgentSetup? previous,
         AgentSetup? next,
       ) {
+        if ((previous == null) != (next == null)) {
+          _keepFocus();
+        }
         // Zurück aus der Einrichtung fragt der Erststart-Bildschirm den
         // Daemon neu: Ein Agent kann jetzt installiert sein.
         if (previous != null && next == null) {
@@ -96,6 +156,10 @@ class ProjectsPane extends ConsumerWidget {
     final List<ProjectEntry> running = runningProjects(all);
     final List<ProjectEntry> recent = recentProjects(all);
     final bool canChoose = launch.busyPath == null && live;
+    if (canChoose && _page.hasPrimaryFocus) {
+      // Nach einem Start, der nicht zustande kam, ist der Knopf wieder an.
+      _keepFocus();
+    }
     return StartPage(
       key: const Key('start-projects'),
       title: l10n.startNavProjects,
@@ -103,6 +167,7 @@ class ProjectsPane extends ConsumerWidget {
         off: !live,
         child: HButton(
           key: const Key('start-new-project'),
+          focusNode: _new,
           variant: HButtonVariant.primary,
           // Aus, trägt das Plus die Farbe der Beschriftung eines abgeschalteten
           // Knopfs; auf der Akzentfarbe gedacht, verschwände es sonst im

@@ -93,6 +93,7 @@ class _HCollapsibleState extends State<HCollapsible>
           button: true,
           expanded: _open,
           label: widget.semanticsLabel ?? widget.title,
+          onTap: _toggle,
           excludeSemantics: true,
           child: FocusableActionDetector(
             mouseCursor: SystemMouseCursors.click,

@@ -105,7 +105,12 @@ EdgeInsets titleBarPadding(BuildContext context, double horizontal) {
 /// GitHub #274) `Tab` passes them by, so that no step ends on "Close"; a
 /// pointer and assistive technology reach them as before, and the keyboard
 /// has the window manager's own ways.
-class WindowButtons extends ConsumerWidget {
+///
+/// The focus never falls back on one of them (GitHub #325): when the control
+/// that had it goes away, Flutter gives it to the one that had it before, and
+/// if that was "Close", the next `Enter` would close the window. They take it
+/// only from somebody who goes to them.
+class WindowButtons extends ConsumerStatefulWidget {
   /// Creates the three buttons.
   const WindowButtons({this.inTabOrder = true, this.asksFirst, super.key});
 
@@ -117,7 +122,53 @@ class WindowButtons extends ConsumerWidget {
   final bool Function()? asksFirst;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WindowButtons> createState() => _WindowButtonsState();
+}
+
+class _WindowButtonsState extends ConsumerState<WindowButtons> {
+  /// Around the three buttons, for asking whether one has the focus.
+  final FocusNode _group = FocusNode(
+    debugLabel: 'window-buttons',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+
+  /// Who had the focus before the last change.
+  FocusNode? _before;
+
+  @override
+  void initState() {
+    super.initState();
+    _before = FocusManager.instance.primaryFocus;
+    FocusManager.instance.addListener(_focusMoved);
+  }
+
+  @override
+  void dispose() {
+    FocusManager.instance.removeListener(_focusMoved);
+    _group.dispose();
+    super.dispose();
+  }
+
+  void _focusMoved() {
+    final FocusNode? now = FocusManager.instance.primaryFocus;
+    final FocusNode? before = _before;
+    if (identical(now, before)) {
+      return;
+    }
+    _before = now;
+    final bool gone =
+        before != null &&
+        (!(before.context?.mounted ?? false) || !before.canRequestFocus);
+    if (gone && _group.hasFocus) {
+      // Auf den Bereich darum, der bei `Enter` nichts tut; `Tab` geht von dort
+      // weiter.
+      now?.unfocus();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     if (systemWindowButtons) {
       return const SizedBox.shrink();
     }
@@ -148,7 +199,7 @@ class WindowButtons extends ConsumerWidget {
           glyph: HGlyph.close,
           label: l10n.shellWindowClose,
           onPressed: () {
-            if (!(asksFirst?.call() ?? false)) {
+            if (!(widget.asksFirst?.call() ?? false)) {
               window().close();
             }
           },
@@ -156,8 +207,8 @@ class WindowButtons extends ConsumerWidget {
       ],
     );
     return FocusTraversalGroup(
-      descendantsAreTraversable: inTabOrder,
-      child: row,
+      descendantsAreTraversable: widget.inTabOrder,
+      child: Focus(focusNode: _group, includeSemantics: false, child: row),
     );
   }
 }

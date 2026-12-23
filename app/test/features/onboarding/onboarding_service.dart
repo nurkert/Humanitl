@@ -86,6 +86,19 @@ class SlowFake extends FakeDaemonClient {
   /// Whether a cancelled run ends; without it the run goes on for a while.
   bool cancels = true;
 
+  /// The agent whose next install starts while its answer gets lost; then
+  /// [meanwhile] happens before anybody reads again.
+  String? losesInstallOf;
+  Future<void> Function()? meanwhile;
+
+  /// How many answers after the next install still show the state before it.
+  int staleAfterInstall = 0;
+  int _staleLeft = 0;
+  OnboardingStatus? _last;
+
+  /// Whether a second run is refused while one goes, as the daemon does.
+  bool refusesSecondRun = false;
+
   ServiceMode mode = ServiceMode.prompt;
   Completer<void> _held = Completer<void>();
 
@@ -96,14 +109,15 @@ class SlowFake extends FakeDaemonClient {
     _held = Completer<void>();
   }
 
+  static const DaemonException _lost = DaemonException(
+    Diagnostic(
+      code: 'DAEMON_001',
+      severity: Severity.error,
+      why: 'CANCELLED: Timeout expired',
+    ),
+  );
+
   Future<T> _through<T>(Future<T> Function() work) async {
-    const DaemonException lost = DaemonException(
-      Diagnostic(
-        code: 'DAEMON_001',
-        severity: Severity.error,
-        why: 'CANCELLED: Timeout expired',
-      ),
-    );
     switch (mode) {
       case ServiceMode.prompt:
         return work();
@@ -112,22 +126,50 @@ class SlowFake extends FakeDaemonClient {
         return work();
       case ServiceMode.timeout:
         await work();
-        throw lost;
+        throw _lost;
       case ServiceMode.gone:
-        throw lost;
+        throw _lost;
     }
   }
 
   @override
-  Future<OnboardingStatus?> onboarding(OnboardingOp op) =>
-      _through(() => super.onboarding(op));
+  Future<OnboardingStatus?> onboarding(OnboardingOp op) => _through(() async {
+    if (_staleLeft > 0) {
+      _staleLeft--;
+      return _last;
+    }
+    return _last = await super.onboarding(op);
+  });
 
   @override
-  Future<AgentsStatus> agents(AgentsOp op) => _through(
-    () => super.agents(
+  Future<AgentsStatus> agents(AgentsOp op) => _through(() async {
+    if (refusesSecondRun &&
+        op.kind == AgentsOpKind.install &&
+        agentsStatus.agents.any(
+          (AgentDepot agent) => agent.maintenance?.running ?? false,
+        )) {
+      throw const DaemonException(
+        Diagnostic(
+          code: 'CLI_005',
+          severity: Severity.error,
+          why: 'another run goes',
+        ),
+      );
+    }
+    final AgentsStatus answer = await super.agents(
       op.kind == AgentsOpKind.cancel && !cancels ? AgentsOp.status : op,
-    ),
-  );
+    );
+    if (op.kind == AgentsOpKind.install) {
+      _staleLeft = staleAfterInstall;
+      staleAfterInstall = 0;
+      if (op.agent == losesInstallOf) {
+        losesInstallOf = null;
+        await meanwhile?.call();
+        throw _lost;
+      }
+    }
+    return answer;
+  });
 
   @override
   Future<void> setConfig(String key, String value, {String? expectedServer}) =>

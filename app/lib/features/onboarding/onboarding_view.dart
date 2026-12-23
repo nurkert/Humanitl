@@ -86,6 +86,10 @@ enum OnboardingAgentProgress {
   /// Installed and signed in, or nothing to do.
   ready,
 
+  /// Installed, and it asks for the sign-in itself, in its first session
+  /// (GitHub #325). Nothing is left to do here, but signed in it is not.
+  signsInAtStart,
+
   /// Installed; the person chose to sign in later.
   signInLater,
 
@@ -99,6 +103,20 @@ enum OnboardingAgentProgress {
   /// The sign-in run this flow saw ended without a stored sign-in (GitHub
   /// #264); [OnboardingAgent.signInEnd] says how.
   signInEnded,
+}
+
+/// Why a [OnboardingAgentProgress.ready] agent needs no sign-in although none
+/// is stored (GitHub #320).
+enum OnboardingSignInSpared {
+  /// It uses the configured model server.
+  modelServer,
+
+  /// It uses an access key stored for it.
+  storedKey,
+
+  /// It is the installation of this computer, whose sign-in Humanitl cannot
+  /// see (GitHub #325).
+  onThisComputer,
 }
 
 /// How a sign-in run ended without a stored sign-in (GitHub #264).
@@ -211,6 +229,7 @@ final class OnboardingAgent {
     this.skipped = false,
     this.interrupted = false,
     this.held = false,
+    this.signInSpared,
     this.versionCheckHosts = const <String>[],
     this.updateHosts = const <String>[],
   });
@@ -301,8 +320,13 @@ final class OnboardingAgent {
   final bool interrupted;
 
   /// Whether its next install or sign-in waits for a click, since opening
-  /// the app starts nothing further (GitHub #274).
+  /// the app starts nothing further (GitHub #274), and neither does a run
+  /// somebody cancelled (GitHub #325).
   final bool held;
+
+  /// Why it is ready without a stored sign-in; null when one is stored, or
+  /// when it is not ready.
+  final OnboardingSignInSpared? signInSpared;
 
   /// The hosts a version check of it may contact (GitHub #223), as the
   /// background service names them: the address asked first, then every
@@ -354,6 +378,7 @@ final class OnboardingAgent {
       other.skipped == skipped &&
       other.interrupted == interrupted &&
       other.held == held &&
+      other.signInSpared == signInSpared &&
       listEquals(other.versionCheckHosts, versionCheckHosts) &&
       listEquals(other.updateHosts, updateHosts);
 
@@ -375,7 +400,7 @@ final class OnboardingAgent {
     codeNotTaken,
     rejection,
     failure,
-    Object.hash(installed, skipped, interrupted, held),
+    Object.hash(installed, skipped, interrupted, held, signInSpared),
     Object.hashAll(versionCheckHosts),
     Object.hashAll(updateHosts),
   );
@@ -532,18 +557,25 @@ final class OnboardingView {
   /// Whether going on from the agents screen installs something.
   bool get installs => agents.any((OnboardingAgent a) => a.willInstall);
 
-  /// The chosen agents that are ready to start.
+  /// The chosen agents that can start a session, also one that asks for its
+  /// sign-in there.
   List<OnboardingAgent> get ready => <OnboardingAgent>[
     for (final OnboardingAgent agent in chosenAgents)
-      if (agent.progress == OnboardingAgentProgress.ready) agent,
+      if (agent.progress == OnboardingAgentProgress.ready ||
+          agent.progress == OnboardingAgentProgress.signsInAtStart)
+        agent,
   ];
 
-  /// Whether the install screen may go on: no agent was chosen, at least
-  /// one is ready, or every chosen one was installed and its sign-in put
-  /// off or ended without a sign-in (GitHub #264). A skipped agent counts
-  /// as not chosen, so skipping the last failed row unlocks the screen when
-  /// no other row is pending.
-  bool get canLeaveInstall {
+  /// Whether the install screen may go on: it [installSettled], or an
+  /// install runs, which goes on without the screen (GitHub #325).
+  bool get canLeaveInstall => installSettled || installing != null;
+
+  /// Whether going on is the next thing to do on the install screen: no
+  /// agent was chosen, at least one is ready, or every chosen one was
+  /// installed and its sign-in put off or ended without a sign-in (GitHub
+  /// #264). A skipped agent counts as not chosen, so skipping the last failed
+  /// row settles the screen when no other row is pending.
+  bool get installSettled {
     final List<OnboardingAgent> chosen = chosenAgents;
     return chosen.isEmpty ||
         ready.isNotEmpty ||

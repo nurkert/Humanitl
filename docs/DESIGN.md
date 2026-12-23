@@ -797,9 +797,11 @@ below from the room there is, never from the platform; the widgets only place.
   step makes the window restless, so this comes before a balanced free height.
   The content grows downwards only, so a row that starts to install never moves
   the field somebody types in. The footer is pinned on the edges of the column.
-- **More below.** Content that does not fit fades out at its lower edge, and a
-  small "More below" says so and scrolls on, because a cut line alone reads as
-  the end. It has a strip of its own above the footer line, because a chip over
+- **More below.** Content that does not fit ends above its lower edge after a
+  whole line or button, never in the middle of one (#325), and a small "More
+  below" says so and scrolls on to what was hidden, because a cut line alone
+  reads as the end. Only where very large type leaves too little room may the
+  edge cut a button, and even then never its line. It has a strip of its own above the footer line, because a chip over
   the content covered what one had to read or press. Both are gone as soon as
   the end is in view.
 - **Waiting.** An answer of the background service that takes longer than 3 s
@@ -811,9 +813,21 @@ below from the room there is, never from the platform; the widgets only place.
   to start it goes on at the agents, and "Install and continue" starts it.
   Beside a run that still goes it shows that run, and what waits starts with
   "Continue installing".
+- **Cancelled.** After `humanitl agents cancel` nothing further starts by
+  itself, on the install screen, on the last screen and after the flow (#325).
+  The agents still waiting name the button that goes on: "Waits for “Continue
+  installing”."
 - **Interrupted.** An install or a sign-in whose run is gone without a result,
   because the background service restarted or somebody cancelled it, says so
-  and offers "Try again" or "Sign in again". Nothing starts again by itself.
+  and offers "Try again" or "Sign in again". Both rows carry the same word,
+  "Interrupted". Nothing starts again by itself.
+- **No agent.** The last screen of a walk without an agent offers "Choose an
+  agent", which leads back to the list and from there on as usual (#325).
+- **Ready.** Only an agent that needs no sign-in any more is called "Ready", and
+  the line under it says why when none is stored: it uses the model server or a
+  stored access key, or it is the installation of this computer, whose sign-in
+  Humanitl cannot see. One that asks for its sign-in in its first session stands
+  as "Installed" and says so (#325).
 - **Closing.** While an agent installs or waits, the close button of the window
   asks once and says truly what goes on and what does not, also after the
   flow while its last installs wait. The question goes when nothing is open. The window buttons
@@ -855,7 +869,8 @@ below from the room there is, never from the platform; the widgets only place.
     graphics card, it stays still for good.
 - **One yellow button.** The accent fill is always the next thing to do: in a
   sign-in "Open in browser", then "Sign in" once a code is entered, then
-  "Continue". A failed row takes it only while "Continue" is not possible.
+  "Continue". While an install runs, "Continue" can be pressed and stays
+  quiet until an agent is ready. A failed row takes the accent until then.
 - **Choices.** Level cards show the levels this kind of computer has: two
   under Linux, one on macOS. Name, state words, sentence, what the level does
   not protect against; the technical name comes last. A level that cannot start

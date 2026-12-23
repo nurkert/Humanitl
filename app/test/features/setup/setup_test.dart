@@ -266,12 +266,14 @@ void main() {
     expect(find.byType(ShellScreen), findsOneWidget);
     expect(find.byType(FrozenBanner), findsOneWidget);
     expect(find.byType(SetupScreen), findsNothing);
-    // Und der Grund ist nicht verschluckt: Er steht im Banner, mit dem Socket,
-    // an dem niemand mehr antwortet. Der Code steht auf der Setup-Zeile, die
+    // Und der Grund ist nicht verschluckt: Er steht hinter „Details" im Banner
+    // (GitHub #325), mit dem Socket, an dem niemand mehr antwortet. Der Code steht auf der Setup-Zeile, die
     // eingefroren nicht erreichbar ist -- gezeigt wird deshalb, was ein Mensch
     // in diesem Augenblick wirklich lesen kann.
+    await tester.tap(find.byKey(const Key('shell-frozen-details-toggle')));
+    await tester.pump();
     expect(
-      tester.widget<Text>(find.byKey(const Key('shell-frozen-why'))).data,
+      tester.widget<Text>(find.byKey(const Key('shell-frozen-details'))).data,
       contains(FakeDaemonClient.defaultSocket),
     );
 

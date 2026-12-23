@@ -99,7 +99,11 @@ class ConnectionGate extends ConsumerWidget {
             FrozenBanner(
               diagnostic: diagnostic,
               settling: settling,
-              consequence: context.l10n.startFrozenConsequence,
+              consequence:
+                  ref.watch(onboardingShownProvider) ||
+                      ref.watch(overviewShownProvider)
+                  ? context.l10n.onboardingFrozenConsequence
+                  : context.l10n.startFrozenConsequence,
               onReconnect: ref.read(connectionStateProvider.notifier).retry,
             ),
           _ => null,

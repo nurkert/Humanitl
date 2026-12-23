@@ -106,6 +106,7 @@ class _StepRowState extends State<_StepRow> {
       button: true,
       selected: selected,
       label: '$name, $state',
+      onTap: widget.onTap,
       excludeSemantics: true,
       child: FocusableActionDetector(
         onShowHoverHighlight: (bool on) => setState(() => _hovered = on),

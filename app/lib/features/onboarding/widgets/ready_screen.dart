@@ -65,6 +65,27 @@ class ReadyScreen extends StatelessWidget {
         : '${commandLineProgram()} ${ready.first.id}';
     final OnboardingUpdates? updates = view.updates;
     final List<OnboardingAgent> updateAgents = view.updateAgents;
+    // Was hier noch zu tun bleibt, bevor die Person einen Ordner öffnet
+    // (GitHub #325): weiter installieren, was nach einem Abbruch auf einen
+    // Klick wartet, oder doch einen Agenten wählen.
+    final bool held = view.installRows.any(
+      (OnboardingAgent agent) => _held(agent),
+    );
+    final Widget? catchUp = held
+        ? HButton(
+            key: const Key('onboarding-ready-go-on'),
+            variant: HButtonVariant.secondary,
+            onPressed: callbacks.onContinueInstalling,
+            child: Text(l10n.onboardingContinueInstalling),
+          )
+        : view.chosenAgents.isEmpty
+        ? HButton(
+            key: const Key('onboarding-ready-choose'),
+            variant: HButtonVariant.secondary,
+            onPressed: callbacks.onChooseAgents,
+            child: Text(l10n.onboardingReadyChoose),
+          )
+        : null;
     return StageFrame(
       heading: StageHeading(title: l10n.onboardingReadyTitle),
       onPrimary: callbacks.onOpenFolder,
@@ -86,6 +107,16 @@ class ReadyScreen extends StatelessWidget {
             if (view.refusal case final Diagnostic refusal)
               OnboardingRefusalLine(refusal: refusal),
             ReadyChecklist(items: _items(tokens, l10n)),
+            if (catchUp != null)
+              Padding(
+                padding: EdgeInsets.only(top: tokens.spacing.x4),
+                child: StageRingOnEdge(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: catchUp,
+                  ),
+                ),
+              ),
             SizedBox(height: tokens.spacing.x6),
             if (updates != null && updateAgents.isNotEmpty) ...<Widget>[
               AgentUpdatesQuestion(
@@ -152,6 +183,10 @@ class ReadyScreen extends StatelessWidget {
       ),
     );
   }
+
+  /// Whether the install of [agent] waits for a click on this screen.
+  static bool _held(OnboardingAgent agent) =>
+      !agent.skipped && agent.held && agent.willInstall;
 
   /// The isolation level, then every agent the run chose or skipped.
   List<ReadyItem> _items(HTokens tokens, AppLocalizations l10n) {
@@ -223,10 +258,14 @@ class ReadyScreen extends StatelessWidget {
         skipped: agent.skipped,
         installed: agent.installed,
         interrupted: agent.interrupted,
+        signInEnd: agent.signInEnd,
         failure: agent.failure,
       ),
       note: switch (agent) {
-        _ when !open && !later => null,
+        _ when !open && !later => agentSignInNote(l10n, agent),
+        _ when _held(agent) => l10n.onboardingRowHeld(
+          l10n.onboardingContinueInstalling,
+        ),
         _ when follows => l10n.onboardingReadyFollows(agent.name),
         // Den Befehl der Installation wiese dasselbe Node.js wieder ab
         // (GitHub #307): hier steht der Schritt, der hilft.

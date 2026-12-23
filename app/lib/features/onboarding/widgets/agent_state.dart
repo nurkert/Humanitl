@@ -19,13 +19,15 @@ String agentStateWord(
   bool skipped = false,
   bool installed = false,
   bool interrupted = false,
+  OnboardingSignInEnd? signInEnd,
   Diagnostic? failure,
 }) => skipped
     ? l10n.onboardingRowSkipped
     : switch (progress) {
         OnboardingAgentProgress.waiting => l10n.onboardingRowWaiting,
         OnboardingAgentProgress.installing => l10n.onboardingRowInstalling,
-        OnboardingAgentProgress.installed => l10n.onboardingRowInstalled,
+        OnboardingAgentProgress.installed ||
+        OnboardingAgentProgress.signsInAtStart => l10n.onboardingRowInstalled,
         OnboardingAgentProgress.signingIn => l10n.onboardingRowSigningIn,
         OnboardingAgentProgress.ready => l10n.onboardingRowReady,
         OnboardingAgentProgress.signInLater => l10n.onboardingRowSignInLater,
@@ -38,8 +40,43 @@ String agentStateWord(
           l10n.onboardingRowSignInFailed,
         OnboardingAgentProgress.failed => l10n.onboardingRowInstallFailed,
         OnboardingAgentProgress.checking => l10n.onboardingRowChecking,
+        // Dasselbe Ereignis, dasselbe Wort wie an einer Installation
+        // (GitHub #325).
+        OnboardingAgentProgress.signInEnded
+            when signInEnd == OnboardingSignInEnd.interrupted ||
+                signInEnd == OnboardingSignInEnd.cancelled =>
+          l10n.onboardingRowInterrupted,
         OnboardingAgentProgress.signInEnded => l10n.onboardingRowSignInEnded,
       };
+
+/// The line under an agent about a sign-in nobody has to do here: it needs
+/// none (GitHub #320), or it asks for it in its first session (GitHub #325).
+/// Null when there is nothing to say.
+String? agentSignInNote(AppLocalizations l10n, OnboardingAgent agent) =>
+    agent.skipped
+    ? null
+    : agent.progress == OnboardingAgentProgress.signsInAtStart
+    ? l10n.onboardingNoteSignsInAtStart
+    : switch (agent.signInSpared) {
+        OnboardingSignInSpared.modelServer => l10n.onboardingNoteModelServer,
+        OnboardingSignInSpared.storedKey => l10n.onboardingNoteStoredKey,
+        OnboardingSignInSpared.onThisComputer =>
+          l10n.onboardingNoteThisComputer,
+        null => null,
+      };
+
+/// The word on the button that starts what waits for a click among [rows],
+/// or null when nothing does (GitHub #325). The rows name it.
+String? heldActionLabel(AppLocalizations l10n, List<OnboardingAgent> rows) {
+  final Iterable<OnboardingAgent> held = rows.where(
+    (OnboardingAgent agent) => !agent.skipped && agent.held,
+  );
+  return held.isEmpty
+      ? null
+      : held.any((OnboardingAgent agent) => agent.willInstall)
+      ? l10n.onboardingContinueInstalling
+      : l10n.onboardingContinueSignIns;
+}
 
 /// The small mark in front of a row.
 class AgentStateMark extends StatelessWidget {

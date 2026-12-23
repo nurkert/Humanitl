@@ -286,6 +286,7 @@ class _OnboardingHostState extends ConsumerState<OnboardingHost> {
           onUseAgent: flow.useAgent,
           onAgentSource: flow.agentSource,
           onContinueInstalling: flow.continueInstalling,
+          onChooseAgents: flow.chooseAgents,
           onRetry: flow.retry,
           onSkipAgent: flow.skipAgent,
           onSignInLater: flow.later,
