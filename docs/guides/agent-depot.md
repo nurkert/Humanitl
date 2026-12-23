@@ -49,6 +49,17 @@ refused, so nothing can be installed in isolation there (`AGENT_015`, see [Curre
 
 Why, and what follows, is in [Current limits](#current-limits).
 
+An agent that uses your configured model server needs no login of its own: it counts as ready in the setup,
+in Settings and in `humanitl agents status`. The same holds for an agent with a stored access key, its own
+or the shared one. An agent that has a login can still be logged in. With `agents.<id>.inference = "own"` the
+agent needs its own login as before.
+
+The server has to speak the API of the agent: the Responses API for Codex, the format of the Anthropic API
+for Claude Code, the Gemini API for the Antigravity CLI. Humanitl does not check this. Without a key for the
+server, Claude Code gets the fixed word `humanitl-no-key` as its token, because the address alone does not
+replace a login; the Antigravity CLI uses a server only when a key for it is stored. If `llm.endpoint` is
+the address of the agent's own vendor, it is no such server: without a key the agent needs its login.
+
 ## Claude Code installed in isolation, step by step
 
 Prerequisites, besides a working Humanitl on Linux ([install](install.md)): `gpg` on the host

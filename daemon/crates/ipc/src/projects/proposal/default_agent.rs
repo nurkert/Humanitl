@@ -12,7 +12,8 @@
 //!    Adapter im Register steht;
 //! 2. sonst den ersten bereiten Agenten in der Reihenfolge des Registers:
 //!    auf diesem Rechner installiert, oder isoliert installiert und
-//!    angemeldet;
+//!    angemeldet, mit dem eingerichteten Modellserver oder mit einem
+//!    hinterlegten Zugangsschlüssel (GitHub #320);
 //! 3. sonst den ersten Agenten des Registers, die Vorgabe des Schemas
 //!    (`AgentRef::default`).
 //!
@@ -78,8 +79,9 @@ pub struct AgentPick {
 /// Ob ein Agent ohne weiteren Schritt startet, aus der Quelle, die ein Start
 /// nimmt (`fields::preselected`): Eine andere, in der er auch
 /// bereitläge, zählt nicht, denn ein Start fällt nie auf sie zurück. Ein
-/// isoliert installierter Agent ohne Anmeldung trägt den Hinweis `AGENT_009`
-/// und zählt nicht. Auf der Stufe „Eigener Kernel" (`own_kernel`) muss die
+/// isoliert installierter Agent, dem eine Anmeldung fehlt
+/// ([`crate::agents::misses_sign_in`], GitHub #320), trägt den Hinweis
+/// `AGENT_009` und zählt nicht. Auf der Stufe „Eigener Kernel" (`own_kernel`) muss die
 /// Stufe die Quelle tragen (GitHub #321). Auch der Erststart fragt genau
 /// diese Regel, bevor er die Stufe empfiehlt.
 #[must_use]

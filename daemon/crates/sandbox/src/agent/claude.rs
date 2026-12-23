@@ -57,7 +57,9 @@
 //! `llm.endpoint` it is `ANTHROPIC_AUTH_TOKEN` towards that gateway, whose
 //! address goes to `ANTHROPIC_BASE_URL`. In interactive mode Claude Code asks
 //! once whether the key replaces the subscription; the answer lives in the
-//! session's configuration directory.
+//! session's configuration directory. A server of one's own without a key gets
+//! a fixed word in `ANTHROPIC_AUTH_TOKEN` ([`KEY_START_NO_KEY`]), because the
+//! address alone does not replace a sign-in.
 //!
 //! **Subscription** (GitHub #191). Without a gateway and without a key the
 //! session gets the token of the stored subscription sign-in instead
@@ -209,6 +211,24 @@ export ANTHROPIC_AUTH_TOKEN
 exec "$@"
 "#;
 
+/// What a server of one's own gets as `ANTHROPIC_AUTH_TOKEN` when no key is
+/// stored for it (GitHub #320). No secret: the same fixed word for everyone.
+pub const NO_KEY_PLACEHOLDER: &str = "humanitl-no-key";
+
+/// The launcher for a server of one's own without a key (GitHub #320).
+///
+/// `ANTHROPIC_BASE_URL` alone does not replace a sign-in: Claude Code starts
+/// with its sign-in screen unless one of the credentials of its precedence is
+/// set (code.claude.com/docs/en/authentication, llm-gateway-connect). Measured
+/// with 2.1.356 and a stand-in server: with the address alone it asks for a
+/// login method, with a placeholder the first message reaches the server. A
+/// credential the environment of the session already has stays.
+pub const KEY_START_NO_KEY: &str = r#"if [ -z "${ANTHROPIC_AUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" ]; then
+  export ANTHROPIC_AUTH_TOKEN=humanitl-no-key
+fi
+exec "$@"
+"#;
+
 /// The token of the subscription sign-in in the sandbox (GitHub #191), a
 /// file from a memfd that only the [`KEY_START_OAUTH_TOKEN`] launcher reads.
 pub const OAUTH_TOKEN_DST: &str = "/etc/humanitl/claude/oauth-token";
@@ -313,6 +333,17 @@ pub fn uses_gateway(llm: &LlmConfig) -> bool {
     llm.endpoint
         .as_ref()
         .is_some_and(|endpoint| !is_direct_api(endpoint))
+}
+
+/// Whether a session without a key gets [`NO_KEY_PLACEHOLDER`]: only towards
+/// a server of one's own, never towards the host of the Anthropic API, on
+/// whatever port or path.
+fn takes_placeholder(llm: &LlmConfig) -> bool {
+    uses_gateway(llm)
+        && llm
+            .endpoint
+            .as_ref()
+            .is_some_and(|endpoint| endpoint.host_str() != Some(DIRECT_API_HOST))
 }
 
 /// The one endpoint every part of the adapter resolves to: the gateway in
@@ -467,6 +498,7 @@ pub const DESCRIPTOR: AgentDescriptor = AgentDescriptor {
         KEY_START_API_KEY,
         KEY_START_AUTH_TOKEN,
         KEY_START_OAUTH_TOKEN,
+        KEY_START_NO_KEY,
     ],
     version_probe_env: &[(ENV_NONESSENTIAL_TRAFFIC, "1"), (ENV_DISABLE_UPDATES, "1")],
     system_config_dirs: &[],
@@ -494,6 +526,8 @@ impl AgentAdapter for ClaudeCodeAdapter {
             }
         } else if ctx.sign_in.is_some() {
             KEY_START_OAUTH_TOKEN
+        } else if takes_placeholder(&ctx.llm) {
+            KEY_START_NO_KEY
         } else {
             return Vec::new();
         };

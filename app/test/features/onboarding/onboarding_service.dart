@@ -49,7 +49,10 @@ enum ServiceMode {
 
 /// Der Hintergrunddienst mit einem [mode] je Anfrage des Erstlaufs.
 class SlowFake extends FakeDaemonClient {
-  SlowFake({AgentLoginFlow loginFlow = AgentLoginFlow.apiKey}) {
+  SlowFake({
+    AgentLoginFlow loginFlow = AgentLoginFlow.apiKey,
+    bool usesModelServer = false,
+  }) {
     onboardingFinished = null;
     agentsStatus = AgentsStatus(
       agents: <AgentDepot>[
@@ -57,23 +60,28 @@ class SlowFake extends FakeDaemonClient {
           ('alpha', 'Alpha'),
           ('beta', 'Beta'),
         ])
-          agent(id, name, loginFlow),
+          agent(id, name, loginFlow, usesModelServer: usesModelServer),
       ],
     );
   }
 
   /// An agent that can be installed in isolation and signs in as [loginFlow].
-  static AgentDepot agent(String id, String name, AgentLoginFlow loginFlow) =>
-      FakeAgents.fakeAgent(
-        id,
-        name,
-        depotSupported: true,
-        capabilities: AgentCapabilities(
-          loginFlow: loginFlow,
-          isolatedInstall: true,
-          ownKey: loginFlow == AgentLoginFlow.apiKey,
-        ),
-      );
+  static AgentDepot agent(
+    String id,
+    String name,
+    AgentLoginFlow loginFlow, {
+    bool usesModelServer = false,
+  }) => FakeAgents.fakeAgent(
+    id,
+    name,
+    depotSupported: true,
+    usesModelServer: usesModelServer,
+    capabilities: AgentCapabilities(
+      loginFlow: loginFlow,
+      isolatedInstall: true,
+      ownKey: loginFlow == AgentLoginFlow.apiKey,
+    ),
+  );
 
   /// Whether a cancelled run ends; without it the run goes on for a while.
   bool cancels = true;

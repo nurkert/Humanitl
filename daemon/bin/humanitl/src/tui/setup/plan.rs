@@ -172,6 +172,14 @@ pub fn in_depot(agent: &v1::OnboardingAgent) -> bool {
     agent.presence == v1::OnboardingPresence::Depot as i32
 }
 
+/// Ob dem Agenten keine Anmeldung fehlt: eine ist gespeichert, oder er nutzt
+/// den eingerichteten Modellserver oder einen hinterlegten Zugangsschlüssel.
+/// Alles drei sagt der Dienst (GitHub #320).
+#[must_use]
+pub const fn needs_no_sign_in(agent: &v1::OnboardingAgent) -> bool {
+    agent.signed_in || agent.uses_model_server || agent.uses_stored_key
+}
+
 /// Ob sich ein Agent an der gemessenen Stufe in Isolation installieren
 /// lässt, oder schon dort liegt.
 #[must_use]

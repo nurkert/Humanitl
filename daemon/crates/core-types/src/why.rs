@@ -12,7 +12,11 @@
 //! abgelehnten oder abgerissenen Handschlag des Agenten nennt (`alert_*`,
 //! `eof_before_finished`, `reset_before_finished`), nicht für einen Tunnel,
 //! den der Client nach dem Handschlag leer schloss
-//! (`closed_after_handshake`). Ein Fehlerstatus des Ziels ist kein
+//! (`closed_after_handshake`). Auch eine Frage, die der Agent selbst
+//! zurückzog, während sie auf eine Entscheidung wartete
+//! (`BlockReason::ClientTimeout`), ist kein Fehlschlag der Sitzung: Niemand
+//! hat sie abgelehnt, und es gibt nichts mehr zu entscheiden (GitHub #320).
+//! Verlauf und Kette nennen sie weiter. Ein Fehlerstatus des Ziels ist kein
 //! Fehlschlag von Humanitl.
 
 use crate::flow::{BlockReason, UpstreamError};
@@ -121,10 +125,12 @@ pub fn outcome_of(end: &FlowEnd<'_>) -> Option<WhyOutcome> {
 pub fn failure_of(end: &FlowEnd<'_>) -> Option<WhyOutcome> {
     let outcome = outcome_of(end)?;
     match outcome {
-        WhyOutcome::Delivered | WhyOutcome::DestinationAnsweredError => None,
-        // Ein Tunnel, den der Client leer schloss, ist kein Fehlschlag; ein
-        // gegangener Client nach `ClientTimeout` (408) ist ein Block.
-        WhyOutcome::ClientGaveUp if end.block_reason == Some(BlockReason::ClientAborted) => None,
+        // `ClientGaveUp`: Der Client ging von selbst, vor der Anfrage (leerer
+        // Tunnel) oder während sie wartete; eine abgelaufene Frist und jeder
+        // Block zählen weiter.
+        WhyOutcome::Delivered | WhyOutcome::DestinationAnsweredError | WhyOutcome::ClientGaveUp => {
+            None
+        }
         other => Some(other),
     }
 }
@@ -259,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn block_client_timeout_is_a_client_that_gave_up_and_counts() {
+    fn block_client_timeout_is_a_client_that_gave_up_and_no_failure() {
         assert_eq!(
             blocked(BlockReason::ClientTimeout),
             Some(WhyOutcome::ClientGaveUp)
@@ -269,7 +275,7 @@ mod tests {
             block_reason: Some(BlockReason::ClientTimeout),
             ..FlowEnd::default()
         };
-        assert_eq!(failure_of(&end), Some(WhyOutcome::ClientGaveUp));
+        assert_eq!(failure_of(&end), None);
     }
 
     #[test]

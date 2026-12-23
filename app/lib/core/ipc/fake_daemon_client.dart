@@ -6386,6 +6386,8 @@ mixin FakeAgents {
     AgentVersionCheck? versionCheck,
     AgentAutoUpdate? autoUpdate,
     AgentSignIn? signIn,
+    bool usesModelServer = false,
+    bool usesStoredKey = false,
   }) => withActions(
     AgentDepot(
       agent: agent,
@@ -6416,6 +6418,8 @@ mixin FakeAgents {
       versionCheck: versionCheck,
       autoUpdate: autoUpdate,
       signIn: signIn,
+      usesModelServer: usesModelServer,
+      usesStoredKey: usesStoredKey,
     ),
     loginDeclared: loginDeclared,
   );
@@ -6781,6 +6785,8 @@ mixin FakeAgents {
     },
     autoUpdate: entry.autoUpdate,
     signIn: entry.signIn,
+    usesModelServer: entry.usesModelServer,
+    usesStoredKey: entry.usesStoredKey,
   );
 
   /// `set_encryption` as the daemon does it (HUM-523): refused without a
@@ -7613,6 +7619,8 @@ mixin FakeOnboarding {
       obstacle: obstacle.$1,
       loginFlow: capabilities?.loginFlow ?? AgentLoginFlow.unknown,
       signedIn: entry.loggedIn,
+      usesModelServer: entry.usesModelServer,
+      usesStoredKey: entry.usesStoredKey,
       maintenance: entry.maintenance,
       versionCheckHosts:
           onboardingVersionHosts[entry.agent] ?? const <String>[],

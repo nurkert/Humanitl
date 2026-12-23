@@ -40,6 +40,7 @@ ProjectEntry _project({String agent = 'opencode'}) => ProjectEntry(
 AgentDepot _opencode({
   bool installed = false,
   bool loggedIn = false,
+  bool usesModelServer = false,
   String source = AgentSource.depot,
   List<String> versions = const <String>[],
   AgentMaintenance? run,
@@ -53,6 +54,7 @@ AgentDepot _opencode({
   version: installed ? '1.2.0' : '',
   versions: versions,
   loggedIn: loggedIn,
+  usesModelServer: usesModelServer,
   loginDeclared: true,
   maintenance: run,
   diagnostics: diagnostics,
@@ -863,6 +865,34 @@ void main() {
       );
     }
     expect(find.byType(HDiagnosticCard), findsNothing);
+  });
+
+  // GitHub #320. Mutation proof: with `depot.loggedIn` in place of
+  // `depot.needsNoSignIn` the step asks for the key and offers the sign-in.
+  testWidgets('on the model server the install step asks for no sign-in', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = _client(
+      _opencode(
+        installed: true,
+        usesModelServer: true,
+        capabilities: const AgentCapabilities(loginFlow: AgentLoginFlow.apiKey),
+      ),
+    );
+    await _pump(tester, client);
+    await _tap(tester, 'start-agent-setup-$_id');
+    await _tap(tester, 'agent-setup-step-install');
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('agent-setup-install-login')))
+          .data,
+      'Not needed: uses the model server',
+    );
+    expect(
+      find.byKey(const ValueKey<String>('agent-setup-signin-form-apiKey')),
+      findsNothing,
+    );
+    expect(find.byKey(const Key('agent-setup-login')), findsNothing);
   });
 
   testWidgets('with a sign-in stored the install step shows no sign-in '

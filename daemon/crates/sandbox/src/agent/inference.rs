@@ -38,7 +38,7 @@ use url::Url;
 
 use crate::agent::common::EXAMPLE_ENDPOINT;
 use crate::agent::passthrough::{self, Route, Target};
-use crate::agent::{AgentAdapter, AgentContext};
+use crate::agent::{AgentAdapter, AgentContext, AgentKey};
 
 /// Die eigenen Provider eines Agenten, wie sein Adapter sie erklärt
 /// ([`AgentAdapter::own_inference`]).
@@ -126,6 +126,70 @@ pub fn session_endpoint(adapter: &dyn AgentAdapter, config: &Config) -> Option<U
         AgentInference::ModelServer => adapter.inference_endpoint(&config.llm),
         AgentInference::Own => adapter.own_inference().map(|own| own.endpoint),
     }
+}
+
+/// Ob eine Sitzung eine eigene Anmeldung des Agenten braucht, und wenn nein,
+/// warum nicht (GitHub #320).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignInNeed {
+    /// Ohne Anmeldung erreicht der Agent kein Modell.
+    Needed,
+    /// Die Inferenz geht an den eingerichteten Modellserver
+    /// (`llm.endpoint`).
+    ModelServer,
+    /// Die Inferenz geht an den Anbieter des Agenten, und die Sitzung bekommt
+    /// einen Zugangsschlüssel dafür.
+    Key,
+}
+
+/// Ob eine Sitzung mit dieser Konfiguration und diesem Schlüssel eine
+/// Anmeldung des Agenten braucht.
+///
+/// Eine Regel für alle Adapter, beantwortet aus dem, was die Sitzung
+/// wirklich bekommt: das Ziel der Inferenz
+/// ([`AgentAdapter::inference_endpoint`]) und `key`. Ein Verweis, dessen
+/// Schlüssel die Sitzung nicht bekommt (unlesbar oder nicht zum Endpunkt
+/// gehörig), zählt wie keiner. Die Adresse des Anbieters in `llm.endpoint`
+/// ist kein eigener Server: Ohne Schlüssel nimmt sie nur ein angemeldetes
+/// Konto. Mit `own` gelten weder Modellserver noch Schlüssel von Humanitl.
+///
+/// `config` trägt schon den eigenen Schlüssel des Agenten
+/// (`humanitl_config::apply_own_key`), `key` ist der dieser Sitzung.
+/// Gefragt wird nur die Einstellung, nie das Netz: Ein Server, der gerade
+/// nicht antwortet, macht aus dem Agenten keinen, der sich anmelden müsste.
+#[must_use]
+pub fn sign_in_need(adapter: &dyn AgentAdapter, config: &Config, key: &AgentKey) -> SignInNeed {
+    if mode(adapter, config) != AgentInference::ModelServer {
+        return SignInNeed::Needed;
+    }
+    let mut llm = config.llm.clone();
+    if !key.is_some() {
+        llm.api_key_ref = None;
+    }
+    let Some(target) = adapter.inference_endpoint(&llm) else {
+        return SignInNeed::Needed;
+    };
+    if llm.endpoint.is_some() && !is_vendor(adapter, &target) {
+        SignInNeed::ModelServer
+    } else if key.is_some() {
+        SignInNeed::Key
+    } else {
+        SignInNeed::Needed
+    }
+}
+
+/// Ob `target` zum Anbieter des Agenten gehört: derselbe Host wie sein Ziel
+/// ohne `llm.endpoint`, mit oder ohne Schlüssel. Ein Agent, der ein Modell
+/// nur über den Modellserver erreicht, hat keinen.
+fn is_vendor(adapter: &dyn AgentAdapter, target: &Url) -> bool {
+    [None, Some(String::new())].into_iter().any(|api_key_ref| {
+        adapter
+            .inference_endpoint(&LlmConfig {
+                api_key_ref,
+                ..LlmConfig::default()
+            })
+            .is_some_and(|own| own.host() == target.host())
+    })
 }
 
 /// Der Befund, wenn der Agent, den der Daemon selbst startet, keinen Ort
@@ -224,9 +288,11 @@ mod tests {
     use humanitl_core::{Diagnostic, HostName, Method, Scheme, SessionId};
     use url::Url;
 
-    use super::{OwnInference, finding, session_endpoint, session_passthrough};
+    use super::{
+        OwnInference, SignInNeed, finding, session_endpoint, session_passthrough, sign_in_need,
+    };
     use crate::agent::passthrough::{Route, Target};
-    use crate::agent::{AgentAdapter, AgentContext, SandboxFile};
+    use crate::agent::{AgentAdapter, AgentContext, AgentKey, SandboxFile};
 
     /// Ein Adapter, der nur erklärt, was dieses Modul fragt.
     struct Probe {
@@ -483,6 +549,105 @@ mod tests {
         ] {
             let rules = session_passthrough(&probe, &locked(loopback, AgentInference::ModelServer));
             assert!(!rules.is_empty(), "{loopback} is local");
+        }
+    }
+
+    /// GitHub #320: what every built-in agent needs, by the target of its
+    /// inference and the key the session gets. A server of one's own serves
+    /// all but the Antigravity CLI, which takes one only with a key. The
+    /// vendor's own address is no such server: without a key it takes only a
+    /// signed-in account, with one it needs none.
+    ///
+    /// Mutation proof: without `is_vendor` the vendor's address without a key
+    /// counts as a server; without `key` in the last branch the vendor's
+    /// address with a key asks for a sign-in.
+    #[test]
+    fn the_need_of_a_sign_in_follows_the_target_and_the_key() {
+        use SignInNeed::{Key, ModelServer, Needed};
+        // Nothing listens there: the answer is about the setting alone.
+        let server = "http://127.0.0.1:9/v1";
+        let registry = crate::agent::AdapterRegistry::builtin();
+        // (agent, the vendor's address, no endpoint with a key, server
+        // without a key, vendor's address without and with a key)
+        let cases = [
+            ("opencode", None, Needed, ModelServer),
+            ("pi", None, Needed, ModelServer),
+            (
+                "claude",
+                Some("https://api.anthropic.com"),
+                Key,
+                ModelServer,
+            ),
+            ("codex", Some("https://api.openai.com/v1"), Key, ModelServer),
+            (
+                "agy",
+                Some("https://generativelanguage.googleapis.com"),
+                Key,
+                Needed,
+            ),
+        ];
+        assert_eq!(registry.ids().len(), cases.len());
+        for (id, vendor, keyed_alone, unkeyed_server) in cases {
+            let adapter = registry.get(id).unwrap();
+            let need = |endpoint: Option<&str>, key: bool| {
+                let mut config = config(endpoint, AgentInference::ModelServer);
+                config.llm.api_key_ref = key.then(|| "secret-service:humanitl/llm".to_owned());
+                let key = if key {
+                    AgentKey::Withheld
+                } else {
+                    AgentKey::None
+                };
+                sign_in_need(adapter, &config, &key)
+            };
+            assert_eq!(need(None, false), Needed, "{id}");
+            assert_eq!(need(None, true), keyed_alone, "{id}");
+            assert_eq!(need(Some(server), true), ModelServer, "{id}");
+            assert_eq!(need(Some(server), false), unkeyed_server, "{id}");
+            if vendor.is_some() {
+                assert_eq!(need(vendor, false), Needed, "{id}");
+                assert_eq!(need(vendor, true), Key, "{id}");
+            }
+        }
+    }
+
+    /// GitHub #320: a reference whose key the session does not get counts as
+    /// none. The Antigravity CLI then speaks to the account's endpoint, and
+    /// Claude Code still uses the server.
+    ///
+    /// Mutation proof: a rule that leaves the reference in the configuration
+    /// reads the first as served by the model server.
+    #[test]
+    fn a_reference_without_a_key_for_the_session_is_no_key() {
+        let registry = crate::agent::AdapterRegistry::builtin();
+        let mut config = config(Some("http://127.0.0.1:9/v1"), AgentInference::ModelServer);
+        config.llm.api_key_ref = Some("no reference".to_owned());
+        let need = |id: &str| sign_in_need(registry.get(id).unwrap(), &config, &AgentKey::None);
+        assert_eq!(need("agy"), SignInNeed::Needed);
+        assert_eq!(need("claude"), SignInNeed::ModelServer);
+    }
+
+    /// GitHub #320: an agent set to its own providers gets neither the
+    /// configured server nor a key of Humanitl.
+    ///
+    /// Mutation proof: without the check of the mode this is `ModelServer`.
+    #[test]
+    fn an_agent_on_its_own_providers_needs_its_own_sign_in() {
+        let registry = crate::agent::AdapterRegistry::builtin();
+        let mut own = config(Some("http://127.0.0.1:9/v1"), AgentInference::Own);
+        for settings in [
+            &mut own.agents.claude,
+            &mut own.agents.codex,
+            &mut own.agents.agy,
+            &mut own.agents.pi,
+        ] {
+            settings.inference = AgentInference::Own;
+        }
+        for id in registry.ids() {
+            assert_eq!(
+                sign_in_need(registry.get(id).unwrap(), &own, &AgentKey::Withheld),
+                SignInNeed::Needed,
+                "{id}"
+            );
         }
     }
 }

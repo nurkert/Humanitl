@@ -186,8 +186,18 @@ The fields, each with what it carries and where the value comes from:
 | `folder` | `mode` (`FOLDER_MODE_WORKING_COPY`, `_DIRECT`, `_READ_ONLY`), `level` and `mark`, `notice` (`SANDBOX_033` for a resolved `auto`) | `sandbox.mode`, `sandbox.work_mode`, `sandbox_mode_notice` |
 | `network` | `mode` (`NETWORK_MODE_ASK`, `_BLOCK`, `_DECISION_PROXY`), `level` and `mark`, `ask_where` (`ui`, `terminal`), `paused` (the pause of HUM-407), `decision_deadline` (Duration) | `hold.ask_mode`, `hold.timeout_secs`, `InterceptStatus` |
 | `changes` | per layer: `count`, `since`, `truncated`, `reviewable`, `from_session_id` | the working copy of this session; waiting changes an earlier session of the same project left |
-| `last_block` | `flow_id`, `host`, `at`, `outcome` (`WhyOutcome`, point 3), `code` (the code of the chain's `Diagnostic`) | the newest flow of the session that Humanitl did not deliver |
+| `last_block` | `flow_id`, `host`, `at`, `outcome` (`WhyOutcome`, point 3), `code` (the code of the chain's `Diagnostic`) | the newest flow of the session that Humanitl did not deliver; not one the agent took back while it waited (below) |
 | `expiries` | `count` (deadlines passed in this session), `last_at`, `since_detach` (`at`, `expired`, `blocked`, `waiting_now`) | the decisions `timed_out` of the session; `at` is when `terminal_clients` last fell to 0 |
+
+**What counts as not delivered.** Every block, by a person, a rule, the
+network mode, a limit or a secret, every decision deadline that passed and
+every failure on the way to the destination. Addendum of 2026-12-22 (#320): a
+request the agent took back by itself while it waited for a decision
+(`CLIENT_GAVE_UP`) does not count, neither in `last_block` nor in
+`since_detach.blocked`. Nobody refused it, nothing is left to decide, and
+agents send such requests in the background and drop them after a few seconds,
+so the line said "failed" beside a session that worked. The History and the
+chain of point 3 keep naming it.
 
 ```proto
 message DaemonStatus {

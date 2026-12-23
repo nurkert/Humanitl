@@ -50,6 +50,27 @@ Future<void> _end(WidgetTester tester) =>
     tester.pumpWidget(const SizedBox.shrink());
 
 void main() {
+  // GitHub #320, through the screens: after the install the row is ready, and
+  // the background service gets no sign-in run.
+  for (final AgentLoginFlow flow in <AgentLoginFlow>[
+    AgentLoginFlow.pastedCode,
+    AgentLoginFlow.deviceCode,
+    AgentLoginFlow.apiKey,
+  ]) {
+    testWidgets('on the model server an installed agent is ready '
+        '(${flow.name})', (WidgetTester tester) async {
+      final SlowFake fake = SlowFake(loginFlow: flow, usesModelServer: true);
+      await pumpFlow(tester, fake);
+      await _alphaInstalls(tester);
+      fake.finishAgentRun('alpha');
+      await letPass(tester, _second * 4);
+      expect(rowState(tester, 'alpha'), enTexts.onboardingRowReady);
+      expect(keyOf('onboarding-install-alpha-input'), findsNothing);
+      expect(fake.runs, <String>['install:alpha']);
+      await _end(tester);
+    });
+  }
+
   group('a run without a result', () {
     // Mutation proof: `interruptedIn` answering nothing leaves the row on
     // "Waiting" without a button.

@@ -53,6 +53,8 @@ void main() {
           loginFlow: pb.AgentLoginFlow.AGENT_LOGIN_FLOW_DEVICE_CODE,
           signedIn: true,
           cannotStart: pb.Diagnostic(code: 'AGENT_024', why: 'too old'),
+          usesModelServer: true,
+          usesStoredKey: true,
           maintenance: pb.AgentMaintenance(
             task: 'install',
             state: 'running',
@@ -92,6 +94,8 @@ void main() {
     expect(agent.loginFlow, AgentLoginFlow.deviceCode);
     expect(agent.signedIn, isTrue);
     expect(agent.cannotStart?.code, 'AGENT_024');
+    expect(agent.usesModelServer, isTrue);
+    expect(agent.usesStoredKey, isTrue);
     expect(agent.maintenance?.running, isTrue);
     expect(agent.maintenance?.progress, 'Downloading 6 of 42 MB');
     // GitHub #247: the step comes over the wire next to the English line.

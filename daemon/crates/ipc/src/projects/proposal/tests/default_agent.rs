@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 use humanitl_config::PolicyLocks;
 use humanitl_recorder::ProjectStart;
 
+use super::source::fill_depot;
 use super::{AGENT, Fixture, ask, field, nothing_missing, propose};
 use crate::projects::ProjectIdentity;
 use crate::v1;
@@ -228,6 +229,50 @@ async fn an_own_agent_command_keeps_the_default() {
         "{agent:?}"
     );
     assert_eq!(agent.origin, "default", "{agent:?}");
+}
+
+/// GitHub #320: an agent installed in isolation without a login is ready
+/// where the configured model server serves it, and only there.
+///
+/// Mutation proof: without the model server in `depot_state` the first
+/// proposal stays with the first agent of the registry, `default`.
+#[tokio::test]
+async fn an_agent_on_the_model_server_is_ready_without_a_login() {
+    let served = Fixture::new("[llm]\nendpoint = \"http://127.0.0.1:9/v1\"\n");
+    fill_depot(&served, "pi");
+    let agent = field(&proposal_in(&served, "repo").await, AGENT).clone();
+    assert_eq!(agent.value, "pi", "{agent:?}");
+    assert_eq!(agent.origin, "only_installed", "{agent:?}");
+
+    let bare = Fixture::new("");
+    fill_depot(&bare, "pi");
+    let agent = field(&proposal_in(&bare, "repo").await, AGENT).clone();
+    assert_eq!(agent.origin, "default", "{agent:?}");
+}
+
+/// GitHub #320: whether a login is missing has one answer for the proposal
+/// and the status. Claude Code with a stored subscription, whose token lies
+/// in the keyring and not in the isolated installation, is ready.
+///
+/// Mutation proof: asking only `Depot::logged_in` in `misses_sign_in` leaves
+/// the proposal with the first agent of the registry.
+#[tokio::test]
+async fn a_stored_subscription_makes_claude_ready() {
+    let fixture = Fixture::new("");
+    fill_depot(&fixture, "claude");
+    let agent = field(&proposal_in(&fixture, "before").await, AGENT).clone();
+    assert_eq!(agent.origin, "default", "{agent:?}");
+
+    let record = humanitl_sandbox::agent::depot::sign_in::record_path(&fixture.paths(), "claude");
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(
+        &record,
+        r#"{"key_ref":"secret-service:humanitl/agent-claude-signin","stored_at":"2026-12-22T10:00:00Z"}"#,
+    )
+    .unwrap();
+    let agent = field(&proposal_in(&fixture, "after").await, AGENT).clone();
+    assert_eq!(agent.value, "claude", "{agent:?}");
+    assert_eq!(agent.origin, "only_installed", "{agent:?}");
 }
 
 /// GitHub #321: an agent whose settings take it from the isolated

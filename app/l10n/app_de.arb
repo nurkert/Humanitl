@@ -2485,6 +2485,8 @@
   "doctorCheckRecording": "Aufzeichnung",
   "headerHiddenLength": "({count, plural, =1{1 Zeichen} other{{count} Zeichen}})",
   "headerHiddenLengthUnusual": "({count} Zeichen, ungewöhnlich lang)",
+  "settingsAgentsUsesModelServer": "Nicht nötig: nutzt den Modellserver",
+  "settingsAgentsUsesStoredKey": "Nicht nötig: nutzt einen hinterlegten Zugangsschlüssel",
   "agentInstallNodeMissing": "Hol dir Node.js hier, installiere es für den ganzen Rechner und versuche es dann erneut.",
   "agentInstallNodeNewer": "Hol dir hier ein neueres Node.js, installiere es für den ganzen Rechner und versuche es dann erneut.",
   "onboardingStepWelcome": "Willkommen",

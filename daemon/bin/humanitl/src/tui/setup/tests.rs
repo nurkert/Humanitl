@@ -632,6 +632,41 @@ fn a_pasted_code_signs_in_after_the_installs() {
     assert_eq!(row.source, Some(DEPOT));
 }
 
+/// GitHub #320: Ein Agent, der den eingerichteten Modellserver nutzt, ist
+/// nach der Installation bereit; er fragt weder nach Schlüssel noch Code.
+///
+/// Mutationsbeweis: Fragt `installed` nur `signed_in`, steht die Zeile auf
+/// der Anmeldung.
+#[test]
+fn an_agent_on_the_model_server_is_ready_after_its_install() {
+    let mut stand = status();
+    for entry in &mut stand.agents[1..] {
+        entry.presence = v1::OnboardingPresence::Depot as i32;
+        entry.uses_model_server = true;
+    }
+    let (link, far) = link::pair();
+    let current = BTreeMap::from([
+        ("key-agent".to_owned(), DEPOT.to_owned()),
+        ("code-agent".to_owned(), DEPOT.to_owned()),
+    ]);
+    let mut screen = SetupScreen::new(link, stand.clone(), current);
+    let mut daemon = Daemon::new(far);
+    daemon.status = stand;
+    for _ in 0..3 {
+        press(&mut screen, KeyCode::Enter);
+        settle(&mut screen, &mut daemon);
+    }
+    assert_eq!(screen.step(), Step::Install);
+    for id in ["key-agent", "code-agent"] {
+        let row = screen
+            .rows()
+            .iter()
+            .find(|row| row.agent.agent == id)
+            .unwrap();
+        assert_eq!(row.progress, Progress::Ready, "{id}");
+    }
+}
+
 /// GitHub #268: Lehnte der Agent den eingefügten Code ab, nennt die Zeile
 /// nach der Rückkehr den Grund und den Weg weiter statt der allgemeinen
 /// Ablehnung; eine neue Anmeldung nimmt die Zeile wieder weg.

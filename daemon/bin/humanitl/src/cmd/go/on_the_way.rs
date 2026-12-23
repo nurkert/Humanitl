@@ -108,10 +108,11 @@ impl Offer {
 ///   der in Isolation liegt, behält seine Quelle: Ob er auch auf diesem
 ///   Rechner liegt, verdeckt die Antwort dann, und eine Quelle `host` bleibt
 ///   eine Wahl des Menschen.
-/// - **Anmeldung**: Er startet aus der Isolation, ist nicht angemeldet und
-///   erklärt eine Anmeldung, die vor dem Start geht (Schlüssel, Code aus dem
-///   Browser, Gerätecode). Einer, der beim ersten Start selbst fragt, und
-///   einer vom Rechner melden sich selbst an, wie im Bildschirm von `setup`.
+/// - **Anmeldung**: Er startet aus der Isolation, ihm fehlt eine Anmeldung
+///   ([`plan::needs_no_sign_in`], GitHub #320), und er erklärt eine, die vor
+///   dem Start geht (Schlüssel, Code aus dem Browser, Gerätecode). Einer,
+///   der beim ersten Start selbst fragt, und einer vom Rechner melden sich
+///   selbst an, wie im Bildschirm von `setup`.
 /// - **Einrichtung**: `finished` fehlt; dann kommt `finish` mit der Stufe
 ///   von heute dazu, aber nur zusammen mit etwas, das fehlt. Fehlt nichts,
 ///   bleibt der Rechner nicht eingerichtet, bis `humanitl setup` läuft.
@@ -153,7 +154,7 @@ pub(crate) fn offer_for(
     let flow =
         v1::AgentLoginFlow::try_from(entry.login_flow).unwrap_or(v1::AgentLoginFlow::Unspecified);
     let sign_in = (source == DEPOT
-        && !entry.signed_in
+        && !plan::needs_no_sign_in(entry)
         && matches!(
             flow,
             v1::AgentLoginFlow::ApiKey
@@ -453,6 +454,34 @@ mod tests {
             "{}",
             offer.later()
         );
+    }
+
+    /// GitHub #320: Nutzt der Agent den eingerichteten Modellserver oder
+    /// einen hinterlegten Schlüssel, fehlt ihm vor dem Start keine Anmeldung;
+    /// ohne beides schon.
+    ///
+    /// Mutationsbeweis: Fragt `offer_for` nur `signed_in`, kommt die Frage
+    /// nach dem Schlüssel.
+    #[test]
+    fn an_agent_on_the_model_server_is_not_asked_for_a_sign_in() {
+        use v1::{AgentLoginFlow as F, OnboardingPresence as P};
+        for flow in [F::ApiKey, F::PastedCode, F::DeviceCode] {
+            let mut entry = agent(P::Depot, flow, false);
+            assert!(
+                offer_for(&status(entry.clone(), true), &sources(DEPOT), "x").is_some(),
+                "{flow:?}"
+            );
+            let mut keyed = entry.clone();
+            entry.uses_model_server = true;
+            keyed.uses_stored_key = true;
+            for entry in [entry, keyed] {
+                assert_eq!(
+                    offer_for(&status(entry, true), &sources(DEPOT), "x"),
+                    None,
+                    "{flow:?}"
+                );
+            }
+        }
     }
 
     /// Mit der entfallenen Isolationsstufe in der Konfiguration kein Angebot:

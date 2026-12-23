@@ -118,6 +118,20 @@ section here and list their commits instead.
 
 ### Fixed
 
+- An agent that reaches your configured model server, or that has an access
+  key stored for it in Humanitl, counts as ready. The first-run setup, the
+  start screen, `humanitl agents status` and `humanitl doctor` no longer ask it
+  to sign in, and say "uses the model server" or "uses a stored access key"
+  instead. The address of the vendor itself still needs a sign-in or a key
+  (#320).
+- Claude Code installed in isolation works with a model server that needs no
+  key. It asked for a sign-in, because an address alone does not count as one
+  for it; Humanitl now hands it a fixed placeholder, never at the address of
+  its vendor (#320).
+- The status line of a session no longer says "failed: agent gave up" when the
+  agent took back a request of its own that waited for a decision. Nobody
+  refused it; the History still names it. Blocked requests and decisions that
+  ran out of time count as before (#320).
 - The isolation level "Own kernel" is offered only where it can start. The
   start screen and the first-run setup no longer let you combine it with an
   agent installed in isolation, which it cannot carry yet, and the setup

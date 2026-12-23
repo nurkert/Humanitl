@@ -459,7 +459,7 @@ fn state_word(row: &Row) -> String {
         ),
         Progress::Ready => {
             let flow = v1_flow(row);
-            if !row.agent.signed_in
+            if !plan::needs_no_sign_in(&row.agent)
                 && row.source == Some(DEPOT)
                 && flow == humanitl_ipc::v1::AgentLoginFlow::TerminalPrompt
             {

@@ -1188,6 +1188,47 @@ fn a_choice_the_environment_overrides_is_refused() {
     }
 }
 
+/// GitHub #320: the first-run flow learns for every agent installed in
+/// isolation that it uses the configured model server, and that nothing is
+/// stored for it; without a server neither holds.
+///
+/// Mutation proof: without the field in `agent` every first assert is red.
+#[test]
+fn an_agent_on_the_model_server_needs_no_sign_in_in_the_flow() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    for id in AdapterRegistry::builtin().ids() {
+        fill_depot(&paths, id);
+    }
+    let bare = Fixture::new(paths.clone(), linux(false, v1::IsolationLevel::Policy)).status();
+    assert!(bare.agents.iter().all(|agent| !agent.uses_model_server));
+    let resolved = config_with(
+        &paths,
+        "[llm]\nendpoint = \"http://127.0.0.1:9/v1\"\napi_key_ref = \"secret-service:humanitl/llm\"\n",
+    );
+    let served = Fixture::with(
+        paths.clone(),
+        resolved,
+        linux(false, v1::IsolationLevel::Policy),
+    )
+    .status();
+    for agent in &served.agents {
+        assert_eq!(agent.presence, v1::OnboardingPresence::Depot as i32);
+        assert!(agent.uses_model_server, "{agent:?}");
+        assert!(!agent.uses_stored_key, "{agent:?}");
+        assert!(!agent.signed_in, "{agent:?}");
+    }
+    let resolved = config_with(
+        &paths,
+        "[agents.claude]\napi_key_ref = \"secret-service:humanitl/agent-claude\"\n",
+    );
+    let keyed = Fixture::with(paths, resolved, linux(false, v1::IsolationLevel::Policy)).status();
+    for agent in &keyed.agents {
+        assert_eq!(agent.uses_stored_key, agent.agent == "claude", "{agent:?}");
+        assert!(!agent.uses_model_server, "{agent:?}");
+    }
+}
+
 /// The recommendation looks at the source a start takes (GitHub #321): a copy
 /// on this computer does not count while the settings take the agent from its
 /// isolated installation.
