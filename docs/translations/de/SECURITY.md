@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: 985826ac3c4685c5b52f09b3441ffbe0448a4d581e05d6350f069c117f7d431f
+source-sha256: b8a4c8b480e3b8e22d328230367bf0100205c70d667f33af7f5fe11e83e74b41
 lang: de
 ---
 # Sicherheit
@@ -281,10 +281,22 @@ Browser ein, der Hintergrunddienst nimmt genau `http://localhost:<port><pfad>?<q
 einem Prozess im Anmeldelauf zu, und nur auf einem Backend, dessen Sandbox ein eigenes Loopback hat; unter
 Seatbelt teilt die Sandbox das des Hosts, dort geht nur der Geräte-Fluss, und eine gescheiterte
 Anmeldung nennt die Einstellung beim Anbieter (`AGENT_014`). Ein Konfigurationslauf legt seine
-geänderte Kopie beiseite, listet jede geänderte Datei mit den Schlüsseln, die Befehle ausführen,
-hervorgehoben (für Claude Code `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `env`), und
+geänderte Kopie beiseite, listet jede geänderte Datei, zuerst die mit Schlüsseln, die Befehle
+ausführen, und diese Schlüssel hervorgehoben (für Claude Code `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `env`), und
 ersetzt `config/` in einem Schritt erst, wenn der Mensch bestätigt (sonst `AGENT_019`); die
-Zugangsdatei reist nie auf diesem Weg.
+Zugangsdatei reist nie auf diesem Weg. Durchsucht werden JSON- und TOML-Dateien, und was ein
+Schlüssel tut, sagt sein Name: die Liste des Agenten und Wörter wie `command` oder `plugin`. Jede
+andere Datei, etwa ein Skript oder Markdown, und eine, die sich nicht lesen oder auswerten lässt,
+steht als nicht geprüft in der Liste; einen ungewöhnlichen Namen für einen Schlüssel, der einen
+Befehl ausführt, erkennt Humanitl nicht. Ein neuer leerer Wert oder eine bloße Zahl steht ohne
+Hervorhebung in der Liste. Eine Bestätigung nennt die Änderungen, die gezeigt wurden: Hat ein anderer
+Konfigurationslauf sie ersetzt, oder sagt das Programm nicht, welche es gezeigt hat, wird nichts übernommen. Eine zu
+lange Liste nennt jede Datei mit Schlüsseln, die Befehle ausführen, solange Platz ist, und sagt,
+wie viele Dateien und Schlüssel sie auslässt; fehlt auch nur eine solche Datei darin, oder hat eine
+Datei mehr als 200 dieser Schlüssel und die Liste zeigt sie nicht alle, übernimmt der
+Hintergrunddienst nichts, wer auch immer zustimmt. Solange der Hintergrunddienst noch in einer
+Version vor Protokoll 1.80 läuft, übernehmen auch Kommandozeile und App nichts: Sie sagen es und
+nennen den Weg zum Neustart.
 
 #### Wartungssessions in der Aufzeichnung (#281)
 

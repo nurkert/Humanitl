@@ -95,6 +95,13 @@ abstract class DaemonInfo with _$DaemonInfo {
   /// says how the daemon restarts instead of starting without it.
   bool get savesFolderChoice => isFake || (protoMajor == 1 && protoMinor >= 59);
 
+  /// Whether the daemon says which files of an agent's configuration nobody
+  /// searched for keys that run commands (`AgentConfigChange.unchecked`,
+  /// contract 1.80). The list of an older one leaves that open, and the app
+  /// says so.
+  bool get namesUncheckedConfig =>
+      isFake || (protoMajor == 1 && protoMinor >= 80);
+
   /// True when a session is running.
   bool get hasSession => sessionId.isNotEmpty;
 

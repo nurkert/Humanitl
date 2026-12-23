@@ -158,7 +158,7 @@ fn answer_op(
         // HUM-520: the confirmation of a configuration run, or its discard.
         Some(v1::agents_request::Op::ConfigAccept(wish)) => {
             let agent = known(&wish.agent)?;
-            account::accept_config(paths, agent.id)?;
+            account::accept_config(paths, agent.id, &wish.config_proposal)?;
         }
         Some(v1::agents_request::Op::ConfigDiscard(wish)) => {
             let agent = known(&wish.agent)?;
@@ -172,10 +172,13 @@ fn answer_op(
                 .iter_mut()
                 .find(|entry| entry.agent == agent.id)
             {
-                entry.config_files = account::show_config(paths, agent)
+                let shown = account::show_config(paths, agent);
+                entry.config_files = shown
+                    .files
                     .iter()
                     .map(crate::sandbox::config_change_to_proto)
                     .collect();
+                entry.config_files_omitted = crate::sandbox::config_omitted_to_proto(shown.omitted);
             }
             return Ok(state);
         }
@@ -567,14 +570,14 @@ fn agent_status(
     // Nach einem Neustart weiß der Daemon von keinem Lauf mehr; eine
     // Konfiguration, die noch auf der Platte wartet, steht trotzdem da
     // (HUM-521). Ein Lauf aus dem Speicher geht in `with_maintenance` vor.
-    out.maintenance = account::pending(paths, agent).map(|changes| v1::AgentMaintenance {
-        task: MaintenanceTask::Config.as_str().to_owned(),
-        state: CONFIRM.to_owned(),
-        config_changes: changes
-            .iter()
-            .map(crate::sandbox::config_change_to_proto)
-            .collect(),
-        ..v1::AgentMaintenance::default()
+    out.maintenance = account::pending(paths, agent).map(|changes| {
+        let mut run = v1::AgentMaintenance {
+            task: MaintenanceTask::Config.as_str().to_owned(),
+            state: CONFIRM.to_owned(),
+            ..v1::AgentMaintenance::default()
+        };
+        crate::sandbox::put_config_changes(&mut run, paths, agent.id, &changes);
+        run
     });
     out.diagnostics = findings.iter().map(convert::diagnostic_to_proto).collect();
     out.actions = Some(actions_of(&out, agent, depot.exists(), unusable));
@@ -860,15 +863,24 @@ pub fn with_maintenance(
     for entry in &mut status.agents {
         // A configuration waiting on disk stays visible beside an older run
         // of this daemon that has ended (HUM-521).
-        let waiting = entry
-            .maintenance
-            .as_ref()
-            .is_some_and(|run| run.state == CONFIRM);
-        if let Some(run) = runs.get(&entry.agent)
-            && (!waiting || run.state == "running" || run.state == CONFIRM)
-        {
-            entry.maintenance = Some(run.clone());
-        }
+        let waiting = entry.maintenance.take_if(|run| run.state == CONFIRM);
+        entry.maintenance = match (runs.get(&entry.agent), waiting) {
+            // What waits is what the disk holds now, not what this daemon
+            // remembers of its run: a consent names exactly this list.
+            (Some(run), Some(waiting)) if run.state == CONFIRM => Some(v1::AgentMaintenance {
+                config_changes: waiting.config_changes,
+                config_proposal: waiting.config_proposal,
+                config_dir: waiting.config_dir,
+                config_changes_omitted: waiting.config_changes_omitted,
+                ..run.clone()
+            }),
+            // Decided elsewhere, or no longer another configuration.
+            (Some(run), None) if run.state == CONFIRM => None,
+            (Some(run), None) => Some(run.clone()),
+            (Some(run), Some(_)) if run.state == "running" => Some(run.clone()),
+            (_, Some(waiting)) => Some(waiting),
+            (None, None) => entry.maintenance.take(),
+        };
         // One run per agent at a time, and none under a removal (HUM-521).
         let running = entry
             .maintenance

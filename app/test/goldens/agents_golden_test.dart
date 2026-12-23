@@ -125,15 +125,28 @@ AgentDepot configWaiting() => FakeAgents.fakeAgent(
     sandboxId: 'maint-claude-config',
     task: AgentRunTask.config,
     state: AgentRunState.confirm,
+    configDir: '/home/a/.local/share/humanitl/agents/.maintenance/claude.config-pending',
+    configProposal: 'p1',
     configChanges: <AgentConfigChange>[
       AgentConfigChange(
         path: 'settings.json',
         change: 'changed',
-        keys: <String>['hooks', 'mcpServers', 'theme', 'model'],
-        commandKeys: <String>['hooks', 'mcpServers'],
+        keys: <String>[
+          'hooks.PreToolUse[0]',
+          'mcpServers.search.command',
+          'theme',
+          'model',
+        ],
+        commandKeys: <String>[
+          'hooks.PreToolUse[0]',
+          'mcpServers.search.command',
+        ],
         keysOmitted: 3,
       ),
-      AgentConfigChange(path: 'agents/reviewer.md'),
+      AgentConfigChange(
+        path: 'agents/reviewer.md',
+        unchecked: 'unknown_format',
+      ),
     ],
   ),
 );
@@ -418,7 +431,7 @@ void main() {
 
   goldenVariants(
     'settings_agents_runs',
-    constraints: const BoxConstraints.tightFor(width: 900, height: 1500),
+    constraints: const BoxConstraints.tightFor(width: 900, height: 1660),
     builder: (GoldenVariant variant) =>
         cards(variant, <AgentDepot>[loggingIn(), configWaiting()]),
   );

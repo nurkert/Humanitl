@@ -62,6 +62,8 @@ section here and list their commits instead.
   `sudo chmod g-w /usr/local /usr/local/bin` can help.
 - Run Humanitl as your own user, not as root; as root it says so. Before you
   run `uninstall.sh` as root, each user runs `humanitl daemon uninstall`.
+- `humanitl agents config AGENT --accept` prints the waiting changes and asks
+  before it takes them over. A script without a terminal adds `--yes`.
 
 ### Changed
 
@@ -95,6 +97,12 @@ section here and list their commits instead.
   example by a restart of the background service, says so and offers to try
   again. Closing the window with its own button during an install asks once
   (#274, #269).
+- After a configuration run, the list of changes names the keys that run
+  commands in TOML files as well as in JSON files, added ones included. Files
+  with such keys come first. A file that is in another format, or that cannot
+  be read or parsed, is listed as not checked, in the app and on the command
+  line. A yes holds for the list you saw, and `humanitl agents status` says
+  when changes wait.
 
 ### Security
 

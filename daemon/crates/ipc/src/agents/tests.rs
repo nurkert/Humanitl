@@ -598,6 +598,7 @@ fn a_configuration_waiting_on_disk_is_shown() {
     let pending = account::pending_dir(&paths, "claude");
     std::fs::create_dir_all(&pending).unwrap();
     std::fs::write(pending.join("settings.json"), br#"{"hooks":{}}"#).unwrap();
+    std::fs::write(pending.join("notes.md"), "be nice").unwrap();
     let mut state = status(
         &paths,
         &Config::default(),
@@ -608,7 +609,14 @@ fn a_configuration_waiting_on_disk_is_shown() {
     let run = of(&state, "claude").maintenance.clone().unwrap();
     assert_eq!(run.state, "confirm");
     assert_eq!(run.task, "config");
-    assert_eq!(run.config_changes[0].path, "settings.json");
+    let found = |path: &str| {
+        let mut files = run.config_changes.iter();
+        files.find(|change| change.path == path).unwrap()
+    };
+    assert_eq!(found("settings.json").unchecked, "");
+    assert_eq!(found("notes.md").unchecked, "unknown_format");
+    assert_eq!(run.config_proposal.len(), 64);
+    assert_eq!(run.config_dir, pending.display().to_string());
     let ended = v1::AgentMaintenance {
         task: "install".to_owned(),
         state: "done".to_owned(),
@@ -620,12 +628,73 @@ fn a_configuration_waiting_on_disk_is_shown() {
         of(&state, "claude").maintenance.clone().unwrap().state,
         "confirm"
     );
+    // A run this daemon remembers keeps its sandbox, but the list and its
+    // identifier are those of the disk: another list could not be accepted.
+    let remembered = v1::AgentMaintenance {
+        sandbox_id: "maint-claude".to_owned(),
+        config_proposal: "older".to_owned(),
+        ..run.clone()
+    };
+    let runs = std::collections::BTreeMap::from([("claude".to_owned(), remembered)]);
+    with_maintenance(&mut state, &runs);
+    let shown = of(&state, "claude").maintenance.clone().unwrap();
+    assert_eq!(shown.sandbox_id, "maint-claude");
+    assert_eq!(shown.config_proposal, run.config_proposal);
+    // Nothing waits any more: there is no question left to show.
+    std::fs::remove_dir_all(&pending).unwrap();
+    let mut state = status(
+        &paths,
+        &Config::default(),
+        &SourceLock::none(),
+        None,
+        &no_keyring(),
+    );
+    with_maintenance(&mut state, &runs);
+    assert!(of(&state, "claude").maintenance.is_none());
+}
+
+/// The consent to a waiting configuration goes with the identifier the status
+/// named. A client that sends none, such as an older one, takes nothing over.
+#[test]
+fn an_acceptance_needs_the_identifier_from_the_status() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill(&paths, "claude");
+    let pending = account::pending_dir(&paths, "claude");
+    std::fs::create_dir_all(&pending).unwrap();
+    std::fs::write(pending.join("settings.json"), r#"{"theme":"dark"}"#).unwrap();
+    let ask = |op| answer(&paths, &SourceLock::none(), None, &no_keyring(), Some(op));
+    let state = ask(v1::agents_request::Op::Status(
+        v1::agents_request::Status::default(),
+    ))
+    .unwrap();
+    let shown = of(&state, "claude")
+        .maintenance
+        .clone()
+        .unwrap()
+        .config_proposal;
+    let accept = |config_proposal: &str| {
+        ask(v1::agents_request::Op::ConfigAccept(
+            v1::agents_request::Agent {
+                agent: "claude".to_owned(),
+                config_proposal: config_proposal.to_owned(),
+            },
+        ))
+    };
+    for wrong in ["", "older"] {
+        assert_eq!(accept(wrong).unwrap_err().code.as_str(), "AGENT_019");
+        assert!(pending.exists());
+    }
+    let state = accept(&shown).unwrap();
+    assert!(of(&state, "claude").maintenance.is_none());
+    assert!(!pending.exists());
 }
 
 #[test]
 fn accept_and_discard_are_told_apart() {
     let wish = || v1::agents_request::Agent {
         agent: "claude".to_owned(),
+        ..v1::agents_request::Agent::default()
     };
     assert_eq!(
         config_decision_of(Some(&v1::agents_request::Op::ConfigAccept(wish()))),
@@ -1026,6 +1095,7 @@ fn a_subscription_sign_in_stands_in_the_status_until_logout() {
         &keys,
         Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
             agent: "claude".to_owned(),
+            ..v1::agents_request::Agent::default()
         })),
     )
     .unwrap();

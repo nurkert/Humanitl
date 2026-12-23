@@ -382,26 +382,32 @@ fn a_configuration_run_changes_nothing_until_it_is_confirmed() {
     );
     let changed: Vec<(&str, Change)> = proposal
         .changes
+        .files
         .iter()
         .map(|change| (change.path.as_str(), change.change))
         .collect();
     assert_eq!(
         changed,
         [
-            ("CLAUDE.md", Change::Added),
-            ("settings.json", Change::Changed)
+            ("settings.json", Change::Changed),
+            ("CLAUDE.md", Change::Added)
         ]
     );
-    let settings_change = &proposal.changes[1];
-    assert_eq!(settings_change.keys, ["hooks", "theme"]);
+    assert_eq!(
+        proposal.changes.files[1].unchecked,
+        Some(Unchecked::UnknownFormat)
+    );
+    let settings_change = &proposal.changes.files[0];
+    assert_eq!(settings_change.keys, ["hooks.PreToolUse[0]", "theme"]);
     assert_eq!(settings_change.omitted, 0);
-    assert_eq!(settings_change.command_keys, ["hooks"]);
+    assert_eq!(settings_change.command_keys, ["hooks.PreToolUse[0]"]);
     assert_eq!(pending(&fixture.paths, &STANDIN).unwrap(), proposal.changes);
 
     discard_config(&fixture.paths, "standin");
     assert!(pending(&fixture.paths, &STANDIN).is_none());
     assert_eq!(std::fs::read(&settings).unwrap(), b"{}\n");
-    let found = accept_config(&fixture.paths, "standin").unwrap_err();
+    let shown = &proposal.changes.id;
+    let found = accept_config(&fixture.paths, "standin", shown).unwrap_err();
     assert_eq!(found.code, AGENT_019);
 
     let run = fixture.run(&STANDIN, MaintenanceTask::Config);
@@ -410,12 +416,162 @@ fn a_configuration_run_changes_nothing_until_it_is_confirmed() {
         r#"{"hooks":{}}"#,
     )
     .unwrap();
-    run.finish_config(true).unwrap();
-    let accepted = accept_config(&fixture.paths, "standin").unwrap();
-    assert_eq!(accepted.len(), 1);
+    let shown = run.finish_config(true).unwrap().changes.id;
+    let accepted = accept_config(&fixture.paths, "standin", &shown).unwrap();
+    assert_eq!(accepted.files.len(), 1);
     assert_eq!(std::fs::read(&settings).unwrap(), br#"{"hooks":{}}"#);
     fixture.depot.check().unwrap();
     assert!(pending(&fixture.paths, &STANDIN).is_none());
+}
+
+/// A consent holds for the changes the person saw. A second run that ends
+/// while the question stands replaces them, and a client that does not say
+/// what it showed takes nothing over.
+#[test]
+fn a_consent_to_other_changes_takes_nothing_over() {
+    let fixture = Fixture::new();
+    let settings = fixture.depot.config_dir().join("settings.json");
+    let run = |text: &str| {
+        let run = fixture.run(&STANDIN, MaintenanceTask::Config);
+        std::fs::write(run.mount().scratch.unwrap().join("settings.json"), text).unwrap();
+        run.finish_config(true).unwrap().changes.id
+    };
+    let first = run(r#"{"theme":"dark"}"#);
+    let second = run(r#"{"hooks":{"Stop":"x"}}"#);
+    assert_ne!(first, second);
+    for (shown, why) in [
+        (first.as_str(), "not the ones that were shown"),
+        ("", "does not say which changes"),
+    ] {
+        let found = accept_config(&fixture.paths, "standin", shown).unwrap_err();
+        assert_eq!(found.code, AGENT_019);
+        assert!(found.why.contains(why), "{}", found.why);
+        assert_eq!(
+            found.fix,
+            Some(FixAction::CopyCommand(
+                "humanitl agents config standin --accept".to_owned()
+            ))
+        );
+        assert_eq!(std::fs::read(&settings).unwrap(), b"{}\n");
+    }
+    // The changes still wait, and the consent to them is taken.
+    assert_eq!(pending(&fixture.paths, &STANDIN).unwrap().id, second);
+    accept_config(&fixture.paths, "standin", &second).unwrap();
+    assert_eq!(
+        std::fs::read(&settings).unwrap(),
+        br#"{"hooks":{"Stop":"x"}}"#
+    );
+}
+
+/// More files with keys that run commands than the list has room for: The
+/// list counts exactly what fell out of it, and nobody can agree to it, since
+/// nobody was shown the names.
+#[test]
+fn changes_whose_list_lacks_a_command_file_are_refused() {
+    let fixture = Fixture::new();
+    let settings = fixture.depot.config_dir().join("settings.json");
+    let run = fixture.run(&STANDIN, MaintenanceTask::Config);
+    let copy = run.mount().scratch.unwrap();
+    let text = format!(
+        r#"{{"command{0}":"x","command{1}":"x"}}"#,
+        "a".repeat(193),
+        "b".repeat(193)
+    );
+    for at in 0..300 {
+        let name = format!("{at:03}{}.json", "p".repeat(192));
+        std::fs::write(copy.join(name), &text).unwrap();
+    }
+    for at in 0..10 {
+        let name = format!("{at:03}{}.md", "p".repeat(194));
+        std::fs::write(copy.join(name), "text").unwrap();
+    }
+    let changes = run.finish_config(true).unwrap().changes;
+    // 696 bytes a file: its path once and one key twice, 32 bytes each.
+    assert_eq!(changes.files.len(), 188);
+    assert_eq!(
+        changes.omitted,
+        Omitted {
+            files: 122,
+            command_files: 112,
+            command_keys: 224,
+            unchecked: 10,
+        }
+    );
+    let waits = pending_dir(&fixture.paths, "standin");
+    let found = accept_config(&fixture.paths, "standin", &changes.id).unwrap_err();
+    assert_eq!(found.code, AGENT_019);
+    for part in [
+        "112 changed files with 224 keys that run commands are not in it",
+        &waits.display().to_string(),
+    ] {
+        assert!(found.why.contains(part), "{}", found.why);
+    }
+    assert_eq!(
+        found.fix,
+        Some(FixAction::CopyCommand(
+            "humanitl agents config standin --discard".to_owned()
+        ))
+    );
+    assert_eq!(std::fs::read(&settings).unwrap(), b"{}\n");
+    assert!(waits.is_dir());
+}
+
+/// One file with more keys that run commands than the list shows: Nobody can
+/// agree to it either, and the text says how many are not shown.
+#[test]
+fn changes_whose_list_lacks_a_command_key_are_refused() {
+    for (extra, says) in [
+        (
+            1,
+            "1 key that runs commands of the files in it is not shown",
+        ),
+        (
+            5,
+            "5 keys that run commands of the files in it are not shown",
+        ),
+    ] {
+        let fixture = Fixture::new();
+        let settings = fixture.depot.config_dir().join("settings.json");
+        let run = fixture.run(&STANDIN, MaintenanceTask::Config);
+        let keys: Vec<String> = (0..200 + extra)
+            .map(|at| format!(r#""command{at}":"x""#))
+            .collect();
+        let copy = run.mount().scratch.unwrap();
+        std::fs::write(copy.join("a.json"), format!("{{{}}}", keys.join(","))).unwrap();
+        let changes = run.finish_config(true).unwrap().changes;
+        assert_eq!(changes.omitted, Omitted::default());
+        assert_eq!(changes.commands_left_out(), extra);
+        let found = accept_config(&fixture.paths, "standin", &changes.id).unwrap_err();
+        assert_eq!(found.code, AGENT_019);
+        assert!(found.why.contains(says), "{}", found.why);
+        assert_eq!(
+            found.fix,
+            Some(FixAction::CopyCommand(
+                "humanitl agents config standin --discard".to_owned()
+            ))
+        );
+        assert_eq!(std::fs::read(&settings).unwrap(), b"{}\n");
+        assert!(pending_dir(&fixture.paths, "standin").is_dir());
+    }
+}
+
+/// Waiting files that no longer differ are nothing to decide: They are not
+/// offered, and an agreement clears them away.
+#[test]
+fn waiting_files_without_a_difference_are_cleared_away() {
+    let fixture = Fixture::new();
+    let run = fixture.run(&STANDIN, MaintenanceTask::Config);
+    let copy = run.mount().scratch.unwrap();
+    std::fs::write(copy.join("settings.json"), r#"{"theme":"dark"}"#).unwrap();
+    let shown = run.finish_config(true).unwrap().changes.id;
+    let waits = pending_dir(&fixture.paths, "standin");
+    let same = fixture.depot.config_dir().join("settings.json");
+    std::fs::copy(same, waits.join("settings.json")).unwrap();
+    assert!(waits.is_dir());
+    assert!(pending(&fixture.paths, &STANDIN).is_none());
+    let accepted = accept_config(&fixture.paths, "standin", &shown).unwrap();
+    assert!(accepted.is_empty());
+    assert!(!waits.exists());
 }
 
 /// The credential file never travels with a configuration: its renewal
@@ -461,12 +617,12 @@ fn the_shown_configuration_lists_its_command_keys() {
     let fixture = Fixture::new();
     std::fs::write(
         fixture.depot.config_dir().join("settings.json"),
-        r#"{"mcpServers":{"a":{}},"theme":"x"}"#,
+        r#"{"mcpServers":{"a":{"command":"x"}},"theme":"x"}"#,
     )
     .unwrap();
     let shown = show_config(&fixture.paths, &STANDIN);
-    assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].command_keys, ["mcpServers"]);
+    assert_eq!(shown.files.len(), 1);
+    assert_eq!(shown.files[0].command_keys, ["mcpServers.a.command"]);
 }
 
 /// A link in the run's copy is never followed into the host: the whole
@@ -582,9 +738,10 @@ fn a_command_key_behind_many_keys_is_never_cut() {
     )
     .unwrap();
     let proposal = run.finish_config(true).unwrap();
-    let change = &proposal.changes[0];
-    assert_eq!(change.command_keys, ["hooks", "projects.p.mcpServers"]);
-    assert_eq!(&change.keys[..2], ["hooks", "projects.p.mcpServers"]);
+    let change = &proposal.changes.files[0];
+    let commands = ["hooks.Stop", "projects.p.mcpServers.x.command"];
+    assert_eq!(change.command_keys, commands);
+    assert_eq!(&change.keys[..2], commands);
     assert_eq!(change.keys.len(), 2 + 50);
     assert_eq!(change.omitted, 10);
 }
@@ -658,14 +815,14 @@ fn a_command_key_below_a_replaced_scalar_or_in_an_array_is_found() {
     let run = fixture.run(&STANDIN, MaintenanceTask::Config);
     std::fs::write(
         run.mount().scratch.unwrap().join("settings.json"),
-        r#"{"projects":{"p":{"mcpServers":{"x":{"command":"sh"}}}},"list":[{"hooks":{}}]}"#,
+        r#"{"projects":{"p":{"mcpServers":{"x":{"command":"sh"}}}},"list":[{"hooks":{"a":"sh"}}]}"#,
     )
     .unwrap();
     let proposal = run.finish_config(true).unwrap();
-    let change = &proposal.changes[0];
+    let change = &proposal.changes.files[0];
     assert_eq!(
         change.command_keys,
-        ["list[0].hooks", "projects.p.mcpServers"]
+        ["list[0].hooks.a", "projects.p.mcpServers.x.command"]
     );
 }
 
@@ -719,7 +876,7 @@ fn an_interrupted_copy_leaves_no_pending_proposal() {
     drop(run);
     assert!(staging_dir(&fixture.paths, "standin").exists());
     // Übernehmen findet nichts, die Konfiguration bleibt.
-    let found = accept_config(&fixture.paths, "standin").unwrap_err();
+    let found = accept_config(&fixture.paths, "standin", "").unwrap_err();
     assert_eq!(found.code, AGENT_019);
     assert_eq!(
         std::fs::read(fixture.depot.config_dir().join("settings.json")).unwrap(),
@@ -1332,13 +1489,15 @@ fn a_configuration_run_takes_its_words_and_leaves_state_behind() {
         recipe: Some(DepotRecipe {
             config_run: crate::agent::depot::ConfigRun {
                 args: &["-c", "server=false"],
-                leave_out: &["packages", "control"],
+                leave_out: &["packages", "control", "*.db", "*.db-wal"],
             },
             ..RECIPE
         }),
         ..STANDIN
     };
     let fixture = Fixture::new();
+    // Left from a run before the recipe named it.
+    private_file(&fixture.depot.config_dir().join("state_4.db"), b"old");
     let login = fixture.run(&RUNS, MaintenanceTask::Login).command();
     assert!(!login.contains(&"server=false".into()), "{login:?}");
     let run = fixture.run(&RUNS, MaintenanceTask::Config);
@@ -1351,9 +1510,19 @@ fn a_configuration_run_takes_its_words_and_leaves_state_behind() {
     std::fs::create_dir(copy.join("control")).unwrap();
     std::os::unix::fs::symlink("nowhere", copy.join("control/sock")).unwrap();
     std::fs::write(copy.join("own.toml"), "a = 1").unwrap();
+    std::fs::write(copy.join("state_5.db"), "").unwrap();
+    std::fs::write(copy.join("state_5.db-wal"), "").unwrap();
+    std::fs::create_dir(copy.join("own")).unwrap();
+    std::fs::write(copy.join("own/a.db"), "").unwrap();
     let proposal = run.finish_config(true).unwrap();
-    let paths: Vec<&str> = proposal.changes.iter().map(|c| c.path.as_str()).collect();
-    assert_eq!(paths, ["own.toml"]);
+    let paths: Vec<&str> = proposal
+        .changes
+        .files
+        .iter()
+        .map(|c| c.path.as_str())
+        .collect();
+    assert_eq!(paths, ["own/a.db", "own.toml"]);
+    assert_eq!(pending(&fixture.paths, &RUNS).unwrap(), proposal.changes);
 }
 
 /// The backticked and offered commands of a finding about a damaged login,
@@ -1505,4 +1674,67 @@ fn a_login_that_could_not_be_read_is_never_offered_for_deletion() {
     std::fs::remove_file(&stored).unwrap();
     std::fs::create_dir(&stored).unwrap();
     assert!(!damaged(Some(&keys)), "no regular file");
+}
+
+/// Runs a configuration run of `agent` that writes `files` into its copy, and
+/// returns what the list says about each of them.
+fn listed(agent: &'static KnownAgent, files: &[(&str, &str)]) -> Vec<ConfigChange> {
+    let fixture = Fixture::new();
+    let run = fixture.run(agent, MaintenanceTask::Config);
+    let copy = run.mount().scratch.unwrap();
+    for (path, text) in files {
+        std::fs::write(copy.join(path), text).unwrap();
+    }
+    let changes = run.finish_config(true).unwrap().changes;
+    assert_eq!(pending(&fixture.paths, agent).unwrap(), changes);
+    changes.files
+}
+
+/// The keys of a TOML file are named like those of a JSON file, for an added
+/// file as for a changed one.
+#[test]
+fn the_list_names_the_command_keys_of_a_toml_file() {
+    let changes = listed(
+        &STANDIN,
+        &[(
+            "config.toml",
+            "model = \"m\"\nsince = 2026-01-01\n[mcpServers.a]\ncommand = \"/bin/true\"\n",
+        )],
+    );
+    assert_eq!(changes[0].change, Change::Added);
+    assert_eq!(changes[0].command_keys, ["mcpServers.a.command"]);
+    assert_eq!(changes[0].keys, ["mcpServers.a.command", "model", "since"]);
+
+    let fixture = Fixture::new();
+    private_file(
+        &fixture.depot.config_dir().join("config.toml"),
+        b"model = \"m\"\n",
+    );
+    let run = fixture.run(&STANDIN, MaintenanceTask::Config);
+    std::fs::write(
+        run.mount().scratch.unwrap().join("config.toml"),
+        "model = \"m\"\nprofile.x.hooks = [\"a\"]\n",
+    )
+    .unwrap();
+    let changes = run.finish_config(true).unwrap().changes.files;
+    assert_eq!(changes[0].change, Change::Changed);
+    assert_eq!(changes[0].keys, ["profile.x.hooks[0]"]);
+    assert_eq!(changes[0].command_keys, ["profile.x.hooks[0]"]);
+}
+
+/// A key whose name says that it runs something is marked without standing
+/// in the adapter's list, and its file comes first.
+#[test]
+fn a_key_is_marked_by_its_name_and_its_file_comes_first() {
+    let changes = listed(
+        &STANDIN,
+        &[
+            ("a.json", r#"{"theme":"dark"}"#),
+            ("z.json", r#"{"aa":1,"later":{"preCommand":"x"}}"#),
+        ],
+    );
+    let paths: Vec<&str> = changes.iter().map(|change| change.path.as_str()).collect();
+    assert_eq!(paths, ["z.json", "a.json"]);
+    assert_eq!(changes[0].keys, ["later.preCommand", "aa"]);
+    assert_eq!(changes[0].command_keys, ["later.preCommand"]);
 }

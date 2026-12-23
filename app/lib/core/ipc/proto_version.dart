@@ -219,7 +219,10 @@ abstract final class ProtoVersion {
   /// Raised to 79 with the agent that needs no sign-in of its own: the
   /// agents page and the first-run flow read `uses_model_server` and
   /// `uses_stored_key` of `AgentDepot` and `OnboardingAgent` (GitHub #320).
-  static const int minor = 79;
+  /// Raised to 80 with the files of a configuration run nobody searched for
+  /// keys that run commands: the list of changes reads
+  /// `AgentConfigChange.unchecked`.
+  static const int minor = 80;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

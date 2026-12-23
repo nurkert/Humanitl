@@ -19,6 +19,8 @@ import '../../../../core/ui/ui.dart';
 import '../../../../core/ui/untranslated_wording.dart';
 import '../../../../l10n/l10n.dart';
 import '../../../../core/ipc/agents_provider.dart';
+import '../../../../core/ipc/client_diagnostics.dart';
+import '../../../../core/ipc/connection.dart';
 import '../../settings_scope.dart';
 import '../setting_controls.dart';
 import '../setting_row.dart';
@@ -62,6 +64,7 @@ class _AgentCardState extends ConsumerState<AgentCard> {
   bool _busy = false;
   Diagnostic? _refusal;
   List<AgentConfigChange>? _configFiles;
+  AgentConfigOmitted _configFilesOmitted = AgentConfigOmitted.none;
 
   AgentDepot get _entry => widget.entry;
 
@@ -83,7 +86,10 @@ class _AgentCardState extends ConsumerState<AgentCard> {
       _busy = false;
       _refusal = refusal;
       if (status != null && op.kind == AgentsOpKind.configShow) {
-        _configFiles = status.of(_entry.agent)?.configFiles;
+        final AgentDepot? shown = status.of(_entry.agent);
+        _configFiles = shown?.configFiles;
+        _configFilesOmitted =
+            shown?.configFilesOmitted ?? AgentConfigOmitted.none;
       }
       if (status != null && op.kind != AgentsOpKind.configShow) {
         _open = _Open.none;
@@ -134,6 +140,8 @@ class _AgentCardState extends ConsumerState<AgentCard> {
     final Diagnostic? refusal =
         _refusal ?? SettingsScope.maybeOf(context)?.refusal(_writebackKey);
     final List<AgentConfigChange>? files = _configFiles;
+    final bool earlierDaemon =
+        !(ref.watch(daemonInfoProvider).value?.namesUncheckedConfig ?? true);
     final AgentActions actions = entry.actions;
     // Was der Daemon für diesen Agenten annimmt, steht da, auch ohne Rezept
     // (Review HUM-521): ein vorhandenes Depot, seine Konfiguration, und der
@@ -232,12 +240,26 @@ class _AgentCardState extends ConsumerState<AgentCard> {
                         l10n.settingsAgentsConfigEmpty,
                         style: tokens.typography.ui12.tinted(tokens.colors.fg2),
                       )
-                    else
+                    else ...<Widget>[
                       AgentConfigFiles(
                         agent: entry.agent,
                         files: files,
+                        omitted: _configFilesOmitted,
                         showChange: false,
+                        earlierDaemon: earlierDaemon,
                       ),
+                      if (earlierDaemon) ...<Widget>[
+                        SizedBox(height: tokens.spacing.x2),
+                        Text(
+                          l10n.agentConfigEarlierRestart(
+                            ClientDiagnostics.daemonRestartCommand,
+                          ),
+                          style: tokens.typography.ui12.tinted(
+                            tokens.colors.fg0,
+                          ),
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),

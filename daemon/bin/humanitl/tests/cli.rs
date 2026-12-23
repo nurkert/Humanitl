@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 use humanitl_config::WorkMode;
 use humanitl_core::ids::SessionId;
 use humanitl_ipc::auth;
+use humanitl_ipc::v1;
 use humanitl_sandbox::{LaunchInputs, SandboxProfile, SessionContext, VM_BACKEND};
 
 mod common;
@@ -8442,4 +8443,295 @@ fn setup_with_a_level_below_the_settings_installs_nothing() {
                 && !call.starts_with("agents.install")),
         "{calls:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// `humanitl agents config`: what waits for a decision
+// ---------------------------------------------------------------------------
+
+/// Eine wartende Konfiguration mit einem Schlüssel und diesem Kennzeichen.
+fn waiting(key: &str, proposal: &str) -> v1::AgentMaintenance {
+    v1::AgentMaintenance {
+        task: "config".to_owned(),
+        state: "confirm".to_owned(),
+        config_changes: vec![v1::AgentConfigChange {
+            path: "settings.json".to_owned(),
+            change: "changed".to_owned(),
+            keys: vec![key.to_owned()],
+            command_keys: vec![key.to_owned()],
+            ..v1::AgentConfigChange::default()
+        }],
+        config_proposal: proposal.to_owned(),
+        config_dir: "/made/up/claude.config-pending".to_owned(),
+        ..v1::AgentMaintenance::default()
+    }
+}
+
+/// `--accept` takes nothing over that it did not list: without a terminal it
+/// shows the list and stops, `--yes` shows it and accepts exactly this list.
+#[test]
+fn an_acceptance_shows_the_waiting_changes_first() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            waiting: vec![waiting("hooks.Stop", "p1")],
+            ..SetupTweaks::default()
+        },
+    );
+    let accepted = || {
+        let calls = setup_state(&fake).calls.clone();
+        calls
+            .into_iter()
+            .filter(|call| call.starts_with("agents.config_accept"))
+            .collect::<Vec<_>>()
+    };
+    let output = harness.run(["agents", "config", "claude", "--accept"]);
+    let said = stdout(&output);
+    assert_ne!(code(&output), 0, "{said}");
+    assert!(said.contains("! hooks.Stop"), "{said}");
+    assert!(
+        said.contains("1 changed key that runs commands, in settings.json."),
+        "{said}"
+    );
+    assert!(said.contains("/made/up/claude.config-pending"), "{said}");
+    let hint = stderr(&output);
+    assert!(
+        hint.contains("humanitl agents config claude --accept --yes"),
+        "{hint}"
+    );
+    assert!(accepted().is_empty());
+
+    let output = harness.run(["agents", "config", "claude", "--accept", "--yes"]);
+    let said = stdout(&output);
+    assert_eq!(code(&output), 0, "{said}{}", stderr(&output));
+    let listed = said.find("! hooks.Stop").expect("the list");
+    let done = said.find("in its isolated installation now").expect("done");
+    assert!(listed < done, "{said}");
+    assert_eq!(accepted(), ["agents.config_accept claude p1"]);
+}
+
+/// A second run that ends while the question stands: nothing is taken over,
+/// and the new list is shown.
+#[test]
+fn an_acceptance_of_replaced_changes_shows_the_new_ones() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            waiting: vec![waiting("hooks.Stop", "p1"), waiting("mcpServers.a", "p2")],
+            ..SetupTweaks::default()
+        },
+    );
+    let output = harness.run(["agents", "config", "claude", "--accept", "--yes"]);
+    let said = stdout(&output);
+    assert_ne!(code(&output), 0, "{said}");
+    assert!(stderr(&output).contains("AGENT_019"), "{}", stderr(&output));
+    let old = said.find("! hooks.Stop").expect("the list agreed to");
+    let new = said.find("! mcpServers.a").expect("the new list");
+    assert!(old < new, "{said}");
+    let calls = setup_state(&fake).calls.clone();
+    assert!(calls.contains(&"agents.config_accept claude p1".to_owned()));
+    assert!(!calls.contains(&"agents.config_accept claude p2".to_owned()));
+}
+
+/// `status` says that something waits and how to see it; `--show` shows it.
+#[test]
+fn status_and_show_name_the_waiting_changes() {
+    let harness = Harness::new();
+    let (_server, _fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            waiting: vec![waiting("hooks.Stop", "p1")],
+            ..SetupTweaks::default()
+        },
+    );
+    let said = stdout(&harness.run(["agents", "status", "claude"]));
+    assert!(
+        said.contains("humanitl agents config claude --show"),
+        "{said}"
+    );
+    let said = stdout(&harness.run(["agents", "config", "claude", "--show"]));
+    assert!(said.contains("! hooks.Stop"), "{said}");
+    assert!(
+        said.contains("humanitl agents config claude --accept"),
+        "{said}"
+    );
+    let output = harness.run(["--json", "agents", "config", "claude", "--show"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("JSON");
+    assert_eq!(value["waiting"]["proposal"], "p1", "{value}");
+}
+
+/// With `--json` the answer to a decision is one document: the list and that
+/// it was taken over, or the finding of the refusal.
+#[test]
+fn an_acceptance_in_json_is_one_document() {
+    for waits in [1, 2] {
+        let harness = Harness::new();
+        let (_server, _fake) = FakeServer::start_with_setup(
+            &harness,
+            SetupTweaks {
+                waiting: vec![waiting("hooks.Stop", "p1"), waiting("mcpServers.a", "p2")][..waits]
+                    .to_vec(),
+                ..SetupTweaks::default()
+            },
+        );
+        let output = harness.run(["--json", "agents", "config", "claude", "--accept", "--yes"]);
+        let said = stdout(&output);
+        let value: serde_json::Value = serde_json::from_str(&said).expect("one document");
+        if waits == 1 {
+            assert_eq!(value["accepted"], true, "{value}");
+            assert_eq!(value["proposal"], "p1", "{value}");
+            assert_eq!(value["files"][0]["path"], "settings.json", "{value}");
+        } else {
+            assert_ne!(code(&output), 0);
+            assert!(said.contains("AGENT_019"), "{value}");
+        }
+    }
+}
+
+/// A list that lacks a file with keys that run commands is not up for a
+/// question: The background service refuses it, and the count stands there.
+#[test]
+fn a_list_without_every_command_file_asks_nothing() {
+    let harness = Harness::new();
+    let mut cut = waiting("hooks.Stop", "p1");
+    cut.config_changes_omitted = Some(v1::AgentConfigOmitted {
+        files: 3,
+        command_files: 1,
+        command_keys: 1,
+        unchecked: 2,
+    });
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            waiting: vec![cut],
+            ..SetupTweaks::default()
+        },
+    );
+    let output = harness.run(["agents", "config", "claude", "--accept"]);
+    let said = stdout(&output);
+    assert_ne!(code(&output), 0, "{said}");
+    assert!(
+        said.contains("3 more files (1 with keys that run commands, 2 not checked)"),
+        "{said}"
+    );
+    assert!(stderr(&output).contains("AGENT_019"), "{}", stderr(&output));
+    let calls = setup_state(&fake).calls.clone();
+    assert!(calls.contains(&"agents.config_accept claude p1".to_owned()));
+}
+
+/// A shown file that lacks keys that run commands is no more up for a question
+/// than a missing file.
+#[test]
+fn a_list_without_every_command_key_asks_nothing() {
+    let harness = Harness::new();
+    let mut cut = waiting("hooks.Stop", "p1");
+    cut.config_changes[0].command_keys_omitted = 5;
+    let (_server, _fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            waiting: vec![cut],
+            ..SetupTweaks::default()
+        },
+    );
+    let output = harness.run(["agents", "config", "claude", "--accept"]);
+    let said = stdout(&output);
+    assert_ne!(code(&output), 0, "{said}");
+    assert!(said.contains("5 more keys that run commands"), "{said}");
+    assert!(stderr(&output).contains("AGENT_019"), "{}", stderr(&output));
+}
+
+/// A background service of an earlier version gives its list no identifier:
+/// Nothing is taken over, with `--yes`, right after a run and with nothing
+/// waiting neither. The command says why and how to restart it; discarding
+/// works.
+#[test]
+fn changes_of_an_earlier_service_are_not_taken_over() {
+    let restart = humanitl_core::diagnostics::RESTART_DAEMON_COMMAND;
+    let start = |harness: &Harness, waits: bool| {
+        let mut old = waiting("hooks.Stop", "");
+        old.config_dir = String::new();
+        FakeServer::start_with_setup(
+            harness,
+            SetupTweaks {
+                waiting: waits.then_some(old).into_iter().collect(),
+                minor: Some(79),
+                ..SetupTweaks::default()
+            },
+        )
+    };
+    for (waits, args) in [
+        (true, &["agents", "config", "claude", "--accept"][..]),
+        (true, &["agents", "config", "claude", "--accept", "--yes"]),
+        (true, &["agents", "config", "claude", "--yes"]),
+        (false, &["agents", "config", "claude", "--accept", "--yes"]),
+        (
+            true,
+            &["--json", "agents", "config", "claude", "--accept", "--yes"],
+        ),
+    ] {
+        let harness = Harness::new();
+        let (_server, fake) = start(&harness, waits);
+        let output = harness.run(args);
+        let said = format!("{}{}", stdout(&output), stderr(&output));
+        assert_ne!(code(&output), 0, "{args:?}: {said}");
+        assert!(said.contains("CLI_004"), "{args:?}: {said}");
+        assert!(said.contains("speaks contract 1.79"), "{args:?}: {said}");
+        assert!(said.contains(restart), "{args:?}: {said}");
+        assert!(!said.contains("No changed key"), "{args:?}: {said}");
+        let calls = setup_state(&fake).calls.clone();
+        assert!(
+            !calls.iter().any(|call| call.contains("config_accept")),
+            "{args:?}: {calls:?}"
+        );
+    }
+
+    let harness = Harness::new();
+    let (_server, fake) = start(&harness, true);
+    let output = harness.run(["agents", "config", "claude", "--discard"]);
+    assert_eq!(code(&output), 0, "{}", stderr(&output));
+    let calls = setup_state(&fake).calls.clone();
+    assert!(calls.contains(&"agents.config_discard claude".to_owned()));
+}
+
+/// `status` and `--show` say it as well, the latter for the stored files too.
+#[test]
+fn status_and_show_name_an_earlier_service() {
+    let restart = humanitl_core::diagnostics::RESTART_DAEMON_COMMAND;
+    let unchecked = "does not say which files were checked";
+    let harness = Harness::new();
+    let (_server, _fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            waiting: vec![waiting("hooks.Stop", "")],
+            minor: Some(79),
+            stored: waiting("notify", "").config_changes,
+            ..SetupTweaks::default()
+        },
+    );
+    let said = stdout(&harness.run(["agents", "status", "claude"]));
+    assert!(said.contains(restart), "{said}");
+    assert!(said.contains("--discard"), "{said}");
+    let said = stdout(&harness.run(["agents", "config", "claude", "--show"]));
+    assert_eq!(said.matches(unchecked).count(), 2, "{said}");
+    assert!(said.contains(restart), "{said}");
+    assert!(!said.contains("--accept"), "{said}");
+    let output = harness.run(["--json", "agents", "config", "claude", "--show"]);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).expect("JSON");
+    assert_eq!(value["earlier_service"], true, "{value}");
+    assert_eq!(value["waiting"]["earlier_service"], true, "{value}");
+
+    let harness = Harness::new();
+    let (_server, _fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            minor: Some(79),
+            stored: waiting("notify", "").config_changes,
+            ..SetupTweaks::default()
+        },
+    );
+    let said = stdout(&harness.run(["agents", "config", "claude", "--show"]));
+    assert_eq!(said.matches(unchecked).count(), 1, "{said}");
+    assert!(said.contains(restart), "{said}");
 }

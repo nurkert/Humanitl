@@ -18,12 +18,11 @@
 //!   the person can change its settings. Afterwards the daemon lays the
 //!   changed copy aside (`agents/.maintenance/<id>.config-pending/`) and
 //!   lists what changed, with the keys that run commands highlighted
-//!   ([`super::DepotRecipe::command_keys`]); `config/` changes only when the
+//!   ([`ConfigChange`]); `config/` changes only when the
 //!   person confirms ([`accept_config`]). The credential file never goes
 //!   this way; a renewal in the run goes through the guard like in any
 //!   session.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::os::fd::AsFd as _;
 use std::path::{Path, PathBuf};
@@ -34,7 +33,6 @@ use humanitl_core::diagnostics::codes::{AGENT_008, AGENT_011, AGENT_014, AGENT_0
 use humanitl_core::ids::{RuleId, SessionId};
 use humanitl_core::rule::{Action, Expiry, HostPattern, Matcher, Rule};
 use humanitl_core::{Diagnostic, FixAction, HostName, Scheme, Severity};
-use serde_json::Value;
 
 use super::credential::{self, Origin, Refused, TakeBack, Taken};
 use super::credential_export;
@@ -48,10 +46,10 @@ use super::sign_in::{self, Caught, KeptNote};
 use super::store::{Depot, Installed, Reservation};
 use super::{DEPOT_CONFIG_DST, DepotMount};
 
-/// The most entries the configuration copy may hold to be laid aside.
-const CONFIG_ENTRIES_CAP: usize = 10_000;
-/// The most changed key paths listed per file.
-const KEYS_LISTED: usize = 50;
+mod changes;
+
+use changes::diff;
+pub use changes::{Change, ConfigChange, ConfigChanges, Omitted, Unchecked};
 /// The directory of a pending configuration, beside the depots.
 const PENDING_SUFFIX: &str = "config-pending";
 
@@ -59,6 +57,8 @@ const PENDING_SUFFIX: &str = "config-pending";
 /// pending proposal with one `rename` (HUM-521): a restart in the middle of
 /// the copy leaves only this, never a partial proposal.
 const STAGING_SUFFIX: &str = "config-staging";
+/// The most entries the configuration copy may hold to be laid aside.
+const CONFIG_ENTRIES_CAP: usize = 10_000;
 
 /// A prepared login or configuration run.
 #[derive(Debug)]
@@ -104,51 +104,11 @@ pub struct LoginFailed {
     pub restored: Option<Taken>,
 }
 
-/// How one file of the configuration changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Change {
-    /// New in the run.
-    Added,
-    /// Other content.
-    Changed,
-    /// Gone in the run.
-    Removed,
-}
-
-impl Change {
-    /// The word of the protocol.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Added => "added",
-            Self::Changed => "changed",
-            Self::Removed => "removed",
-        }
-    }
-}
-
-/// One changed file of a configuration run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigChange {
-    /// The path relative to the configuration directory.
-    pub path: String,
-    /// How it changed.
-    pub change: Change,
-    /// The changed key paths of a JSON file, dotted (`projects.a.mcpServers`):
-    /// every one that runs a command first, never cut, then at most 50 others.
-    pub keys: Vec<String>,
-    /// Those of them that run commands, after the adapter's list: a path that
-    /// ends at such a key, whatever changed below it. Never cut.
-    pub command_keys: Vec<String>,
-    /// How many other changed keys were left out of `keys`.
-    pub omitted: usize,
-}
-
 /// What a configuration run laid aside for confirmation.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ConfigProposal {
-    /// Every changed file.
-    pub changes: Vec<ConfigChange>,
+    /// The changed files, and the identifier a consent to them names.
+    pub changes: ConfigChanges,
     /// What the guard said about the credential file of the run, if it
     /// changed.
     pub credential: Option<Result<Taken, Refused>>,
@@ -803,7 +763,12 @@ impl AgentRun {
             _ => None,
         };
         let staged = self.stage_config()?;
-        let changes = diff(&self.depot.config_dir(), &staged, self.recipe.command_keys);
+        let changes = diff(
+            &self.depot.config_dir(),
+            &staged,
+            self.recipe.command_keys,
+            &never_taken(&self.recipe),
+        );
         if changes.is_empty() {
             let _ = std::fs::remove_dir_all(&staged);
             let _ = std::fs::remove_dir_all(pending_dir(&self.paths, agent));
@@ -824,10 +789,7 @@ impl AgentRun {
         let staged = staging_dir(&self.paths, agent);
         let _ = std::fs::remove_dir_all(&staged);
         let mut budget = (SCRATCH_CAP_BYTES, CONFIG_ENTRIES_CAP);
-        let skip: Vec<&Path> = (self.recipe.credential_file.iter())
-            .chain(self.recipe.config_run.leave_out)
-            .map(Path::new)
-            .collect();
+        let skip = never_taken(&self.recipe);
         copy_config(agent, self.copy.path(), &staged, &skip, &mut budget).inspect_err(|_| {
             let _ = std::fs::remove_dir_all(&staged);
         })?;
@@ -916,25 +878,47 @@ pub fn pending_dir(paths: &Paths, agent: &str) -> PathBuf {
 }
 
 /// The changes a pending configuration holds against `config/`; `None`
-/// without one.
+/// without one, and for one that no longer differs from `config/`: There is
+/// nothing to decide about it.
 #[must_use]
-pub fn pending(paths: &Paths, agent: &KnownAgent) -> Option<Vec<ConfigChange>> {
+pub fn pending(paths: &Paths, agent: &KnownAgent) -> Option<ConfigChanges> {
     let dir = pending_dir(paths, agent.id);
-    std::fs::symlink_metadata(&dir).ok()?.is_dir().then(|| {
-        let keys = agent.recipe.map_or(&[][..], |recipe| recipe.command_keys);
-        diff(&Depot::of(paths, agent.id).config_dir(), &dir, keys)
-    })
+    if !std::fs::symlink_metadata(&dir).ok()?.is_dir() {
+        return None;
+    }
+    let changes = pending_changes(&Depot::of(paths, agent.id), &dir, agent.recipe.as_ref());
+    (!changes.is_empty()).then_some(changes)
+}
+
+/// What the pending configuration in `dir` changes in `depot`.
+fn pending_changes(depot: &Depot, dir: &Path, recipe: Option<&DepotRecipe>) -> ConfigChanges {
+    let keys = recipe.map_or(&[][..], |recipe| recipe.command_keys);
+    let left = recipe.map(never_taken).unwrap_or_default();
+    diff(&depot.config_dir(), dir, keys, &left)
+}
+
+/// What a configuration run never takes over: the credential file and what
+/// the recipe leaves out.
+fn never_taken(recipe: &DepotRecipe) -> Vec<&'static Path> {
+    (recipe.credential_file.into_iter())
+        .chain(recipe.config_run.leave_out.iter().copied())
+        .map(Path::new)
+        .collect()
 }
 
 /// Takes a pending configuration over, after the person confirmed it:
 /// `config/` is replaced with one `rename`, under the agent's maintenance
-/// lock.
+/// lock. `shown` is the [`ConfigChanges::id`] of the list the person saw. A
+/// pending configuration that no longer differs from `config/` is cleared
+/// away; there is nothing to agree to.
 ///
 /// # Errors
 ///
-/// `AGENT_019` without a pending configuration, while a run holds the lock,
-/// or when the swap fails; `config/` is then as it was.
-pub fn accept_config(paths: &Paths, agent: &str) -> Result<Vec<ConfigChange>, Diagnostic> {
+/// `AGENT_019` without a pending configuration, for changes other than the
+/// ones shown, for changes whose list leaves out keys that run commands, with
+/// their file or in a listed one, while a run holds the lock, or when the swap fails; `config/` is
+/// then as it was.
+pub fn accept_config(paths: &Paths, agent: &str, shown: &str) -> Result<ConfigChanges, Diagnostic> {
     let depot = Depot::of(paths, agent);
     let _lock = maintenance::maintenance_lock(&depot)?;
     let _hold = depot.reserve_for_session()?;
@@ -946,10 +930,18 @@ pub fn accept_config(paths: &Paths, agent: &str) -> Result<Vec<ConfigChange>, Di
         ));
     }
     depot.check()?;
-    let keys = super::recipe::known(agent)
-        .and_then(|known| known.recipe)
-        .map_or(&[][..], |recipe| recipe.command_keys);
-    let changes = diff(&depot.config_dir(), &pending, keys);
+    let recipe = super::recipe::known(agent).and_then(|known| known.recipe);
+    let changes = pending_changes(&depot, &pending, recipe.as_ref());
+    if changes.is_empty() {
+        let _ = std::fs::remove_dir_all(&pending);
+        return Ok(changes);
+    }
+    if shown != changes.id {
+        return Err(not_shown(agent, shown));
+    }
+    if changes.hides_commands() {
+        return Err(too_many(agent, &changes, &pending));
+    }
     let config = depot.config_dir();
     let old = depot.root().join(".config-old");
     let _ = std::fs::remove_dir_all(&old);
@@ -987,14 +979,27 @@ pub fn discard_config(paths: &Paths, agent: &str) {
 /// The files of `config/` as they are now, for `agents config <id> --show`:
 /// every file as "added" against nothing, with the keys that run commands.
 #[must_use]
-pub fn show_config(paths: &Paths, agent: &KnownAgent) -> Vec<ConfigChange> {
+pub fn show_config(paths: &Paths, agent: &KnownAgent) -> ConfigChanges {
     let keys = agent.recipe.map_or(&[][..], |recipe| recipe.command_keys);
     let empty = paths
         .data_dir()
         .join("agents")
         .join(".maintenance")
         .join(".none");
-    diff(&empty, &Depot::of(paths, agent.id).config_dir(), keys)
+    diff(&empty, &Depot::of(paths, agent.id).config_dir(), keys, &[])
+}
+
+/// Whether the recipe's entry `left` means `path`: the path itself, or for
+/// one that starts with `*` every name at the top that ends like it.
+fn left_out(left: &Path, path: &Path) -> bool {
+    if left == path {
+        return true;
+    }
+    let ending = left.to_str().and_then(|left| left.strip_prefix('*'));
+    match (ending, path.to_str()) {
+        (Some(ending), Some(name)) => !name.contains('/') && name.ends_with(ending),
+        _ => false,
+    }
 }
 
 /// Copies the run's copy into `to`: only regular files and directories, the
@@ -1038,7 +1043,8 @@ fn copy_config_at(
     for name in names {
         // The credential file, at the top of the copy or one directory
         // deeper (OpenCode's `opencode/auth.json`, #110), never goes this way.
-        if skip.contains(&rel.join(&name).as_path()) {
+        let path = rel.join(&name);
+        if skip.iter().any(|left| left_out(left, &path)) {
             continue;
         }
         budget.1 = budget.1.checked_sub(1).ok_or_else(|| {
@@ -1111,171 +1117,70 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     file.sync_all()
 }
 
-/// The regular files under `dir`, by their relative path, with their bytes.
-fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                continue;
-            };
-            if meta.is_dir() {
-                walk(root, &path, out);
-            } else if meta.is_file()
-                && meta.len() <= SCRATCH_CAP_BYTES
-                && let (Ok(rel), Ok(bytes)) = (path.strip_prefix(root), std::fs::read(&path))
-            {
-                out.insert(rel.to_string_lossy().into_owned(), bytes);
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    walk(dir, dir, &mut out);
-    out
-}
-
-/// What changed from `before` to `after`, file by file; for JSON files the
-/// changed key paths, those under a command key highlighted.
-fn diff(before: &Path, after: &Path, command_keys: &[&str]) -> Vec<ConfigChange> {
-    let old = files_of(before);
-    let new = files_of(after);
-    let paths: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
-    let mut changes = Vec::new();
-    for path in paths {
-        let (change, keys) = match (old.get(path), new.get(path)) {
-            (None, Some(bytes)) => (Change::Added, json_keys(None, Some(bytes), command_keys)),
-            (Some(bytes), None) => (Change::Removed, json_keys(Some(bytes), None, command_keys)),
-            (Some(a), Some(b)) if a != b => {
-                (Change::Changed, json_keys(Some(a), Some(b), command_keys))
-            }
-            _ => continue,
-        };
-        let mut listed = keys.command.clone();
-        listed.extend(keys.other);
-        changes.push(ConfigChange {
-            path: path.clone(),
-            change,
-            keys: listed,
-            command_keys: keys.command,
-            omitted: keys.omitted,
-        });
-    }
-    changes
-}
-
-/// The changed keys of one JSON file.
-#[derive(Debug, Default)]
-struct KeyDiff {
-    /// Paths that end at a key that runs commands; never cut.
-    command: Vec<String>,
-    /// The other changed paths, at most [`KEYS_LISTED`].
-    other: Vec<String>,
-    /// Other changed paths beyond them.
-    omitted: usize,
-}
-
-/// The key paths that differ between two JSON documents; empty when either
-/// is no JSON object. The keys that run commands are found over the whole
-/// document before anything is cut.
-fn json_keys(before: Option<&[u8]>, after: Option<&[u8]>, command_keys: &[&str]) -> KeyDiff {
-    let parse = |bytes: Option<&[u8]>| -> Option<Value> {
-        match bytes {
-            None => Some(Value::Object(serde_json::Map::new())),
-            Some(bytes) => serde_json::from_slice::<Value>(bytes)
-                .ok()
-                .filter(Value::is_object),
-        }
+/// `AGENT_019` for a consent that does not name the pending changes: another
+/// run replaced the ones the person saw, or the client did not say which ones
+/// it showed.
+fn not_shown(agent: &str, shown: &str) -> Diagnostic {
+    let what = if shown.is_empty() {
+        "the request does not say which changes a person saw; the program that sent it may be \
+         older than the background service"
+    } else {
+        "the waiting changes are not the ones that were shown; look at the new list and decide \
+         again"
     };
-    let mut keys = KeyDiff::default();
-    if let (Some(before), Some(after)) = (parse(before), parse(after)) {
-        changed_keys(&before, &after, "", command_keys, &mut keys);
-    }
-    keys
+    Diagnostic::builder(AGENT_019, Severity::Error)
+        .why(format!(
+            "the changed configuration of {agent} was not taken over: {what}; config/ of the \
+             isolated installation is as it was"
+        ))
+        .fix(FixAction::CopyCommand(format!(
+            "humanitl agents config {agent} --accept"
+        )))
+        .build()
 }
 
-fn changed_keys(before: &Value, after: &Value, at: &str, command_keys: &[&str], out: &mut KeyDiff) {
-    walk_keys(Some(before), Some(after), at, command_keys, out);
-}
-
-/// The changes from `before` to `after` below `at`. Wherever either side is
-/// an object or an array, the walk goes on into it, against nothing when the
-/// other side is missing or a scalar: a key that runs commands is found
-/// wherever it appears, also where an object replaced `null`.
-fn walk_keys(
-    before: Option<&Value>,
-    after: Option<&Value>,
-    at: &str,
-    command_keys: &[&str],
-    out: &mut KeyDiff,
-) {
-    if before == after {
-        return;
-    }
-    let container = |value: Option<&Value>| {
-        matches!(value, Some(Value::Object(map)) if !map.is_empty())
-            || matches!(value, Some(Value::Array(items)) if !items.is_empty())
-    };
-    if !container(before) && !container(after) {
-        out.push_other(at);
-        return;
-    }
-    let found = (out.command.len(), out.other.len() + out.omitted);
-    let (a, b) = (
-        before.and_then(Value::as_object),
-        after.and_then(Value::as_object),
-    );
-    if a.is_some() || b.is_some() {
-        let keys: BTreeSet<&String> = a
-            .into_iter()
-            .flat_map(serde_json::Map::keys)
-            .chain(b.into_iter().flat_map(serde_json::Map::keys))
-            .collect();
-        for key in keys {
-            let path = if at.is_empty() {
-                key.clone()
-            } else {
-                format!("{at}.{key}")
-            };
-            let (x, y) = (a.and_then(|a| a.get(key)), b.and_then(|b| b.get(key)));
-            if x == y {
-                continue;
-            }
-            if command_keys.contains(&key.as_str()) {
-                out.command.push(path);
-            } else {
-                walk_keys(x, y, &path, command_keys, out);
-            }
-        }
-    }
-    let (a, b) = (
-        before.and_then(Value::as_array),
-        after.and_then(Value::as_array),
-    );
-    if a.is_some() || b.is_some() {
-        let len = a.map_or(0, Vec::len).max(b.map_or(0, Vec::len));
-        for index in 0..len {
-            let (x, y) = (a.and_then(|a| a.get(index)), b.and_then(|b| b.get(index)));
-            walk_keys(x, y, &format!("{at}[{index}]"), command_keys, out);
-        }
-    }
-    // A container that changed shape without a listed key below it, such as
-    // `null` replaced by `{}`: the path itself.
-    if (out.command.len(), out.other.len() + out.omitted) == found {
-        out.push_other(at);
-    }
-}
-
-impl KeyDiff {
-    fn push_other(&mut self, path: &str) {
-        if self.other.len() < KEYS_LISTED {
-            self.other.push(path.to_owned());
+/// `AGENT_019` for changes whose list has no room for every key that runs
+/// commands: Nobody was shown the others, whoever says yes.
+fn too_many(agent: &str, changes: &ConfigChanges, pending: &Path) -> Diagnostic {
+    let keys_that_run = |keys: usize| {
+        if keys == 1 {
+            "1 key that runs commands".to_owned()
         } else {
-            self.omitted += 1;
+            format!("{keys} keys that run commands")
         }
+    };
+    let verb = |count: usize| if count == 1 { "is" } else { "are" };
+    let mut missing = Vec::new();
+    let omitted = changes.omitted;
+    if omitted.command_files > 0 {
+        let files = omitted.command_files;
+        missing.push(format!(
+            "{files} changed file{} with {} {} not in it",
+            if files == 1 { "" } else { "s" },
+            keys_that_run(omitted.command_keys),
+            verb(files),
+        ));
     }
+    let keys = changes.commands_left_out();
+    if keys > 0 {
+        missing.push(format!(
+            "{} of the files in it {} not shown",
+            keys_that_run(keys),
+            verb(keys),
+        ));
+    }
+    Diagnostic::builder(AGENT_019, Severity::Error)
+        .why(format!(
+            "the changed configuration of {agent} was not taken over: the list of the changes is \
+             too long, and {}. The files wait in {}; discard them and change less in one configuration run. \
+             config/ of the isolated installation is as it was",
+            missing.join("; "),
+            pending.display()
+        ))
+        .fix(FixAction::CopyCommand(format!(
+            "humanitl agents config {agent} --discard"
+        )))
+        .build()
 }
 
 fn config_failed(agent: &str, what: &str) -> Diagnostic {

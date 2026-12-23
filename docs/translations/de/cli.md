@@ -2091,10 +2091,28 @@ Geräte-Fluss (`AGENT_014`).
 Konfiguration ohne Projekt, damit du dort seine Einstellungen änderst. Danach listet der Befehl
 jede geänderte Datei mit ihren geänderten Schlüsseln, markiert die Schlüssel, die Befehle ausführen,
 mit `!` (bei Claude Code `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `env`) und fragt, ob
-sie übernommen werden; nur ein Ja (oder `--yes`) ändert die Konfiguration in der isolierten Installation. Ohne Terminal
-warten die Änderungen: `humanitl agents config AGENT --accept` oder `--discard` entscheidet später.
-`humanitl agents config AGENT --show` listet die Konfiguration, wie sie ist, mit ihren Schlüsseln,
-die Befehle ausführen.
+sie übernommen werden. Dateien mit solchen Schlüsseln stehen zuerst. Durchsucht werden JSON- und
+TOML-Dateien, nach den Namen ihrer Schlüssel; unter jeder anderen Datei und unter einer, die sich
+nicht lesen oder auswerten lässt, steht ein `?`, weil niemand sie geprüft hat. Direkt über der Frage
+stehen die Zahl der Schlüssel, die Befehle ausführen, mit ihren Dateien, die Zahl der ungeprüften
+Dateien und der Ordner, in dem die geänderten Dateien warten, damit du sie lesen kannst. Eine zu lange
+Liste sagt, wie viel sie auslässt; gehört eine Datei mit Schlüsseln dazu, die Befehle ausführen,
+oder hat eine Datei mehr als 200 davon und die Liste zeigt sie nicht alle,
+lassen sich die Änderungen nicht übernehmen, auch nicht mit `--yes` (`AGENT_019`). Nur ein Ja (oder `--yes`, das die Liste ebenfalls ausgibt) ändert
+die Konfiguration in der isolierten Installation; jede andere Antwort verwirft die Änderungen.
+
+Lässt du den Konfigurationslauf im Hintergrund weiterlaufen, warten seine Änderungen: `humanitl agents status` sagt es. `humanitl agents
+config AGENT --accept` listet sie und fragt, mit `--yes` listet es sie und fragt nicht, und `--discard`
+verwirft sie. Ein Ja gilt für die Liste, die du gesehen hast: Hat inzwischen ein anderer Konfigurationslauf die
+Änderungen ersetzt, wird nichts übernommen (`AGENT_019`), und die neue Liste steht da. Mit `--json` und
+`--yes` ist die Antwort ein Dokument: die Liste und `accepted`, oder der Befund, wenn nichts übernommen wurde. `humanitl agents
+config AGENT --show` listet die Konfiguration, wie sie ist, mit ihren Schlüsseln, die Befehle
+ausführen, und die Änderungen, die warten.
+
+Nach einem Update läuft der Hintergrunddienst womöglich noch in der früheren Version (Protokoll vor
+1.80). Seine Liste sagt nicht, welche Dateien geprüft sind, deshalb wird nichts übernommen, auch nicht
+mit `--yes` (`CLI_004`): Der Befehl nennt den Neustart, und die Änderungen warten bis dahin.
+`--discard` geht. `--show` und `status` sagen dasselbe, mit `--json` als `earlier_service`.
 
 Was jeder Agent heute isoliert installiert kann, und isoliert installiertes Claude Code Schritt für
 Schritt, steht in der [Anleitung zu isoliert installierten Agenten](guides/agent-depot.md). Kurz: Claude Code installiert sich von

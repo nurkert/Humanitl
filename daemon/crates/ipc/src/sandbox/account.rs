@@ -486,11 +486,7 @@ impl Inner {
                         STATE_CONFIRM
                     }
                     .clone_into(&mut outcome.state);
-                    outcome.config_changes = proposal
-                        .changes
-                        .iter()
-                        .map(config_change_to_proto)
-                        .collect();
+                    put_config_changes(&mut outcome, &self.paths, agent, &proposal.changes);
                     outcome.diagnostics = warned().collect();
                 }
                 Err(refused) => {
@@ -813,7 +809,41 @@ pub(crate) fn config_change_to_proto(change: &ConfigChange) -> v1::AgentConfigCh
         keys: change.keys.clone(),
         command_keys: change.command_keys.clone(),
         keys_omitted: u32::try_from(change.omitted).unwrap_or(u32::MAX),
+        unchecked: change
+            .unchecked
+            .map_or_else(String::new, |why| why.as_str().to_owned()),
+        command_keys_omitted: u32::try_from(change.commands_omitted).unwrap_or(u32::MAX),
     }
+}
+
+/// Trägt die wartenden Änderungen in den Eintrag eines Laufs: die Liste, ihr
+/// Kennzeichen, mit dem eine Zustimmung sie nennt, und den Ordner, in dem die
+/// Dateien warten.
+pub(crate) fn put_config_changes(
+    run: &mut v1::AgentMaintenance,
+    paths: &humanitl_config::Paths,
+    agent: &str,
+    changes: &account::ConfigChanges,
+) {
+    run.config_changes = changes.files.iter().map(config_change_to_proto).collect();
+    if changes.is_empty() {
+        return;
+    }
+    run.config_proposal.clone_from(&changes.id);
+    run.config_dir = account::pending_dir(paths, agent).display().to_string();
+    run.config_changes_omitted = config_omitted_to_proto(changes.omitted);
+}
+
+/// Was eine zu lange Liste auslässt, im Protokoll; `None`, wenn sie
+/// vollständig ist.
+pub(crate) fn config_omitted_to_proto(omitted: account::Omitted) -> Option<v1::AgentConfigOmitted> {
+    let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
+    (omitted.files > 0).then(|| v1::AgentConfigOmitted {
+        files: count(omitted.files),
+        command_files: count(omitted.command_files),
+        command_keys: count(omitted.command_keys),
+        unchecked: count(omitted.unchecked),
+    })
 }
 
 /// Ob eine Anmeldung mit Token hier laufen darf (GitHub #191): Eine

@@ -122,7 +122,7 @@ use crate::terminal::{HeldNotices, TerminalHub};
 use crate::v1;
 
 mod account;
-pub(crate) use account::config_change_to_proto;
+pub(crate) use account::{config_change_to_proto, config_omitted_to_proto, put_config_changes};
 mod cleanup;
 pub(crate) mod maintenance;
 mod project;

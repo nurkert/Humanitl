@@ -76,6 +76,11 @@ class AgentsController extends AsyncNotifier<AgentsStatus> {
       }
       return (status, null);
     } on DaemonException catch (error) {
+      // A consent is refused when other changes wait by now: the list a
+      // person decides about next has to be the new one.
+      if (op.kind == AgentsOpKind.configAccept && ref.mounted) {
+        await refresh();
+      }
       return (null, error.diagnostic);
     }
   }

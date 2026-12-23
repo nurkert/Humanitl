@@ -3610,7 +3610,7 @@ Options:
       --accept
           Take over the waiting changes of a configuration run.
 
-          Take over the changes of a configuration run that waits for a confirmation.
+          Take over the changes of a configuration run that waits for a confirmation: lists them and asks; with `--yes` it does not ask.
 
       --config <PATH>
           Read this config file instead of the usual one

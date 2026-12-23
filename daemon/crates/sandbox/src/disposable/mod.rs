@@ -89,6 +89,7 @@ pub use crate::disposable::layer::{
 };
 pub(crate) use crate::disposable::layer::{SEALED, chmod_nofollow, open_dir_forcing};
 pub use crate::disposable::scan::{ChangeSet, LayerChange, scan, scan_clone, scan_masked};
+pub(crate) use crate::disposable::text_diff::escape;
 pub use crate::disposable::text_diff::{DIFF_MAX_BYTES, DIFF_MAX_OUTPUT, unified};
 
 /// Ab dieser `bwrap`-Fassung gibt es `--overlay-src` und `--overlay`

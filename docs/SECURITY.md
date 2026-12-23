@@ -256,9 +256,19 @@ background service accepts exactly `http://localhost:<port><path>?<query>` and d
 inside the maintenance run, and only on a backend whose sandbox has a loopback of its own; under Seatbelt the
 sandbox shares the host's, so only the device flow works there, and a failed login names the
 vendor's setting (`AGENT_014`). A configuration run lays its changed copy aside, lists every
-changed file with the keys that run commands highlighted (for Claude Code `hooks`, `apiKeyHelper`,
-`statusLine`, `mcpServers`, `env`), and replaces `config/` in one step only after the person
-confirms (`AGENT_019` otherwise); the credential file never travels this way.
+changed file, those with keys that run commands first and these keys highlighted (for Claude Code
+`hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `env`), and replaces `config/` in one step only after the person
+confirms (`AGENT_019` otherwise); the credential file never travels this way. JSON and TOML files are
+searched, and a key is told by its name: by the agent's list and by words such as `command` or
+`plugin`. Any other file, such as a script or Markdown, and one that cannot be read or parsed is
+listed as not checked; an unusual name for a key that runs a command is not recognised. A new empty
+value or a plain number is listed without the mark. A confirmation names the changes that were shown:
+if another configuration run has replaced them, or the program does not say which ones it showed, nothing is taken
+over. A list that is too long names every file with keys that run commands as long as there is room
+and says how many files and keys it leaves out; if even one such file is missing from it, or if a
+file has more than 200 of these keys and the list does not show them all, the background service
+takes nothing over, whoever agrees. While the background service still runs a version before protocol
+1.80, the command line and the app take nothing over either: they say so and how to restart it.
 
 #### Maintenance sessions in the recording (#281)
 

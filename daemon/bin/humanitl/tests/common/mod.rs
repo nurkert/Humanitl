@@ -399,11 +399,13 @@ impl FakeServer {
     /// (GitHub #240): Installationen mit Platzhaltern, `Onboarding` mit
     /// ihrem Stand und das Protokoll jeder Anfrage.
     pub fn start_with_setup(harness: &Harness, tweaks: SetupTweaks) -> (Self, SetupFake) {
+        let proto_minor = tweaks.minor;
         let fake = setup::setup_fake(tweaks);
         let server = Self::start_with(
             harness,
             Tweaks {
                 setup: Some(Arc::clone(&fake)),
+                proto_minor,
                 ..Tweaks::default()
             },
         );

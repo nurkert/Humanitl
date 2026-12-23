@@ -105,7 +105,11 @@ pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
                 return show_config(ctx, agent).await;
             }
             if *accept || *discard {
-                return decide_config(ctx, agent, *accept).await;
+                return if *accept {
+                    accept_waiting(ctx, agent, *yes).await
+                } else {
+                    decide_config(ctx, agent, None).await
+                };
             }
             return maintain(ctx, Task::Config, agent, None, *yes).await;
         }
@@ -152,6 +156,10 @@ pub async fn run(ctx: &Context, cmd: &AgentsCmd) -> Result<u8, Failure> {
 /// (GitHub #191).
 pub const LOGOUT_MINOR: u32 = 69;
 
+/// Die erste Minor des Vertrags, die der Liste eines Konfigurationslaufs ein
+/// Kennzeichen gibt und sagt, welche Dateien niemand geprüft hat.
+pub const CONFIG_LIST_MINOR: u32 = 80;
+
 /// `humanitl agents logout <agent>` (GitHub #191): entfernt die
 /// gespeicherte Anmeldung, das Token einer Anmeldung mit Abo und die
 /// Zugangsdatei des Depots. Nur gegen einen Dienst ab 1.69; ein älterer
@@ -169,6 +177,7 @@ async fn logout(ctx: &Context, agent: &str) -> Result<u8, Failure> {
         .agents(v1::AgentsRequest {
             op: Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
                 agent: agent.trim().to_owned(),
+                ..v1::agents_request::Agent::default()
             })),
         })
         .await
@@ -241,6 +250,7 @@ async fn cancel(ctx: &Context, agent: &str) -> Result<u8, Failure> {
         .agents(v1::AgentsRequest {
             op: Some(v1::agents_request::Op::Cancel(v1::agents_request::Agent {
                 agent: agent.to_owned(),
+                ..v1::agents_request::Agent::default()
             })),
         })
         .await
@@ -646,46 +656,164 @@ async fn finish(
     yes: bool,
 ) -> Result<u8, Failure> {
     if task == Task::Config && outcome.state == CONFIRM {
-        print_changes(ctx, agent, &outcome.config_changes, "changed");
+        if !(ctx.render.is_json() && yes) {
+            print_waiting(ctx, agent, outcome);
+        }
         if ctx.render.is_json() && !yes {
             return Ok(EXIT_OK);
         }
+        if of_earlier_service(outcome) {
+            need_config_list(ctx, "nothing was taken over, and the changes still wait").await?;
+        }
         let take = yes
-            || ask(
-                ctx,
-                &format!("Take these changes into the configuration of {agent}? [y/N] "),
-                &format!("humanitl agents config {agent} --accept"),
-                &format!(
-                    "nothing was taken over; the changes wait: humanitl agents config {agent} \
-                     --accept or --discard"
-                ),
-            )
-            .is_ok();
-        return decide_config(ctx, agent, take).await;
+            || hides_commands(outcome)
+            || answered_yes(&format!(
+                "Take these changes into the configuration of {agent}? Any other answer than yes \
+                 discards them. [y/N] "
+            ));
+        return decide_config(ctx, agent, take.then_some(outcome)).await;
     }
     report(ctx, agent, outcome)
 }
 
-/// `humanitl agents config <id> --accept|--discard`: entscheidet über einen
-/// wartenden Konfigurationslauf.
-async fn decide_config(ctx: &Context, agent: &str, accept: bool) -> Result<u8, Failure> {
+/// Der Lauf von `agent`, dessen Änderungen auf eine Entscheidung warten.
+async fn waiting_run(ctx: &Context, agent: &str) -> Result<Option<v1::AgentMaintenance>, Failure> {
+    let mut client = ctx.connect().await?;
+    let status = client
+        .agents(v1::AgentsRequest {
+            op: Some(v1::agents_request::Op::Status(
+                v1::agents_request::Status::default(),
+            )),
+        })
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?
+        .into_inner();
+    Ok(waiting_of(&status, agent).cloned())
+}
+
+/// Der wartende Lauf von `agent` in einer Antwort.
+fn waiting_of<'a>(status: &'a v1::AgentsStatus, agent: &str) -> Option<&'a v1::AgentMaintenance> {
+    let entry = status.agents.iter().find(|entry| entry.agent == agent)?;
+    entry
+        .maintenance
+        .as_ref()
+        .filter(|run| run.state == CONFIRM)
+}
+
+/// `humanitl agents config <id> --accept`: zeigt, was wartet, und fragt; mit
+/// `--yes` ohne Frage. Übernommen wird nie, was nicht dastand.
+async fn accept_waiting(ctx: &Context, agent: &str, yes: bool) -> Result<u8, Failure> {
+    let Some(waiting) = waiting_run(ctx, agent).await? else {
+        // Nichts wartet: Der Dienst sagt es mit seinem Befund. Ein älterer
+        // nähme auch an, was erst jetzt dazukam und niemand sah.
+        need_config_list(ctx, "nothing was taken over").await?;
+        let nothing = v1::AgentMaintenance::default();
+        return decide_config(ctx, agent, Some(&nothing)).await;
+    };
+    if !(ctx.render.is_json() && yes) {
+        print_waiting(ctx, agent, &waiting);
+    }
+    if of_earlier_service(&waiting) {
+        need_config_list(ctx, "nothing was taken over, and the changes still wait").await?;
+    }
+    if !yes && !hides_commands(&waiting) {
+        ask_or(
+            ctx,
+            &format!("Take these changes into the configuration of {agent}? [y/N] "),
+            "the waiting changes are taken over only after a yes to this list, and there is no \
+             terminal to ask on",
+            &format!("humanitl agents config {agent} --accept --yes"),
+            "nothing was taken over; the changes still wait",
+        )?;
+    }
+    decide_config(ctx, agent, Some(&waiting)).await
+}
+
+/// Ob der Liste Schlüssel fehlen, die Befehle ausführen, mit ihrer Datei oder
+/// in einer gezeigten. Der Dienst lehnt eine Zustimmung dazu ab; gefragt wird
+/// deshalb nicht erst.
+fn hides_commands(run: &v1::AgentMaintenance) -> bool {
+    omitted_of(run.config_changes_omitted.as_ref()).command_files > 0
+        || run
+            .config_changes
+            .iter()
+            .any(|file| file.command_keys_omitted > 0)
+}
+
+/// Ob die wartenden Änderungen von einem Dienst vor [`CONFIG_LIST_MINOR`]
+/// kommen: Er gibt der Liste kein Kennzeichen, an dem eine Zustimmung hängt.
+fn of_earlier_service(run: &v1::AgentMaintenance) -> bool {
+    run.config_proposal.is_empty()
+}
+
+/// Lehnt eine Übernahme gegen einen Dienst vor [`CONFIG_LIST_MINOR`] ab;
+/// `nothing` sagt, was dann gilt.
+async fn need_config_list(ctx: &Context, nothing: &str) -> Result<(), Failure> {
+    let mut client = ctx.connect().await?;
+    need_minor(
+        &mut client,
+        CONFIG_LIST_MINOR,
+        "taking over a changed configuration",
+        nothing,
+    )
+    .await
+}
+
+/// Die Zeile zu einer Liste, die ein Dienst vor [`CONFIG_LIST_MINOR`] schickt.
+const EARLIER_LIST: &str = "The background service still runs an earlier version, so this list \
+                            does not say which files were checked for keys that run commands.";
+
+/// Wie es mit wartenden Änderungen eines solchen Dienstes weitergeht.
+fn earlier_decide_line(agent: &str) -> String {
+    format!(
+        "They can be taken over after a restart of the background service: `{}`. Drop them with \
+         `humanitl agents config {agent} --discard`.",
+        humanitl_core::diagnostics::RESTART_DAEMON_COMMAND
+    )
+}
+
+/// Was eine Liste auslässt; nichts ohne Angabe.
+fn omitted_of(omitted: Option<&v1::AgentConfigOmitted>) -> v1::AgentConfigOmitted {
+    omitted.copied().unwrap_or_default()
+}
+
+/// Entscheidet über einen wartenden Konfigurationslauf: `shown` ist der, der
+/// übernommen wird, so wie der Mensch ihn sah; ohne ihn wird verworfen.
+///
+/// Die Zustimmung nennt die gezeigte Liste. Warten inzwischen andere
+/// Änderungen, lehnt der Dienst ab, und die neue Liste steht hier. Mit
+/// `--json` ist die Antwort ein Dokument: die Liste und was mit ihr geschah,
+/// oder der Befund der Ablehnung.
+async fn decide_config(
+    ctx: &Context,
+    agent: &str,
+    shown: Option<&v1::AgentMaintenance>,
+) -> Result<u8, Failure> {
     let wish = v1::agents_request::Agent {
         agent: agent.to_owned(),
+        config_proposal: shown.map_or_else(String::new, |run| run.config_proposal.clone()),
     };
-    let op = if accept {
+    let op = if shown.is_some() {
         v1::agents_request::Op::ConfigAccept(wish)
     } else {
         v1::agents_request::Op::ConfigDiscard(wish)
     };
     let mut client = ctx.connect().await?;
-    client
-        .agents(v1::AgentsRequest { op: Some(op) })
-        .await
-        .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?;
+    if let Err(status) = client.agents(v1::AgentsRequest { op: Some(op) }).await {
+        let failure = Failure::new(status_diagnostic(&status, "Agents"));
+        if let Some(shown) = shown
+            && !ctx.render.is_json()
+            && let Ok(Some(now)) = waiting_run(ctx, agent).await
+            && now.config_proposal != shown.config_proposal
+        {
+            print_waiting(ctx, agent, &now);
+        }
+        return Err(failure);
+    }
     if ctx.render.is_json() {
         ctx.render
-            .value(&json!({ "agent": agent, "accepted": accept }));
-    } else if accept {
+            .value(&decided_json(agent, shown.is_some(), shown));
+    } else if shown.is_some() {
         ctx.render.line(&format!(
             "{agent}: the changed configuration is in its isolated installation now"
         ));
@@ -697,72 +825,321 @@ async fn decide_config(ctx: &Context, agent: &str, accept: bool) -> Result<u8, F
     Ok(EXIT_OK)
 }
 
+/// Eine getroffene Entscheidung als JSON, mit der Liste, um die es ging.
+fn decided_json(
+    agent: &str,
+    accepted: bool,
+    run: Option<&v1::AgentMaintenance>,
+) -> serde_json::Value {
+    let mut value = run.map_or_else(|| json!({}), waiting_json);
+    value["agent"] = json!(agent);
+    value["accepted"] = json!(accepted);
+    value
+}
+
 /// `humanitl agents config <id> --show`.
 async fn show_config(ctx: &Context, agent: &str) -> Result<u8, Failure> {
     let mut client = ctx.connect().await?;
+    let info = client
+        .get_info(())
+        .await
+        .map_err(|status| Failure::new(status_diagnostic(&status, "GetInfo")))?
+        .into_inner();
+    crate::cmd::daemon::check_proto(&info)?;
+    let earlier = info.proto_minor < CONFIG_LIST_MINOR;
     let status = client
         .agents(v1::AgentsRequest {
             op: Some(v1::agents_request::Op::ConfigShow(
                 v1::agents_request::Agent {
                     agent: agent.to_owned(),
+                    ..v1::agents_request::Agent::default()
                 },
             )),
         })
         .await
         .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?
         .into_inner();
-    let files = status
-        .agents
-        .iter()
-        .find(|entry| entry.agent == agent)
-        .map(|entry| entry.config_files.clone())
-        .unwrap_or_default();
-    print_changes(ctx, agent, &files, "file");
-    Ok(EXIT_OK)
-}
-
-/// Die Dateien einer Konfiguration, Schlüssel mit Befehlen hervorgehoben.
-fn print_changes(ctx: &Context, agent: &str, changes: &[v1::AgentConfigChange], what: &str) {
+    let entry = status.agents.iter().find(|entry| entry.agent == agent);
+    let files = entry.map_or(&[][..], |entry| &entry.config_files[..]);
+    let omitted = omitted_of(entry.and_then(|entry| entry.config_files_omitted.as_ref()));
+    let waiting = waiting_of(&status, agent);
     if ctx.render.is_json() {
         ctx.render.value(&json!({
             "agent": agent,
-            "files": changes.iter().map(|change| json!({
+            "files": files_json(files),
+            "files_omitted": omitted_json(omitted),
+            "earlier_service": earlier,
+            "waiting": waiting.map(waiting_json),
+        }));
+        return Ok(EXIT_OK);
+    }
+    if files.is_empty() {
+        ctx.render.line(&format!("{agent}: no configuration file"));
+    }
+    let view = View {
+        shown: true,
+        earlier,
+    };
+    for line in files.iter().flat_map(|file| change_lines(file, view)) {
+        ctx.render.line(&line);
+    }
+    if earlier && !files.is_empty() {
+        ctx.render.line(EARLIER_LIST);
+        if waiting.is_none() {
+            ctx.render.line(&format!(
+                "Restart it to see that: `{}`",
+                humanitl_core::diagnostics::RESTART_DAEMON_COMMAND
+            ));
+        }
+    }
+    if let Some(line) = too_many_line(files, omitted) {
+        ctx.render.line(&line);
+    }
+    if let Some(run) = waiting {
+        ctx.render.line("");
+        ctx.render.line("Changes that wait for your decision:");
+        print_waiting(ctx, agent, run);
+        ctx.render.line(&if of_earlier_service(run) {
+            earlier_decide_line(agent)
+        } else {
+            decide_line(agent)
+        });
+    }
+    Ok(EXIT_OK)
+}
+
+/// Die Dateien einer Liste als JSON.
+fn files_json(files: &[v1::AgentConfigChange]) -> Vec<serde_json::Value> {
+    files
+        .iter()
+        .map(|change| {
+            json!({
                 "path": change.path,
                 "change": change.change,
                 "keys": change.keys,
                 "command_keys": change.command_keys,
                 "keys_omitted": change.keys_omitted,
-            })).collect::<Vec<_>>(),
-        }));
+                "command_keys_omitted": change.command_keys_omitted,
+                "unchecked": change.unchecked,
+            })
+        })
+        .collect()
+}
+
+/// Was eine Liste auslässt, als JSON.
+fn omitted_json(omitted: v1::AgentConfigOmitted) -> serde_json::Value {
+    json!({
+        "files": omitted.files,
+        "command_files": omitted.command_files,
+        "command_keys": omitted.command_keys,
+        "unchecked": omitted.unchecked,
+    })
+}
+
+/// Was wartet, als JSON: die Liste, ihr Kennzeichen und der Ordner.
+fn waiting_json(run: &v1::AgentMaintenance) -> serde_json::Value {
+    json!({
+        "files": files_json(&run.config_changes),
+        "files_omitted": omitted_json(omitted_of(run.config_changes_omitted.as_ref())),
+        "directory": run.config_dir,
+        "proposal": run.config_proposal,
+        "earlier_service": of_earlier_service(run),
+    })
+}
+
+/// Druckt, was wartet: jede Datei mit ihren Schlüsseln, darunter, direkt
+/// über der Frage, die Zusammenfassung.
+fn print_waiting(ctx: &Context, agent: &str, run: &v1::AgentMaintenance) {
+    if ctx.render.is_json() {
+        let mut value = waiting_json(run);
+        value["agent"] = json!(agent);
+        ctx.render.value(&value);
         return;
     }
-    if changes.is_empty() {
-        ctx.render.line(&format!("{agent}: no configuration file"));
-        return;
+    for line in waiting_lines(run) {
+        ctx.render.line(&line);
     }
-    for change in changes {
-        let label = if what == "file" {
-            String::new()
-        } else {
-            format!(" ({})", change.change)
+}
+
+/// Die Zeilen von [`print_waiting`].
+fn waiting_lines(run: &v1::AgentMaintenance) -> Vec<String> {
+    let files = &run.config_changes;
+    let view = View {
+        shown: false,
+        earlier: of_earlier_service(run),
+    };
+    let mut lines: Vec<String> = files
+        .iter()
+        .flat_map(|change| change_lines(change, view))
+        .collect();
+    lines.push(String::new());
+    let omitted = omitted_of(run.config_changes_omitted.as_ref());
+    lines.push(if view.earlier {
+        EARLIER_LIST.to_owned()
+    } else {
+        summary_line(files, omitted)
+    });
+    lines.extend(too_many_line(files, omitted));
+    if !run.config_dir.is_empty() {
+        lines.push(format!("The changed files wait in {}", run.config_dir));
+    }
+    lines
+}
+
+/// Wie viele Schlüssel mit Befehlen in welchen Dateien stehen und wie viele
+/// Dateien niemand geprüft hat. Bei einer langen Liste steht der Anfang, der
+/// zählt, sonst über dem Bildschirm. Was die Liste auslässt (`omitted`), ist
+/// mitgezählt.
+fn summary_line(files: &[v1::AgentConfigChange], omitted: v1::AgentConfigOmitted) -> String {
+    /// So viele Dateien nennt die Zeile mit Namen.
+    const NAMED: usize = 5;
+    let marked: Vec<&v1::AgentConfigChange> = files
+        .iter()
+        .filter(|file| !file.command_keys.is_empty() || file.command_keys_omitted > 0)
+        .collect();
+    let shown: usize = marked
+        .iter()
+        .map(|file| file.command_keys.len() + file.command_keys_omitted as usize)
+        .sum();
+    let keys = shown + omitted.command_keys as usize;
+    let found = if keys == 0 {
+        "No changed key was recognised as running commands".to_owned()
+    } else {
+        let mut names: Vec<&str> = marked.iter().map(|file| file.path.as_str()).collect();
+        let more = names.len().saturating_sub(NAMED) + omitted.command_files as usize;
+        names.truncate(NAMED);
+        let more = match (more, names.is_empty()) {
+            (0, _) => String::new(),
+            (more, true) => counted(more, "file"),
+            (more, false) => format!(" and {}", counted(more, "more file")),
         };
-        ctx.render.line(&format!("{}{label}", change.path));
-        for key in &change.keys {
-            if change.command_keys.contains(key) {
-                ctx.render.line(&format!(
-                    "  ! {key}    runs commands, read it before you agree"
-                ));
-            } else {
-                ctx.render.line(&format!("    {key}"));
-            }
-        }
-        if change.keys_omitted > 0 {
-            ctx.render.line(&format!(
-                "    ... and {} more changed keys, none of them runs commands",
-                change.keys_omitted
+        format!(
+            "{keys} changed key{} that run{} commands, in {}{more}",
+            if keys == 1 { "" } else { "s" },
+            if keys == 1 { "s" } else { "" },
+            names.join(", ")
+        )
+    };
+    let unchecked = files.iter().filter(|file| !file.unchecked.is_empty());
+    match unchecked.count() + omitted.unchecked as usize {
+        0 => format!("{found}."),
+        count => format!("{found}; {} not checked.", counted(count, "file")),
+    }
+}
+
+/// `1 file`, `2 files`.
+fn counted(count: usize, noun: &str) -> String {
+    format!("{count} {noun}{}", if count == 1 { "" } else { "s" })
+}
+
+/// `1 more key that runs commands`, `2 more keys that run commands`.
+fn more_command_keys(count: u32) -> String {
+    let runs = if count == 1 { "runs" } else { "run" };
+    let keys = counted(count as usize, "more key");
+    format!("{keys} that {runs} commands")
+}
+
+/// Dass eine Liste zu lang war, und was ihr fehlt.
+fn too_many_line(
+    files: &[v1::AgentConfigChange],
+    omitted: v1::AgentConfigOmitted,
+) -> Option<String> {
+    let keys: u32 = files.iter().map(|file| file.command_keys_omitted).sum();
+    let mut missing = Vec::new();
+    if omitted.files > 0 {
+        let mut kinds = Vec::new();
+        if omitted.command_files > 0 {
+            kinds.push(format!(
+                "{} with keys that run commands",
+                omitted.command_files
             ));
         }
+        if omitted.unchecked > 0 {
+            kinds.push(format!("{} not checked", omitted.unchecked));
+        }
+        let kinds = if kinds.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", kinds.join(", "))
+        };
+        let files = counted(omitted.files as usize, "more file");
+        missing.push(format!("{files}{kinds}"));
     }
+    if keys > 0 {
+        missing.push(more_command_keys(keys));
+    }
+    (!missing.is_empty()).then(|| format!("Too many, not all shown: {}.", missing.join(" and ")))
+}
+
+/// Wie ein Mensch über das entscheidet, was wartet.
+fn decide_line(agent: &str) -> String {
+    format!(
+        "Take them over with `humanitl agents config {agent} --accept`, or drop them with \
+         --discard."
+    )
+}
+
+/// Woher die Dateien einer Liste kommen.
+#[derive(Clone, Copy)]
+struct View {
+    /// Nur gezeigt, nicht geändert.
+    shown: bool,
+    /// Von einem Dienst vor [`CONFIG_LIST_MINOR`]: Was er nicht nennt, ist
+    /// keine Aussage.
+    earlier: bool,
+}
+
+/// Die Zeilen einer Datei.
+///
+/// Der Satz über ausgelassene Schlüssel sagt, woran sie geprüft sind, und
+/// eine ungeprüfte Datei sagt es selbst: Sie nennt keine Schlüssel, und das
+/// allein sähe aus wie „nichts gefunden".
+fn change_lines(change: &v1::AgentConfigChange, view: View) -> Vec<String> {
+    let label = if view.shown {
+        String::new()
+    } else {
+        format!(" ({})", change.change)
+    };
+    let mut lines = vec![format!("{}{label}", change.path)];
+    if !change.unchecked.is_empty() {
+        let why = match change.unchecked.as_str() {
+            "unknown_format" => "it is neither JSON nor TOML",
+            "not_parsed" => "it cannot be parsed",
+            "not_read" => "it is too large or cannot be read",
+            _ => "it could not be checked",
+        };
+        lines.push(format!("  ? not checked for keys that run commands: {why}"));
+    }
+    for key in &change.keys {
+        lines.push(if change.command_keys.contains(key) {
+            let read = if view.shown || view.earlier {
+                ""
+            } else {
+                ", read it before you agree"
+            };
+            format!("  ! {key}    runs commands{read}")
+        } else {
+            format!("    {key}")
+        });
+    }
+    if change.command_keys_omitted > 0 {
+        lines.push(format!(
+            "  ! ... and {}, not shown",
+            more_command_keys(change.command_keys_omitted)
+        ));
+    }
+    if change.keys_omitted > 0 {
+        let more = counted(change.keys_omitted as usize, "more changed key");
+        lines.push(if view.earlier {
+            format!("    ... and {more}")
+        } else {
+            format!("    ... and {more}; none of them was recognised as running commands")
+        });
+    }
+    if lines.len() == 1 && change.change == "changed" && !view.earlier {
+        lines.push("    the content changed, no key differs".to_owned());
+    }
+    lines
 }
 
 /// `humanitl agents callback <id> <url>`.
@@ -1171,27 +1548,34 @@ fn confirm(ctx: &Context, agent: &str) -> Result<(), Failure> {
 /// Fragt vor `install` und `update` auf dem Terminal nach; ohne Terminal ist
 /// `--yes` nötig.
 fn ask(ctx: &Context, question: &str, with_yes: &str, declined: &str) -> Result<(), Failure> {
-    use std::io::Write as _;
+    ask_or(
+        ctx,
+        question,
+        "a maintenance run starts a sandbox that installs an agent in isolation, \
+         so it asks first, and there is no terminal to ask on",
+        with_yes,
+        declined,
+    )
+}
 
-    let stdin = std::io::stdin();
-    if ctx.render.is_json() || !stdin.is_terminal() {
+/// Fragt auf dem Terminal nach; `no_terminal` sagt, warum es ohne eines
+/// nicht weitergeht, `with_yes` nennt den Befehl ohne Frage.
+fn ask_or(
+    ctx: &Context,
+    question: &str,
+    no_terminal: &str,
+    with_yes: &str,
+    declined: &str,
+) -> Result<(), Failure> {
+    if ctx.render.is_json() || !std::io::stdin().is_terminal() {
         return Err(Failure::new(
             Diagnostic::builder(codes::CLI_004, Severity::Error)
-                .why(
-                    "a maintenance run starts a sandbox that installs an agent in isolation, \
-                     so it asks first, and there is no terminal to ask on"
-                        .to_owned(),
-                )
+                .why(no_terminal.to_owned())
                 .fix(FixAction::CopyCommand(with_yes.to_owned()))
                 .build(),
         ));
     }
-    let mut stderr = std::io::stderr();
-    let _ = write!(stderr, "{question}");
-    let _ = stderr.flush();
-    let mut answer = String::new();
-    let _ = stdin.lock().read_line(&mut answer);
-    if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+    if answered_yes(question) {
         return Ok(());
     }
     Err(Failure::new(
@@ -1199,6 +1583,18 @@ fn ask(ctx: &Context, question: &str, with_yes: &str, declined: &str) -> Result<
             .why(declined.to_owned())
             .build(),
     ))
+}
+
+/// Stellt `question` auf dem Terminal; alles außer einem Ja ist ein Nein.
+fn answered_yes(question: &str) -> bool {
+    use std::io::Write as _;
+
+    let mut stderr = std::io::stderr();
+    let _ = write!(stderr, "{question}");
+    let _ = stderr.flush();
+    let mut answer = String::new();
+    let _ = std::io::stdin().lock().read_line(&mut answer);
+    matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
 fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::CredentialEncryption>) {
@@ -1290,11 +1686,27 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
             ctx.render.diagnostic(&diagnostic);
         }
         if let Some(run) = &entry.maintenance {
-            ctx.render.line(&maintenance_line(run));
-            for diagnostic in run.diagnostics.iter().filter_map(from_proto) {
-                ctx.render.diagnostic(&diagnostic);
-            }
+            print_maintenance(ctx, &entry.agent, run);
         }
+    }
+}
+
+/// Der letzte Wartungslauf eines Agenten in `status`: seine Zeile, was wartet
+/// und seine Befunde.
+fn print_maintenance(ctx: &Context, agent: &str, run: &v1::AgentMaintenance) {
+    ctx.render.line(&maintenance_line(run));
+    if run.state == CONFIRM {
+        ctx.render.line(&format!(
+            "  changes to its configuration wait; see them with `humanitl agents config {agent} \
+             --show`"
+        ));
+        if of_earlier_service(run) {
+            ctx.render
+                .line(&format!("  {}", earlier_decide_line(agent)));
+        }
+    }
+    for diagnostic in run.diagnostics.iter().filter_map(from_proto) {
+        ctx.render.diagnostic(&diagnostic);
     }
 }
 
@@ -1507,6 +1919,7 @@ fn maintenance_json(run: &v1::AgentMaintenance) -> serde_json::Value {
             "openable": url.openable,
         })).collect::<Vec<_>>(),
         "callback_paste": run.callback_paste,
+        "config_changes": (run.state == CONFIRM).then(|| waiting_json(run)),
         // GitHub #268: the last rejection of a pasted code, never the line.
         "sign_in_rejection": run.sign_in_rejection.as_ref().map(rejection_json),
         // GitHub #236: the one-time code of a running sign-in.
@@ -1656,6 +2069,166 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::*;
+
+    /// Eine durchsuchte Datei nennt Schlüssel mit Befehlen zuerst und sagt
+    /// über die ausgelassenen, woran sie geprüft sind; eine ungeprüfte sagt
+    /// nur, dass sie ungeprüft ist.
+    #[test]
+    fn the_list_of_changes_claims_nothing_about_an_unchecked_file() {
+        let searched = v1::AgentConfigChange {
+            path: "config.toml".to_owned(),
+            change: "added".to_owned(),
+            keys: vec!["mcp_servers".to_owned(), "model".to_owned()],
+            command_keys: vec!["mcp_servers".to_owned()],
+            keys_omitted: 92,
+            ..v1::AgentConfigChange::default()
+        };
+        assert_eq!(
+            change_lines(&searched, CHANGED),
+            [
+                "config.toml (added)",
+                "  ! mcp_servers    runs commands, read it before you agree",
+                "    model",
+                "    ... and 92 more changed keys; none of them was recognised as running commands",
+            ]
+        );
+        // The configuration in force is not up for a decision.
+        let one = v1::AgentConfigChange {
+            keys_omitted: 1,
+            command_keys_omitted: 1,
+            ..searched
+        };
+        assert_eq!(
+            change_lines(&one, STORED),
+            [
+                "config.toml",
+                "  ! mcp_servers    runs commands",
+                "    model",
+                "  ! ... and 1 more key that runs commands, not shown",
+                "    ... and 1 more changed key; none of them was recognised as running commands",
+            ]
+        );
+        for (word, why) in [
+            ("unknown_format", "it is neither JSON nor TOML"),
+            ("not_parsed", "it cannot be parsed"),
+            ("not_read", "it is too large or cannot be read"),
+            ("later", "it could not be checked"),
+        ] {
+            let file = v1::AgentConfigChange {
+                path: "notes.md".to_owned(),
+                unchecked: word.to_owned(),
+                ..v1::AgentConfigChange::default()
+            };
+            assert_eq!(
+                change_lines(&file, STORED),
+                [
+                    "notes.md".to_owned(),
+                    format!("  ? not checked for keys that run commands: {why}"),
+                ]
+            );
+        }
+    }
+
+    const CHANGED: View = View {
+        shown: false,
+        earlier: false,
+    };
+    const STORED: View = View {
+        shown: true,
+        earlier: false,
+    };
+
+    /// The list of a service of an earlier version states nothing it cannot
+    /// know: no count, no "nothing recognised", no "no key differs".
+    #[test]
+    fn the_list_of_an_earlier_service_says_what_it_does_not_know() {
+        let file = |path: &str, keys_omitted: u32| v1::AgentConfigChange {
+            path: path.to_owned(),
+            change: "changed".to_owned(),
+            keys_omitted,
+            ..v1::AgentConfigChange::default()
+        };
+        let run = v1::AgentMaintenance {
+            config_changes: vec![file("a.toml", 0), file("b.json", 2)],
+            ..v1::AgentMaintenance::default()
+        };
+        assert_eq!(
+            waiting_lines(&run),
+            [
+                "a.toml (changed)",
+                "b.json (changed)",
+                "    ... and 2 more changed keys",
+                "",
+                EARLIER_LIST,
+            ]
+        );
+    }
+
+    /// Über der Frage steht, wie viele Schlüssel Befehle ausführen, in
+    /// welchen Dateien, was niemand geprüft hat, was fehlt und wo es liegt.
+    #[test]
+    fn the_lines_above_the_question_sum_the_list_up() {
+        let file = |path: &str, commands: &[&str], unchecked: &str| v1::AgentConfigChange {
+            path: path.to_owned(),
+            change: "changed".to_owned(),
+            keys: commands.iter().map(|key| (*key).to_owned()).collect(),
+            command_keys: commands.iter().map(|key| (*key).to_owned()).collect(),
+            unchecked: unchecked.to_owned(),
+            ..v1::AgentConfigChange::default()
+        };
+        let mut long = file("hooks.json", &["a", "b"], "");
+        long.command_keys_omitted = 3;
+        let run = v1::AgentMaintenance {
+            config_changes: vec![
+                file("config.toml", &["notify"], ""),
+                long,
+                file("cut.json", &[], "not_parsed"),
+                file("notes.md", &[], "unknown_format"),
+                file("theme.json", &[], ""),
+            ],
+            config_changes_omitted: Some(v1::AgentConfigOmitted {
+                files: 4,
+                command_files: 2,
+                command_keys: 7,
+                unchecked: 1,
+            }),
+            config_dir: "/data/wait".to_owned(),
+            config_proposal: "p1".to_owned(),
+            ..v1::AgentMaintenance::default()
+        };
+        let complete = v1::AgentConfigOmitted::default();
+        let lines = waiting_lines(&run);
+        assert_eq!(
+            lines[lines.len() - 6..],
+            [
+                "theme.json (changed)",
+                "    the content changed, no key differs",
+                "",
+                "13 changed keys that run commands, in config.toml, hooks.json and 2 more files; \
+                 3 files not checked.",
+                "Too many, not all shown: 4 more files (2 with keys that run commands, 1 not \
+                 checked) and 3 more keys that run commands.",
+                "The changed files wait in /data/wait",
+            ][..]
+        );
+        assert!(lines.contains(&"  ! ... and 3 more keys that run commands, not shown".to_owned()));
+        assert_eq!(
+            summary_line(&[file("a.json", &["notify"], "")], complete),
+            "1 changed key that runs commands, in a.json."
+        );
+        assert_eq!(
+            summary_line(&[file("a.md", &[], "unknown_format")], complete),
+            "No changed key was recognised as running commands; 1 file not checked."
+        );
+        let many: Vec<_> = (0..7)
+            .map(|at| file(&format!("{at}.json"), &["hooks"], ""))
+            .collect();
+        assert_eq!(
+            summary_line(&many, complete),
+            "7 changed keys that run commands, in 0.json, 1.json, 2.json, 3.json, 4.json and 2 \
+             more files."
+        );
+    }
 
     /// The browser is opened by a tool of the system, with the environment of
     /// the person but for the search path and the loader. The call is built here and not started.

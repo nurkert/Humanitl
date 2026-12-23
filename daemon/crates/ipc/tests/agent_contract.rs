@@ -572,6 +572,7 @@ impl Walk {
             &self.service.credential_keys(),
             Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
                 agent: self.id.to_owned(),
+                ..v1::agents_request::Agent::default()
             })),
         )
         .unwrap_or_else(|found| panic!("{}: the sign-in is removed: {found:?}", self.id));

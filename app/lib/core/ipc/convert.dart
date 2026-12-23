@@ -1253,7 +1253,10 @@ extension AgentsOpToProto on AgentsOp {
       case AgentsOpKind.config:
         request.config = pb.AgentsRequest_Maintain(agent: agent);
       case AgentsOpKind.configAccept:
-        request.configAccept = named();
+        request.configAccept = pb.AgentsRequest_Agent(
+          agent: agent,
+          configProposal: value,
+        );
       case AgentsOpKind.configDiscard:
         request.configDiscard = named();
       case AgentsOpKind.configShow:
@@ -1283,6 +1286,19 @@ extension AgentConfigChangeToDomain on pb.AgentConfigChange {
     keys: List<String>.unmodifiable(keys),
     commandKeys: List<String>.unmodifiable(commandKeys),
     keysOmitted: keysOmitted,
+    unchecked: unchecked,
+    commandKeysOmitted: commandKeysOmitted,
+  );
+}
+
+/// `AgentConfigOmitted` to [AgentConfigOmitted].
+extension AgentConfigOmittedToDomain on pb.AgentConfigOmitted {
+  /// The domain form.
+  AgentConfigOmitted toDomain() => AgentConfigOmitted(
+    files: files,
+    commandFiles: commandFiles,
+    commandKeys: commandKeys,
+    unchecked: unchecked,
   );
 }
 
@@ -1308,6 +1324,9 @@ extension AgentMaintenanceToDomain on pb.AgentMaintenance {
     configChanges: List<AgentConfigChange>.unmodifiable(
       configChanges.map((pb.AgentConfigChange c) => c.toDomain()),
     ),
+    configProposal: configProposal,
+    configDir: configDir,
+    configChangesOmitted: configChangesOmitted.toDomain(),
     progress: progress,
     deviceCode: hasDeviceCode() && deviceCode.code.isNotEmpty
         ? AgentDeviceCode(
@@ -1399,6 +1418,7 @@ extension AgentsStatusToDomain on pb.AgentsStatus {
           configFiles: List<AgentConfigChange>.unmodifiable(
             entry.configFiles.map((pb.AgentConfigChange c) => c.toDomain()),
           ),
+          configFilesOmitted: entry.configFilesOmitted.toDomain(),
           versions: List<String>.unmodifiable(entry.versions),
           actions: entry.hasActions()
               ? AgentActions(

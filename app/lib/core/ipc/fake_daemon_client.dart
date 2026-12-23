@@ -6359,6 +6359,10 @@ mixin FakeAgents {
   /// What a finished configuration run changed.
   List<AgentConfigChange> agentsConfigChanges = const <AgentConfigChange>[];
 
+  /// Stands for [agentsConfigChanges] in the status; an acceptance has to
+  /// name it.
+  String agentsConfigProposal = 'fake-proposal';
+
   /// The files `config_show` names.
   List<AgentConfigChange> agentsConfigFiles = const <AgentConfigChange>[];
 
@@ -6518,6 +6522,9 @@ mixin FakeAgents {
               ? const <Diagnostic>[]
               : <Diagnostic>[failure],
           configChanges: changes,
+          configProposal: state == AgentRunState.confirm
+              ? agentsConfigProposal
+              : '',
         ),
       ),
     );
@@ -6639,6 +6646,16 @@ mixin FakeAgents {
               code: 'AGENT_019',
               severity: Severity.error,
               why: 'no configuration run waits for a confirmation',
+            ),
+          );
+        }
+        if (op.kind == AgentsOpKind.configAccept &&
+            op.value != run.configProposal) {
+          throw const DaemonException(
+            Diagnostic(
+              code: 'AGENT_019',
+              severity: Severity.error,
+              why: 'the waiting changes are not the ones that were shown',
             ),
           );
         }
