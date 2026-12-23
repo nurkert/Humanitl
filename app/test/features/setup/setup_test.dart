@@ -145,7 +145,8 @@ void main() {
 
     expect(find.byType(SetupScreen), findsOneWidget);
     expect(find.byType(ShellScreen), findsNothing);
-    expect(find.text(DiagnosticCodes.daemonUnreachable), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine(DiagnosticCodes.daemonUnreachable), findsOneWidget);
     expect(find.text('Background service not reachable'), findsOneWidget);
     // Die Detailzeile nennt den Socket.
     expect(find.textContaining(FakeDaemonClient.defaultSocket), findsOneWidget);
@@ -164,18 +165,22 @@ void main() {
 
     // Die erste Zeile sperrt den Start und sagt es auf dem Knopf.
     expect(stateOf(tester, SetupCheckKind.daemon), 'blocks the start');
-    expect(startEnabled(tester), isFalse);
-    expect(reasonOf(tester), contains('Background service'));
+    // Eine Sitzung startet hier niemand, also steht ihr Knopf nicht da.
+    expect(find.byKey(const Key('setup-start')), findsNothing);
     // Und die drei anderen Zeilen behaupten nichts: ohne Daemon hat niemand
     // nachgesehen.
-    expect(stateOf(tester, SetupCheckKind.sandbox), 'not measured');
+    expect(
+      stateOf(tester, SetupCheckKind.sandbox),
+      'Checked once the service runs',
+    );
   });
 
   testWidgets('version_mismatch_shows_setup', (WidgetTester tester) async {
     await pumpApp(tester, client: FakeDaemonClient.incompatible());
 
     expect(find.byType(SetupScreen), findsOneWidget);
-    expect(find.text(DiagnosticCodes.protoIncompatible), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine(DiagnosticCodes.protoIncompatible), findsOneWidget);
     expect(find.text('Incompatible background service'), findsOneWidget);
     expect(find.textContaining('proto 2.0'), findsOneWidget);
   });
@@ -293,7 +298,8 @@ void main() {
       why: 'metadata key x-humanitl-token does not match the session token',
     );
     await pumpApp(tester, client: FakeDaemonClient(infoFailure: shipped));
-    expect(find.text('IPC_001'), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine('IPC_001'), findsOneWidget);
     expect(find.text('Token rejected'), findsOneWidget);
     expect(
       find.textContaining('does not match the session token'),
@@ -313,7 +319,8 @@ void main() {
 
     expect(stateOf(tester, SetupCheckKind.sandbox), 'blocks the start');
     expect(startEnabled(tester), isFalse);
-    expect(find.text('DOCTOR_001'), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine('DOCTOR_001'), findsOneWidget);
 
     // Dieselbe Maschine, gemessen und nicht rot, aber auch nicht grün. Genau
     // dieser Fall trennt "alle vier grün" von "nichts sperrt": Ohne ihn ginge
@@ -371,7 +378,7 @@ void main() {
       ..sandboxStartFailure = const Diagnostic(
         code: DiagnosticCodes.isolationSeccompActive,
         severity: Severity.blocking,
-        why: 'the seccomp filter did not hold',
+        why: 'the \u001b[31mseccomp filter did not hold',
       );
     await pumpApp(tester, client: refusing);
     await pressCtrl(tester, LogicalKeyboardKey.digit6);
@@ -383,7 +390,10 @@ void main() {
 
     // Der Bildschirm bleibt stehen, und der Grund steht darauf.
     expect(find.byType(SetupScreen), findsOneWidget);
-    expect(find.text('the seccomp filter did not hold'), findsOneWidget);
+    expect(find.byKey(const Key('setup-start-failure')), findsOneWidget);
+    await openFindings(tester);
+    expect(find.textContaining('seccomp filter did not hold'), findsOneWidget);
+    expect(find.textContaining('\u001b'), findsNothing);
   });
 
   /// Der Befund, den die Zahl auf der Knopfzeile deckt: Der Daemon meldet
@@ -419,7 +429,7 @@ void main() {
     await pressCtrl(tester, LogicalKeyboardKey.digit6);
     await tester.pump();
 
-    expect(stateOf(tester, SetupCheckKind.sandbox), 'not measured');
+    expect(stateOf(tester, SetupCheckKind.sandbox), 'not checked yet');
     expect(startEnabled(tester), isFalse);
     // Die erste Zeile, die im Weg steht, ist der Modellserver: Ihn hat
     // niemand ansprechen lassen. Der Satz nennt sie und sagt, was hilft.
@@ -451,7 +461,7 @@ void main() {
     }
 
     expect(stateOf(tester, SetupCheckKind.llm), 'ok');
-    expect(stateOf(tester, SetupCheckKind.sandbox), 'not measured');
+    expect(stateOf(tester, SetupCheckKind.sandbox), 'not checked yet');
     expect(startEnabled(tester), isFalse);
     expect(reasonOf(tester), startsWith('9 checks of this machine'));
   });
@@ -469,12 +479,13 @@ void main() {
     expect(stateOf(tester, SetupCheckKind.project), 'blocks the start');
     expect(startEnabled(tester), isFalse);
     // Der Befund steht auf der Karte, nicht als Satz daneben. Der Code steht
-    // genau einmal darauf, als Abzeichen; die Überschrift ist der übersetzte
+    // genau einmal darauf, in den Details; die Überschrift ist der übersetzte
     // Titel und nicht noch einmal die Nummer (CONVENTIONS 4.13).
-    expect(find.text(DiagnosticCodes.noProjectFolder), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine(DiagnosticCodes.noProjectFolder), findsOneWidget);
     expect(find.text('No project folder chosen'), findsOneWidget);
     expect(
-      find.text(
+      find.textContaining(
         'No project folder chosen. The agent needs exactly one folder to '
         'work in.',
       ),
@@ -659,8 +670,8 @@ void main() {
     );
 
     expect(find.byType(SetupScreen), findsOneWidget);
-    expect(find.byKey(const Key('setup-fix-install')), findsOneWidget);
-    expect(find.text(installServiceCommand), findsOneWidget);
+    expect(find.byKey(const Key('setup-service-start')), findsOneWidget);
+    expect(find.byKey(const Key('setup-daemon-retry')), findsNothing);
   });
 
   /// Ein laufender Versuch steht auf der Zeile, für die er läuft.
@@ -683,8 +694,8 @@ void main() {
     expect(find.byType(SetupScreen), findsOneWidget);
     expect(stateOf(tester, SetupCheckKind.daemon), 'blocks the start');
     expect(retryEnabled(tester), isTrue);
-    final int cards = find
-        .text(DiagnosticCodes.daemonUnreachable)
+    await openFindings(tester);
+    final int cards = codeLine(DiagnosticCodes.daemonUnreachable)
         .evaluate()
         .length;
     expect(cards, isPositive);
@@ -699,7 +710,7 @@ void main() {
     expect(find.byType(Splash), findsNothing);
     expect(find.byType(SetupScreen), findsOneWidget);
     expect(
-      find.text(DiagnosticCodes.daemonUnreachable),
+      codeLine(DiagnosticCodes.daemonUnreachable),
       findsNWidgets(cards),
       reason: 'the reason and its remedy do not blink away under the attempt',
     );
@@ -839,11 +850,10 @@ void main() {
     // Vorher: kein Daemon, der Bildschirm des Aufbaus, und der Knopf, der ihn
     // anlegt.
     expect(find.byType(SetupScreen), findsOneWidget);
-    expect(find.text('DAEMON_001'), findsWidgets);
-    expect(find.byKey(const Key('setup-fix-install')), findsOneWidget);
+    expect(find.byKey(const Key('setup-service-start')), findsOneWidget);
     expect(client.installed, isFalse);
 
-    await tester.tap(find.byKey(const Key('setup-fix-install')));
+    await tester.tap(find.byKey(const Key('setup-service-start')));
     await tester.pump();
     await tester.pump();
     expect(client.installed, isTrue, reason: 'the click ran the installer');

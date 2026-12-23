@@ -20,6 +20,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/misc.dart';
 import 'package:humanitl/features/intercept/providers/coach_mark.dart';
+import 'package:humanitl/features/onboarding/cold_welcome.dart';
 import 'package:humanitl/features/shell/providers/rail.dart';
 
 /// Wie viele Speicher dieser Testlauf schon ausgegeben hat.
@@ -48,6 +49,8 @@ Override uiStateOverride({bool seen = true, bool railExpanded = false}) {
   final File file = File('${_dir.path}/$_next-${UiStateFile.fileName}');
   final Map<String, bool> state = <String, bool>{
     if (seen) coachMarkSeenKey: true,
+    // Ein Rechner, auf dem der Dienst schon einmal antwortete (GitHub #317).
+    if (seen) onboardingFinishedKey: true,
     if (railExpanded) railExpandedKey: true,
   };
   if (state.isNotEmpty) {

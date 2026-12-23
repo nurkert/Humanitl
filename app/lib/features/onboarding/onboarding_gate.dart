@@ -32,13 +32,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/domain.dart';
 import '../../core/ipc/connection.dart';
+import '../../core/ipc/daemon_client.dart';
 import '../../core/ipc/onboarding_provider.dart';
 import '../../core/ui/project_request.dart';
 import '../../core/ui/stage/stage_waiting.dart';
 import '../../core/ui/ui.dart';
 import '../../core/ui/work_dir_picker.dart';
+import 'cold_welcome.dart';
 import 'onboarding_controller.dart';
 import 'onboarding_flow.dart';
+import 'onboarding_runs.dart';
 import 'onboarding_session.dart';
 import 'widgets/close_question.dart';
 
@@ -72,33 +75,86 @@ class OnboardingGate extends ConsumerWidget {
         ref.invalidate(onboardingStatusProvider);
       }
     });
-    if (!status.hasValue && !status.hasError) {
-      return const _FirstRead();
+    // „Einrichten" oder „Überspringen" ohne Dienst (GitHub #317): Die
+    // Begrüßung bleibt, bis er antwortet, und kommt kein zweites Mal.
+    final ColdChoice? choice = ref.watch(coldChoiceProvider);
+    // Ein Fehler ist keine Antwort: Solange eine Wahl wartet, bleibt sie, und
+    // die App fragt noch einmal.
+    if (choice == null
+        ? !status.hasValue && !status.hasError
+        : status.isLoading || status.hasError) {
+      return _FirstRead(
+        chosen: choice != null,
+        failed: status.isLoading ? null : status.error,
+        onAgain: () => ref.invalidate(onboardingStatusProvider),
+        onGiveUp: () => ref.read(coldChoiceProvider.notifier).take(),
+      );
     }
     final OnboardingStatus? answer = status.isLoading ? null : status.value;
+    if (answer != null) {
+      rememberAnswer(ref, answer);
+    }
     if (answer != null && answer.finished == null) {
       // Der Gang beginnt nach diesem Bild: ein Provider wird nicht während
       // eines Builds geschrieben.
       unawaited(
         Future<void>.microtask(() {
           if (context.mounted) {
-            ref.read(onboardingControllerProvider.notifier).begin(answer);
+            ref
+                .read(onboardingControllerProvider.notifier)
+                .begin(
+                  answer,
+                  choice: ref.read(coldChoiceProvider.notifier).take(),
+                );
           }
         }),
       );
+      if (choice == ColdChoice.skip) {
+        return const ColdWelcome(connected: true);
+      }
       return OnboardingHost(
-        session: ref.read(onboardingControllerProvider.notifier).first(answer),
+        session: ref
+            .read(onboardingControllerProvider.notifier)
+            .first(answer, choice: choice),
         onCloseWindow: onCloseWindow,
+      );
+    }
+    if (choice != null) {
+      unawaited(
+        Future<void>.microtask(() {
+          if (context.mounted) {
+            ref.read(coldChoiceProvider.notifier).take();
+          }
+        }),
       );
     }
     return child;
   }
 }
 
-/// The window before the first answer: empty, and after a while the word that
-/// the app waits.
+/// How many refusals in a row the welcome waits out.
+const int _refusalsBorne = 3;
+
+/// The window before the first answer: empty, or the welcome somebody already
+/// [chosen] on, and after a while the word that the app waits.
 class _FirstRead extends StatefulWidget {
-  const _FirstRead();
+  const _FirstRead({
+    required this.chosen,
+    required this.onAgain,
+    required this.onGiveUp,
+    this.failed,
+  });
+
+  final bool chosen;
+
+  /// What the last read failed with; null while one goes.
+  final Object? failed;
+
+  /// Reads again.
+  final VoidCallback onAgain;
+
+  /// Goes on without the flow: the service answers and keeps refusing.
+  final VoidCallback onGiveUp;
 
   @override
   State<_FirstRead> createState() => _FirstReadState();
@@ -110,23 +166,58 @@ class _FirstReadState extends State<_FirstRead> {
     setState(() => _late = true);
   });
 
+  Timer? _again;
+
+  /// How often the service refused in a row.
+  int _refusals = 0;
+
   @override
   void initState() {
     super.initState();
     _timer;
+    _askAgain();
+  }
+
+  @override
+  void didUpdateWidget(_FirstRead old) {
+    super.didUpdateWidget(old);
+    // Nach Ablauf der Uhr ist jeder Fehler ein neuer, auch derselbe.
+    if (!(_again?.isActive ?? false)) {
+      _askAgain();
+    }
+  }
+
+  /// Without an answer the app asks until there is one. A refusal may pass
+  /// as well while the service starts; one that stays leads to the start
+  /// window, which works without the flow.
+  void _askAgain() {
+    final Object? failed = widget.failed;
+    if (!widget.chosen || failed == null) {
+      return;
+    }
+    final bool lost =
+        failed is DaemonException && connectionLost(failed.diagnostic);
+    _refusals = lost ? 0 : _refusals + 1;
+    _again = Timer(
+      lost ? onboardingPollInterval : onboardingRefusedInterval,
+      _refusals > _refusalsBorne ? widget.onGiveUp : widget.onAgain,
+    );
   }
 
   @override
   void dispose() {
     _timer.cancel();
+    _again?.cancel();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: HTheme.of(context).colors.bg0,
-    child: _late ? const Center(child: StageWaitingLine()) : null,
-  );
+  Widget build(BuildContext context) => widget.chosen
+      ? ColdWelcome(connected: true, waiting: _late || _again != null)
+      : ColoredBox(
+          color: HTheme.of(context).colors.bg0,
+          child: _late ? const Center(child: StageWaitingLine()) : null,
+        );
 }
 
 /// The flow of [session], every choice wired to [OnboardingController].

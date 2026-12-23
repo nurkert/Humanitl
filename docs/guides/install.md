@@ -211,10 +211,11 @@ the unit is hardened the way it is, and how to give the background service a wri
 project outside your home directory, is in the
 [maintainer notes](../INSTALL.md#hardening).
 
-Instead of the command, the app offers the same step: the first row of its
-setup screen, "Background service", shows the button "Install and start" when
-no background service answers. It runs the `humanitl` next to the app, never one from
-`PATH`, and turns green once the service answers.
+Instead of the command, the app offers the same step. On a new computer its
+welcome starts the background service with "Set up" or "Skip"; later the row
+"Background service" of the setup overview shows the button "Start" when no
+background service answers. Both run the `humanitl` next to the app, never one
+from `PATH`.
 
 ## Install the RPM
 
@@ -282,8 +283,8 @@ background service, the shim, the domain catalog and the sandbox profile to
 `~/.local/lib/humanitl/<version>.<stamp>/`, because the mount point of the
 image disappears with the process. It then writes
 `~/.config/systemd/user/humanitld.service`, which starts
-`~/.local/lib/humanitl/current/bin/humanitld`, and enables it. The "Install and
-start" button of the setup screen does the same.
+`~/.local/lib/humanitl/current/bin/humanitld`, and enables it. The welcome of
+the app and the button "Start" of its setup overview do the same.
 
 A newer AppImage refreshes the service on its own: every start of the image
 runs `daemon install --refresh` first, which copies the new version, switches
@@ -322,7 +323,7 @@ what tells you the sandbox holds. The release carries
 
    Start the app from Applications, not from the disk image or Downloads: macOS runs a
    quarantined app from a temporary copy, and the service would point at that copy.
-3. On the setup screen, "Set up the service" runs `humanitl daemon install`. It writes
+3. In the welcome of the app, "Set up" runs `humanitl daemon install`. It writes
    `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`, and launchd starts the background service now and at
    every login. Its log is `~/Library/Logs/Humanitl/humanitld.log`.
 

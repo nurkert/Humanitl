@@ -44,6 +44,7 @@ import '../../core/ipc/onboarding_provider.dart';
 import '../../core/ipc/run_terminal_input.dart';
 import '../../core/ui/agents/login_url_opener.dart';
 import '../../core/ui_state/ui_state_file.dart';
+import 'cold_welcome.dart';
 import 'onboarding_memory.dart';
 import 'onboarding_queue.dart';
 import 'onboarding_runs.dart';
@@ -161,20 +162,30 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   DaemonClient get _client => ref.read(daemonClientProvider);
 
   /// The walk that starts with [status]: where the last one stopped, with
-  /// its choices, otherwise screen 1 ([resumeWalk]).
-  OnboardingSession first(OnboardingStatus status) => resumeWalk(
-    status,
-    ref.read(uiStateFileProvider).read()[onboardingWalkKey],
-  );
+  /// its choices, otherwise screen 1 ([resumeWalk]), or the one after it when
+  /// "Set up" was pressed before the service ran ([choice], GitHub #317).
+  OnboardingSession first(OnboardingStatus status, {ColdChoice? choice}) {
+    final OnboardingSession session = resumeWalk(
+      status,
+      ref.read(uiStateFileProvider).read()[onboardingWalkKey],
+    );
+    return choice == ColdChoice.setUp && session.step == OnboardingStep.welcome
+        ? session.copyWith(step: OnboardingStep.isolation)
+        : session;
+  }
 
   /// Starts the walk with [status]; a walk that goes on stays.
-  void begin(OnboardingStatus status) {
+  void begin(OnboardingStatus status, {ColdChoice? choice}) {
     if (state != null) {
       return;
     }
-    final OnboardingSession now = first(status);
+    final OnboardingSession now = first(status, choice: choice);
     final bool installs = _installsBefore();
     state = now;
+    if (choice == ColdChoice.skip) {
+      unawaited(skip());
+      return;
+    }
     if (now.step == OnboardingStep.agents) {
       // [status] misst die Agenten an keiner Stufe; dieser Bildschirm schon.
       unawaited(_measure(installs: installs));

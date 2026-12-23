@@ -6,15 +6,14 @@
 /// always the evidence of that step -- somebody who has read one line has read
 /// all four (CONVENTIONS 4.13, Vorhersagbarkeit).
 ///
-/// # One line, or open
+/// # Closed, or open
 ///
-/// A step that is green, or one that is not the first to need the person,
-/// stands as one line: mark, title, state word, evidence, and a quiet
-/// "Details" that opens it. The first step that needs the person is open: a
-/// headline in plain words, the step's own controls, its finding inside the
-/// step and its one action as the primary button, with the step after it
-/// named beside that button. Which step that is, the screen decides from the
-/// order of the four (`setup_screen.dart`); this widget only draws it.
+/// A closed step says its name, its state in words and one line below: what
+/// was measured, or what the step is for. At its right edge stand "Details"
+/// and, where a blocking step has one, the button of its remedy. The step in front is open and holds its controls, its
+/// finding and its action over the full width; code, path, log and command
+/// stand behind "Details" (GitHub #317). Which step is in front, the screen
+/// decides (`setup_screen.dart`); this widget only draws it.
 ///
 /// # The mark says three things, and colour is only one of them
 ///
@@ -29,9 +28,12 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ui/details_disclosure.dart';
+import '../../../core/ui/finding_details.dart';
 import '../../../core/ui/fix_control.dart';
+import '../../../core/ui/stage/stage_frame.dart';
+import '../../../core/ui/stage/stage_steps.dart';
 import '../../../core/ui/ui.dart';
-import '../../../core/ui/untranslated_wording.dart';
 import '../../../l10n/l10n.dart';
 import '../providers/setup_provider.dart';
 import '../setup_text.dart';
@@ -45,6 +47,7 @@ class SetupStepView {
     this.current = false,
     this.onToggle,
     this.next,
+    this.calm,
   });
 
   /// An open step that is the one in front, for a screen that shows a single
@@ -65,6 +68,11 @@ class SetupStepView {
   /// The sentence beside the primary action that names the step after this
   /// one, or null.
   final String? next;
+
+  /// What stands in place of the state word where the step has no verdict
+  /// yet and needs none: the service does not run, or the start window asks
+  /// (GitHub #317). The mark is the ring of a step nobody measured then.
+  final String? calm;
 }
 
 /// One step of the onboarding.
@@ -75,15 +83,19 @@ class SetupCheckRow extends StatelessWidget {
     required this.title,
     this.view = SetupStepView.focused,
     this.body,
+    this.below,
     this.summary,
     this.actions = const <Widget>[],
     this.lineAction,
     this.showDiagnostic = true,
+    this.foldDiagnostic = false,
+    this.foldedLine,
+    this.foldedAction,
+    this.about = false,
     this.primaryFix = false,
     this.onChooseFolder,
     this.chooseFolderLocked,
     this.notice,
-    this.last = false,
     super.key,
   });
 
@@ -100,6 +112,10 @@ class SetupCheckRow extends StatelessWidget {
   /// own controls, with the evidence among them.
   final Widget? body;
 
+  /// What stands under finding and actions of the open step, such as the
+  /// lines the verdict was made from.
+  final Widget? below;
+
   /// The evidence on the one line, instead of the one this widget builds
   /// from [SetupCheck.detail].
   final String? summary;
@@ -113,6 +129,20 @@ class SetupCheckRow extends StatelessWidget {
 
   /// False for a step that draws its finding itself.
   final bool showDiagnostic;
+
+  /// True for a step that says in its body what to do: code, cause and path
+  /// of its finding then only stand behind "Details".
+  final bool foldDiagnostic;
+
+  /// One more line behind those "Details", or null.
+  final String? foldedLine;
+
+  /// What stands under those lines, such as the command a button runs.
+  final Widget? foldedAction;
+
+  /// True for a step whose body says how it stands: under the title then
+  /// stands what the step is for.
+  final bool about;
 
   /// True when the fix of the finding is the primary action of this step.
   final bool primaryFix;
@@ -131,212 +161,189 @@ class SetupCheckRow extends StatelessWidget {
   /// project step.
   final VoidCallback? onChooseFolder;
 
-  /// True for the last of the four, which draws no line under itself.
-  final bool last;
-
-  /// Height of the one line, and of the header line of an open step: the
-  /// row of the layout grid (`docs/UX.md` 3.7), as a minimum, so a line grows
-  /// with the text instead of clipping it.
-  static const double lineHeight = HSize.paneHeader;
-
-  /// Width the title takes at least, so the evidence of the four lines
-  /// starts in one column.
-  static const double titleWidth = 168;
-
-  /// Width the title and its state word take at most before they wrap.
-  static const double titleMaxWidth = 260;
-
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
-    if (!view.open) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: tokens.spacing.x3 + HSize.border,
-            ),
-            child: _line(context, tokens, withEvidence: true),
-          ),
-          if (!last) const HHairline(),
-        ],
-      );
-    }
-    return _panel(context, tokens);
-  }
-
-  /// The line of a step: mark, title, state word, and on the one line the
-  /// evidence and the way to open it.
-  Widget _line(
-    BuildContext context,
-    HTokens tokens, {
-    required bool withEvidence,
-  }) {
-    final AppLocalizations l10n = context.l10n;
-    final VoidCallback? toggle = view.onToggle;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: lineHeight),
-      child: Row(
-        key: Key('setup-step-${check.kind.name}'),
-        children: <Widget>[
-          SetupMark(state: check.state),
-          SizedBox(width: tokens.spacing.x3),
-          // Breit genug, dass die Belege der vier Zeilen in einer Spalte
-          // beginnen, und begrenzt, damit Titel und Zustandswort bei doppelter
-          // Textgröße umbrechen, statt die Zeile über den Rand zu schieben
-          // (`docs/UX.md` 6).
-          ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: titleWidth,
-              maxWidth: titleMaxWidth,
-            ),
-            child: Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: tokens.spacing.x2,
-              children: <Widget>[
-                Text(
-                  title,
-                  style: tokens.typography.ui14.semibold.tinted(
-                    check.isGreen && !view.open
-                        ? tokens.colors.fg1
-                        : tokens.colors.fg0,
-                  ),
-                ),
-                // Das Wort steht immer neben der Marke: eine Farbe allein ist
-                // kein Zustand (`docs/UX.md` 3.3).
-                Text(
-                  setupStateLabel(l10n, check.state),
-                  key: Key('setup-state-${check.kind.name}'),
-                  style: tokens.typography.ui12.tinted(
-                    setupStateTextColor(tokens, check.state),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          SizedBox(width: tokens.spacing.x3),
-          Expanded(
-            child: withEvidence
-                ? _evidence(tokens, l10n, maxLines: 1)
-                : const SizedBox.shrink(),
-          ),
-          if (withEvidence && lineAction != null) ...<Widget>[
-            SizedBox(width: tokens.spacing.x2),
-            lineAction!,
-          ],
-          if (toggle != null) ...<Widget>[
-            SizedBox(width: tokens.spacing.x2),
-            HButton(
-              key: Key('setup-step-toggle-${check.kind.name}'),
-              variant: HButtonVariant.ghost,
-              size: HButtonSize.sm,
-              onPressed: toggle,
-              child: Text(
-                view.open ? l10n.setupStepHide : l10n.setupStepDetails,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  /// The open step: a raised panel with headline, controls, finding and
-  /// actions, indented under the title like the evidence of a line.
-  Widget _panel(BuildContext context, HTokens tokens) {
-    final AppLocalizations l10n = context.l10n;
-    final Diagnostic? diagnostic = check.diagnostic;
-    final String? headline = setupStepHeadline(l10n, check);
-    final String? next = view.next;
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: tokens.spacing.x2),
-      child: DecoratedBox(
-        key: Key('setup-open-${check.kind.name}'),
-        decoration: BoxDecoration(
-          color: tokens.colors.bg1,
-          borderRadius: BorderRadius.circular(tokens.radii.card),
-          border: Border.all(
-            color: view.current ? tokens.colors.lineStrong : tokens.colors.line,
-          ),
-        ),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            tokens.spacing.x3,
-            0,
-            tokens.spacing.x4,
-            tokens.spacing.x4,
-          ),
-          child: Column(
+    return Column(
+      key: Key('setup-step-${check.kind.name}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: tokens.spacing.x3),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _line(context, tokens, withEvidence: false),
-              Padding(
-                padding: EdgeInsets.only(
-                  left: SetupMark.size + tokens.spacing.x3,
+              MarkOnLine(
+                child: SetupMark(
+                  state: view.calm == null
+                      ? check.state
+                      : SetupCheckState.unmeasured,
                 ),
+              ),
+              SizedBox(width: tokens.spacing.x3),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    if (headline != null) ...<Widget>[
-                      Text(
-                        headline,
-                        key: Key('setup-headline-${check.kind.name}'),
-                        style: tokens.typography.ui16.semibold.tinted(
-                          tokens.colors.fg0,
+                    _head(context, tokens),
+                    if (view.open)
+                      Padding(
+                        key: Key('setup-open-${check.kind.name}'),
+                        padding: EdgeInsets.only(
+                          top: tokens.spacing.x3,
+                          bottom: tokens.spacing.x2,
                         ),
+                        child: _opened(context, tokens),
                       ),
-                      SizedBox(height: tokens.spacing.x2),
-                    ],
-                    body ?? _evidence(tokens, l10n, maxLines: 2),
-                    if (notice case final Diagnostic notice) ...<Widget>[
-                      SizedBox(height: tokens.spacing.x3),
-                      _finding(
-                        notice,
-                        copyKey: 'setup-fix-copy-notice',
-                        primary: false,
-                      ),
-                    ],
-                    if (showDiagnostic && diagnostic != null) ...<Widget>[
-                      SizedBox(height: tokens.spacing.x3),
-                      _finding(
-                        diagnostic,
-                        copyKey: 'setup-fix-copy-${check.kind.name}',
-                        primary: view.current && primaryFix,
-                      ),
-                    ],
-                    if (actions.isNotEmpty ||
-                        (view.current && next != null)) ...<Widget>[
-                      SizedBox(height: tokens.spacing.x3),
-                      Wrap(
-                        spacing: tokens.spacing.x2,
-                        runSpacing: tokens.spacing.x2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: <Widget>[
-                          ...actions,
-                          if (view.current && next != null)
-                            Padding(
-                              padding: EdgeInsets.only(
-                                left: actions.isEmpty ? 0 : tokens.spacing.x1,
-                              ),
-                              child: Text(
-                                next,
-                                key: const Key('setup-step-next'),
-                                style: tokens.typography.ui12.tinted(
-                                  tokens.colors.fg1,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
                   ],
                 ),
               ),
             ],
           ),
         ),
-      ),
+        const HHairline(),
+      ],
+    );
+  }
+
+  /// Title and state word, below them what the step is about or found, and
+  /// at the right edge "Details" and the remedy.
+  Widget _head(BuildContext context, HTokens tokens) {
+    final AppLocalizations l10n = context.l10n;
+    final VoidCallback? toggle = view.onToggle;
+    final String? calm = view.calm;
+    final Widget? action = view.open ? null : lineAction;
+    final String? headline = view.open && !about
+        ? setupStepHeadline(l10n, check)
+        : null;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // Bei großer Schrift steht das Wort unter dem Titel.
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: tokens.spacing.x3,
+                children: <Widget>[
+                  Text(
+                    title,
+                    style: tokens.typography.ui13.semibold.tinted(
+                      tokens.colors.fg0,
+                    ),
+                  ),
+                  // Das Wort steht immer neben der Marke: eine Farbe allein
+                  // ist kein Zustand (`docs/UX.md` 3.3).
+                  Text(
+                    calm ?? setupStateLabel(l10n, check.state),
+                    key: Key('setup-state-${check.kind.name}'),
+                    style: tokens.typography.ui12.tinted(
+                      calm == null
+                          ? setupStateTextColor(tokens, check.state)
+                          : tokens.colors.fg1,
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: tokens.spacing.x1),
+              if (headline != null)
+                Text(
+                  headline,
+                  key: Key('setup-headline-${check.kind.name}'),
+                  style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+                )
+              else if (view.open || calm != null)
+                Text(
+                  setupCheckAbout(l10n, check.kind),
+                  style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+                )
+              else
+                _evidence(tokens, l10n, maxLines: 1),
+            ],
+          ),
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (toggle != null && calm == null) ...<Widget>[
+              SizedBox(width: tokens.spacing.x3),
+              KeyedSubtree(
+                key: Key('setup-step-toggle-${check.kind.name}'),
+                child: DetailsToggle(
+                  keyPrefix: 'setup-step-${check.kind.name}',
+                  subject: title,
+                  open: view.open,
+                  onToggle: toggle,
+                ),
+              ),
+            ],
+            if (action != null) ...<Widget>[
+              SizedBox(width: tokens.spacing.x3),
+              action,
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// What an open step holds, over its full width: controls, finding and
+  /// actions.
+  Widget _opened(BuildContext context, HTokens tokens) {
+    final AppLocalizations l10n = context.l10n;
+    final Diagnostic? diagnostic = check.diagnostic;
+    final String? next = view.current ? view.next : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        body ?? _evidence(tokens, l10n, maxLines: 2),
+        if (notice case final Diagnostic notice) ...<Widget>[
+          SizedBox(height: tokens.spacing.x3),
+          _finding(notice, copyKey: 'setup-fix-copy-notice', primary: false),
+        ],
+        if (showDiagnostic &&
+            !foldDiagnostic &&
+            diagnostic != null) ...<Widget>[
+          SizedBox(height: tokens.spacing.x3),
+          _finding(
+            diagnostic,
+            copyKey: 'setup-fix-copy-${check.kind.name}',
+            primary: view.current && primaryFix,
+          ),
+        ],
+        if (actions.isNotEmpty || next != null) ...<Widget>[
+          SizedBox(height: tokens.spacing.x3),
+          StageRingOnEdge(
+            child: Wrap(
+              spacing: tokens.spacing.x2,
+              runSpacing: tokens.spacing.x2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                ...actions,
+                if (next != null)
+                  Text(
+                    next,
+                    key: const Key('setup-step-next'),
+                    style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        if (foldDiagnostic && diagnostic != null)
+          FindingDetails(
+            diagnostic: diagnostic,
+            subject: title,
+            also: <String>[?foldedLine],
+            action: foldedAction,
+          ),
+        if (below case final Widget below) ...<Widget>[
+          SizedBox(height: tokens.spacing.x2),
+          below,
+        ],
+      ],
     );
   }
 
@@ -372,6 +379,7 @@ class SetupCheckRow extends StatelessWidget {
     final DaemonInfo? daemon = check.daemon;
     final Diagnostic? diagnostic = check.diagnostic;
     final String text;
+    TextStyle style = tokens.typography.ui12;
     if (summary case final String summary) {
       text = summary;
     } else if (daemon != null) {
@@ -381,6 +389,7 @@ class SetupCheckRow extends StatelessWidget {
       );
     } else if (check.detail.isNotEmpty) {
       text = check.detail;
+      style = tokens.typography.mono12;
     } else if (diagnostic != null && showDiagnostic) {
       if (view.open) {
         return const SizedBox.shrink();
@@ -392,8 +401,8 @@ class SetupCheckRow extends StatelessWidget {
     return Text(
       text,
       key: Key('setup-evidence-${check.kind.name}'),
-      style: tokens.typography.mono12.tinted(
-        check.isGreen || view.open
+      style: style.tinted(
+        check.isGreen || view.open || diagnostic == null
             ? tokens.colors.fg1
             : setupStateTextColor(tokens, check.state),
       ),
@@ -403,12 +412,9 @@ class SetupCheckRow extends StatelessWidget {
   }
 }
 
-/// One finding inside its step: code, severity, title, cause, detail, fix
-/// and documentation (`docs/UX.md` 4.4, HUM-287).
-///
-/// The content is the one `HDiagnosticCard` carries, without the card: a
-/// state rail in the colour of the severity and the text beside it. A finding
-/// is part of the step it explains, not a second box under a list.
+/// One finding inside its step: what is wrong and why in plain words, the one
+/// fix, and behind "Details" everything technical (`docs/UX.md` 4.4, HUM-287,
+/// GitHub #317).
 class SetupFinding extends StatelessWidget {
   /// Creates the finding for [diagnostic] with its [fix] control.
   const SetupFinding({required this.diagnostic, this.fix, super.key});
@@ -422,83 +428,32 @@ class SetupFinding extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
-    final AppLocalizations l10n = context.l10n;
-    final Color color = setupSeverityColor(tokens, diagnostic.severity);
-    // Der allgemeine Satz ist der Titel, der gemessene der Grund, und die
-    // technische Zeile steht als Detail darunter (`docs/UX.md` 4.4). Gibt es
-    // zu diesem Code keinen übersetzten Satz, ist der übersetzte der rohe,
-    // und eine zweite Kopie darunter entfällt.
-    final (String title, String why) = setupDiagnosticText(l10n, diagnostic);
-    // In einer anderen Sprache als der des Daemons steht der rohe Satz
-    // zugeklappt und mit Hinweis statt als Detail (HUM-569).
-    final (String? detail, Widget? original) = why.contains(diagnostic.why)
-        ? (null, null)
-        : UntranslatedWording.split(l10n, diagnostic.why);
-    final String? docsUrl = diagnostic.docsUrl;
+    final (String title, String why) = setupFindingText(
+      context.l10n,
+      diagnostic,
+    );
     final Widget? fix = this.fix;
     return Semantics(
       container: true,
-      label: '${diagnostic.code} $title',
-      child: Container(
+      explicitChildNodes: true,
+      child: Column(
         key: ValueKey<String>('setup-finding-${diagnostic.code}'),
-        width: double.infinity,
-        decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(color: color, width: HSize.stateRail),
-          ),
-        ),
-        padding: EdgeInsets.only(left: tokens.spacing.x3),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Wrap(
-              spacing: tokens.spacing.x2,
-              runSpacing: tokens.spacing.x1,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                HBadge(text: diagnostic.code, color: color, mono: true),
-                HBadge(
-                  text: setupSeverityLabel(l10n, diagnostic.severity),
-                  color: color,
-                ),
-                Text(
-                  title,
-                  style: tokens.typography.ui14.semibold.tinted(
-                    tokens.colors.fg0,
-                  ),
-                ),
-              ],
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            title,
+            style: tokens.typography.ui13.medium.tinted(
+              setupSeverityTextColor(tokens, diagnostic.severity),
             ),
-            SizedBox(height: tokens.spacing.x1),
-            Text(why, style: tokens.typography.ui13.tinted(tokens.colors.fg1)),
-            if (original != null) ...<Widget>[
-              SizedBox(height: tokens.spacing.x1),
-              original,
-            ],
-            if (detail != null && detail.isNotEmpty) ...<Widget>[
-              SizedBox(height: tokens.spacing.x1),
-              Text(
-                detail,
-                style: tokens.typography.mono12.tinted(tokens.colors.fg1),
-              ),
-            ],
-            if (fix != null) ...<Widget>[
-              SizedBox(height: tokens.spacing.x2),
-              fix,
-            ],
-            if (docsUrl != null && docsUrl.isNotEmpty) ...<Widget>[
-              SizedBox(height: tokens.spacing.x2),
-              Text(
-                docsUrl,
-                // Der Akzent ist eine Fläche; ein Wort darauf nimmt seine
-                // Textvariante (`docs/UX.md` 6).
-                style: tokens.typography.mono12.tinted(
-                  tokens.colors.accentText,
-                ),
-              ),
-            ],
+          ),
+          SizedBox(height: tokens.spacing.x1),
+          Text(why, style: tokens.typography.ui13.tinted(tokens.colors.fg1)),
+          if (fix != null) ...<Widget>[
+            SizedBox(height: tokens.spacing.x2),
+            StageRingOnEdge(child: fix),
           ],
-        ),
+          FindingDetails(diagnostic: diagnostic, subject: title),
+        ],
       ),
     );
   }

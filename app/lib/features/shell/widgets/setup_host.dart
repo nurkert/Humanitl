@@ -20,6 +20,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/config_providers.dart';
+import '../../../core/ui/service_start.dart';
 import '../../sandbox/providers/disposable_review.dart';
 import '../../sandbox/providers/sandbox_status_provider.dart';
 import '../../sandbox/widgets/cloud_confirm_dialog.dart';
@@ -48,7 +49,13 @@ import '../providers/setup_state.dart';
 /// which everything is set show "Ready" without a click.
 class SetupHost extends ConsumerStatefulWidget {
   /// Creates the host.
-  const SetupHost({super.key});
+  const SetupHost({this.window = false, this.onLeave, super.key});
+
+  /// See [SetupScreen.window].
+  final bool window;
+
+  /// See [SetupScreen.onLeave].
+  final VoidCallback? onLeave;
 
   @override
   ConsumerState<SetupHost> createState() => _SetupHostState();
@@ -241,6 +248,11 @@ class _SetupHostState extends ConsumerState<SetupHost> {
     final bool startRefused = offersDisposable && review.waiting && disposable;
     final CloudInference? cloud = status.cloudInference;
     final Widget screen = SetupScreen(
+      window: widget.window,
+      onLeave: widget.onLeave,
+      serviceStart: ref.watch(serviceStartProvider),
+      onStartService: () =>
+          unawaited(ref.read(serviceStartProvider.notifier).start()),
       state: state,
       daemonReconnecting: reconnecting,
       daemonAttempts: attempts,

@@ -20,25 +20,27 @@ text.
 
 ## 1. Open the setup screen
 
-Start the app from the menu ("Humanitl") or with `humanitl-app`. On a first
-start it opens the setup screen; later it is the last entry of the sidebar,
-"Setup" (`Ctrl+6`).
+Start the app from the menu ("Humanitl") or with `humanitl-app`. On a new
+computer it opens with a welcome that starts the background service and leads
+through the first choices. The setup screen is the last entry of the sidebar in
+a session, "Setup" (`Ctrl+6`). While no background service answers, its four
+rows fill the window, and the app goes on by itself once they are checked.
 
 ![The setup screen with its four rows and the "Start agent" button](../img/setup-checklist.png)
 
-"Four things have to hold before an agent runs." Each row is the background service's answer
+"Four things have to be ready before a session." Each row is the background service's answer
 about this machine:
 
 | Row | Turns green when |
 |---|---|
-| Background service | the background service answers. Without it, the row offers "Install and start". |
+| Background service | the background service answers. Without it, the row offers "Start". |
 | Your model server | the endpoint was contacted and answered. |
 | Project folder | a folder is chosen and the background service agrees to mount it. |
 | Sandbox check | every precondition of the sandbox holds: bubblewrap, user namespaces, seccomp, runtime directory. |
 
-A row shows "ok", "worth knowing", "not measured" or "blocks the start". A row
-that is not "ok" carries a card with the reason and, where there is one, a
-button for the fix, such as "Copy command". The button "Start a session" at the
+A row shows "ok", "worth knowing", "not checked yet" or "blocks the start". A row
+that is not "ok" says the reason and, where there is one, offers a button for
+the fix, such as "Copy command"; code, path and log stand behind "Details". The button "Start a session" at the
 bottom stays off until all four rows are green, and the line under it names the
 row in the way. The fourth row has "Check again" and lists the doctor's lines
 about this machine; they are the same lines `humanitl doctor` prints.

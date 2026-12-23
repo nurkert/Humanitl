@@ -62,7 +62,8 @@ void main() {
     // Und der Grund steht darauf, mit dem Code: `CONFIG_003` ist der kuerzeste
     // Weg von dem, was ein Mensch sieht, zu der Stelle, die es entschieden hat.
     expect(find.byKey(const Key('setup-start-failure')), findsOneWidget);
-    expect(find.textContaining('CONFIG_003'), findsWidgets);
+    await openFindings(tester);
+    expect(codeLine('CONFIG_003'), findsWidgets);
     expect(
       find.textContaining('cannot decide trust-relevant settings'),
       findsOneWidget,

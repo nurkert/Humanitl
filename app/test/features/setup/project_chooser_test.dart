@@ -149,7 +149,8 @@ void main() {
       },
     );
 
-    expect(find.text(DiagnosticCodes.noProjectFolder), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine(DiagnosticCodes.noProjectFolder), findsOneWidget);
     expect(cardButton, findsOneWidget);
     expect(
       find.descendant(of: cardButton, matching: find.text('Choose folder')),
@@ -162,7 +163,7 @@ void main() {
     expect(asked, 1);
     expect(client.stored, <String>[project]);
     expect(stateOf(tester, SetupCheckKind.project), 'ok');
-    expect(find.text(DiagnosticCodes.noProjectFolder), findsNothing);
+    expect(codeLine(DiagnosticCodes.noProjectFolder), findsNothing);
   });
 
   testWidgets('a cancelled dialog changes nothing and reports nothing', (
@@ -175,7 +176,14 @@ void main() {
 
     expect(client.stored, isEmpty);
     expect(stateOf(tester, SetupCheckKind.project), 'blocks the start');
-    expect(find.text(DiagnosticCodes.folderDialogFailed), findsNothing);
+    expect(
+      find.byKey(
+        const ValueKey<String>(
+          'setup-finding-${DiagnosticCodes.folderDialogFailed}',
+        ),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('a failing folder dialog shows UI_003 with the command line', (
@@ -198,20 +206,28 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(client.stored, isEmpty);
-    expect(find.text(DiagnosticCodes.folderDialogFailed), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine(DiagnosticCodes.folderDialogFailed), findsOneWidget);
     expect(find.text('The folder dialog did not open'), findsOneWidget);
     // Der Ausweg steht als Kopierzeile da, nicht nur im Satz.
     expect(find.byKey(const Key('setup-fix-copy-notice')), findsOneWidget);
     expect(find.text('humanitl run'), findsOneWidget);
     // Der Befund der Zeile bleibt daneben stehen: Ein Ordner fehlt weiter.
-    expect(find.text(DiagnosticCodes.noProjectFolder), findsOneWidget);
+    expect(codeLine(DiagnosticCodes.noProjectFolder), findsOneWidget);
 
     // Geht der Dialog beim nächsten Versuch auf, verschwindet die Karte.
     fail = false;
     await press(tester, cardButton);
 
     expect(client.stored, <String>[project]);
-    expect(find.text(DiagnosticCodes.folderDialogFailed), findsNothing);
+    expect(
+      find.byKey(
+        const ValueKey<String>(
+          'setup-finding-${DiagnosticCodes.folderDialogFailed}',
+        ),
+      ),
+      findsNothing,
+    );
   });
 
   testWidgets('a dialog failure does not stand while a session runs', (
@@ -228,6 +244,13 @@ void main() {
         .failed(PlatformException(code: 'portal'));
     await tester.pump();
 
-    expect(find.text(DiagnosticCodes.folderDialogFailed), findsNothing);
+    expect(
+      find.byKey(
+        const ValueKey<String>(
+          'setup-finding-${DiagnosticCodes.folderDialogFailed}',
+        ),
+      ),
+      findsNothing,
+    );
   });
 }

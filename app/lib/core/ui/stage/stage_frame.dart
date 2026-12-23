@@ -28,7 +28,7 @@ class StageFrame extends StatelessWidget {
   const StageFrame({
     required this.heading,
     required this.child,
-    required this.footer,
+    this.footer,
     required this.onPrimary,
     this.onBack,
     super.key,
@@ -41,7 +41,9 @@ class StageFrame extends StatelessWidget {
   final Widget child;
 
   /// The row of actions at the bottom.
-  final Widget footer;
+  ///
+  /// Null for a screen that has none.
+  final Widget? footer;
 
   /// The screen's primary action, for `Enter`; null while it is disabled.
   final VoidCallback? onPrimary;
@@ -133,51 +135,53 @@ class StageFrame extends StatelessWidget {
                   ),
                 ),
               ),
-              _section(
-                2,
-                Align(
-                  alignment: Alignment.topCenter,
-                  heightFactor: 1,
-                  // Breiter als die Spalte: Die Fläche des leisen Knopfs
-                  // reicht links über sie hinaus und nimmt dort den Zeiger.
-                  child: SizedBox(
-                    width: layout.columnWidth + 2 * _quietOverhang(tokens),
-                    child: Column(
-                      key: const Key('onboarding-footer'),
-                      children: <Widget>[
-                        Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal:
-                                _quietOverhang(tokens) + HFocusRing.width,
+              if (footer case final Widget footer)
+                _section(
+                  2,
+                  Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: 1,
+                    // Breiter als die Spalte: Die Fläche des leisen Knopfs
+                    // reicht links über sie hinaus und nimmt dort den Zeiger.
+                    child: SizedBox(
+                      width: layout.columnWidth + 2 * _quietOverhang(tokens),
+                      child: Column(
+                        key: const Key('onboarding-footer'),
+                        children: <Widget>[
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal:
+                                  _quietOverhang(tokens) + HFocusRing.width,
+                            ),
+                            child: const HHairline(),
                           ),
-                          child: const HHairline(),
-                        ),
-                        if (StageWaiting.of(context))
+                          if (StageWaiting.of(context))
+                            Padding(
+                              padding: EdgeInsets.only(
+                                top: tokens.spacing.x3,
+                                left: _quietOverhang(tokens) + HFocusRing.width,
+                                right:
+                                    _quietOverhang(tokens) + HFocusRing.width,
+                              ),
+                              child: const Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: StageWaitingLine(),
+                              ),
+                            ),
                           Padding(
                             padding: EdgeInsets.only(
-                              top: tokens.spacing.x3,
-                              left: _quietOverhang(tokens) + HFocusRing.width,
-                              right: _quietOverhang(tokens) + HFocusRing.width,
+                              top: tokens.spacing.x4,
+                              bottom: layout.hasRail
+                                  ? tokens.spacing.x6
+                                  : tokens.spacing.x4,
                             ),
-                            child: const Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: StageWaitingLine(),
-                            ),
+                            child: footer,
                           ),
-                        Padding(
-                          padding: EdgeInsets.only(
-                            top: tokens.spacing.x4,
-                            bottom: layout.hasRail
-                                ? tokens.spacing.x6
-                                : tokens.spacing.x4,
-                          ),
-                          child: footer,
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

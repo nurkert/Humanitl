@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Color;
 
 import '../../core/domain/domain.dart';
+import '../../core/ui/diagnostic_reason_text.dart';
 import '../../core/ui/diagnostic_severity.dart';
 import '../../core/ui/ui.dart';
 import '../../l10n/l10n.dart';
@@ -23,6 +24,15 @@ String setupCheckTitle(AppLocalizations l10n, SetupCheckKind kind) =>
       SetupCheckKind.llm => l10n.setupCheckLlm,
       SetupCheckKind.project => l10n.setupCheckProject,
       SetupCheckKind.sandbox => l10n.setupCheckSandbox,
+    };
+
+/// What one step is for, in one sentence.
+String setupCheckAbout(AppLocalizations l10n, SetupCheckKind kind) =>
+    switch (kind) {
+      SetupCheckKind.daemon => l10n.setupAboutDaemon,
+      SetupCheckKind.llm => l10n.setupAboutLlm,
+      SetupCheckKind.project => l10n.setupAboutProject,
+      SetupCheckKind.sandbox => l10n.setupAboutSandbox,
     };
 
 /// The word next to the mark of one row.
@@ -98,6 +108,14 @@ String setupSeverityLabel(AppLocalizations l10n, Severity severity) =>
 /// Der Farbton für [severity]; derselbe Alias wie [setupSeverityLabel].
 Color setupSeverityColor(HTokens tokens, Severity severity) =>
     severityColor(tokens, severity);
+
+/// The hue the title of a finding wears.
+Color setupSeverityTextColor(HTokens tokens, Severity severity) =>
+    switch (severity) {
+      Severity.error => tokens.stateText.error,
+      Severity.warning => tokens.colors.warningText,
+      _ => tokens.colors.fg0,
+    };
 
 /// The word of one doctor line, in the person's language.
 ///
@@ -227,7 +245,26 @@ SetupCheckState doctorLineState(DoctorCheck line) => switch (line.status) {
 (String, String) setupDiagnosticText(
   AppLocalizations l10n,
   Diagnostic diagnostic,
-) => switch (diagnostic.code) {
+) =>
+    _clientText(l10n, diagnostic.code) ??
+    _titleAndCause(DiagnosticL10n.resolve(diagnostic, l10n));
+
+/// Title and cause of a finding inside a step (GitHub #317): both translated
+/// in every language, the sentence of the background service only behind
+/// "Details" (`FindingDetails`).
+(String, String) setupFindingText(
+  AppLocalizations l10n,
+  Diagnostic diagnostic,
+) {
+  final DiagnosticReasonText text = DiagnosticReasonText.of(diagnostic, l10n);
+  return _clientText(l10n, diagnostic.code) ?? (text.title, text.cause);
+}
+
+/// The words for the codes the client raises itself.
+(String, String)? _clientText(
+  AppLocalizations l10n,
+  String code,
+) => switch (code) {
   DiagnosticCodes.daemonUnreachable => (
     l10n.setupDaemonMissingTitle,
     l10n.setupDaemonMissingWhy,
@@ -257,7 +294,7 @@ SetupCheckState doctorLineState(DoctorCheck line) => switch (line.status) {
     l10n.diagUI003Title,
     l10n.diagUI003Why,
   ),
-  _ => _titleAndCause(DiagnosticL10n.resolve(diagnostic, l10n)),
+  _ => null,
 };
 
 (String, String) _titleAndCause(DiagnosticText text) =>

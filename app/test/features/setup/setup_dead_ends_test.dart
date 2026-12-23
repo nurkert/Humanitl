@@ -193,10 +193,11 @@ void main() {
     // Der Befund steht unter dem Knopf, mit dem Code des Transports.
     final Finder card = find.byKey(const Key('setup-start-failure'));
     expect(card, findsOneWidget);
+    await openFindings(tester);
     expect(
       find.descendant(
         of: card,
-        matching: find.text(DiagnosticCodes.daemonUnreachable),
+        matching: codeLine(DiagnosticCodes.daemonUnreachable),
       ),
       findsOneWidget,
     );
@@ -307,10 +308,11 @@ void main() {
     // Der Befund steht unter dem Knopf, mit dem Code der Garantie.
     final Finder card = find.byKey(const Key('setup-start-failure'));
     expect(card, findsOneWidget);
+    await openFindings(tester);
     expect(
       find.descendant(
         of: card,
-        matching: find.text(DiagnosticCodes.isolationNoReport),
+        matching: codeLine(DiagnosticCodes.isolationNoReport),
       ),
       findsOneWidget,
     );
@@ -375,10 +377,11 @@ void main() {
     // Der Befund steht unter dem Knopf, auf den jemand gedrueckt hat.
     final Finder card = find.byKey(const Key('setup-start-failure'));
     expect(card, findsOneWidget);
+    await openFindings(tester);
     expect(
       find.descendant(
         of: card,
-        matching: find.text(DiagnosticCodes.isolationNoReport),
+        matching: codeLine(DiagnosticCodes.isolationNoReport),
       ),
       findsOneWidget,
     );

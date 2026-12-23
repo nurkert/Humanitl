@@ -223,10 +223,11 @@ Warum die Unit so gehärtet ist, wie sie ist, und wie du dem Hintergrunddienst e
 beschreibbares Projekt außerhalb deines Home-Verzeichnisses gibst, steht in den
 [Notizen für Maintainer](../INSTALL.md#hardening).
 
-Statt des Befehls bietet die App denselben Schritt an: Die erste Zeile ihres
-Einrichtungsbildschirms, „Hintergrunddienst", zeigt den Knopf „Installieren und
-starten", wenn kein Hintergrunddienst antwortet. Er führt das `humanitl` neben der App aus,
-nie eines aus `PATH`, und wird grün, sobald der Dienst antwortet.
+Statt des Befehls bietet die App denselben Schritt an: Auf einem neuen
+Rechner startet ihre Begrüßung den Hintergrunddienst mit „Einrichten" oder
+„Überspringen"; später zeigt die Zeile „Hintergrunddienst" der Übersicht den Knopf
+„Starten", wenn kein Hintergrunddienst antwortet. Beide führen das `humanitl` neben der
+App aus, nie eines aus `PATH`.
 
 ## Das RPM installieren
 
@@ -297,8 +298,8 @@ kopiert den Hintergrunddienst, den Shim, den Domain-Katalog und das Sandbox-Prof
 `~/.local/lib/humanitl/<version>.<stamp>/`, weil der Einhängepunkt des Images
 mit dem Prozess verschwindet. Danach schreibt es
 `~/.config/systemd/user/humanitld.service`, das
-`~/.local/lib/humanitl/current/bin/humanitld` startet, und schaltet es ein. Der
-Knopf „Installieren und starten" des Einrichtungsbildschirms tut dasselbe.
+`~/.local/lib/humanitl/current/bin/humanitld` startet, und schaltet es ein. Die
+Begrüßung der App und der Knopf „Starten" ihrer Übersicht tun dasselbe.
 
 Ein neueres AppImage frischt den Dienst von selbst auf: Jeder Start des Images
 führt zuerst `daemon install --refresh` aus, das die neue Version kopiert,
@@ -342,7 +343,7 @@ hält. Das Release enthält `Humanitl-<version>-macos.dmg` und dieselbe App als
    Starte die App aus „Programme", nicht aus dem Disk-Image oder aus
    „Downloads": macOS führt eine App unter Quarantäne aus einer temporären Kopie
    aus, und der Dienst würde auf diese Kopie zeigen.
-3. Auf dem Einrichtungsbildschirm führt „Dienst einrichten"
+3. In der Begrüßung der App führt „Einrichten"
    `humanitl daemon install` aus. Es schreibt
    `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`, und launchd startet
    den Hintergrunddienst jetzt und bei jeder Anmeldung. Sein Log ist

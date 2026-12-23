@@ -71,7 +71,10 @@ Future<void> showLlm002InSetup(
   await tester.tap(find.byKey(const Key('setup-llm-probe')));
   await tester.pump();
   await tester.pump();
-  expect(find.text('LLM_002'), findsWidgets);
+  expect(
+    find.byKey(const ValueKey<String>('setup-finding-LLM_002')),
+    findsOneWidget,
+  );
 }
 
 /// Ob der Fokus in dem Widget mit [key] liegt, auf ihm selbst oder darunter.

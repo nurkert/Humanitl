@@ -44,6 +44,9 @@ import 'package:flutter/widgets.dart';
 
 import '../../core/domain/domain.dart';
 import '../../core/ui/fix_control.dart';
+import '../../core/ui/service_start.dart';
+import '../../core/ui/stage/stage.dart';
+import '../../core/ui/stage/stage_frame.dart';
 import '../../core/ui/ui.dart';
 import '../../l10n/l10n.dart';
 import 'providers/setup_provider.dart';
@@ -83,8 +86,25 @@ class SetupScreen extends StatefulWidget {
     this.onDisposable,
     this.changesWaiting,
     this.onReviewChanges,
+    this.window = false,
+    this.onLeave,
+    this.serviceStart = const ServiceStart(),
+    this.onStartService,
     super.key,
   });
+
+  /// True when the screen stands alone in the window, on the stage of the
+  /// first-run flow, and starts no session (GitHub #317).
+  final bool window;
+
+  /// "Go to the start window", once the service answers.
+  final VoidCallback? onLeave;
+
+  /// How far the start of the background service is.
+  final ServiceStart serviceStart;
+
+  /// Starts the background service.
+  final VoidCallback? onStartService;
 
   /// Wie viele Änderungen eines Wegwerf-Laufs auf eine Entscheidung warten,
   /// oder null, wenn keine warten (HUM-351). Ein Wegwerf-Start ist dann
@@ -191,19 +211,32 @@ class _SetupScreenState extends State<SetupScreen> {
     SetupState state,
     SetupCheckKind kind,
   ) {
-    final SetupCheckKind? current = setupCurrentStep(state);
+    final SetupCheck check = state[kind];
+    // Ohne Dienst fragt niemand die anderen drei; das ist keine Störung.
+    final String? calm =
+        kind != SetupCheckKind.daemon && !state[SetupCheckKind.daemon].isGreen
+        ? l10n.setupStateAfterService
+        : widget.window && SetupState.isOpenChoice(check)
+        ? l10n.setupStateAtStart
+        : null;
+    final SetupCheckKind? current = widget.window
+        ? state.checks.where(SetupState.holds).firstOrNull?.kind
+        : setupCurrentStep(state);
     if (kind == current) {
       final SetupCheckKind? after = setupStepAfter(state, kind);
       return SetupStepView(
         open: true,
         current: true,
-        next: after == null
+        next: widget.window
+            ? null
+            : after == null
             ? l10n.setupStepNextStart
             : l10n.setupStepNext(setupCheckTitle(l10n, after)),
       );
     }
     return SetupStepView(
       open: _opened.contains(kind),
+      calm: calm,
       onToggle: () => _toggle(kind),
     );
   }
@@ -275,6 +308,37 @@ class _SetupScreenState extends State<SetupScreen> {
     SetupState state,
   ) {
     final int ready = state.checks.where((SetupCheck c) => c.isGreen).length;
+    final String title = state.canStart
+        ? l10n.setupTitleReady
+        : l10n.setupTitle;
+    // Ohne Dienst ist nichts geprüft, also zählt der Satz auch nichts.
+    final String lead = widget.window && !state[SetupCheckKind.daemon].isGreen
+        ? l10n.setupIntro
+        : '${l10n.setupIntro} '
+              '${l10n.setupProgress(ready, state.checks.length)}';
+    if (widget.window) {
+      final VoidCallback? leave = widget.onLeave;
+      return GuidedStage(
+        child: StageFrame(
+          heading: StageHeading(title: title, lead: lead),
+          // Der Knopf des vorderen Schritts hat den Fokus und nimmt `Enter`
+          // selbst.
+          onPrimary: null,
+          footer: leave == null
+              ? null
+              : StageActions(
+                  primary: HButton(
+                    key: const Key('setup-leave'),
+                    variant: HButtonVariant.ghost,
+                    size: HButtonSize.md,
+                    onPressed: leave,
+                    child: Text(l10n.setupLeave),
+                  ),
+                ),
+          child: StageInset(child: _rows(l10n, state)),
+        ),
+      );
+    }
     return ColoredBox(
       color: tokens.colors.bg0,
       child: SingleChildScrollView(
@@ -285,55 +349,24 @@ class _SetupScreenState extends State<SetupScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Text(
-                  state.canStart ? l10n.setupTitleReady : l10n.setupTitle,
-                  key: const Key('setup-title'),
-                  style: tokens.typography.ui20.semibold.tinted(
-                    tokens.colors.fg0,
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    key: const Key('setup-title'),
+                    style: tokens.typography.ui20.semibold.tinted(
+                      tokens.colors.fg0,
+                    ),
                   ),
                 ),
-                SizedBox(height: tokens.spacing.x1),
+                SizedBox(height: tokens.spacing.x2),
                 Text(
-                  '${l10n.setupProgress(ready, state.checks.length)} '
-                  '${l10n.setupIntro}',
+                  lead,
                   key: const Key('setup-progress'),
                   style: tokens.typography.ui13.tinted(tokens.colors.fg1),
                 ),
-                SizedBox(height: tokens.spacing.x4),
-                DaemonCheck(
-                  check: state[SetupCheckKind.daemon],
-                  onRetry: widget.onRetry,
-                  attempts: widget.daemonAttempts,
-                  reconnecting: widget.daemonReconnecting,
-                  view: _view(l10n, state, SetupCheckKind.daemon),
-                ),
-                LlmCheck(
-                  check: state[SetupCheckKind.llm],
-                  probe: widget.probe,
-                  controller: _endpoint,
-                  activeServer: widget.activeServer,
-                  onProbe: widget.onProbeLlm,
-                  onDiscover: () => setState(() => _discovering = true),
-                  onEdited: _edited,
-                  enabled:
-                      state[SetupCheckKind.daemon].state == SetupCheckState.ok,
-                  view: _view(l10n, state, SetupCheckKind.llm),
-                  agent: widget.report[DoctorCheckId.agent],
-                ),
-                ProjectCheck(
-                  check: state[SetupCheckKind.project],
-                  workMode: widget.workMode,
-                  locked: widget.sandboxLocked,
-                  onPick: widget.onPickWorkDir,
-                  onMode: widget.onWorkMode,
-                  view: _view(l10n, state, SetupCheckKind.project),
-                ),
-                SandboxCheck(
-                  check: state[SetupCheckKind.sandbox],
-                  report: widget.report,
-                  onRecheck: widget.onRecheck,
-                  view: _view(l10n, state, SetupCheckKind.sandbox),
-                ),
+                SizedBox(height: tokens.spacing.x5),
+                _rows(l10n, state),
                 SizedBox(height: tokens.spacing.x5),
                 _StartRow(
                   state: state,
@@ -355,6 +388,49 @@ class _SetupScreenState extends State<SetupScreen> {
       ),
     );
   }
+
+  /// The four steps, the same in the window and in the section.
+  Widget _rows(AppLocalizations l10n, SetupState state) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: <Widget>[
+      const HHairline(),
+      DaemonCheck(
+        check: state[SetupCheckKind.daemon],
+        onRetry: widget.onRetry,
+        attempts: widget.daemonAttempts,
+        reconnecting: widget.daemonReconnecting,
+        start: widget.serviceStart,
+        onStart: widget.onStartService,
+        view: _view(l10n, state, SetupCheckKind.daemon),
+      ),
+      LlmCheck(
+        check: state[SetupCheckKind.llm],
+        probe: widget.probe,
+        controller: _endpoint,
+        activeServer: widget.activeServer,
+        onProbe: widget.onProbeLlm,
+        onDiscover: () => setState(() => _discovering = true),
+        onEdited: _edited,
+        enabled: state[SetupCheckKind.daemon].state == SetupCheckState.ok,
+        view: _view(l10n, state, SetupCheckKind.llm),
+        agent: widget.report[DoctorCheckId.agent],
+      ),
+      ProjectCheck(
+        check: state[SetupCheckKind.project],
+        workMode: widget.workMode,
+        locked: widget.sandboxLocked,
+        onPick: widget.onPickWorkDir,
+        onMode: widget.onWorkMode,
+        view: _view(l10n, state, SetupCheckKind.project),
+      ),
+      SandboxCheck(
+        check: state[SetupCheckKind.sandbox],
+        report: widget.report,
+        onRecheck: widget.onRecheck,
+        view: _view(l10n, state, SetupCheckKind.sandbox),
+      ),
+    ],
+  );
 }
 
 /// The first step that is not green, in the order of the four, or null when

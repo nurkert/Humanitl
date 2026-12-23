@@ -76,6 +76,11 @@ const List<String> goldenNames = <String>[
   'setup_checklist',
   'setup_firstrun',
   'setup_partial',
+  'setup_cold_welcome',
+  'setup_cold_failed',
+  'setup_window_off',
+  'setup_window_failed',
+  'setup_window_blocked',
   // ui_gallery_golden_test.dart
   'tokens_palette',
   // states_golden_test.dart (HUM-058)

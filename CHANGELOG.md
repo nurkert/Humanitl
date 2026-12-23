@@ -58,6 +58,12 @@ section here and list their commits instead.
 
 ### Changed
 
+- A new computer opens with the welcome instead of an error: "Set up" or
+  "Skip" starts the background service, and nothing starts before that click.
+  When the service does not run later, the app shows the four setup steps in
+  the look of the first-run flow, with one button "Start", and goes on by
+  itself once they are checked. Error codes, paths, logs and commands stand
+  behind "Details" (#317).
 - The first-run setup fits every window size: one calm column in a small
   window, a rail with the five steps beside the content in a larger one, and a
   framed panel with larger type and controls on a full screen. The title stays
