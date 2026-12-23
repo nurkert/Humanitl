@@ -1,11 +1,7 @@
 /// The seam between the history and a file on disk.
 ///
 /// The encoders are pure and tested; this file is what turns their bytes into
-/// a file somebody can open. `file_picker` 12 writes the file itself and
-/// hands back the `Uri` it wrote to, so the seam is one call and not the
-/// two-step "ask for a path, then write it" the sprint sketch assumed
-/// (`backlog/sprint-2.md`, HUM-032, Fallstricke: that pitfall belongs to the
-/// older API).
+/// a file somebody can open.
 library;
 
 import 'dart:convert';
@@ -14,6 +10,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../core/ui/path_dialog/path_question.dart';
+import '../../../core/ui/path_dialog/path_reader.dart';
 import 'csv.dart';
 import 'curl.dart';
 import 'export_entry.dart';
@@ -145,35 +143,21 @@ abstract class HistoryExportTarget {
   });
 }
 
-/// The first free name of [wanted] in [directory].
-///
-/// `request.body`, then `request-2.body`, and so on. The dialog asked about
-/// one file; the second one is the export's own idea, so it may not take a
-/// name that is already in use.
-File _freeName(String directory, String wanted) {
-  final int dot = wanted.lastIndexOf('.');
-  final String stem = dot <= 0 ? wanted : wanted.substring(0, dot);
-  final String suffix = dot <= 0 ? '' : wanted.substring(dot);
-  for (int n = 1; n < 1000; n++) {
-    final String name = n == 1 ? wanted : '$stem-$n$suffix';
-    final File candidate = File('$directory${Platform.pathSeparator}$name');
-    if (!candidate.existsSync()) {
-      return candidate;
-    }
-  }
-  throw const FileSystemException(
-    'no free name for the body file beside the command',
-  );
-}
+/// Asks where to save; null when the person cancelled.
+typedef SavePathChooser = Future<SavePlace?> Function({
+  required String fileName,
+  required String dialogTitle,
+});
 
-/// The save dialog of the desktop.
-///
-/// On Linux `file_picker` speaks to the XDG desktop portal over D-Bus, so the
-/// dialog is the one the desktop uses everywhere else; nothing is drawn by
-/// this application.
-class FilePickerExportTarget implements HistoryExportTarget {
-  /// Creates the target.
-  const FilePickerExportTarget();
+/// The save dialog of the desktop, or the application's own where that has
+/// none (#319).
+class DialogExportTarget implements HistoryExportTarget {
+  /// Creates the target; [choosePath] asks on Linux. On macOS the dialog
+  /// comes from `file_picker`, which writes the file itself.
+  const DialogExportTarget(this.choosePath);
+
+  /// Asks where to write.
+  final SavePathChooser choosePath;
 
   @override
   Future<List<String>> save(
@@ -181,20 +165,38 @@ class FilePickerExportTarget implements HistoryExportTarget {
     required String fileName,
     required String dialogTitle,
   }) async {
-    final Uri? written = await FilePicker.saveFile(
-      fileName: fileName,
-      bytes: result.bytes,
-      mimeType: result.format.mimeType,
-      dialogTitle: dialogTitle,
-    );
-    if (written == null) {
-      // Dismissed. Nothing was written, and the surface says exactly that.
-      return const <String>[];
+    final String? path;
+    if (defaultTargetPlatform == TargetPlatform.linux) {
+      final SavePlace? place = await choosePath(
+        fileName: fileName,
+        dialogTitle: dialogTitle,
+      );
+      final File? written = switch (place) {
+        null => null,
+        // The dialog of the desktop asked before it replaced a file.
+        SavePlace(:final String path, confirmed: true) => await File(
+          path,
+        ).writeAsBytes(result.bytes, flush: true),
+        SavePlace(:final String path) => await writeNewFile(
+          File(path).parent.path,
+          path.substring(path.lastIndexOf('/') + 1),
+          result.bytes,
+        ),
+      };
+      path = written?.path;
+    } else {
+      final Uri? written = await FilePicker.saveFile(
+        fileName: fileName,
+        bytes: result.bytes,
+        mimeType: result.format.mimeType,
+        dialogTitle: dialogTitle,
+      );
+      path = written == null || !written.isScheme('file')
+          ? written?.toString()
+          : written.toFilePath();
     }
-    return writeBeside(
-      result,
-      written.isScheme('file') ? written.toFilePath() : written.toString(),
-    );
+    // Dismissed: nothing was written, and the surface says exactly that.
+    return path == null ? const <String>[] : writeBeside(result, path);
   }
 
   /// Writes the file the dialog named, plus the body file a `curl` export
@@ -222,8 +224,13 @@ Future<List<String>> writeBodyBeside(
   final List<String> paths = <String>[path];
   final Uint8List? body = result.bodyFile;
   if (body != null && body.isNotEmpty) {
-    final File beside = _freeName(File(path).parent.path, curlBodyFileName);
-    await beside.writeAsBytes(body, flush: true);
+    // The dialog asked about one file; the second one is the export's own
+    // idea, so it may not take a name that is already in use.
+    final File beside = await writeNewFile(
+      File(path).parent.path,
+      curlBodyFileName,
+      body,
+    );
     paths.add(beside.path);
   }
   return paths;
@@ -233,11 +240,11 @@ Future<List<String>> writeBodyBeside(
 ///
 /// Der Weg, den ein Lauf ohne Bildschirm-Dialog nimmt: `HUMANITL_E2E_HAR`
 /// nennt den Pfad, [LaunchOptions.harExportPath] trägt ihn, und der Anbieter
-/// des Exportziels wählt diese Klasse statt [FilePickerExportTarget]. Der
+/// des Exportziels wählt diese Klasse statt [DialogExportTarget]. Der
 /// Rest des Weges bleibt derselbe wie für einen Menschen — dieselbe Menge,
 /// derselbe Kodierer, dieselben Bytes —, denn nur der Dialog fehlt hier, nicht
 /// der Export (`backlog/CONVENTIONS.md` 4.13, 4.22). Unter `xvfb` gibt es
-/// kein XDG-Portal, und `FilePicker.saveFile` hätte dort niemanden zu fragen.
+/// kein XDG-Portal und niemanden, der einen Dialog beantwortet.
 ///
 /// [LaunchOptions.harExportPath]: ../../../core/ipc/launch_options.dart
 class FileExportTarget implements HistoryExportTarget {

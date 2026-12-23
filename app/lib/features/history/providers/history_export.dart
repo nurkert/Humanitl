@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show FileSystemException, OSError;
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -16,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/daemon_client.dart';
+import '../../../core/ui/path_dialog/path_chooser.dart';
 import '../export/export_entry.dart';
 import '../export/history_export.dart';
 import 'history_detail.dart';
@@ -47,7 +49,11 @@ final Provider<HistoryExportTarget> historyExportTargetProvider =
     Provider<HistoryExportTarget>((Ref ref) {
       final String? path = ref.watch(launchOptionsProvider).harExportPath;
       return path == null
-          ? const FilePickerExportTarget()
+          ? DialogExportTarget(
+              ({required String fileName, required String dialogTitle}) => ref
+                  .read(pathDialogsProvider.notifier)
+                  .chooseSave(fileName, title: dialogTitle),
+            )
           : FileExportTarget(path);
     });
 
@@ -250,7 +256,11 @@ class HistoryExportNotifier extends Notifier<HistoryExportState> {
           failure: Diagnostic(
             code: '',
             severity: Severity.error,
-            why: '$error',
+            why: switch (error) {
+              // What the system says, without the words of the runtime.
+              FileSystemException(:final OSError osError) => osError.message,
+              _ => '$error',
+            },
           ),
         );
       }

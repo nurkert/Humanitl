@@ -265,4 +265,13 @@ const List<String> goldenNames = <String>[
   // GitHub #327: das Startfenster mit einer laufenden Sitzung, deren
   // Anfragen warten, und dem Knopf in die Warteschlange.
   'start_window_held',
+  // GitHub #319: der eigene Dialog für Ordner und Dateien, mit Vorschlägen,
+  // beim Ergänzen, mit einem Fehler und beim Speichern, und der Hinweis
+  // neben einem Dialog des Schreibtischs, der noch nicht geantwortet hat.
+  'path_dialog_900',
+  'path_dialog_1280',
+  'path_dialog_completing_900',
+  'path_dialog_error_1280',
+  'path_dialog_save_900',
+  'path_dialog_waiting_900',
 ];

@@ -10,7 +10,6 @@ library;
 
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,6 +17,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/config_providers.dart';
 import '../../../core/ipc/daemon_client.dart';
+import '../../../core/ui/path_dialog/path_chooser.dart';
 import '../../../core/ui/ui.dart';
 import '../../../core/ui/untranslated_wording.dart';
 import '../../../l10n/l10n.dart';
@@ -30,15 +30,16 @@ import '../widgets/setting_row.dart';
 /// Where mitmproxy keeps its CA, the hint of the CA row.
 const String mitmproxyCaHint = '~/.mitmproxy/mitmproxy-ca-cert.pem';
 
-/// Asks the desktop for a file. Replaced in tests.
+/// Asks for a file. Replaced in tests.
 typedef FileChooser = Future<String?> Function({String? dialogTitle});
 
-/// The chooser of the CA row. `file_picker` speaks to the XDG desktop portal
-/// on Linux; a widget test has no portal and overrides this provider.
+/// The chooser of the CA row: the dialog of the desktop, or the application's
+/// own where that has none (#319).
 final Provider<FileChooser> caFileChooserProvider = Provider<FileChooser>(
   (Ref ref) =>
-      ({String? dialogTitle}) async =>
-          (await FilePicker.pickFile(dialogTitle: dialogTitle))?.path,
+      ({String? dialogTitle}) => ref
+          .read(pathDialogsProvider.notifier)
+          .choose(PathQuestion(PathKind.file, title: dialogTitle)),
 );
 
 /// What `Egress(status)` answers. Read again whenever the configuration

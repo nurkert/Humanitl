@@ -1288,7 +1288,7 @@ No room for the tray icon
 
 The folder dialog did not open
 
-**Trigger.** The desktop environment could not open the dialog for choosing the project folder; the portal's reason is in the text.
+**Trigger.** Choosing the project folder stopped with an error, which is in the text. A desktop without a folder dialog, or one that does not answer, does not cause it: the app then opens its own dialog.
 
 **Fix.** `CopyCommand` with `humanitl run`, to be run in the project folder.
 

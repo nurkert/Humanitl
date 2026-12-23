@@ -328,8 +328,8 @@ class _OnboardingHostState extends ConsumerState<OnboardingHost> {
     final ProjectRequestNotifier requests = ref.read(
       projectRequestProvider.notifier,
     );
-    await chooseWorkDir(ref, requests.open);
-    if (ref.context.mounted) {
+    final bool asked = await chooseWorkDir(ref, requests.open);
+    if (asked && ref.context.mounted) {
       flow.leave();
     }
   }

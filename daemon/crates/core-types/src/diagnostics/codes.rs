@@ -1583,12 +1583,13 @@ registry! {
         "Der Hintergrunddienst konnte die Zugangsdaten, die eine frühere Fassung im Klartext aufgezeichnet hat, nicht ganz aus der Datei der Aufzeichnung entfernen, meist weil der Platz fehlt. Angezeigt werden sie nirgends.",
         "`CopyCommand` mit `humanitl daemon restart`, sobald im Datenverzeichnis wieder Platz frei ist.";
 
-    /// Der Ordnerdialog der Arbeitsumgebung ließ sich nicht öffnen, unter
-    /// Linux meist ein fehlendes oder gestörtes XDG-Desktop-Portal. Gebaut im
-    /// Client, nicht im Hintergrunddienst: Nur die Oberfläche fragt nach dem Dialog. Ein
-    /// abgebrochener Dialog ist kein Befund (HUM-282).
+    /// Es ließ sich gar kein Ordnerdialog zeigen, auch nicht der eigene der
+    /// App. Gebaut im Client, nicht im Hintergrunddienst: Nur die Oberfläche
+    /// fragt nach dem Dialog. Kein Befund sind ein abgebrochener Dialog
+    /// (HUM-282) und eine Arbeitsumgebung ohne Dialog, denn dann öffnet die
+    /// App ihren eigenen (GitHub #319).
     UI_003 => "ui", "The folder dialog did not open", "#ui_003",
-        "Die Arbeitsumgebung konnte den Dialog zur Wahl des Projektordners nicht öffnen; der Grund des Portals steht im Text.",
+        "Die Wahl des Projektordners brach mit einem Fehler ab, der im Text steht. Eine Arbeitsumgebung ohne Ordnerdialog oder eine, die nicht antwortet, löst das nicht aus: Dann öffnet die App ihren eigenen Dialog.",
         "`CopyCommand` mit `humanitl run`, im Projektordner auszuführen.";
 
     /// Ein Auftrag an die gespeicherten Modellserver änderte nichts, oder

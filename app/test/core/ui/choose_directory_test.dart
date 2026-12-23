@@ -3,8 +3,9 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:humanitl/core/ui/work_dir_picker.dart';
+import 'package:humanitl/core/ui/path_dialog/path_chooser.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +19,11 @@ void main() {
           seen = call;
           return '/Users/me/new';
         });
-    final String? chosen = await chooseDirectory(dialogTitle: 'Where');
+    final ProviderContainer container = ProviderContainer();
+    addTearDown(container.dispose);
+    final String? chosen = await container
+        .read(pathDialogsProvider.notifier)
+        .choose(const PathQuestion(PathKind.folder, title: 'Where'));
     debugDefaultTargetPlatformOverride = null;
     expect(chosen, '/Users/me/new');
     expect(seen?.method, 'chooseFolder');

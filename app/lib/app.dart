@@ -7,6 +7,7 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/ui/path_dialog/path_dialog.dart';
 import 'core/ui/traffic_lights.dart';
 import 'core/ui/ui.dart';
 import 'core/ui/ui_scale_host.dart';
@@ -64,7 +65,7 @@ class HumanitlApp extends ConsumerWidget {
       locale: language?.locale,
       onGenerateTitle: (BuildContext context) => context.l10n.appTitle,
       pageRouteBuilder: _page,
-      home: const ConnectionGate(),
+      home: const PathDialogHost(child: ConnectionGate()),
       builder: (BuildContext context, Widget? child) {
         final HTokens tokens = mode.resolve(
           MediaQuery.platformBrightnessOf(context),
