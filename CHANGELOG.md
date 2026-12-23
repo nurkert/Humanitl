@@ -188,6 +188,12 @@ section here and list their commits instead.
   X11 the window stays black without `libGL.so.1`. The install check of the
   `.deb` starts the app with only what the package asks for, and the one of
   the `.rpm` checks the requirement (#328).
+- The open project page of the app follows sessions that start or end
+  elsewhere, such as `humanitl run` in a terminal: they appear under
+  "Running" and leave again without reopening the app. A row whose session
+  has requests waiting for a decision says how many, and its button
+  "Decide" opens the session on its queue. A changed list keeps the scroll
+  position, and the focus in every row that stays under its heading (#327).
 
 ## [0.10.0] - 2026-12-22
 

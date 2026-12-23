@@ -18,7 +18,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// The project of the session view.
 final class SessionView {
   /// Creates the view of a session in [projectPath].
-  const SessionView({required this.projectPath, this.projectId = ''});
+  const SessionView({
+    required this.projectPath,
+    this.projectId = '',
+    this.openQueue = false,
+  });
 
   /// The project folder on the host, as the daemon named it.
   final String projectPath;
@@ -27,14 +31,20 @@ final class SessionView {
   /// folder the daemon registers with its first start).
   final String projectId;
 
+  /// Whether the view opens on the queue, whatever section it showed last:
+  /// the start window asked for it from a row with waiting requests
+  /// (GitHub #327).
+  final bool openQueue;
+
   @override
   bool operator ==(Object other) =>
       other is SessionView &&
       other.projectPath == projectPath &&
-      other.projectId == projectId;
+      other.projectId == projectId &&
+      other.openQueue == openQueue;
 
   @override
-  int get hashCode => Object.hash(projectPath, projectId);
+  int get hashCode => Object.hash(projectPath, projectId, openQueue);
 }
 
 /// The session view the window shows, or null for the start window.

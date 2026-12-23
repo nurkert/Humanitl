@@ -22,6 +22,7 @@ import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/connection.dart';
 import '../../../core/ipc/daemon_client.dart';
 import '../../../core/ipc/flow_events.dart';
+import '../../../core/ipc/live_sessions_feed.dart';
 import '../../../core/time/now.dart';
 import '../../../core/ui/session_view.dart';
 
@@ -94,6 +95,24 @@ final class SessionsBoard {
   /// its status of the background service. The chip row keeps showing the
   /// last status; the tray counts only a current one.
   final bool current;
+
+  /// The board as the start window reads it (`live_sessions_feed.dart`,
+  /// GitHub #327): every session with its project, state, terminals and
+  /// waiting requests, ordered by id.
+  LiveSessions get live => LiveSessions(
+    current: current,
+    sessions: <LiveSession>[
+      for (final String id in sessions.keys.toList()..sort())
+        LiveSession(
+          sessionId: id,
+          projectId: sessions[id]!.status.projectId,
+          projectDir: sessions[id]!.status.projectDir,
+          state: sessions[id]!.status.state,
+          terminalClients: sessions[id]!.status.terminalClients,
+          held: sessions[id]!.status.holds.count,
+        ),
+    ],
+  );
 
   /// The session of [view]: the one in its project, by id or by folder.
   ShownSession? of(SessionView view) {

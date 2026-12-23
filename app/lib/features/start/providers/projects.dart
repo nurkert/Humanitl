@@ -12,6 +12,8 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/domain/domain.dart';
@@ -20,6 +22,7 @@ import '../../../core/ipc/client_diagnostics.dart';
 import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/connection.dart';
 import '../../../core/ipc/daemon_client.dart';
+import '../../../core/ipc/live_sessions_feed.dart';
 import '../../../core/ui/session_view.dart';
 import '../setup/setup_steps.dart';
 import 'agent_setup.dart';
@@ -27,44 +30,145 @@ import 'agent_setup.dart';
 /// `Projects(list)`, newest start first, as the daemon sorted it.
 ///
 /// Disposed with the start window: coming back from a session view reads
-/// the list again, with the session that runs now.
+/// the list again, with the session that runs now. While the window stays
+/// open, a session that starts or ends elsewhere (`humanitl run` in a
+/// terminal) reads it again too: the stream `Sessions` reports it, and the
+/// shell passes it on through [liveSessionsProvider] (GitHub #327).
 final AsyncNotifierProvider<ProjectsNotifier, List<ProjectEntry>>
 projectsProvider =
     AsyncNotifierProvider.autoDispose<ProjectsNotifier, List<ProjectEntry>>(
       ProjectsNotifier.new,
     );
 
+/// How often the open list is read again while it shows a running session
+/// (GitHub #327). Only for the one end no event reports: the agent of a
+/// session without a terminal exits on its own. The stream `Sessions` keeps
+/// such a session as running (its state is the handle the background service
+/// still holds), `Projects(list)` does not.
+const Duration projectsRecheck = Duration(seconds: 5);
+
 /// The notifier behind [projectsProvider].
 class ProjectsNotifier extends AsyncNotifier<List<ProjectEntry>> {
+  /// The number of the latest reading; only its answer counts (GitHub #327).
+  int _reading = 0;
+
+  /// How many readings are under way; the rhythm skips while one is.
+  int _underWay = 0;
+
+  /// The rhythm of [projectsRecheck]; it exists only while the list shows
+  /// a running session.
+  Timer? _recheck;
+
   @override
   Future<List<ProjectEntry>> build() {
+    // Leise und nur, solange die Seite steht (der Provider lebt mit ihr) und
+    // eine Sitzung als laufend dasteht; nur dann gibt es den Zeitgeber
+    // überhaupt. Ein ruhendes Fenster ohne laufende Sitzung wacht nicht auf.
+    ref.onDispose(_stopRhythm);
+    listenSelf((
+      AsyncValue<List<ProjectEntry>>? _,
+      AsyncValue<List<ProjectEntry>> next,
+    ) {
+      final bool running =
+          next.value?.any((ProjectEntry e) => e.running) ?? false;
+      if (!running) {
+        _stopRhythm();
+      } else {
+        _recheck ??= Timer.periodic(projectsRecheck, (Timer _) => _beat());
+      }
+    });
     // Kommt die Verbindung zurück, ist die Liste der letzte bekannte Stand
     // von vorher (#149): Sie wird neu gelesen, ohne dass sie dazwischen
     // verschwindet.
-    ref.listen<bool>(linkLiveProvider, (bool? previous, bool live) {
-      if (previous == false && live) {
-        unawaited(reload());
-      }
-    });
+    ref
+      ..listen<bool>(linkLiveProvider, (bool? previous, bool live) {
+        if (previous == false && live) {
+          unawaited(reload());
+        }
+      })
+      // Eine Sitzung beginnt, endet oder bekommt ein Terminal: Der Strom
+      // `Sessions` meldet es, dafür braucht es keinen Zeitgeber (GitHub #327).
+      // Nur ein aktueller Stand zählt. Der erste nach einem Bruch des Stroms
+      // liest immer neu, denn dazwischen kann eine Sitzung gekommen oder
+      // gegangen sein; eine gleiche Liste ändert dann nichts.
+      ..listen<LiveSessions>(liveSessionsProvider, (
+        LiveSessions? previous,
+        LiveSessions next,
+      ) {
+        if (!next.current) {
+          return;
+        }
+        if (previous == null ||
+            !previous.current ||
+            !listEquals(previous.shape, next.shape)) {
+          unawaited(reload());
+        }
+      });
     return ref.watch(daemonClientProvider).listProjects();
   }
 
+  void _stopRhythm() {
+    _recheck?.cancel();
+    _recheck = null;
+  }
+
+  /// One beat of the rhythm: skipped while the window is hidden, the
+  /// connection is gone or a reading is under way.
+  void _beat() {
+    final AppLifecycleState? window = WidgetsBinding.instance.lifecycleState;
+    if (window == AppLifecycleState.hidden ||
+        window == AppLifecycleState.paused ||
+        _underWay > 0 ||
+        !ref.read(linkLiveProvider)) {
+      return;
+    }
+    unawaited(reload());
+  }
+
   /// Reads the list again: after a start, after a cleanup (a deleted
-  /// project must not stay in an open list) and on "Try again".
-  Future<void> reload() async {
+  /// project must not stay in an open list), after a session event, in the
+  /// rhythm of [projectsRecheck] and on "Try again".
+  ///
+  /// A failed reading keeps a list that stands (GitHub #327): the service
+  /// may be restarting, or an answer took longer than the rhythm. Only
+  /// [showError] ("Try again") or a page without any list shows the error.
+  Future<void> reload({bool showError = false}) async {
     // Eingefroren bleibt der letzte bekannte Stand stehen, statt einer
     // Liste, die nicht kommt (#149); die Rückkehr liest neu.
     if (!ref.read(linkLiveProvider)) {
       return;
     }
-    final AsyncValue<List<ProjectEntry>> read = await AsyncValue.guard(
-      () => ref.read(daemonClientProvider).listProjects(),
-    );
-    // Das Startfenster kann inzwischen zu sein, etwa weil die Verbindung
-    // zurückkam und gleich darauf eine Sitzung geöffnet wurde.
-    if (ref.mounted) {
-      state = read;
+    final int mine = ++_reading;
+    _underWay++;
+    final AsyncValue<List<ProjectEntry>> read;
+    try {
+      read = await AsyncValue.guard(
+        () => ref.read(daemonClientProvider).listProjects(),
+      );
+    } finally {
+      _underWay--;
     }
+    // Das Startfenster kann inzwischen zu sein, etwa weil die Verbindung
+    // zurückkam und gleich darauf eine Sitzung geöffnet wurde. Eine ältere
+    // Lesung, die nach einer jüngeren antwortet, zählt nicht.
+    if (!ref.mounted || mine != _reading) {
+      return;
+    }
+    if (read.hasError && !showError && state.hasValue && !state.hasError) {
+      return;
+    }
+    // Eine gleiche Liste ersetzt nichts: kein Neubau, kein verlorener Fokus
+    // (GitHub #327).
+    final List<ProjectEntry>? before = state.value;
+    final List<ProjectEntry>? after = read.value;
+    if (state.hasValue &&
+        !state.hasError &&
+        before != null &&
+        after != null &&
+        listEquals(before, after)) {
+      return;
+    }
+    state = read;
   }
 }
 
@@ -99,8 +203,9 @@ class StartLaunchNotifier extends Notifier<StartLaunch> {
   @override
   StartLaunch build() => const StartLaunch();
 
-  /// Opens the session view of the running session in [entry].
-  void attach(ProjectEntry entry) {
+  /// Opens the session view of the running session in [entry]; with
+  /// [openQueue] on its queue, for a row whose requests wait (GitHub #327).
+  void attach(ProjectEntry entry, {bool openQueue = false}) {
     // Eingefroren öffnet nichts eine Sitzung, deren Stand niemand kennt
     // (#149).
     if (!ref.read(linkLiveProvider)) {
@@ -110,7 +215,11 @@ class StartLaunchNotifier extends Notifier<StartLaunch> {
     ref
         .read(sessionViewProvider.notifier)
         .attach(
-          SessionView(projectPath: entry.path, projectId: entry.projectId),
+          SessionView(
+            projectPath: entry.path,
+            projectId: entry.projectId,
+            openQueue: openQueue,
+          ),
         );
   }
 

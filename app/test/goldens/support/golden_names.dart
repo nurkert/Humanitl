@@ -262,4 +262,7 @@ const List<String> goldenNames = <String>[
   // GitHub #289: die Doctor-Liste mit zwei `ok`-Zeilen, die einen Hinweis
   // tragen, leise, ohne Knopf, neben einer Warnung mit ihrem.
   'setup_doctor_notice',
+  // GitHub #327: das Startfenster mit einer laufenden Sitzung, deren
+  // Anfragen warten, und dem Knopf in die Warteschlange.
+  'start_window_held',
 ];

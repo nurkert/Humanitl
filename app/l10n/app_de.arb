@@ -2545,5 +2545,8 @@
   "serviceStartNextCommand": "Führe den Befehl in den Details aus und versuch es dann erneut.",
   "serviceStartNextPage": "Öffne die Seite in den Details und versuch es dann erneut.",
   "serviceStartNextAgain": "Versuch es erneut oder führe den Befehl in den Details aus.",
-  "serviceStartCommand": "Der Befehl dafür, falls du lieber ein Terminal nutzt:"
+  "serviceStartCommand": "Der Befehl dafür, falls du lieber ein Terminal nutzt:",
+  "startHeldBadge": "{count, plural, =1{1 Anfrage wartet} other{{count} Anfragen warten}}",
+  "startDecide": "Entscheiden",
+  "startDecideLabel": "Entscheiden, {name} mit den wartenden Anfragen öffnen"
 }
