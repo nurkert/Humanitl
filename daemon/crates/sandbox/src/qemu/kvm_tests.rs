@@ -1892,14 +1892,21 @@ fn a_killed_daemon_ends_the_unit_within_five_seconds() {
 }
 
 /// Der Agent des Tests unten (HUM-469): ein Walk über die ganze Wurzel, der
-/// jeden Eintrag ansieht (`-size`), mit der Zahl der `ENFILE`-Meldungen
-/// (HUM-476), dann
+/// jeden Eintrag ansieht (`-size`), alle 10 000 Einträge eine Zeile `at:<n>`
+/// (GitHub #349), mit der Zahl der `ENFILE`-Meldungen (HUM-476), dann
 /// auf ein Wort vom Terminal das Zeichen an die Probe, und während die Probe
 /// die Wurzel ausschöpft, nur eingebaute Befehle der Shell und `/work`.
 /// Schläft an einer FIFO in `/tmp`, weil `sleep` ein Programm der Wurzel ist.
 const FD_AGENT: &str = r#"mkfifo /tmp/t469 && exec {t}<>/tmp/t469
 nap() { read -rt 0.2 -u "$t" _ || true; }
-echo "walked:$(find / -xdev -size +0 2>/tmp/w469 | wc -l) enfile:$(grep -c 'Too many open files' /tmp/w469)"
+count() { python3 -c 'import sys
+n = 0
+for _ in sys.stdin.buffer:
+    n += 1
+    if n % 10000 == 0: print("at:%d" % n, file=sys.stderr, flush=True)
+print(n)'; }
+walked=$(find / -xdev -size +0 2>/tmp/w469 | count)
+echo "walked:$walked enfile:$(grep -c 'Too many open files' /tmp/w469)"
 read -r line
 : > /work/go-469
 n=0; while [ ! -s /work/held-469 ] && [ $n -lt 900 ]; do nap; n=$((n+1)); done
@@ -2026,6 +2033,127 @@ fn descriptors(pid: i32) -> Option<usize> {
     Some(std::fs::read_dir(format!("/proc/{pid}/fd")).ok()?.count())
 }
 
+/// Wie lange der Walk über die Wurzel höchstens dauern darf (GitHub #349).
+/// In 13 grünen Läufen der CI vom Dezember 2026 dauerte der ganze Test 138
+/// bis 237 s, und einmal überschritt allein der Walk 300 s; der zweite Lauf auf
+/// demselben Runner, mit warmem Cache, brauchte rund 140 s. Knapp das
+/// Vierfache des langsamsten grünen Laufs.
+const WALK_LIMIT: Duration = Duration::from_secs(900);
+
+/// Wie lange der Walk ohne eine Zeile bleiben darf: Bei 10 000 Einträgen je
+/// Zeile kommt auf dem langsamsten Runner alle paar Sekunden eine. Ein Gast,
+/// der nicht mehr antwortet, beendet den Test damit lange vor
+/// [`WALK_LIMIT`].
+const WALK_STALL: Duration = Duration::from_secs(120);
+
+/// Liest die Ausgabe des Agenten aus [`FD_AGENT`], bis seine Zeile `walked:`
+/// samt Zeilenende da ist.
+///
+/// # Errors
+///
+/// Ein Satz, wenn der Walk länger als `limit` dauert, `stall` lang nichts
+/// kommt oder die Ausgabe endet: wie weit der Walk kam, wie lange er lief,
+/// und was der Agent bis dahin schrieb.
+fn await_walk(
+    output: &std::sync::mpsc::Receiver<crate::OutputChunk>,
+    limit: Duration,
+    stall: Duration,
+) -> Result<Vec<u8>, String> {
+    use std::sync::mpsc::RecvTimeoutError;
+    let began = Instant::now();
+    let mut heard = began;
+    let mut seen = Vec::new();
+    let why = loop {
+        let left = limit
+            .saturating_sub(began.elapsed())
+            .min(stall.saturating_sub(heard.elapsed()));
+        match output.recv_timeout(left) {
+            Ok(chunk) => {
+                heard = Instant::now();
+                seen.extend_from_slice(&chunk.bytes);
+                let done = String::from_utf8_lossy(&seen)
+                    .split_once("walked:")
+                    .is_some_and(|(_, rest)| rest.contains('\n'));
+                if done {
+                    return Ok(seen);
+                }
+                if began.elapsed() < limit {
+                    continue;
+                }
+                break format!("did not end within {limit:?}");
+            }
+            Err(RecvTimeoutError::Disconnected) => break "lost its session".to_owned(),
+            Err(RecvTimeoutError::Timeout) if began.elapsed() >= limit => {
+                break format!("did not end within {limit:?}");
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                break format!("reported nothing for {stall:?}");
+            }
+        }
+    };
+    let shown = String::from_utf8_lossy(&seen);
+    let at = shown
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("at:"))
+        .next_back()
+        .unwrap_or("0");
+    Err(format!(
+        "the walk over the root {why}: at least {at} entries seen after {:.1?}; the agent wrote: \
+         {shown:?}",
+        began.elapsed()
+    ))
+}
+
+/// Ein Stück Ausgabe des Agenten.
+fn piece(text: &str) -> crate::OutputChunk {
+    crate::OutputChunk {
+        stream: crate::OutputStream::Stdout,
+        bytes: text.as_bytes().to_vec(),
+    }
+}
+
+/// GitHub #349: Der Walk darf länger dauern als eine Pause, solange er sich
+/// meldet; ein Walk über die Grenze, einer ohne Lebenszeichen und einer, dessen
+/// Sitzung endet, sagen, wie weit sie kamen. Ohne KVM.
+///
+/// Mutationsbeweis: Setzt eine Zeile die Pause nicht zurück, scheitert der
+/// erste Walk; ohne die Pause wartet der dritte bis zur Grenze.
+#[test]
+fn a_walk_may_be_slow_but_not_silent() {
+    let ms = Duration::from_millis;
+    let (sender, output) = std::sync::mpsc::channel();
+    let slow = std::thread::spawn(move || {
+        for n in 1..=12 {
+            std::thread::sleep(ms(500));
+            sender.send(piece(&format!("at:{n}0000\r\n"))).unwrap();
+        }
+        sender.send(piece("walked:120001 enf")).unwrap();
+        sender.send(piece("ile:0\r\n")).unwrap();
+        sender
+    });
+    // Zusammen länger als die Pause, jede einzelne weit darunter: Der Test
+    // läuft neben allen anderen auf einem vollen Runner.
+    let seen = await_walk(&output, Duration::from_secs(60), ms(4000)).unwrap();
+    assert!(seen.ends_with(b"walked:120001 enfile:0\r\n"));
+    let sender = slow.join().unwrap();
+
+    sender.send(piece("at:10000\r\nat:20000\r\n")).unwrap();
+    let over = await_walk(&output, ms(100), Duration::from_secs(60)).unwrap_err();
+    assert!(over.contains("did not end within 100ms"), "{over}");
+    assert!(over.contains("at least 20000 entries"), "{over}");
+
+    let began = Instant::now();
+    sender.send(piece("at:30000\r\n")).unwrap();
+    let silent = await_walk(&output, Duration::from_secs(20), ms(100)).unwrap_err();
+    assert!(silent.contains("reported nothing for 100ms"), "{silent}");
+    assert!(silent.contains("at least 30000 entries"), "{silent}");
+    assert!(began.elapsed() < Duration::from_secs(10), "{silent}");
+
+    drop(sender);
+    let gone = await_walk(&output, Duration::from_secs(60), Duration::from_secs(60)).unwrap_err();
+    assert!(gone.contains("lost its session"), "{gone}");
+}
+
 /// HUM-476: Der Walk des Agenten aus [`FD_AGENT`] über die Wurzel (lokal
 /// rund 700 000 Einträge) sah jeden Eintrag an und bekam kein einziges
 /// `ENFILE`, obwohl der Cache des Gasts an ist.
@@ -2085,24 +2213,12 @@ fn a_guest_cannot_drive_the_root_file_daemon_over_its_descriptor_limit() {
     let pid = root_file_daemon(&unit).expect("the root's virtiofsd in the unit");
     // Solange der Dienst lebt: seine Grenze, wie der Kernel sie hält.
     let daemon_limit = open_file_limit(pid);
-    let mut seen = Vec::new();
-    // Der Walk ist fertig, wenn seine Zeile samt Zeilenende da ist.
-    let walked = |seen: &[u8]| {
-        String::from_utf8_lossy(seen)
-            .split_once("walked:")
-            .is_some_and(|(_, rest)| rest.contains('\n'))
-    };
-    // Lokal dauert der Walk über rund 735 000 Einträge Sekunden; ohne den
-    // Cache des Gasts geht jede Suche an den Dienst, und ein Runner der CI
-    // ist langsamer. Der Job kvm-tests hat keine eigene Frist (die Vorgabe
-    // von GitHub, 360 Minuten).
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while !walked(&seen) && Instant::now() < deadline {
-        if let Ok(chunk) = output.recv_timeout(Duration::from_millis(200)) {
-            seen.extend_from_slice(&chunk.bytes);
-        }
-    }
-    assert!(walked(&seen), "{}", String::from_utf8_lossy(&seen));
+    // Der Job kvm-tests hat keine eigene Frist (die Vorgabe von GitHub, 360
+    // Minuten).
+    let began = Instant::now();
+    let mut seen =
+        await_walk(&output, WALK_LIMIT, WALK_STALL).unwrap_or_else(|why| panic!("{why}"));
+    let walk_took = began.elapsed();
     let after_walk = descriptors(pid).expect("count the root's descriptors");
     handle.write_input(b"go\r").unwrap();
     let mut most = after_walk;
@@ -2119,7 +2235,7 @@ fn a_guest_cannot_drive_the_root_file_daemon_over_its_descriptor_limit() {
     let shown = String::from_utf8_lossy(&seen).into_owned();
     let ended = handle.wait_timeout(Duration::from_secs(30));
     eprintln!(
-        "{test}: after the walk {after_walk}, at most {most}, after the release \
+        "{test}: after the walk of {walk_took:.1?} {after_walk}, at most {most}, after the release \
          {after_release} descriptors (limit {limit}); {}",
         shown
             .lines()
