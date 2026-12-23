@@ -9,12 +9,13 @@ use std::io::{BufRead as _, Write as _};
 use std::os::fd::{AsFd as _, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 use rustix::fs::{FlockOperation, Mode, OFlags};
 
 use super::{
-    Kept, LOCK_FILE, MAX_DEPTH, enter, find_orphans, is_instance_name, open_dir_here, release_all,
-    session_dir_removed, session_unit,
+    Kept, LOCK_FILE, MAX_DEPTH, claims, enter, find_orphans, is_instance_name, open_dir_here,
+    release_all, session_dir_removed, session_unit,
 };
 use crate::user_unit::UnitName;
 
@@ -113,6 +114,25 @@ fn removed_names(runtime: &Path, own: Option<&str>) -> Vec<String> {
         .collect();
     let _ = orphans.remove(|_| None, |_| {});
     names
+}
+
+/// Wie lange [`removed_once_free`] auf das Loslassen der Sperrdatei wartet.
+const FREE_WAIT: Duration = Duration::from_secs(10);
+
+/// Wie [`removed_names`], sobald niemand die Sperrdatei mehr hält. Startet
+/// ein anderer Faden dieses Prozesses gerade ein Programm, trägt das Kind bis
+/// zu seinem `exec` eine Kopie jedes Deskriptors, auch der Sperrdatei, und
+/// mit ihr die Sperre, obwohl der Test sie schon losließ (GitHub #349;
+/// [`a_child_with_the_lock_file_delays_only_the_sweep`]).
+fn removed_once_free(runtime: &Path) -> Vec<String> {
+    let deadline = Instant::now() + FREE_WAIT;
+    loop {
+        let names = removed_names(runtime, None);
+        if !names.is_empty() || Instant::now() >= deadline {
+            return names;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -293,8 +313,61 @@ fn a_second_holder_keeps_the_instance() {
     assert_eq!(removed_names(rt.path(), None), Vec::<String>::new());
 
     drop(other);
-    assert_eq!(removed_names(rt.path(), None), [LIVE]);
+    assert_eq!(removed_once_free(rt.path()), [LIVE]);
     assert!(std::fs::symlink_metadata(&instance).is_err());
+}
+
+/// Startet ein Programm, das `lock` geerbt hat und hält, bis seine Eingabe
+/// endet: der Zustand eines Kindes zwischen `fork` und `exec`, nur so lang,
+/// wie der Test ihn braucht.
+fn child_with(lock: &OwnedFd) -> Child {
+    Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(lock.try_clone().unwrap()))
+        .spawn()
+        .unwrap()
+}
+
+/// Beendet das Kind aus [`child_with`].
+fn let_go(mut child: Child) {
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+}
+
+/// GitHub #349: Ein Kind, das die Sperrdatei geerbt hat, hält die Sperre
+/// weiter, nachdem der Prozess seinen eigenen Deskriptor schloss. Die
+/// Bestandsaufnahme lässt die Instanz so lange liegen und räumt sie danach;
+/// deshalb wartet [`removed_once_free`].
+///
+/// Das Ende der eigenen letzten Sitzung hält so ein Kind nicht auf: Es trägt
+/// dieselbe offene Datei, und deren Sperre wandelt `release` für beide.
+///
+/// Mutationsbeweis: Öffnet `release` die Sperrdatei neu, statt die Sperre
+/// der Belegung zu wandeln, bleibt die Instanz des ersten Teils liegen, und
+/// der Test ist rot.
+#[test]
+fn a_child_with_the_lock_file_delays_only_the_sweep() {
+    let rt = runtime();
+    let instance = rt.path().join(LIVE);
+    let session = start(&instance, "h1");
+    let child = child_with(&claims().get(&instance).unwrap().lock);
+    end(&session);
+    assert!(
+        std::fs::symlink_metadata(&instance).is_err(),
+        "the end of the last session takes the instance along"
+    );
+    let_go(child);
+
+    let dead = dead_instance(rt.path(), DEAD);
+    let holder = hold_shared(&dead);
+    let child = child_with(&holder);
+    drop(holder);
+    assert_eq!(removed_names(rt.path(), None), Vec::<String>::new());
+    assert!(dead.join(SESSION).exists());
+
+    let_go(child);
+    assert_eq!(removed_once_free(rt.path()), [DEAD]);
+    assert!(std::fs::symlink_metadata(&dead).is_err());
 }
 
 #[test]
@@ -345,7 +418,7 @@ fn a_start_waits_for_a_sweep_and_claims_afresh() {
         let instance = instance.clone();
         std::thread::spawn(move || start(&instance, "e1"))
     };
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    std::thread::sleep(Duration::from_millis(200));
     assert!(
         !starter.is_finished(),
         "the start did not wait for the sweep"
@@ -379,7 +452,7 @@ fn child_daemon() {
         end(&session);
         release_all();
     } else {
-        std::thread::sleep(std::time::Duration::from_secs(600));
+        std::thread::sleep(Duration::from_secs(600));
     }
 }
 
@@ -564,16 +637,16 @@ fn a_waiting_start_does_not_hold_up_other_starts() {
         let swept = swept.clone();
         std::thread::spawn(move || start(&swept, "g1"))
     };
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(100));
 
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     let other = start(&rt.path().join(DEAD), "g2");
     let took = began.elapsed();
     let still_waiting = !waiting.is_finished();
     let _ = orphans.remove(|_| None, |_| {});
     let first = waiting.join().unwrap();
 
-    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
     assert!(still_waiting, "the first start did not wait for the sweep");
     end(&other);
     end(&first);
