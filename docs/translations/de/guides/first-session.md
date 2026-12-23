@@ -1,6 +1,6 @@
 ---
 source: guides/first-session.md
-source-sha256: e9160b59e4e35a50f8c64cf2517c19c207a8331e626d69db35b77355f63787eb
+source-sha256: f7895635e90e1c4979e5f6e4ab9ec64f919f30914ce98f5beb47d653b9c7e9bf
 lang: de
 ---
 # Deine erste Session
@@ -25,25 +25,29 @@ stehen zitiert im Text.
 
 ## 1. Den Bildschirm „Einrichten“ öffnen
 
-Starte die App aus dem Menü („Humanitl“) oder mit `humanitl-app`. Beim ersten Start
-öffnet sie den Bildschirm „Einrichten“; später ist er der letzte Eintrag der
-Seitenleiste, „Einrichten“ (`Ctrl+6`).
+Starte die App aus dem Menü („Humanitl“) oder mit `humanitl-app`. Auf einem neuen
+Rechner öffnet sie mit einer Begrüßung, die den Hintergrunddienst startet und durch die
+ersten Entscheidungen führt. Der Bildschirm „Einrichten“ ist der letzte Eintrag der
+Seitenleiste in einer Session (`Ctrl+6`). Solange kein Hintergrunddienst antwortet,
+füllen seine vier Zeilen das Fenster, und die App geht von selbst weiter, sobald sie
+geprüft sind.
 
 ![Der Bildschirm „Einrichten“ mit seinen vier Zeilen und dem Knopf „Agent starten“](../img/setup-checklist.png)
 
-„Vier Dinge müssen stimmen, bevor ein Agent läuft.“ Jede Zeile ist die Antwort des
+„Vier Dinge müssen vor einer Session bereit sein.“ Jede Zeile ist die Antwort des
 Hintergrunddienstes über diesen Rechner:
 
 | Zeile | Wird grün, wenn |
 |---|---|
-| Hintergrunddienst | der Hintergrunddienst antwortet. Ohne ihn bietet die Zeile „Installieren und starten“ an. |
+| Hintergrunddienst | der Hintergrunddienst antwortet. Ohne ihn bietet die Zeile „Starten“ an. |
 | Dein Modellserver | der Endpunkt angesprochen wurde und geantwortet hat. |
 | Projektordner | ein Ordner gewählt ist und der Hintergrunddienst zustimmt, ihn einzuhängen. |
 | Sandbox-Prüfung | jede Vorbedingung der Sandbox erfüllt ist: bubblewrap, User-Namespaces, seccomp, Laufzeitverzeichnis. |
 
-Eine Zeile zeigt „in Ordnung“, „wissenswert“, „nicht gemessen“ oder „sperrt den Start“.
-Eine Zeile, die nicht „in Ordnung“ ist, trägt eine Karte mit dem Grund und, wo es eine
-gibt, einen Knopf für die Abhilfe, etwa „Befehl kopieren“. Der Knopf „Session starten“
+Eine Zeile zeigt „in Ordnung“, „wissenswert“, „noch nicht geprüft“ oder „sperrt den
+Start“. Eine Zeile, die nicht „in Ordnung“ ist, nennt den Grund und bietet, wo es eine
+gibt, einen Knopf für die Abhilfe, etwa „Befehl kopieren“; Code, Pfad und Protokoll
+stehen hinter „Details“. Der Knopf „Session starten“
 unten bleibt aus, bis alle vier Zeilen grün sind, und die Zeile darunter nennt die
 Zeile, die im Weg steht. Die vierte Zeile hat „Erneut prüfen“ und listet die Zeilen des
 Doctors über diesen Rechner auf; es sind dieselben Zeilen, die `humanitl doctor`

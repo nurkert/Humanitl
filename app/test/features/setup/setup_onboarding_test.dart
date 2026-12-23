@@ -26,6 +26,7 @@ import 'package:humanitl/features/setup/widgets/setup_check_row.dart';
 import 'package:humanitl/features/shell/providers/navigation.dart';
 import 'package:humanitl/features/shell/section.dart';
 import 'package:humanitl/features/shell/shell_screen.dart';
+import 'package:humanitl/l10n/generated/app_localizations_en.dart';
 import 'package:humanitl_ui/humanitl_ui.dart';
 
 import '../../harness/app_harness.dart';
@@ -243,7 +244,7 @@ void main() {
       // und behält Code, Grund und Abhilfe.
       expect(
         find.descendant(
-          of: openStep(SetupCheckKind.llm),
+          of: find.byKey(const Key('setup-step-llm')),
           matching: find.text('Your model server wants a valid access key'),
         ),
         findsOneWidget,
@@ -253,18 +254,18 @@ void main() {
         matching: find.byType(SetupFinding),
       );
       expect(finding, findsOneWidget);
-      expect(
-        find.descendant(of: finding, matching: find.text('LLM_002')),
-        findsOneWidget,
+      // Auch auf Englisch steht der übersetzte Grund da und der Satz des
+      // Dienstes mit seiner Adresse erst in den Details (GitHub #317).
+      final Finder raw = find.descendant(
+        of: finding,
+        matching: find.textContaining('answered 401 at https://'),
       );
+      expect(find.text(AppLocalizationsEn().diagLLM002Why), findsOneWidget);
+      expect(raw, findsNothing);
+      await openFindings(tester);
+      expect(raw, findsOneWidget);
       expect(
-        find.descendant(
-          of: finding,
-          matching: find.text(
-            'the LLM server answered 401 at '
-            'https://llm.example.net/api/v1/models',
-          ),
-        ),
+        find.descendant(of: finding, matching: codeLine('LLM_002')),
         findsOneWidget,
       );
 
@@ -400,7 +401,7 @@ void main() {
     expect(openSteps(), <SetupCheckKind>[SetupCheckKind.project]);
     expect(
       find.descendant(
-        of: openStep(SetupCheckKind.project),
+        of: find.byKey(const Key('setup-step-project')),
         matching: find.text('Choose the folder the agent works in'),
       ),
       findsOneWidget,
@@ -589,7 +590,7 @@ void main() {
 
     // Die Antwort kam, aber über einen Server, der nicht mehr gespeichert
     // ist: Für den Schritt ist nichts gemessen, und niemand wird angesprochen.
-    expect(stateOf(tester, SetupCheckKind.llm), 'not measured');
+    expect(stateOf(tester, SetupCheckKind.llm), 'not checked yet');
     expect(client.probedEndpoints, hasLength(1));
   });
 
@@ -631,7 +632,7 @@ void main() {
     await openSetupStep(tester, 'llm');
     await tester.enterText(find.byKey(const Key('setup-llm-endpoint')), typed);
     await settle(tester);
-    expect(stateOf(tester, SetupCheckKind.llm), 'not measured');
+    expect(stateOf(tester, SetupCheckKind.llm), 'not checked yet');
 
     // In den Einstellungen wird gewechselt, und Setup öffnet wieder: Die
     // getippte Adresse bleibt im Feld, niemand wird von selbst angesprochen,
@@ -641,7 +642,7 @@ void main() {
     await pressCtrl(tester, LogicalKeyboardKey.digit6);
     await settle(tester);
     expect(client.probedEndpoints, <String>[home]);
-    expect(stateOf(tester, SetupCheckKind.llm), 'not measured');
+    expect(stateOf(tester, SetupCheckKind.llm), 'not checked yet');
 
     // Steht im Feld wieder genau die gespeicherte Adresse, gilt die Regel:
     // Über sie ist nichts bekannt, also wird sie angesprochen.

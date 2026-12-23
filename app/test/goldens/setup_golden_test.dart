@@ -27,6 +27,9 @@
 //    lehnt den Schlüssel ab (`LLM_002`), es ist kein Ordner gewählt. Vorn
 //    steht der Modellschritt mit dem Weg ins Einstellungsblatt, der Ordner
 //    folgt als eine Zeile mit seinem Knopf.
+//
+// Seit GitHub #317 dazu das ganze Fenster ohne Dienst: `setup_cold_*` auf
+// einem neuen Rechner, `setup_window_*` auf jedem anderen.
 
 import 'package:alchemist/alchemist.dart';
 import 'package:flutter/widgets.dart';
@@ -35,14 +38,17 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/app.dart';
 import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ipc/client_diagnostics.dart';
 import 'package:humanitl/core/ipc/client_providers.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
+import 'package:humanitl/core/ui/service_start.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/features/shell/providers/connection.dart';
 import 'package:humanitl/features/shell/providers/navigation.dart';
 import 'package:humanitl/features/shell/providers/theme.dart';
 import 'package:humanitl/features/setup/providers/discover_provider.dart';
 import 'package:humanitl/features/shell/section.dart';
+import 'package:humanitl/features/shell/widgets/cold_start.dart';
 
 import '../harness/ui_state.dart';
 import '../harness/session_view.dart';
@@ -77,6 +83,58 @@ Widget setupVariant(GoldenVariant variant, FakeDaemonClient client) =>
       ],
       child: const HumanitlApp(),
     );
+
+/// Das Fenster vor der ersten Antwort des Dienstes (GitHub #317): [fresh] auf
+/// einem Rechner, auf dem er nie lief, sonst mit der Übersicht der vier
+/// Schritte.
+Widget coldVariant(
+  GoldenVariant variant, {
+  required FakeDaemonClient client,
+  bool fresh = false,
+  Diagnostic? failure,
+  bool overview = false,
+}) => ProviderScope(
+  overrides: <Override>[
+    uiStateOverride(seen: !fresh),
+    daemonClientProvider.overrideWithValue(client),
+    connectionHeartbeatProvider.overrideWithValue(null),
+    connectionReconnectProvider.overrideWithValue(null),
+    serviceStartProvider.overrideWith(() => _FixedStart(failure)),
+    if (overview) overviewShownProvider.overrideWith(_Shown.new),
+    ...variant.appOverrides,
+  ],
+  child: const HumanitlApp(),
+);
+
+/// Ein Dienst, der nur nicht läuft.
+FakeDaemonClient notRunning() => FakeDaemonClient(
+  infoFailure: ClientDiagnostics.daemonUnreachable(
+    socketPath: FakeDaemonClient.defaultSocket,
+    detail: 'connection refused',
+  ),
+);
+
+/// Was die Kommandozeile nach einem gescheiterten Start meldet.
+const Diagnostic startFailure = Diagnostic(
+  code: 'DAEMON_010',
+  severity: Severity.blocking,
+  why: 'XDG_RUNTIME_DIR is not set here',
+  fix: FixAction.copyCommand(command: r'loginctl enable-linger $USER'),
+);
+
+class _FixedStart extends ServiceStarter {
+  _FixedStart(this.failure);
+
+  final Diagnostic? failure;
+
+  @override
+  ServiceStart build() => ServiceStart(failure: failure);
+}
+
+class _Shown extends OverviewShown {
+  @override
+  bool build() => true;
+}
 
 class _FixedTheme extends ThemeModeSetting {
   _FixedTheme(this.mode);
@@ -212,6 +270,48 @@ void main() {
     builder: (GoldenVariant variant) => setupVariant(variant, ownersState()),
   );
 
+  goldenVariants(
+    'setup_cold_welcome',
+    constraints: window,
+    builder: (GoldenVariant variant) =>
+        coldVariant(variant, client: notRunning(), fresh: true),
+  );
+
+  goldenVariants(
+    'setup_cold_failed',
+    constraints: window,
+    builder: (GoldenVariant variant) => coldVariant(
+      variant,
+      client: notRunning(),
+      fresh: true,
+      failure: startFailure,
+    ),
+  );
+
+  goldenVariants(
+    'setup_window_off',
+    constraints: window,
+    builder: (GoldenVariant variant) =>
+        coldVariant(variant, client: notRunning()),
+  );
+
+  goldenVariants(
+    'setup_window_failed',
+    constraints: window,
+    builder: (GoldenVariant variant) =>
+        coldVariant(variant, client: notRunning(), failure: startFailure),
+  );
+
+  goldenVariants(
+    'setup_window_blocked',
+    constraints: window,
+    builder: (GoldenVariant variant) => coldVariant(
+      variant,
+      client: FakeDaemonClient()..doctorReport = fakeDoctorFailing(),
+      overview: true,
+    ),
+  );
+
   for (final HThemeMode mode in HThemeMode.values) {
     if (mode == HThemeMode.system) {
       continue;
@@ -295,7 +395,7 @@ void main() {
           // Ohne Daemon sperrt die erste Zeile, und die vierte hat niemand
           // gelesen; mit Daemon entscheidet die vierte.
           (FakeDaemonClient.unavailable(), 'daemon', 'blocks the start'),
-          (unmeasured(), 'sandbox', 'not measured'),
+          (unmeasured(), 'sandbox', 'not checked yet'),
           (ready(), 'sandbox', 'ok'),
         ]) {
       await tester.pumpWidget(setup(HThemeMode.dark, client));

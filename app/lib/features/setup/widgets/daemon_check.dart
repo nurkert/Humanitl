@@ -19,7 +19,9 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../../../core/domain/domain.dart';
 import '../../../core/ui/fix_control.dart';
+import '../../../core/ui/service_start.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../providers/setup_provider.dart';
@@ -34,6 +36,8 @@ class DaemonCheck extends StatelessWidget {
     required this.onRetry,
     this.attempts = 0,
     this.reconnecting = false,
+    this.start = const ServiceStart(),
+    this.onStart,
     this.view = SetupStepView.focused,
     super.key,
   });
@@ -43,6 +47,12 @@ class DaemonCheck extends StatelessWidget {
 
   /// What the row says.
   final SetupCheck check;
+
+  /// How far the start of the service is (GitHub #317).
+  final ServiceStart start;
+
+  /// Starts the service, where the finding offers it.
+  final VoidCallback? onStart;
 
   /// How many attempts failed so far; 0 hides the line.
   final int attempts;
@@ -72,6 +82,9 @@ class DaemonCheck extends StatelessWidget {
       context,
       check.diagnostic?.fix,
     );
+    if (check.diagnostic?.fix is FixActionInstallService && !reconnecting) {
+      return _startable(tokens, l10n);
+    }
     return SetupCheckRow(
       check: check,
       title: setupCheckTitle(l10n, SetupCheckKind.daemon),
@@ -112,6 +125,65 @@ class DaemonCheck extends StatelessWidget {
               child: Text(l10n.setupRetry),
             )
           : null,
+    );
+  }
+
+  /// The step while the service is only not running: what the one button
+  /// does, the button, and after a failed start its reason.
+  Widget _startable(HTokens tokens, AppLocalizations l10n) {
+    final Diagnostic? failure = start.failure;
+    final String? tried = attempts > 0
+        ? l10n.setupDaemonAttempts(attempts)
+        : null;
+    return SetupCheckRow(
+      check: check,
+      title: setupCheckTitle(l10n, SetupCheckKind.daemon),
+      // Während des Starts blockiert nichts: Der Schritt ist unterwegs.
+      view: start.running
+          ? SetupStepView(
+              open: true,
+              current: view.current,
+              calm: l10n.serviceStateStarting,
+            )
+          : view,
+      about: true,
+      body: failure != null
+          ? ServiceStartFailure(
+              failure: failure,
+              also: <String>[
+                if (check.diagnostic case final Diagnostic down
+                    when down.why != failure.why)
+                  down.why,
+                ?tried,
+              ],
+            )
+          : Text(
+              l10n.serviceStartExplain,
+              key: const Key('setup-service-explain'),
+              style: tokens.typography.ui13.tinted(tokens.colors.fg1),
+            ),
+      actions: <Widget>[
+        HButton(
+          key: const Key('setup-service-start'),
+          variant: HButtonVariant.primary,
+          size: HButtonSize.md,
+          autofocus: view.current,
+          onPressed: start.running ? null : onStart,
+          child: Text(
+            start.running
+                ? l10n.serviceStarting
+                : failure == null
+                ? l10n.serviceStart
+                : l10n.serviceStartAgain,
+          ),
+        ),
+      ],
+      // Nach einem gescheiterten Start gibt es nur ein "Details", das der
+      // Meldung; es trägt dann auch, wo der Dienst gesucht wurde.
+      showDiagnostic: false,
+      foldDiagnostic: failure == null,
+      foldedLine: tried,
+      foldedAction: const ServiceStartCommand(),
     );
   }
 }

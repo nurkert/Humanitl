@@ -64,6 +64,8 @@ class OnboardingFlow extends StatelessWidget {
     OnboardingStep.welcome => WelcomeScreen(
       callbacks: callbacks,
       busy: view.busy,
+      serviceStart: view.serviceStart,
+      waiting: view.waiting,
     ),
     OnboardingStep.isolation => IsolationScreen(
       isolation: view.isolation,

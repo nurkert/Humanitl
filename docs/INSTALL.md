@@ -272,7 +272,7 @@ how to [link it](guides/install.md#install-on-macos).
 
 | Task | On macOS |
 |---|---|
-| Install | Drag `Humanitl.app` from the disk image into Applications, allow the first start, then "Install and start" on the setup screen, or `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl daemon install`. This writes the launchd agent `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`. |
+| Install | Drag `Humanitl.app` from the disk image into Applications, allow the first start, then "Set up" in the welcome of the app, or `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl daemon install`. This writes the launchd agent `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`. |
 | Update | Replace `Humanitl.app` in Applications with the new version, then `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl daemon restart`. There is no package manager and no `apt upgrade`; the agent keeps pointing at the same path. |
 | Check | `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl doctor`. The [lines on macOS](cli.md#the-lines-on-macos) say what it measures there. |
 | Log | `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl daemon logs`, which reads `~/Library/Logs/Humanitl/humanitld.log`. |

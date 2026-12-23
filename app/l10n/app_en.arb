@@ -80,8 +80,6 @@
   "@setupConnecting": {"description": "Splash line while GetInfo is in flight."},
   "setupRetry": "Reconnect",
   "@setupRetry": {"description": "Button on the setup screen that tries the connection again."},
-  "setupHint": "Start the background service, then reconnect. The connection is checked every few seconds while the app runs.",
-  "@setupHint": {"description": "Explanation below the diagnostic card."},
   "setupDaemonMissingTitle": "Background service not reachable",
   "@setupDaemonMissingTitle": {"description": "Title for DAEMON_001."},
   "setupDaemonMissingWhy": "Nothing answers on the socket of the background service. The socket path and the transport error are in the detail line.",
@@ -94,8 +92,6 @@
   "@setupTokenInvalidTitle": {"description": "Title for IPC_001."},
   "setupTokenInvalidWhy": "The token in the runtime directory does not match the running background service. Was the background service restarted? Reconnect reads the token again.",
   "@setupTokenInvalidWhy": {"description": "Explanation for IPC_001."},
-  "setupDiagnosticDetail": "Detail",
-  "@setupDiagnosticDetail": {"description": "Label above the technical detail line of a diagnostic."},
   "setupFixCopyCommand": "Copy command",
   "@setupFixCopyCommand": {"description": "Fix button: copies a shell command to the clipboard."},
   "setupFixCopied": "Copied",
@@ -118,8 +114,6 @@
   "@setupFixAddRule": {"description": "Fix button: add the proposed rule."},
   "setupFixRemountReadOnly": "Remount read-only",
   "@setupFixRemountReadOnly": {"description": "Fix button: remount a path read-only."},
-  "setupDocsLink": "Documentation",
-  "@setupDocsLink": {"description": "Link to the documentation anchor of a diagnostic."},
 
   "diagSeverityInfo": "Info",
   "@diagSeverityInfo": {"description": "Severity label."},
@@ -1577,7 +1571,7 @@
 
   "shellNavSetup": "Setup",
   "@shellNavSetup": {"description": "Sixth entry of the icon rail (Ctrl+6): the four checks that come before an agent starts (HUM-044)."},
-  "setupIntro": "Every line below is the background service''s answer about this machine, not a guess.",
+  "setupIntro": "Four things have to be ready before a session.",
   "@setupIntro": {"description": "The sentence under the title of the setup screen. It says where the verdicts come from, because the whole screen is a claim about somebody's machine (ADR-018)."},
   "setupCheckDaemon": "Background service",
   "@setupCheckDaemon": {"description": "Heading of the first setup row: does humanitld answer on its socket?"},
@@ -1593,7 +1587,7 @@
   "@setupStateOk": {"description": "The word next to the mark of a row that was measured and is in order."},
   "setupStateWarn": "worth knowing",
   "@setupStateWarn": {"description": "The word next to the mark of a row that was measured and is not quite right. The start may still happen."},
-  "setupStateUnmeasured": "not measured",
+  "setupStateUnmeasured": "not checked yet",
   "@setupStateUnmeasured": {"description": "The word next to the mark of a row nobody could look at, or nobody asked about. Its own word, never the one for ok: a check that could not run is not a passing check (CONVENTIONS 4.13)."},
   "setupStateFailed": "blocks the start",
   "@setupStateFailed": {"description": "The word next to the mark of a row that was measured and forbids a start. It names the consequence rather than the severity, because the consequence is what the person acts on."},
@@ -3191,12 +3185,8 @@
   "@diagAGENT006Why": {"description": "Generic cause of AGENT_006. Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own (HUM-052)."},
   "setupTitleReady": "Humanitl is ready",
   "@setupTitleReady": {"description": "Heading of the setup screen once all four steps are green (HUM-287)."},
-  "setupProgress": "{ready} of {total} steps ready.",
+  "setupProgress": "{ready} of {total} ready.",
   "@setupProgress": {"description": "First sentence under the setup heading: how many of the steps are green (HUM-287).", "placeholders": {"ready": {"type": "int"}, "total": {"type": "int"}}},
-  "setupStepDetails": "Details",
-  "@setupStepDetails": {"description": "Button on the one line of a collapsed setup step: opens the step (HUM-287)."},
-  "setupStepHide": "Hide",
-  "@setupStepHide": {"description": "Button of an opened setup step that does not need the person: folds it back to one line (HUM-287)."},
   "setupStepNext": "Next: {step}",
   "@setupStepNext": {"description": "Beside the primary action of the open setup step: the step that comes after it (HUM-287).", "placeholders": {"step": {"type": "String"}}},
   "setupStepNextStart": "Next: start a session",
@@ -5668,5 +5658,69 @@
   "onboardingSignInInterrupted": "The sign-in was interrupted. Start a new one; it shows a new sign-in page.",
   "@onboardingSignInInterrupted": {"description": "Reason under an agent of the install screen (GitHub #274) whose sign-in run the background service lost, for example in a restart."},
   "onboardingContinueInstalling": "Continue installing",
-  "@onboardingContinueInstalling": {"description": "Button of the install screen (GitHub #274) after the app was opened again beside a running install: the installs and sign-ins still waiting start only on this click."}
+  "@onboardingContinueInstalling": {"description": "Button of the install screen (GitHub #274) after the app was opened again beside a running install: the installs and sign-ins still waiting start only on this click."},
+  "serviceStartExplain": "Sets up the background service and starts it.",
+  "@serviceStartExplain": {
+    "description": "Line over the two actions of the welcome and beside the start button of the setup overview (GitHub #317): what a click does first."
+  },
+  "serviceStart": "Start",
+  "@serviceStart": {
+    "description": "Button that starts the background service (GitHub #317)."
+  },
+  "serviceStarting": "Starting…",
+  "@serviceStarting": {
+    "description": "The same button while the background service starts."
+  },
+  "serviceStartAgain": "Try again",
+  "@serviceStartAgain": {
+    "description": "The same button after a failed start."
+  },
+  "serviceStartFailed": "The background service did not start.",
+  "@serviceStartFailed": {
+    "description": "A failed start of the background service (GitHub #317)."
+  },
+  "setupAboutDaemon": "It runs the sandbox and holds requests for you.",
+  "@setupAboutDaemon": {
+    "description": "What the step Background service is for."
+  },
+  "setupAboutLlm": "The model your agent works with.",
+  "@setupAboutLlm": {
+    "description": "What the step Your model server is for."
+  },
+  "setupAboutProject": "The one folder your agent may work in.",
+  "@setupAboutProject": {
+    "description": "What the step Project folder is for."
+  },
+  "setupAboutSandbox": "Whether this computer can isolate the agent.",
+  "@setupAboutSandbox": {
+    "description": "What the step Sandbox check is for."
+  },
+  "setupStateAfterService": "Checked once the service runs",
+  "@setupStateAfterService": {
+    "description": "State of a setup step while the background service does not run."
+  },
+  "setupStateAtStart": "You choose it when you start",
+  "@setupStateAtStart": {
+    "description": "State of the project folder step in the overview while none is chosen."
+  },
+  "setupLeave": "Go to the start window",
+  "@setupLeave": {
+    "description": "Quiet button of the setup overview while a step holds it (GitHub #317)."
+  },
+  "serviceStateStarting": "is starting",
+  "@serviceStateStarting": {"description": "State word of the step Background service from the click on Start until the service answers (GitHub #317)."},
+  "serviceStartReason": "{title}.",
+  "@serviceStartReason": {"description": "Why the start of the background service failed: the title of the finding as a sentence.", "placeholders": {"title": {"type": "String"}}},
+  "serviceStartReasonSetup": "The program that sets it up is missing or ended with an error.",
+  "@serviceStartReasonSetup": {"description": "Why the start of the background service failed: humanitl daemon install could not run or did not finish."},
+  "serviceStartReasonSilent": "It was started but does not answer.",
+  "@serviceStartReasonSilent": {"description": "Why the start of the background service failed: the command finished, and nothing answered in time."},
+  "serviceStartNextCommand": "Run the command in the details, then try again.",
+  "@serviceStartNextCommand": {"description": "The next step after a failed start whose finding names a command."},
+  "serviceStartNextPage": "Open the page in the details, then try again.",
+  "@serviceStartNextPage": {"description": "The next step after a failed start whose finding names a page."},
+  "serviceStartNextAgain": "Try again, or run the command in the details.",
+  "@serviceStartNextAgain": {"description": "The next step after a failed start whose finding names no step of its own."},
+  "serviceStartCommand": "The command for this, if you prefer a terminal:",
+  "@serviceStartCommand": {"description": "Line in the details over the command humanitl daemon install, which the button runs (GitHub #317)."}
 }

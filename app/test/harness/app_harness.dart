@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/app.dart';
 import 'package:humanitl/core/ipc/daemon_client.dart';
 import 'package:humanitl/core/ipc/client_providers.dart';
+import 'package:humanitl/core/ui/details_disclosure.dart';
 import 'package:humanitl/features/shell/providers/connection.dart';
 
 import 'session_view.dart';
@@ -87,3 +88,24 @@ Future<void> openSetupStep(WidgetTester tester, String kind) async {
   await tester.tap(toggle);
   await tester.pump();
 }
+
+/// Opens "Details" of every finding of the setup on the screen, the way a
+/// person would who wants its code (GitHub #317).
+Future<void> openFindings(WidgetTester tester) async {
+  final Finder closed = find.byWidgetPredicate(
+    (Widget w) =>
+        w is DetailsToggle &&
+        !w.open &&
+        w.keyPrefix.startsWith('setup-finding'),
+  );
+  while (closed.evaluate().isNotEmpty) {
+    final Finder toggle = closed.first;
+    await tester.ensureVisible(toggle);
+    await tester.pump();
+    await tester.tap(toggle);
+    await tester.pump();
+  }
+}
+
+/// The line of the opened details that names [code].
+Finder codeLine(String code) => find.textContaining('$code · ');

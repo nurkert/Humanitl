@@ -165,10 +165,11 @@ void main() {
     // Nicht „ok": Die Zeile sperrt den Start, bevor jemand ihn versucht.
     expect(stateOf(tester, SetupCheckKind.project), 'blocks the start');
     expect(startEnabled(tester), isFalse);
+    await openFindings(tester);
     expect(
       find.descendant(
         of: find.byType(SetupScreen),
-        matching: find.text(DiagnosticCodes.workDirRefused),
+        matching: codeLine(DiagnosticCodes.workDirRefused),
       ),
       findsOneWidget,
     );
@@ -281,10 +282,11 @@ void main() {
     expect(client.stored, isEmpty, reason: 'the refused folder is not stored');
     expect(client.sandbox.workDirHost, project);
     expect(stateOf(tester, SetupCheckKind.project), 'blocks the start');
+    await openFindings(tester);
     expect(
       find.descendant(
         of: find.byType(SetupScreen),
-        matching: find.text(DiagnosticCodes.workDirRefused),
+        matching: codeLine(DiagnosticCodes.workDirRefused),
       ),
       findsOneWidget,
     );

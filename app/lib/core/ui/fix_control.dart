@@ -457,6 +457,7 @@ class FixControl extends ConsumerStatefulWidget {
     this.primary = false,
     this.wrapText = false,
     this.reflow = false,
+    this.subject,
     super.key,
   });
 
@@ -558,6 +559,10 @@ class FixControl extends ConsumerStatefulWidget {
   /// the isolation levels: there the button alone takes most of the line,
   /// and the command beside it would shrink to a column of single letters.
   final bool reflow;
+
+  /// What a command or link to copy belongs to, for the name of its button
+  /// where several stand on one screen (GitHub #317).
+  final String? subject;
 
   @override
   ConsumerState<FixControl> createState() => _FixControlState();
@@ -771,6 +776,10 @@ class _FixControlState extends ConsumerState<FixControl> {
   }) {
     final Widget button = HButton(
       key: widget.copyKey ?? const Key('setup-fix-copy'),
+      semanticsLabel: switch (widget.subject) {
+        final String subject => context.l10n.controlFor(label, subject),
+        null => null,
+      },
       onPressed: () => _copy(text),
       child: Text(label),
     );

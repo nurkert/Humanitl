@@ -15,6 +15,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../../core/domain/domain.dart';
+import '../../core/ui/service_start.dart';
 
 /// The five screens, in the order the flow walks them.
 enum OnboardingStep {
@@ -440,6 +441,7 @@ final class OnboardingView {
     this.busy = false,
     this.waiting = false,
     this.updates,
+    this.serviceStart,
   }) : agents = List<OnboardingAgent>.unmodifiable(agents);
 
   /// The screen to show.
@@ -471,6 +473,10 @@ final class OnboardingView {
   /// True while the background service has not answered for a while; the
   /// screen stays and says so in one quiet line (GitHub #274).
   final bool waiting;
+
+  /// How far the start of the background service is, on a welcome that
+  /// stands before it runs (GitHub #317); null once it does.
+  final ServiceStart? serviceStart;
 
   /// The question about agent updates (GitHub #223); null when the
   /// background service does not answer it (before contract 1.73).
@@ -557,7 +563,8 @@ final class OnboardingView {
       other.refusal == refusal &&
       other.busy == busy &&
       other.waiting == waiting &&
-      other.updates == updates;
+      other.updates == updates &&
+      other.serviceStart == serviceStart;
 
   @override
   int get hashCode => Object.hash(
@@ -568,5 +575,6 @@ final class OnboardingView {
     busy,
     waiting,
     updates,
+    serviceStart,
   );
 }

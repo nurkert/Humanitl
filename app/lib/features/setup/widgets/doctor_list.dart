@@ -150,6 +150,7 @@ class _DoctorRow extends StatelessWidget {
               child: FixControl(
                 fix: diagnostic?.fix,
                 copyKey: Key('doctor-fix-${check.id}'),
+                subject: titleOf(l10n, check.id),
               ),
             ),
         ],

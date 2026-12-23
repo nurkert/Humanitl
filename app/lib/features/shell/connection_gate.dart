@@ -49,9 +49,9 @@ import '../start/start_screen.dart';
 import '../tray/providers/attention.dart';
 import 'providers/connection.dart';
 import 'shell_screen.dart';
+import 'widgets/cold_start.dart';
 import 'widgets/daemon_restart_control.dart';
 import 'widgets/frozen_banner.dart';
-import 'widgets/setup_host.dart';
 import 'widgets/splash.dart';
 import 'widgets/tray_host.dart';
 import 'widgets/window_frame.dart';
@@ -79,73 +79,62 @@ class ConnectionGate extends ConsumerWidget {
       // jeder Abschnitt waere eine Fehlerkarte. Die erste Zeile traegt dann
       // den Befund mit seinem Vorschlag, und der Rest der Liste sagt, dass
       // nichts davon gemessen werden konnte.
-      ConnectionFailed() => const WindowFramed(child: SetupHost()),
+      ConnectionFailed(:final Diagnostic diagnostic) => _window(
+        ref,
+        child: ColdStart(diagnostic: diagnostic),
+      ),
       // Ohne Sitzungsansicht das Startfenster (HUM-537): Kein Weg der App
       // öffnet eine Sitzung ohne Projekt, und `sandbox.work_dir` ist kein
       // stilles aktuelles Projekt.
       ConnectionFrozen(:final info) ||
-      ConnectionConnected(:final info) when !inSession => WindowFramed(
-        // Im Erstlauf führt `Tab` nur durch dessen Schritte, und das
-        // Schließen fragt einmal, solange er installiert (GitHub #274).
-        inTabOrder: !ref.watch(onboardingShownProvider),
-        asksFirst: () => ref.read(onboardingShownProvider)
-            ? ref.read(onboardingControllerProvider.notifier).askBeforeClose()
-            : ref.read(queueCloseQuestionProvider.notifier).ask(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            // Dasselbe Banner wie in der Shell (#149): Erst „verbinde
-            // neu" in der Frist, dann der Befund mit seinem Knopf.
-            if (status case ConnectionFrozen(
-              :final Diagnostic diagnostic,
-              :final bool settling,
-            ))
-              FrozenBanner(
-                diagnostic: diagnostic,
-                settling: settling,
-                consequence: context.l10n.startFrozenConsequence,
-                onReconnect: ref.read(connectionStateProvider.notifier).retry,
-              ),
-            // Der Schlüssel hält das Startfenster samt gewähltem Reiter
-            // über das Kommen und Gehen des Banners hinweg.
-            Expanded(
-              key: const Key('start-window'),
-              // Der Erstlauf malt seine Leiste hinter der Titelleiste weiter
-              // (GitHub #274), außer das Banner steht dazwischen.
-              // Auf einem frischen Rechner steht an seiner Stelle der
-              // Erstlauf (GitHub #234); was gilt, sagt der Dienst.
-              child: WindowBarAbove(
-                height: status is ConnectionFrozen ? 0 : HSize.headerBar,
-                child: OnboardingGate(
-                  onCloseWindow: () =>
-                      unawaited(ref.read(desktopPortsProvider).window.close()),
-                  child: StartScreen(
-                    cloudConfirm:
-                        (
-                          CloudInference cloud,
-                          VoidCallback onCancel,
-                          VoidCallback onConfirm,
-                        ) => CloudConfirmDialog(
-                          cloud: cloud,
-                          onCancel: onCancel,
-                          onConfirm: onConfirm,
-                        ),
-                    settings: SettingsTab(
-                      // Eingefroren lesbar, aber ohne Schreiben, ohne
-                      // Wiederholung und ohne Neustart (#149).
-                      readOnly: status is ConnectionFrozen,
-                      daemonRestart: DaemonRestartControl(
-                        daemonMinor: info.protoMinor,
-                        size: HButtonSize.sm,
-                        label: context.l10n.settingsRestartButton,
+      ConnectionConnected(:final info) when !inSession => _window(
+        ref,
+        banner: switch (status) {
+          // Dasselbe Banner wie in der Shell (#149): Erst „verbinde
+          // neu" in der Frist, dann der Befund mit seinem Knopf.
+          ConnectionFrozen(
+            :final Diagnostic diagnostic,
+            :final bool settling,
+          ) =>
+            FrozenBanner(
+              diagnostic: diagnostic,
+              settling: settling,
+              consequence: context.l10n.startFrozenConsequence,
+              onReconnect: ref.read(connectionStateProvider.notifier).retry,
+            ),
+          _ => null,
+        },
+        // Die Übersicht bleibt, bis ihre Schritte geprüft sind (GitHub
+        // #317). Sonst auf einem frischen Rechner der Erstlauf (GitHub
+        // #234); was gilt, sagt der Dienst.
+        child: ref.watch(overviewShownProvider)
+            ? const SetupOverview(key: setupOverviewKey)
+            : OnboardingGate(
+                onCloseWindow: () =>
+                    unawaited(ref.read(desktopPortsProvider).window.close()),
+                child: StartScreen(
+                  cloudConfirm:
+                      (
+                        CloudInference cloud,
+                        VoidCallback onCancel,
+                        VoidCallback onConfirm,
+                      ) => CloudConfirmDialog(
+                        cloud: cloud,
+                        onCancel: onCancel,
+                        onConfirm: onConfirm,
                       ),
+                  settings: SettingsTab(
+                    // Eingefroren lesbar, aber ohne Schreiben, ohne
+                    // Wiederholung und ohne Neustart (#149).
+                    readOnly: status is ConnectionFrozen,
+                    daemonRestart: DaemonRestartControl(
+                      daemonMinor: info.protoMinor,
+                      size: HButtonSize.sm,
+                      label: context.l10n.settingsRestartButton,
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
-        ),
       ),
       // Eine Verbindung, die stand und brach: Die Shell bleibt stehen, mit
       // dem letzten `GetInfo` in der Statuszeile, und das Banner darin sagt,
@@ -170,6 +159,42 @@ class ConnectionGate extends ConsumerWidget {
               onClose: () =>
                   unawaited(ref.read(desktopPortsProvider).window.close()),
             ),
+        ],
+      ),
+    );
+  }
+
+  /// The window without the shell: the title bar, [banner] and [child],
+  /// which keeps its place while the banner comes and goes.
+  static Widget _window(
+    WidgetRef ref, {
+    required Widget child,
+    Widget? banner,
+  }) {
+    // In Erstlauf und Übersicht führt `Tab` nur durch deren Schritte, und das
+    // Schließen fragt einmal, solange der Erstlauf installiert (GitHub #274).
+    final bool guided =
+        ref.watch(onboardingShownProvider) ||
+        ref.watch(overviewShownProvider) ||
+        ref.watch(connectionStateProvider) is ConnectionFailed;
+    return WindowFramed(
+      inTabOrder: !guided,
+      asksFirst: () => ref.read(onboardingShownProvider)
+          ? ref.read(onboardingControllerProvider.notifier).askBeforeClose()
+          : ref.read(queueCloseQuestionProvider.notifier).ask(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ?banner,
+          Expanded(
+            key: const Key('start-window'),
+            // Die Leiste der Bühne malt hinter der Titelleiste weiter
+            // (GitHub #274), außer das Banner steht dazwischen.
+            child: WindowBarAbove(
+              height: banner == null ? HSize.headerBar : 0,
+              child: child,
+            ),
+          ),
         ],
       ),
     );

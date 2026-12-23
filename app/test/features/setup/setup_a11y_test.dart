@@ -81,7 +81,10 @@ void main() {
   ) async {
     // Ein Control, das aus ist, sagt auf sich selbst warum (`docs/UX.md` 5.3).
     // Ohne diesen Satz waere der graue Knopf die ganze Auskunft.
-    await pumpApp(tester, client: FakeDaemonClient.unavailable());
+    // Die Vorgabe des Fakes: eine Maschine, die niemand gemessen hat.
+    await pumpApp(tester, client: FakeDaemonClient());
+    await pressCtrl(tester, LogicalKeyboardKey.digit6);
+    await tester.pump();
 
     final HButton start = tester.widget<HButton>(
       find.byKey(const Key('setup-start')),
@@ -91,7 +94,7 @@ void main() {
         .widget<Text>(find.byKey(const Key('setup-start-reason')))
         .data!;
     expect(reason, isNotEmpty);
-    expect(reason, contains('Background service'));
+    expect(reason, contains('Your model server'));
   });
 
   testWidgets('no row overflows, at normal size and at double', (

@@ -110,7 +110,7 @@ void main() {
     await openSetup(tester, client);
 
     // Vor der Bitte: nichts gemessen, und nichts angesprochen.
-    expect(llmState(tester), 'not measured');
+    expect(llmState(tester), 'not checked yet');
     expect(client.probedEndpoints, isEmpty);
 
     // Tippen ist keine Bitte. Das ist die Zusage, die diese Zeile traegt:
@@ -136,14 +136,16 @@ void main() {
     await type(tester, 'http://api.example.com:11434');
     await probe(tester);
     expect(llmState(tester), 'worth knowing');
-    expect(find.text('LLM_006'), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine('LLM_006'), findsOneWidget);
 
     // `LLM_007`: was keine URL ist, beantwortet der Daemon nicht mit einer
     // erfundenen Modellliste.
     await type(tester, 'not-a-url');
     await probe(tester);
     expect(llmState(tester), 'blocks the start');
-    expect(find.text('LLM_007'), findsOneWidget);
+    await openFindings(tester);
+    expect(codeLine('LLM_007'), findsOneWidget);
     expect(find.byKey(const Key('setup-llm-models')), findsNothing);
   });
 
@@ -218,7 +220,7 @@ void main() {
     // Wer weitertippt, bekommt das alte Ergebnis nicht als Aussage ueber die
     // neue Adresse.
     await type(tester, 'http://192.168.1.11:11434');
-    expect(llmState(tester), 'not measured');
+    expect(llmState(tester), 'not checked yet');
     expect(find.byKey(const Key('setup-llm-models')), findsNothing);
   });
 
@@ -237,7 +239,8 @@ void main() {
     // Die Zeile ist fertig, nicht am Fragen.
     expect(llmState(tester), isNot('checking'));
     expect(llmState(tester), 'blocks the start');
-    expect(find.text(DiagnosticCodes.daemonUnreachable), findsWidgets);
+    await openFindings(tester);
+    expect(codeLine(DiagnosticCodes.daemonUnreachable), findsWidgets);
 
     // Und die Zeile ist wieder bedienbar: Feld und Knopf haengen an `busy`.
     expect(
@@ -278,7 +281,8 @@ void main() {
     await probe(tester);
 
     expect(llmState(tester), 'blocks the start');
-    expect(find.text('LLM_001'), findsWidgets);
+    await openFindings(tester);
+    expect(codeLine('LLM_001'), findsWidgets);
     expect(
       find.text('curl -sS http://10.255.255.1:1/api/tags'),
       findsOneWidget,

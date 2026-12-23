@@ -271,6 +271,21 @@ class SetupState {
         check.state == SetupCheckState.checking,
   );
 
+  /// True while [check] keeps a session from starting, as the overview of a
+  /// cold start counts it (GitHub #317). A folder nobody chose yet does not:
+  /// the start window asks for the project of every session.
+  static bool holds(SetupCheck check) =>
+      (check.state == SetupCheckState.failed && !isOpenChoice(check)) ||
+      check.state == SetupCheckState.checking;
+
+  /// Whether [check] only says that no project folder is chosen.
+  static bool isOpenChoice(SetupCheck check) =>
+      check.kind == SetupCheckKind.project &&
+      check.diagnostic?.code == DiagnosticCodes.noProjectFolder;
+
+  /// Whether any row [holds]. A model server nobody asked does not.
+  bool get holdsStart => checks.any(holds);
+
   /// The worst state among the rows.
   SetupCheckState get worst {
     SetupCheckState worst = SetupCheckState.ok;

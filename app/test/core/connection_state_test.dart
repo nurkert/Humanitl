@@ -144,6 +144,7 @@ void main() {
     expect(find.byType(SetupScreen), findsOneWidget);
     expect(find.byType(ShellScreen), findsNothing);
     expect(cardWith(DiagnosticCodes.protoIncompatible), findsOneWidget);
+    await openFindings(tester);
     // Beide Fassungen stehen da, und die Abhilfe ist die Seite mit dem Paar.
     expect(find.textContaining('proto 2.0'), findsOneWidget);
     expect(find.textContaining('this app speaks 1.'), findsOneWidget);

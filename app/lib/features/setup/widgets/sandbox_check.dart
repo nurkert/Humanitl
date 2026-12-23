@@ -95,17 +95,13 @@ class SandboxCheck extends StatelessWidget {
       check: check,
       title: setupCheckTitle(l10n, SetupCheckKind.sandbox),
       view: view,
-      last: true,
       // Grün sagt die eine Zeile, wie viele Zeilen hinter ihr stehen; sonst
       // steht dort die Zeile des Doctors, die den Schritt entschieden hat.
       summary: check.isGreen && shown.isNotEmpty
           ? l10n.setupDoctorLines(shown.length)
           : null,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (check.detail.isNotEmpty || shown.isEmpty)
-            Text(
+      body: check.detail.isNotEmpty || shown.isEmpty
+          ? Text(
               check.detail.isEmpty
                   ? setupNoEvidence(l10n, check.state)
                   : check.detail,
@@ -113,7 +109,12 @@ class SandboxCheck extends StatelessWidget {
               style: tokens.typography.mono12.tinted(tokens.colors.fg1),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-            ),
+            )
+          : const SizedBox.shrink(),
+      // Der Befund mit seiner Abhilfe steht zuerst, die Zeilen dahinter.
+      below: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
           if (shown.isNotEmpty)
             HCollapsible(
               title: l10n.setupDoctorLines(shown.length),

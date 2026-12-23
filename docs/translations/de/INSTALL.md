@@ -263,7 +263,7 @@ Anleitung zeigt, wie du sie [verlinkst](guides/install.md#install-on-macos).
 
 | Aufgabe | Unter macOS |
 |---|---|
-| Installieren | `Humanitl.app` aus dem Disk-Image in Programme ziehen, den ersten Start erlauben, dann „Installieren und starten" im Einrichtungsschirm oder `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl daemon install`. Das schreibt den launchd-Agenten `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`. |
+| Installieren | `Humanitl.app` aus dem Disk-Image in Programme ziehen, den ersten Start erlauben, dann „Einrichten" in der Begrüßung der App oder `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl daemon install`. Das schreibt den launchd-Agenten `~/Library/LaunchAgents/dev.humanitl.humanitld.plist`. |
 | Aktualisieren | `Humanitl.app` in Programme durch die neue Fassung ersetzen, dann `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl daemon restart`. Es gibt keinen Paketmanager und kein `apt upgrade`; der Agent zeigt weiter auf denselben Pfad. |
 | Prüfen | `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl doctor`. Die [Zeilen unter macOS](cli.md#the-lines-on-macos) sagen, was dort gemessen wird. |
 | Protokoll | `/Applications/Humanitl.app/Contents/MacOS/bin/humanitl daemon logs`, das `~/Library/Logs/Humanitl/humanitld.log` liest. |

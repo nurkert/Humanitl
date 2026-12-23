@@ -94,10 +94,10 @@ String? headlineOf(WidgetTester tester, SetupCheckKind kind) {
       : tester.widget<Text>(headline).data;
 }
 
-/// Der Text [text] im offenen Schritt [kind].
+/// Die Zeile mit dem Code [text] in den Details des offenen Schritts [kind].
 Finder inStep(SetupCheckKind kind, String text) => find.descendant(
   of: find.byKey(Key('setup-open-${kind.name}')),
-  matching: find.text(text),
+  matching: codeLine(text),
 );
 
 /// Baut die App über [client], öffnet das Setup und lässt die Antworten
@@ -110,6 +110,7 @@ Future<void> openSetup(WidgetTester tester, PlanRefusingClient client) async {
   }
   await openSetupStep(tester, SetupCheckKind.project.name);
   await openSetupStep(tester, SetupCheckKind.sandbox.name);
+  await openFindings(tester);
 }
 
 void main() {
@@ -167,7 +168,7 @@ void main() {
 
     expect(client.plans, before + 1);
     expect(stateOf(tester, SetupCheckKind.sandbox), 'ok');
-    expect(find.text('CONFIG_003'), findsNothing);
+    expect(codeLine('CONFIG_003'), findsNothing);
   });
 
   testWidgets('a finding about the folder still names the folder', (

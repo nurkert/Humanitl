@@ -53,6 +53,10 @@ Duration? connectionHeartbeat(Ref ref) => const Duration(seconds: 2);
 @Riverpod(keepAlive: true)
 Duration? connectionReconnect(Ref ref) => const Duration(seconds: 2);
 
+/// How long a service somebody just started may take until it answers
+/// (GitHub #317).
+const Duration serviceAnswerWithin = Duration(seconds: 10);
+
 /// How many failed attempts a connection that stood may take to come back
 /// before the window says that it is gone (HUM-385).
 ///

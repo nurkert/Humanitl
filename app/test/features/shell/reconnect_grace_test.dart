@@ -27,7 +27,7 @@ import 'package:humanitl/core/ipc/client_diagnostics.dart';
 import 'package:humanitl/core/ipc/connection.dart';
 import 'package:humanitl/core/ipc/daemon_client.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
-import 'package:humanitl/features/setup/widgets/setup_check_row.dart';
+import 'package:humanitl/core/ui/finding_details.dart';
 import 'package:humanitl/features/shell/shell_screen.dart';
 import 'package:humanitl/features/shell/widgets/frozen_banner.dart';
 
@@ -63,7 +63,7 @@ class RestartingClient extends FakeDaemonClient {
 
 /// Der Befund mit dem Code [code] in einem Schritt des Setups.
 Finder cardWith(String code) => find.byWidgetPredicate(
-  (Widget widget) => widget is SetupFinding && widget.diagnostic.code == code,
+  (Widget widget) => widget is FindingDetails && widget.diagnostic.code == code,
 );
 
 /// Der Zustand der Verbindung im Baum der App.
@@ -102,7 +102,7 @@ void expectReconnecting() {
   expect(find.byKey(const Key('shell-frozen-reconnect')), findsNothing);
   expect(find.byKey(const Key('setup-daemon-reconnecting')), findsOneWidget);
   expect(cardWith(DiagnosticCodes.daemonUnreachable), findsNothing);
-  expect(find.text('Install and start'), findsNothing);
+  expect(find.byKey(const Key('setup-service-start')), findsNothing);
   expect(find.text('The background service does not answer'), findsNothing);
 }
 
@@ -157,7 +157,7 @@ void main() {
     // Der dritte beendet sie: Der Befund steht mit seiner Abhilfe.
     await wait(tester, 2);
     expectFailure(DiagnosticCodes.daemonUnreachable);
-    expect(find.text('Install and start'), findsOneWidget);
+    expect(find.byKey(const Key('setup-service-start')), findsOneWidget);
     // Und er bleibt, auch über weitere Versuche.
     await wait(tester, 2);
     expectFailure(DiagnosticCodes.daemonUnreachable);
