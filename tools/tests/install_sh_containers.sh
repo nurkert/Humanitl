@@ -41,6 +41,10 @@
 # ebenfalls das Archiv, weil im Container kein AUR-Helfer liegt; openSUSE,
 # weil das .rpm dort noch nicht geprueft ist.
 #
+# Antwortet beim Vorbereiten ein Paketspiegel nicht, versucht es
+# tools/mirror-retry.sh begrenzt oft noch einmal (GitHub #338). Schritte von
+# install.sh und uninstall.sh laufen immer genau einmal.
+#
 # Umgebung:
 #   ENGINE          docker oder podman; ohne Angabe, was da ist
 #   INSTALL_ASSETS  Verzeichnis mit SHA256SUMS, .deb, .rpm und .tar.gz einer
@@ -116,17 +120,27 @@ fail() {
 }
 
 step "prepare the container"
+mirror=${MIRROR_RETRY:-/mirror-retry.sh}
 case $SYSTEM in
   debian | ubuntu | generic)
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
+    # Ohne Error-Mode=any endet `update` auch dann mit 0, wenn eine Quelle fehlt.
+    "$mirror" apt-get update -qq -o APT::Update::Error-Mode=any
     pkgs="curl ca-certificates"
     [ "$SYSTEM" = generic ] || pkgs="$pkgs sudo apt-utils gnupg"
     # shellcheck disable=SC2086
-    apt-get install -y -qq --no-install-recommends $pkgs > /dev/null
+    "$mirror" apt-get install -y -qq --no-install-recommends $pkgs > /dev/null
     ;;
-  fedora) dnf -y -q install sudo util-linux > /dev/null ;;
-  opensuse) zypper -n -q in curl tar gzip shadow util-linux > /dev/null ;;
+  fedora) "$mirror" dnf -y -q install sudo util-linux > /dev/null ;;
+  opensuse)
+    # Von sich aus wartet zypper laenger, als ein Versuch dauern darf. Die
+    # Datei ersetzt die des Abbilds, darum steht --no-recommends im Aufruf.
+    ZYPP_CONF=$(mktemp)
+    export ZYPP_CONF
+    printf '[main]\ndownload.transfer_timeout = 60\n' > "$ZYPP_CONF"
+    "$mirror" zypper -n -q in --no-recommends curl tar gzip shadow util-linux > /dev/null
+    unset ZYPP_CONF
+    ;;
   arch) ;;
 esac
 useradd -m tester
@@ -309,25 +323,34 @@ echo "ok   $SYSTEM ($METHOD) uninstall"
 INNER
 
 fails=()
+silent=()
 for s in "${systems[@]}"; do
   echo "::group::install.sh and uninstall.sh on $s" 2> /dev/null || :
-  if "$engine" run --rm --pull=missing \
+  code=0
+  "$engine" run --rm --pull=missing \
     -e SYSTEM="$s" -e METHOD="${method[$s]}" -e VERSION="$version" \
     -v "$repo/install.sh:/src/install.sh:ro" \
     -v "$repo/uninstall.sh:/src/uninstall.sh:ro" \
     -v "$work/releases:/releases:ro" \
     -v "$work/inner.sh:/inner.sh:ro" \
-    "${image[$s]}" sh /inner.sh; then
+    -v "$repo/tools/mirror-retry.sh:/mirror-retry.sh:ro" \
+    "${image[$s]}" sh /inner.sh || code=$?
+  if [[ $code -eq 0 ]]; then
     echo "ok   $s"
   else
     echo "FAIL $s"
     fails+=("$s")
+    # 75 kommt nur aus tools/mirror-retry.sh.
+    if [[ $code -eq 75 ]]; then silent+=("$s"); fi
   fi
   echo "::endgroup::" 2> /dev/null || :
 done
 
 if [[ ${#fails[@]} -gt 0 ]]; then
   echo "install_sh_containers: red on ${fails[*]}"
+  if [[ ${#silent[@]} -gt 0 ]]; then
+    echo "install_sh_containers: preparing failed on ${silent[*]}; most likely the package mirror did not answer"
+  fi
   exit 1
 fi
 echo "install_sh_containers: green on ${systems[*]}"
