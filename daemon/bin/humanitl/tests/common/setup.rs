@@ -37,7 +37,15 @@ pub struct SetupTweaks {
     /// Die Konfiguration nennt noch die entfallene Isolationsstufe, bis ein
     /// `finish` mit gewählter Stufe kommt (GitHub #297).
     pub removed_level: bool,
-    /// Dasselbe aus der Umgebung des Dienstes: `finish` lehnt jede Wahl ab.
+    /// Diese Änderungen einer Konfiguration von `claude` warten; ein zweiter
+    /// Eintrag löst den ersten ab, sobald eine Zustimmung kommt.
+    pub waiting: Vec<v1::AgentMaintenance>,
+    /// `GetInfo` nennt diese Minor des Vertrags: ein älterer Dienst.
+    pub minor: Option<u32>,
+    /// Die gespeicherte Konfiguration jedes Agenten.
+    pub stored: Vec<v1::AgentConfigChange>,
+    /// Dasselbe wie `removed_level` aus der Umgebung des Dienstes: `finish`
+    /// lehnt jede Wahl ab.
     pub removed_by_environment: bool,
     /// Isoliert installiert, nicht angemeldet, mit einem hinterlegten
     /// Zugangsschlüssel (GitHub #320).
@@ -147,6 +155,9 @@ impl SetupState {
 
     /// Der Lauf von `agent` in der Wire-Form.
     fn maintenance(&self, agent: &str) -> Option<v1::AgentMaintenance> {
+        if let Some(waiting) = self.tweaks.waiting.first().filter(|_| agent == "claude") {
+            return Some(waiting.clone());
+        }
         let run = self.runs.get(agent)?;
         let failed = run.state == "failed";
         Some(v1::AgentMaintenance {
@@ -196,6 +207,7 @@ impl SetupState {
                 entry.source.clone_from(source);
             }
             entry.maintenance = self.maintenance(&entry.agent);
+            entry.config_files.clone_from(&self.tweaks.stored);
         }
     }
 
@@ -273,6 +285,47 @@ pub async fn agents(
                     .build(),
             );
         }
+        // Wie der Dienst: Eine Zustimmung gilt nur für das, was wartet. Ein
+        // zweiter Eintrag steht für einen Lauf, der endet, während die Frage
+        // steht.
+        Some(v1::agents_request::Op::ConfigAccept(wish)) => {
+            state.calls.push(format!(
+                "agents.config_accept {} {}",
+                wish.agent, wish.config_proposal
+            ));
+            if state.tweaks.waiting.len() > 1 {
+                state.tweaks.waiting.remove(0);
+            }
+            let waits = state.tweaks.waiting.first();
+            if waits.is_none_or(|run| {
+                run.config_proposal != wish.config_proposal
+                    || run
+                        .config_changes_omitted
+                        .is_some_and(|left| left.command_files > 0)
+                    || run
+                        .config_changes
+                        .iter()
+                        .any(|file| file.command_keys_omitted > 0)
+            }) {
+                return Err(
+                    Diagnostic::builder(codes::AGENT_019, humanitl_core::Severity::Error)
+                        .why("the waiting changes are not the ones that were shown".to_owned())
+                        .build(),
+                );
+            }
+            state.tweaks.waiting.clear();
+        }
+        // Der Lauf ist sofort vorbei, seine Änderungen warten.
+        Some(v1::agents_request::Op::Config(wish)) => {
+            state.calls.push(format!("agents.config {}", wish.agent));
+        }
+        Some(v1::agents_request::Op::ConfigDiscard(wish)) => {
+            state
+                .calls
+                .push(format!("agents.config_discard {}", wish.agent));
+            state.tweaks.waiting.clear();
+        }
+        Some(v1::agents_request::Op::ConfigShow(_)) | None => {}
         Some(other) => {
             state.calls.push(format!("agents.other {other:?}"));
             return Err(
@@ -281,7 +334,6 @@ pub async fn agents(
                     .build(),
             );
         }
-        None => {}
     }
     state.patch_agents(&mut status);
     Ok(status)

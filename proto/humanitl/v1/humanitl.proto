@@ -3027,6 +3027,11 @@ message AgentsRequest {
   // Ein Agent, fuer die Operationen um seine Konfiguration (HUM-520).
   message Agent {
     string agent = 1;
+    // Nur fuer `config_accept`: `AgentMaintenance.config_proposal` der Liste,
+    // die der Mensch gesehen hat (PROTO_MINOR 80). Fehlt sie oder warten
+    // inzwischen andere Aenderungen, uebernimmt der Daemon nichts und
+    // antwortet `AGENT_019`.
+    string config_proposal = 2;
   }
   // Eine Callback-URL, die der Mensch aus der Adresszeile des Browsers
   // eingefuegt hat (HUM-520). Der Daemon nimmt genau
@@ -3063,7 +3068,8 @@ message AgentsRequest {
     // `config_accept` oder `config_discard`. Die Version bleibt leer.
     Maintain config = 7;
     // Die wartende Konfiguration uebernehmen, nach der Bestaetigung des
-    // Menschen; ohne wartende Konfiguration `AGENT_019`.
+    // Menschen; ohne wartende Konfiguration und fuer andere Aenderungen als
+    // die in `config_proposal` genannten `AGENT_019`.
     Agent config_accept = 8;
     // Die wartende Konfiguration verwerfen; `config/` bleibt.
     Agent config_discard = 9;
@@ -3124,15 +3130,42 @@ message AgentConfigChange {
   string path = 1;
   // `added`, `changed` oder `removed`; fuer `config_show` immer `added`.
   string change = 2;
-  // Die geaenderten Schluessel einer JSON-Datei, mit Punkten: zuerst alle,
-  // die Befehle ausfuehren, dann hoechstens 50 weitere.
+  // Die geaenderten Schluessel einer JSON- oder TOML-Datei, mit Punkten, ein
+  // Name mit Punkt in Anfuehrungszeichen: zuerst die, die Befehle
+  // ausfuehren, dann hoechstens 50 weitere.
   repeated string keys = 3;
-  // Die davon, die Befehle ausfuehren (Angabe des Adapters, fuer Claude
-  // Code `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `env`); ein
-  // Client hebt sie hervor. Nie gekuerzt; sie stehen auch in `keys` vorn.
+  // Die davon, die Befehle ausfuehren, nach ihrem Namen: die Liste des
+  // Adapters (fuer Claude Code `hooks`, `apiKeyHelper`, `statusLine`,
+  // `mcpServers`, `env`) und Woerter wie `command` oder `plugin`; ein
+  // Client hebt sie hervor. Bis zu zwei Ebenen tiefer genannt
+  // (`mcp_servers.a.command`); sie stehen auch in `keys` vorn.
   repeated string command_keys = 4;
   // Wie viele andere geaenderte Schluessel `keys` auslaesst.
   uint32 keys_omitted = 5;
+  // Warum niemand in der Datei nach solchen Schluesseln gesucht hat:
+  // `unknown_format` (weder JSON noch TOML), `not_parsed` (nicht lesbar als
+  // das, was ihr Name sagt, etwa abgeschnitten) oder `not_read` (zu gross
+  // oder nicht zu oeffnen). Leer, wenn die Datei durchsucht ist. Ein Client
+  // sagt es bei der Datei, auch bei einem Wort, das er nicht kennt
+  // (PROTO_MINOR 80).
+  string unchecked = 6;
+  // Wie viele Schluessel, die Befehle ausfuehren, `command_keys` auslaesst,
+  // weil die Liste zu lang ist (PROTO_MINOR 80). Ein Client sagt es; fuer
+  // wartende Aenderungen lehnt der Daemon `config_accept` dann mit
+  // `AGENT_019` ab.
+  uint32 command_keys_omitted = 7;
+}
+
+// Die Dateien, die eine zu lange Liste auslaesst (PROTO_MINOR 80).
+message AgentConfigOmitted {
+  // Wie viele Dateien.
+  uint32 files = 1;
+  // Wie viele davon Schluessel haben, die Befehle ausfuehren.
+  uint32 command_files = 2;
+  // Wie viele solche Schluessel in diesen Dateien stehen.
+  uint32 command_keys = 3;
+  // Wie viele der Dateien niemand durchsucht hat.
+  uint32 unchecked = 4;
 }
 
 // Der letzte Wartungslauf eines Agenten in diesem Daemon (HUM-563).
@@ -3193,6 +3226,18 @@ message AgentMaintenance {
   // gelungenen Anmeldung und fuer jeden anderen Lauf. Nennt nur Grund,
   // naechsten Schritt und Zaehler, nie die Zeile und nie den Code.
   AgentSignInRejection sign_in_rejection = 13;
+  // Steht fuer genau die Aenderungen in `config_changes`, im Zustand
+  // `confirm` (PROTO_MINOR 80); geht mit `config_accept` zurueck. Leer von
+  // einem aelteren Daemon: Ein Client bietet die Uebernahme dann nicht an.
+  string config_proposal = 14;
+  // Der Ordner auf diesem Rechner, in dem die geaenderten Dateien warten,
+  // damit ein Mensch sie lesen kann (PROTO_MINOR 80).
+  string config_dir = 15;
+  // Was `config_changes` auslaesst, weil die Liste zu lang ist (PROTO_MINOR
+  // 80). Ein Client sagt es. Fehlt eine Datei mit Schluesseln, die Befehle
+  // ausfuehren (`command_files`), lehnt der Daemon `config_accept` mit
+  // `AGENT_019` ab.
+  AgentConfigOmitted config_changes_omitted = 16;
 }
 
 // Wie ein Agent einen eingefuegten Code ablehnte (GitHub #268).
@@ -3330,6 +3375,9 @@ message AgentDepot {
   // `agents.<id>.inference = "own"`. Nur die Einstellung; ob der Server
   // antwortet, fragt der Dienst dafuer nicht.
   bool uses_model_server = 28;
+  // Was `config_files` auslaesst, weil die Liste zu lang ist (PROTO_MINOR
+  // 80).
+  AgentConfigOmitted config_files_omitted = 29;
   // Ob eine Sitzung dieses Agenten beim eigenen Anbieter einen hinterlegten
   // Zugangsschluessel nutzt (GitHub #320, PROTO_MINOR 79), den eigenen des
   // Agenten oder den gemeinsamen. Auch dann fehlt keine Anmeldung. Nie

@@ -631,7 +631,7 @@ pub enum AgentsCmd {
         /// Take over the waiting changes of a configuration run.
         ///
         /// Take over the changes of a configuration run that waits for a
-        /// confirmation.
+        /// confirmation: lists them and asks; with `--yes` it does not ask.
         #[arg(long, conflicts_with = "discard")]
         accept: bool,
         /// Discard the waiting changes of a configuration run.

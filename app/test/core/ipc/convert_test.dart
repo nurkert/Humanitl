@@ -1101,6 +1101,64 @@ void main() {
     expect(old.signIn, isNull, reason: 'a daemon before 1.69');
   });
 
+  test('a file of a configuration run says why it was not searched', () {
+    AgentConfigChange of(pb.AgentConfigChange change) =>
+        (pb.AgentsStatus()
+              ..agents.add(
+                pb.AgentDepot(
+                  agent: 'codex',
+                  configFiles: <pb.AgentConfigChange>[change],
+                ),
+              ))
+            .toDomain()
+            .agents
+            .single
+            .configFiles
+            .single;
+    expect(
+      of(pb.AgentConfigChange(path: 'a.md', unchecked: 'unknown_format'))
+          .unchecked,
+      'unknown_format',
+    );
+    expect(of(pb.AgentConfigChange(path: 'a.json')).unchecked, isEmpty);
+    expect(
+      of(pb.AgentConfigChange(commandKeysOmitted: 3)).commandKeysOmitted,
+      3,
+    );
+  });
+
+  test('an acceptance carries the identifier of the changes shown', () {
+    final AgentMaintenance run = pb.AgentMaintenance(
+      state: 'confirm',
+      configProposal: 'abc',
+      configDir: '/made/up',
+      configChangesOmitted: pb.AgentConfigOmitted(
+        files: 4,
+        commandFiles: 1,
+        commandKeys: 3,
+        unchecked: 2,
+      ),
+    ).toDomain();
+    expect(run.configProposal, 'abc');
+    expect(run.configDir, '/made/up');
+    final AgentConfigOmitted omitted = run.configChangesOmitted;
+    expect(
+      <int>[
+        omitted.files,
+        omitted.commandFiles,
+        omitted.commandKeys,
+        omitted.unchecked,
+      ],
+      <int>[4, 1, 3, 2],
+    );
+    final pb.AgentsRequest request = AgentsOp.configAccept(
+      'claude',
+      run.configProposal,
+    ).toProto();
+    expect(request.configAccept.agent, 'claude');
+    expect(request.configAccept.configProposal, 'abc');
+  });
+
   // GitHub #312: the length of a hidden value travels beside it and never goes
   // back with an edit.
   test('a header carries the length of what is hidden in it, one way', () {

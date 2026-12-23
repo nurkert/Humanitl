@@ -145,9 +145,11 @@ final class AgentsOp {
   const AgentsOp.config(String agent)
     : this._(AgentsOpKind.config, agent: agent);
 
-  /// Take over the waiting configuration of [agent].
-  const AgentsOp.configAccept(String agent)
-    : this._(AgentsOpKind.configAccept, agent: agent);
+  /// Take over the waiting configuration of [agent]: the changes that
+  /// [proposal] stands for ([AgentMaintenance.configProposal] of the list
+  /// the person saw), and no others.
+  const AgentsOp.configAccept(String agent, String proposal)
+    : this._(AgentsOpKind.configAccept, agent: agent, value: proposal);
 
   /// Discard the waiting configuration of [agent].
   const AgentsOp.configDiscard(String agent)
@@ -607,6 +609,8 @@ final class AgentConfigChange {
     this.keys = const <String>[],
     this.commandKeys = const <String>[],
     this.keysOmitted = 0,
+    this.unchecked = '',
+    this.commandKeysOmitted = 0,
   });
 
   /// Relative to the configuration directory.
@@ -623,6 +627,41 @@ final class AgentConfigChange {
 
   /// How many further keys [keys] leaves out.
   final int keysOmitted;
+
+  /// Why nobody searched the file for keys that run commands:
+  /// `unknown_format`, `not_parsed` or `not_read`; empty for a searched file.
+  final String unchecked;
+
+  /// How many further keys that run commands [commandKeys] leaves out,
+  /// because the list is too long.
+  final int commandKeysOmitted;
+}
+
+/// The files a list that is too long leaves out, mirror of
+/// `AgentConfigOmitted`.
+final class AgentConfigOmitted {
+  /// Creates the counts.
+  const AgentConfigOmitted({
+    this.files = 0,
+    this.commandFiles = 0,
+    this.commandKeys = 0,
+    this.unchecked = 0,
+  });
+
+  /// Nothing left out.
+  static const AgentConfigOmitted none = AgentConfigOmitted();
+
+  /// How many files.
+  final int files;
+
+  /// How many of them hold keys that run commands.
+  final int commandFiles;
+
+  /// How many such keys those files hold.
+  final int commandKeys;
+
+  /// How many of the files nobody searched.
+  final int unchecked;
 }
 
 /// The last maintenance run of an agent, mirror of `AgentMaintenance`.
@@ -642,6 +681,9 @@ final class AgentMaintenance {
     this.deviceCode,
     this.step,
     this.signInRejection,
+    this.configProposal = '',
+    this.configDir = '',
+    this.configChangesOmitted = AgentConfigOmitted.none,
   });
 
   /// The sandbox of the run; empty when no run was needed.
@@ -692,8 +734,35 @@ final class AgentMaintenance {
   /// run and from a background service before protocol 1.75.
   final AgentSignInRejection? signInRejection;
 
+  /// Stands for exactly the changes in [configChanges]; goes back with
+  /// [AgentsOp.configAccept].
+  final String configProposal;
+
+  /// The directory on this computer where the changed files wait.
+  final String configDir;
+
+  /// The changed files [configChanges] leaves out, because the list is too
+  /// long. With one that holds keys that run commands the daemon refuses to
+  /// take the changes over ([configAcceptable]).
+  final AgentConfigOmitted configChangesOmitted;
+
   /// Whether the run goes on.
   bool get running => state == AgentRunState.running;
+
+  /// Whether a background service before protocol 1.80 sent the waiting
+  /// changes: it gives them no [configProposal] a consent could name.
+  bool get configOfEarlierDaemon =>
+      state == AgentRunState.confirm && configProposal.isEmpty;
+
+  /// Whether the waiting changes can be taken over. The daemon refuses a
+  /// list that lacks keys that run commands, with their file or in a listed
+  /// one.
+  bool get configAcceptable =>
+      configProposal.isNotEmpty &&
+      configChangesOmitted.commandFiles == 0 &&
+      configChanges.every(
+        (AgentConfigChange file) => file.commandKeysOmitted == 0,
+      );
 }
 
 /// One agent in the depot, mirror of `AgentDepot`.
@@ -715,6 +784,7 @@ final class AgentDepot {
     this.diagnostics = const <Diagnostic>[],
     this.maintenance,
     this.configFiles = const <AgentConfigChange>[],
+    this.configFilesOmitted = AgentConfigOmitted.none,
     this.versions = const <String>[],
     this.actions = AgentActions.none,
     this.credentialWriteback = true,
@@ -776,6 +846,9 @@ final class AgentDepot {
 
   /// The files of `config/`, only in the answer to `config_show`.
   final List<AgentConfigChange> configFiles;
+
+  /// The files [configFiles] leaves out, because the list is too long.
+  final AgentConfigOmitted configFilesOmitted;
 
   /// The versions the depot holds, newest first.
   final List<String> versions;

@@ -410,19 +410,44 @@ void main() {
           keys: <String>['hooks', 'theme'],
           commandKeys: <String>['hooks'],
         ),
-        AgentConfigChange(path: 'CLAUDE.md'),
+        AgentConfigChange(path: 'CLAUDE.md', unchecked: 'unknown_format'),
+        AgentConfigChange(path: 'cut.toml', unchecked: 'not_parsed'),
+        AgentConfigChange(path: 'large.json', unchecked: 'not_read'),
+        AgentConfigChange(path: 'other', unchecked: 'later'),
       ];
     await _open(tester, client);
     await _tap(tester, 'agent-show-config-claude');
     expect(client.agentsCalls.last, const AgentsOp.configShow('claude'));
     expect(find.text('settings.json'), findsOneWidget);
     expect(find.text('CLAUDE.md'), findsOneWidget);
+    for (final (String path, String reason) in <(String, String)>[
+      ('CLAUDE.md', ': it is neither JSON nor TOML.'),
+      ('cut.toml', ': it cannot be parsed.'),
+      ('large.json', ': it is too large or cannot be read.'),
+      ('other', '.'),
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(
+            ValueKey<String>('agent-config-unchecked-claude-$path'),
+          ),
+          matching: find.text('Not checked for keys that run commands$reason'),
+        ),
+        findsOneWidget,
+      );
+    }
     expect(
-      find.byKey(const ValueKey<String>('agent-command-key-claude-hooks')),
+      find.byKey(
+        const ValueKey<String>('agent-config-unchecked-claude-settings.json'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('agent-command-key-claude-0-hooks')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey<String>('agent-key-claude-theme')),
+      find.byKey(const ValueKey<String>('agent-key-claude-1-theme')),
       findsOneWidget,
     );
     // Nur lesend: kein Übernehmen, kein Verwerfen.
@@ -454,13 +479,238 @@ void main() {
     await tester.pump(agentsPollInterval);
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey<String>('agent-command-key-claude-hooks')),
+      find.byKey(const ValueKey<String>('agent-command-key-claude-0-hooks')),
       findsOneWidget,
     );
-    expect(find.text('2 more keys'), findsOneWidget);
+    expect(
+      find.text('2 more keys; none of them was recognised as running commands'),
+      findsOneWidget,
+    );
     await _tap(tester, 'agent-config-accept-claude');
-    expect(client.agentsCalls.last, const AgentsOp.configAccept('claude'));
+    expect(
+      client.agentsCalls.last,
+      const AgentsOp.configAccept('claude', 'fake-proposal'),
+    );
     expect(find.text('Configuration taken over.'), findsOneWidget);
+  }, variant: _desktops);
+
+  // Mutation proof: without the count in the condition of the button Accept
+  // stays enabled and this fails.
+  testWidgets('a list that lacks files with commands cannot be accepted', (
+    WidgetTester tester,
+  ) async {
+    await _open(
+      tester,
+      _with(
+        _installed(
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.config,
+            state: AgentRunState.confirm,
+            configProposal: 'p',
+            configChanges: <AgentConfigChange>[
+              AgentConfigChange(path: 'a.json'),
+            ],
+            configChangesOmitted: AgentConfigOmitted(
+              files: 5,
+              commandFiles: 2,
+              commandKeys: 7,
+              unchecked: 1,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('2 of them hold 7 keys that run commands.'),
+      findsOneWidget,
+    );
+    expect(find.text('1 of them was not checked.'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('agent-config-not-acceptable-claude')),
+      findsOneWidget,
+    );
+    expect(_enabled(tester, 'agent-config-accept-claude'), isFalse);
+    expect(_enabled(tester, 'agent-config-discard-claude'), isTrue);
+  }, variant: _desktops);
+
+  // Mutation proof: without the files' own count in `configAcceptable` Accept
+  // stays enabled and this fails.
+  testWidgets('a file that lacks keys with commands cannot be accepted', (
+    WidgetTester tester,
+  ) async {
+    await _open(
+      tester,
+      _with(
+        _installed(
+          maintenance: const AgentMaintenance(
+            task: AgentRunTask.config,
+            state: AgentRunState.confirm,
+            configProposal: 'p',
+            configChanges: <AgentConfigChange>[
+              AgentConfigChange(path: 'a.json', commandKeysOmitted: 3),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text('3 more keys that run commands are not shown.'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('agent-config-not-acceptable-claude')),
+      findsOneWidget,
+    );
+    expect(_enabled(tester, 'agent-config-accept-claude'), isFalse);
+    expect(_enabled(tester, 'agent-config-discard-claude'), isTrue);
+  }, variant: _desktops);
+
+  // Mutation proof: without the identifier in `configAcceptable` Accept stays
+  // enabled and this fails.
+  testWidgets('changes of a daemon of an earlier version cannot be accepted', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = _with(
+      _installed(
+        maintenance: const AgentMaintenance(
+          task: AgentRunTask.config,
+          state: AgentRunState.confirm,
+          configChanges: <AgentConfigChange>[
+            AgentConfigChange(path: 'config.toml', change: 'changed'),
+          ],
+        ),
+      ),
+    );
+    await _open(tester, client);
+    expect(
+      find.byKey(const ValueKey<String>('agent-config-earlier-claude')),
+      findsOneWidget,
+    );
+    expect(
+      _text(tester, 'agent-config-not-acceptable-claude'),
+      contains('humanitl daemon restart'),
+    );
+    expect(find.text('The content changed, no key differs.'), findsNothing);
+    expect(_enabled(tester, 'agent-config-accept-claude'), isFalse);
+    await _tap(tester, 'agent-config-discard-claude');
+    expect(client.agentsCalls.last, const AgentsOp.configDiscard('claude'));
+  }, variant: _desktops);
+
+  testWidgets('the stored configuration of a daemon of an earlier version '
+      'says that it names no unchecked file', (WidgetTester tester) async {
+    for (final (int minor, Matcher warned) in <(int, Matcher)>[
+      (79, findsOneWidget),
+      (80, findsNothing),
+    ]) {
+      final FakeDaemonClient client =
+          FakeDaemonClient(
+              script: const <ScriptedEvent>[],
+              info: FakeDaemonClient.defaultInfo.copyWith(
+                protoMinor: minor,
+                capabilities: const <String>[],
+              ),
+            )
+            ..agentsStatus = AgentsStatus(agents: <AgentDepot>[_installed()])
+            ..agentsConfigFiles = const <AgentConfigChange>[
+              AgentConfigChange(path: 'config.toml'),
+            ];
+      await _open(tester, client);
+      await _tap(tester, 'agent-show-config-claude');
+      expect(
+        find.byKey(const ValueKey<String>('agent-config-view-claude')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('agent-config-earlier-claude')),
+        warned,
+      );
+      expect(
+        find.text(
+          'Restart the background service to see that: humanitl daemon restart',
+        ),
+        warned,
+      );
+      await tester.pumpWidget(const SizedBox());
+    }
+  }, variant: _desktops);
+
+  testWidgets('a consent to changes another run replaced takes nothing over '
+      'and shows the new ones', (WidgetTester tester) async {
+    AgentsStatus waiting(String proposal, String key) => AgentsStatus(
+      agents: <AgentDepot>[
+        _installed(
+          maintenance: AgentMaintenance(
+            task: AgentRunTask.config,
+            state: AgentRunState.confirm,
+            configProposal: proposal,
+            configDir: '/made/up/claude.config-pending',
+            configChangesOmitted: const AgentConfigOmitted(files: 2),
+            configChanges: <AgentConfigChange>[
+              AgentConfigChange(
+                path: 'settings.json',
+                change: 'changed',
+                keys: <String>[key],
+                commandKeys: <String>[key],
+              ),
+              const AgentConfigChange(path: 'theme.json', change: 'changed'),
+            ],
+          ),
+        ),
+      ],
+    );
+    final FakeDaemonClient client = _with(_installed())
+      ..agentsStatus = waiting('first', 'env.A');
+    await _open(tester, client);
+    expect(find.text('env.A'), findsOneWidget);
+    expect(
+      find.text('The changed files wait in /made/up/claude.config-pending'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Too many changes to show all: 2 more files.'),
+      findsOneWidget,
+    );
+    expect(find.text('The content changed, no key differs.'), findsOneWidget);
+    client.agentsStatus = waiting('second', 'hooks.Stop');
+    await _tap(tester, 'agent-config-accept-claude');
+    expect(
+      client.agentsCalls,
+      contains(const AgentsOp.configAccept('claude', 'first')),
+    );
+    expect(find.text('hooks.Stop'), findsOneWidget);
+    expect(find.text('env.A'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('agent-refusal-claude')),
+      findsOneWidget,
+    );
+    await _tap(tester, 'agent-config-accept-claude');
+    expect(
+      client.agentsCalls.last,
+      const AgentsOp.configAccept('claude', 'second'),
+    );
+    expect(find.text('Configuration taken over.'), findsOneWidget);
+  }, variant: _desktops);
+
+  testWidgets('two keys and two files that read the same stand side by side', (
+    WidgetTester tester,
+  ) async {
+    const AgentConfigChange same = AgentConfigChange(
+      path: 'settings.json',
+      change: 'changed',
+      keys: <String>['a.b', 'a.b'],
+    );
+    final FakeDaemonClient client = _with(
+      _installed(
+        maintenance: const AgentMaintenance(
+          task: AgentRunTask.config,
+          state: AgentRunState.confirm,
+          configChanges: <AgentConfigChange>[same, same],
+        ),
+      ),
+    );
+    await _open(tester, client);
+    expect(tester.takeException(), isNull);
+    expect(find.text('a.b'), findsNWidgets(4));
   }, variant: _desktops);
 
   testWidgets('Discard drops the waiting configuration', (
@@ -671,6 +921,7 @@ void main() {
           maintenance: const AgentMaintenance(
             task: AgentRunTask.config,
             state: AgentRunState.confirm,
+            configProposal: 'on-disk',
             configChanges: <AgentConfigChange>[
               AgentConfigChange(path: 'settings.json', change: 'changed'),
             ],
@@ -679,7 +930,10 @@ void main() {
       );
       await _open(tester, client);
       await _tap(tester, 'agent-config-accept-claude');
-      expect(client.agentsCalls.last, const AgentsOp.configAccept('claude'));
+      expect(
+        client.agentsCalls.last,
+        const AgentsOp.configAccept('claude', 'on-disk'),
+      );
       expect(find.text('Configuration taken over.'), findsOneWidget);
     }, variant: _desktops);
 

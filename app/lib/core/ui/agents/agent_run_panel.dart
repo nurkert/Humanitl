@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/domain.dart';
+import '../../ipc/client_diagnostics.dart';
 import '../ui.dart';
 import '../../../l10n/l10n.dart';
 import 'login_url_opener.dart';
@@ -175,7 +176,35 @@ class _AgentRunPanelState extends ConsumerState<AgentRunPanel> {
           children: <Widget>[
             AgentInsetTitle(l10n.settingsAgentsConfigChanged),
             SizedBox(height: tokens.spacing.x3),
-            AgentConfigFiles(agent: agent, files: run.configChanges),
+            AgentConfigFiles(
+              agent: agent,
+              files: run.configChanges,
+              omitted: run.configChangesOmitted,
+              earlierDaemon: run.configOfEarlierDaemon,
+            ),
+            if (run.configDir.isNotEmpty) ...<Widget>[
+              SizedBox(height: tokens.spacing.x2),
+              Text(
+                l10n.agentConfigWaitingIn(run.configDir),
+                key: ValueKey<String>('agent-config-dir-$agent'),
+                style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+              ),
+            ],
+            // An earlier daemon gives the list no identifier a consent could
+            // name; a list that lacks keys the daemon refuses. The button
+            // does not promise more.
+            if (!run.configAcceptable) ...<Widget>[
+              SizedBox(height: tokens.spacing.x2),
+              Text(
+                run.configOfEarlierDaemon
+                    ? l10n.agentConfigEarlierDecide(
+                        ClientDiagnostics.daemonRestartCommand,
+                      )
+                    : l10n.agentConfigNotAcceptable,
+                key: ValueKey<String>('agent-config-not-acceptable-$agent'),
+                style: tokens.typography.ui12.tinted(tokens.colors.fg0),
+              ),
+            ],
             AgentInsetActions(
               children: <Widget>[
                 HButton(
@@ -191,10 +220,12 @@ class _AgentRunPanelState extends ConsumerState<AgentRunPanel> {
                 HButton(
                   key: ValueKey<String>('agent-config-accept-$agent'),
                   variant: HButtonVariant.primary,
-                  onPressed: widget.busy
+                  onPressed: widget.busy || !run.configAcceptable
                       ? null
                       : () => unawaited(
-                          widget.onSend(AgentsOp.configAccept(agent)),
+                          widget.onSend(
+                            AgentsOp.configAccept(agent, run.configProposal),
+                          ),
                         ),
                   child: Text(l10n.settingsAgentsAccept),
                 ),

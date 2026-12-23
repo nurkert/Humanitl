@@ -108,8 +108,10 @@ pub struct DepotRecipe {
     /// The login run (HUM-520); `None` until its command and hosts are
     /// sourced, then `agents login` answers `AGENT_014`.
     pub login_run: Option<LoginRecipe>,
-    /// The keys of the agent's configuration files that run commands; the
-    /// configuration run highlights a change of them (HUM-520 point 5).
+    /// The keys of the agent's configuration files that run commands and do
+    /// not say so in their name, or that a source documents; the
+    /// configuration run highlights a change of them, and of every key whose
+    /// name says it (HUM-520 point 5, `account::changes`).
     pub command_keys: &'static [&'static str],
     /// Where the vendor names its current version (GitHub #203): the same
     /// address the install recipe asks when no version is given, read for
@@ -128,7 +130,8 @@ pub struct ConfigRun {
     pub args: &'static [&'static str],
     /// Files and directories of the copy, relative to it, that are no
     /// configuration: they never go into the proposal and never count
-    /// against its caps.
+    /// against its caps. An entry that starts with `*` stands for every name
+    /// at the top of the copy that ends like the rest of it.
     pub leave_out: &'static [&'static str],
 }
 
@@ -1342,8 +1345,13 @@ pub const OPENCODE_RECIPE: DepotRecipe = DepotRecipe {
         export: Some(&OPENCODE_EXPORT),
         rejections: &[],
     }),
-    // No configuration run, so nothing to highlight.
-    command_keys: &[],
+    // No configuration run; the list marks what `agents config --show`
+    // prints. `provider.<id>.npm` names a package that OpenCode installs and
+    // imports (github.com/anomalyco/opencode at 4eb8bae4,
+    // packages/core/src/v1/config/migrate.ts `package: info.npm ? ...` and
+    // packages/core/src/plugin/provider/sdk-factory.ts `npm.add`, read
+    // 2026-12-22).
+    command_keys: &["npm"],
     latest: Some(LatestVersion {
         url: "https://api.github.com/repos/anomalyco/opencode/releases/latest",
         pointer: Some("/tag_name"),
@@ -2001,8 +2009,22 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
         args: &["-c", "features.daemon_auto_start=false"],
         // What the server lays down when a person starts it by hand; its
         // state (`app-server-control`, `app-server-daemon`) and its package
-        // are no configuration.
-        leave_out: &["packages", "app-server-control", "app-server-daemon"],
+        // are no configuration. `.tmp` holds the plugin list Codex fetches at
+        // a start (`CURATED_PLUGINS_RELATIVE_DIR` in
+        // `codex-rs/core-plugins/src/startup_sync.rs`), and its databases,
+        // such as `state_5.sqlite` and `logs_2.sqlite`, lie in `CODEX_HOME`
+        // unless `sqlite_home` moves them (`codex-rs/state/src/runtime.rs`
+        // and github.com/openai/codex/issues/29953), read 2026-12-22.
+        leave_out: &[
+            "packages",
+            "app-server-control",
+            "app-server-daemon",
+            ".tmp",
+            "*.sqlite",
+            "*.sqlite-wal",
+            "*.sqlite-shm",
+            "*.sqlite-journal",
+        ],
     },
     program: "codex",
     config_env: Some("CODEX_HOME"),
@@ -2059,8 +2081,14 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
     // command` and `.http_headers_helper`, `model_providers.<id>.auth.
     // command`, `hooks`, `desktop.custom_file_handlers.<id>.command`),
     // `shell_environment_policy`, which changes what commands see, and
-    // `profiles`, which can carry every one of them.
+    // `profiles`, which can carry every one of them. `projects.<path>.
+    // trust_level` runs nothing itself, but lets the `.codex/` of that
+    // project, with its hooks and servers, count. `js_repl_node_path` names the
+    // Node.js that Codex starts, `js_repl_node_module_dirs` the folders its
+    // modules come from.
     command_keys: &[
+        "js_repl_node_path",
+        "js_repl_node_module_dirs",
         "notify",
         "mcp_servers",
         "model_providers",
@@ -2068,6 +2096,8 @@ pub const CODEX_RECIPE: DepotRecipe = DepotRecipe {
         "desktop",
         "shell_environment_policy",
         "profiles",
+        "projects",
+        "trust_level",
     ],
     latest: Some(LatestVersion {
         url: "https://releases.openai.com/codex/channels/latest",

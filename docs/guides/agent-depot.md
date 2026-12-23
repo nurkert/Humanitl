@@ -192,7 +192,8 @@ Each session works on its own copy of the isolated installation's configuration;
 with the session. A setting meant to stay goes through `humanitl agents config claude`: the agent
 runs on a copy, you see every changed file with the keys that run commands highlighted (`hooks`,
 `apiKeyHelper`, `statusLine`, `mcpServers`, `env` and more), and only your confirmation takes it
-over.
+over. A file that is neither JSON nor TOML, or that cannot be read or parsed, is listed as not
+checked.
 
 What a real Claude Code shows on its very first start with an API key and an empty configuration
 directory, and whether that repeats in every fresh copy, has not been measured yet; the owner

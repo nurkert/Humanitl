@@ -236,7 +236,7 @@ fn hunk_range(ops: &[Op], hunk: &std::ops::Range<usize>) -> (usize, usize, usize
 }
 
 /// Maskiert Steuerzeichen außer dem Tabulator und unsichtbare Zeichen.
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         let hidden = matches!(

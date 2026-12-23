@@ -2285,6 +2285,7 @@ async fn claude_code_signs_in_with_a_subscription_and_the_token_reaches_only_its
         &service.credential_keys(),
         Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
             agent: "claude".to_owned(),
+            ..v1::agents_request::Agent::default()
         })),
     )
     .expect("the sign-in is removed");

@@ -1,6 +1,6 @@
 ---
 source: guides/agent-depot.md
-source-sha256: 54c1a81a1d72715dc39cdcfa6f46beec2f16bdd172b2180547bc261e0a2f1849
+source-sha256: b9c20efa58d4e6d6353f17f9e1a953cacee1b43d891c7464c3cfdfbe7af07187
 lang: de
 ---
 # Isoliert installierte Agenten
@@ -207,7 +207,9 @@ Jede Session arbeitet auf ihrer eigenen Kopie der Konfiguration der isolierten I
 schreibt, geht mit der Session. Eine Einstellung, die bleiben soll, geht über `humanitl agents
 config claude`: Der Agent läuft auf einer Kopie, du siehst jede geänderte Datei mit den
 hervorgehobenen Schlüsseln, die Befehle ausführen (`hooks`, `apiKeyHelper`, `statusLine`,
-`mcpServers`, `env` und weitere), und erst deine Bestätigung übernimmt sie.
+`mcpServers`, `env` und weitere), und erst deine Bestätigung übernimmt sie. Eine
+Datei, die weder JSON noch TOML ist oder sich nicht lesen oder auswerten lässt, steht als nicht
+geprüft in der Liste.
 
 Was ein echtes Claude Code beim allerersten Start mit API-Schlüssel und leerem
 Konfigurationsordner zeigt, und ob sich das in jeder frischen Kopie wiederholt, ist noch nicht

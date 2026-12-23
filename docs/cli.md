@@ -2298,10 +2298,26 @@ sandbox shares the host's loopback, so there is no callback, only the device flo
 `humanitl agents config AGENT [--yes]` runs the agent on a writable copy of its configuration
 without a project, so you can change its settings there. Afterwards the command lists every
 changed file with its changed keys, marks the keys that run commands with `!` (for Claude Code
-`hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `env`) and asks whether to take them over;
-only a yes (or `--yes`) changes the configuration in the isolated installation. Without a terminal the changes
-wait: `humanitl agents config AGENT --accept` or `--discard` decides later. `humanitl agents config
-AGENT --show` lists the configuration as it is, with its keys that run commands.
+`hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `env`) and asks whether to take them over. Files
+with such keys come first. JSON and TOML files are searched, by the names of their keys; a `?` stands
+under every other file and under one that cannot be read or parsed, because nobody checked it.
+Directly above the question stand the number of keys that run commands with their files, the number
+of files nobody checked, and the directory where the changed files wait, so that you can read them.
+A list that is too long says how much it leaves out; if a file with keys that run commands is among
+that, or a file has more than 200 of them and the list does not show them all, the changes cannot be taken over, with `--yes` neither (`AGENT_019`). Only a yes (or `--yes`, which prints the list
+too) changes the configuration in the isolated installation; any other answer discards the changes.
+
+If you leave the configuration run in the background, its changes wait: `humanitl agents status` says so. `humanitl agents
+config AGENT --accept` lists them and asks, with `--yes` it lists them and does not ask, and
+`--discard` drops them. A yes holds for the list you saw: if another run has replaced the changes by
+then, nothing is taken over (`AGENT_019`) and the new list is shown. With `--json` and `--yes` the
+answer is one document: the list and `accepted`, or the finding if nothing was taken over. `humanitl agents config AGENT
+--show` lists the configuration as it is, with its keys that run commands, and the changes that wait.
+
+After an update the background service may still run the earlier version (protocol before 1.80). Its
+list does not say which files were checked, so nothing is taken over, with `--yes` neither
+(`CLI_004`): the command names the restart, and the changes wait until then. `--discard` works.
+`--show` and `status` say the same, with `--json` as `earlier_service`.
 
 What each agent can do installed in isolation today, and Claude Code installed in isolation step by step, is in the
 [guide to agents installed in isolation](guides/agent-depot.md). In short: Claude Code installs from

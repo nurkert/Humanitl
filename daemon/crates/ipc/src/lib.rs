@@ -53,6 +53,11 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Minor-Version des Vertrags. Steigt bei jeder additiven Änderung
 /// (`Info.proto_minor`).
 ///
+/// `80` seit `AgentConfigChange.unchecked`: Eine Datei eines
+/// Konfigurationslaufs, die niemand nach Schlüsseln mit Befehlen durchsucht
+/// hat, sagt es. `config_accept` nennt mit `config_proposal` die gezeigten
+/// Änderungen und gilt nur für sie; `config_dir` nennt ihren Ordner, und die
+/// Felder `*_omitted` zählen, was eine zu lange Liste auslässt;
 /// `79` seit dem Agenten, der keine eigene Anmeldung braucht (GitHub
 /// #320): `uses_model_server` und `uses_stored_key` in `AgentDepot` und
 /// `OnboardingAgent`;
@@ -436,7 +441,7 @@ pub const PROTO_MAJOR: u32 = 1;
 /// Spiegelung in `app/lib/core/ipc/proto_version.dart` darf nachziehen: eine
 /// abweichende Minor ist verabredetermaßen kein Grund, die Verbindung
 /// abzulehnen (`docs/PROTOCOL.md`).
-pub const PROTO_MINOR: u32 = 79;
+pub const PROTO_MINOR: u32 = 80;
 
 /// Metadata-Schlüssel für das Session-Token aus
 /// `$XDG_RUNTIME_DIR/humanitl/token` (CONVENTIONS.md 3.6).

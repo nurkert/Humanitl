@@ -52,7 +52,7 @@ use rustix::termios::{LocalModes, tcgetattr};
 
 mod common;
 
-use common::{FakeServer, Harness, PATIENCE};
+use common::{FakeServer, Harness, PATIENCE, SetupTweaks, setup_state};
 #[cfg(target_os = "linux")]
 use common::{FirstStartTweaks, StatusKind, Tracking};
 
@@ -2863,5 +2863,55 @@ fn a_failed_install_on_the_way_starts_nothing_and_no_changes_nothing() {
     assert!(
         said.contains("later: humanitl agents install pi"),
         "{said:?}"
+    );
+}
+
+/// A no at the end of a configuration run discards the changes. The question
+/// says so before the answer, and the line after it says the same; nothing
+/// claims that they still wait.
+#[test]
+fn a_no_after_a_configuration_run_says_that_the_changes_are_discarded() {
+    let harness = Harness::new();
+    let (_server, fake) = FakeServer::start_with_setup(
+        &harness,
+        SetupTweaks {
+            waiting: vec![humanitl_ipc::v1::AgentMaintenance {
+                task: "config".to_owned(),
+                state: "confirm".to_owned(),
+                config_proposal: "p1".to_owned(),
+                ..humanitl_ipc::v1::AgentMaintenance::default()
+            }],
+            ..SetupTweaks::default()
+        },
+    );
+    let pty = Pty::open();
+    let mut child = harness
+        .command()
+        .args(["agents", "config", "claude"])
+        .stdin(pty.stdio())
+        .stdout(pty.stdio())
+        .stderr(pty.stdio())
+        .spawn()
+        .expect("the binary starts");
+    // Both answers are typed ahead: the terminal hands them out line by line.
+    pty.write(b"y\nn\n");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+
+    let said = String::from_utf8_lossy(&pty.read()).into_owned();
+    assert!(
+        said.contains("Any other answer than yes discards them."),
+        "{said}"
+    );
+    assert!(said.contains("the changes were discarded"), "{said}");
+    assert!(!said.contains("wait"), "{said}");
+    let decisions: Vec<String> = setup_state(&fake)
+        .calls
+        .iter()
+        .filter(|call| call.starts_with("agents.config"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        decisions,
+        ["agents.config claude", "agents.config_discard claude"]
     );
 }

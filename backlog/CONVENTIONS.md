@@ -4857,6 +4857,23 @@ eigenen Kern abgelehnt. Als Schlüssel eines Starts ist sie
 kein Programm. Podman erfüllte `policy` und `namespaces`, nie `kernel`; kein
 gespeichertes Minimum erfüllt jetzt etwas Schwächeres als vorher.
 
+**Protokoll 1.80.** `AgentConfigChange.unchecked` (6) nennt, warum eine Datei
+eines Konfigurationslaufs nicht nach Schlüsseln durchsucht ist, die Befehle
+ausführen: `unknown_format`, `not_parsed` oder `not_read`. Ein Client sagt es
+bei der Datei und behauptet über sie nichts anderes. `AgentMaintenance.config_proposal`
+(14) steht für genau die wartenden Änderungen; `config_accept` schickt es in
+`AgentsRequest.Agent.config_proposal` (2) zurück, und ohne es oder für andere
+Änderungen antwortet der Daemon `AGENT_019`. `AgentMaintenance.config_dir` (15)
+nennt den Ordner der wartenden Dateien. `AgentConfigChange.command_keys_omitted`
+(7), `AgentMaintenance.config_changes_omitted` (16) und
+`AgentDepot.config_files_omitted` (29) zählen als `AgentConfigOmitted`, was
+eine zu lange Liste auslässt: Dateien, davon solche mit Schlüsseln, die Befehle
+ausführen, diese Schlüssel und ungeprüfte Dateien. Fehlt eine Datei mit solchen
+Schlüsseln oder in einer gezeigten Datei ein solcher Schlüssel, antwortet der
+Daemon auf `config_accept` mit `AGENT_019`. Ohne `config_proposal` kommen die
+Änderungen von einem Daemon vor 1.80: Ein Client bietet keine Übernahme an, sagt,
+wie der Hintergrunddienst neu startet, und lässt das Verwerfen offen.
+
 **Protokoll 1.79 (GitHub #320).** `AgentDepot.uses_model_server` (28) und
 `OnboardingAgent.uses_model_server` (14): Eine Sitzung des Agenten nutzt den
 eingerichteten Modellserver. `AgentDepot.uses_stored_key` (30) und
