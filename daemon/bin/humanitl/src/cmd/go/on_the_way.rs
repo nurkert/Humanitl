@@ -284,7 +284,7 @@ async fn carry_out(
         }
     }
     if let Some(level) = offer.finish {
-        let done = setup::onboarding(client, setup::finish_op(level, false))
+        let done = setup::onboarding(client, crate::tui::setup::plan::finish_op(level, false))
             .await
             .map_err(|failure| failed(failure.diagnostic))?;
         let level = done.finished.as_ref().map_or_else(

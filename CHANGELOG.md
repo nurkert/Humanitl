@@ -118,6 +118,22 @@ section here and list their commits instead.
 
 ### Fixed
 
+- The isolation level "Own kernel" is offered only where it can start. The
+  start screen and the first-run setup no longer let you combine it with an
+  agent installed in isolation, which it cannot carry yet, and the setup
+  recommends it only when an agent on your computer starts there. When a start
+  is refused, the message names every place that asks for the level, in the
+  order in which it can be changed, says what that means for your other
+  projects, and says plainly when only your company can change it. The setup no
+  longer ends as finished when you choose a lower level than your settings ask
+  for; it says so before it installs anything, that the setting stays, and how
+  to change it. Everything the level lacks on your computer is named at once,
+  with an install command only when your distribution has the packages; Debian
+  13, for example, does not.
+  `humanitl doctor` shows the reason in its table, and the way to a lower level
+  while your settings ask for "Own kernel". Under the installed
+  background service the level cannot start yet, and Humanitl now says so
+  before you choose it (#321).
 - pi installed in isolation starts. Its package brings about 16,300 files, and
   the list Humanitl writes about them was larger than what it read at a start,
   so every session ended with `AGENT_013` although the install had reported

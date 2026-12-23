@@ -229,3 +229,19 @@ async fn an_own_agent_command_keeps_the_default() {
     );
     assert_eq!(agent.origin, "default", "{agent:?}");
 }
+
+/// GitHub #321: an agent whose settings take it from the isolated
+/// installation, where it is not installed, is not the one that starts; a copy
+/// on this computer does not change that, and the next agent is proposed.
+///
+/// Mutation proof: count a copy on this computer in `default_agent::ready`
+/// although the source is set to the isolated installation.
+#[tokio::test]
+async fn a_fixed_source_without_the_agent_leaves_the_next_one() {
+    let fixture = Fixture::new("[agents.claude]\nsource = \"depot\"\n");
+    install_on_host(&fixture, "claude");
+    install_on_host(&fixture, "codex");
+    let proposal = proposal_in(&fixture, "repo").await;
+    let agent = field(&proposal, AGENT);
+    assert_eq!(agent.value, "codex", "{agent:?}");
+}

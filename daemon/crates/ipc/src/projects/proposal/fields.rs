@@ -13,7 +13,9 @@
 
 use humanitl_config::agents::AgentSource;
 use humanitl_config::isolation_levels::level_words;
-use humanitl_config::{AskMode, MinIsolation, PolicyLocks, Resolved, SandboxMode, WorkMode};
+use humanitl_config::{
+    AskMode, MinIsolation, PolicyLocks, Resolved, SandboxMode, SandboxRef, WorkMode,
+};
 use humanitl_core::block::sanitize_note;
 use humanitl_core::diagnostics::codes::{
     CONFIG_003, SANDBOX_034, SANDBOX_035, SANDBOX_045, SANDBOX_057,
@@ -106,8 +108,31 @@ pub struct AgentFacts {
     /// Im Depot: bereit mit Hinweisen (etwa nicht angemeldet), oder warum
     /// nicht.
     pub depot: Result<Vec<Diagnostic>, Diagnostic>,
+    /// Warum er aus einer Quelle auf der Stufe „Eigener Kernel" nicht startet.
+    pub own_kernel: OwnKernelFacts,
     /// Der Hinweis auf Cloud-Inferenz mit diesem Agenten.
     pub cloud: Option<v1::CloudInference>,
+}
+
+/// Was einem Agenten je Quelle auf der Stufe „Eigener Kernel" im Weg steht
+/// ([`humanitl_sandbox::agent::depot::own_kernel`], GitHub #321).
+#[derive(Debug, Clone, Default)]
+pub struct OwnKernelFacts {
+    /// Auf dem Host.
+    pub host: Option<Diagnostic>,
+    /// Isoliert installiert.
+    pub depot: Option<Diagnostic>,
+}
+
+impl OwnKernelFacts {
+    /// Was `source` im Weg steht.
+    #[must_use]
+    pub const fn of(&self, source: AgentSource) -> Option<&Diagnostic> {
+        match source {
+            AgentSource::Host => self.host.as_ref(),
+            AgentSource::Depot => self.depot.as_ref(),
+        }
+    }
 }
 
 /// Ein gespeicherter Modellserver mit dem Hinweis auf Cloud-Inferenz.
@@ -373,8 +398,16 @@ fn source_key(agent: &str) -> String {
 }
 
 /// Was eine Quelle eines Agenten hat: bereit mit Hinweisen, oder warum
-/// nicht.
-fn source_state(agent: &AgentFacts, source: AgentSource) -> Result<Vec<Diagnostic>, Diagnostic> {
+/// nicht. Auf der Stufe „Eigener Kernel" geht vor, was sie nicht trägt: Ein
+/// Weg, den Agenten erst zu installieren, führte in die nächste Ablehnung.
+pub(super) fn source_state(
+    agent: &AgentFacts,
+    source: AgentSource,
+    own_kernel: bool,
+) -> Result<Vec<Diagnostic>, Diagnostic> {
+    if own_kernel && let Some(obstacle) = agent.own_kernel.of(source) {
+        return Err(obstacle.clone());
+    }
     match source {
         AgentSource::Host => agent.host.clone().map(|()| Vec::new()),
         AgentSource::Depot => agent.depot.clone(),
@@ -390,23 +423,24 @@ fn source_state(agent: &AgentFacts, source: AgentSource) -> Result<Vec<Diagnosti
 ///    Projekt hat schon eine gespeicherte Wahl;
 /// 3. sonst, für eine ungesetzte Quelle, die Vorgabe `host`, wenn der Agent
 ///    dort bereitliegt, und wenn nicht, das Depot, wenn er dort bereitliegt;
-///    liegt er nirgends, bleibt `host`.
+///    liegt er nirgends, bleibt `host`. Auf der Stufe „Eigener Kernel"
+///    (`own_kernel`) zählt eine Quelle nur, wenn die Stufe sie trägt.
 ///
 /// Gespeichert gilt die Wahl für den Start; ohne Projektwahl gilt ADR-0023
 /// unverändert, ohne Rückfall auf die andere Quelle.
 #[must_use]
-pub fn preselected(agent: &AgentFacts) -> AgentSource {
+pub fn preselected(agent: &AgentFacts, own_kernel: bool) -> AgentSource {
     if agent.locked_by.is_some() {
         return humanitl_config::agents::Locked::SOURCE;
     }
-    if agent.fixed || source_state(agent, agent.source).is_ok() {
+    if agent.fixed || source_state(agent, agent.source, own_kernel).is_ok() {
         return agent.source;
     }
     let other = match agent.source {
         AgentSource::Host => AgentSource::Depot,
         AgentSource::Depot => AgentSource::Host,
     };
-    if source_state(agent, other).is_ok() {
+    if source_state(agent, other, own_kernel).is_ok() {
         other
     } else {
         agent.source
@@ -434,13 +468,16 @@ fn source_locked(agent: &AgentFacts, by: &str) -> Diagnostic {
 }
 
 fn agent_field(inputs: &Inputs<'_>) -> v1::ProposalField {
+    let own_kernel = level(inputs) >= IsolationLevel::Kernel;
     let options = inputs
         .agents
         .iter()
         .map(|agent| {
-            let chosen = preselected(agent);
-            let (host_ok, mut host_reasons) = split(&source_state(agent, AgentSource::Host));
-            let (depot_ok, depot_reasons) = split(&source_state(agent, AgentSource::Depot));
+            let chosen = preselected(agent, own_kernel);
+            let (host_ok, mut host_reasons) =
+                split(&source_state(agent, AgentSource::Host, own_kernel));
+            let (depot_ok, depot_reasons) =
+                split(&source_state(agent, AgentSource::Depot, own_kernel));
             if let Some(by) = &agent.locked_by {
                 host_reasons.push(convert::diagnostic_to_proto(&source_locked(agent, by)));
             }
@@ -460,7 +497,7 @@ fn agent_field(inputs: &Inputs<'_>) -> v1::ProposalField {
             ];
             // Die Gründe der vorgewählten Quelle: Ein Start nimmt nie die
             // andere (ADR-0023, `AGENT_008`).
-            let state = source_state(agent, chosen);
+            let state = source_state(agent, chosen, own_kernel);
             let ready = state.is_ok();
             let reasons = state.unwrap_or_else(|missing| vec![missing]);
             // Die Paare tragen die Quelle (GitHub #15): Wer diesen Agenten
@@ -520,14 +557,15 @@ fn source_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         // Option; der Start scheitert ohnehin am Adapter.
         return field(inputs, AGENT_SOURCE, &[key.as_str()], "", Vec::new());
     };
-    let chosen = preselected(agent);
+    let own_kernel = level(inputs) >= IsolationLevel::Kernel;
+    let chosen = preselected(agent, own_kernel);
     let options = [
         (AgentSource::Host, "on this computer"),
         (AgentSource::Depot, "installed in isolation"),
     ]
     .into_iter()
     .map(|(source, label)| {
-        let state = source_state(agent, source);
+        let state = source_state(agent, source, own_kernel);
         let ready = state.is_ok();
         let mut reasons = state.unwrap_or_else(|missing| vec![missing]);
         if source == AgentSource::Host
@@ -709,7 +747,7 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         },
         |entry| entry.diagnostics.clone(),
     );
-    let kernel_reasons = entry(humanitl_sandbox::VM_BACKEND).map_or_else(
+    let mut kernel_reasons = entry(humanitl_sandbox::VM_BACKEND).map_or_else(
         || {
             vec![not_listed(
                 humanitl_sandbox::VM_BACKEND,
@@ -718,23 +756,19 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
         },
         |entry| entry.diagnostics.clone(),
     );
-    let level = match &inputs.plan {
-        Ok(plan) => plan.isolation,
-        Err(_) => humanitl_sandbox::choose_backend(sandbox, humanitl_sandbox::AUTO_BACKEND)
-            .map_or_else(
-                |_| {
-                    if configured == humanitl_sandbox::VM_BACKEND {
-                        IsolationLevel::Kernel
-                    } else {
-                        IsolationLevel::Namespaces
-                    }
-                },
-                |choice| choice.isolation,
-            ),
-    };
-    // Die Vorgabe liegt nie unter der wirksamen Untergrenze, auch wenn der
-    // Plan scheiterte und die Stufe nur geschätzt ist.
-    let level = level.max(IsolationLevel::from(sandbox.min_isolation));
+    let level = level(inputs);
+    // Der gewählte Agent aus der Quelle, die der Vorschlag für ihn nennt:
+    // Trägt ihn die Stufe nicht, ist sie nicht wählbar (GitHub #321).
+    kernel_reasons.extend(
+        inputs
+            .agents
+            .iter()
+            .find(|agent| agent.id == inputs.resolved.config.agent.adapter)
+            .and_then(|agent| {
+                let source = preselected(agent, level >= IsolationLevel::Kernel);
+                agent.own_kernel.of(source).cloned()
+            }),
+    );
     let value = if removed {
         ""
     } else if level >= IsolationLevel::Kernel {
@@ -755,6 +789,7 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
             let reasons: Vec<Diagnostic> = reasons
                 .into_iter()
                 .filter(|reason| reason.code != SANDBOX_035 || level < inputs.outer_floor)
+                .map(|reason| below_the_outer_minimum(inputs, reason))
                 .collect();
             let blocked = !reasons.is_empty();
             let mut pairs = vec![("sandbox.backend", backend)];
@@ -790,6 +825,46 @@ fn isolation_field(inputs: &Inputs<'_>) -> v1::ProposalField {
     // lässt jede Stufe darüber wählbar.
     built.keys.push(MIN_ISOLATION_KEY.to_owned());
     built
+}
+
+/// `SANDBOX_035` einer Stufe unter der Untergrenze der anderen Ebenen, mit dem
+/// Weg dorthin (GitHub #321): Die Wahl für ein Projekt senkt sie nicht, und
+/// ohne ihn bliebe ein Bildschirm ohne wählbare Stufe ohne Ausgang.
+fn below_the_outer_minimum(inputs: &Inputs<'_>, mut reason: Diagnostic) -> Diagnostic {
+    if reason.code == SANDBOX_035 && inputs.outer_floor == IsolationLevel::Kernel {
+        let way = crate::own_kernel::lower_minimum(inputs.resolved).way;
+        reason.why = format!("{}. {}", reason.why, way.sentence);
+        reason.fix = way.fix;
+    }
+    reason
+}
+
+/// Die Stufe, die ein Start mit der Auflösung nähme: die des Plans, ohne
+/// Plan die des gewählten Backends, nie unter der wirksamen Untergrenze.
+fn level(inputs: &Inputs<'_>) -> IsolationLevel {
+    match &inputs.plan {
+        Ok(plan) => plan.isolation.max(IsolationLevel::from(
+            inputs.resolved.config.sandbox.min_isolation,
+        )),
+        Err(_) => configured_level(&inputs.resolved.config.sandbox),
+    }
+}
+
+/// Die Stufe aus der Konfiguration allein, für die Wahl des Agenten vor dem
+/// Plan und wo der Plan scheiterte.
+pub(super) fn configured_level(sandbox: &SandboxRef) -> IsolationLevel {
+    humanitl_sandbox::choose_backend(sandbox, humanitl_sandbox::AUTO_BACKEND)
+        .map_or_else(
+            |_| {
+                if humanitl_sandbox::backend_name(sandbox.backend) == humanitl_sandbox::VM_BACKEND {
+                    IsolationLevel::Kernel
+                } else {
+                    IsolationLevel::Namespaces
+                }
+            },
+            |choice| choice.isolation,
+        )
+        .max(IsolationLevel::from(sandbox.min_isolation))
 }
 
 /// Die Stufe unter dem eigenen Kernel, die es auf dieser Art System nicht

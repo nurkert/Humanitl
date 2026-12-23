@@ -137,6 +137,14 @@ impl Daemon {
     fn serve(&mut self) {
         while let Ok(call) = self.far.calls.try_recv() {
             let result = match &call.request {
+                Request::Onboarding(v1::OnboardingRequest {
+                    op: Some(v1::onboarding_request::Op::Finish(asked)),
+                }) => {
+                    self.calls.push(format!("finish {}", asked.level_chosen));
+                    Err(Diagnostic::builder(codes::SANDBOX_056, Severity::Error)
+                        .why("the settings ask for more".to_owned())
+                        .build())
+                }
                 Request::Onboarding(asked) => {
                     self.calls.push(match &asked.op {
                         Some(v1::onboarding_request::Op::Status(asked)) if asked.light => {
@@ -530,11 +538,52 @@ fn a_refused_finish_shows_the_level_again() {
     assert_eq!(screen.step(), Step::Level);
     let shown = draw(&mut screen);
     assert!(shown.contains("SANDBOX_056"), "{shown}");
-    assert!(shown.contains("Nothing was written"), "{shown}");
+    assert!(
+        shown.contains("No isolation setting was changed"),
+        "{shown}"
+    );
     assert_eq!(press(&mut screen, KeyCode::Enter), Flow::Done);
     assert_eq!(screen.take_exit(), Exit::Finish(MinIsolation::Namespaces));
     daemon.serve();
     assert_eq!(daemon.calls.len(), before, "{:?}", daemon.calls);
+}
+
+/// Eine Stufe unter den Einstellungen wird gleich nach der Wahl abgelehnt
+/// (GitHub #321), mit dem Satz des Dienstes und vor jeder Quelle und
+/// Installation; die nächste Wahl geht zu den Agenten und nicht an `finish`.
+///
+/// Mutation proof: without `below_the_settings` in `choose_level` the agents
+/// come up at once, with `early: false` the last choice leaves the screen.
+#[test]
+fn a_level_below_the_settings_is_refused_before_the_agents() {
+    let (link, far) = link::pair();
+    let mut strict = status();
+    strict.backends = Some(v1::SandboxBackendList {
+        backends: vec![
+            backend(MinIsolation::Namespaces, true, false),
+            backend(MinIsolation::Kernel, true, true),
+        ],
+        min_isolation: plan::wire(MinIsolation::Kernel),
+        auto_backend: "namespaces".to_owned(),
+    });
+    strict.recommended = plan::wire(MinIsolation::Kernel);
+    let mut daemon = Daemon::new(far);
+    daemon.status = strict.clone();
+    let mut screen = SetupScreen::new(link, strict, BTreeMap::new());
+    press(&mut screen, KeyCode::Enter);
+    press(&mut screen, KeyCode::Down);
+    press(&mut screen, KeyCode::Enter);
+    settle(&mut screen, &mut daemon);
+    assert_eq!(screen.step(), Step::Level);
+    assert_eq!(daemon.calls, ["finish true"]);
+    let shown = draw(&mut screen);
+    assert!(shown.contains("the settings ask for more"), "{shown}");
+    assert!(shown.contains("Enter goes on"), "{shown}");
+    press(&mut screen, KeyCode::Up);
+    assert_eq!(press(&mut screen, KeyCode::Enter), Flow::Continue);
+    settle(&mut screen, &mut daemon);
+    assert_eq!(screen.step(), Step::Agents);
+    assert_eq!(daemon.calls, ["finish true", "onboarding.status"]);
 }
 
 /// Eine Stufe, die nicht startet, steht mit ihrem Grund da und lässt sich

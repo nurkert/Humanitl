@@ -242,7 +242,8 @@ fn levels(screen: &SetupScreen, body: &mut Body, theme: Theme) {
         if let Some(found) = &screen.status.removed_level {
             blocked(found, body, theme);
         }
-    } else if let Some(found) = &screen.level_refusal {
+    } else if let Some(refusal) = &screen.level_refusal {
+        let found = &refusal.found;
         body.blank();
         body.text(found.code.as_str(), theme.key(), MARGIN);
         body.text(
@@ -254,7 +255,11 @@ fn levels(screen: &SetupScreen, body: &mut Body, theme: Theme) {
             body.text(&format!("fix: {}", clean(&fix)), Style::new(), MARGIN + 2);
         }
         body.text(
-            "Nothing was written. Choose another level; Enter finishes with it.",
+            if refusal.early {
+                "No isolation setting was changed. Choose another level; Enter goes on."
+            } else {
+                "No isolation setting was changed. Choose another level; Enter finishes."
+            },
             theme.hint(),
             MARGIN,
         );

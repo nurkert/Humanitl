@@ -128,6 +128,7 @@ struct Fixture {
     backends: v1::SandboxBackendList,
     agents: v1::AgentsStatus,
     locks: PolicyLocks,
+    source_lock: SourceLock,
     no_isolated_installs: bool,
 }
 
@@ -152,6 +153,7 @@ impl Fixture {
             backends,
             agents,
             locks: PolicyLocks::none(),
+            source_lock: SourceLock::none(),
             no_isolated_installs: false,
         }
     }
@@ -164,6 +166,7 @@ impl Fixture {
             backends: &self.backends,
             agents: &self.agents,
             locks: &self.locks,
+            source_lock: &self.source_lock,
             no_isolated_installs: self.no_isolated_installs,
         }
     }
@@ -236,8 +239,8 @@ fn fill_depot(paths: &Paths, agent: &str) {
 }
 
 /// Acceptance criterion: on a machine without any agent every agent is
-/// `none`, `recommended` is the strongest level that starts, `finished` is
-/// empty, and every agent carries its adapter's sentence.
+/// `none`, `recommended` is the strongest level an agent starts on, `finished`
+/// is empty, and every agent carries its adapter's sentence.
 #[test]
 fn a_machine_without_agents_shows_none_and_the_strongest_startable_level() {
     let dir = tempfile::tempdir().unwrap();
@@ -255,7 +258,7 @@ fn a_machine_without_agents_shows_none_and_the_strongest_startable_level() {
         assert!(!agent.signed_in);
         assert!(agent.maintenance.is_none());
     }
-    assert_eq!(status.recommended, v1::IsolationLevel::Kernel as i32);
+    assert_eq!(status.recommended, v1::IsolationLevel::Namespaces as i32);
     assert!(status.finished.is_none());
     assert_eq!(status.backends.as_ref(), Some(&fixture.backends));
     let registry = AdapterRegistry::builtin();
@@ -385,6 +388,57 @@ fn an_installed_copy_that_does_not_start_says_why() {
     assert_eq!(said("codex", &["AGENT_024"]), None, "not installed");
 }
 
+/// GitHub #321: "Own kernel" is recommended only when an agent that is here
+/// starts there. The service says it per agent and source: the program on
+/// this computer starts on every level that starts here, the isolated
+/// installation on every one but the own kernel, with the reason.
+///
+/// Mutation proof: pass `true` for `own_kernel` in [`status_with`], and the
+/// recommendation of a computer without an agent turns red; drop the obstacle
+/// in [`agent_starts`], and the levels of the isolated installation do.
+#[test]
+fn own_kernel_is_recommended_only_where_an_agent_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let kernel = v1::IsolationLevel::Kernel as i32;
+    let namespaces = v1::IsolationLevel::Namespaces as i32;
+    let status = |paths: &Paths, text: &str| {
+        let config = config_with(paths, text);
+        Fixture::with(
+            paths.clone(),
+            config,
+            linux(true, v1::IsolationLevel::Policy),
+        )
+        .status()
+    };
+
+    fill_depot(&paths, "claude");
+    let isolated = status(&paths, "[agents]\nsource = \"depot\"\n");
+    assert_eq!(isolated.recommended, namespaces);
+    let starts = &entry(&isolated, "claude").starts;
+    assert_eq!(
+        starts.iter().map(|s| s.source.as_str()).collect::<Vec<_>>(),
+        ["host", "depot"]
+    );
+    assert!(starts[1].present, "{starts:?}");
+    assert_eq!(starts[1].levels, [namespaces]);
+    let why = starts[1].not_own_kernel.as_ref().unwrap();
+    assert_eq!(why.code, "AGENT_015");
+
+    agent_on_the_host(dir.path());
+    let here = status(&paths, "");
+    assert_eq!(here.recommended, kernel);
+    let starts = &entry(&here, "opencode").starts;
+    assert!(starts[0].present, "{starts:?}");
+    assert_eq!(starts[0].levels, [namespaces, kernel]);
+    assert!(starts[0].not_own_kernel.is_none());
+}
+
+/// A program of an agent in a folder a start on this computer searches.
+fn agent_on_the_host(home: &Path) {
+    native(&home.join(".local/bin/opencode"));
+}
+
 /// Acceptance criterion: the kernel level is offered, but `/dev/kvm` is not
 /// usable: it is never recommended, and namespaces are.
 #[test]
@@ -392,14 +446,15 @@ fn a_kernel_level_that_cannot_start_is_never_recommended() {
     let none = PolicyLocks::none();
     let without = linux(false, v1::IsolationLevel::Policy);
     assert_eq!(
-        recommended(&without, MinIsolation::Policy, &none),
+        recommended(&without, MinIsolation::Policy, &none, true),
         Some(MinIsolation::Namespaces)
     );
     assert_eq!(
         recommended(
             &linux(true, v1::IsolationLevel::Policy),
             MinIsolation::Policy,
-            &none
+            &none,
+            true
         ),
         Some(MinIsolation::Kernel)
     );
@@ -410,7 +465,8 @@ fn a_kernel_level_that_cannot_start_is_never_recommended() {
         recommended(
             &linux(false, v1::IsolationLevel::Kernel),
             MinIsolation::Kernel,
-            &none
+            &none,
+            true
         ),
         None
     );
@@ -423,7 +479,7 @@ fn a_kernel_level_that_cannot_start_is_never_recommended() {
         &["DOCTOR_012"],
     );
     assert_eq!(
-        recommended(&checking, MinIsolation::Policy, &none),
+        recommended(&checking, MinIsolation::Policy, &none, true),
         Some(MinIsolation::Namespaces)
     );
 }
@@ -435,13 +491,13 @@ fn a_kernel_level_that_cannot_start_is_never_recommended() {
 fn the_recommendation_respects_every_minimum_and_a_lock() {
     let list = linux(true, v1::IsolationLevel::Namespaces);
     assert_eq!(
-        recommended(&list, MinIsolation::Namespaces, &PolicyLocks::none()),
+        recommended(&list, MinIsolation::Namespaces, &PolicyLocks::none(), true),
         Some(MinIsolation::Kernel)
     );
     let locked =
         PolicyLocks::none().with(MIN_ISOLATION_KEY, "namespaces", "/etc/humanitl/policy.toml");
     assert_eq!(
-        recommended(&list, MinIsolation::Namespaces, &locked),
+        recommended(&list, MinIsolation::Namespaces, &locked, true),
         Some(MinIsolation::Namespaces)
     );
     let dir = tempfile::tempdir().unwrap();
@@ -539,6 +595,7 @@ fn finish_with_the_present_minimum_writes_nothing_either() {
 fn finish_with_a_stronger_level_raises_the_minimum_and_sets_its_backend() {
     let dir = tempfile::tempdir().unwrap();
     let paths = paths(dir.path());
+    agent_on_the_host(dir.path());
     let config = config_with(&paths, "# mine\n[hold]\nask_mode = \"ui\"\n");
     let fixture = Fixture::with(paths, config, linux(true, v1::IsolationLevel::Policy));
     // The VM backend is not selected; the kernel level is recommended
@@ -590,6 +647,7 @@ fn finish_never_moves_the_backend_to_a_weaker_level() {
     let dir = tempfile::tempdir().unwrap();
     let paths = paths(dir.path());
     let text = "# the backend of the kernel level is chosen elsewhere\n";
+    agent_on_the_host(dir.path());
     let config = config_with(&paths, text);
     let fixture = Fixture::with(paths, config, linux_on_the_vm());
     assert_eq!(
@@ -691,6 +749,7 @@ fn reset_forgets_the_run_and_changes_no_setting() {
 #[test]
 fn the_isolation_obstacle_follows_system_and_level() {
     let dir = tempfile::tempdir().unwrap();
+    agent_on_the_host(dir.path());
     let mut fixture = Fixture::new(paths(dir.path()), linux(true, v1::IsolationLevel::Policy));
     // Recommended is the kernel level, so without a level asked for the
     // agents are measured against it.
@@ -1126,5 +1185,104 @@ fn a_choice_the_environment_overrides_is_refused() {
         assert_eq!(refused.code.as_str(), "SANDBOX_057", "{own_kernel}");
         assert!(!fixture.paths.config_path().exists(), "{own_kernel}");
         assert!(record(&fixture.paths).is_none(), "{own_kernel}");
+    }
+}
+
+/// The recommendation looks at the source a start takes (GitHub #321): a copy
+/// on this computer does not count while the settings take the agent from its
+/// isolated installation.
+///
+/// Mutation proof: count a source other than the one a start takes in
+/// `default_agent::ready`.
+#[test]
+fn a_copy_a_start_does_not_take_is_no_reason_for_own_kernel() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill_depot(&paths, "claude");
+    native(&dir.path().join(".local/bin/claude"));
+    let recommended = |text: &str| {
+        let config = config_with(&paths, text);
+        Fixture::with(
+            paths.clone(),
+            config,
+            linux(true, v1::IsolationLevel::Policy),
+        )
+        .status()
+        .recommended
+    };
+    let namespaces = v1::IsolationLevel::Namespaces as i32;
+    for fixed in [
+        "[agents.claude]\nsource = \"depot\"\n",
+        "[agents]\nsource = \"depot\"\n",
+    ] {
+        assert_eq!(recommended(fixed), namespaces, "{fixed}");
+    }
+    // Without that setting a start takes the copy on this computer.
+    assert_eq!(recommended(""), v1::IsolationLevel::Kernel as i32);
+}
+
+/// A script of the agent's name is no agent for a start, so it is none for
+/// the recommendation either (GitHub #321): one answer, one search.
+///
+/// Mutation proof: leave `on_host` out of `agent_facts`.
+#[test]
+fn a_script_of_the_name_is_no_agent_for_the_recommendation() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    crate::test_support::write_executable(&dir.path().join("bin/codex"), "#!/bin/sh\nexit 0\n");
+    let status = Fixture::new(paths, linux(true, v1::IsolationLevel::Policy)).status();
+    let codex = entry(&status, "codex");
+    assert_eq!(codex.presence, v1::OnboardingPresence::None as i32);
+    assert!(!codex.starts[0].present, "{codex:?}");
+    assert_eq!(status.recommended, v1::IsolationLevel::Namespaces as i32);
+}
+
+/// A person who chooses a lower level than the settings ask for gets no
+/// finished setup (GitHub #321): the sentence says that the setting stays and
+/// how to change it, and nothing is written.
+///
+/// Mutation proof: drop the comparison with the planned level in
+/// `plan_finish`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn a_chosen_lower_level_says_that_the_setting_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let text = format!("[sandbox]\nbackend = \"{VM_BACKEND}\"\nmin_isolation = \"kernel\"\n");
+    let config = config_with(&paths, &text);
+    let mut list = linux(true, v1::IsolationLevel::Kernel);
+    list.backends[0].selected = false;
+    list.backends[2].selected = true;
+    let fixture = Fixture::with(paths, config, list);
+    let refused = fixture
+        .finish_with(v1::IsolationLevel::Namespaces, true)
+        .unwrap_err();
+    assert_eq!(refused.code.as_str(), "SANDBOX_056", "{refused:?}");
+    for part in [
+        "the setup never lowers a setting",
+        "no isolation setting was changed",
+        "To start at the lower level \"Namespaces",
+        "for all projects",
+    ] {
+        assert!(refused.why.contains(part), "{part}: {}", refused.why);
+    }
+    assert!(refused.fix.is_some());
+    assert_eq!(
+        std::fs::read_to_string(fixture.paths.config_path()).unwrap(),
+        text
+    );
+    assert!(record(&fixture.paths).is_none());
+}
+
+/// Where nothing can be installed in isolation, no level starts an agent from
+/// there (GitHub #321).
+#[test]
+fn without_isolated_installs_their_source_has_no_levels() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fixture = Fixture::new(paths(dir.path()), linux(true, v1::IsolationLevel::Policy));
+    fixture.no_isolated_installs = true;
+    for agent in fixture.status().agents {
+        assert!(!agent.starts[0].levels.is_empty(), "{agent:?}");
+        assert!(agent.starts[1].levels.is_empty(), "{agent:?}");
     }
 }

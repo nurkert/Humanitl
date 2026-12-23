@@ -424,10 +424,10 @@ fn read_in_background<R: std::io::Read + Send + 'static>(
 }
 
 /// Ob dieser Prozess nicht im ersten Nutzer-Namensraum läuft, dessen
-/// `/proc/self/uid_map` die ganze Abbildung `0 0 4294967295` trägt: So
+/// `/proc/self/uid_map` die ganze Abbildung `0 0 4294967295` trägt: So sehen es
+/// die Voraussetzungen des eigenen Kernels, und so
 /// belegt der Test der gehärteten Unit, dass er wirklich in ihr läuft. Eine
 /// leere oder unlesbare Datei (kein Linux) heißt: nein.
-#[cfg(test)]
 pub(crate) fn outside_first_user_namespace(uid_map: &str) -> bool {
     let initial = uid_map
         .lines()

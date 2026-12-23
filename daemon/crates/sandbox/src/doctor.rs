@@ -70,6 +70,8 @@ use humanitl_core::{Diagnostic, FixAction, Severity, sanitize_note};
 
 use crate::bwrap::Version;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use self::backends::Lacking;
 pub(crate) use self::backends::StaticLine;
 pub use self::backends::{
     BackendCheckId, BackendGroup, ProbeMode, backend_groups, backend_groups_within,
@@ -394,6 +396,14 @@ impl<I: Copy + std::fmt::Display> CheckOutcome<I> {
     #[must_use]
     pub const fn diagnostic(&self) -> Option<&Diagnostic> {
         self.diagnostic.as_ref()
+    }
+
+    /// Dieselbe Zeile mit dem Befund, den `change` aus ihrem macht; eine
+    /// Zeile ohne Befund bleibt.
+    #[must_use]
+    pub fn map_diagnostic(mut self, change: impl FnOnce(Diagnostic) -> Diagnostic) -> Self {
+        self.diagnostic = self.diagnostic.map(change);
+        self
     }
 
     /// Wahr, wenn diese Zeile gar keine Messung ist.

@@ -210,7 +210,7 @@ pub async fn run(ctx: &Context, args: &DoctorArgs) -> Result<u8, Failure> {
             "the background service speaks contract {PROTO_MAJOR}.{minor}, which has no backend lines \
              (1.{BACKENDS_MINOR}); the backend lines come from this process"
         ));
-        report.backends = local_backends(ctx, &config, args.probe).await;
+        report.backends = local_backends(ctx, &resolved, args.probe).await;
     }
 
     replace(&mut report, &doctor::daemon_line(&daemon));
@@ -368,7 +368,7 @@ async fn local(
     humanitl_ipc::agent_install::insert_doctor_line(&mut report, search.as_ref(), &chosen);
     // Eine gespeicherte Wahl der entfallenen Isolationsstufe (GitHub #297).
     humanitl_ipc::removed_level::insert_doctor_line(&mut report, resolved);
-    report.backends = local_backends(ctx, config, probe).await;
+    report.backends = local_backends(ctx, resolved, probe).await;
     report
 }
 
@@ -391,10 +391,10 @@ const fn older_than_backends(daemon: &DaemonFacts) -> Option<u32> {
 /// mit dem Shim neben diesem Programm oder aus der Installation.
 async fn local_backends(
     ctx: &Context,
-    config: &humanitl_config::Config,
+    resolved: &humanitl_config::Resolved,
     probe: bool,
 ) -> Vec<v1::DoctorBackend> {
-    let sandbox = config.sandbox.clone();
+    let resolved = resolved.clone();
     let paths = ctx.paths.clone();
     let mode = if probe {
         ProbeMode::Start {
@@ -404,7 +404,13 @@ async fn local_backends(
         ProbeMode::Cached
     };
     tokio::task::spawn_blocking(move || {
-        convert::doctor_backends_to_proto(&doctor::backend_groups(&sandbox, &paths, &mode))
+        // Wie der Daemon: Verlangt die Konfiguration den eigenen Kernel,
+        // steht der Weg auf die niedrigere Stufe dabei (GitHub #321).
+        let groups = doctor::backend_groups(&resolved.config.sandbox, &paths, &mode);
+        let levels = humanitl_ipc::own_kernel::Levels::of(&resolved);
+        convert::doctor_backends_to_proto(&humanitl_ipc::own_kernel::with_lower_level_in(
+            &levels, groups,
+        ))
     })
     .await
     .unwrap_or_default()

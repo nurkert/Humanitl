@@ -43,6 +43,7 @@ import '../../core/ipc/daemon_client.dart';
 import '../../core/ipc/onboarding_provider.dart';
 import '../../core/ipc/run_terminal_input.dart';
 import '../../core/ui/agents/login_url_opener.dart';
+import '../../core/ui/isolation_level_cards.dart';
 import '../../core/ui_state/ui_state_file.dart';
 import 'cold_welcome.dart';
 import 'onboarding_memory.dart';
@@ -126,6 +127,9 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   /// The agents whose new sign-in was sent and not answered: a run a read
   /// shows afterwards is the new one.
   final Set<String> _unheard = <String>{};
+
+  /// The level the background service refused last with `finish`.
+  IsolationLevel? _refusedLevel;
 
   /// "Skip" goes: the person chose no agents then.
   bool _skipping = false;
@@ -787,12 +791,52 @@ class OnboardingController extends Notifier<OnboardingSession?> {
 
   /// The window came back to the front (GitHub #274): the person may have
   /// installed or signed in an agent in a terminal, so a screen that shows
-  /// the agents reads them again.
+  /// the agents reads them again. The same for a refused isolation level
+  /// (GitHub #321): the person may have lowered the setting there.
   void look() {
     final OnboardingSession? now = state;
-    if (now != null && _polls(now)) {
-      unawaited(_tick());
+    if (now == null) {
+      return;
     }
+    if (_polls(now)) {
+      unawaited(_tick());
+    } else if (_levelRefused(now)) {
+      unawaited(_readRefusedLevelAgain());
+    }
+  }
+
+  static bool _levelRefused(OnboardingSession now) =>
+      now.step == OnboardingStep.isolation &&
+      !now.busy &&
+      !now.levelBlocked &&
+      now.refusal?.code == DiagnosticCodes.isolationLevelDoesNotStart;
+
+  /// Reads the levels once more and drops the refusal when the refused level
+  /// starts here now and does not lie below the settings any more; "Continue"
+  /// then goes on with it. `finish` decides again (ADR-018).
+  Future<void> _readRefusedLevelAgain() async {
+    final IsolationLevel? refused = _refusedLevel;
+    final Diagnostic? refusal = state?.refusal;
+    final OnboardingStatus? status;
+    try {
+      status = await _client.onboarding(OnboardingOp.status(refused));
+    } on DaemonException {
+      return;
+    }
+    final OnboardingSession? now = ref.mounted ? state : null;
+    if (status == null ||
+        now == null ||
+        !_levelRefused(now) ||
+        !identical(now.refusal, refusal)) {
+      return;
+    }
+    final SandboxBackendList backends = status.backends;
+    final bool taken =
+        refused != null &&
+        status.removedLevel == null &&
+        refused.index >= todayLevel(backends).index &&
+        IsolationCardFacts.of(backends, refused).available;
+    state = now.copyWith(status: status, clearRefusal: taken);
   }
 
   /// Whether [now] shows a screen that follows the runs.
@@ -1057,6 +1101,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       }
       return true;
     } on DaemonException catch (error) {
+      _refusedLevel = level;
       _update(
         (OnboardingSession s) => s.copyWith(
           busy: false,

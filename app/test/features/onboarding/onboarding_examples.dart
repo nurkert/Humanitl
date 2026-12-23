@@ -468,8 +468,14 @@ final OnboardingView isolationRefused = OnboardingView(
     code: 'SANDBOX_056',
     severity: Severity.error,
     why:
-        'the isolation level "Own kernel" does not start on this computer: '
-        '/dev/kvm is missing; nothing was written',
+        'the settings ask for the isolation level "Own kernel", and the setup '
+        'never lowers a setting; no isolation setting was changed, and the '
+        'setup is not finished',
+    fix: FixAction.copyCommand(
+      command:
+          'humanitl config set sandbox.min_isolation namespaces && '
+          'humanitl config set sandbox.backend auto',
+    ),
   ),
 );
 

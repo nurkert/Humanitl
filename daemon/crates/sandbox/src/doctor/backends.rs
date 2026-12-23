@@ -115,20 +115,20 @@ impl std::fmt::Display for BackendCheckId {
 /// sie als [`BackendCheckId`]. Eine Zeile, die eine andere braucht, um
 /// überhaupt prüfen zu können, wiederholt deren Befund nie, sondern ist
 /// [`StaticLine::Unchecked`] (HUM-495): Keine Zeile meldet einen Fehler, den
-/// sie nicht geprüft hat.
+/// sie nicht geprüft hat. Bisher baut nur die Kernel-Stufe solche Zeilen.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64")),
+    allow(dead_code)
+)]
 pub(crate) enum StaticLine<I = BackendCheckId> {
-    /// Geprüft: der Beleg oder der Befund.
-    Checked(Result<String, Diagnostic>),
+    /// Geprüft: der Beleg, oder was fehlt.
+    Checked(Result<String, Lacking>),
     /// Nicht prüfbar, weil die Voraussetzung `after` fehlt, die diese Prüfung
     /// braucht; deren Zeile nennt den Befund. `after` ist immer eine Zeile
     /// derselben Gruppe, die selbst gescheitert ist
     /// (`Checked(Err(_))`); sonst wäre der Verweis falsch. Bisher meldet nur
     /// die Kernel-Stufe so eine Zeile, die es nur unter Linux auf x86-64 gibt.
-    #[cfg_attr(
-        not(all(target_os = "linux", target_arch = "x86_64")),
-        allow(dead_code)
-    )]
     Unchecked {
         /// Die Zeile, die gescheitert ist.
         after: I,
@@ -138,10 +138,14 @@ pub(crate) enum StaticLine<I = BackendCheckId> {
     },
 }
 
-impl<I> From<Result<String, Diagnostic>> for StaticLine<I> {
-    fn from(result: Result<String, Diagnostic>) -> Self {
-        Self::Checked(result)
-    }
+/// Was einer Voraussetzung fehlt (GitHub #321).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Lacking {
+    /// Der Grund dieser Zeile und ihr Schritt, kurz.
+    pub(crate) reason: String,
+    /// Der Befund der Stufe mit allem, was fehlt; jede Zeile derselben Stufe
+    /// trägt denselben, und er steht so nur einmal unter der Tabelle.
+    pub(crate) finding: Diagnostic,
 }
 
 /// Die Zeilen eines Backends.
@@ -299,9 +303,8 @@ fn search(
         },
         Ok(()) => match detected() {
             Ok(backend) => DoctorSearch::Found(backend),
-            // Die Suche nennt nur die erste fehlende Voraussetzung; doctor
-            // sagt alles, was fehlt, je Voraussetzung eine Zeile (HUM-488),
-            // wie vor der Zulassung.
+            // Dazu je Voraussetzung eine Zeile mit ihrem Grund (HUM-488), wie
+            // vor der Zulassung.
             Err(missing) => DoctorSearch::Missing {
                 missing,
                 statics: static_lines(name, paths, sandbox),
@@ -436,8 +439,8 @@ fn static_lines(
 fn static_outcome(id: BackendCheckId, line: StaticLine) -> CheckOutcome<BackendCheckId> {
     match line {
         StaticLine::Checked(Ok(evidence)) => CheckOutcome::ok(id, evidence),
-        StaticLine::Checked(Err(missing)) => {
-            CheckOutcome::fail(id, format!("missing: {}", missing.code), missing)
+        StaticLine::Checked(Err(lacking)) => {
+            CheckOutcome::fail(id, format!("missing: {}", lacking.reason), lacking.finding)
         }
         StaticLine::Unchecked { after, needs } => CheckOutcome::unmeasured(
             id,
@@ -487,7 +490,14 @@ fn missing_lines(
         CheckOutcome::ok(BackendCheckId::Admitted, format!("{stage} is admitted")),
         CheckOutcome::fail(
             BackendCheckId::Available,
-            format!("not usable: {}", missing.code),
+            if statics.is_empty() {
+                format!("not usable: {}", missing.code)
+            } else {
+                format!(
+                    "not usable: {}, the lines below say what is missing",
+                    missing.code
+                )
+            },
             missing.clone(),
         ),
     ];

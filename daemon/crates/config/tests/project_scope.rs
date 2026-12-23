@@ -824,6 +824,38 @@ fn the_isolation_floor_takes_the_strictest_layer_and_a_project_never_lowers_it()
     }
 }
 
+/// Jede Ebene, die die Isolationsstufe setzt, steht mit ihrem eigenen Wert in
+/// der Reihenfolge der Ebenen, auch eine, die nicht gilt (GitHub #321).
+#[test]
+fn every_layer_that_sets_the_level_is_listed() {
+    let scratch = Scratch::new();
+    let global = scratch.write("config.toml", "[sandbox]\nmin_isolation = \"kernel\"\n");
+    let resolved = load(&Sources {
+        global_toml: Some(global),
+        ..Sources::empty()
+            .with_env(Env::from_pairs([(
+                "HUMANITL_SANDBOX__MIN_ISOLATION",
+                "namespaces",
+            )]))
+            .with_cli([("sandbox.backend", "auto")])
+    })
+    .expect("every layer may name a level");
+    let layers: Vec<(&str, &str, &Origin)> = resolved
+        .level_layers
+        .iter()
+        .map(|layer| (layer.key.as_str(), layer.value.as_str(), &layer.origin))
+        .collect();
+    let env = Origin::Env("HUMANITL_SANDBOX__MIN_ISOLATION".to_owned());
+    assert_eq!(
+        layers,
+        [
+            ("sandbox.min_isolation", "kernel", &Origin::Global),
+            ("sandbox.min_isolation", "namespaces", &env),
+            ("sandbox.backend", "auto", &Origin::Cli),
+        ]
+    );
+}
+
 /// Ohne andere Ebene gilt der Wert des Projekts, auch wenn er nur die
 /// Vorgabe wiederholt, und die Herkunft nennt das Projekt.
 #[test]

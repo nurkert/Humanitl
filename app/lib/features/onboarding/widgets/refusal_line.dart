@@ -12,6 +12,7 @@ import 'package:flutter/widgets.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ui/details_disclosure.dart';
 import '../../../core/ui/diagnostic_reason_text.dart';
+import '../../../core/ui/fix_control.dart';
 import '../../../core/ui/stage/stage_steps.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
@@ -19,14 +20,27 @@ import '../../../l10n/l10n.dart';
 /// Why the background service refused, as one line.
 class OnboardingRefusalLine extends StatelessWidget {
   /// Creates the line for [refusal].
-  const OnboardingRefusalLine({required this.refusal, super.key});
+  const OnboardingRefusalLine({
+    required this.refusal,
+    this.fixBelow = false,
+    super.key,
+  });
 
   /// What the background service said.
   final Diagnostic refusal;
 
+  /// True when the screen shows the step of [refusal] itself, below the line.
+  final bool fixBelow;
+
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
+    // Bei einer abgelehnten Stufe hilft genau ein Schritt, etwa der Befehl,
+    // der die Einstellung senkt (GitHub #321).
+    final FixAction? fix =
+        !fixBelow && refusal.code == DiagnosticCodes.isolationLevelDoesNotStart
+        ? refusal.fix
+        : null;
     return Padding(
       padding: EdgeInsets.only(bottom: tokens.spacing.x4),
       // Dasselbe Zeichen wie an einer gescheiterten Zeile (GitHub #274).
@@ -46,6 +60,14 @@ class OnboardingRefusalLine extends StatelessWidget {
               diagnostic: refusal,
               keyName: 'onboarding-refusal',
               style: tokens.typography.ui13,
+              step: fix == null
+                  ? null
+                  : FixControl(
+                      key: const Key('onboarding-refusal-fix'),
+                      fix: fix,
+                      diagnosticCode: refusal.code,
+                      wrapText: true,
+                    ),
             ),
           ),
         ],

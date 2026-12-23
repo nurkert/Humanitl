@@ -19,6 +19,7 @@ import 'package:humanitl/core/domain/domain.dart';
 import 'package:humanitl/core/ipc/connection.dart';
 import 'package:humanitl/core/ipc/daemon_client.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
+import 'package:humanitl/core/ui/fix_control.dart';
 import 'package:humanitl/core/ui/agents/login_url_opener.dart';
 import 'package:humanitl/core/ui/ui.dart';
 import 'package:humanitl/core/ui/work_dir_picker.dart';
@@ -637,6 +638,123 @@ void main() {
     expect(fake.onboardingFinished, isNull);
     expect(identical(fake.configValues, config), isTrue);
     expect(find.textContaining('SANDBOX_056'), findsNothing);
+  });
+
+  group('a level below the settings (GitHub #321)', () {
+    /// Both levels start; [kernel] says whether the settings ask for "Own
+    /// kernel".
+    SandboxBackendList levels({required bool kernel}) => SandboxBackendList(
+      minIsolation: IsolationLevel.policy,
+      backends: <SandboxBackendInfo>[
+        SandboxBackendInfo(
+          name: 'namespaces-backend',
+          isolation: IsolationLevel.namespaces,
+          available: true,
+          selected: !kernel,
+        ),
+        SandboxBackendInfo(
+          name: 'kernel-backend',
+          isolation: IsolationLevel.kernel,
+          available: true,
+          selected: kernel,
+        ),
+      ],
+    );
+
+    Future<FakeDaemonClient> refused(WidgetTester tester) async {
+      final FakeDaemonClient fake = _fresh()
+        ..sandboxBackendList = levels(kernel: true);
+      await _pump(tester, fake);
+      await _toAgents(tester, IsolationLevel.namespaces);
+      // Kein Agent gewählt: „Weiter" geht direkt an `finish`.
+      await _tap(tester, _primary);
+      expect(fake.onboardingFinished, isNull);
+      return fake;
+    }
+
+    Future<void> comeBack(WidgetTester tester) async {
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    }
+
+    // Mutation proof: without `step` in `OnboardingRefusalLine` the command
+    // is missing.
+    testWidgets('the refusal shows the reason, the step, then Details', (
+      WidgetTester tester,
+    ) async {
+      await refused(tester);
+      expect(find.byType(FixControl), findsOneWidget);
+      final Finder command = find.textContaining(
+        'sandbox.min_isolation namespaces && '
+        'humanitl config set sandbox.backend auto',
+      );
+      final double reason = tester.getTopLeft(_key('onboarding-refusal')).dy;
+      final double step = tester.getTopLeft(command).dy;
+      final double details = tester
+          .getTopLeft(_key('onboarding-refusal-details-toggle'))
+          .dy;
+      expect(reason, lessThan(step));
+      expect(step, lessThan(details));
+    });
+
+    // Mutation proof: without the refused level in `look()` the refusal
+    // stays until a click.
+    testWidgets('the refusal goes once the setting was lowered', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient fake = await refused(tester);
+      await comeBack(tester);
+      expect(
+        _key('onboarding-refusal'),
+        findsOneWidget,
+        reason: 'the settings still ask for more',
+      );
+      // Im Terminal: der Befehl der Ablehnung.
+      fake.sandboxBackendList = levels(kernel: false);
+      await comeBack(tester);
+      expect(_key('onboarding-refusal'), findsNothing);
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      expect(fake.onboardingFinished?.level, IsolationLevel.namespaces);
+    });
+
+    testWidgets('Continue works without the window ever losing the focus', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient fake = await refused(tester);
+      fake.sandboxBackendList = levels(kernel: false);
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      expect(fake.onboardingFinished?.level, IsolationLevel.namespaces);
+    });
+
+    // The settings ask for "Own kernel", and no agent of this computer
+    // starts there. Mutation proof: without `noAdvice` in `IsolationScreen`
+    // neither the line nor the way without setup is there.
+    testWidgets('without a recommendation the screen stays usable', (
+      WidgetTester tester,
+    ) async {
+      final SandboxBackendList both = levels(kernel: true);
+      final FakeDaemonClient fake = _fresh()
+        ..ownKernelAgent = false
+        ..sandboxBackendList = SandboxBackendList(
+          minIsolation: IsolationLevel.kernel,
+          backends: both.backends,
+        );
+      await _pump(tester, fake);
+      await _tap(tester, _primary);
+      expect(_key('onboarding-isolation-no-advice'), findsOneWidget);
+      expect(_key('onboarding-continue-without'), findsOneWidget);
+      expect(tester.widget<HButton>(_primary).enabled, isFalse);
+      await _tap(tester, _key('onboarding-isolation-kernel'));
+      expect(tester.widget<HButton>(_primary).enabled, isTrue);
+      await _tap(tester, _primary);
+      expect(_key('onboarding-agent-alpha'), findsOneWidget);
+      await _tap(tester, _primary);
+      expect(fake.onboardingFinished?.level, IsolationLevel.kernel);
+    });
   });
 
   // GitHub #297: the app never replaces the removed level by itself.

@@ -18,6 +18,12 @@ use crate::ids::FlowId;
 /// So viele Zeichen einer Notiz gehen höchstens hinaus.
 pub const NOTE_MAX_CHARS: usize = 500;
 
+/// So viele Zeichen trägt der Grund eines Befunds höchstens
+/// ([`sanitize_reason`]). Mehr als eine Notiz, weil ein Grund mehrere Orte
+/// und ihre Folgen nennen kann, in der Reihenfolge, in der sie zu ändern sind
+/// (GitHub #321); ein Satz, der mitten darin endet, hilft niemandem.
+pub const REASON_MAX_CHARS: usize = 1000;
+
 /// Header, in dem die Notiz zusätzlich steht.
 pub const NOTE_HEADER: &str = "x-humanitl-note";
 
@@ -91,6 +97,14 @@ impl BlockResponse {
 pub fn sanitize_note(note: &str) -> String {
     let cleaned = sanitize_text(note);
     let capped: String = cleaned.chars().take(NOTE_MAX_CHARS).collect();
+    capped.trim_end().to_owned()
+}
+
+/// Säubert den Grund eines Befunds wie eine Notiz ([`sanitize_note`]), mit
+/// höchstens [`REASON_MAX_CHARS`] Zeichen.
+#[must_use]
+pub fn sanitize_reason(why: &str) -> String {
+    let capped: String = sanitize_text(why).chars().take(REASON_MAX_CHARS).collect();
     capped.trim_end().to_owned()
 }
 
@@ -270,8 +284,8 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
     use super::{
-        MAX_COMBINING_MARKS, NOTE_MAX_CHARS, block_response, failed_response, note_header_value,
-        sanitize_note, sanitize_text,
+        MAX_COMBINING_MARKS, NOTE_MAX_CHARS, REASON_MAX_CHARS, block_response, failed_response,
+        note_header_value, sanitize_note, sanitize_reason, sanitize_text,
     };
     use crate::flow::{BlockReason, UpstreamError};
     use crate::host::HostName;
@@ -391,6 +405,16 @@ mod tests {
         );
         assert!(sanitized.ends_with('a'), "{sanitized}");
         assert!(sanitize_note(&"x".repeat(600)).chars().count() <= NOTE_MAX_CHARS);
+    }
+
+    /// GitHub #321: der Grund eines Befunds, gesäubert wie eine Notiz und
+    /// länger.
+    #[test]
+    fn a_reason_is_cleaned_like_a_note_and_may_be_longer() {
+        let long = format!("a\u{202e}b\u{0007} {}", "x".repeat(2 * REASON_MAX_CHARS));
+        let reason = sanitize_reason(&long);
+        assert_eq!(reason.chars().count(), REASON_MAX_CHARS);
+        assert!(reason.starts_with(&sanitize_note(&long)), "{reason}");
     }
 
     /// GitHub #188: dieselbe Säuberung ohne die Kürzung, für Aufrufer, die

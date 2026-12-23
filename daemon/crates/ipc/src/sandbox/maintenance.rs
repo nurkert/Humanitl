@@ -71,8 +71,9 @@ use humanitl_sandbox::{LaunchOptions, MountPolicy, OutputChunk, SandboxProfile, 
 use tokio::sync::mpsc;
 
 use super::{
-    BackendPick, CA_BUNDLE_FILE, ENV_SESSION, EVENT_BUFFER, Inner, Prepared, SandboxService,
-    SessionState, StartClaim, already_running, joined_failed, leaving_daemon, lock, shim_path,
+    BackendPick, CA_BUNDLE_FILE, ENV_SESSION, EVENT_BUFFER, Inner, LevelSource, Prepared,
+    SandboxService, SessionState, StartClaim, already_running, joined_failed, leaving_daemon, lock,
+    shim_path,
 };
 use crate::session::{SessionRequest, bundled_rules};
 use crate::{convert, v1};
@@ -1002,9 +1003,28 @@ impl Inner {
         let agent = shape.agent;
         let mut session_env = vec![(ENV_SESSION.to_owned(), self.session.to_string())];
         session_env.extend(shape.env.iter().cloned());
+        let mut agent_depot = DepotSession {
+            reserved: vec![ReservedAgent {
+                agent: agent.id.to_owned(),
+                program: agent.program.to_owned(),
+                host_installs: agent.host_installs.iter().map(Into::into).collect(),
+                locked_by: None,
+            }],
+            maintenance_home: Some(home.clone()),
+            maintenance_program: shape.mount.as_ref().map(|mount| mount.agent.clone()),
+            mount: shape.mount.clone(),
+            ..DepotSession::default()
+        };
+        let source = LevelSource {
+            folder: std::path::Path::new(""),
+            origins: None,
+        };
+        let pick = BackendPick::Detect;
+        agent_depot.own_kernel_way =
+            self.own_kernel_way(config, &profile, source, &pick, &agent_depot);
         let session = SessionContext {
             session: self.session,
-            work_src: home.clone(),
+            work_src: home,
             work_mode: WorkMode::Rw,
             proxy_socket_src: self.paths.proxy_socket(),
             ca_cert_src: self.paths.ca_cert_path(),
@@ -1014,20 +1034,9 @@ impl Inner {
             command: shape.command.clone(),
             files: Vec::new(),
             agent_program: None,
-            agent_depot: DepotSession {
-                reserved: vec![ReservedAgent {
-                    agent: agent.id.to_owned(),
-                    program: agent.program.to_owned(),
-                    host_installs: agent.host_installs.iter().map(Into::into).collect(),
-                    locked_by: None,
-                }],
-                maintenance_home: Some(home),
-                maintenance_program: shape.mount.as_ref().map(|mount| mount.agent.clone()),
-                mount: shape.mount.clone(),
-                ..DepotSession::default()
-            },
+            agent_depot,
         };
-        let backend = self.pick_backend(config, &profile, &BackendPick::Detect)?;
+        let backend = self.pick_backend(config, &profile, source, &pick)?;
         Ok(Prepared {
             profile,
             session,

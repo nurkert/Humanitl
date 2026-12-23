@@ -293,7 +293,7 @@ async fn walk_screen(
             Exit::Cancel => break ended(&screen, EXIT_CANCELLED),
             Exit::Skip => {
                 let level = plan::today(&screen_status(&screen));
-                let done = match onboarding(&mut finisher, finish_op(level, false)).await {
+                let done = match onboarding(&mut finisher, plan::finish_op(level, false)).await {
                     Ok(done) => done,
                     // Wie nach „Finish": Eine Stufe, die hier nicht startet,
                     // oder ein gesperrter Schlüssel bringt den Schritt der
@@ -313,17 +313,19 @@ async fn walk_screen(
                 ));
                 break EXIT_OK;
             }
-            Exit::Finish(level) => match onboarding(&mut finisher, finish_op(level, true)).await {
-                Ok(done) => {
-                    ask_agent_updates(&mut finisher, &done).await;
-                    ready(ctx, &screen, &done);
-                    break EXIT_OK;
+            Exit::Finish(level) => {
+                match onboarding(&mut finisher, plan::finish_op(level, true)).await {
+                    Ok(done) => {
+                        ask_agent_updates(&mut finisher, &done).await;
+                        ready(ctx, &screen, &done);
+                        break EXIT_OK;
+                    }
+                    Err(failure) if plan::back_to_level(failure.diagnostic.code.as_str()) => {
+                        screen.refused(failure.diagnostic);
+                    }
+                    Err(failure) => screen.finish_failed(&failure.diagnostic),
                 }
-                Err(failure) if plan::back_to_level(failure.diagnostic.code.as_str()) => {
-                    screen.refused(failure.diagnostic);
-                }
-                Err(failure) => screen.finish_failed(&failure.diagnostic),
-            },
+            }
             Exit::Login(agent) => {
                 let attended = crate::cmd::agents::login_attended(ctx, &agent).await;
                 let result = match attended {
@@ -358,15 +360,6 @@ async fn walk_screen(
 /// Die letzte Antwort, die der Bildschirm hält, für „Überspringen".
 fn screen_status(screen: &SetupScreen) -> v1::OnboardingStatus {
     screen.status().clone()
-}
-
-/// `finish` mit `level`; `chosen`, wenn der Mensch diese Stufe gewählt hat und
-/// nicht der Client die heutige oder die empfohlene nimmt (GitHub #297).
-pub(crate) fn finish_op(level: MinIsolation, chosen: bool) -> v1::onboarding_request::Op {
-    v1::onboarding_request::Op::Finish(v1::onboarding_request::Finish {
-        level: plan::wire(level),
-        level_chosen: chosen,
-    })
 }
 
 /// Ob die Anmeldung, die eben im Terminal lief, gespeichert ist.
@@ -614,6 +607,12 @@ async fn unattended(
     if let Some(refused) = unstartable(&measured, level) {
         return Err(Failure::new(refused));
     }
+    // Eine Stufe unter den Einstellungen lehnt `finish` ab, ohne etwas zu
+    // schreiben; gefragt wird, bevor eine Quelle geschrieben oder ein Agent
+    // installiert ist (GitHub #321).
+    if by_hand(args) && plan::below_the_settings(&measured, level) {
+        onboarding(client, plan::finish_op(level, true)).await?;
+    }
     let chosen = plan::choices_from_flags(&measured, &args.paired, args.source_for_all.as_deref())
         .map_err(|why| {
             Failure::new(
@@ -638,7 +637,7 @@ async fn unattended(
             .map_err(|status| Failure::new(status_diagnostic(&status, "Agents")))?;
     }
     let results = install_all(ctx, chosen, &planned.installs).await;
-    let finished = onboarding(client, finish_op(level, by_hand(args))).await;
+    let finished = onboarding(client, plan::finish_op(level, by_hand(args))).await;
     let after = match &finished {
         Ok(done) => done.clone(),
         Err(_) => onboarding(client, status_op(Some(level)))
@@ -689,14 +688,35 @@ fn chosen_level(status: &v1::OnboardingStatus, args: &SetupArgs) -> Result<MinIs
             )
         });
     }
-    plan::recommended(status).ok_or_else(|| {
-        Failure::new(
-            Diagnostic::builder(codes::SANDBOX_056, Severity::Error)
-                .why("no isolation level starts on this computer; nothing was written".to_owned())
-                .fix(FixAction::CopyCommand("humanitl doctor".to_owned()))
-                .build(),
+    plan::recommended(status).ok_or_else(|| Failure::new(no_level(status)))
+}
+
+/// Why the setup recommends no level. Where one starts here, the minimum
+/// asks for "Own kernel" and only the agent it could start is missing
+/// (GitHub #321).
+fn no_level(status: &v1::OnboardingStatus) -> Diagnostic {
+    let starts = plan::levels(status)
+        .iter()
+        .any(|choice| choice.level == MinIsolation::Kernel && choice.available);
+    let found = Diagnostic::builder(codes::SANDBOX_056, Severity::Error);
+    if starts {
+        return found
+            .why(
+                "the settings ask for the isolation level \"Own kernel\", and no agent on this \
+                 computer starts there; an agent installed in isolation cannot yet. Install an \
+                 agent on this computer first, then run the setup again; nothing was written"
+                    .to_owned(),
+            )
+            .build();
+    }
+    found
+        .why(
+            "no isolation level that the settings allow starts on this computer; nothing was \
+             written"
+                .to_owned(),
         )
-    })
+        .fix(FixAction::CopyCommand("humanitl doctor".to_owned()))
+        .build()
 }
 
 /// `SANDBOX_056`, wenn kein Backend dieser oder einer stärkeren Stufe hier
@@ -996,6 +1016,40 @@ mod tests {
             ..SetupArgs::default()
         };
         assert!(walk_wanted(false, true, &again), "--again walks");
+    }
+
+    /// Without a recommendation the sentence names what is missing (GitHub
+    /// #321): the agent, where "Own kernel" starts, and the computer, where
+    /// it does not.
+    #[test]
+    fn a_minimum_no_agent_reaches_asks_for_an_agent() {
+        let status = |kernel: bool| v1::OnboardingStatus {
+            backends: Some(v1::SandboxBackendList {
+                backends: vec![v1::SandboxBackend {
+                    isolation_level: v1::IsolationLevel::Kernel as i32,
+                    available: kernel,
+                    ..v1::SandboxBackend::default()
+                }],
+                ..v1::SandboxBackendList::default()
+            }),
+            ..v1::OnboardingStatus::default()
+        };
+        let args = SetupArgs::default();
+        let agent = chosen_level(&status(true), &args).unwrap_err().diagnostic;
+        assert_eq!(agent.code, codes::SANDBOX_056);
+        assert!(
+            agent
+                .why
+                .contains("Install an agent on this computer first"),
+            "{}",
+            agent.why
+        );
+        let computer = chosen_level(&status(false), &args).unwrap_err().diagnostic;
+        assert!(
+            computer.why.contains("starts on this computer"),
+            "{}",
+            computer.why
+        );
     }
 
     /// Der Befehl der Anmeldung je Form; keiner für einen angemeldeten

@@ -35,6 +35,7 @@
 //! (`session::command_follows_the_agent`).
 
 use humanitl_config::{Origin, Resolved};
+use humanitl_sandbox::IsolationLevel;
 
 use super::AgentFacts;
 
@@ -74,15 +75,17 @@ pub struct AgentPick {
     pub rule: AgentRule,
 }
 
-/// Ob ein Agent ohne weiteren Schritt startet: auf diesem Rechner
-/// installiert (und die Quelle nicht von einer Firmenvorgabe auf das Depot
-/// gelegt), oder isoliert installiert und angemeldet. Ein isoliert
-/// installierter Agent ohne Anmeldung trägt den Hinweis `AGENT_009` und
-/// zählt nicht.
+/// Ob ein Agent ohne weiteren Schritt startet, aus der Quelle, die ein Start
+/// nimmt (`fields::preselected`): Eine andere, in der er auch
+/// bereitläge, zählt nicht, denn ein Start fällt nie auf sie zurück. Ein
+/// isoliert installierter Agent ohne Anmeldung trägt den Hinweis `AGENT_009`
+/// und zählt nicht. Auf der Stufe „Eigener Kernel" (`own_kernel`) muss die
+/// Stufe die Quelle tragen (GitHub #321). Auch der Erststart fragt genau
+/// diese Regel, bevor er die Stufe empfiehlt.
 #[must_use]
-pub fn ready(agent: &AgentFacts) -> bool {
-    (agent.locked_by.is_none() && agent.host.is_ok())
-        || agent.depot.as_ref().is_ok_and(Vec::is_empty)
+pub fn ready(agent: &AgentFacts, own_kernel: bool) -> bool {
+    let source = super::fields::preselected(agent, own_kernel);
+    super::fields::source_state(agent, source, own_kernel).is_ok_and(|notes| notes.is_empty())
 }
 
 /// Der Agent der Vorgabe, wenn keine Ebene `agent.adapter` setzt; `None`
@@ -107,7 +110,9 @@ pub fn pick(
             rule: AgentRule::LastUsed,
         });
     }
-    let mut installed = agents.iter().filter(|agent| ready(agent));
+    let own_kernel =
+        super::fields::configured_level(&resolved.config.sandbox) >= IsolationLevel::Kernel;
+    let mut installed = agents.iter().filter(|agent| ready(agent, own_kernel));
     let first = installed.next()?;
     Some(AgentPick {
         id: first.id.clone(),
@@ -156,6 +161,7 @@ mod tests {
                 Err(note(AGENT_001, Severity::Blocking))
             },
             depot,
+            own_kernel: crate::projects::proposal::OwnKernelFacts::default(),
             cloud: None,
         }
     }
@@ -169,15 +175,33 @@ mod tests {
     #[test]
     fn ready_is_on_this_computer_or_installed_in_isolation_and_signed_in() {
         let missing = || Err(note(AGENT_013, Severity::Blocking));
-        assert!(ready(&facts(true, missing())));
-        assert!(ready(&facts(false, Ok(Vec::new()))));
-        assert!(!ready(&facts(
-            false,
-            Ok(vec![note(AGENT_009, Severity::Warning)])
-        )));
-        assert!(!ready(&facts(false, missing())));
+        assert!(ready(&facts(true, missing()), false));
+        assert!(ready(&facts(false, Ok(Vec::new())), false));
+        assert!(!ready(
+            &facts(false, Ok(vec![note(AGENT_009, Severity::Warning)])),
+            false
+        ));
+        assert!(!ready(&facts(false, missing()), false));
         let mut locked = facts(true, missing());
         locked.locked_by = Some("/etc/humanitl/policy.toml".to_owned());
-        assert!(!ready(&locked));
+        assert!(!ready(&locked, false));
+    }
+
+    /// At the isolation level "Own kernel" an agent is ready only from a
+    /// source the level carries (GitHub #321).
+    ///
+    /// Mutation proof: ignore `own_kernel` in [`ready`].
+    #[test]
+    fn at_own_kernel_only_a_source_the_level_carries_is_ready() {
+        let blocked = || Some(note(AGENT_013, Severity::Blocking));
+        let mut isolated = facts(false, Ok(Vec::new()));
+        isolated.own_kernel.depot = blocked();
+        assert!(ready(&isolated, false));
+        assert!(!ready(&isolated, true));
+        let mut here = facts(true, Ok(Vec::new()));
+        here.own_kernel.depot = blocked();
+        assert!(ready(&here, true));
+        here.own_kernel.host = blocked();
+        assert!(!ready(&here, true));
     }
 }

@@ -136,6 +136,24 @@ pub fn today(status: &v1::OnboardingStatus) -> MinIsolation {
         .map_or(minimum, |selected| selected.max(minimum))
 }
 
+/// Ob `level` unter der Stufe liegt, die die Einstellungen heute verlangen;
+/// der Dienst lehnt sie dann in `finish` ab (GitHub #321). Nennen sie noch die
+/// entfallene Stufe, ersetzt jede Wahl sie (GitHub #297).
+#[must_use]
+pub fn below_the_settings(status: &v1::OnboardingStatus, level: MinIsolation) -> bool {
+    status.removed_level.is_none() && level < today(status)
+}
+
+/// `finish` mit `level`; `chosen`, wenn der Mensch diese Stufe gewählt hat und
+/// nicht der Client die heutige oder die empfohlene nimmt (GitHub #297).
+#[must_use]
+pub fn finish_op(level: MinIsolation, chosen: bool) -> v1::onboarding_request::Op {
+    v1::onboarding_request::Op::Finish(v1::onboarding_request::Finish {
+        level: wire(level),
+        level_chosen: chosen,
+    })
+}
+
 /// Die Stufe für `finish` als Wert der Wire-Form.
 #[must_use]
 pub fn wire(level: MinIsolation) -> i32 {

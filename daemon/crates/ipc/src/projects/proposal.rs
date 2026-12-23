@@ -38,7 +38,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use humanitl_config::agents::{SourceLock, SourceOrigin, effective_source};
+use humanitl_config::agents::{AgentSource, SourceLock, SourceOrigin, effective_source};
 use humanitl_config::{Config, Env, Origin, Paths, ProjectChoice, Resolved, SandboxMode};
 use humanitl_core::block::sanitize_note;
 use humanitl_core::diagnostics::codes::{AGENT_001, AGENT_009, AGENT_015};
@@ -57,8 +57,8 @@ mod fields;
 
 pub use fields::{
     AGENT, AGENT_SOURCE, ASK_MODE, AgentFacts, Built, DISPOSABLE, FOLDER_MODE, ISOLATION, Inputs,
-    KERNEL, LLM_SERVER, MIN_ISOLATION_KEY, NAMESPACES, POLICY, PROFILE, PlanFacts, ProfileFacts,
-    READ_ONLY, READ_WRITE, SYSTEM_LEVEL, ServerFacts, build,
+    KERNEL, LLM_SERVER, MIN_ISOLATION_KEY, NAMESPACES, OwnKernelFacts, POLICY, PROFILE, PlanFacts,
+    ProfileFacts, READ_ONLY, READ_WRITE, SYSTEM_LEVEL, ServerFacts, build,
 };
 
 /// Was einem Backend auf dem System fehlt, oder nichts.
@@ -606,7 +606,23 @@ fn agent_facts_of(
         locked_by: effective.locked.map(|locked| locked.by),
         host: host_program(paths.env(), config, program),
         depot: depot_state(paths, id, Some(known), programs),
+        own_kernel: own_kernel_facts(config, lock, id),
         cloud: crate::cloud::status(paths, &with_agent),
+    }
+}
+
+/// Was dem Agenten `id` je Quelle auf der Stufe „Eigener Kernel" im Weg
+/// steht, nach derselben Regel wie die Ablehnung des Starts (GitHub #321).
+/// Ohne Schritt: Quelle und Stufe stehen auf demselben Bildschirm zur Wahl.
+#[must_use]
+pub fn own_kernel_facts(config: &Config, lock: &SourceLock, id: &str) -> OwnKernelFacts {
+    let of = |source| {
+        humanitl_sandbox::agent::depot::own_kernel::Obstacle::of_choice(config, lock, id, source)
+            .map(|obstacle| obstacle.finding(None))
+    };
+    OwnKernelFacts {
+        host: of(AgentSource::Host),
+        depot: of(AgentSource::Depot),
     }
 }
 
@@ -616,7 +632,7 @@ fn agent_facts_of(
 /// Kommandozeile jedes Adapters (der Start setzt es ohne Blick auf den
 /// Adapter, `with_command_override`); ein anderer Adapter startet also
 /// dasselbe Kommando, und so wird er auch geprüft.
-fn host_program(env: &Env, config: &Config, program: &str) -> Result<(), Diagnostic> {
+pub(crate) fn host_program(env: &Env, config: &Config, program: &str) -> Result<(), Diagnostic> {
     let command = config
         .agent
         .command

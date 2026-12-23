@@ -2824,7 +2824,9 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                 report
                     .checks
                     .extend(old_credentials.as_ref().map(old_credentials_line));
-                if let Ok(Some(groups)) = groups.join() {
+                if let (Ok(Some(groups)), Some(resolved)) = (groups.join(), resolved.as_ref()) {
+                    let levels = crate::own_kernel::Levels::of(resolved);
+                    let groups = crate::own_kernel::with_lower_level_in(&levels, groups);
                     report.backends = convert::doctor_backends_to_proto(&groups);
                 }
                 report
@@ -3260,6 +3262,7 @@ impl v1::humanitl_server::Humanitl for IpcServer {
                     backends,
                     agents,
                     locks: &locks,
+                    source_lock: &lock,
                     no_isolated_installs: cfg!(target_os = "macos"),
                 };
                 crate::onboarding::answer(&context, op)

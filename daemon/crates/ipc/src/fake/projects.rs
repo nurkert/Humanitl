@@ -164,6 +164,11 @@ fn proposal(
                             .to_owned(),
                     )
                     .build()),
+                own_kernel: crate::projects::proposal::own_kernel_facts(
+                    &with_agent,
+                    &humanitl_config::agents::SourceLock::none(),
+                    id,
+                ),
                 cloud: crate::cloud::status(&paths, &with_agent),
             }
         })

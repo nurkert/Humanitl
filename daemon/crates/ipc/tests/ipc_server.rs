@@ -750,7 +750,18 @@ fn assert_backend_groups(report: &v1::DoctorReport) {
                 .as_ref()
                 .unwrap_or_else(|| panic!("{}/{} carries no finding", group.name, check.id));
             assert!(!diagnostic.why.is_empty(), "{}/{}", group.name, check.id);
-            assert!(diagnostic.fix.is_some(), "{}/{}", group.name, check.id);
+            // The one finding without a step (GitHub #321): this distribution
+            // has no package the level needs, and the sentence says so.
+            let no_step = diagnostic.code == "SANDBOX_045"
+                && diagnostic
+                    .why
+                    .contains("so this level cannot be used on this version of the system");
+            assert!(
+                diagnostic.fix.is_some() || no_step,
+                "{}/{}",
+                group.name,
+                check.id
+            );
             assert!(
                 group.selected || check.status != v1::CheckStatus::Fail as i32,
                 "{}/{} fails although the backend is not chosen",

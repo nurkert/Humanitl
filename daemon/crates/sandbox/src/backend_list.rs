@@ -328,8 +328,13 @@ mod tests {
         let kernel = entry(&list, VM_BACKEND);
         assert_eq!(codes(&kernel.diagnostics), ["SANDBOX_045"], "{kernel:?}");
         let missing = &kernel.diagnostics[0];
-        assert!(missing.fix.is_some(), "{missing:?}");
-        assert!(missing.why.contains("--backend bwrap"), "{}", missing.why);
+        // Ob es dagegen einen Befehl gibt, hängt an der Distribution
+        // (`prerequisites`).
+        assert!(
+            missing.why.contains("Nothing was started"),
+            "{}",
+            missing.why
+        );
     }
 
     /// Die Liste merkt sich eine Suche (HUM-502): Eine zweite Liste mit

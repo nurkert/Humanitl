@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: 19f91fdfe9b17382eb9a99be44f66881d9fb8c98f099a5bf7b18607ebf928dcb
+source-sha256: 5c8b0d5b853036372a7a85a472745d9a975cbdfc27c074d3a53022b95968638f
 lang: de
 ---
 # Sicherheit
@@ -2975,9 +2975,11 @@ Dateisystemdienst mit `--readonly`, `--fd` und `--cache`, das vsock-Gerät mit
 `--uds-path` und `--groups`, bubblewrap mit `--bind-fd` und `--size`, ein lesbares Kernel-Abbild mit
 eingebautem virtiofs (`CONFIG_VIRTIO_FS=y` in der Konfiguration neben dem Abbild) und das
 Modulverzeichnis dieses Kernels. Fehlt eine Voraussetzung, lehnt der Start mit `SANDBOX_045` ab; er fällt nie auf ein
-anderes Backend zurück. `humanitl doctor` nennt die erste fehlende Voraussetzung in der Zeile
-`available` der Stufe „Eigener Kernel", wie `humanitl sandbox backends`, und darunter je Voraussetzung
-eine Zeile, sagt also alles, was fehlt (HUM-488). Der Dienstverwalter
+anderes Backend zurück. `humanitl doctor` hat je Voraussetzung der Stufe „Eigener Kernel" eine
+Zeile mit ihrem Grund und unter den Tabellen einen Befund mit allem, was fehlt, wie
+`humanitl sandbox backends` (HUM-488, #321). Eine Voraussetzung ist der Dienst selbst: In einem eigenen
+Nutzer-Namensraum, wie unter der installierten Unit, kann er die Prozesse einer Session nicht prüfen,
+und die Stufe wird abgelehnt (#309). Der Dienstverwalter
 des Nutzers braucht die cgroup-Controller `memory` und `pids` (systemd delegiert sie von sich aus);
 ohne sie lehnt ein Start mit `SANDBOX_052` ab (HUM-485), was auch `humanitl doctor --probe`
 zeigt.

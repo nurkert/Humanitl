@@ -386,7 +386,7 @@ costs (#156). Under it each row names a backend of that level, whether a
 start with it would pass, and with `*` the one `sandbox.backend` chooses.
 Below the table of a level stands, for every backend
 that is not available, the finding that stops it with its fix:
-a missing program (`SANDBOX_001`), the first missing prerequisite of the kernel
+a missing program (`SANDBOX_001`), every missing prerequisite of the kernel
 level (`SANDBOX_045`), a level below the floor (`SANDBOX_035`). The floor
 `sandbox.min_isolation` goes to `stderr` as a note. With `--json` the list is one value with the same fields, and
 `levels` names each level with its `name` and its `level_sentence`.
@@ -453,8 +453,9 @@ isolation level "Own kernel" the doctor gives one line per prerequisite: `kvm` (
 and `--size`),
 `kernel` (the guest kernel's image), `virtio_fs` (virtiofs built in) and
 `modules` (its module directory). Each missing one carries `SANDBOX_045` with
-the fix that names its package or setting, so all that is missing shows at
-once. A line that needs another one never repeats that line's finding:
+one fix for all that is missing, where there is one; on a distribution without
+the packages the sentence says so instead. While the settings ask for this
+level, the finding also names the way to a lower one. A line that needs another one never repeats that line's finding:
 without a kernel image there is no configuration beside it to read, so
 `virtio_fs` is then `not measured` (`DOCTOR_012`), names the kernel image it
 needs and says to fix the line `kernel` first.

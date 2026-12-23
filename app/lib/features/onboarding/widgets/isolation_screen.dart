@@ -98,6 +98,10 @@ class IsolationScreen extends StatelessWidget {
     final bool noneStarts = IsolationLevel.values.every(
       (IsolationLevel level) => _startable(level) == null,
     );
+    // Der Dienst empfiehlt nichts, etwa weil bei der verlangten Stufe hier
+    // kein Agent startet (GitHub #321): Keine Karte ist markiert, die Wahl
+    // liegt bei der Person, und der Weg ohne Einrichtung bleibt offen.
+    final bool noAdvice = !noneStarts && _recommended == null;
     final VoidCallback? without = callbacks.onContinueWithout;
     return StageFrame(
       onPrimary: next,
@@ -121,15 +125,21 @@ class IsolationScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 if (refusal != null)
-                  OnboardingRefusalLine(refusal: refusal)
-                else if (noneStarts)
+                  OnboardingRefusalLine(refusal: refusal, fixBelow: blocked)
+                else if (noneStarts || noAdvice)
                   Padding(
                     padding: EdgeInsets.only(bottom: tokens.spacing.x4),
                     child: Semantics(
                       liveRegion: true,
                       child: Text(
-                        l10n.onboardingIsolationNoneStarts,
-                        key: const Key('onboarding-isolation-none'),
+                        noneStarts
+                            ? l10n.onboardingIsolationNoneStarts
+                            : l10n.onboardingIsolationNoAdvice,
+                        key: Key(
+                          noneStarts
+                              ? 'onboarding-isolation-none'
+                              : 'onboarding-isolation-no-advice',
+                        ),
                         style: tokens.typography.ui13.tinted(tokens.colors.fg1),
                       ),
                     ),
@@ -182,7 +192,7 @@ class IsolationScreen extends StatelessWidget {
               style: tokens.typography.ui12.tinted(tokens.colors.fg1),
             ),
           ),
-          if ((refusal != null || noneStarts) && without != null)
+          if ((refusal != null || noneStarts || noAdvice) && without != null)
             Padding(
               padding: EdgeInsets.only(top: tokens.spacing.x4),
               child: Align(
