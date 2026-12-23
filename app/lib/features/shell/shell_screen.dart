@@ -202,6 +202,12 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     // Riverpod verbietet, einen Provider während des Baus zu ändern.
     WidgetsBinding.instance.addPostFrameCallback((Duration _) {
       if (mounted) {
+        // Aus einer Zeile mit wartenden Anfragen geöffnet, steht die
+        // Warteschlange vorn, gleich welcher Abschnitt zuletzt offen war
+        // (GitHub #327).
+        if (ref.read(sessionViewProvider)?.openQueue ?? false) {
+          ref.read(navigationProvider.notifier).go(Section.intercept);
+        }
         ref
             .read(sandboxPageShownProvider.notifier)
             .set(shown: ref.read(navigationProvider) == Section.sandbox);

@@ -23,6 +23,7 @@ import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/config_providers.dart';
 import '../../../core/ipc/connection.dart';
 import '../../../core/ipc/flow_events.dart';
+import '../../../core/ipc/live_sessions_feed.dart';
 import '../../../core/recorder/recorder_health.dart';
 import '../../../core/ui/project_request.dart';
 import '../../../core/ui/session_view.dart';
@@ -138,6 +139,8 @@ class _TrayHostState extends ConsumerState<TrayHost> {
         counted: next.capable,
         sums: next.current ? next.daemon : null,
       );
+      // Das Startfenster liest die Sitzungen aus dem Kern (GitHub #327).
+      ref.read(liveSessionsProvider.notifier).set(next.live);
     });
     ref.listen(attentionProvider, (
       AttentionState? previous,
@@ -195,6 +198,7 @@ class _TrayHostState extends ConsumerState<TrayHost> {
       counted: board.capable,
       sums: board.current ? board.daemon : null,
     );
+    ref.read(liveSessionsProvider.notifier).set(board.live);
     _push(ref.read(attentionProvider));
     final Diagnostic? missing = await _ports.tray.start();
     if (missing == null || !mounted) {

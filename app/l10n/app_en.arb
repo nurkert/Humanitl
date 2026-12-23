@@ -5728,5 +5728,11 @@
   "serviceStartNextAgain": "Try again, or run the command in the details.",
   "@serviceStartNextAgain": {"description": "The next step after a failed start whose finding names no step of its own."},
   "serviceStartCommand": "The command for this, if you prefer a terminal:",
-  "@serviceStartCommand": {"description": "Line in the details over the command humanitl daemon install, which the button runs (GitHub #317)."}
+  "@serviceStartCommand": {"description": "Line in the details over the command humanitl daemon install, which the button runs (GitHub #317)."},
+  "startHeldBadge": "{count, plural, =1{1 request waiting} other{{count} requests waiting}}",
+  "@startHeldBadge": {"description": "Start window (GitHub #327): badge on a running session whose requests wait for a decision; the count comes from the background service.", "placeholders": {"count": {"type": "int"}}},
+  "startDecide": "Decide",
+  "@startDecide": {"description": "Start window (GitHub #327): button on a running session with waiting requests, in place of \"Open again\"; opens the session on its queue."},
+  "startDecideLabel": "Decide, open {name} on its waiting requests",
+  "@startDecideLabel": {"description": "Start window (GitHub #327): screen reader label of the button \"Decide\"; it starts with the visible word so that voice control finds it. name is the project.", "placeholders": {"name": {"type": "String"}}}
 }

@@ -20,6 +20,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/ipc/agents_provider.dart';
 import '../../../core/ipc/connection.dart';
 import '../../../core/ipc/daemon_client.dart';
+import '../../../core/ipc/live_sessions_feed.dart';
 import '../../../core/time/now.dart';
 import '../../../core/ui/hover_label.dart';
 import '../../../core/ui/ui.dart';
@@ -204,7 +205,9 @@ class _ListFailed extends ConsumerWidget {
           child: HButton(
             key: const Key('start-retry'),
             onPressed: startLive(ref)
-                ? () => unawaited(ref.read(projectsProvider.notifier).reload())
+                ? () => unawaited(
+                    ref.read(projectsProvider.notifier).reload(showError: true),
+                  )
                 : null,
             child: Text(context.l10n.startRetry),
           ),
@@ -257,7 +260,15 @@ class _ProjectCard extends StatelessWidget {
       children: <Widget>[
         for (final (int index, ProjectEntry entry) in entries.indexed) ...[
           if (index > 0) const HHairline(),
-          _ProjectRow(entry: entry, busy: busyPath == entry.path),
+          // Der Schlüssel hält Fokus und offene Menüs einer Zeile, die in
+          // ihrer Karte bleibt, wenn andere Zeilen kommen, gehen oder rücken
+          // (GitHub #327). Wechselt die Zeile selbst zwischen „Zuletzt" und
+          // „Läuft", entsteht sie in der anderen Karte neu.
+          _ProjectRow(
+            key: ValueKey<String>('row-${entry.projectId}-${entry.path}'),
+            entry: entry,
+            busy: busyPath == entry.path,
+          ),
         ],
       ],
     ),
@@ -265,7 +276,7 @@ class _ProjectCard extends StatelessWidget {
 }
 
 class _ProjectRow extends ConsumerWidget {
-  const _ProjectRow({required this.entry, required this.busy});
+  const _ProjectRow({required this.entry, required this.busy, super.key});
 
   final ProjectEntry entry;
   final bool busy;
@@ -297,14 +308,33 @@ class _ProjectRow extends ConsumerWidget {
     // Eingefroren (#149): Die Zeile ist der letzte bekannte Stand; weder
     // Start noch Wieder öffnen erreichen den Hintergrunddienst.
     final bool live = startLive(ref);
+    // Anfragen dieser Sitzung, die auf eine Entscheidung warten, aus dem
+    // Strom `Sessions` (GitHub #327). Der Knopf führt dann in die
+    // Warteschlange statt nur in die Sitzung.
+    final int held = entry.running
+        ? ref.watch(
+            liveSessionsProvider.select((LiveSessions s) => s.heldFor(entry)),
+          )
+        : 0;
     final Widget button = dimWhenOff(
       off: !live,
+      // Ein Knopf für „Wieder öffnen" und „Entscheiden", mit festem
+      // Schlüssel: Kommt oder geht eine wartende Anfrage, ändern sich nur
+      // Text, Art, Name und Wirkung, und der Fokus bleibt (GitHub #327).
       child: entry.running
           ? HButton(
               key: Key('start-attach-${entry.projectId}'),
               size: HButtonSize.sm,
-              onPressed: live ? () => launch.attach(entry) : null,
-              child: Text(l10n.startAttach),
+              variant: held > 0
+                  ? HButtonVariant.primary
+                  : HButtonVariant.secondary,
+              semanticsLabel: held > 0
+                  ? l10n.startDecideLabel(entry.displayName)
+                  : null,
+              onPressed: live
+                  ? () => launch.attach(entry, openQueue: held > 0)
+                  : null,
+              child: Text(held > 0 ? l10n.startDecide : l10n.startAttach),
             )
           : HButton(
               key: Key('start-start-${entry.projectId}'),
@@ -370,6 +400,18 @@ class _ProjectRow extends ConsumerWidget {
                           key: Key('start-missing-${entry.projectId}'),
                           text: l10n.startMissing,
                           color: tokens.colors.warning,
+                        ),
+                      ],
+                      // Fest und ungekürzt: Die Zahl ist der Grund, die
+                      // Zeile anzusehen. Weichen müssen Name und das Abzeichen
+                      // ohne Terminal (GitHub #327, im VM-Gang gesehen).
+                      if (held > 0) ...<Widget>[
+                        SizedBox(width: tokens.spacing.x2),
+                        HBadge(
+                          key: Key('start-held-${entry.projectId}'),
+                          text: l10n.startHeldBadge(held),
+                          semanticsLabel: l10n.startHeldBadge(held),
+                          color: tokens.state.held,
                         ),
                       ],
                       if (entry.changesWaiting) ...<Widget>[
