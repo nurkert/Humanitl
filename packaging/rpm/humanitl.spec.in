@@ -46,6 +46,11 @@ Requires:       bubblewrap >= @BWRAP_MIN@
 # eigenen Paketen erfuellen.
 Requires:       libEGL.so.1()(64bit)
 Requires:       libGLESv2.so.2()(64bit)
+# Beim Start sucht libepoxy ausserdem libGL.so.1 oder libOpenGL.so.0
+# (GitHub #328), und unter X11 braucht GTK GLX aus libGL.so.1; mit
+# libOpenGL.so.0 allein bleibt das Fenster dort schwarz (gemessen wie beim
+# .deb). Fedora liefert libGL.so.1 in libglvnd-glx, nicht mit libglvnd-egl.
+Requires:       libGL.so.1()(64bit)
 # Das Gegenstueck zu `Recommends: libsecret-tools` des .deb: Ablage der
 # Zugangsdaten im Schluesselbund ueber `secret-tool`. Als Datei verlangt,
 # weil das Paket auf Fedora libsecret und auf openSUSE secret-tool heisst.

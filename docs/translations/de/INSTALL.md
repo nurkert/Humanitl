@@ -287,8 +287,9 @@ sie ausführt.
 
 `Depends` des `.deb` wird abgeleitet, nicht von Hand geschrieben: `dpkg-shlibdeps` liest die
 Bibliotheken der gebauten Programme, und `build-deb.sh` ergänzt
-`bubblewrap (>= MIN_BWRAP_VERSION)` aus `daemon/crates/sandbox/src/bwrap.rs`, `libegl1` und
-`libgles2`. Die Pakete werden auf Ubuntu 24.04 gebaut, die abgeleiteten
+`bubblewrap (>= MIN_BWRAP_VERSION)` aus `daemon/crates/sandbox/src/bwrap.rs`, `libegl1`,
+`libgles2` und `libgl1`, die Bibliotheken, die die Anwendung beim Start mit dlopen
+lädt. Die Pakete werden auf Ubuntu 24.04 gebaut, die abgeleiteten
 Bibliotheksversionen sind also die dieses Systems.
 
 Die PNG-Icons unter `packaging/deb/icons/` werden mit Inkscape 1.x aus

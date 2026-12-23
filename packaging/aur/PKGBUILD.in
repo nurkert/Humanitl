@@ -21,7 +21,8 @@ url='https://github.com/nurkert/Humanitl'
 license=('GPL-3.0-only' 'CC-BY-4.0' 'CC-BY-3.0' 'BSD-3-Clause' 'MIT')
 # Aus den NEEDED-Eintraegen der Programme und des Bundles. libglvnd: Die
 # Flutter-Engine laedt libEGL.so.1 und libGLESv2.so.2 mit dlopen, das sieht
-# kein Abhaengigkeitsscanner. bubblewrap wird gestartet, nicht gelinkt; die
+# kein Abhaengigkeitsscanner; libglvnd bringt auch libGL.so.1 mit, die
+# libepoxy beim Start sucht und GTK unter X11 fuer GLX braucht (GitHub #328). bubblewrap wird gestartet, nicht gelinkt; die
 # Mindestversion ist MIN_BWRAP_VERSION des Daemons. hicolor-icon-theme
 # besitzt die Verzeichnisse, in die die Symbole fallen.
 depends=(
