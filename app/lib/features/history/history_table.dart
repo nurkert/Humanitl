@@ -44,15 +44,6 @@ import 'providers/history_query.dart';
 final double historyMonoCharWidth12 =
     HSize.monoAdvance * HType.mono12.fontSize!;
 
-/// Width of one average character of the UI family at 13 px, for the middle
-/// ellipsis of a host.
-///
-/// An estimate, and deliberately generous: what it lets through,
-/// `TextOverflow.ellipsis` still catches, while a stingy estimate would cut a
-/// host that fits. The UI family is proportional, so there is no advance
-/// token for it; [HSize.monoAdvance] holds for the monospace family only.
-const double historyUiCharWidth13 = 6.4;
-
 /// At which fraction of the scroll extent the next page is asked for.
 const double historyLoadMoreAt = 0.8;
 
@@ -465,11 +456,14 @@ class _Cell extends StatelessWidget {
           child: HMethodBadge(method: flow.methodLabel, neutral: true),
         );
       case HistoryColumn.host:
-        return _text(
-          tokens,
-          middleEllipsis(flow.host, (width / historyUiCharWidth13).floor()),
-          tokens.typography.ui13,
-          tokens.colors.fg0,
+        // Gemessen, nicht geschätzt: Das Ende sagt, wem der Host gehört, und
+        // darf nie fehlen (GitHub #318).
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: HMiddleEllipsis(
+            flow.host,
+            style: tokens.typography.ui13.tinted(tokens.colors.fg0),
+          ),
         );
       case HistoryColumn.path:
         return _text(
@@ -624,11 +618,12 @@ class _HeaderRow extends ConsumerWidget {
         child: Row(
           children: <Widget>[
             SizedBox(width: HSize.stateRail + HSpace.x2),
+            // Das Wort darf in den Abstand daneben: Es ist breiter als das
+            // Zeichen, das es benennt (GitHub #318).
             SizedBox(
-              width: historyStateSlot,
+              width: historyStateSlot + HSpace.x2,
               child: _HeaderLabel(text: context.l10n.historyColumnState),
             ),
-            SizedBox(width: HSpace.x2),
             for (final HistoryColumn column in HistoryColumn.values)
               SizedBox(
                 width: historyColumnWidth(column, width),

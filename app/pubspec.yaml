@@ -78,6 +78,8 @@ dev_dependencies:
   # Zeitraffer fuer die Skript-Tests des FakeDaemonClient; Version wie in
   # flutter_test.
   fake_async: 1.3.3
+  # Prüfsummen der mitgelieferten Schriften (`fonts_test.dart`, GitHub #318).
+  crypto: 3.0.7
 
 flutter:
   uses-material-design: true
@@ -100,3 +102,17 @@ flutter:
     # `assets/brand/ascii_fist.json`, geschrieben von `tools/splash_fist.py`,
     # geprueft von `make fist-lint`.
     - assets/brand/ascii_fist.json
+    # Die Lizenzen der beiden Schriften unten, fuer die Lizenzseite.
+    - assets/fonts/Inter-OFL.txt
+    - assets/fonts/JetBrainsMono-OFL.txt
+  # Die Schriften der App (`HType` in packages/ui, GitHub #318), unveraendert
+  # aus den Veroeffentlichungen der Herausgeber; Fassung, Adresse und Summen
+  # stehen in `THIRD_PARTY.md`. Je eine variable Datei: Flutter stellt ihre
+  # Achse `wght` nach dem `FontWeight` des Textes.
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/InterVariable.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Variable.ttf

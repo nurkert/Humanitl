@@ -30,7 +30,7 @@ Name:           humanitl
 Version:        @VERSION@
 Release:        1
 Summary:        Human-in-the-loop network moderation for AI coding agents
-License:        GPL-3.0-only AND CC-BY-4.0 AND CC-BY-3.0 AND BSD-3-Clause AND MIT
+License:        GPL-3.0-only AND CC-BY-4.0 AND CC-BY-3.0 AND BSD-3-Clause AND MIT AND OFL-1.1
 URL:            https://github.com/nurkert/Humanitl
 Packager:       Niko Burkert <humanitl@nurkert.de>
 ExclusiveArch:  x86_64

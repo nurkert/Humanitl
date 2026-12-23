@@ -124,7 +124,9 @@ class _RefusalLine extends StatelessWidget {
             width: tokens.spacing.x3 * 6,
             child: Text(
               l10n.isolationRefusalsCount(entry.count),
-              style: tokens.typography.ui13.tinted(tokens.stateText.blocked),
+              style: tokens.typography.ui13.figures.tinted(
+                tokens.stateText.blocked,
+              ),
             ),
           ),
           SizedBox(width: tokens.spacing.x2),

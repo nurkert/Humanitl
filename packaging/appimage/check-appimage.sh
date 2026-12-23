@@ -79,6 +79,9 @@ linkage="$(ldd "$root/usr/lib/humanitl/bin/humanitl-shim" 2>&1 || true)"
   || { echo "error: the shim in the image is not static: $linkage" >&2; exit 1; }
 echo "only the Flutter bundle and the three programs; the shim is static"
 
+echo "== typefaces"
+"$here/../release/check-fonts.sh" "$root/usr/lib/humanitl/data/flutter_assets"
+
 echo "== daemon install recognises the AppImage"
 plan="$(run --cli --json daemon install --print)"
 echo "$plan"

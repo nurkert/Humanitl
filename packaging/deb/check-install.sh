@@ -75,6 +75,9 @@ grep -q '^\.TH humanitl 1 ' <<<"$page" \
   || { echo "error: /usr/share/man/man1/humanitl.1.gz is no manual page of humanitl" >&2; exit 1; }
 echo "$(wc -l </tmp/man.txt) manual pages under /usr/share/man/man1"
 
+echo "== typefaces"
+"$(dirname "$0")/../release/check-fonts.sh" /usr/lib/humanitl/data/flutter_assets
+
 echo "== libraries"
 missing=0
 while IFS= read -r f; do

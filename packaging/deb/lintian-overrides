@@ -31,12 +31,18 @@ humanitl: shared-library-lacks-prerequisites [usr/lib/humanitl/lib/libapp.so]
 # ein Projektordner, und `man humanitl-app` haette nichts zu sagen.
 humanitl: no-manual-page [usr/bin/humanitl-app]
 
-# Die Schriften sind Assets der Dart-Bibliothek shadcn_flutter und werden von
+# Die Schriften sind Assets der Anwendung (Inter, JetBrains Mono,
+# `THIRD_PARTY.md`) und der Dart-Bibliothek shadcn_flutter und werden von
 # der Flutter-Engine aus dem Asset-Bundle geladen, nie vom System. Name und
 # Einbettungsrecht sind die des Herausgebers; das Paket installiert sie nicht
 # als Systemschriften.
 humanitl: opentype-font-prohibits-installable-embedding * [usr/lib/humanitl/data/flutter_assets/*]
 humanitl: truetype-font-wrong-filename [usr/lib/humanitl/data/flutter_assets/*]
+
+# Inter gibt es auch als Paket fonts-inter-variable. Die Anwendung bringt
+# ihre eigene Fassung mit (GitHub #318), damit sie auf jedem System gleich
+# aussieht; Flutter laedt sie aus dem Asset-Bundle, nicht vom System.
+humanitl: duplicate-font-file * [usr/lib/humanitl/data/flutter_assets/assets/fonts/InterVariable.ttf]
 
 # Der Daemon liest nur, ob `/var/lib/dpkg/info/humanitl.list` existiert, um zu
 # wissen, ob dpkg ihn installiert hat und ein Update ueber apt laufen muss

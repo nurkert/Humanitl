@@ -21,7 +21,7 @@ import '../section.dart';
 const double railWidth = 48;
 
 /// Width of the expanded rail (HUM-254).
-const double railExpandedWidth = 200;
+const double railExpandedWidth = 208;
 
 /// From this width on the names fade in.
 ///

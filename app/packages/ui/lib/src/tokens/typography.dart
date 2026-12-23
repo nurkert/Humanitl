@@ -6,21 +6,21 @@ import 'package:flutter/widgets.dart';
 /// absolute in BACKLOG.md (11/16, 12/16, 13/20, 14/22, 16/24, 20/28) and are
 /// expressed here as the multiplier Flutter expects.
 ///
-/// The font binaries are **not** vendored. The families are referenced by name
-/// with a fallback stack, so the app looks right where Inter and JetBrains Mono
-/// are installed and stays readable where they are not.
+/// The application brings both families along (`app/assets/fonts`, GitHub
+/// #318). The fallback stacks carry the characters they do not have, such as
+/// CJK and emoji, which come from the fonts of the system.
 abstract final class HType {
   /// UI family name.
   static const String uiFamily = 'Inter';
 
-  /// Fallbacks used when [uiFamily] is not installed.
+  /// Fallbacks for what [uiFamily] does not have.
   static const List<String> uiFallback = <String>[
     'Inter Variable',
     'Noto Sans',
     'DejaVu Sans',
     'Liberation Sans',
     'Roboto',
-    // macOS (HUM-325): the system font when none of the above is installed.
+    // macOS (HUM-325): the system font.
     '.AppleSystemUIFont',
     'Helvetica Neue',
     'sans-serif',
@@ -29,14 +29,14 @@ abstract final class HType {
   /// Monospace family name.
   static const String monoFamily = 'JetBrains Mono';
 
-  /// Fallbacks used when [monoFamily] is not installed.
+  /// Fallbacks for what [monoFamily] does not have.
   static const List<String> monoFallback = <String>[
     'JetBrains Mono NL',
     'Fira Code',
     'DejaVu Sans Mono',
     'Liberation Mono',
     'Noto Sans Mono',
-    // macOS (HUM-325): without them an unknown family falls back to the
+    // macOS (HUM-325): without them a missing character comes from the
     // proportional system font, and the terminal grid breaks.
     'SF Mono',
     'Menlo',
@@ -52,15 +52,24 @@ abstract final class HType {
   /// Semibold weight (600), the heaviest weight in the system.
   static const FontWeight semibold = FontWeight.w600;
 
-  /// Features of the UI family: the single-storey `cv11` and tabular figures.
+  /// Features of the UI family: the single-storey `cv11`, and `calt` off.
+  ///
+  /// Under `calt` Inter draws `->` as an arrow; a text shows the characters it
+  /// has. Tabular figures are not on here: in Inter they also widen the space,
+  /// the full stop and the hyphen, and running text falls apart. A number that
+  /// stands in a column or counts asks for them with [HTextWeight.figures].
   static const List<FontFeature> uiFeatures = <FontFeature>[
     FontFeature('cv11'),
-    FontFeature.tabularFigures(),
+    FontFeature.disable('calt'),
   ];
 
   /// Features of the monospace family: ligatures off, tabular figures.
+  ///
+  /// JetBrains Mono keeps its ligatures under `calt`, others under `liga`. A
+  /// `!=` in a request must look like the two characters it is.
   static const List<FontFeature> monoFeatures = <FontFeature>[
     FontFeature.disable('liga'),
+    FontFeature.disable('calt'),
     FontFeature.tabularFigures(),
   ];
 
@@ -197,7 +206,8 @@ abstract final class HType {
   static const TextStyle monoBase = _mono;
 }
 
-/// The three weights of the scale as suffixes on a [TextStyle].
+/// The three weights of the scale and the tabular figures as suffixes on a
+/// [TextStyle].
 ///
 /// `HType.ui13.medium` reads better than a `copyWith` at every call site and
 /// makes "no 700" enforceable by having no getter for it.
@@ -207,6 +217,15 @@ extension HTextWeight on TextStyle {
 
   /// The same style at weight 600.
   TextStyle get semibold => copyWith(fontWeight: HType.semibold);
+
+  /// The same style with figures of one width, for a number of the UI family
+  /// that stands in a column or changes while it is read.
+  TextStyle get figures => copyWith(
+    fontFeatures: <FontFeature>[
+      ...?fontFeatures,
+      const FontFeature.tabularFigures(),
+    ],
+  );
 
   /// The same style in [color].
   TextStyle tinted(Color color) => copyWith(color: color);

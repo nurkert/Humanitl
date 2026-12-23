@@ -238,4 +238,5 @@ bitte nicht als öffentliches Issue melden, sondern wie in [`SECURITY.md`](SECUR
 
 GPL-3.0-only, siehe [`LICENSE`](LICENSE). Domain-Daten aus der Public Suffix List und der Majestic
 Million unter CC BY 3.0 (`catalog/RANKS-LICENSE`). Das App-Symbol beruht auf Font Awesome Free
-(CC BY 4.0), siehe [`THIRD_PARTY.md`](THIRD_PARTY.md).
+(CC BY 4.0), und die App bringt die Schriften Inter und JetBrains Mono mit (SIL OFL 1.1); siehe
+[`THIRD_PARTY.md`](THIRD_PARTY.md).

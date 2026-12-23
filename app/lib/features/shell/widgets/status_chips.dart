@@ -984,11 +984,8 @@ Color? _toneColor(HTokens tokens, StatusChipTone tone) => switch (tone) {
 };
 
 /// The text style of a chip in [tone].
-TextStyle _textStyle(HTokens tokens, StatusChipTone tone) => tokens
-    .typography
-    .ui12
-    .copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()])
-    .tinted(switch (tone) {
+TextStyle _textStyle(HTokens tokens, StatusChipTone tone) =>
+    tokens.typography.ui12.figures.tinted(switch (tone) {
       StatusChipTone.plain => tokens.colors.fg0,
       StatusChipTone.problem => tokens.stateTextColor(HFlowState.error),
       StatusChipTone.cloud => tokens.colors.warningText,

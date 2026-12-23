@@ -9,7 +9,7 @@
 // zu enden.
 //
 // Gemessen wird im Sheet eines 900 px breiten Fensters, auf Englisch und
-// Deutsch, mit Roboto (`harness/layout_fonts.dart`): Mit den Quadraten der
+// Deutsch, mit den Schriften der App (`harness/layout_fonts.dart`): Mit den Quadraten der
 // Testschrift wäre die Wahl doppelt so breit wie auf dem Bildschirm und
 // rutschte schon allein unter den Text, die alte Anordnung fiele dann nicht
 // auf. Mutationsbeweise: `SandboxBackendLines` zurück in `status` der

@@ -129,6 +129,7 @@ for need in /usr/lib/humanitl/humanitl /usr/lib/humanitl/lib/libapp.so /usr/lib/
   /usr/lib/humanitl/bin/humanitld /usr/lib/humanitl/bin/humanitl /usr/lib/humanitl/bin/humanitl-shim \
   /usr/share/humanitl/catalog/domains.yaml /usr/share/humanitl/profiles/sandbox/default.toml \
   /usr/share/licenses/humanitl-bin/LICENSE /usr/share/licenses/humanitl-bin/copyright \
+  /usr/share/licenses/humanitl-bin/Inter-OFL.txt /usr/share/licenses/humanitl-bin/JetBrainsMono-OFL.txt \
   /usr/share/man/man1/humanitl.1.gz /usr/share/man/man1/humanitl-sandbox-check.1.gz; do
   [[ -f "$need" ]] || { echo "error: $need is missing" >&2; exit 1; }
 done
@@ -177,6 +178,9 @@ if [[ -n "$reference_deb" ]]; then
   fi
   echo "every path of the .deb, with its mode, except /usr/share/doc and lintian"
 fi
+
+echo "== typefaces"
+"$(dirname "$0")/../release/check-fonts.sh" /usr/lib/humanitl/data/flutter_assets
 
 echo "== libraries"
 missing=0

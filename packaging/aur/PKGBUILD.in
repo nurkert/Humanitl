@@ -18,7 +18,7 @@ pkgrel=1
 pkgdesc='Human-in-the-loop network moderation for AI coding agents'
 arch=('x86_64')
 url='https://github.com/nurkert/Humanitl'
-license=('GPL-3.0-only' 'CC-BY-4.0' 'CC-BY-3.0' 'BSD-3-Clause' 'MIT')
+license=('GPL-3.0-only' 'CC-BY-4.0' 'CC-BY-3.0' 'BSD-3-Clause' 'MIT' 'OFL-1.1')
 # Aus den NEEDED-Eintraegen der Programme und des Bundles. libglvnd: Die
 # Flutter-Engine laedt libEGL.so.1 und libGLESv2.so.2 mit dlopen, das sieht
 # kein Abhaengigkeitsscanner; libglvnd bringt auch libGL.so.1 mit, die
@@ -124,6 +124,11 @@ package() {
 
   install -D -m 0644 "$tree/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -D -m 0644 "$srcdir/copyright" "$pkgdir/usr/share/licenses/$pkgname/copyright"
+  # Die Lizenztexte der mitgelieferten Schriften (GitHub #318). namcap verlangt
+  # je Lizenz ohne gemeinsamen Text eine Datei in diesem Verzeichnis.
+  install -m 0644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+    "$tree/app/data/flutter_assets/assets/fonts/Inter-OFL.txt" \
+    "$tree/app/data/flutter_assets/assets/fonts/JetBrainsMono-OFL.txt"
 
   # Rechte wie im .deb: Verzeichnisse 0755, Dateien 0644, nur die Programme
   # 0755. Die Anwendung verweigert eine Kommandozeile unter einem Verzeichnis,

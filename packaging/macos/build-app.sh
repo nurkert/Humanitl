@@ -60,6 +60,9 @@ install -m 0644 "$root/profiles/sandbox/default.toml" "$resources/profiles/sandb
 ln -s ../Resources/share "$macos/share"
 ln -s ../Resources/profiles "$macos/profiles"
 
+"$root/packaging/release/check-fonts.sh" \
+  "$stage/Humanitl.app/Contents/Frameworks/App.framework/Resources/flutter_assets"
+
 # Erst jedes Programm, dann das Bündel: `--deep` allein signiert Code in
 # Unterordnern von MacOS nicht verlässlich.
 for name in humanitld humanitl humanitl-shim; do

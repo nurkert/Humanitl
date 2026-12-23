@@ -9,8 +9,8 @@
 // Vorgabefenster und breit, dass beide Entscheidungen auf einer Zeile und auf
 // einer Höhe stehen und keine Beschriftung umbricht.
 //
-// Gemessen wird mit Roboto (`harness/layout_fonts.dart`): Mit den Quadraten
-// der Testschrift wäre jede Beschriftung doppelt so breit wie auf dem
+// Gemessen wird mit den Schriften der App (`harness/layout_fonts.dart`): Mit
+// den Quadraten der Testschrift wäre jede Beschriftung doppelt so breit wie auf dem
 // Bildschirm, und der schmale Pane zeigte eine Leiste, die es nicht gibt. Was
 // bei doppelter Schrift mit den Quadraten geschieht, prüft `action_bar_test`.
 
