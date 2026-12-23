@@ -128,7 +128,7 @@ class _AgentTile extends StatelessWidget {
     final HTokens tokens = HTheme.of(context);
     final AppLocalizations l10n = context.l10n;
     final String prefix = 'onboarding-agent-${agent.id}';
-    final String about = agent.about;
+    final String about = _about(l10n);
     final bool offerSource =
         agent.selected &&
         agent.presence == OnboardingAgentPresence.onThisComputer &&
@@ -239,6 +239,14 @@ class _AgentTile extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// What the agent is, in the language of the interface (GitHub #271). An
+  /// agent this build does not know keeps the sentence of the background
+  /// service, marked as untranslated outside English.
+  String _about(AppLocalizations l10n) {
+    final String known = l10n.agentAbout(agent.id);
+    return known.isEmpty ? untranslatedSentence(l10n, agent.about) : known;
   }
 
   /// Whether going on installs this agent in isolation.

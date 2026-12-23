@@ -23,6 +23,13 @@ void main() {
     expect(_auditKeys(en), isNotEmpty);
   });
 
+  test('the German screen calls a record "Eintrag" everywhere', () {
+    // GitHub #271: Der Vorleser sagte „Eintrag", die Karten sagten „Record".
+    for (final String key in _auditKeys(de)) {
+      expect(de[key], isNot(matches(RegExp(r'\bRecords?\b'))), reason: key);
+    }
+  });
+
   test('the retention section says what the wireframe says', () {
     // Die Sätze wortgenau, nach der Skizze in HUM-051. 180 ist die Vorgabe von
     // `recorder.retention_days` und steht als Vorgabe da, neben dem
@@ -50,8 +57,8 @@ void main() {
     );
     expect(
       de['auditRetentionChain'],
-      'Das manipulationserkennbare Protokoll behält jeden Record, sofern '
-      '{key} keine Zahl von Tagen nennt; dann werden ältere Records '
+      'Das manipulationserkennbare Protokoll behält jeden Eintrag, sofern '
+      '{key} keine Zahl von Tagen nennt; dann werden ältere Einträge '
       'gelöscht, und das Protokoll vermerkt den Schnitt, sodass die Prüfung '
       'weiter hält.',
     );

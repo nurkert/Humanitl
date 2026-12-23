@@ -639,7 +639,7 @@ pub(crate) fn assert_no_german(name: &str, text: &str) {
     ];
     assert!(
         !text.contains(['ä', 'ö', 'ü', 'Ä', 'Ö', 'Ü', 'ß']),
-        "{name} contains an umlaut or ß"
+        "{name} contains an umlaut or a sharp s"
     );
     for word in text.split(|c: char| !c.is_alphanumeric()) {
         assert!(

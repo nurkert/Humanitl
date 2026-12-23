@@ -852,6 +852,53 @@ fn an_unreadable_command_line_is_a_diagnostic_not_bare_clap_text() {
     assert_eq!(code(&output), 0, "help is not an error");
 }
 
+/// GitHub #271: Titel und Grund stehen auf Englisch, auch in `--json` und auch
+/// unter einer deutschen Sprachumgebung, denn die Kommandozeile übersetzt
+/// nichts: Halb deutsche Ausgaben gibt es nicht.
+#[test]
+fn titles_are_english_in_every_locale_and_in_json() {
+    let harness = Harness::new();
+    std::fs::write(harness.path("work").join("file"), "x").expect("a plain file");
+    for locale in ["en_US.UTF-8", "de_DE.UTF-8"] {
+        for (args, code, title) in [
+            (&["sandbox", "bogus"][..], "CLI_004", "Invalid call"),
+            (
+                &["daemon", "status"][..],
+                "DAEMON_001",
+                "Background service not reachable",
+            ),
+            (
+                &["go", "--dir", "file"][..],
+                "SANDBOX_006",
+                "Mount not allowed",
+            ),
+        ] {
+            let run = |json: bool| {
+                harness
+                    .command()
+                    .env("LANG", locale)
+                    .env("LANGUAGE", locale)
+                    .env("LC_ALL", locale)
+                    .args(json.then_some("--json"))
+                    .args(args)
+                    .output()
+                    .expect("humanitl runs")
+            };
+            let human = run(false);
+            let text = stderr(&human);
+            assert!(
+                text.contains(&format!("[{code}]: {title}\n")),
+                "{locale} {args:?}: {text}"
+            );
+            let json = run(true);
+            let value: serde_json::Value =
+                serde_json::from_str(stdout(&json).trim()).expect("one JSON value");
+            assert_eq!(value["code"], code, "{locale} {args:?}");
+            assert_eq!(value["title"], title, "{locale} {args:?}");
+        }
+    }
+}
+
 /// Und dasselbe mit `--json`: eine Zeile auf stdout, stderr bleibt leer.
 #[test]
 fn audit_verify_without_a_daemon_with_json_is_one_line_on_stdout() {

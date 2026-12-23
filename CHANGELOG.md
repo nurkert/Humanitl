@@ -220,6 +220,9 @@ section here and list their commits instead.
   has requests waiting for a decision says how many, and its button
   "Decide" opens the session on its queue. A changed list keeps the scroll
   position, and the focus in every row that stays under its heading (#327).
+- The first-run setup in German describes each agent in German instead of
+  English. And when Humanitl could not search the whole body of a request, the
+  app in English no longer shows a German sentence as the reason (#271).
 
 ## [0.10.0] - 2026-12-22
 
