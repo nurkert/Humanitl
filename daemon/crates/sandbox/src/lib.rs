@@ -152,6 +152,7 @@ pub mod summary;
     allow(dead_code, reason = "only the kernel level, Linux on x86-64, uses it")
 )]
 mod user_unit;
+pub mod userns;
 pub mod work_dir;
 pub mod worktree;
 

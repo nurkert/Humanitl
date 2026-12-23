@@ -1627,7 +1627,9 @@ mod tests {
         shared.append_pty(b"bwrap: setting up uid map: Permission denied\r\n");
         shared.close_status();
         let err = shared.verdict(exit_1).expect_err("userns");
-        assert_eq!(err.code.as_str(), "SANDBOX_003");
+        // Wo `AppArmor` sperrt, etwa auf einem Läufer mit Ubuntu 24.04, ist
+        // es dessen Code (GitHub #343).
+        assert!(["SANDBOX_003", "SANDBOX_058"].contains(&err.code.as_str()));
         assert!(err.fix.is_some(), "and it still says how to fix it");
 
         // Ein anderer Startfehler zitiert die Meldung.
@@ -1722,7 +1724,9 @@ mod tests {
         shared.append_stderr(b"bwrap: setting up uid map: Permission denied\n");
         shared.close_status();
         let err = shared.verdict(exit_1).expect_err("userns");
-        assert_eq!(err.code.as_str(), "SANDBOX_003");
+        // Wo `AppArmor` sperrt, etwa auf einem Läufer mit Ubuntu 24.04, ist
+        // es dessen Code (GitHub #343).
+        assert!(["SANDBOX_003", "SANDBOX_058"].contains(&err.code.as_str()));
         assert!(err.fix.is_some());
 
         // Exit-Code gemeldet: der Befehl lief und endete mit 1.

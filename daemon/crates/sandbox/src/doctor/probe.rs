@@ -44,7 +44,7 @@ use rustix::fs::{Access, access};
 use super::{
     AgentFacts, BwrapFacts, CommandRun, DaemonFacts, DiskFacts, LlmFacts, MachineFacts, Reading,
     RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine, SystemdFacts, TrayFacts,
-    UsernsFacts,
+    UnitHardening, UsernsFacts,
 };
 use crate::agent::SandboxView;
 use crate::agent::locate;
@@ -170,6 +170,53 @@ const USERNS_ARGS: &[&str] = &[
     "--",
     "/bin/true",
 ];
+
+/// Fragt, wie die Unit des Dienstes geladen ist und aus welchen Dateien
+/// (GitHub #343).
+const UNIT_HARDENING_ARGS: &[&str] = &[
+    "--user",
+    "show",
+    "--property=LoadState,PrivateUsers,FragmentPath,DropInPaths",
+    "humanitld.service",
+];
+
+/// Die erste Zeile des Zusatzes; an ihr ist er in der Unit aus
+/// `daemon install` und im Drop-in des Pakets zu erkennen.
+const REDUCED_MARK: &str = "# Humanitl on a system that restricts user namespaces through AppArmor";
+
+/// Hält die geladene Unit gegen den Schalter. `answer` ist die Ausgabe von
+/// [`UNIT_HARDENING_ARGS`], `read` liest eine der genannten Dateien.
+///
+/// Ohne die Sperre zählt nur unser eigener Zusatz: Wer `PrivateUsers` selbst
+/// abschaltet, wollte es so.
+fn unit_hardening(
+    restricted: bool,
+    answer: &str,
+    read: impl Fn(&str) -> Option<String>,
+) -> UnitHardening {
+    let value = |key: &str| {
+        answer
+            .lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+            .unwrap_or_default()
+    };
+    if value("LoadState") != "loaded" {
+        return UnitHardening::Usual;
+    }
+    match (restricted, value("PrivateUsers")) {
+        (true, "no") => UnitHardening::Reduced,
+        (true, "yes") => UnitHardening::Blocked,
+        (false, "no")
+            if std::iter::once(value("FragmentPath"))
+                .chain(value("DropInPaths").split_whitespace())
+                .filter_map(read)
+                .any(|text| text.contains(REDUCED_MARK)) =>
+        {
+            UnitHardening::Outdated
+        }
+        _ => UnitHardening::Usual,
+    }
+}
 
 /// Liest die Maschine.
 #[derive(Debug, Clone)]
@@ -305,7 +352,7 @@ impl<'a> Probe<'a> {
             .or(on_host)
             .or_else(|| host_search.as_ref().and_then(|search| search.found.clone()));
 
-        let (bwrap_version, userns_probe, systemd_state, agent_version) =
+        let (bwrap_version, userns_probe, systemd_state, unit, agent_version) =
             std::thread::scope(|scope| {
                 let version = scope.spawn(|| {
                     bwrap_program
@@ -322,6 +369,11 @@ impl<'a> Probe<'a> {
                         self.run(program, &["--user", "is-system-running"], RunEnv::Session)
                     })
                 });
+                let unit = scope.spawn(|| {
+                    systemctl
+                        .as_ref()
+                        .map(|program| self.run(program, UNIT_HARDENING_ARGS, RunEnv::Session))
+                });
                 let agent = scope.spawn(|| {
                     agent_program
                         .as_ref()
@@ -331,18 +383,25 @@ impl<'a> Probe<'a> {
                     version.join().ok().flatten(),
                     userns.join().ok().flatten(),
                     systemd.join().ok().flatten(),
+                    unit.join().ok().flatten(),
                     agent.join().ok().flatten(),
                 )
             });
+
+        let apparmor_restrict =
+            self.read_file("/proc/sys/kernel/apparmor_restrict_unprivileged_userns");
+        let restricted = apparmor_restrict
+            .found()
+            .is_some_and(|value| crate::userns::is_restricted(value));
 
         MachineFacts {
             platform: self.platform(),
             bwrap: bwrap_facts(bwrap_program.as_deref(), bwrap_version, self.path()),
             userns: UsernsFacts {
                 probe: reading(userns_probe),
-                apparmor_restrict: self
-                    .read_file("/proc/sys/kernel/apparmor_restrict_unprivileged_userns"),
+                apparmor_restrict,
                 userns_clone: self.read_file("/proc/sys/kernel/unprivileged_userns_clone"),
+                profile: crate::userns::ProfileWay::of_this_process(),
             },
             seccomp: SeccompFacts {
                 line: self.seccomp_line(),
@@ -352,6 +411,7 @@ impl<'a> Probe<'a> {
             systemd_user: SystemdFacts {
                 state: reading(systemd_state),
                 searched: self.path().to_owned(),
+                hardening: self.hardening(restricted, unit.and_then(Result::ok)),
             },
             daemon,
             agent: if searched {
@@ -460,6 +520,16 @@ impl<'a> Probe<'a> {
             || self.path().to_owned(),
             |sandbox| format!("{} (sandbox PATH={sandbox})", self.path()),
         )
+    }
+
+    /// [`unit_hardening`] mit den Dateien dieses Rechners; ohne Antwort von
+    /// `systemctl` gibt es nichts zu sagen.
+    fn hardening(&self, restricted: bool, answer: Option<CommandRun>) -> UnitHardening {
+        answer.map_or(UnitHardening::Usual, |run| {
+            unit_hardening(restricted, &run.stdout, |path| {
+                self.read_file(path).found().cloned()
+            })
+        })
     }
 
     /// Liest eine Datei, die dieses Modul selbst benennt.
@@ -992,9 +1062,55 @@ mod tests {
 
     #[cfg(not(target_os = "macos"))]
     use super::super::RuntimeDirFacts;
-    use super::super::{BwrapFacts, DaemonFacts, LlmFacts, Reading, SeccompLine};
-    use super::{DEFAULT_PATH, Probe, is_nvidia_module, parse_version};
+    use super::super::{BwrapFacts, DaemonFacts, LlmFacts, Reading, SeccompLine, UnitHardening};
+    use super::{DEFAULT_PATH, Probe, is_nvidia_module, parse_version, unit_hardening};
     use crate::bwrap::{BwrapBackend, Version};
+
+    /// Die Unit gegen den Schalter, in beiden Richtungen (GitHub #343). Der
+    /// Zusatz ist der echte, damit seine erste Zeile die Marke bleibt.
+    #[test]
+    fn the_unit_is_held_against_the_switch() {
+        const ADDITION: &str =
+            include_str!("../../../../../packaging/systemd/humanitld-restricted-userns.conf");
+        let answer = |load: &str, private: &str, drop_ins: &str| {
+            format!(
+                "PrivateUsers={private}\nLoadState={load}\nFragmentPath=/u/humanitld.service\n\
+                 DropInPaths={drop_ins}\n"
+            )
+        };
+        let ours = "/u/own.conf /run/zz.conf";
+        let read = |path: &str| match path {
+            "/run/zz.conf" => Some(ADDITION.to_owned()),
+            _ => Some("[Service]\nPrivateUsers=no\n".to_owned()),
+        };
+        for (restricted, answer, expected) in [
+            (true, answer("loaded", "no", ours), UnitHardening::Reduced),
+            (true, answer("loaded", "yes", ""), UnitHardening::Blocked),
+            (false, answer("loaded", "yes", ""), UnitHardening::Usual),
+            (false, answer("loaded", "no", ours), UnitHardening::Outdated),
+            // Selbst abgeschaltet, nicht von uns.
+            (
+                false,
+                answer("loaded", "no", "/u/own.conf"),
+                UnitHardening::Usual,
+            ),
+            (true, answer("not-found", "no", ""), UnitHardening::Usual),
+            (true, String::new(), UnitHardening::Usual),
+        ] {
+            assert_eq!(
+                unit_hardening(restricted, &answer, read),
+                expected,
+                "restricted {restricted}: {answer}"
+            );
+        }
+        // `daemon install` hängt den Zusatz an die Unit selbst.
+        assert_eq!(
+            unit_hardening(false, &answer("loaded", "no", ""), |_| Some(
+                ADDITION.to_owned()
+            )),
+            UnitHardening::Outdated
+        );
+    }
 
     /// Eine Probe mit einer Frist, die eine ausgelastete Maschine nicht reisst.
     ///

@@ -1461,9 +1461,19 @@ jobs:
           E2E_TRACE: "1"
           M4_PACKAGE: only
         run: ./tests/e2e/m4_trusted_editor.sh
+      - name: Service and session on an untouched Ubuntu 24.04 (GitHub #343)
+        # The restriction of user namespaces is on, as on every fresh Ubuntu
+        # since 23.10. The package must bring what it needs: the service
+        # starts as shipped, one session runs in the sandbox, and bwrap of
+        # anybody else stays blocked. The only step that proves it, so it
+        # comes before the switch is turned off for the upgrade below.
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          ./packaging/deb/check-restricted-userns.sh target/e2e/m4-package/dist/humanitl_0.0.0_amd64.deb
       - name: Allow unprivileged user namespaces
-        # The hardened user unit (PrivateUsers, ProtectSystem) needs them in
-        # the user manager; Ubuntu 24.04 restricts them through AppArmor.
+        # The old release of the upgrade check brings a hardened user unit
+        # (PrivateUsers, ProtectSystem) and nothing for this restriction.
         run: |
           set -euo pipefail
           if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then

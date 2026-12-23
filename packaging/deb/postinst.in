@@ -6,12 +6,19 @@
 # ohne Agenten-Sitzung wird mit dem neuen Programm neu gestartet. Was das
 # im Einzelnen heisst und warum es nie die Installation abbricht, steht im
 # eingesetzten Teil darunter (`packaging/deb/maintscript-users.sh`).
+#
+# Davor kommt das AppArmor-Profil (GitHub #343,
+# `packaging/deb/maintscript-apparmor.sh`): Ein Daemon bekommt es nur, wenn es
+# bei seinem Start geladen ist.
 set -e
 
 #HUMANITL_USERS#
 
+#HUMANITL_APPARMOR#
+
 case "$1" in
   configure)
+    humanitl_profile_install || true
     humanitl_refresh_users restart || true
     ;;
   abort-upgrade | abort-remove | abort-deconfigure)

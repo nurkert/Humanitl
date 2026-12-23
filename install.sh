@@ -63,6 +63,8 @@
 #   HUMANITL_APT_KEY_SHA256  SHA-256 of that repository's KEY.gpg, default the
 #                          pin in main(); only for a mirror with its own key
 #   HUMANITL_OS_RELEASE    os-release file, default /etc/os-release
+#   HUMANITL_USERNS_RESTRICTION_FILE  the switch of AppArmor's restriction,
+#                          default the one of the kernel under /proc/sys
 #
 # Source: https://github.com/nurkert/Humanitl/blob/main/install.sh
 # License: GPL-3.0-or-later
@@ -866,6 +868,12 @@ after_install() {
     if ! command -v bwrap >/dev/null 2>&1; then
       say "The sandbox needs bubblewrap (bwrap), which is not installed; install the"
       say "package bubblewrap of your distribution."
+    fi
+    if [ "$(cat "${HUMANITL_USERNS_RESTRICTION_FILE:-/proc/sys/kernel/apparmor_restrict_unprivileged_userns}" 2>/dev/null)" = 1 ]; then
+      say "This system lets only programs with an AppArmor profile start a sandbox. The"
+      say ".deb package brings one. For this archive, \`humanitl doctor\` prints one"
+      say "command that writes a profile for exactly these programs and asks for your"
+      say "password; until then no session starts."
     fi
   fi
   if [ "$(id -u)" = 0 ]; then

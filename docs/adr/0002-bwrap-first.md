@@ -68,9 +68,10 @@ bwrap is packaged in Debian and Ubuntu and used by Flatpak on a large scale,
 so it is neither exotic nor unobserved.
 
 The limits are not concealed: bwrap needs unprivileged user namespaces. On
-Ubuntu 24.04 and newer an AppArmor profile restricts them;
+Ubuntu 23.10 and newer AppArmor gives them only to programs with a profile;
+the `.deb` brings one for Humanitl (GitHub #343), and
 `humanitl doctor` (HUM-075) checks `unprivileged_userns_clone` and the
-AppArmor profile and, on failure, returns a concrete fix instead of an error
+AppArmor restriction and, on failure, returns a concrete fix instead of an error
 message.
 
 ## Rejected alternatives

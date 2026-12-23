@@ -25,17 +25,17 @@
 
 use humanitl_core::diagnostics::codes::{
     DOCTOR_001, DOCTOR_002, DOCTOR_003, DOCTOR_004, DOCTOR_005, DOCTOR_006, DOCTOR_007, DOCTOR_008,
-    DOCTOR_009, DOCTOR_010, DOCTOR_011,
+    DOCTOR_009, DOCTOR_010, DOCTOR_011, DOCTOR_016,
 };
 use humanitl_core::{Diagnostic, DiagnosticCode, FixAction, Severity};
 
 use super::{
     AgentFacts, BwrapFacts, CheckId, CheckOutcome, CommandRun, DaemonFacts, DiskFacts, LlmFacts,
     Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine, SystemdFacts,
-    TrayFacts, UsernsFacts, not_contacted,
+    TrayFacts, UnitHardening, UsernsFacts, not_contacted,
 };
 use crate::agent::common::EXAMPLE_ENDPOINT;
-use crate::bwrap::{MIN_BWRAP_VERSION, USERNS_DOCS_URL, USERNS_SYSCTL_COMMAND};
+use crate::bwrap::{MIN_BWRAP_VERSION, USERNS_DOCS_URL};
 use crate::os_release::install_command;
 
 /// Die kleinste Kernel-Fassung, gegen die der seccomp-Filter des Shims
@@ -167,10 +167,11 @@ pub(super) fn bwrap(facts: &BwrapFacts) -> CheckOutcome {
 /// Prüfung 2: Ein unprivilegierter Nutzer-Namensraum lässt sich aufmachen.
 ///
 /// Gemessen wird mit `bwrap` und nicht mit `unshare -Ur`: Ubuntu bringt seit
-/// 23.10 eine `AppArmor`-Beschränkung unprivilegierter Namensräume mit und
-/// erzwingt sie ab 24.04; das ausgelieferte `bwrap` trägt dafür ein Profil.
-/// Wer `unshare` fragte, bekäme dort ein Nein über einen Weg, den Humanitl gar
-/// nicht geht (HUM-075, Fallstricke).
+/// 23.10 eine `AppArmor`-Beschränkung unprivilegierter Namensräume mit, und
+/// was erlaubt ist, hängt am Profil des Programms, das fragt. Das Profil des
+/// Pakets gilt für `humanitl`, `humanitld` und das `bwrap`, das sie starten
+/// (GitHub #343); `unshare` von hier aus ginge denselben Weg, prüfte aber den
+/// Netz-Namensraum nicht, an dem es scheitert.
 pub(super) fn userns(facts: &UsernsFacts) -> CheckOutcome {
     let Some(run) = facts.probe.found() else {
         let why = facts
@@ -225,16 +226,24 @@ fn userns_finding(facts: &UsernsFacts, run: &CommandRun) -> Diagnostic {
     );
     let switch = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 
+    let restricted = facts
+        .apparmor_restrict
+        .found()
+        .is_some_and(|value| crate::userns::is_restricted(value));
+    if restricted && let Some(blocked) = crate::userns::blocked(&facts.profile, &head) {
+        return blocked;
+    }
+
     match facts.apparmor_restrict.found().map(String::as_str) {
         Some("1") => finding_with_docs(
             DOCTOR_002,
             Severity::Blocking,
             format!(
-                "{head}. {switch} is 1: this kernel restricts unprivileged user \
-                 namespaces by AppArmor. A bubblewrap from the distribution carries a \
-                 profile and is allowed even so; one from elsewhere is not"
+                "{head}. {switch} is 1, but Humanitl runs under its AppArmor profile, so \
+                 AppArmor is not the reason; {}",
+                userns_clone_note(&facts.userns_clone)
             ),
-            FixAction::CopyCommand(USERNS_SYSCTL_COMMAND.to_owned()),
+            userns_clone_fix(&facts.userns_clone, run),
             USERNS_DOCS_URL,
         ),
         Some(other) => finding_with_docs(
@@ -603,13 +612,19 @@ pub(super) fn systemd_user(facts: &SystemdFacts) -> CheckOutcome {
     }
 
     let state = run.stdout.trim();
+    // Vor dem Zustand der Sitzung: Eine Unit, die nicht startet, macht sie
+    // `degraded`, und die Ursache ist die bessere Auskunft.
+    if let Some(outcome) = misfit(facts.hardening, state) {
+        return outcome;
+    }
     match state {
         // Nur `running` verlangt Exit 0: Fuer jeden anderen Zustand endet
         // `is-system-running` laut seiner eigenen Beschreibung mit einem
         // Fehlercode, und das ist dort die Auskunft und kein Fehlschlag.
-        "running" if run.outcome.is_success() => {
-            CheckOutcome::ok(CheckId::SystemdUser, "systemd user session running")
-        }
+        "running" if run.outcome.is_success() => CheckOutcome::ok(
+            CheckId::SystemdUser,
+            format!("systemd user session running{}", reduced_note(facts)),
+        ),
         "running" => CheckOutcome::unmeasured(
             CheckId::SystemdUser,
             format!(
@@ -621,7 +636,7 @@ pub(super) fn systemd_user(facts: &SystemdFacts) -> CheckOutcome {
         ),
         "degraded" => CheckOutcome::warn(
             CheckId::SystemdUser,
-            "systemd user session degraded",
+            format!("systemd user session degraded{}", reduced_note(facts)),
             finding(
                 DOCTOR_005,
                 Severity::Warning,
@@ -653,6 +668,50 @@ pub(super) fn systemd_user(facts: &SystemdFacts) -> CheckOutcome {
                 FixAction::CopyCommand("loginctl enable-linger".to_owned()),
             ),
         ),
+    }
+}
+
+/// Eine Unit, die nicht zum Schalter von `AppArmor` passt, in beiden
+/// Richtungen (GitHub #343). Beim Paket hält der Generator sie passend; die
+/// Unit aus Archiv und `AppImage` hat den Stand von `daemon install`.
+fn misfit(hardening: UnitHardening, state: &str) -> Option<CheckOutcome> {
+    let (evidence, why) = match hardening {
+        UnitHardening::Usual | UnitHardening::Reduced => return None,
+        UnitHardening::Blocked => (
+            "humanitld.service asks for a user namespace AppArmor denies",
+            "AppArmor restricts user namespaces on this system, and humanitld.service still \
+             asks for one, so it ends with 218/CAPABILITIES instead of starting",
+        ),
+        UnitHardening::Outdated => (
+            "humanitld.service runs without part of its hardening",
+            "AppArmor no longer restricts user namespaces on this system, but \
+             humanitld.service was set up while it did and still runs without the part of its \
+             hardening that needs one",
+        ),
+    };
+    Some(CheckOutcome::warn(
+        CheckId::SystemdUser,
+        format!("systemd user session {state}; {evidence}"),
+        finding(
+            DOCTOR_016,
+            Severity::Warning,
+            why,
+            FixAction::InstallService,
+        ),
+    ))
+}
+
+/// Was dem Dienst an Härtung fehlt und warum; leer, wenn nichts fehlt.
+///
+/// Unter der Sperre von `AppArmor` bekommt der Dienstverwalter keinen
+/// Nutzer-Namensraum, und `packaging/systemd/humanitld-restricted-userns.conf`
+/// nimmt die Zeilen zurück, die einen brauchen (GitHub #343).
+const fn reduced_note(facts: &SystemdFacts) -> &'static str {
+    if matches!(facts.hardening, UnitHardening::Reduced) {
+        "; AppArmor denies humanitld its own namespace: no private users, mounts, IPC, /tmp, \
+         read-only system or capability bound"
+    } else {
+        ""
     }
 }
 
@@ -1283,10 +1342,12 @@ mod tests {
     use humanitl_core::diagnostics::codes::{DAEMON_001, LLM_001};
     use humanitl_core::{Diagnostic, FixAction, Severity};
 
+    use crate::userns::ProfileWay;
+
     use super::super::{
         AgentFacts, BwrapFacts, CheckOutcome, CheckStatus, CommandRun, DaemonFacts, DiskFacts,
         LlmFacts, Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine,
-        SystemdFacts, TrayFacts, UsernsFacts,
+        SystemdFacts, TrayFacts, UnitHardening, UsernsFacts,
     };
     use super::{
         agent, bwrap, daemon, disk_space, install_command, kernel_version, llm, mac_runtime_dir,
@@ -1316,6 +1377,7 @@ mod tests {
             probe: Reading::Found(failed_probe("bwrap: setting up uid map: Permission denied")),
             apparmor_restrict: apparmor,
             userns_clone: clone,
+            profile: ProfileWay::Load,
         }
     }
 
@@ -1439,21 +1501,70 @@ mod tests {
         ));
         assert_eq!(outcome.status(), CheckStatus::Fail);
         let diagnostic = outcome.diagnostic().expect("a finding");
-        assert_eq!(diagnostic.code.as_str(), "DOCTOR_002");
+        assert_eq!(diagnostic.code.as_str(), "SANDBOX_058");
         assert!(
-            diagnostic
-                .why
-                .contains("apparmor_restrict_unprivileged_userns is 1"),
+            diagnostic.why.contains("it is not loaded"),
             "{}",
             diagnostic.why
         );
-        assert_eq!(
-            diagnostic.fix,
-            Some(FixAction::CopyCommand(
-                "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0".to_owned()
-            ))
+        assert!(
+            matches!(&diagnostic.fix, Some(FixAction::CopyCommand(command))
+                if command.starts_with("sudo apparmor_parser -r ")),
+            "{:?}",
+            diagnostic.fix
         );
         assert!(diagnostic.docs.is_some());
+    }
+
+    /// Läuft Humanitl unter seinem Profil, hilft keines mehr; der Befund
+    /// schickt niemanden in die falsche Richtung.
+    #[test]
+    fn a_covered_program_that_fails_has_another_reason() {
+        let mut facts = userns_facts(Reading::Found("1".to_owned()), Reading::Absent);
+        facts.profile = ProfileWay::Covered;
+        let outcome = userns(&facts);
+        let diagnostic = outcome.diagnostic().expect("a finding");
+        assert_eq!(diagnostic.code.as_str(), "DOCTOR_002");
+        assert!(
+            diagnostic.why.contains("AppArmor is not the reason"),
+            "{}",
+            diagnostic.why
+        );
+    }
+
+    /// Der Doctor nennt, was der Zusatz zurücknimmt. Kommt dort eine Zeile
+    /// dazu, braucht sie hier ihr Wort.
+    #[test]
+    fn the_reduced_hardening_is_named() {
+        let addition =
+            include_str!("../../../../../packaging/systemd/humanitld-restricted-userns.conf");
+        let named = [
+            ("PrivateUsers", "private users"),
+            ("PrivateTmp", "/tmp"),
+            ("PrivateIPC", "IPC"),
+            ("PrivateMounts", "mounts"),
+            ("ProtectSystem", "read-only system"),
+            ("ReadWritePaths", "read-only system"),
+            ("ProtectClock", "capability bound"),
+            ("ProtectControlGroups", "read-only system"),
+            ("CapabilityBoundingSet", "capability bound"),
+        ];
+        let taken: Vec<&str> = addition
+            .lines()
+            .filter(|line| !line.starts_with(['#', '[']))
+            .filter_map(|line| line.split_once('=').map(|(key, _)| key))
+            .collect();
+        assert_eq!(taken, named.map(|(key, _)| key));
+
+        for (state, exit) in [("running", 0), ("degraded", 1)] {
+            let mut facts = systemd_run(RunOutcome::Exited(exit), state);
+            assert!(!systemd_user(&facts).evidence().contains("AppArmor"));
+            facts.hardening = UnitHardening::Reduced;
+            let outcome = systemd_user(&facts);
+            for (key, word) in named {
+                assert!(outcome.evidence().contains(word), "{key}: {word}");
+            }
+        }
     }
 
     #[test]
@@ -1488,6 +1599,7 @@ mod tests {
             probe: Reading::Absent,
             apparmor_restrict: Reading::Absent,
             userns_clone: Reading::Absent,
+            profile: ProfileWay::Load,
         });
         assert_eq!(outcome.status(), CheckStatus::Warn);
         assert!(outcome.is_unmeasured());
@@ -1504,6 +1616,7 @@ mod tests {
             )),
             apparmor_restrict: Reading::Found("1".to_owned()),
             userns_clone: Reading::Absent,
+            profile: ProfileWay::Load,
         });
         assert_eq!(outcome.status(), CheckStatus::Fail);
         assert!(
@@ -1674,6 +1787,7 @@ mod tests {
         let outcome = systemd_user(&SystemdFacts {
             state: Reading::Absent,
             searched: "/usr/bin:/bin".to_owned(),
+            hardening: UnitHardening::Usual,
         });
         assert_eq!(outcome.status(), CheckStatus::Warn);
         assert_eq!(
@@ -1689,6 +1803,7 @@ mod tests {
                 String::new(),
             )),
             searched: "/usr/bin".to_owned(),
+            hardening: UnitHardening::Usual,
         });
         assert_eq!(running.status(), CheckStatus::Ok);
 
@@ -1700,12 +1815,34 @@ mod tests {
                 String::new(),
             )),
             searched: "/usr/bin".to_owned(),
+            hardening: UnitHardening::Usual,
         });
         assert_eq!(offline.status(), CheckStatus::Warn);
         assert_eq!(
             offline.diagnostic().expect("a finding").code.as_str(),
             "DOCTOR_005"
         );
+    }
+
+    /// Eine Unit, die nicht zum Schalter passt, ist die Ursache, auch wenn
+    /// die Sitzung ihretwegen `degraded` ist (GitHub #343).
+    #[test]
+    fn a_unit_that_does_not_fit_the_switch_gets_the_way_to_a_fresh_one() {
+        for (hardening, word) in [
+            (UnitHardening::Blocked, "218/CAPABILITIES"),
+            (UnitHardening::Outdated, "no longer restricts"),
+        ] {
+            for (state, exit) in [("running", 0), ("degraded", 1)] {
+                let mut facts = systemd_run(RunOutcome::Exited(exit), state);
+                facts.hardening = hardening;
+                let outcome = systemd_user(&facts);
+                assert_eq!(outcome.status(), CheckStatus::Warn);
+                let diagnostic = outcome.diagnostic().expect("a finding");
+                assert_eq!(diagnostic.code.as_str(), "DOCTOR_016");
+                assert_eq!(diagnostic.fix, Some(FixAction::InstallService));
+                assert!(diagnostic.why.contains(word), "{}", diagnostic.why);
+            }
+        }
     }
 
     /// Ein Lauf von `systemctl --user is-system-running` mit gegebenem Ausgang.
@@ -1718,6 +1855,7 @@ mod tests {
                 "",
             )),
             searched: "/usr/bin".to_owned(),
+            hardening: UnitHardening::Usual,
         }
     }
 
@@ -2433,6 +2571,7 @@ mod tests {
             probe: Reading::Found(long_userns_run()),
             apparmor_restrict: Reading::Found("1".to_owned()),
             userns_clone: Reading::Absent,
+            profile: ProfileWay::Load,
         });
         assert!(
             !outcome.evidence().contains("--ro-bind"),
@@ -2452,12 +2591,10 @@ mod tests {
             "the why is capped at NOTE_MAX_CHARS: {}",
             why_of(&outcome)
         );
-        // Bei AppArmor ist der bessere Vorschlag der Schalter, nicht der Aufruf.
-        assert_eq!(
+        // Bei AppArmor ist der bessere Vorschlag das Profil, nicht der Aufruf.
+        assert_ne!(
             outcome.diagnostic().expect("a finding").fix,
-            Some(FixAction::CopyCommand(
-                "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0".to_owned()
-            ))
+            Some(long_userns_run().fix())
         );
     }
 
@@ -2470,6 +2607,7 @@ mod tests {
             probe: Reading::Found(long_userns_run()),
             apparmor_restrict: Reading::Found("0".to_owned()),
             userns_clone: Reading::Absent,
+            profile: ProfileWay::Load,
         });
         assert_eq!(
             outcome.diagnostic().expect("a finding").fix,

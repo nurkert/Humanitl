@@ -1,0 +1,19 @@
+# AppArmor profile of the humanitl package (GitHub #343).
+#
+# Ubuntu 23.10 and later restrict unprivileged user namespaces
+# (kernel.apparmor_restrict_unprivileged_userns = 1). The sandbox needs one.
+# This profile confines nothing: it only lets the two programs below, and the
+# programs they start, create user namespaces. Programs that do not go through
+# Humanitl stay restricted as before. A program that already runs in the same
+# account can reach the right through Humanitl; it gives no root and no way
+# out of a sandbox.
+#
+# Changes of your own belong in /etc/apparmor.d/local/humanitl.
+
+abi <abi/4.0>,
+
+profile humanitl /usr/lib/humanitl/bin/{humanitl,humanitld} flags=(unconfined) {
+  userns,
+
+  include if exists <local/humanitl>
+}

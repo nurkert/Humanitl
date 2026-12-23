@@ -19,7 +19,10 @@
 #      Marke von `daemon install`, die PNG-Symbole haben ihre Groesse, und
 #      `humanitl daemon install` plant nur den Socket des Pakets, ohne eine
 #      Kopie unter ~/.config zu schreiben (HUM-053);
-#   7. nach `apt-get remove --purge` ist keine Datei des Pakets mehr da, und
+#   7. Generator und AppArmor-Profil liegen im Paket, und das Profil nennt nur
+#      die zwei Programme (GitHub #343); wie beide auf einem gesperrten
+#      Ubuntu wirken, prueft `check-restricted-userns.sh`;
+#   8. nach `apt-get remove --purge` ist keine Datei des Pakets mehr da, und
 #      nirgends im Dateisystem steht noch etwas mit "humanitl" im Namen.
 set -euo pipefail
 
@@ -292,6 +295,16 @@ for name in humanitld.service humanitld.socket; do
   fi
 done
 echo "both units are in place, Type=notify, ListenStream at %t/humanitl/daemon.sock, no marker"
+
+echo "== AppArmor restriction of Ubuntu"
+[[ -x /usr/lib/systemd/user-generators/humanitl ]] \
+  || { echo "error: the user generator is missing or not executable" >&2; exit 1; }
+grep -q '^PrivateUsers=no$' /usr/share/humanitl/systemd/humanitld-restricted-userns.conf \
+  || { echo "error: the addition of the generator is missing" >&2; exit 1; }
+[[ "$(grep '^profile ' /usr/share/humanitl/apparmor/humanitl)" \
+  == 'profile humanitl /usr/lib/humanitl/bin/{humanitl,humanitld} flags=(unconfined) {' ]] \
+  || { echo "error: the AppArmor profile does not name exactly the two programs" >&2; exit 1; }
+echo "generator, addition and profile are in place"
 
 echo "== icons"
 for size in 64 128 256; do

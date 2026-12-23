@@ -44,6 +44,11 @@ use humanitl_core::{Diagnostic, FixAction, Severity};
 /// Datei, die daneben liegt und sich ändern kann, wäre eine zweite Quelle.
 pub const TEMPLATE: &str = include_str!("../../../../../packaging/systemd/humanitld.service");
 
+/// Was unter der `AppArmor`-Sperre von der Härtung zurückgenommen wird; eine
+/// spätere `[Service]`-Zeile gewinnt.
+pub const RESTRICTED_USERNS: &str =
+    include_str!("../../../../../packaging/systemd/humanitld-restricted-userns.conf");
+
 /// Der Platzhalter der Vorlage, in den der Pfad des Daemons kommt.
 pub const PLACEHOLDER: &str = "{humanitld}";
 
@@ -253,12 +258,22 @@ pub fn exec_start_word(program: &Path) -> Result<String, Diagnostic> {
 
 /// Die Unit für diesen Daemon.
 ///
+/// Mit `restricted` steht am Ende [`RESTRICTED_USERNS`]: Wo `AppArmor`
+/// Nutzer-Namensräume sperrt, startete der Dienst sonst nicht (GitHub #343).
+/// Dasselbe tut beim Paket dessen Generator. Fällt die Sperre später weg,
+/// schreibt der nächste `daemon install` die Unit wieder ohne den Zusatz.
+///
 /// # Errors
 ///
 /// `DAEMON_007`, wenn der Pfad nicht in ein `ExecStart` passt.
-pub fn render(daemon: &Path) -> Result<String, Diagnostic> {
+pub fn render(daemon: &Path, restricted: bool) -> Result<String, Diagnostic> {
     let word = exec_start_word(daemon)?;
-    Ok(TEMPLATE.replace(PLACEHOLDER, &word))
+    let mut unit = TEMPLATE.replace(PLACEHOLDER, &word);
+    if restricted {
+        unit.push('\n');
+        unit.push_str(RESTRICTED_USERNS);
+    }
+    Ok(unit)
 }
 
 /// Was ein Schreiben an dieser Stelle täte, ohne etwas zu tun.
@@ -800,6 +815,14 @@ mod tests {
             1,
             "one ExecStart, one placeholder"
         );
+        // Eine Startsperre trifft nur Neustarts von Hand und schließt den
+        // Socket mit; sie gilt nur im Abschnitt `[Unit]` (GitHub #343).
+        assert!(
+            directives(TEMPLATE)
+                .take_while(|line| *line != "[Service]")
+                .any(|line| line == "StartLimitIntervalSec=0"),
+            "a few restarts in a row must not lock the service"
+        );
         assert!(
             TEMPLATE.contains("WantedBy=default.target"),
             "a user unit that nothing wants never starts"
@@ -1172,7 +1195,7 @@ mod tests {
             "docs/INSTALL.md documents {documented}, above the 4.0 of HUM-053"
         );
 
-        let unit = render(Path::new("/usr/lib/humanitl/bin/humanitld")).expect("a unit");
+        let unit = render(Path::new("/usr/lib/humanitl/bin/humanitld"), false).expect("a unit");
         let Some(measured) = exposure(&unit) else {
             eprintln!(
                 "SKIP the_exposure_stays_at_or_below_the_documented_value: no usable \
@@ -1194,7 +1217,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temporary directory");
         assert_eq!(SystemUnits::find(dir.path()), None, "nothing installed");
 
-        let unit = render(Path::new("/usr/lib/humanitl/bin/humanitld")).expect("a unit");
+        let unit = render(Path::new("/usr/lib/humanitl/bin/humanitld"), false).expect("a unit");
         std::fs::write(dir.path().join(UNIT_NAME), &unit).expect("the service");
         let only_service = SystemUnits::find(dir.path()).expect("the service alone counts");
         assert_eq!(
@@ -1242,7 +1265,7 @@ mod tests {
 
     #[test]
     fn the_rendered_unit_names_the_daemon_beside_the_cli() {
-        let unit = render(Path::new("/opt/humanitl/bin/humanitld")).expect("a plain path");
+        let unit = render(Path::new("/opt/humanitl/bin/humanitld"), false).expect("a plain path");
         assert!(unit.contains("ExecStart=/opt/humanitl/bin/humanitld\n"));
         assert!(!unit.contains(PLACEHOLDER));
         assert!(carries_marker(&unit), "the marker survives rendering");
@@ -1258,7 +1281,7 @@ mod tests {
             "/opt/hum;anitl/humanitld",
             "relative/humanitld",
         ] {
-            let error = render(Path::new(hostile)).expect_err("{hostile} is refused");
+            let error = render(Path::new(hostile), false).expect_err("{hostile} is refused");
             assert_eq!(error.code.as_str(), "DAEMON_007", "{hostile}");
         }
     }
@@ -1310,7 +1333,7 @@ mod tests {
 
         let resolved = daemon_binary(&cli).expect("a symlinked daemon is resolved, not refused");
         assert_eq!(resolved, target, "ExecStart names the file, not the link");
-        let unit = render(&resolved).expect("a unit");
+        let unit = render(&resolved, false).expect("a unit");
         assert!(
             unit.contains(&format!("ExecStart={}\n", target.display())),
             "{unit}"
@@ -1449,7 +1472,7 @@ mod tests {
     fn a_second_install_writes_nothing() {
         let home = tempfile::tempdir().expect("a temporary directory");
         let unit = home.path().join(UNIT_NAME);
-        let contents = render(Path::new("/opt/humanitl/humanitld")).expect("a unit");
+        let contents = render(Path::new("/opt/humanitl/humanitld"), false).expect("a unit");
 
         let first = prepare(&unit, &contents).expect("nothing is there yet");
         assert_eq!(first, Written::Created);
@@ -1483,7 +1506,7 @@ mod tests {
         let old = format!("{MARKER}\n[Service]\nExecStart=/old/humanitld\n");
         std::fs::write(&unit, &old).expect("our older unit");
 
-        let contents = render(Path::new("/opt/humanitl/humanitld")).expect("a unit");
+        let contents = render(Path::new("/opt/humanitl/humanitld"), false).expect("a unit");
         let plan = prepare(&unit, &contents).expect("ours");
         assert_eq!(
             plan,
@@ -1506,7 +1529,7 @@ mod tests {
     fn a_failed_install_leaves_nothing_behind() {
         let home = tempfile::tempdir().expect("a temporary directory");
         let unit = home.path().join("systemd").join("user").join(UNIT_NAME);
-        let contents = render(Path::new("/opt/humanitl/humanitld")).expect("a unit");
+        let contents = render(Path::new("/opt/humanitl/humanitld"), false).expect("a unit");
 
         let plan = prepare(&unit, &contents).expect("nothing is there yet");
         write(&unit, &contents, &plan).expect("the write");
@@ -1527,7 +1550,7 @@ mod tests {
 
         let home = tempfile::tempdir().expect("a temporary directory");
         let unit = home.path().join(UNIT_NAME);
-        let contents = render(Path::new("/opt/humanitl/humanitld")).expect("a unit");
+        let contents = render(Path::new("/opt/humanitl/humanitld"), false).expect("a unit");
         let plan = prepare(&unit, &contents).expect("nothing is there yet");
         write(&unit, &contents, &plan).expect("the write");
 

@@ -161,7 +161,9 @@ if [[ -n "$reference_deb" ]]; then
   # lintian-Overrides; Arch legt Lizenz und copyright unter
   # /usr/share/licenses/humanitl-bin ab. Verzeichnisse, die auch anderen
   # Paketen gehoeren (etwa /usr/share/icons/hicolor), listet pacman mit.
-  only_deb='^/usr/share/(doc|lintian)[/ ]'
+  # Generator, Zusatz und AppArmor-Profil gelten der Sperre von Ubuntu (GitHub
+  # #343); den Schalter dafuer hat nur dessen Kernel, Arch braucht sie nicht.
+  only_deb='^/usr/share/(doc|lintian|humanitl/apparmor|humanitl/systemd)[/ ]|^/usr/lib/systemd/user-generators[/ ]'
   only_arch='^/usr/share/licenses[/ ]'
   bsdtar -xOf "$reference_deb" 'data.tar.*' | bsdtar -tvf - \
     | awk '{ mode=$1; path=$NF; if ($(NF-1) == "->") path=$(NF-2); sub(/^\.\//, "/", path); sub(/\/$/, "", path); if (path != "" && path != ".") print path, mode }' \
@@ -176,7 +178,7 @@ if [[ -n "$reference_deb" ]]; then
     echo "error: the Arch package differs from $reference_deb in paths or modes (lines above)" >&2
     exit 1
   fi
-  echo "every path of the .deb, with its mode, except /usr/share/doc and lintian"
+  echo "every path of the .deb, with its mode, except /usr/share/doc, lintian and the parts for the restriction of Ubuntu"
 fi
 
 echo "== typefaces"

@@ -1,6 +1,6 @@
 ---
 source: guides/install.md
-source-sha256: a072b0a322530b63c3759fe054f14ad037fc65cbfc57caefbe85fe94b953a3fd
+source-sha256: cbf691c378ed568738158047865ea1f593f9a2f0bdf1a6cac1b5d5dd750e5f0b
 lang: de
 ---
 # Humanitl installieren
@@ -100,6 +100,7 @@ in der App.
 | `libayatana-appindicator3-1` (optional) | das Tray-Symbol; ohne sie läuft die App, und der Fenstertitel trägt die Zahl der Anfragen, die auf Entscheidung warten | `humanitl doctor`, Zeile `tray` |
 | `libsecret-tools` (empfohlen) | bewahrt einen Zugangsschlüssel für den Modellserver im Schlüsselbund des Systems auf; ohne es liegt der Schlüssel in einer Datei mit Modus `0600` | `command -v secret-tool` |
 | `curl` und `gpg` (empfohlen; das Paket heißt `gpg` oder `gnupg` unter Debian und Ubuntu, `gnupg2` unter Fedora, `gpg2` unter openSUSE, `gnupg` unter Arch) | einen Agenten in Isolation installieren (`humanitl agents install`): Der Download läuft mit dem `curl` dieses Rechners, und die Signatur eines Herstellers wird mit dessen `gpg` geprüft; ohne sie wird die Installation abgelehnt und nennt, was fehlt (`AGENT_021`), alles andere läuft | `humanitl doctor`, Zeile `agent_install` |
+| `nodejs` und `npm` (vorgeschlagen) | einen Agenten in Isolation installieren, den sein Hersteller als npm-Paket ausliefert (pi, und Codex, wenn du den Installer des Herstellers wählst): Diese Installation läuft mit dem `npm` und dem `node` dieses Rechners; ohne sie wird sie mit `AGENT_021` abgelehnt, und der Befund nennt den Installationsbefehl deines Systems (`sudo apt install npm nodejs` unter Debian und Ubuntu). Claude Code, OpenCode und die Antigravity CLI kommen ohne sie aus | `humanitl doctor`, Zeile `agent_install` |
 | `/dev/kvm`, `qemu-system-x86`, `virtiofsd`, `vhost-device-vsock` und ein Gastkern (vorgeschlagen) | die Stufe „Eigener Kernel", eine Micro-VM mit eigenem Gastkern (`sandbox.backend = "qemu"` oder `--backend qemu`), nur wenn du sie wählst. `/dev/kvm` muss für dich lesbar und schreibbar sein (`sudo usermod -aG kvm "$USER"`, danach neu anmelden); der Gastkern ist als Vorgabe der des Hosts, der lesbar sein und virtiofs eingebaut haben muss (`CONFIG_VIRTIO_FS=y`), sonst nennt `sandbox.qemu.kernel` einen anderen. `vhost-device-vsock` ist in Debian testing und unstable paketiert, noch nicht in Debian 13 oder Ubuntu 24.04 | `humanitl sandbox backends`, `humanitl doctor` |
 
 Das `.deb` gibt bubblewrap, EGL und GLES 2 als Abhängigkeiten an, also
@@ -108,7 +109,9 @@ zypper und pacman. GTK 3 und GLib kommen über die Bibliotheken der App mit. Die
 Tray-Bibliothek und `libsecret-tools` sind optional; das Paket empfiehlt
 `libsecret-tools`, `curl` und `gpg`, hängt nie von ihnen ab und installiert
 und läuft mit bubblewrap allein (`apt install --no-install-recommends` lässt sie weg).
-Die Programme der Stufe „Eigener Kernel" schlägt es nur vor, also installiert apt sie
+`nodejs` und `npm` schlägt es nur vor, damit eine einfache Installation klein bleibt;
+`sudo apt install npm nodejs` holt sie nach, wenn du einen Agenten wählst, der sie braucht.
+Auch die Programme der Stufe „Eigener Kernel" schlägt es nur vor, also installiert apt sie
 nicht; `sudo apt install qemu-system-x86 virtiofsd vhost-device-vsock` tut es dort, wo alle drei
 paketiert sind (Debian testing und unstable, Ubuntu ab 26.10); unter Debian 13 oder Ubuntu 24.04
 fehlt `vhost-device-vsock`, und die Stufe „Eigener Kernel" lässt sich dort nicht nutzen
@@ -143,28 +146,41 @@ standardmäßig, mit zwei Ausnahmen, die du kennen solltest:
   sudo sysctl -w kernel.unprivileged_userns_clone=1
   ```
 
-  Auch die allgemeine Grenze `user.max_user_namespaces` darf nicht `0` sein
-  (`sysctl user.max_user_namespaces`).
-
-- **Die AppArmor-Einschränkung von Ubuntu 23.10 und neuer.** Ubuntu schränkt
-  unprivilegierte User-Namespaces über AppArmor ein
-  (`kernel.apparmor_restrict_unprivileged_userns = 1`). Das `bwrap` aus dem
-  Ubuntu-Archiv trägt ein AppArmor-Profil und darf trotzdem; ein bubblewrap von
-  anderswo darf es nicht. Schlägt die Doctor-Zeile `userns` fehl und nennt sie
-  diesen Schalter, nimm entweder das `bwrap` der Distribution oder schalte die
-  Einschränkung ab, im Wissen, dass das sie für jedes Programm aufhebt:
-
-  ```sh
-  sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-  ```
-
   `sysctl -w` hält bis zum nächsten Systemstart. Damit eine Einstellung bleibt,
   schreib sie in eine Datei unter `/etc/sysctl.d/`.
 
+  Auch die allgemeine Grenze `user.max_user_namespaces` darf nicht `0` sein
+  (`sysctl user.max_user_namespaces`).
+
+- **Die AppArmor-Einschränkung von Ubuntu 23.10 und neuer.** Ubuntu gibt
+  User-Namespaces nur Programmen mit einem AppArmor-Profil
+  (`kernel.apparmor_restrict_unprivileged_userns = 1`), und sein `bwrap` hat
+  unter 24.04 keines. Das `.deb`-Paket bringt ein Profil für `humanitl`,
+  `humanitld` und das mit, was sie starten. Du musst nichts tun, und Programme,
+  die nicht über Humanitl gehen, bleiben eingeschränkt. Ein Programm, das schon
+  in deinem Konto läuft, kann das Recht über Humanitl erreichen; es gibt kein
+  root und keinen Weg aus einer Sandbox.
+
+  Archiv und AppImage laufen ohne root, also konnte niemand ein Profil laden.
+  Der Hintergrunddienst startet, aber keine Session, und der erste Start und
+  `humanitl doctor` zeigen einen Befehl (`SANDBOX_058`). Er zeigt das Profil,
+  das er nach `/etc/apparmor.d/humanitl-<deine uid>` schreibt, fragt nach
+  deinem Passwort und nennt nur die Programme dieser Installation. Der
+  Unterschied: Diese Programme liegen in einem Ordner von dir, also könnte ein
+  anderes Programm deines Kontos sie auch ersetzen. Die
+  Dateien des Pakets gehören root. Beim AppImage gilt das Profil für den
+  installierten Hintergrunddienst, Sessions laufen also; Befehle, die selbst
+  eine Sandbox starten, etwa `--cli sandbox check`, bleiben gesperrt, weil das
+  eingehängte Image bei jedem Start einen anderen Pfad hat.
+
+  Auf so einem System läuft der Dienst außerdem ohne den Teil seiner eigenen
+  Härtung, der einen User-Namespace braucht; `humanitl doctor` sagt das in
+  seiner Zeile `systemd_user`, und
+  [`SECURITY.md`](../SECURITY.md#service-hardening) zählt ihn auf.
+
 `humanitl doctor` misst das mit bubblewrap selbst (`bwrap --unshare-user`),
 nicht mit `unshare`, weil das der Weg ist, den die Sandbox nimmt. Seine Zeile
-`userns` nennt den Schalter, der im Weg steht, und den Befehl dafür
-(`DOCTOR_002`).
+`userns` nennt, was im Weg steht, und den Befehl dafür.
 
 ## Das Debian-Paket installieren
 
@@ -192,8 +208,13 @@ Was das Paket wohin legt:
 | `/usr/share/humanitl/profiles/sandbox/default.toml` | das Sandbox-Profil |
 | `/usr/share/applications/`, `/usr/share/icons/hicolor/` | Menüeintrag und Symbole |
 
-Das Paket schreibt nichts unter `/etc`, `/var` oder in dein Home-Verzeichnis.
-Seine einzigen Paketskripte laden nach einer Installation, einem Upgrade oder
+Das Paket schreibt nichts in dein Home-Verzeichnis und nichts unter `/etc` oder
+`/var`, außer auf einem Kernel mit dem Schalter für die
+[AppArmor-Einschränkung](#user-namespaces) von Ubuntu: Dort legt es
+`/etc/apparmor.d/humanitl` ab, lädt es und behält eine Kopie unter
+`/var/lib/humanitl`. Ein Profil, das du geändert hast, bleibt bei einem Update,
+wie es ist, und das Entfernen des Pakets entlädt es. Seine Paketskripte laden
+außerdem nach einer Installation, einem Upgrade oder
 einer Entfernung die Benutzer-Units angemeldeter Benutzer neu und starten einen
 laufenden Hintergrunddienst neu, der keine Agenten-Session hat (siehe [Update](#update)
 und `docs/INSTALL.md`).
@@ -252,7 +273,7 @@ ausdrücklich:
 sudo zypper install --allow-unsigned-rpm ./humanitl-<version>-1.x86_64.rpm
 ```
 
-Wie das `.deb` schreibt das Paket nichts unter `/etc`, `/var` oder in dein
+Das Paket schreibt nichts unter `/etc`, `/var` oder in dein
 Home-Verzeichnis, und `humanitl daemon install` schaltet nur den mitgelieferten
 Socket ein (siehe [Den Benutzerdienst einschalten](#enable-the-user-service)).
 Seine Scriptlets laden nach einer Installation, einem Upgrade oder einer
@@ -582,6 +603,9 @@ sudo pacman -Rns humanitl-bin
 ```sh
 ./Humanitl-<version>-x86_64.AppImage --cli daemon uninstall --purge-binaries
 rm Humanitl-<version>-x86_64.AppImage
+# nur wenn du unter Ubuntu den AppArmor-Befehl ausgeführt hast:
+sudo apparmor_parser -R /etc/apparmor.d/humanitl-$(id -u)
+sudo rm /etc/apparmor.d/humanitl-$(id -u)
 ```
 
 Das schaltet den Dienst aus und entfernt die Unit, ihre Verweise, einen
@@ -593,6 +617,9 @@ Das schaltet den Dienst aus und entfernt die Unit, ihre Verweise, einen
 ```sh
 humanitl-<version>-linux-x86_64/bin/humanitl daemon uninstall
 rm -r humanitl-<version>-linux-x86_64
+# nur wenn du unter Ubuntu den AppArmor-Befehl ausgeführt hast:
+sudo apparmor_parser -R /etc/apparmor.d/humanitl-$(id -u)
+sudo rm /etc/apparmor.d/humanitl-$(id -u)
 ```
 
 ### Deine Daten

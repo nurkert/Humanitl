@@ -102,6 +102,15 @@ the user service (HUM-284):
   the user runs under a root-side `timeout`, separated from the terminal, and
   `policy-rc.d` returning 101 forbids the restart.
 - `postrm` runs the same `daemon-reload` after `remove` and `purge`.
+- Before that, `postinst` installs the AppArmor profile where the kernel has
+  the switch of Ubuntu's restriction and AppArmor knows the rule `userns`
+  (GitHub #343): from `/usr/share/humanitl/apparmor/humanitl` to
+  `/etc/apparmor.d/humanitl`, checked with `apparmor_parser -Q` and then
+  loaded. It is no conffile, because dpkg would also put it on Debian 12, whose
+  AppArmor rejects it at every boot. The rules are those of a conffile all the
+  same: a changed file stays, a deleted one stays deleted, `remove` deletes an
+  unchanged one, `purge` deletes both. `/var/lib/humanitl/apparmor-profile` is
+  the copy it compares with.
 
 Neither ever fails the installation. Whatever did not work is written to the
 journal (`journalctl -t humanitl`) and to the output of apt, with the command
@@ -191,6 +200,29 @@ below.
 | `ProtectKernelModules=yes` | Puts a read-only tmpfs over `/usr/lib/modules` in the background service's mount namespace. bubblewrap binds `/usr` recursively and carries that mount into the sandbox, where the shim refuses it as a mount outside the plan (`SANDBOX_049`): with Humanitl 0.4.0 no session started through the background service. The isolation level "Own kernel" also lost the modules of its guest kernel (`SANDBOX_045`). A user service has no `CAP_SYS_MODULE` and loads no module anyway; the module calls stay filtered (`SystemCallFilter=~@module`). Exposure 3.7 before, 3.8 without it (HUM-529). |
 | `PrivateNetwork`, `IPAddressDeny` | The proxy has to reach the destination that a person approves. |
 
+### Ubuntu with restricted user namespaces
+
+Where `kernel.apparmor_restrict_unprivileged_userns` is 1, the service manager
+of a user cannot create the user namespace that nine of these lines need. Each
+line was measured alone on Ubuntu 24.04 (kernel 6.8, systemd 255) on
+2026-12-22: the unit ends with `218/CAPABILITIES`, or the background service
+runs without the right to start a sandbox. The drop-in
+`packaging/systemd/humanitld-restricted-userns.conf` takes back exactly these:
+`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem`,
+`ReadWritePaths`, `ProtectClock`, `ProtectControlGroups` and
+`CapabilityBoundingSet`. Everything else in the table above stays.
+
+The unit file of the package is the same everywhere. The user generator
+`/usr/lib/systemd/user-generators/humanitl` adds the drop-in at login and at
+each `daemon-reload` while the switch is 1, and nothing otherwise. A drop-in of
+your own named `zz-humanitl-restricted-userns.conf` replaces it.
+`humanitl daemon install` of the archive and the AppImage appends the same text
+to the unit it writes; when the switch changes, run it again.
+When the two do not fit, `humanitl doctor` says so (`DOCTOR_016`).
+
+`packaging/deb/check-restricted-userns.sh` proves package, service and session
+with the restriction on in CI.
+
 ### Projects outside `$HOME`
 
 Under `ProtectSystem=strict`, a project outside the home directory, for example
@@ -203,6 +235,12 @@ systemctl --user edit humanitld.service
 # ReadWritePaths=/srv/demo-project
 systemctl --user restart humanitld.service
 ```
+
+**Not on
+[Ubuntu with restricted user namespaces](#ubuntu-with-restricted-user-namespaces).**
+There the project is writable without this drop-in; with it, the service asks
+for a namespace it does not get, ends with `218/CAPABILITIES` and does not
+start.
 
 A project under `/tmp` is invisible to the background service because of `PrivateTmp`.
 

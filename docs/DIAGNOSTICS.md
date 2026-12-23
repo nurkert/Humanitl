@@ -790,6 +790,14 @@ Isolation level was removed
 
 **Fix.** `ChangeSetting` on `sandbox.backend`: the backend of this system, bubblewrap on Linux and the same level as before, or `qemu` for "Own kernel", the stronger one and the only one that meets `sandbox.min_isolation = "kernel"`. `SetEnv` when an environment variable holds the old value; `CopyCommand` with `humanitl settings --project` and the folder when the project's own setting holds it, and with a command that shows or removes the old value where this system has no level the settings allow, or where a leftover runtime from the environment asks for an own kernel; `ChangeSetting` on `sandbox.profile` when a sandbox profile requires it.
 
+#### SANDBOX_058
+
+AppArmor blocks the sandbox
+
+**Auslöser.** This system gives user namespaces only to programs with an AppArmor profile (`kernel.apparmor_restrict_unprivileged_userns = 1`, the default since Ubuntu 23.10), and the sandbox needs one. The .deb package installs and loads a profile for the programs of Humanitl and what they start. It is missing, turned off or not loaded here, or Humanitl was installed without root (archive, AppImage) and nobody could load one. The background service runs, but no session starts.
+
+**Fix.** `CopyCommand` that loads the profile of the package, or, for an installation without root, writes one for these programs and what they start; the line shows the whole profile. The profile keeps the restriction for programs that do not go through Humanitl. A program that already runs in the same account can reach the right through Humanitl; it gives no root and no way out of a sandbox. Programs in a folder of the person can also be replaced by another program of that account; the files of the package belong to root. Turning the restriction off for the whole system is offered only where AppArmor does not know the rule.
+
 ### Bereich `proxy`
 
 #### PROXY_001
@@ -1547,6 +1555,14 @@ Probe start of the isolation level "Own kernel" failed
 **Auslöser.** `humanitl doctor --probe` started an empty session at the isolation level "Own kernel" with the shim as init of the guest and `true` as the command, and either the micro VM did not start, it ended without the shim's report, or one of the three guarantees did not hold, from the guest's `CHECK` lines or from the host check of the VM monitor. A real session under this level would be refused the same way.
 
 **Fix.** The fix of the inner finding when it has one (a package, a setting of the isolation level "Own kernel"); otherwise `OpenUrl` on this page.
+
+#### DOCTOR_016
+
+Service does not fit this system
+
+**Auslöser.** AppArmor's restriction of user namespaces (`kernel.apparmor_restrict_unprivileged_userns`) was turned on or off after the background service was set up. Turned on, the service does not start and ends with `218/CAPABILITIES`. Turned off, it runs, but without the part of its hardening that needs a user namespace. The .deb package follows the switch at the next login; the unit of the archive and the AppImage keeps the state of the day it was written.
+
+**Fix.** `InstallService`: `humanitl daemon install` writes and loads the unit for the system as it is now.
 
 ### Bereich `cli`
 

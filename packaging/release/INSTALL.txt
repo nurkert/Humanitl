@@ -35,11 +35,13 @@ Requirements for this archive
   Fedora 40 or newer. Debian 12 and Ubuntu 22.04 are too old.
 - bubblewrap 0.8 or newer (package `bubblewrap`): without `bwrap` no
   sandbox starts.
-- Unprivileged user namespaces. A fresh Ubuntu 24.04 blocks them through
-  AppArmor (kernel.apparmor_restrict_unprivileged_userns=1); every sandbox
-  then fails with the diagnostic SANDBOX_003. `bin/humanitl doctor` checks
-  this and names the fix, `bin/humanitl sandbox check` shows whether the
-  sandbox works afterwards.
+- Unprivileged user namespaces. Ubuntu 23.10 and later gives them only to
+  programs with an AppArmor profile. The .deb package brings one; this
+  archive cannot, so no sandbox starts and the diagnostic is SANDBOX_058.
+  `bin/humanitl doctor` prints one command that writes a profile for exactly
+  these programs and asks for your password. Put the archive where it is to
+  stay first, because the profile names its path. `bin/humanitl sandbox
+  check` shows whether the sandbox works afterwards.
 
 
 Checksum

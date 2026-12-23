@@ -1,6 +1,6 @@
 ---
 source: THREAT-MODEL.md
-source-sha256: eca71f6e457fea369f5f23f3c7c0d1b9d1660fbe2916fe5451fd5aba7759edec
+source-sha256: aadb7b4cb9abbdc1846f70009e9ce72ec3b1bb09e9ce9ea338c934b257555bde
 lang: de
 ---
 # Bedrohungsmodell
@@ -91,7 +91,9 @@ hat entschieden, diesem Host zu vertrauen" und macht diese Entscheidung sichtbar
   sind keine Grenze, und Humanitl schaltet sie für Abrufe und Befehle ab
   ([`SECURITY.md`](SECURITY.md#the-agents-own-permission-prompts-hum-308)).
 - **B2, die eine Tür.** Die Socket-Datei des Proxys. Jedes Byte, das hindurchgeht, parst der
-  Hintergrunddienst; deshalb ist der Hintergrunddienst speichersicheres Rust und von systemd gehärtet.
+  Hintergrunddienst; deshalb ist der Hintergrunddienst speichersicheres Rust und von systemd gehärtet
+  (auf Ubuntu mit eingeschränkten User-Namespaces ohne den Teil, der einen braucht,
+  [`SECURITY.md`](SECURITY.md#service-hardening)).
 - **B3, Hintergrunddienst zum Netzwerk.** Erst nachdem eine Regel oder ein Mensch die Anfrage erlaubt hat,
   einmal nach der Entscheidung aufgelöst, festgehalten auf die gefundene Adresse.
 - **B4, `/work`.** Absichtlich geteilt. Was der Agent dort schreibt, können die Werkzeuge des
@@ -1260,7 +1262,7 @@ seiner Zeile), und ohne Aufzeichnung zeigt `ListFlows` nur die letzten abgeschlo
 
 | ID | Annahme | Wie man sie prüft | Wenn sie bricht |
 |---|---|---|---|
-| A-1 | `bubblewrap` 0.8 oder neuer ist installiert und darf unprivilegierte User-Namespaces anlegen | `bwrap --version`; `sysctl kernel.unprivileged_userns_clone` oder `/proc/sys/kernel/apparmor_restrict_unprivileged_userns` | keine Session startet; kein schwächerer Ersatz, sondern eine Diagnose mit dem Befehl zur Abhilfe |
+| A-1 | `bubblewrap` 0.8 oder neuer ist installiert und darf unprivilegierte User-Namespaces anlegen | `bwrap --version`; `sysctl kernel.unprivileged_userns_clone` oder `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`; steht das auf `1`, ein AppArmor-Profil für die Programme von Humanitl und was sie starten (das `.deb` bringt es mit) | keine Session startet; kein schwächerer Ersatz, sondern eine Diagnose mit dem Befehl zur Abhilfe |
 | A-2 | der Kernel ist 5.4 oder neuer (das Minimum, das `humanitl doctor` prüft, getestet ab 5.10) mit seccomp-BPF | `uname -r`; `grep Seccomp /proc/self/status` | das Kind des Shims kann den Filter nicht installieren und hält vor dem `exec` an (`SANDBOX_016`, oder `SANDBOX_013` ohne Bericht) |
 | A-3 | der Mensch liest, was er freigibt | technisch nicht prüfbar; das Fenster macht das Lesen billig: Funde zuerst, vollständiger Body, Ziel als Identität | Humanitl ist dann ein Recorder, kein Schutz; der Verlauf zeigt trotzdem, was freigegeben wurde |
 | A-4 | der LLM-Host steht unter der Kontrolle des Nutzers | `humanitl config get llm.endpoint`; Zeile 4 des Isolationsbereichs | der Modellkanal ist voller Zugriff auf alles, was der Agent dem Modell schickt |
@@ -1404,6 +1406,7 @@ Gegen diese Angreifer gibt es keine Abwehr, und Humanitl behauptet das auch nich
 | 2026-12-22 | K-27 und K-28: Die Isolationsstufe mit Podman ist entfernt (ADR-0031), und mit ihr die Container-Engine, ihre Konfigurationsquellen, ihr Speicher und Abbilder als Teil der vertrauenswürdigen Basis; eine gespeicherte Wahl der Stufe wird mit `SANDBOX_057` abgelehnt und nie zu einer anderen; die Vertrauensgrenze „eine vorübergehende Unit des Nutzers starten" bleibt für die Stufe „Eigener Kernel" | #297 |
 | 2026-12-22 | K-36: Das Node.js einer Session wird auf dem Host nach seiner Version gefragt (`node --version`), nur eine Datei, die allein root ändern kann (macOS: auch die von Homebrew, nie im Projekt oder in einer schreibbaren Einhängung; gehärtete Unit: nur unter `/usr`); alles andere ist unbekannt und wird nie gestartet | GitHub #307 |
 | 2026-12-22 | K-02: Die Werte von Headern mit Zugangsdaten verbirgt der Name des Headers in der Aufzeichnung und in allem, was der Hintergrunddienst einem Client gibt, bei jedem Host und in jeder Session; die eigene Anmeldung eines Agenten hinterlässt dort also keine Kopie; Zeilen früherer Fassungen werden nach der Aktualisierung einmal im Hintergrund verborgen; eine wartende Anfrage, die in ihrer verborgenen Form bearbeitet wurde, geht mit dem Wert des Agenten hinaus oder wird blockiert (`EDIT_006`); Restrisiko: Zugangsdaten in einem Body, einer URL oder einem Header mit anderem Namen, dazu Daten, die ein Agent in einem solchen Header versteckt und von denen der Mensch nur die Länge sieht | #312 |
+| 2026-12-23 | B2 und A-1: Auf Ubuntu mit eingeschränkten User-Namespaces läuft der Hintergrunddienst ohne die Zeilen der Unit, die einen User-Namespace brauchen (`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem`, `ReadWritePaths`, `ProtectClock`, `ProtectControlGroups`, `CapabilityBoundingSet`); ein übernommener Hintergrunddienst erreicht dort also, was das Benutzerkonto erreicht; die Garantien der Sandbox sind unverändert. Ein AppArmor-Profil gibt `humanitl`, `humanitld` und dem, was sie starten, das Recht auf User-Namespaces; Programme, die nicht über Humanitl gehen, bleiben eingeschränkt. Restrisiko, auch beim `.deb`: Ein Programm, das schon im selben Konto läuft, kann dieses Recht über Humanitl erreichen; es gibt kein root und keinen Weg aus einer Sandbox. In einer Installation ohne root kann es außerdem die Dateien ersetzen, die das Profil nennt | GitHub #343 |
 
 Jede sicherheitsrelevante Änderung am Shim, an der Mount-Erlaubnisliste, am Filter oder an der
 Durchleitung bekommt hier eine Zeile. Schwachstellen werden gemeldet, wie in

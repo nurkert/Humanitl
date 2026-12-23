@@ -2197,6 +2197,21 @@ registry! {
     AGENT_024 => "agent", "Node.js is too old for this agent", "#agent_024",
         "The agent runs on the Node.js of this computer, and its own package says that it needs a newer one than a session finds. The sentence names both versions and where the Node.js lies. An installation or update took nothing over and left what was installed as it was; an agent that is installed already does not start, because it would end with a syntax error of its own. Humanitl reads the requirement from the package (`engines.node`) and asks the `node` in the search path of the session for its version.",
         "`CopyCommand` with `humanitl agents install <id> --version VERSION` (or `update`) where an older release of the agent is known to run with the Node.js that is there; otherwise `OpenUrl` to the Node.js download page. Install Node.js for the whole computer, on Linux under `/usr` or `/usr/local`: the sandbox does not see one in your home folder, where nvm puts it. `docs/guides/agent-profiles.md` shows how.";
+    // GitHub #343: the AppArmor restriction of Ubuntu.
+    /// `AppArmor` restricts user namespaces on this computer
+    /// (`kernel.apparmor_restrict_unprivileged_userns = 1`, Ubuntu 23.10 and
+    /// later), and no profile that covers the running Humanitl is loaded.
+    /// The background service runs; no sandbox starts (GitHub #343).
+    SANDBOX_058 => "sandbox", "AppArmor blocks the sandbox", "#sandbox_058",
+        "This system gives user namespaces only to programs with an AppArmor profile (`kernel.apparmor_restrict_unprivileged_userns = 1`, the default since Ubuntu 23.10), and the sandbox needs one. The .deb package installs and loads a profile for the programs of Humanitl and what they start. It is missing, turned off or not loaded here, or Humanitl was installed without root (archive, AppImage) and nobody could load one. The background service runs, but no session starts.",
+        "`CopyCommand` that loads the profile of the package, or, for an installation without root, writes one for these programs and what they start; the line shows the whole profile. The profile keeps the restriction for programs that do not go through Humanitl. A program that already runs in the same account can reach the right through Humanitl; it gives no root and no way out of a sandbox. Programs in a folder of the person can also be replaced by another program of that account; the files of the package belong to root. Turning the restriction off for the whole system is offered only where AppArmor does not know the rule.";
+    /// The loaded unit of the background service does not fit the switch of
+    /// `AppArmor`'s restriction: It still asks for a user namespace that is
+    /// denied, or it still runs without the hardening that would work again
+    /// (GitHub #343).
+    DOCTOR_016 => "doctor", "Service does not fit this system", "#doctor_016",
+        "AppArmor's restriction of user namespaces (`kernel.apparmor_restrict_unprivileged_userns`) was turned on or off after the background service was set up. Turned on, the service does not start and ends with `218/CAPABILITIES`. Turned off, it runs, but without the part of its hardening that needs a user namespace. The .deb package follows the switch at the next login; the unit of the archive and the AppImage keeps the state of the day it was written.",
+        "`InstallService`: `humanitl daemon install` writes and loads the unit for the system as it is now.";
 }
 
 /// Sucht einen Code im Register.
