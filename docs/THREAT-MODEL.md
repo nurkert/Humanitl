@@ -1065,6 +1065,16 @@ is unknown: never started, and it never stops an installation or a session. *Res
 folder an earlier session could write to; an agent on an unknown Node.js that is too old still fails
 with its own message.
 
+**The version of an agent on this computer.** *Attacker:* an agent that changes the program a later
+session starts. *Defence:* the setup check reads the version from files (the `package.json` of the npm
+package, the name of the program's file) and takes only a version number from them; it asks only a native
+program that belongs to root together with every folder above it (`humanitl_config::host_program`, the
+rule of the Node.js above without Homebrew's exception). For any other program the version stays
+unchecked, which is no finding. The tools of the system (`bwrap`, `systemctl`, `secret-tool`, `tar`, `cp`, `pkexec`, the
+programs of the level "Own kernel") are the first of their name in the search path that the account of the
+background service cannot change, counting the folder of the name, the file and everything on the way
+(`humanitl_config::system_tool`); without one the finding says so and nothing is started.
+
 **The vendor's install script (GitHub #202).** *Attacker:* the vendor's own install script or package, or
 whoever controls a host it fetches from. *Defence:* it runs only as a maintenance run as above, for pi and the
 Antigravity CLI, whose vendors offer no check the background service can make, and for any other agent only
@@ -1416,6 +1426,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-12-22 | K-27 and K-28: the isolation level with Podman is removed (ADR-0031), and with it the container engine, its configuration sources, its storage and images as part of the trusted computing base; a saved choice of the level is refused with `SANDBOX_057` and never becomes another level; the trust boundary "start a transient user unit" stays for the isolation level "Own kernel" | #297 |
 | 2026-12-22 | K-36: the Node.js of a session is asked for its version on the host (`node --version`), only a file that root alone can change (macOS: also Homebrew's, never in the project or a writable mount; hardened unit: only below `/usr`); everything else is unknown and never started | GitHub #307 |
 | 2026-12-22 | K-02: the values of headers that carry credentials are hidden by the name of the header in the recording and in everything the background service hands to a client, for every host and session, so an agent's own sign-in leaves no copy there; rows of earlier versions are hidden once in the background after the update; a waiting request edited in its hidden form goes out with the agent's value or is blocked (`EDIT_006`); residual risk: a credential in a body, a URL or a header with another name, and data an agent hides in such a header, of which the person sees only the length | #312 |
+| 2026-12-22 | K-36: the version of an agent on this computer comes from files or from a native program that root alone can change, else it stays unchecked; the tools of the system are the first of their name in the search path that the account of the background service cannot change, else none | GitHub #353 |
 | 2026-12-23 | B2 and A-1: on Ubuntu with restricted user namespaces the background service runs without the unit lines that need a user namespace (`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem`, `ReadWritePaths`, `ProtectClock`, `ProtectControlGroups`, `CapabilityBoundingSet`), so a compromised background service there reaches what the user account reaches; the guarantees of the sandbox are unchanged. An AppArmor profile gives `humanitl`, `humanitld` and what they start the right to user namespaces; programs that do not go through Humanitl stay restricted. Residual risk, with the `.deb` as well: a program that already runs in the same account can reach that right through Humanitl; it gives no root and no way out of a sandbox. In an installation without root it can also replace the files the profile names | GitHub #343 |
 
 Every security-relevant change to the shim, the mount allowlist, the filter or the passthrough gets

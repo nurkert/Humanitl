@@ -34,10 +34,11 @@
 //! übernommenen Prozess.
 
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
+use humanitl_config::system_tool::{SystemTool, find_tool};
 use humanitl_core::diagnostics::codes::SANDBOX_050;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 
@@ -110,8 +111,8 @@ impl UnitName {
 /// Dienstverwalter des Nutzers finden.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UserUnits {
-    run: PathBuf,
-    ctl: PathBuf,
+    run: SystemTool,
+    ctl: SystemTool,
     /// Die ganze Umgebung von `systemd-run` und `systemctl`: das
     /// Laufzeitverzeichnis des Nutzers, sein Sitzungsbus, `PATH`.
     env: Vec<(String, String)>,
@@ -121,20 +122,20 @@ pub(crate) struct UserUnits {
 }
 
 impl UserUnits {
-    /// Sucht beide Programme in `path` (der Suchpfad wie in `PATH`).
+    /// Sucht beide Programme in `path` (der Suchpfad wie in `PATH`), nach der
+    /// Regel von [`humanitl_config::system_tool`].
     ///
     /// # Errors
     ///
     /// `SANDBOX_050`, wenn eines fehlt.
     pub(crate) fn find(path: &str, env: Vec<(String, String)>) -> Result<Self, Diagnostic> {
         let lookup = |name: &str| {
-            std::env::split_paths(path)
-                .filter(|dir| dir.is_absolute())
-                .map(|dir| dir.join(name))
-                .find(|candidate| crate::agent::is_executable_file(candidate))
-                .ok_or_else(|| {
-                    unreachable_manager(&format!("there is no executable {name} in PATH={path}"))
-                })
+            find_tool(path, name).map_err(|none| {
+                unreachable_manager(&format!(
+                    "there is no executable {name} in PATH={path}{}",
+                    none.note()
+                ))
+            })
         };
         Ok(Self {
             run: lookup(RUN_PROGRAM)?,
@@ -155,7 +156,7 @@ impl UserUnits {
 
     /// `systemd-run`, aufgelöst.
     pub(crate) fn run_program(&self) -> &Path {
-        &self.run
+        self.run.path()
     }
 
     /// Die Umgebung von `systemd-run` und `systemctl`.
@@ -216,7 +217,7 @@ impl UserUnits {
         args: &[OsString],
         env: &[(String, String)],
     ) -> Result<Vec<OsString>, String> {
-        let mut line: Vec<OsString> = vec![self.run.clone().into_os_string()];
+        let mut line: Vec<OsString> = vec![self.run.path().as_os_str().to_owned()];
         let mut push = |arg: String| line.push(OsString::from(arg));
         for flag in flags {
             push(flag.clone());
@@ -253,9 +254,8 @@ impl UserUnits {
     /// gestoppt ist, sonst (`--no-block`) stößt es den Stopp nur an, und
     /// `KillMode` und `TimeoutStopSec` der Unit tun den Rest.
     pub(crate) fn stop_command(&self, unit: &UnitName, wait: bool) -> Command {
-        let mut command = Command::new(&self.ctl);
+        let mut command = self.ctl.command();
         command
-            .env_clear()
             .envs(self.env.iter().map(|(key, value)| (key, value)))
             .args(["--user", "stop"]);
         if !wait {
@@ -268,9 +268,8 @@ impl UserUnits {
     /// `systemctl --user kill --signal=SIGKILL <unit>`: jedem Prozess der
     /// Unit `SIGKILL` (HUM-444).
     pub(crate) fn kill_command(&self, unit: &UnitName) -> Command {
-        let mut command = Command::new(&self.ctl);
+        let mut command = self.ctl.command();
         command
-            .env_clear()
             .envs(self.env.iter().map(|(key, value)| (key, value)))
             .args(["--user", "kill", "--signal=SIGKILL", "--"])
             .arg(unit.service());
@@ -280,9 +279,8 @@ impl UserUnits {
     /// `systemctl --user show --property=<property> --value <unit>`: ein Wert
     /// der Unit, etwa ihre `ControlGroup` für die Host-Prüfung (HUM-444).
     pub(crate) fn show_command(&self, unit: &UnitName, property: &str) -> Command {
-        let mut command = Command::new(&self.ctl);
+        let mut command = self.ctl.command();
         command
-            .env_clear()
             .envs(self.env.iter().map(|(key, value)| (key, value)))
             .args(["--user", "show"])
             .arg(format!("--property={property}"))
@@ -295,9 +293,8 @@ impl UserUnits {
     /// Dienstverwalters selbst, etwa seine `ControlGroup`, unter der die
     /// Grenzen der Units halten müssen (HUM-485).
     pub(crate) fn manager_show_command(&self, property: &str) -> Command {
-        let mut command = Command::new(&self.ctl);
+        let mut command = self.ctl.command();
         command
-            .env_clear()
             .envs(self.env.iter().map(|(key, value)| (key, value)))
             .args(["--user", "show"])
             .arg(format!("--property={property}"))
@@ -512,8 +509,8 @@ mod tests {
 
     fn units() -> UserUnits {
         UserUnits {
-            run: PathBuf::from("/usr/bin/systemd-run"),
-            ctl: PathBuf::from("/usr/bin/systemctl"),
+            run: SystemTool::stand_in("/usr/bin/systemd-run"),
+            ctl: SystemTool::stand_in("/usr/bin/systemctl"),
             env: vec![("XDG_RUNTIME_DIR".to_owned(), "/run/user/1000".to_owned())],
             prefix: UNIT_PREFIX.to_owned(),
         }

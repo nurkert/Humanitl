@@ -4914,7 +4914,7 @@ Umgebung, fünf Sekunden Frist und höchstens 4 KiB Antwort und merkt sich die
 Antwort, auch eine ausgebliebene, eine Minute lang für die unveränderte Datei.
 Vom installierten Agenten läuft dabei nichts auf dem Host.
 
-**Auf dem Host startet nur, was allein root ändern kann** (`node/host.rs`):
+**Auf dem Host startet nur, was allein root ändern kann** (4.73, `node/host.rs`):
 `HostNode` ist der einzige Wert, den die Frage annimmt, und er entsteht nur für
 eine Datei, die samt jedem Ordner darüber root gehört und in die weder Gruppe
 noch andere schreiben dürfen; unter macOS auch für Homebrew, nie im
@@ -4954,3 +4954,48 @@ Fassung aus `Agents.status`. App und `humanitl setup` zeigen die Zeile dann als
 gescheitert, auch mit gespeicherter Anmeldung. In der App führen beide Codes in
 den Schritt „Installieren" (`installCodes`); für ein Programm dieses Rechners
 stehen sie über den Schritten.
+
+### 4.73 Welche Programme dieses Rechners Humanitl selbst startet (2026-12-22)
+
+**Eine Regel an einer Stelle.** `humanitl_config::host_program` hält sie für den
+Hintergrunddienst und die Kommandozeile. `HostProgram` entsteht nur für eine
+Datei, die samt jedem Ordner darüber root gehört und in die weder Gruppe noch
+andere schreiben dürfen, Verweise aufgelöst; die beiden Ausnahmen (Homebrew,
+gehärtete Unit) stehen im Modul. `Writable::Unknown` sagt, wer die Ordner einer
+Sandbox nicht kennt; dann zählt Homebrew nicht. `HostProgram::command` ist der
+Aufruf: leere Umgebung, Ordner `/`.
+
+**Die Fassung eines Agenten** (`AgentFacts::Found.version`, `AgentVersion`)
+kommt aus Dateien (`node::version_in_files`: `package.json` des npm-Pakets oder
+der Name der Programmdatei), sonst von einem nativen `HostProgram`, sonst ist
+sie `NotChecked`. Das ist grün und hat keinen Befund. Ein Skript des Systems
+wird nicht gefragt, weil es weitere Programme startet.
+
+**Werkzeuge des Systems** (`humanitl_config::system_tool`) sind, was Humanitl
+startet, ohne dass ein Mensch es nennt. `find_tool` (oder `first_tool` über
+ganze Pfade) geht den Suchpfad der Reihe nach durch und nimmt das erste
+Programm, das das Konto dieses Prozesses nicht ändern kann: weder der Ordner
+des Namens noch die Datei noch etwas auf dem Weg gehört ihm, ist für alle oder
+für eine seiner Gruppen schreibbar (Rechte und `getgroups`, nicht `access`).
+Eine POSIX-Zugriffsliste zählt als schreibbar, sobald das Gruppenbit (ihre Maske)
+es erlaubt; in einem Ordner mit Sticky-Bit zählt die Gruppe nicht, aber der
+Eintrag muss dem Besitzer des Ordners gehören. Einen Rückfall gibt es nicht;
+`NoTool::note` nennt das übergangene Programm für den Befund, als root sagt es
+stattdessen `AS_ROOT`, und der Befund schlägt kein Paket vor. Der Treffer ist ein
+`SystemTool`, kein `PathBuf`, und trägt den Ort des Namens, nicht das Ziel des
+Verweises; `SystemTool::passed_over` nennt ein früheres, das nicht zählt.
+Der Rückfall eines Backends (`Backend::fallback`) hat keine Fassung; was von ihr
+abhinge, beantwortet der Befund der Suche (`Backend::because`).
+
+**Aufrufe.** `SystemTool::command` hat eine leere Umgebung; was ein Werkzeug
+braucht, kommt einzeln dazu (in der Kommandozeile `cmd::hand_on`). Startet ein
+Werkzeug ein weiteres über den Namen, bekommt es dessen ganzen Pfad aus
+`find_tool`, oder Humanitl erledigt den Schritt selbst (das gzip eines Archivs).
+Neuer Code nimmt diese Suche; `sandbox/tests/node_tell_version.rs` lehnt jeden
+Start ab, der weder einen ganzen Pfad als Literal nennt noch in einer Datei der
+kurzen Liste dort steht. Editor und App kommen aus dem Suchpfad des Menschen.
+
+**Attrappen in Tests** gehen nie über den Suchpfad allein:
+`SystemTool::stand_in(pfad)` für ein einzelnes Programm, `stand_ins_in(ordner)`
+für eine Suche in diesem Prozess, `HUMANITL_TEST_TOOLS` für einen gestarteten.
+Ein Release-Build hat keines davon.

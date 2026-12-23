@@ -26,23 +26,34 @@
 //! ever taken over.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
+
+use humanitl_config::system_tool::{SystemTool, first_tool};
 
 /// Where the daemon looks for the host's `gpg`, in this order.
-pub const GPG_PLACES: &[&str] = &[
-    "/usr/bin/gpg",
-    "/usr/local/bin/gpg",
-    "/opt/homebrew/bin/gpg",
-];
+pub const GPG_PLACES: &[&str] = &["/usr/bin/gpg", "/usr/local/bin/gpg"];
 
-/// The host's `gpg`, the first executable regular file of [`GPG_PLACES`].
+/// The host's `gpg`: the first of [`GPG_PLACES`] that the rule of
+/// [`humanitl_config::system_tool`] lets start. A `gpg` of Homebrew belongs
+/// to the person and is none.
 #[must_use]
-pub fn host_gpg() -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt as _;
-    GPG_PLACES.iter().map(PathBuf::from).find(|path| {
-        std::fs::metadata(path)
-            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-    })
+pub fn host_gpg() -> Option<SystemTool> {
+    first_tool("gpg", GPG_PLACES.iter().map(PathBuf::from)).ok()
+}
+
+/// Why the signature cannot be checked without a `gpg`. A `gpg` that is there
+/// and was passed over is named with the reason, so nobody installs a package
+/// that is already installed.
+fn no_gpg(missing: Option<humanitl_config::system_tool::NoTool>) -> String {
+    match missing {
+        Some(none) if none.passed_over.is_some() => format!(
+            "{none}, so the vendor's signature cannot be checked; an unsigned program is never \
+             taken over"
+        ),
+        _ => "gpg is not installed on the host, so the vendor's signature cannot be checked; an \
+              unsigned program is never taken over (install gnupg on the host)"
+            .to_owned(),
+    }
 }
 
 /// The files of a signed manifest, in a directory of the daemon.
@@ -60,13 +71,15 @@ pub(crate) const KEY: &str = "key.asc";
 ///
 /// What failed, for the `why` of `AGENT_011`: no `gpg`, the import, the
 /// verification.
-pub(crate) fn verify(gpg: Option<&Path>, dir: &Path, fingerprint: &str) -> Result<(), String> {
+pub(crate) fn verify(
+    gpg: Option<&SystemTool>,
+    dir: &Path,
+    fingerprint: &str,
+) -> Result<(), String> {
     let Some(gpg) = gpg else {
-        return Err(
-            "gpg is not installed on the host, so the vendor's signature cannot be checked; an \
-             unsigned program is never taken over (install gnupg on the host)"
-                .to_owned(),
-        );
+        return Err(no_gpg(
+            first_tool("gpg", GPG_PLACES.iter().map(PathBuf::from)).err(),
+        ));
     };
     let home = dir.join("gnupg");
     super::adopt::make_dir(&home)
@@ -101,12 +114,12 @@ pub(crate) fn verify(gpg: Option<&Path>, dir: &Path, fingerprint: &str) -> Resul
 /// ended with status 0, the status lines, and the start of what it said on
 /// standard error, for a finding.
 fn run(
-    gpg: &Path,
+    gpg: &SystemTool,
     home: &Path,
     args: &[&std::ffi::OsStr],
 ) -> Result<(bool, String, String), String> {
-    let output = Command::new(gpg)
-        .env_clear()
+    let output = gpg
+        .command()
         .env("GNUPGHOME", home)
         .env("LC_ALL", "C")
         .env("PATH", "/usr/bin:/bin")
@@ -279,5 +292,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let why = verify(None, dir.path(), FPR).unwrap_err();
         assert!(why.contains("never taken over"), "{why}");
+    }
+
+    /// A `gpg` that was passed over is named with its reason, not as missing.
+    #[test]
+    fn a_gpg_passed_over_is_named_not_missing() {
+        use humanitl_config::system_tool::{NoTool, PassedOver};
+        let over = NoTool {
+            name: "gpg".to_owned(),
+            passed_over: Some(PassedOver {
+                program: PathBuf::from("/usr/local/bin/gpg"),
+                as_root: false,
+                open_to_group: Vec::new(),
+            }),
+        };
+        let why = no_gpg(Some(over));
+        assert!(why.contains("/usr/local/bin/gpg was passed over"), "{why}");
+        assert!(!why.contains("not installed"), "{why}");
+        let none = no_gpg(Some(NoTool {
+            name: "gpg".to_owned(),
+            passed_over: None,
+        }));
+        assert!(none.contains("gpg is not installed on the host"), "{none}");
     }
 }

@@ -78,7 +78,7 @@ pub fn doctor_line(search: Option<&HostSearch>, agents: &DoctorAgents) -> v1::Do
         &weighed,
         maintenance::host_platform(),
         search,
-        verify::host_gpg().as_deref(),
+        verify::host_gpg().is_some(),
         host_programs::Installer::of_this_computer(),
     );
     to_check(&line)

@@ -28,14 +28,15 @@ use std::cell::RefCell;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
+use humanitl_config::system_tool::SystemTool;
 use humanitl_core::diagnostics::codes;
 use humanitl_core::shell::shell_path;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 
 use super::{
-    Activation, InstallReport, PRINT_ACTION, UnitOnDisk, activate, announce, find_in_path, manager,
-    planned_commands, report, require_user_session, start, systemctl_capture, systemctl_run,
-    unit_fix, wait_for_daemon,
+    Activation, InstallReport, PRINT_ACTION, UnitOnDisk, activate, announce, manager,
+    planned_commands, report, require_user_session, start, systemctl_capture, systemctl_or_note,
+    systemctl_run, unit_fix, wait_for_daemon,
 };
 use crate::cli::InstallArgs;
 use crate::cmd::{Context, EXIT_OK, Failure, unit};
@@ -84,16 +85,16 @@ pub(super) async fn install_packaged(
     args: &InstallArgs,
     units: &unit::SystemUnits,
 ) -> Result<u8, Failure> {
-    let systemctl = find_in_path(ctx, "systemctl");
+    let systemctl = systemctl_or_note(ctx);
     let names = units.names();
-    let commands = planned_commands(args.no_start, systemctl.as_deref(), &names);
+    let commands = planned_commands(args.no_start, systemctl.as_ref(), &names);
     require_user_session(ctx, args)?;
     let dir = unit::unit_dir(&ctx.paths);
     let shadow = Shadow::find(&dir, &units.service).map_err(Failure::new)?;
     // Beiseitegelegt wird nur, wenn systemd gleich die Units des Pakets
     // bekommt. Sonst läge die alte Unit in `.bak`, die neue wäre nicht
     // aktiviert, und nach dem nächsten Anmelden liefe gar kein Daemon.
-    let activator = systemctl.as_deref().filter(|_| !args.no_start);
+    let activator = systemctl.as_ref().filter(|_| !args.no_start);
 
     let exec = units.exec_start();
     let mut result = InstallReport {
@@ -119,7 +120,7 @@ pub(super) async fn install_packaged(
             &headline(units, shadow.as_ref(), plan),
             &units.text,
             args,
-            systemctl.as_deref(),
+            systemctl.as_ref(),
             &names,
         );
     }
@@ -133,7 +134,7 @@ pub(super) async fn install_packaged(
                 path: &units.service,
                 plan: &unit::Written::Unchanged,
             };
-            result.activation = start(ctx, args, systemctl.as_deref(), &names, &nothing)
+            result.activation = start(ctx, args, systemctl.as_ref(), &names, &nothing)
                 .await?
                 .activation;
             if let Some(shadow) = shadow.as_ref() {
@@ -177,7 +178,7 @@ struct Activated {
 /// danach, was systemd geladen hat.
 async fn activate_packaged(
     ctx: &Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     units: &unit::SystemUnits,
     names: &[&str],
     shadow: Option<&Shadow>,
@@ -309,7 +310,7 @@ fn headline(units: &unit::SystemUnits, shadow: Option<&Shadow>, plan: Plan) -> S
 
 /// `systemctl --user is-active --quiet humanitld.service`: ob der Dienst
 /// gerade läuft. Jede andere Antwort, auch ein Fehler, heißt nein.
-async fn service_is_active(ctx: &Context, systemctl: &Path) -> bool {
+async fn service_is_active(ctx: &Context, systemctl: &SystemTool) -> bool {
     systemctl_run(
         ctx,
         systemctl,
@@ -330,7 +331,7 @@ async fn service_is_active(ctx: &Context, systemctl: &Path) -> bool {
 /// der sagt, wie das ausging.
 async fn put_back_after_activation(
     ctx: &Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     shadow: &Shadow,
     was_active: bool,
     mut failure: Failure,
@@ -404,7 +405,7 @@ struct Rollback<'a> {
 /// losgeht; dieselbe Regel wie in [`super::activate`].
 async fn restart_on_package(
     ctx: &Context,
-    systemctl: &Path,
+    systemctl: &SystemTool,
     rollback: &Rollback<'_>,
 ) -> Result<(), Failure> {
     let call = ["--user", "restart", unit::UNIT_NAME];
@@ -487,7 +488,7 @@ async fn restart_on_package(
 ///
 /// `None`, wenn `systemctl` nicht antwortet oder die Antwort keine der beiden
 /// Angaben trägt; der Bericht nennt dann, was in der Datei des Pakets steht.
-async fn loaded_unit(ctx: &Context, systemctl: &Path) -> Option<(PathBuf, PathBuf)> {
+async fn loaded_unit(ctx: &Context, systemctl: &SystemTool) -> Option<(PathBuf, PathBuf)> {
     let args = [
         "--user",
         "show",

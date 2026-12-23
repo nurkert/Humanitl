@@ -30,6 +30,7 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
+use humanitl_config::system_tool::{SystemTool, find_tool};
 use humanitl_core::diagnostics::codes::{UPDATE_002, UPDATE_003, UPDATE_004, UPDATE_005};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 
@@ -906,13 +907,82 @@ impl Drop for Workdir {
     }
 }
 
+/// Ein Werkzeug des Systems aus dem Suchpfad dieses Prozesses, nach der Regel
+/// von [`humanitl_config::system_tool`], ohne jede Umgebung. Es startet selbst
+/// kein weiteres: `tar` bekommt ein Archiv ohne gzip ([`unpack_archive`]).
+fn run_tool(name: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> {
+    output_of(system_tool(name)?.command(), args)
+}
+
+fn system_tool(name: &str) -> Result<SystemTool, String> {
+    let search = std::env::var("PATH").unwrap_or_default();
+    find_tool(&search, name).map_err(|none| none.to_string())
+}
+
+/// Gibt den Inhalt des gzip `from` an `out` weiter und liest es bis zum Ende,
+/// auch wenn der Leser vorher genug hat: Erst dort steht die Prüfsumme.
+fn gunzip(from: &Path, out: impl std::io::Write) -> std::io::Result<()> {
+    use std::io::Read as _;
+    let packed = std::io::BufReader::new(std::fs::File::open(from)?);
+    let mut unpacked = flate2::bufread::MultiGzDecoder::new(packed);
+    let mut out = Some(out);
+    let mut chunk = vec![0_u8; 64 * 1024];
+    loop {
+        let read = unpacked.read(&mut chunk)?;
+        if read == 0 {
+            return Ok(());
+        }
+        if let Some(pipe) = &mut out {
+            match pipe.write_all(&chunk[..read]) {
+                Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => out = None,
+                written => written?,
+            }
+        }
+    }
+}
+
+/// Packt das Archiv `from` in den Ordner `into` aus. `tar` liest es ohne gzip
+/// von stdin, denn das Arbeitsverzeichnis liegt meist im Arbeitsspeicher. Ein
+/// gzip, das bricht, ist ein Fehler, was `tar` auch sagt.
+fn unpack_archive(from: &Path, into: &Path) -> Result<(), String> {
+    let mut tar = system_tool("tar")?
+        .command()
+        .args(["-xf", "-", "--no-same-owner", "-C"])
+        .arg(into)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("tar could not be started: {err}"))?;
+    let pipe = tar.stdin.take();
+    std::thread::scope(|scope| {
+        let fed = scope.spawn(move || pipe.map_or(Ok(()), |pipe| gunzip(from, pipe)));
+        let output = tar.wait_with_output();
+        fed.join()
+            .map_err(|_panic| "the archive could not be read".to_owned())?
+            .map_err(|err| format!("the archive is broken: {err}"))?;
+        let output = output.map_err(|err| format!("tar did not end: {err}"))?;
+        text_of("tar", &output).map(drop)
+    })
+}
+
 /// Ein Programm mit festen Argumenten, ohne Shell; `Err` mit dem, was es auf
 /// stderr schrieb.
 fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> {
-    let output = Command::new(program)
+    output_of(Command::new(program), args)
+}
+
+fn output_of(mut command: Command, args: &[&std::ffi::OsStr]) -> Result<String, String> {
+    let program = command.get_program().to_string_lossy().into_owned();
+    let output = command
         .args(args)
         .output()
         .map_err(|err| format!("{program} could not be started: {err}"))?;
+    text_of(&program, &output)
+}
+
+/// Was ein beendetes Programm schrieb, oder woran es scheiterte.
+fn text_of(program: &str, output: &std::process::Output) -> Result<String, String> {
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
@@ -999,17 +1069,9 @@ fn install_reporting(
                     unpacked.display()
                 ))
             })?;
-            run(
-                "tar",
-                &[
-                    "-xzf".as_ref(),
-                    download.as_os_str(),
-                    "--no-same-owner".as_ref(),
-                    "-C".as_ref(),
-                    unpacked.as_os_str(),
-                ],
-            )
-            .map_err(|why| install_failed(format!("the archive could not be unpacked: {why}")))?;
+            unpack_archive(download, &unpacked).map_err(|why| {
+                install_failed(format!("the archive could not be unpacked: {why}"))
+            })?;
             let top = verify_archive(&unpacked, version)?;
             let staged = sibling(root, ".new");
             copy_tree(&top, &staged)?;
@@ -1064,17 +1126,12 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), Diagnostic> {
             ))
         })?;
     }
-    let program = if cfg!(target_os = "macos") {
-        "/usr/bin/ditto"
+    let copied = if cfg!(target_os = "macos") {
+        run("/usr/bin/ditto", &[from.as_os_str(), to.as_os_str()])
     } else {
-        "cp"
+        run_tool("cp", &["-a".as_ref(), from.as_os_str(), to.as_os_str()])
     };
-    let args: Vec<&std::ffi::OsStr> = if cfg!(target_os = "macos") {
-        vec![from.as_os_str(), to.as_os_str()]
-    } else {
-        vec!["-a".as_ref(), from.as_os_str(), to.as_os_str()]
-    };
-    run(program, &args).map_err(|why| {
+    copied.map_err(|why| {
         let _ = std::fs::remove_dir_all(to);
         install_failed(format!(
             "the new version could not be copied next to the old one: {why}"
@@ -1714,6 +1771,81 @@ mod tests {
         );
     }
 
+    /// Entpackt und kopiert mit dem Suchpfad des Aufrufers, nur in einem
+    /// eigenen Prozess.
+    #[test]
+    fn child_that_unpacks_and_copies() {
+        let Some(dir) = std::env::var_os("HUMANITL_CHILD_TREE") else {
+            return;
+        };
+        let dir = Path::new(&dir);
+        let archive = dir.join("from.tar.gz");
+        unpack_archive(&archive, dir).unwrap();
+        copy_tree(&dir.join("from"), &dir.join("to")).unwrap();
+    }
+
+    /// Entpackt und kopiert wird nur mit Werkzeugen, die dieses Konto nicht
+    /// ändern kann: `tar` und `cp`. Das gzip packt Humanitl selbst aus.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_archive_is_unpacked_and_copied_by_the_tools_of_the_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join("own");
+        let marker = dir.path().join("started");
+        fs::create_dir(&own).unwrap();
+        touch(&dir.path().join("from/file"), "new");
+        let plain = dir.path().join("plain.tar");
+        run_tool(
+            "tar",
+            &[
+                "-cf".as_ref(),
+                plain.as_os_str(),
+                "-C".as_ref(),
+                dir.path().as_os_str(),
+                "from".as_ref(),
+            ],
+        )
+        .unwrap();
+        fs::remove_dir_all(dir.path().join("from")).unwrap();
+        let archive = fs::File::create(dir.path().join("from.tar.gz")).unwrap();
+        let mut packed = flate2::write::GzEncoder::new(archive, flate2::Compression::fast());
+        std::io::copy(&mut fs::File::open(&plain).unwrap(), &mut packed).unwrap();
+        packed.finish().unwrap();
+        for name in ["tar", "gzip", "cp"] {
+            crate::test_support::write_executable(
+                &own.join(name),
+                &format!(
+                    "#!/bin/sh\necho {name} >> '{}'\nexec /bin/{name} \"$@\"\n",
+                    marker.display()
+                ),
+            );
+        }
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "update::tests::child_that_unpacks_and_copies"])
+            .env("HUMANITL_CHILD_TREE", dir.path())
+            .env("PATH", format!("{}:/usr/bin:/bin", own.display()))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("to/file")).unwrap(),
+            "new"
+        );
+        let started = fs::read_to_string(&marker).unwrap_or_default();
+        assert_eq!(started, "", "tools the account can change were started");
+        // `tar` bekam das Archiv schon ausgepackt und braucht kein `gzip`.
+        let mut handed = Vec::new();
+        gunzip(&dir.path().join("from.tar.gz"), &mut handed).unwrap();
+        assert!(
+            handed == fs::read(&plain).unwrap(),
+            "the gzip is still there"
+        );
+    }
+
     /// Der ganze Weg eines Archivs unter einem Wegwerf-HOME: entpacken,
     /// prüfen, tauschen. `tar` des Systems, keine Netzverbindung.
     #[test]
@@ -1787,6 +1919,110 @@ mod tests {
             fs::read_to_string(root.join("bin/humanitld")).unwrap(),
             "new"
         );
+    }
+
+    /// Ein Archiv, dessen gzip abbricht oder am Ende nicht stimmt, ersetzt
+    /// nichts, auch wenn `tar` schon alles Nötige gelesen hat.
+    #[test]
+    fn a_broken_archive_leaves_the_program_as_it_was() {
+        let home = tempfile::tempdir().unwrap();
+        let build = home.path().join("build");
+        let new_top = build.join("humanitl-0.0.6-linux-x86_64");
+        for file in [
+            "bin/humanitld",
+            "bin/humanitl",
+            "bin/humanitl-shim",
+            "app/humanitl",
+        ] {
+            touch(&new_top.join(file), "new");
+        }
+        let archive = home.path().join("update.tar.gz");
+        run(
+            "tar",
+            &[
+                "-czf".as_ref(),
+                archive.as_os_str(),
+                "-C".as_ref(),
+                build.as_os_str(),
+                "humanitl-0.0.6-linux-x86_64".as_ref(),
+            ],
+        )
+        .unwrap();
+        let whole = fs::read(&archive).unwrap();
+        // Die letzten acht Bytes sind Prüfsumme und Länge.
+        let mut wrong_sum = whole.clone();
+        let sum = wrong_sum.len() - 8;
+        wrong_sum[sum] ^= 1;
+        for broken in [
+            &whole[..whole.len() / 2],
+            &whole[..whole.len() - 4],
+            &wrong_sum,
+        ] {
+            fs::write(&archive, broken).unwrap();
+            let root = home.path().join("humanitl-0.0.5-linux-x86_64");
+            touch(&root.join("bin/humanitld"), "old");
+            let work = Workdir::create(home.path()).unwrap();
+            let ledger = home.path().join("ledger.json");
+            let refused = install(
+                &Install::Archive(root.clone()),
+                &archive,
+                "0.0.6",
+                work.path(),
+                &ledger,
+            )
+            .unwrap_err();
+            assert_eq!(refused.code, UPDATE_005);
+            assert!(
+                refused.why.contains("the archive is broken"),
+                "{}",
+                refused.why
+            );
+            assert_eq!(
+                fs::read_to_string(root.join("bin/humanitld")).unwrap(),
+                "old"
+            );
+            assert!(!root.join("app").exists());
+            assert!(!ledger.exists());
+        }
+    }
+
+    /// Ein Leser, der vorzeitig genug hat, erspart die Prüfsumme nicht.
+    #[test]
+    fn a_reader_that_stops_early_does_not_skip_the_checksum() {
+        struct Gone;
+        impl std::io::Write for Gone {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("some.gz");
+        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut packed, &vec![b'x'; 200_000]).unwrap();
+        let mut packed = packed.finish().unwrap();
+        fs::write(&archive, &packed).unwrap();
+        gunzip(&archive, Gone).unwrap();
+        let sum = packed.len() - 8;
+        packed[sum] ^= 1;
+        fs::write(&archive, &packed).unwrap();
+        gunzip(&archive, Gone).unwrap_err();
+    }
+
+    /// Ein heiles gzip, in dem kein Archiv steckt: `tar` scheitert, und das
+    /// zählt.
+    #[test]
+    fn a_tar_that_fails_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("no.tar.gz");
+        let file = fs::File::create(&archive).unwrap();
+        let mut packed = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+        std::io::Write::write_all(&mut packed, &[b'x'; 4096]).unwrap();
+        packed.finish().unwrap();
+        let why = unpack_archive(&archive, dir.path()).unwrap_err();
+        assert!(why.starts_with("tar failed"), "{why}");
     }
 
     #[test]

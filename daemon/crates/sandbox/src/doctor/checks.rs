@@ -23,6 +23,7 @@
 //! 3. Jede nicht-grüne Zeile trägt einen [`FixAction`], auch wenn er nur der
 //!    Befehl ist, mit dem ein Mensch dasselbe nachsieht.
 
+use humanitl_config::system_tool::PassedOver;
 use humanitl_core::diagnostics::codes::{
     DOCTOR_001, DOCTOR_002, DOCTOR_003, DOCTOR_004, DOCTOR_005, DOCTOR_006, DOCTOR_007, DOCTOR_008,
     DOCTOR_009, DOCTOR_010, DOCTOR_011, DOCTOR_016,
@@ -30,9 +31,9 @@ use humanitl_core::diagnostics::codes::{
 use humanitl_core::{Diagnostic, DiagnosticCode, FixAction, Severity};
 
 use super::{
-    AgentFacts, BwrapFacts, CheckId, CheckOutcome, CommandRun, DaemonFacts, DiskFacts, LlmFacts,
-    Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine, SystemdFacts,
-    TrayFacts, UnitHardening, UsernsFacts, not_contacted,
+    AgentFacts, AgentVersion, BwrapFacts, CheckId, CheckOutcome, CommandRun, DaemonFacts,
+    DiskFacts, LlmFacts, Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts,
+    SeccompLine, SystemdFacts, TrayFacts, UnitHardening, UsernsFacts, not_contacted,
 };
 use crate::agent::common::EXAMPLE_ENDPOINT;
 use crate::bwrap::{MIN_BWRAP_VERSION, USERNS_DOCS_URL};
@@ -78,11 +79,11 @@ fn finding(
     code: DiagnosticCode,
     severity: Severity,
     why: impl Into<String>,
-    fix: FixAction,
+    fix: impl Into<Option<FixAction>>,
 ) -> Diagnostic {
     Diagnostic::builder(code, severity)
         .why(why.into())
-        .fix(fix)
+        .maybe_fix(fix.into())
         .build()
 }
 
@@ -91,10 +92,12 @@ fn finding_with_docs(
     code: DiagnosticCode,
     severity: Severity,
     why: impl Into<String>,
-    fix: FixAction,
+    fix: impl Into<Option<FixAction>>,
     docs: impl Into<Option<&'static str>>,
 ) -> Diagnostic {
-    let builder = Diagnostic::builder(code, severity).why(why.into()).fix(fix);
+    let builder = Diagnostic::builder(code, severity)
+        .why(why.into())
+        .maybe_fix(fix.into());
     match docs.into() {
         Some(docs) => builder.docs(docs),
         None => builder,
@@ -121,30 +124,57 @@ fn wrapping(code: DiagnosticCode, inner: &Diagnostic, fallback: FixAction) -> Di
 /// Prüfung 1: `bwrap` ist da und mindestens [`MIN_BWRAP_VERSION`].
 pub(super) fn bwrap(facts: &BwrapFacts) -> CheckOutcome {
     match facts {
-        BwrapFacts::Missing { searched } => CheckOutcome::fail(
-            CheckId::Bwrap,
-            format!("no executable bwrap in PATH={searched}"),
-            finding_with_docs(
-                DOCTOR_001,
-                Severity::Blocking,
-                format!(
-                    "no executable bwrap in PATH={searched}; bubblewrap is not installed, \
-                     and without it there is no sandbox"
+        BwrapFacts::Missing {
+            searched,
+            passed_over,
+        } => {
+            let (evidence, cause) = passed_over.as_ref().map_or_else(
+                || {
+                    (
+                        format!("no executable bwrap in PATH={searched}"),
+                        "; bubblewrap is not installed",
+                    )
+                },
+                |over| {
+                    (
+                        format!("no usable bwrap in PATH={searched}{}", over.note()),
+                        "",
+                    )
+                },
+            );
+            let as_root = passed_over.as_ref().is_some_and(|over| over.as_root);
+            let install = || FixAction::CopyCommand(install_command().to_owned());
+            let why = format!("{evidence}{cause}, and without it there is no sandbox");
+            CheckOutcome::fail(
+                CheckId::Bwrap,
+                evidence,
+                finding_with_docs(
+                    DOCTOR_001,
+                    Severity::Blocking,
+                    why,
+                    (!as_root).then(install),
+                    "https://github.com/containers/bubblewrap",
                 ),
-                FixAction::CopyCommand(install_command().to_owned()),
-                "https://github.com/containers/bubblewrap",
-            ),
-        ),
+            )
+        }
         BwrapFacts::Unreadable { program, error } => CheckOutcome::unmeasured(
             CheckId::Bwrap,
             format!("{} --version did not answer: {error}", program.display()),
             &[&program.to_string_lossy(), "--version"],
         ),
-        BwrapFacts::Found { program, version } => {
+        BwrapFacts::Found {
+            program,
+            version,
+            passed_over,
+        } => {
             let evidence = format!("bubblewrap {version} at {}", program.display());
             if *version >= MIN_BWRAP_VERSION {
-                CheckOutcome::ok(CheckId::Bwrap, evidence)
+                let note = passed_over
+                    .as_ref()
+                    .map_or_else(String::new, PassedOver::note_beside_one_in_use);
+                CheckOutcome::ok(CheckId::Bwrap, format!("{evidence}{note}"))
             } else {
+                let (note, fix) = crate::bwrap::beside_an_old_bwrap(passed_over.as_ref());
                 CheckOutcome::fail(
                     CheckId::Bwrap,
                     evidence,
@@ -153,10 +183,10 @@ pub(super) fn bwrap(facts: &BwrapFacts) -> CheckOutcome {
                         Severity::Blocking,
                         format!(
                             "{} is bubblewrap {version}; the launcher needs at least \
-                             {MIN_BWRAP_VERSION}",
+                             {MIN_BWRAP_VERSION}{note}",
                             program.display()
                         ),
-                        FixAction::CopyCommand(install_command().to_owned()),
+                        fix,
                     ),
                 )
             }
@@ -173,6 +203,11 @@ pub(super) fn bwrap(facts: &BwrapFacts) -> CheckOutcome {
 /// (GitHub #343); `unshare` von hier aus ginge denselben Weg, prüfte aber den
 /// Netz-Namensraum nicht, an dem es scheitert.
 pub(super) fn userns(facts: &UsernsFacts) -> CheckOutcome {
+    // Ohne `bwrap` nennt dessen Zeile den einen Schritt; hier stünde sonst ein
+    // Befehl, den es auf dieser Maschine nicht gibt.
+    if matches!(facts.probe, Reading::Absent) {
+        return CheckOutcome::unmeasured_after(CheckId::Userns, CheckId::Bwrap);
+    }
     let Some(run) = facts.probe.found() else {
         let why = facts
             .probe
@@ -568,14 +603,18 @@ pub(super) fn systemd_user(facts: &SystemdFacts) -> CheckOutcome {
     let run = match &facts.state {
         Reading::Found(run) => run,
         Reading::Absent => {
+            let over = facts
+                .passed_over
+                .as_ref()
+                .map_or_else(String::new, PassedOver::note);
             return CheckOutcome::warn(
                 CheckId::SystemdUser,
-                format!("no systemctl in PATH={}", facts.searched),
+                format!("no systemctl in PATH={}{over}", facts.searched),
                 finding(
                     DOCTOR_005,
                     Severity::Warning,
                     format!(
-                        "no executable systemctl in PATH={}; this machine has no systemd user \
+                        "no executable systemctl in PATH={}{over}; this machine has no systemd user \
                          session, so nothing starts humanitld at login. Started by hand it works \
                          the same",
                         facts.searched
@@ -882,16 +921,25 @@ pub(super) fn agent(facts: &AgentFacts) -> CheckOutcome {
             program,
             version,
         } => match version {
-            Reading::Found(text) => CheckOutcome::ok(
+            AgentVersion::Known(text) => CheckOutcome::ok(
                 CheckId::Agent,
                 format!("{adapter} {text} at {}", program.display()),
             ),
-            other => CheckOutcome::unmeasured(
+            // Kein Fehler und keine Aufforderung: Der Agent startet in der
+            // Sandbox wie jeder andere.
+            AgentVersion::NotChecked => CheckOutcome::ok(
                 CheckId::Agent,
                 format!(
-                    "{command} lies at {}, but its version was not read: {}",
+                    "{command} lies at {}; its version was not checked, because no file names it \
+                     and Humanitl asks only programs of the system",
+                    program.display()
+                ),
+            ),
+            AgentVersion::Unreadable(why) => CheckOutcome::unmeasured(
+                CheckId::Agent,
+                format!(
+                    "{command} lies at {}, but its version was not read: {why}",
                     program.display(),
-                    version_reason(other)
                 ),
                 &[&program.to_string_lossy(), "--version"],
             ),
@@ -1228,15 +1276,6 @@ pub(super) fn disk_space(facts: &DiskFacts) -> CheckOutcome {
     }
 }
 
-/// Warum eine Fassung nicht gelesen wurde, als Halbsatz ohne Vorderglied.
-fn version_reason(reading: &Reading<String>) -> String {
-    match reading {
-        Reading::Found(_) => "it was read".to_owned(),
-        Reading::Absent => "the call was not made".to_owned(),
-        Reading::Unreadable(error) => error.clone(),
-    }
-}
-
 /// Bytes in der Einheit, in der ein Mensch sie liest.
 ///
 /// Unter einem Gibibyte in MiB, darueber in GiB: Die Zeile soll die Frage
@@ -1337,6 +1376,7 @@ pub(super) fn launch_agent(plist: Option<&std::path::Path>) -> CheckOutcome {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+    use humanitl_config::system_tool::PassedOver;
     use std::path::PathBuf;
 
     use humanitl_core::diagnostics::codes::{DAEMON_001, LLM_001};
@@ -1345,9 +1385,9 @@ mod tests {
     use crate::userns::ProfileWay;
 
     use super::super::{
-        AgentFacts, BwrapFacts, CheckOutcome, CheckStatus, CommandRun, DaemonFacts, DiskFacts,
-        LlmFacts, Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts, SeccompLine,
-        SystemdFacts, TrayFacts, UnitHardening, UsernsFacts,
+        AgentFacts, AgentVersion, BwrapFacts, CheckOutcome, CheckStatus, CommandRun, DaemonFacts,
+        DiskFacts, LlmFacts, Reading, RendererFacts, RunOutcome, RuntimeDirFacts, SeccompFacts,
+        SeccompLine, SystemdFacts, TrayFacts, UnitHardening, UsernsFacts,
     };
     use super::{
         agent, bwrap, daemon, disk_space, install_command, kernel_version, llm, mac_runtime_dir,
@@ -1389,6 +1429,7 @@ mod tests {
     fn bwrap_missing_is_fail() {
         let outcome = bwrap(&BwrapFacts::Missing {
             searched: "/usr/bin:/bin".to_owned(),
+            passed_over: None,
         });
         assert_eq!(outcome.status(), CheckStatus::Fail);
         let diagnostic = outcome.diagnostic().expect("a finding");
@@ -1415,6 +1456,77 @@ mod tests {
         assert!(!outcome.is_unmeasured(), "a missing bwrap was measured");
     }
 
+    /// A program the search passed over stands in the evidence and in the
+    /// finding, for bwrap and for `systemctl`.
+    #[test]
+    fn a_program_that_was_passed_over_is_named() {
+        let place = "/home/u/.local/bin/tool";
+        let over = |as_root| {
+            Some(PassedOver {
+                program: place.into(),
+                as_root,
+                open_to_group: Vec::new(),
+            })
+        };
+        for (as_root, step) in [
+            (false, "install the package"),
+            (true, "Humanitl runs as root; start it as your own user"),
+        ] {
+            let outcomes = [
+                bwrap(&BwrapFacts::Missing {
+                    searched: "/home/u/.local/bin".to_owned(),
+                    passed_over: over(as_root),
+                }),
+                systemd_user(&SystemdFacts {
+                    state: Reading::Absent,
+                    searched: "/home/u/.local/bin".to_owned(),
+                    passed_over: over(as_root),
+                    hardening: UnitHardening::Usual,
+                }),
+            ];
+            for outcome in &outcomes {
+                let why = &outcome.diagnostic().expect("a finding").why;
+                for text in [outcome.evidence(), why.as_str()] {
+                    assert!(text.contains(place), "{text}");
+                    assert!(text.contains(step), "{text}");
+                    assert!(!text.contains("not installed"), "{text}");
+                }
+            }
+            let fix = &outcomes[0].diagnostic().expect("a finding").fix;
+            assert_eq!(fix.is_none(), as_root, "a package does not help root");
+        }
+    }
+
+    /// Beside a bwrap that is too old the finding names the passed-over one,
+    /// and the one step is the command that lets it count.
+    #[test]
+    fn an_old_bwrap_names_the_one_that_was_passed_over() {
+        for (open_to_group, step) in [
+            (
+                vec!["/usr/local".into(), "/usr/local/bin".into()],
+                "sudo chmod g-w /usr/local /usr/local/bin",
+            ),
+            (Vec::new(), install_command()),
+        ] {
+            let outcome = bwrap(&BwrapFacts::Found {
+                program: "/usr/bin/bwrap".into(),
+                version: Version(0, 6, 2),
+                passed_over: Some(PassedOver {
+                    program: "/usr/local/bin/bwrap".into(),
+                    as_root: false,
+                    open_to_group,
+                }),
+            });
+            let finding = outcome.diagnostic().expect("a finding");
+            let why = &finding.why;
+            assert!(
+                why.contains("/usr/local/bin/bwrap was passed over"),
+                "{why}"
+            );
+            assert_eq!(finding.fix, Some(FixAction::CopyCommand(step.to_owned())));
+        }
+    }
+
     /// „Ohne bwrap: `SANDBOX_001` mit distributionsspezifischem Befehl, in der
     /// App wie in `humanitl doctor`" (HUM-044, Akzeptanzkriterium 2).
     ///
@@ -1426,6 +1538,7 @@ mod tests {
     fn the_doctor_and_the_launcher_offer_the_same_install_command() {
         let doctor = bwrap(&BwrapFacts::Missing {
             searched: "/nonexistent".to_owned(),
+            passed_over: None,
         });
         let launcher = BwrapBackend::find_program(&Env::from_pairs([(
             "PATH",
@@ -1446,10 +1559,12 @@ mod tests {
     fn a_missing_bwrap_and_an_old_bwrap_offer_the_same_command() {
         let missing = bwrap(&BwrapFacts::Missing {
             searched: "/usr/bin".to_owned(),
+            passed_over: None,
         });
         let old = bwrap(&BwrapFacts::Found {
             program: PathBuf::from("/usr/bin/bwrap"),
             version: Version(0, 6, 2),
+            passed_over: None,
         });
         assert_eq!(
             missing.diagnostic().expect("a finding").fix,
@@ -1462,6 +1577,7 @@ mod tests {
         let old = bwrap(&BwrapFacts::Found {
             program: PathBuf::from("/usr/bin/bwrap"),
             version: Version(0, 6, 2),
+            passed_over: None,
         });
         assert_eq!(old.status(), CheckStatus::Fail);
         assert!(
@@ -1474,9 +1590,49 @@ mod tests {
         let new = bwrap(&BwrapFacts::Found {
             program: PathBuf::from("/usr/bin/bwrap"),
             version: Version(0, 11, 0),
+            passed_over: None,
         });
         assert_eq!(new.status(), CheckStatus::Ok);
         assert!(new.diagnostic().is_none());
+        assert_eq!(new.evidence(), "bubblewrap 0.11.0 at /usr/bin/bwrap");
+    }
+
+    /// Neben einem `bwrap`, das taugt, ist das übergangene eine Auskunft und
+    /// kein Befund.
+    #[test]
+    fn a_good_bwrap_names_the_one_that_was_passed_over() {
+        let line = |open_to_group: &[&str]| {
+            bwrap(&BwrapFacts::Found {
+                program: PathBuf::from("/usr/bin/bwrap"),
+                version: Version(0, 11, 0),
+                passed_over: Some(PassedOver {
+                    program: PathBuf::from("/usr/local/bin/bwrap"),
+                    as_root: false,
+                    open_to_group: open_to_group.iter().map(PathBuf::from).collect(),
+                }),
+            })
+        };
+        let by_group = line(&["/usr/local/bin"]);
+        assert_eq!(by_group.status(), CheckStatus::Ok);
+        assert!(by_group.diagnostic().is_none());
+        for part in [
+            "at /usr/bin/bwrap",
+            "/usr/local/bin/bwrap was passed over",
+            "the group can no longer write to /usr/local/bin",
+        ] {
+            assert!(
+                by_group.evidence().contains(part),
+                "{}",
+                by_group.evidence()
+            );
+        }
+        let own = line(&[]);
+        assert!(
+            own.evidence().contains("was passed over"),
+            "{}",
+            own.evidence()
+        );
+        assert!(!own.evidence().contains("package"), "{}", own.evidence());
     }
 
     #[test]
@@ -1603,6 +1759,9 @@ mod tests {
         });
         assert_eq!(outcome.status(), CheckStatus::Warn);
         assert!(outcome.is_unmeasured());
+        let found = outcome.diagnostic().expect("a finding");
+        assert!(found.why.contains("the check bwrap"), "{}", found.why);
+        assert_eq!(found.fix, None, "the line bwrap names the step");
     }
 
     #[test]
@@ -1787,6 +1946,7 @@ mod tests {
         let outcome = systemd_user(&SystemdFacts {
             state: Reading::Absent,
             searched: "/usr/bin:/bin".to_owned(),
+            passed_over: None,
             hardening: UnitHardening::Usual,
         });
         assert_eq!(outcome.status(), CheckStatus::Warn);
@@ -1803,6 +1963,7 @@ mod tests {
                 String::new(),
             )),
             searched: "/usr/bin".to_owned(),
+            passed_over: None,
             hardening: UnitHardening::Usual,
         });
         assert_eq!(running.status(), CheckStatus::Ok);
@@ -1815,6 +1976,7 @@ mod tests {
                 String::new(),
             )),
             searched: "/usr/bin".to_owned(),
+            passed_over: None,
             hardening: UnitHardening::Usual,
         });
         assert_eq!(offline.status(), CheckStatus::Warn);
@@ -1855,6 +2017,7 @@ mod tests {
                 "",
             )),
             searched: "/usr/bin".to_owned(),
+            passed_over: None,
             hardening: UnitHardening::Usual,
         }
     }
@@ -2174,7 +2337,7 @@ mod tests {
             adapter: "opencode".to_owned(),
             command: "opencode".to_owned(),
             program: PathBuf::from("/usr/local/bin/opencode"),
-            version: Reading::Unreadable("exit 1".to_owned()),
+            version: AgentVersion::Unreadable("exit 1".to_owned()),
         });
         assert!(outcome.is_unmeasured(), "{}", outcome.evidence());
 
@@ -2182,10 +2345,23 @@ mod tests {
             adapter: "opencode".to_owned(),
             command: "opencode".to_owned(),
             program: PathBuf::from("/usr/local/bin/opencode"),
-            version: Reading::Found("1.18.25".to_owned()),
+            version: AgentVersion::Known("1.18.25".to_owned()),
         });
         assert_eq!(found.status(), CheckStatus::Ok);
         assert!(found.evidence().contains("1.18.25"));
+
+        // Eine unbekannte Fassung ist kein Befund.
+        let unknown = agent(&AgentFacts::Found {
+            adapter: "opencode".to_owned(),
+            command: "opencode".to_owned(),
+            program: PathBuf::from("/home/u/.local/bin/opencode"),
+            version: AgentVersion::NotChecked,
+        });
+        assert_eq!(unknown.status(), CheckStatus::Ok);
+        assert!(unknown.diagnostic().is_none());
+        assert!(!unknown.is_unmeasured(), "{}", unknown.evidence());
+        let evidence = unknown.evidence();
+        assert!(evidence.contains("version was not checked"), "{evidence}");
 
         let missing = agent(&AgentFacts::Missing {
             adapter: "opencode".to_owned(),

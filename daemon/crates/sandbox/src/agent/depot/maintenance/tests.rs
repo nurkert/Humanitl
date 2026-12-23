@@ -240,7 +240,7 @@ impl Fixture {
 
     /// The stand-in for the host's `gpg`: its answers are written into it,
     /// since the daemon runs `gpg` with an empty environment.
-    fn fake_gpg(&self, fake: FakeGpg) -> PathBuf {
+    fn fake_gpg(&self, fake: FakeGpg) -> humanitl_config::system_tool::SystemTool {
         let path = self
             .base
             .path()
@@ -266,7 +266,7 @@ impl Fixture {
         )
         .unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        path
+        humanitl_config::system_tool::SystemTool::stand_in(path)
     }
 
     /// Runs the script of `run` on the host as the sandbox would, with the
@@ -527,7 +527,7 @@ fn refused_leaves_the_depot_of(
 fn update_unchanged(
     fixture: &Fixture,
     agent: &'static KnownAgent,
-    gpg: Option<PathBuf>,
+    gpg: Option<humanitl_config::system_tool::SystemTool>,
     plant: impl FnOnce(&MaintenanceRun, &Path),
 ) -> Diagnostic {
     let run = fixture
@@ -1022,7 +1022,7 @@ fn the_hosts_gpg_verifies_the_daemons_copy() {
         return;
     };
     let fixture = Fixture::new();
-    let Some(signer) = Signer::new(&gpg, fixture.base.path()) else {
+    let Some(signer) = Signer::new(gpg.path(), fixture.base.path()) else {
         eprintln!("skipped: gpg cannot make a key here");
         return;
     };

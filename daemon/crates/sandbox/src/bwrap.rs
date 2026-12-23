@@ -49,6 +49,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use humanitl_config::system_tool::{PassedOver, SystemTool, find_tool};
 use humanitl_config::{Env, Paths, WorkMode};
 use humanitl_core::diagnostics::codes::{
     SANDBOX_001, SANDBOX_002, SANDBOX_003, SANDBOX_005, SANDBOX_006, SANDBOX_011, SANDBOX_012,
@@ -157,8 +158,24 @@ impl std::fmt::Display for Version {
 #[derive(Debug, Clone)]
 pub struct BwrapBackend {
     program: PathBuf,
-    version: Version,
+    /// `None`: der Rückfall, dessen `bwrap` niemand gefragt hat.
+    version: Option<Version>,
+    /// Warum [`Self::detect`] scheiterte, im Rückfall.
+    not_found: Option<Box<Diagnostic>>,
     paths: Paths,
+    /// Ein anderes `bwrap`, das im Suchpfad davor liegt und nicht zählt; der
+    /// Befund „zu alt" nennt es.
+    passed_over: Option<PassedOver>,
+}
+
+/// Der Zusatz und der eine Vorschlag für ein zu altes `bwrap`: Das
+/// übergangene zählt nach dem Befehl, sonst hilft das Paket.
+pub(crate) fn beside_an_old_bwrap(passed_over: Option<&PassedOver>) -> (String, FixAction) {
+    let command = passed_over.and_then(PassedOver::closing_command);
+    (
+        passed_over.map_or_else(String::new, PassedOver::note_beside_an_old_one),
+        FixAction::CopyCommand(command.unwrap_or_else(|| install_command().to_owned())),
+    )
 }
 
 impl BwrapBackend {
@@ -172,7 +189,7 @@ impl BwrapBackend {
     /// Nutzer-Namensraum erlaubt.
     pub fn detect(paths: Paths) -> Result<Self, Diagnostic> {
         let program = Self::find_program(paths.env())?;
-        Self::detect_program(paths, program)
+        Self::detect_program(paths, &program)
     }
 
     /// Wie [`BwrapBackend::detect`], mit einem gegebenen Programm statt der Suche.
@@ -180,19 +197,24 @@ impl BwrapBackend {
     /// # Errors
     ///
     /// Wie [`BwrapBackend::detect`], ohne den Fall „nicht gefunden" der Suche.
-    pub fn detect_program(paths: Paths, program: PathBuf) -> Result<Self, Diagnostic> {
-        let version = Self::query_version(&program)?;
+    pub fn detect_program(paths: Paths, program: &SystemTool) -> Result<Self, Diagnostic> {
+        let version = Self::query_version(program)?;
         if version < MIN_BWRAP_VERSION {
+            let (note, fix) = beside_an_old_bwrap(program.passed_over());
             return Err(Diagnostic::builder(SANDBOX_002, Severity::Blocking)
                 .why(format!(
-                    "{} is bubblewrap {version}; the launcher needs at least {MIN_BWRAP_VERSION}",
-                    program.display()
+                    "{} is bubblewrap {version}; the launcher needs at least \
+                     {MIN_BWRAP_VERSION}{note}",
+                    program.path().display()
                 ))
-                .fix(FixAction::CopyCommand(install_command().to_owned()))
+                .fix(fix)
                 .build());
         }
-        Self::probe_user_namespaces(&program)?;
-        Ok(Self::unchecked(program, version, paths))
+        Self::probe_user_namespaces(program)?;
+        Ok(Self {
+            passed_over: program.passed_over().cloned(),
+            ..Self::unchecked(program.path(), version, paths)
+        })
     }
 
     /// Ein Backend ohne jede Prüfung. Für Tests und für Aufrufer, die die
@@ -201,17 +223,43 @@ impl BwrapBackend {
     pub fn unchecked(program: impl Into<PathBuf>, version: Version, paths: Paths) -> Self {
         Self {
             program: program.into(),
-            version,
+            version: Some(version),
+            not_found: None,
             paths,
+            passed_over: None,
         }
     }
 
     /// Ohne Prüfung, mit `bwrap` aus `PATH`: der Rückfall, wenn
     /// [`Self::detect`] scheitert und trotzdem ein Plan gezeigt werden soll
-    /// (HUM-323, dieselbe Form wie [`crate::SeatbeltBackend::fallback`]).
+    /// (HUM-323, dieselbe Form wie [`crate::SeatbeltBackend::fallback`]). Eine
+    /// Fassung hat er nicht. Was von ihr abhängt, sagt der Befund aus
+    /// [`Self::because`].
     #[must_use]
     pub fn fallback(paths: Paths) -> Self {
-        Self::unchecked("bwrap", MIN_BWRAP_VERSION, paths)
+        Self {
+            program: PathBuf::from("bwrap"),
+            version: None,
+            not_found: None,
+            paths,
+            passed_over: None,
+        }
+    }
+
+    /// Der Rückfall mit dem Befund, an dem [`Self::detect`] scheiterte.
+    #[must_use]
+    pub fn because(mut self, found: &Diagnostic) -> Self {
+        self.not_found = Some(Box::new(found.clone()));
+        self
+    }
+
+    /// Warum es keine Fassung gibt.
+    fn why_no_version(&self) -> Diagnostic {
+        self.not_found.as_deref().cloned().unwrap_or_else(|| {
+            Diagnostic::builder(SANDBOX_001, Severity::Blocking)
+                .why("no bwrap was looked for, so its version is not known")
+                .build()
+        })
     }
 
     /// Das Programm, das startet.
@@ -220,9 +268,9 @@ impl BwrapBackend {
         &self.program
     }
 
-    /// Die gefundene Fassung.
+    /// Die gefundene Fassung; der Rückfall hat keine.
     #[must_use]
-    pub const fn version(&self) -> Version {
+    pub const fn version(&self) -> Option<Version> {
         self.version
     }
 
@@ -230,7 +278,9 @@ impl BwrapBackend {
     /// (HUM-436).
     #[must_use]
     pub fn tool_version(&self) -> String {
-        self.version.to_string()
+        self.version
+            .map(|version| version.to_string())
+            .unwrap_or_default()
     }
 
     /// Die Pfade, gegen die geplant wird.
@@ -240,26 +290,27 @@ impl BwrapBackend {
     }
 
     /// Sucht `bwrap` in `PATH` der übergebenen Umgebung, nie in der des
-    /// Prozesses; ohne `PATH` in `/usr/local/bin:/usr/bin:/bin`.
+    /// Prozesses; ohne `PATH` in `/usr/local/bin:/usr/bin:/bin`. Es
+    /// zählt das erste, das dieses Konto nicht ändern kann ([`find_tool`]).
     ///
     /// # Errors
     ///
-    /// `SANDBOX_001`, wenn keine ausführbare Datei `bwrap` dort liegt.
-    pub fn find_program(env: &Env) -> Result<PathBuf, Diagnostic> {
+    /// `SANDBOX_001`, wenn kein solches `bwrap` dort liegt.
+    pub fn find_program(env: &Env) -> Result<SystemTool, Diagnostic> {
         let path = env.non_empty("PATH").unwrap_or(DEFAULT_PATH);
-        for dir in path.split(':').filter(|dir| !dir.is_empty()) {
-            let candidate = Path::new(dir).join("bwrap");
-            if candidate.is_file() && access(&candidate, Access::EXEC_OK).is_ok() {
-                return Ok(candidate);
-            }
-        }
-        Err(Diagnostic::builder(SANDBOX_001, Severity::Blocking)
-            .why(format!(
-                "no executable bwrap in PATH={path}; bubblewrap is not installed"
-            ))
-            .fix(FixAction::CopyCommand(install_command().to_owned()))
-            .docs("https://github.com/containers/bubblewrap")
-            .build())
+        find_tool(path, "bwrap").map_err(|none| {
+            let install = FixAction::CopyCommand(install_command().to_owned());
+            let why = if none.passed_over.is_some() {
+                format!("{none}; looked in PATH={path}")
+            } else {
+                format!("no executable bwrap in PATH={path}; bubblewrap is not installed")
+            };
+            Diagnostic::builder(SANDBOX_001, Severity::Blocking)
+                .why(why)
+                .maybe_fix((!none.because_of_root()).then_some(install))
+                .docs("https://github.com/containers/bubblewrap")
+                .build()
+        })
     }
 
     /// Fragt `bwrap --version`.
@@ -267,14 +318,18 @@ impl BwrapBackend {
     /// # Errors
     ///
     /// `SANDBOX_001`, wenn das Programm nicht läuft.
-    pub fn query_version(program: &Path) -> Result<Version, Diagnostic> {
-        let output = Self::scrubbed_command(program)
+    pub fn query_version(program: &SystemTool) -> Result<Version, Diagnostic> {
+        let output = program
+            .command()
             .arg("--version")
             .stdin(Stdio::null())
             .output()
             .map_err(|err| {
                 Diagnostic::builder(SANDBOX_001, Severity::Blocking)
-                    .why(format!("cannot run {} --version: {err}", program.display()))
+                    .why(format!(
+                        "cannot run {} --version: {err}",
+                        program.path().display()
+                    ))
                     .fix(FixAction::CopyCommand(install_command().to_owned()))
                     .build()
             })?;
@@ -293,8 +348,9 @@ impl BwrapBackend {
     /// # Errors
     ///
     /// `SANDBOX_058`, wenn `AppArmor` sie sperrt, sonst `SANDBOX_003`.
-    pub fn probe_user_namespaces(program: &Path) -> Result<(), Diagnostic> {
-        let output = Self::scrubbed_command(program)
+    pub fn probe_user_namespaces(program: &SystemTool) -> Result<(), Diagnostic> {
+        let output = program
+            .command()
             .args([
                 "--unshare-user",
                 "--unshare-pid",
@@ -334,10 +390,9 @@ impl BwrapBackend {
         Ok(())
     }
 
-    /// Ein `Command` für `program` mit leerer Umgebung.
-    ///
-    /// Jeder Start von `bwrap`, auch `--version` und die Probe, geht hier
-    /// durch: nichts vom Host, nie.
+    /// Der Aufruf, mit dem eine Sandbox startet: `program` mit leerer
+    /// Umgebung. `--version` und die Probe gehen über [`SystemTool::command`],
+    /// das dieselbe leere Umgebung gibt.
     #[must_use]
     pub fn scrubbed_command(program: &Path) -> Command {
         let mut command = Command::new(program);
@@ -352,16 +407,20 @@ impl BwrapBackend {
     /// `SANDBOX_002`, wenn `bwrap` älter ist.
     fn check_profile_version(&self, profile: &SandboxProfile) -> Result<(), Diagnostic> {
         let required = Version::parse(&profile.sandbox.min_bwrap_version);
-        if self.version < required {
+        // Der Rückfall zeigt den Plan; gestartet wird er nie.
+        if let Some(version) = self.version
+            && version < required
+        {
+            let (note, fix) = beside_an_old_bwrap(self.passed_over.as_ref());
             return Err(Diagnostic::builder(SANDBOX_002, Severity::Blocking)
                 .why(format!(
-                    "{} is bubblewrap {}; profile {:?} needs at least {}",
+                    "{} is bubblewrap {}; profile {:?} needs at least {}{note}",
                     self.program.display(),
-                    self.version,
+                    version,
                     profile.name,
                     profile.sandbox.min_bwrap_version
                 ))
-                .fix(FixAction::CopyCommand(install_command().to_owned()))
+                .fix(fix)
                 .build());
         }
         Ok(())
@@ -399,20 +458,22 @@ impl BwrapBackend {
         profile: &SandboxProfile,
         session: &SessionContext,
     ) -> Result<(), Diagnostic> {
-        if self.version < crate::disposable::MIN_OVERLAY_VERSION {
+        if profile.effective_work_mode(session.work_mode) != WorkMode::Rw {
+            return Err(read_only_work(profile, session));
+        }
+        let version = self.version.ok_or_else(|| self.why_no_version())?;
+        if version < crate::disposable::MIN_OVERLAY_VERSION {
+            let (note, fix) = beside_an_old_bwrap(self.passed_over.as_ref());
             return Err(Diagnostic::builder(SANDBOX_030, Severity::Blocking)
                 .why(format!(
                     "{} is bubblewrap {}; a working copy needs --overlay, which came \
-                     with bubblewrap {}",
+                     with bubblewrap {}{note}",
                     self.program.display(),
-                    self.version,
+                    version,
                     crate::disposable::MIN_OVERLAY_VERSION
                 ))
-                .fix(FixAction::CopyCommand(install_command().to_owned()))
+                .fix(fix)
                 .build());
-        }
-        if profile.effective_work_mode(session.work_mode) != WorkMode::Rw {
-            return Err(read_only_work(profile, session));
         }
         Ok(())
     }
@@ -509,7 +570,10 @@ impl BwrapBackend {
 
     /// Wie `bwrap` einen geöffneten Deskriptor bekommt, nach seiner Fassung.
     fn source_fd(&self, pinned: &PinnedSource) -> SourceFd {
-        if self.version >= BIND_FD_VERSION {
+        if self
+            .version
+            .is_some_and(|version| version >= BIND_FD_VERSION)
+        {
             SourceFd::BindFd(pinned.raw_fd())
         } else {
             SourceFd::ProcSelf(pinned.raw_fd())
@@ -1113,6 +1177,14 @@ impl SandboxBackend for BwrapBackend {
     ///   Deskriptoren ließen sich nicht übergeben (HUM-263), oder der Plan
     ///   war schon gestartet.
     fn launch(&self, plan: &LaunchPlan) -> Result<SandboxHandle, Diagnostic> {
+        // Der Plan des Rückfalls nennt nur den Namen und ist zum Zeigen da:
+        // Gestartet wird allein ein gefundenes Programm.
+        if !plan.program.is_absolute() {
+            Self::detect(self.paths.clone())?;
+            return Err(placeholder_diagnostic(
+                "this plan names bwrap without its place and is for display only".to_owned(),
+            ));
+        }
         launch_plan(plan)
     }
 
@@ -2856,22 +2928,29 @@ mod tests {
         assert!(err.why.contains("/nonexistent"), "{}", err.why);
         assert!(err.fix.is_some());
 
-        let dir = tempfile::tempdir().expect("tempdir");
-        let fake = dir.path().join("bwrap");
+        let (_temp, dir) = crate::test_support::real_tempdir();
+        let fake = dir.join("bwrap");
         crate::test_support::write_program(&fake, "#!/bin/sh\necho bubblewrap 0.0.1\n");
+        let env = Env::from_pairs([("PATH", dir.display().to_string())]);
+        let err = BwrapBackend::find_program(&env).expect_err("this account can change it");
+        assert_eq!(err.code.as_str(), "SANDBOX_001");
+        assert!(err.why.contains("passed over"), "{}", err.why);
+        assert!(err.why.contains(&fake.display().to_string()), "{}", err.why);
+
+        humanitl_config::system_tool::stand_ins_in(&dir);
         let found = BwrapBackend::find_program(&Env::from_pairs([(
             "PATH",
-            format!("/nonexistent:{}", dir.path().display()),
+            format!("/nonexistent:{}", dir.display()),
         )]))
         .expect("found in the second entry");
-        assert_eq!(found, fake);
+        assert_eq!(found.path(), fake);
         assert_eq!(
             BwrapBackend::query_version(&found).expect("runs"),
             Version(0, 0, 1)
         );
         let err = BwrapBackend::detect_program(
             humanitl_config::Paths::new(Env::from_pairs([("HOME", "/home/u")])),
-            found,
+            &found,
         )
         .expect_err("0.0.1 is too old");
         assert_eq!(err.code.as_str(), "SANDBOX_002");

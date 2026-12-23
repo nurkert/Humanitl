@@ -1,6 +1,6 @@
 ---
 source: THREAT-MODEL.md
-source-sha256: aadb7b4cb9abbdc1846f70009e9ce72ec3b1bb09e9ce9ea338c934b257555bde
+source-sha256: 08280358ea1f874fc9e03b3a4d89c34ca25e3642bf43aa1482d05538c076ffcc
 lang: de
 ---
 # Bedrohungsmodell
@@ -1068,6 +1068,17 @@ eines solchen Kontos unter `/usr`. Alles andere ist unbekannt: Es wird nie gesta
 Installation oder Session auf. *Restrisiko:* ein Homebrew-Ordner, in den eine frühere Session schreiben
 konnte; ein Agent auf einem unbekannten, zu alten Node.js scheitert weiter mit seiner eigenen Meldung.
 
+**Die Version eines Agenten auf diesem Rechner.** *Angreifer:* ein Agent, der das Programm ändert, das
+eine spätere Session startet. *Abwehr:* Die Einrichtungsprüfung liest die Version aus Dateien (der
+`package.json` des npm-Pakets, dem Namen der Programmdatei) und übernimmt daraus nur eine
+Versionsnummer; sie fragt nur ein natives Programm, das samt jedem Ordner darüber root gehört
+(`humanitl_config::host_program`, die Regel des Node.js oben ohne die Ausnahme für Homebrew). Bei jedem
+anderen Programm bleibt die Version ungeprüft, und das ist kein Befund. Die Werkzeuge des Systems
+(`bwrap`, `systemctl`, `secret-tool`, `tar`, `cp`, `pkexec`, die Programme der Stufe „Eigener Kernel") sind die ersten
+ihres Namens im Suchpfad, die das Konto des Hintergrunddienstes nicht ändern kann; es zählen der Ordner mit
+dem Namen, die Datei und alles auf dem Weg (`humanitl_config::system_tool`). Gibt es keines, sagt der Befund
+es, und nichts wird gestartet.
+
 **Das Installationsskript des Anbieters (GitHub #202).** *Angreifer:* das eigene Installationsskript oder
 Paket des Anbieters, oder wer einen Host kontrolliert, von dem es lädt. *Abwehr:* Es läuft nur als
 Wartungslauf wie oben, für pi und die Antigravity CLI, deren Anbieter keine Prüfung anbieten, die der
@@ -1406,6 +1417,7 @@ Gegen diese Angreifer gibt es keine Abwehr, und Humanitl behauptet das auch nich
 | 2026-12-22 | K-27 und K-28: Die Isolationsstufe mit Podman ist entfernt (ADR-0031), und mit ihr die Container-Engine, ihre Konfigurationsquellen, ihr Speicher und Abbilder als Teil der vertrauenswürdigen Basis; eine gespeicherte Wahl der Stufe wird mit `SANDBOX_057` abgelehnt und nie zu einer anderen; die Vertrauensgrenze „eine vorübergehende Unit des Nutzers starten" bleibt für die Stufe „Eigener Kernel" | #297 |
 | 2026-12-22 | K-36: Das Node.js einer Session wird auf dem Host nach seiner Version gefragt (`node --version`), nur eine Datei, die allein root ändern kann (macOS: auch die von Homebrew, nie im Projekt oder in einer schreibbaren Einhängung; gehärtete Unit: nur unter `/usr`); alles andere ist unbekannt und wird nie gestartet | GitHub #307 |
 | 2026-12-22 | K-02: Die Werte von Headern mit Zugangsdaten verbirgt der Name des Headers in der Aufzeichnung und in allem, was der Hintergrunddienst einem Client gibt, bei jedem Host und in jeder Session; die eigene Anmeldung eines Agenten hinterlässt dort also keine Kopie; Zeilen früherer Fassungen werden nach der Aktualisierung einmal im Hintergrund verborgen; eine wartende Anfrage, die in ihrer verborgenen Form bearbeitet wurde, geht mit dem Wert des Agenten hinaus oder wird blockiert (`EDIT_006`); Restrisiko: Zugangsdaten in einem Body, einer URL oder einem Header mit anderem Namen, dazu Daten, die ein Agent in einem solchen Header versteckt und von denen der Mensch nur die Länge sieht | #312 |
+| 2026-12-22 | K-36: Die Version eines Agenten auf diesem Rechner kommt aus Dateien oder von einem nativen Programm, das allein root ändern kann, sonst bleibt sie ungeprüft; die Werkzeuge des Systems sind die ersten ihres Namens im Suchpfad, die das Konto des Hintergrunddienstes nicht ändern kann, sonst keine | GitHub #353 |
 | 2026-12-23 | B2 und A-1: Auf Ubuntu mit eingeschränkten User-Namespaces läuft der Hintergrunddienst ohne die Zeilen der Unit, die einen User-Namespace brauchen (`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem`, `ReadWritePaths`, `ProtectClock`, `ProtectControlGroups`, `CapabilityBoundingSet`); ein übernommener Hintergrunddienst erreicht dort also, was das Benutzerkonto erreicht; die Garantien der Sandbox sind unverändert. Ein AppArmor-Profil gibt `humanitl`, `humanitld` und dem, was sie starten, das Recht auf User-Namespaces; Programme, die nicht über Humanitl gehen, bleiben eingeschränkt. Restrisiko, auch beim `.deb`: Ein Programm, das schon im selben Konto läuft, kann dieses Recht über Humanitl erreichen; es gibt kein root und keinen Weg aus einer Sandbox. In einer Installation ohne root kann es außerdem die Dateien ersetzen, die das Profil nennt | GitHub #343 |
 
 Jede sicherheitsrelevante Änderung am Shim, an der Mount-Erlaubnisliste, am Filter oder an der

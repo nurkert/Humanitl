@@ -29,6 +29,9 @@ use tokio::task::JoinHandle;
 use tokio_stream::StreamExt as _;
 use tonic::Code;
 
+#[path = "ipc_server/agent_version.rs"]
+mod agent_version;
+
 /// Ein laufender Daemon auf einem Socket in einem Wegwerf-Verzeichnis.
 struct Daemon {
     _dir: tempfile::TempDir,
@@ -800,6 +803,7 @@ fn slow_backend_programs(dir: &Path) -> humanitl_config::Paths {
 
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
+    humanitl_config::system_tool::stand_ins_in(&bin);
     let sleep = ["/bin/sleep", "/usr/bin/sleep"]
         .into_iter()
         .find(|path| Path::new(path).is_file())

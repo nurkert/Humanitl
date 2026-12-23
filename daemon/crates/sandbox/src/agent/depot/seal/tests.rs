@@ -50,7 +50,7 @@ const FORMAT: CredentialFormat = CredentialFormat {
 /// A stand-in of `secret-tool`: `store` writes stdin to `dir/store/<name>`,
 /// `lookup` prints it or ends with 1 and nothing on stderr (no entry),
 /// `clear` removes it.
-pub(crate) fn fake_keyring(dir: &Path) -> PathBuf {
+pub(crate) fn fake_keyring(dir: &Path) -> humanitl_config::system_tool::SystemTool {
     let store = dir.join("keyring");
     std::fs::create_dir_all(&store).unwrap();
     let script = dir.join("secret-tool");
@@ -64,7 +64,7 @@ pub(crate) fn fake_keyring(dir: &Path) -> PathBuf {
             store.display()
         ),
     );
-    script
+    humanitl_config::system_tool::SystemTool::stand_in(script)
 }
 
 struct Fixture {
@@ -430,8 +430,9 @@ fn a_silent_keyring_never_gets_a_new_key() {
             fx.base.join("keyring").display()
         ),
     );
-    let silent =
-        CredentialKeys::new(KeyStore::for_paths(&fx.paths).with_secret_tool(Some(silent_tool)));
+    let silent = CredentialKeys::new(KeyStore::for_paths(&fx.paths).with_secret_tool(Some(
+        humanitl_config::system_tool::SystemTool::stand_in(silent_tool),
+    )));
     let found = switch(&fx.paths, &silent, true).unwrap_err();
     assert_eq!(found.code, AGENT_020);
     assert_eq!(

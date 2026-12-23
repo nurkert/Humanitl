@@ -494,7 +494,8 @@ jobs:
         id: macos-test
         run: |
           set -o pipefail
-          cd daemon && cargo test --workspace 2>&1 | tee "$RUNNER_TEMP/macos-test.log"
+          # --no-fail-fast: one run names every red crate, not only the first.
+          cd daemon && cargo test --workspace --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/macos-test.log"
       - name: Name the tests that failed
         if: failure() && steps.macos-test.outcome == 'failure'
         run: ./scripts/ci/test-report.sh "$RUNNER_TEMP/macos-test.log"
@@ -1126,8 +1127,8 @@ jobs:
             bubblewrap curl jq python3 iproute2 util-linux musl-tools
       - name: Allow unprivileged user namespaces
         # Ubuntu 24.04 restricts them through AppArmor (HUM-002). Without this
-        # neither bwrap nor `unshare -rn` starts; the demo says so and fails,
-        # it does not hang.
+        # neither bwrap nor the own namespace of the demo starts; the demo
+        # says so and fails, it does not hang.
         run: |
           set -euo pipefail
           if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
@@ -1193,7 +1194,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             xvfb bubblewrap curl jq python3 openssl iproute2 util-linux musl-tools
       - name: Fetch packages
-        # The demo runs inside `unshare -rn` and has no network there. Every
+        # The demo runs in its own namespace and has no network there. Every
         # package it needs is resolved here, into the pub cache the run hands
         # the screen driver through PUB_CACHE.
         run: make flutter-get
@@ -1228,10 +1229,11 @@ jobs:
         run: cd daemon && cargo build -p humanitld --bin humanitld -p humanitl-shim --bin humanitl-shim
       - name: Allow unprivileged user namespaces
         # Ubuntu 24.04 restricts them through AppArmor (HUM-002). Without this
-        # neither bwrap nor `unshare -rn` starts; the demo says so and fails,
-        # it does not hang. Before the integration tests: the first-run flow
-        # (GitHub #234) asks a real daemon for its isolation levels, and
-        # bwrap only counts as available when it can start.
+        # neither bwrap nor the own namespace of the demo starts; the demo
+        # says so and fails, it does not hang. Before the integration tests:
+        # the first-run flow (GitHub #234) asks a real daemon for its
+        # isolation levels, and bwrap only counts as available when it can
+        # start.
         run: |
           set -euo pipefail
           if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
@@ -1299,8 +1301,8 @@ jobs:
             bubblewrap curl jq python3 openssl iproute2 util-linux musl-tools
       - name: Allow unprivileged user namespaces
         # Ubuntu 24.04 restricts them through AppArmor (HUM-002). Without this
-        # neither bwrap nor `unshare -rn` starts; the demo says so and fails,
-        # it does not hang.
+        # neither bwrap nor the own namespace of the demo starts; the demo
+        # says so and fails, it does not hang.
         run: |
           set -euo pipefail
           if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
@@ -1380,7 +1382,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             xvfb dbus bubblewrap curl jq python3 openssl iproute2 util-linux musl-tools
       - name: Fetch packages
-        # The demo runs inside `unshare -rn` and has no network there.
+        # The demo runs in its own namespace and has no network there.
         run: make flutter-get
       - name: Generate the Dart proto code
         env:

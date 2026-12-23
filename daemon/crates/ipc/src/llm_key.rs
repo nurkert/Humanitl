@@ -596,7 +596,7 @@ const fn store_to_proto(store: StoreKind) -> v1::LlmKeyStore {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use humanitl_config::Env;
 
@@ -613,7 +613,7 @@ mod tests {
     }
 
     /// Eine Attrappe von `secret-tool` mit einem Ablageort im Testverzeichnis.
-    fn fake_tool(dir: &Path) -> PathBuf {
+    fn fake_tool(dir: &Path) -> humanitl_config::system_tool::SystemTool {
         let store = dir.join("keyring");
         std::fs::create_dir_all(&store).unwrap();
         let script = dir.join("secret-tool");
@@ -626,7 +626,7 @@ mod tests {
                 store.display()
             ),
         );
-        script
+        humanitl_config::system_tool::SystemTool::stand_in(script)
     }
 
     fn request(op: v1::llm_key_request::Op) -> v1::LlmKeyRequest {
@@ -696,7 +696,9 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        let keys = KeyStore::for_paths(&paths).with_keychain_tool(Some(script));
+        let keys = KeyStore::for_paths(&paths).with_keychain_tool(Some(
+            humanitl_config::system_tool::SystemTool::stand_in(script),
+        ));
 
         let stored = answer(&paths, &keys, set_op(SECRET)).unwrap();
         assert!(stored.set, "{stored:?}");

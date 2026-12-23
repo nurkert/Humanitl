@@ -349,6 +349,7 @@ mod tests {
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).expect("bin");
         let calls = dir.path().join("calls");
+        humanitl_config::system_tool::stand_ins_in(&bin);
         let counting = |exit: u8| {
             crate::test_support::write_program(
                 &bin.join(BWRAP_BACKEND),

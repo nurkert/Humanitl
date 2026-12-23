@@ -51,8 +51,8 @@
 
 use std::time::Duration;
 
-use humanitl_core::Diagnostic;
 use humanitl_core::diagnostics::codes::LLM_002;
+use humanitl_core::{Diagnostic, FixAction};
 use humanitl_ipc::client::{self, Client};
 use humanitl_ipc::doctor_agents::DoctorAgents;
 use humanitl_ipc::{PROTO_MAJOR, PROTO_MINOR, convert, v1};
@@ -745,9 +745,15 @@ fn print(ctx: &Context, report: &v1::DoctorReport, source: Source) {
     // Block: Sie zählen nicht für Status und Exit-Code, aber wer dieses
     // Backend wählen will, muss lesen können, was ihm fehlt (HUM-436,
     // Akzeptanzkriterium 1).
-    for diagnostic in finding_blocks(report) {
+    for (diagnostic, earlier) in finding_blocks(report) {
         println!();
-        print!("{}", diagnostic_block(&diagnostic));
+        match earlier {
+            Some(code) => print!(
+                "{}",
+                crate::render::diagnostic_block_fix_above(&diagnostic, &code)
+            ),
+            None => print!("{}", diagnostic_block(&diagnostic)),
+        }
     }
 }
 
@@ -755,17 +761,37 @@ fn print(ctx: &Context, report: &v1::DoctorReport, source: Source) {
 /// jeder gleiche nur einmal (HUM-529). Scheitert die Suche eines Backends an
 /// einer Voraussetzung, tragen `available` und die Zeile der Voraussetzung
 /// denselben Befund; zweimal derselbe Block sagte nichts Neues.
-fn finding_blocks(report: &v1::DoctorReport) -> Vec<Diagnostic> {
-    let mut blocks: Vec<Diagnostic> = Vec::new();
+///
+/// Auch derselbe Vorschlag steht nur einmal: Fehlt ein Programm, tragen
+/// seine Zeile, die Zeile `available` eines Backends und die Voraussetzung
+/// einer anderen Stufe verschiedene Befunde mit demselben Befehl. Der
+/// erste Block nennt ihn; ein späterer trägt neben dem Befund den Code des
+/// Blocks, der ihn nennt, und zeigt `fix: as in <CODE> above`, damit sein
+/// Grund ("Run the suggested command") nicht ins Leere zeigt.
+fn finding_blocks(report: &v1::DoctorReport) -> Vec<(Diagnostic, Option<String>)> {
+    let mut blocks: Vec<(Diagnostic, Option<String>)> = Vec::new();
+    let mut proposed: Vec<(FixAction, String)> = Vec::new();
     for check in shown_checks(report) {
         if check.status == v1::CheckStatus::Ok as i32 {
             continue;
         }
-        if let Some(diagnostic) = rebuilt(check)
-            && !blocks.contains(&diagnostic)
-        {
-            blocks.push(diagnostic);
+        let Some(diagnostic) = rebuilt(check) else {
+            continue;
+        };
+        if blocks.iter().any(|(shown, _)| *shown == diagnostic) {
+            continue;
         }
+        let earlier = diagnostic.fix.as_ref().and_then(|fix| {
+            let found = proposed
+                .iter()
+                .find(|(known, _)| known == fix)
+                .map(|(_, code)| code.clone());
+            if found.is_none() {
+                proposed.push((fix.clone(), diagnostic.code.as_str().to_owned()));
+            }
+            found
+        });
+        blocks.push((diagnostic, earlier));
     }
     blocks
 }
@@ -791,7 +817,7 @@ fn rows(checks: &[v1::DoctorCheck]) -> Vec<Vec<String>> {
             vec![
                 line_mark(check),
                 check.id.clone(),
-                crate::render::one_line(&check.evidence),
+                crate::render::plain(&check.evidence),
             ]
         })
         .collect()
@@ -890,6 +916,19 @@ mod tests {
         }
     }
 
+    /// Ein Beleg steht in der Tabelle als eine Zeile ohne Steuerzeichen und
+    /// ohne Richtungswechsel.
+    #[test]
+    fn evidence_reaches_the_table_as_plain_text() {
+        let mut line = group("x", false, v1::CheckStatus::Ok).checks.remove(0);
+        line.evidence = "1.0\u{1b}[1m \u{202e}text\nnext".to_owned();
+        let shown = super::rows(&[line]).remove(0).remove(2);
+        assert!(shown.contains("text"), "{shown:?}");
+        for hidden in ['\u{1b}', '\u{202e}', '\n'] {
+            assert!(!shown.contains(hidden), "{shown:?}");
+        }
+    }
+
     /// HUM-529: Tragen `available` und die Zeile einer Voraussetzung
     /// denselben Befund, steht sein Block einmal da; ein anderer Befund
     /// derselben Gruppe bleibt. Mutationsbeweis: ohne die Prüfung auf
@@ -916,11 +955,75 @@ mod tests {
         };
         let whys: Vec<String> = super::finding_blocks(&report)
             .into_iter()
-            .map(|diagnostic| diagnostic.why)
+            .map(|(diagnostic, _)| diagnostic.why)
             .collect();
         assert_eq!(
             whys,
             ["the modules are missing", "the kernel image is missing"]
+        );
+    }
+
+    /// Fehlt ein Programm, tragen drei Zeilen verschiedene Befunde mit demselben
+    /// Befehl. Jeder Befund bekommt seinen Block, der Befehl steht nur im
+    /// ersten; ein anderer Befehl bleibt, wo er steht.
+    #[test]
+    fn the_same_command_is_proposed_once() {
+        use humanitl_core::diagnostics::codes::{DOCTOR_001, SANDBOX_001, SANDBOX_045};
+        use humanitl_core::{Diagnostic, FixAction, Severity};
+        let install = FixAction::CopyCommand("sudo apt install alpha-tools".to_owned());
+        let line = |id: &str, code, why: &str, fix: &FixAction| v1::DoctorCheck {
+            id: id.to_owned(),
+            status: v1::CheckStatus::Fail as i32,
+            evidence: why.to_owned(),
+            diagnostic: Some(convert::diagnostic_to_proto(
+                &Diagnostic::builder(code, Severity::Blocking)
+                    .why(why)
+                    .fix(fix.clone())
+                    .build(),
+            )),
+        };
+        let mut level = group("kernel-level", false, v1::CheckStatus::Warn);
+        level.checks = vec![
+            line("alpha", SANDBOX_045, "no alpha for the level", &install),
+            line(
+                "emulator",
+                SANDBOX_045,
+                "no beta",
+                &FixAction::CopyCommand("sudo apt install beta-tools".to_owned()),
+            ),
+        ];
+        let mut chosen = group("chosen", true, v1::CheckStatus::Fail);
+        chosen.checks = vec![line("available", SANDBOX_001, "no alpha", &install)];
+        let report = v1::DoctorReport {
+            checks: vec![line("alpha", DOCTOR_001, "alpha is missing", &install)],
+            backends: vec![chosen, level],
+        };
+        let blocks = super::finding_blocks(&report);
+        let shown: Vec<String> = blocks
+            .iter()
+            .map(|(block, earlier)| match earlier {
+                Some(code) => crate::render::diagnostic_block_fix_above(block, code),
+                None => crate::render::diagnostic_block(block),
+            })
+            .collect();
+        assert_eq!(shown.len(), 4, "{shown:?}");
+        let command = "fix: sudo apt install alpha-tools";
+        assert_eq!(
+            shown.iter().filter(|block| block.contains(command)).count(),
+            1,
+            "{shown:?}"
+        );
+        assert!(shown[0].contains(command), "{shown:?}");
+        // Die späteren Blöcke mit demselben Befehl zeigen, wo er steht.
+        let above = shown
+            .iter()
+            .filter(|block| block.contains("fix: as in DOCTOR_001 above"))
+            .count();
+        assert_eq!(above, 2, "{shown:?}");
+        assert!(
+            shown.iter().any(|block| block.contains("why: no beta")
+                && block.contains("fix: sudo apt install beta-tools")),
+            "{shown:?}"
         );
     }
 
@@ -1034,6 +1137,54 @@ mod tests {
         assert_eq!(line.id, "daemon", "the order is the display order");
         assert_eq!(line.status, v1::CheckStatus::Ok as i32);
         assert!(line.diagnostic.is_none());
+    }
+
+    /// Als root schlägt die Zeile `daemon` keinen `humanitl daemon install`
+    /// vor: Der Dienst gehört dem eigenen Konto, und als root führte der
+    /// Vorschlag im Kreis. Geprüft an der Zeile, die `daemon_line` wirklich
+    /// baut, im Block und im JSON.
+    #[test]
+    fn as_root_the_daemon_line_proposes_no_install() {
+        let mut report = report();
+        replace(
+            &mut report,
+            &super::doctor::daemon_line(&DaemonFacts::Unreachable {
+                socket: std::path::PathBuf::from("/run/user/0/humanitl/daemon.sock"),
+                diagnostic: Box::new(
+                    Diagnostic::builder(
+                        humanitl_core::diagnostics::codes::DAEMON_001,
+                        humanitl_core::Severity::Error,
+                    )
+                    .why("cannot stat /run/user/0/humanitl")
+                    .fix(humanitl_core::FixAction::InstallService)
+                    .build(),
+                ),
+            }),
+        );
+        let line = report
+            .checks
+            .iter()
+            .find(|check| check.id == "daemon")
+            .expect("the daemon line");
+        let diagnostic = super::rebuilt(line).expect("a finding");
+        assert_eq!(
+            diagnostic.fix,
+            Some(humanitl_core::FixAction::InstallService)
+        );
+
+        let seen = crate::render::for_this_account(&diagnostic, true).into_owned();
+        assert!(
+            seen.why.starts_with(humanitl_config::system_tool::AS_ROOT),
+            "{}",
+            seen.why
+        );
+        assert_eq!(seen.fix, None);
+        assert!(!crate::render::diagnostic_block(&seen).contains("daemon install"));
+        assert!(crate::render::diagnostic_json(&seen).get("fix").is_none());
+        assert_eq!(
+            *crate::render::for_this_account(&diagnostic, false),
+            diagnostic
+        );
     }
 
     #[test]

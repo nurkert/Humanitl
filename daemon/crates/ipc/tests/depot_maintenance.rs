@@ -1134,7 +1134,7 @@ async fn claude_code_from_the_depot_runs_two_sessions_without_a_login_and_leaves
 /// where there is none or it cannot make a key.
 fn signer_here(fixture: &Fixture) -> Option<Signer> {
     let signer = humanitl_sandbox::agent::depot::verify::host_gpg()
-        .and_then(|gpg| Signer::new(&gpg, fixture.dir.path()));
+        .and_then(|gpg| Signer::new(gpg.path(), fixture.dir.path()));
     if signer.is_none() {
         assert!(
             std::env::var_os("CI").is_none(),

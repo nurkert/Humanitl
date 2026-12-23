@@ -277,7 +277,7 @@ registry! {
     /// Der Hintergrunddienst läuft nicht oder der Socket antwortet nicht.
     DAEMON_001 => "daemon", "Background service not reachable", "#daemon_001",
         "Der Client findet keinen Socket oder kein Token unter dem Laufzeitpfad, oder die Verbindung dorthin scheitert. Oder Laufzeitverzeichnis und Token gehören nicht dem eigenen Konto, sind ein Symlink oder für Gruppe und Andere offen; dann liest der Client das Token nicht (HUM-212).",
-        "Ohne Unit richtet `InstallService` sie ein (`humanitl daemon install`); mit der Unit aus `daemon install` startet `CopyCommand` sie (`systemctl --user start humanitld.service`), mit dem Paket (Dienst und Socket, nicht aus einem `AppImage`) seinen Socket (`systemctl --user start humanitld.socket`); liegen Paket und Unit des Nutzers zugleich da, verdeckt diese das Paket, und `InstallService` räumt es auf. `humanitld` im Vordergrund ist der Weg für die Fehlersuche und steht in der Dokumentation, nicht im Vorschlag (HUM-189). Bei offenen Rechten `CopyCommand` mit `chmod go-rwx`; bei fremdem Besitzer oder Symlink kein Fix. Nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Anmeldung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung.";
+        "Ohne Unit richtet `InstallService` sie ein (`humanitl daemon install`); mit der Unit aus `daemon install` startet `CopyCommand` sie (`systemctl --user start humanitld.service`), mit dem Paket (Dienst und Socket, nicht aus einem `AppImage`) seinen Socket (`systemctl --user start humanitld.socket`); liegen Paket und Unit des Nutzers zugleich da, verdeckt diese das Paket, und `InstallService` räumt es auf. `humanitld` im Vordergrund ist der Weg für die Fehlersuche und steht in der Dokumentation, nicht im Vorschlag (HUM-189). Bei offenen Rechten `CopyCommand` mit `chmod go-rwx`; bei fremdem Besitzer oder Symlink kein Fix. Nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Anmeldung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung. Läuft die Kommandozeile als root, gibt es keinen dieser Vorschläge: Der Grund beginnt mit „Humanitl runs as root; start it as your own user“, denn der Hintergrunddienst gehört zum eigenen Konto.";
     /// Client und Hintergrunddienst sprechen unterschiedliche Fassungen der Proto-Datei.
     DAEMON_002 => "daemon", "Incompatible protocol version", "#daemon_002",
         "Der Hintergrunddienst meldet eine andere Hauptversion des Vertrags als die Kommandozeile spricht.",
@@ -1354,7 +1354,7 @@ registry! {
     /// Sitzung nicht findet.
     DAEMON_010 => "daemon", "No systemd user session", "#daemon_010",
         "`XDG_RUNTIME_DIR` fehlt, oder `systemctl --user` findet den Bus der Nutzersitzung nicht, und der Befehl braucht die Nutzersitzung.",
-        "`CopyCommand`: `loginctl enable-linger $USER`, damit die Nutzersitzung auch ohne Anmeldung steht.";
+        "`CopyCommand`: `loginctl enable-linger $USER`, damit die Nutzersitzung auch ohne Anmeldung steht. Als root endet jedes Unterkommando von `humanitl daemon` außer `install --print` vor dem ersten Schritt mit diesem Code, ohne Vorschlag: Der Grund beginnt mit „Humanitl runs as root; start it as your own user“, denn root hat keine Nutzersitzung für Humanitl, und `enable-linger` legte einen Dienst von root an.";
     /// Die Binaries aus einem `AppImage` ließen sich nicht nach
     /// `~/.local/lib/humanitl/` legen.
     ///
@@ -1499,7 +1499,7 @@ registry! {
     /// Dateisystem und nicht der Schlüsselbund (HUM-140).
     CONFIG_019 => "config", "Access key not in the system keyring", "#config_019",
         "Beim Hinterlegen des Zugangsschlüssels antwortet der Schlüsselbund des Systems nicht (Secret Service, unter macOS das Keychain über `/usr/bin/security`), und der Schlüssel liegt im `0600`-Rückfall unter `$XDG_DATA_HOME/humanitl/keys`.",
-        "`CopyCommand`: unter Linux bringt `sudo apt-get install libsecret-tools` das Programm `secret-tool`, unter macOS entsperrt `security unlock-keychain` den Schlüsselbund; danach `humanitl llm key set` erneut. Taugt der Schlüssel selbst nicht für `security`, gibt es keinen Vorschlag.";
+        "`CopyCommand`: fehlt unter Linux `secret-tool`, bringt es `sudo apt-get install libsecret-tools`; ist es da und kein Schlüsselbund antwortet, `sudo apt-get install gnome-keyring`; unter macOS entsperrt `security unlock-keychain` den Schlüsselbund; danach `humanitl llm key set` erneut. Taugt der Schlüssel selbst nicht für `security`, gibt es keinen Vorschlag.";
     /// Der Zugangsschlüssel wurde nicht hinterlegt oder nicht entfernt.
     ///
     /// Der Schlüssel ist leer, länger als 4096 Bytes oder trägt Leerraum oder

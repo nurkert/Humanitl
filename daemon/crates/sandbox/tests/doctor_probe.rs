@@ -62,6 +62,7 @@ fn the_probe_start_under_bwrap_is_green_and_remembered() {
     let only_bwrap = dir.path().join("only-bwrap");
     std::fs::create_dir_all(&only_bwrap).unwrap();
     std::os::unix::fs::symlink(&bwrap, only_bwrap.join("bwrap")).unwrap();
+    humanitl_config::system_tool::stand_ins_in(&only_bwrap);
     let paths = Paths::new(
         paths
             .env()

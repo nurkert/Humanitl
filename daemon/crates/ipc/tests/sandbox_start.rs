@@ -1377,7 +1377,7 @@ async fn a_start_without_a_mode_is_disposable_where_the_system_allows_it() {
     std::fs::write(fixture.work.join("readme.txt"), "before\n").expect("readme");
     // Die Fassung gibt es nur am konkreten Backend.
     let supported = humanitl_sandbox::BwrapBackend::detect(fixture.paths.clone())
-        .is_ok_and(|backend| backend.version() >= humanitl_sandbox::MIN_OVERLAY_VERSION)
+        .is_ok_and(|backend| backend.version() >= Some(humanitl_sandbox::MIN_OVERLAY_VERSION))
         && humanitl_sandbox::disposable::require_tmpfs(&fixture.paths.runtime_dir().path).is_ok();
     let service = fixture.service();
     let mut start = fixture.start();

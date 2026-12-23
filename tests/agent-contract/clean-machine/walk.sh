@@ -13,7 +13,7 @@
 #
 # Was der Lauf tut, der Reihe nach:
 #
-# 1. Ein eigener Nutzer- und Netz-Namensraum (`unshare -rn`), darin auf `lo`
+# 1. Ein eigener Nutzer- und Netz-Namensraum (`e2e_netns`), darin auf `lo`
 #    eine Adresse aus TEST-NET-2 (198.51.100.7, nicht privat, nirgends
 #    geroutet; dieselbe Wahl wie `tests/e2e/lib.sh`). Nichts erreicht das
 #    Netz draußen.
@@ -35,7 +35,7 @@
 #    wie im Rust-Test `daemon/crates/ipc/tests/agent_contract.rs`.
 #
 # Braucht `bwrap` (aus den Abhängigkeiten des Pakets), unprivilegierte
-# Nutzer-Namensräume, `unshare` und `ip`, `python3`, `openssl`, `curl`, und
+# Nutzer-Namensräume, `unshare`, `setpriv` und `ip`, `python3`, `openssl`, `curl`, und
 # für die Agenten, deren Anbieter ein npm-Paket ausliefert, `npm` und `node`.
 set -euo pipefail
 
@@ -75,15 +75,18 @@ die() {
 }
 
 # --- 1. Eigener Namensraum ----------------------------------------------------
+# Derselbe Helfer wie in den Demos: drinnen der eigene Nutzer, nicht root,
+# ohne Capabilities, `lo` mit ADDR und offene Ports unter 1024.
+# shellcheck source=tests/e2e/lib.sh
+E2E_ROOT="$root" . "$root/tests/e2e/lib.sh"
 if [ "${CONTRACT_201_IN_NS:-0}" != 1 ]; then
-    unshare -rn true 2> /dev/null ||
-        die "unshare -rn failed: this machine forbids unprivileged user namespaces, so bwrap cannot start either"
+    E2E_FAKE_ADDR=$ADDR e2e_netns_ready
     set -- --bin "$bin"
     [ -n "$profiles" ] && set -- "$@" --profiles "$profiles"
-    exec env CONTRACT_201_IN_NS=1 unshare -rn bash "$0" "$@"
+    CONTRACT_201_IN_NS=1
+    export CONTRACT_201_IN_NS
+    e2e_netns exec "$ADDR" bash "$0" "$@"
 fi
-ip link set lo up
-ip addr add "$ADDR/32" dev lo
 
 # Short, so the proxy socket's path fits `sun_path`.
 work="$(mktemp -d /tmp/c201.XXXXXX)"

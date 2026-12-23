@@ -8,6 +8,8 @@
 //! Konstanten geprüft wird: `pkexec` braucht den Polkit-Agenten der Sitzung,
 //! und den hat der Dienst nicht. Keine Shell, kein Argument von anderswo.
 
+use humanitl_config::Env;
+use humanitl_config::system_tool::{NoTool, find_tool};
 use humanitl_ipc::client::Client;
 use humanitl_ipc::update::{apt_command, dnf_command};
 use humanitl_ipc::v1;
@@ -134,12 +136,16 @@ fn package(ctx: &Context, status: &v1::UpdateStatus) -> u8 {
         ));
         return EXIT_USER;
     }
-    let Some((program, args)) = wanted.split_first() else {
-        return EXIT_USER;
+    let mut command = match package_call(&ctx.env, wanted) {
+        Ok(command) => command,
+        Err(none) => {
+            ctx.render
+                .note(&format!("{none}. The upgrade is: {}", wanted.join(" ")));
+            return EXIT_USER;
+        }
     };
     ctx.render.note(&format!("running {}", wanted.join(" ")));
-    let ran = std::process::Command::new(program).args(args).status();
-    match ran {
+    match command.status() {
         Ok(exit) if exit.success() => {
             ctx.render
                 .line(&format!("Humanitl {} is installed.", status.latest_version));
@@ -156,10 +162,29 @@ fn package(ctx: &Context, status: &v1::UpdateStatus) -> u8 {
         }
         Err(err) => {
             ctx.render
-                .note(&format!("{program} could not be started: {err}"));
+                .note(&format!("{} could not be started: {err}", wanted.join(" ")));
             EXIT_USER
         }
     }
+}
+
+/// Der Aufruf von `wanted`, etwa `pkexec apt-get …`. Er fragt nach einem
+/// Passwort und läuft dann als root: `pkexec` und das Programm danach sind
+/// Werkzeuge des Systems ([`humanitl_config::system_tool`]), beide mit ganzem
+/// Pfad. In die Umgebung kommen nur Terminal und Sprache.
+fn package_call(env: &Env, wanted: &[String]) -> Result<std::process::Command, NoTool> {
+    let search = env.non_empty("PATH").unwrap_or_default();
+    let [asks, program, args @ ..] = wanted else {
+        return Err(NoTool {
+            name: wanted.join(" "),
+            passed_over: None,
+        });
+    };
+    let program = find_tool(search, program)?;
+    let mut command = find_tool(search, asks)?.command();
+    command.arg(program.path()).args(args);
+    super::hand_on(&mut command, env, &["TERM", "LANG", "LANGUAGE", "LC_ALL"]);
+    Ok(command)
 }
 
 /// `Update(Apply)` im Daemon, mit Fortschritt auf stderr.
@@ -227,4 +252,52 @@ async fn install(
         }
     }
     Ok(EXIT_USER)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use humanitl_config::Env;
+    use humanitl_ipc::update::{apt_command, dnf_command};
+
+    use super::package_call;
+
+    /// Both programs of the call are tools of the system with their whole
+    /// path. The call is built here and not started.
+    #[test]
+    fn a_package_is_upgraded_by_tools_of_the_system() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["pkexec", "apt-get", "dnf"] {
+            crate::cmd::test_program(&dir.path().join(name));
+        }
+        let env = Env::from_pairs([
+            ("PATH", dir.path().to_str().unwrap()),
+            ("TERM", "xterm"),
+            ("HOME", "/home/u"),
+        ]);
+        for wanted in [apt_command(), dnf_command()] {
+            let none = package_call(&env, &wanted).unwrap_err();
+            assert_eq!(none.name, wanted[1]);
+            assert!(none.passed_over.is_some(), "{none}");
+        }
+
+        humanitl_config::system_tool::stand_ins_in(dir.path());
+        let folder = std::fs::canonicalize(dir.path()).unwrap();
+        for wanted in [apt_command(), dnf_command()] {
+            let command = package_call(&env, &wanted).unwrap();
+            assert_eq!(command.get_program(), folder.join("pkexec"));
+            let args: Vec<_> = command.get_args().collect();
+            assert_eq!(args[0], folder.join(&wanted[1]));
+            assert!(
+                args[1..]
+                    .iter()
+                    .map(|arg| arg.to_str().unwrap())
+                    .eq(&wanted[2..]),
+                "{args:?}"
+            );
+            let env: Vec<_> = command.get_envs().map(|(key, _)| key).collect();
+            assert_eq!(env, ["TERM"]);
+        }
+    }
 }

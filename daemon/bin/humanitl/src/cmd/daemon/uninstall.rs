@@ -8,13 +8,14 @@
 
 use std::path::{Path, PathBuf};
 
+use humanitl_config::system_tool::SystemTool;
 use humanitl_core::diagnostics::codes;
 use humanitl_core::{Diagnostic, Severity};
 use serde_json::json;
 
 use super::{
-    CURRENT_LINK, find_in_path, lib_base, no_bus, no_user_session, own_copies, own_directory,
-    owner_of, systemctl_run, unit_fix,
+    CURRENT_LINK, lib_base, no_bus, no_user_session, own_copies, own_directory, owner_of,
+    systemctl_or_note, systemctl_run, unit_fix,
 };
 use crate::cli::UninstallArgs;
 use crate::cmd::{Context, EXIT_OK, Failure, unit};
@@ -83,9 +84,9 @@ pub(super) async fn uninstall(ctx: &Context, args: &UninstallArgs) -> Result<u8,
         (None, false) => Vec::new(),
     };
     let dir = unit::unit_dir(&ctx.paths);
-    let systemctl = find_in_path(ctx, "systemctl");
+    let systemctl = systemctl_or_note(ctx);
 
-    let deactivation = match (names.is_empty(), systemctl.as_deref()) {
+    let deactivation = match (names.is_empty(), systemctl.as_ref()) {
         (true, _) => Deactivation::Nothing,
         (false, None) => Deactivation::NoSystemctl,
         (false, Some(systemctl)) => {
@@ -118,7 +119,7 @@ pub(super) async fn uninstall(ctx: &Context, args: &UninstallArgs) -> Result<u8,
         remove_into(&path, std::fs::remove_file(&path), &mut removed, &mut left);
     }
     if deactivation == Deactivation::Disabled
-        && let Some(systemctl) = systemctl.as_deref()
+        && let Some(systemctl) = systemctl.as_ref()
     {
         // Beide räumen systemds Bild auf und ändern an dem, was entfernt ist,
         // nichts mehr; ein Fehler dabei ist kein Befund.
@@ -173,7 +174,7 @@ pub(super) async fn uninstall(ctx: &Context, args: &UninstallArgs) -> Result<u8,
 /// `DAEMON_010`, wenn `systemctl` den Bus der Sitzung nicht findet,
 /// `DAEMON_014` mit genau diesem Aufruf zum Kopieren für jeden anderen
 /// Fehlschlag. In beiden Fällen ist noch nichts entfernt.
-async fn disable(ctx: &Context, systemctl: &Path, names: &[&str]) -> Result<(), Failure> {
+async fn disable(ctx: &Context, systemctl: &SystemTool, names: &[&str]) -> Result<(), Failure> {
     let mut call = vec!["--user", "disable", "--now"];
     call.extend_from_slice(names);
     let Err(why) = systemctl_run(ctx, systemctl, &call).await else {

@@ -60,6 +60,7 @@ pub mod catalog;
 pub mod edit;
 pub mod env;
 mod floor;
+pub mod host_program;
 pub mod inference;
 pub mod isolation_levels;
 pub mod llm_endpoint;
@@ -80,6 +81,7 @@ pub mod schema;
 pub mod scope;
 pub mod secret;
 pub mod servers;
+pub mod system_tool;
 /// Werkzeug, das nur die Unit-Tests dieser Crate benutzen (HUM-267).
 #[cfg(test)]
 pub(crate) mod test_support;

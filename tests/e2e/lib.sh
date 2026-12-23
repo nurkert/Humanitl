@@ -264,30 +264,68 @@ e2e_install_shim() {
 # draußen. Der geblockte Request in Schritt 3 kann deshalb gar nicht im Netz
 # gelandet sein, gleich was der Proxy versucht hätte.
 #
-# `unshare -rn` braucht dieselben unprivilegierten Nutzer-Namensräume wie
-# `bwrap`; scheitert es, wäre die Sandbox ohnehin nicht startbar, und die
-# Meldung sagt das.
+# Der Lauf bleibt dabei der eigene Nutzer und wird nie root: Als root
+# verweigert Humanitl den Dienst (`DAEMON_010`), und kein Lauf als root sagt
+# etwas darüber, was ein Mensch mit seinem Konto erlebt. `e2e_netns` sagt, wie.
 e2e_enter_namespace() {
+    # Drinnen hat `e2e_netns` alles eingerichtet.
     if [ "${E2E_IN_NAMESPACE:-0}" = 1 ]; then
-        ip link set lo up 2> /dev/null ||
-            e2e_die "cannot bring up lo in the namespace; is iproute2 installed?"
-        ip addr add "$E2E_FAKE_ADDR/32" dev lo 2> /dev/null ||
-            e2e_die "cannot add $E2E_FAKE_ADDR to lo in the namespace"
         return 0
     fi
-    command -v unshare > /dev/null 2>&1 ||
-        e2e_die "unshare is missing; install util-linux"
-    command -v ip > /dev/null 2>&1 ||
-        e2e_die "ip is missing; install iproute2"
-    if ! unshare -rn true 2> /dev/null; then
-        e2e_die "unshare -rn failed: this machine forbids unprivileged user namespaces, so bwrap cannot start either; try: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
-    fi
+    e2e_netns_ready
     e2e_say "entering an own user and network namespace"
     E2E_IN_NAMESPACE=1
     export E2E_IN_NAMESPACE
     # Gebaut wird vor dem Wechsel: im neuen Namensraum gibt es kein Netz, und
     # ein cargo, das doch etwas laden wollte, hinge dort ohne Erklärung.
-    exec unshare -rn "${E2E_SHELL:-bash}" "${E2E_SCRIPT:-$0}" "$@"
+    e2e_netns exec "$E2E_FAKE_ADDR" "${E2E_SHELL:-bash}" "${E2E_SCRIPT:-$0}" "$@"
+}
+
+# Was `e2e_netns` drinnen tut, solange es noch die Rechte im eigenen
+# Namensraum hat: `lo` hoch, ADDR darauf, Ports unter 1024 für jeden (das Ziel
+# lauscht auf 443). Danach startet der Befehl ohne jede Capability: `bwrap`
+# verweigert den Start mit übrig gebliebenen, und der Befehl soll haben, was
+# ein Mensch hat. Exit 125 heißt: Die Einrichtung scheiterte.
+E2E_NETNS_SETUP='
+ip link set lo up || { echo "e2e: cannot bring up lo in the namespace" >&2; exit 125; }
+ip addr add "$1/32" dev lo || { echo "e2e: cannot add $1 to lo in the namespace" >&2; exit 125; }
+echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start ||
+    { echo "e2e: cannot open the low ports in the namespace" >&2; exit 125; }
+shift
+exec setpriv --inh-caps=-all --ambient-caps=-all -- "$@"
+'
+
+# e2e_netns exec|run ADDR CMD... — CMD in einem eigenen Nutzer- und
+# Netz-Namensraum, als der eigene Nutzer.
+#
+# Der Nutzer-Namensraum bildet nur das eigene Konto auf sich selbst ab
+# (`--map-current-user`), nicht auf root. Der Netz-Namensraum hat nur `lo` mit
+# ADDR darauf und keine Route nach draußen. `exec` ersetzt die Shell, `run`
+# startet CMD als Kind und gibt seinen Exit-Code zurück.
+e2e_netns() {
+    e2e_netns_how=$1
+    e2e_netns_addr=$2
+    shift 2
+    set -- unshare --map-current-user --net --keep-caps -- \
+        /bin/sh -c "$E2E_NETNS_SETUP" e2e-netns "$e2e_netns_addr" "$@"
+    if [ "$e2e_netns_how" = exec ]; then
+        exec "$@"
+    fi
+    "$@"
+}
+
+# e2e_netns_ready — bricht ab, wenn `e2e_netns` hier nicht geht.
+#
+# Es braucht dieselben unprivilegierten Nutzer-Namensräume wie `bwrap`;
+# scheitert es daran, wäre die Sandbox ohnehin nicht startbar, und die Meldung
+# sagt das.
+e2e_netns_ready() {
+    for e2e_netns_tool in unshare setpriv ip; do
+        command -v "$e2e_netns_tool" > /dev/null 2>&1 ||
+            e2e_die "$e2e_netns_tool is missing; install util-linux and iproute2"
+    done
+    e2e_netns run "$E2E_FAKE_ADDR" true 2> /dev/null ||
+        e2e_die "no own user and network namespace: this machine forbids unprivileged user namespaces, so bwrap cannot start either; try: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
 }
 
 # --- Wegwerf-Baum ------------------------------------------------------------

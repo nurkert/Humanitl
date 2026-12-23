@@ -2122,11 +2122,35 @@ the agents' vendors for their current version (`humanitl agents status --check`,
 in the section Agents and in the guided setup). Also not in the table: what the proxy forwards for an agent. That is the
 agent's traffic, decided by the rules and by a person, never a request of Humanitl's own.
 
-One more call happens without a click and has no switch, because it is not a request of
-Humanitl's: the check of the setup (`Doctor`, which the app asks on its own) runs the agent's own
-program on the host as `<agent> --version` to read its version. Humanitl cannot see or decide
-whether a third-party program contacts the network then. It starts the program with an environment
-that holds only `PATH`, `HOME`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` plus the switches the vendors document against update checks and side traffic, the same
+Two more calls happen without a click and have no switch, because they are no requests of
+Humanitl's: it reads the version of an agent and of the Node.js of this computer.
+
+**What may start for that.** A setting, a search path and the `#!` line of a script are words that lead
+to files of very different owners, and an agent may have written some of them. So outside a sandbox
+Humanitl starts an agent or a Node.js only when no agent can change the file:
+
+- The path is taken with every link resolved. The file and every folder above it must belong to root,
+  and neither group nor others may write to any of them. Between this check and the start only root
+  could put another file there.
+- On macOS, files of the person below Homebrew's prefixes `/opt/homebrew` and `/usr/local` count too
+  for the Node.js, unless they lie in the project folder or in a folder of `mounts.extra_rw`. The
+  background service
+  knows only the folders of the present profile and, at a start, of this project; a Node.js that an
+  earlier session with write access to Homebrew replaced is not recognised.
+- In the hardened unit (`PrivateUsers=yes`) files of root and of every other foreign account look the
+  same. There the rule holds only below `/usr`, for files of such an account. That none of them is
+  the person's own, the account an agent writes with, is certain.
+
+**The version of an agent** stands in the line `agent` of the setup check (`Doctor`, which the app asks
+on its own, and `humanitl doctor`). It comes from files where they name it: from the `package.json` of
+an npm package, or from the name of the program's file where an installer keeps one file per version.
+Only a version number is taken from them, and a `package.json` that is a link, no regular file, or
+larger than 1 MiB is not read. Otherwise Humanitl asks the program (`<agent> --version`), but only a
+native program that passes the rule above, without Homebrew's exception. For every other program the
+line says where it lies and that its version was not checked; that is no finding and stops nothing.
+Humanitl cannot see or decide whether a third-party program contacts the network when it is asked. It
+starts it in the folder `/` with an environment that holds only the switches the vendors document
+against update checks and side traffic, the same
 ones the adapters set for a session: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`,
 `DISABLE_UPDATES=1`, `OPENCODE_DISABLE_AUTOUPDATE=true`, `OPENCODE_DISABLE_MODELS_FETCH=true`,
 `PI_OFFLINE=1`, `PI_SKIP_VERSION_CHECK=1`, `PI_TELEMETRY=0` and `AGY_CLI_DISABLE_AUTO_UPDATE=true`.
@@ -2134,21 +2158,10 @@ Codex's switch is a setting in its own configuration file (`check_for_update_on_
 the probe does not write; what a program does beyond its documented switches is outside
 Humanitl's control.
 
-`node --version` is the second such call (#307). An agent from an npm package runs on the Node.js of
-this computer, and Humanitl compares its version with the one the package asks for: in the status, in
-the start proposal, before a session and with an installation. A search path and the `#!` line of a script are words
-an agent may have written, so the background service starts only a file that no agent can change:
+**The version of the Node.js** (`node --version`, #307) is needed for an agent from an npm package, which
+runs on the Node.js of this computer. Humanitl compares it with the one the package asks for: in the
+status, in the start proposal, before a session and with an installation.
 
-- The path is taken with every link resolved. The file and every folder above it must belong to root,
-  and neither group nor others may write to any of them. Between this check and the start only root
-  could put another file there.
-- On macOS, files of the person below Homebrew's prefixes `/opt/homebrew` and `/usr/local` count too,
-  unless they lie in the project folder or in a folder of `mounts.extra_rw`. The background service
-  knows only the folders of the present profile and, at a start, of this project; a Node.js that an
-  earlier session with write access to Homebrew replaced is not recognised.
-- In the hardened unit (`PrivateUsers=yes`) files of root and of every other foreign account look the
-  same. There the rule holds only below `/usr`, for files of such an account. That none of them is
-  the person's own, the account an agent writes with, is certain.
 - Anything else on the way is unknown: an empty or relative entry of the search path, one that leads
   into the project, a `node` in a folder that fails the rule, a folder the sandbox does not get from
   this computer. A folder that can be read and holds no `node` is passed over, whoever may write to it. An
@@ -2156,6 +2169,52 @@ an agent may have written, so the background service starts only a file that no 
 
 The program gets an empty environment, `/` as its folder and five seconds; at most 4 KiB of its answer
 are read, and only a version number is taken from it. The answer is kept for a minute.
+
+**The tools of the system** are the programs Humanitl starts without a person naming one: `bwrap`,
+`systemctl`, `systemd-run`, `journalctl`, `secret-tool`, the programs of the isolation level "Own kernel",
+`tar` and `cp` for an update from the archive, `pkexec` with `apt-get` or `dnf` for a package, and `xdg-open` for
+the address of a login. The background service and the command line look them up by one rule
+(`humanitl_config::system_tool`): the search path is walked in its order, and the first program counts that the
+account Humanitl runs as cannot change. Neither the folder that holds the name, nor the file it leads to, nor
+any folder or link on the way may belong to that account, be writable for everybody or for a group of that
+account.
+
+- An entry of the path that is empty or relative never counts. An entry that is itself a link stands for the
+  folder it leads to, and the program is started from there.
+- Where no such program lies there is none. The finding names the first one that was passed over and says to
+  install the package of the system. Where the `bwrap` found is too old for something, the finding names one
+  that was passed over before it as well. On the line `bwrap` `humanitl doctor` names it beside a good one
+  too, as an information.
+- A POSIX access control list is not taken apart: a file or folder that has one, and whose group bits (then the
+  mask of the list) allow writing, counts as open to the account.
+- In a folder with the sticky bit only the owner of an entry or of the folder can replace the entry. There the
+  group does not count, and the entry has to belong to the owner of the folder; so a multi-user Nix store, which
+  is open to its build group, holds tools of the system.
+- In the hardened unit (`PrivateUsers=yes`) foreign groups cannot be told apart. A folder open to such a
+  group counts as open to the person when the person is in any foreign group. So a folder has to belong to root alone, as
+  `/usr/local/bin` does on Debian 13. Where it is open to a group such as `staff`,
+  `sudo chmod g-w /usr/local /usr/local/bin` lets its programs count.
+- The search runs each time a tool is needed, never once for the life of the background service: a package
+  installed while it runs counts at the next use, and a program whose folder became open to the account in
+  the meantime is no longer started.
+- `gpg`, which checks a vendor's signature, follows the same rule at its two places, `/usr/bin` and
+  `/usr/local/bin`.
+- Root can change every program, so for root there is none. Humanitl is not made to run as root; the finding
+  says to start it as your own user.
+
+Not read are access control lists that are no part of the mode: those of NFSv4 and those of macOS (`chmod +a`).
+On macOS every group counts as one of the account, and the programs Humanitl starts there have fixed places in
+folders of the system.
+
+Programs a person built below their home folder, Linuxbrew and a single-user Nix store, whose folders belong to
+a person, hold no tools of the system. A path a person sets for a program of the level "Own kernel"
+(`sandbox.qemu.*`) is used as it stands; the profile in the repository cannot set one. The editor and the app
+come from the person's own search path, as in their shell. A tool gets an environment of its own with only what it
+needs: `secret-tool` the session bus, the runtime folder and the home folder, `journalctl` (always
+without a pager) and `pkexec` the terminal and the language besides the session. `tar` starts no other program,
+because Humanitl unpacks the gzip itself. `xdg-open` looks for the browser the person chose; it gets the person's
+environment without the variables that steer the loader, and the search path without the folders the account can
+change. A browser named in `BROWSER` is the person's own choice, like the editor.
 
 A person who had `update.check = true` in `config.toml` keeps the daily check; only the default
 changed. Until the onboarding asks the question once (GitHub #190), the start window shows a quiet

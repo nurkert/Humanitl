@@ -218,7 +218,9 @@ fn a_signed_install_without_gpg_is_refused_before_the_run() {
             "sudo zypper install gpg2".to_owned()
         ))
     );
-    let with_gpg = prepared(&Fixture::new(), &SIGNED_ONLY).with_gpg(Some("/usr/bin/gpg".into()));
+    let with_gpg = prepared(&Fixture::new(), &SIGNED_ONLY).with_gpg(Some(
+        humanitl_config::system_tool::SystemTool::stand_in("/usr/bin/gpg"),
+    ));
     with_gpg.check_host_programs_with(&search(), None).unwrap();
 }
 

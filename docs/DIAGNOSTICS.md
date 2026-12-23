@@ -46,7 +46,7 @@ Background service not reachable
 
 **Auslöser.** Der Client findet keinen Socket oder kein Token unter dem Laufzeitpfad, oder die Verbindung dorthin scheitert. Oder Laufzeitverzeichnis und Token gehören nicht dem eigenen Konto, sind ein Symlink oder für Gruppe und Andere offen; dann liest der Client das Token nicht (HUM-212).
 
-**Fix.** Ohne Unit richtet `InstallService` sie ein (`humanitl daemon install`); mit der Unit aus `daemon install` startet `CopyCommand` sie (`systemctl --user start humanitld.service`), mit dem Paket (Dienst und Socket, nicht aus einem `AppImage`) seinen Socket (`systemctl --user start humanitld.socket`); liegen Paket und Unit des Nutzers zugleich da, verdeckt diese das Paket, und `InstallService` räumt es auf. `humanitld` im Vordergrund ist der Weg für die Fehlersuche und steht in der Dokumentation, nicht im Vorschlag (HUM-189). Bei offenen Rechten `CopyCommand` mit `chmod go-rwx`; bei fremdem Besitzer oder Symlink kein Fix. Nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Anmeldung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung.
+**Fix.** Ohne Unit richtet `InstallService` sie ein (`humanitl daemon install`); mit der Unit aus `daemon install` startet `CopyCommand` sie (`systemctl --user start humanitld.service`), mit dem Paket (Dienst und Socket, nicht aus einem `AppImage`) seinen Socket (`systemctl --user start humanitld.socket`); liegen Paket und Unit des Nutzers zugleich da, verdeckt diese das Paket, und `InstallService` räumt es auf. `humanitld` im Vordergrund ist der Weg für die Fehlersuche und steht in der Dokumentation, nicht im Vorschlag (HUM-189). Bei offenen Rechten `CopyCommand` mit `chmod go-rwx`; bei fremdem Besitzer oder Symlink kein Fix. Nur im `/tmp`-Rückfall `OpenUrl` auf die Anleitung, wie man ein eigenes `XDG_RUNTIME_DIR` unter dem Heimatverzeichnis für die ganze Anmeldung setzt (`docs/INSTALL.md`); es gilt nach einer neuen Anmeldung. Läuft die Kommandozeile als root, gibt es keinen dieser Vorschläge: Der Grund beginnt mit „Humanitl runs as root; start it as your own user“, denn der Hintergrunddienst gehört zum eigenen Konto.
 
 #### DAEMON_002
 
@@ -118,7 +118,7 @@ No systemd user session
 
 **Auslöser.** `XDG_RUNTIME_DIR` fehlt, oder `systemctl --user` findet den Bus der Nutzersitzung nicht, und der Befehl braucht die Nutzersitzung.
 
-**Fix.** `CopyCommand`: `loginctl enable-linger $USER`, damit die Nutzersitzung auch ohne Anmeldung steht.
+**Fix.** `CopyCommand`: `loginctl enable-linger $USER`, damit die Nutzersitzung auch ohne Anmeldung steht. Als root endet jedes Unterkommando von `humanitl daemon` außer `install --print` vor dem ersten Schritt mit diesem Code, ohne Vorschlag: Der Grund beginnt mit „Humanitl runs as root; start it as your own user“, denn root hat keine Nutzersitzung für Humanitl, und `enable-linger` legte einen Dienst von root an.
 
 #### DAEMON_011
 
@@ -362,7 +362,7 @@ Access key not in the system keyring
 
 **Auslöser.** Beim Hinterlegen des Zugangsschlüssels antwortet der Schlüsselbund des Systems nicht (Secret Service, unter macOS das Keychain über `/usr/bin/security`), und der Schlüssel liegt im `0600`-Rückfall unter `$XDG_DATA_HOME/humanitl/keys`.
 
-**Fix.** `CopyCommand`: unter Linux bringt `sudo apt-get install libsecret-tools` das Programm `secret-tool`, unter macOS entsperrt `security unlock-keychain` den Schlüsselbund; danach `humanitl llm key set` erneut. Taugt der Schlüssel selbst nicht für `security`, gibt es keinen Vorschlag.
+**Fix.** `CopyCommand`: fehlt unter Linux `secret-tool`, bringt es `sudo apt-get install libsecret-tools`; ist es da und kein Schlüsselbund antwortet, `sudo apt-get install gnome-keyring`; unter macOS entsperrt `security unlock-keychain` den Schlüsselbund; danach `humanitl llm key set` erneut. Taugt der Schlüssel selbst nicht für `security`, gibt es keinen Vorschlag.
 
 #### CONFIG_020
 

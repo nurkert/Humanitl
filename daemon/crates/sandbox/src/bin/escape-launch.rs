@@ -129,9 +129,9 @@ use humanitl_core::ids::SessionId;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::{
     BIND_FD_VERSION, BWRAP_BACKEND, Backend, BwrapBackend, EXIT_USAGE as SHIM_EXIT_USAGE,
-    GuestRootProbe, IsolationLevel, LaunchOptions, LaunchPlan, MIN_BWRAP_VERSION, MountPolicy,
-    OutputChunk, PlanRequest, SHIM_PINS_FD, SandboxBackend, SandboxHandle, SandboxProfile,
-    SessionContext, StdioMode, TerminalTransport, Version,
+    GuestRootProbe, IsolationLevel, LaunchOptions, LaunchPlan, MountPolicy, OutputChunk,
+    PlanRequest, SHIM_PINS_FD, SandboxBackend, SandboxHandle, SandboxProfile, SessionContext,
+    StdioMode, TerminalTransport, Version,
 };
 
 /// Exit-Code, wenn die Kommandozeile des Starters selbst unbrauchbar ist.
@@ -358,8 +358,13 @@ fn run() -> Result<ExitCode, LaunchError> {
         agent_program: None,
     };
 
-    let (backend, bwrap_version) = chosen_backend(&args, paths)?;
-    refuse_placeholder_off_bwrap(&shim, bwrap_version.is_some())?;
+    let backend = chosen_backend(&args, paths)?;
+    let (on_bwrap, bwrap_version) = if let Backend::Bwrap(bwrap) = &backend {
+        (true, bwrap.version())
+    } else {
+        (false, None)
+    };
+    refuse_placeholder_off_bwrap(&shim, on_bwrap)?;
     let mut options = LaunchOptions {
         stdio: StdioMode::Inherit,
         ..LaunchOptions::default()
@@ -647,7 +652,7 @@ fn drop_from_guest_table(plan: &LaunchPlan) -> Result<(), LaunchError> {
 /// # Errors
 ///
 /// Der Befund der Suche; nur die Vorschau unter bwrap kommt ohne `bwrap` aus.
-fn chosen_backend(args: &Args, paths: Paths) -> Result<(Backend, Option<Version>), LaunchError> {
+fn chosen_backend(args: &Args, paths: Paths) -> Result<Backend, LaunchError> {
     let sandbox = SandboxRef::default();
     // Der Gastkernel der CI statt des nicht lesbaren des Runners (HUM-445).
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -655,17 +660,12 @@ fn chosen_backend(args: &Args, paths: Paths) -> Result<(Backend, Option<Version>
     let backend = match Backend::detect_unadmitted(&args.backend, paths, &sandbox) {
         Ok(backend) => backend,
         // Die Vorschau braucht kein `bwrap`; der Start schon.
-        Err(_) if args.print_argv && args.backend == BWRAP_BACKEND => Backend::from(
-            BwrapBackend::unchecked("bwrap", MIN_BWRAP_VERSION, Paths::new(Env::from_process())),
-        ),
+        Err(_) if args.print_argv && args.backend == BWRAP_BACKEND => {
+            Backend::from(BwrapBackend::fallback(Paths::new(Env::from_process())))
+        }
         Err(diagnostic) => return Err(diagnostic.into()),
     };
-    let version = if let Backend::Bwrap(bwrap) = &backend {
-        Some(bwrap.version())
-    } else {
-        None
-    };
-    Ok((backend, version))
+    Ok(backend)
 }
 
 /// Sagt nach dem Lauf, was die Sandbox dem Befehl an Sockets verweigert hat

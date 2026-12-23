@@ -255,8 +255,7 @@ pub fn encryption(
         findings.push(seal::unavailable(
             "this system has no keyring the background service can ask (on Linux secret-tool of \
              libsecret-tools), and the key lies only there, never in a file next to the data",
-            (!cfg!(target_os = "macos"))
-                .then(|| FixAction::CopyCommand("sudo apt-get install libsecret-tools".to_owned())),
+            keys.store().keyring_tool_fix(),
         ));
     }
     if configured != enabled {

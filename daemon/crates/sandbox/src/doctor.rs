@@ -65,6 +65,7 @@ mod probe_start;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use humanitl_config::system_tool::PassedOver;
 use humanitl_core::diagnostics::codes::{DOCTOR_012, DOCTOR_013};
 use humanitl_core::{Diagnostic, FixAction, Severity, sanitize_note};
 
@@ -374,6 +375,21 @@ impl<I: Copy + std::fmt::Display> CheckOutcome<I> {
         )
     }
 
+    /// Diese Prüfung braucht, was die Zeile `other` vermisst: nicht gemessen,
+    /// und ohne eigenen Vorschlag, denn den einen Schritt nennt jene Zeile.
+    #[must_use]
+    pub fn unmeasured_after(id: I, other: I) -> Self {
+        Self::warn(
+            id,
+            format!("{NOT_MEASURED}: see {other}"),
+            Diagnostic::builder(DOCTOR_012, Severity::Warning)
+                .why(format!(
+                    "the check {id} could not be performed; the check {other} names what is missing"
+                ))
+                .build(),
+        )
+    }
+
     /// Welche Prüfung.
     #[must_use]
     pub const fn id(&self) -> I {
@@ -624,6 +640,9 @@ pub enum BwrapFacts {
     Missing {
         /// Der `PATH`, in dem gesucht wurde.
         searched: String,
+        /// Eines dieses Namens, das dieses Konto ändern kann
+        /// ([`humanitl_config::system_tool`]).
+        passed_over: Option<PassedOver>,
     },
     /// Gefunden, und `--version` hat eine Fassung genannt.
     Found {
@@ -631,6 +650,8 @@ pub enum BwrapFacts {
         program: PathBuf,
         /// Was es meldet.
         version: Version,
+        /// Ein anderes `bwrap`, das im Suchpfad davor liegt und nicht zählt.
+        passed_over: Option<PassedOver>,
     },
     /// Gefunden, aber `--version` lief nicht oder nannte keine Zahl.
     Unreadable {
@@ -722,6 +743,9 @@ pub struct SystemdFacts {
     pub state: Reading<CommandRun>,
     /// Der `PATH`, in dem nach `systemctl` gesucht wurde.
     pub searched: String,
+    /// Ein `systemctl`, das dieses Konto ändern kann, wie bei
+    /// [`BwrapFacts::Missing`].
+    pub passed_over: Option<PassedOver>,
     /// Ob die Härtung der geladenen Unit zu diesem System passt.
     pub hardening: UnitHardening,
 }
@@ -778,6 +802,19 @@ pub enum DaemonFacts {
     },
 }
 
+/// Was über die Fassung eines gefundenen Agenten bekannt ist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentVersion {
+    /// Sie steht in den Dateien des Agenten, oder ein Programm, das nur root
+    /// ändern kann, hat sie genannt.
+    Known(String),
+    /// Keine Datei nennt sie, und das Programm darf auf diesem Rechner nicht
+    /// starten ([`humanitl_config::host_program`]). Das ist kein Fehler.
+    NotChecked,
+    /// Das Programm des Systems wurde gefragt und hat keine genannt.
+    Unreadable(String),
+}
+
 /// Was über das Kommando des Agenten bekannt ist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentFacts {
@@ -806,8 +843,8 @@ pub enum AgentFacts {
         command: String,
         /// Wo es liegt.
         program: PathBuf,
-        /// Was `--version` gesagt hat.
-        version: Reading<String>,
+        /// Seine Fassung, soweit bekannt.
+        version: AgentVersion,
     },
     /// Das Programm kommt aus der isolierten Installation (GitHub #265).
     ///
