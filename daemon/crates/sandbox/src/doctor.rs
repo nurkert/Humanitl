@@ -74,7 +74,7 @@ use crate::bwrap::Version;
 pub(crate) use self::backends::Lacking;
 pub(crate) use self::backends::StaticLine;
 pub use self::backends::{
-    BackendCheckId, BackendGroup, ProbeMode, backend_groups, backend_groups_within,
+    BackendCheckId, BackendGroup, ProbeMode, backend_groups, backend_groups_within, start_check,
 };
 pub use self::probe::{DEFAULT_TIMEOUT, MIN_FREE_BYTES, Probe};
 pub use self::probe_cache::{ProbeCache, ProbeKey, machine_identity};

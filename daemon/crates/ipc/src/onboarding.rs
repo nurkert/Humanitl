@@ -72,7 +72,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use humanitl_config::agents::{AgentSource, SourceLock};
 use humanitl_config::{Config, MinIsolation, Origin, Paths, PolicyLocks, Resolved};
 use humanitl_core::diagnostics::codes::{
-    AGENT_001, AGENT_006, AGENT_023, AGENT_024, CONFIG_003, CONFIG_015, SANDBOX_035, SANDBOX_056,
+    AGENT_001, AGENT_006, AGENT_023, AGENT_024, CONFIG_003, CONFIG_015, DOCTOR_014, SANDBOX_012,
+    SANDBOX_013, SANDBOX_035, SANDBOX_056, SANDBOX_060,
 };
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use humanitl_sandbox::agent::depot::own_kernel::WayOut;
@@ -169,6 +170,52 @@ impl LastLevels {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Starts one empty sandbox of every level below the own kernel that the
+/// list calls startable, before the first run offers or confirms it
+/// (GitHub #346). `start` starts the backend of that name and answers why it
+/// did not; the service passes `humanitl_sandbox::doctor::start_check`.
+///
+/// A backend that does not start is no longer available, and its finding
+/// comes first, so the screen names the reason the way it names what the own
+/// kernel lacks, and neither [`recommended`] nor `finish` offers the level.
+/// The own kernel has its own checks before every start (GitHub #321).
+pub fn checked_by_a_start(
+    backends: &mut v1::SandboxBackendList,
+    start: impl Fn(&str) -> Result<(), Diagnostic>,
+) {
+    for backend in &mut backends.backends {
+        if level_of(backend.isolation_level) == Some(MinIsolation::Kernel) || !startable(backend) {
+            continue;
+        }
+        if let Err(found) = start(&backend.name) {
+            backend.available = false;
+            backend
+                .diagnostics
+                .insert(0, convert::diagnostic_to_proto(&did_not_start(found)));
+        }
+    }
+}
+
+/// The finding of a start check as the first run shows it (GitHub #346): a
+/// specific cause, such as `AppArmor` (`SANDBOX_058`) or a missing user
+/// namespace (`SANDBOX_003`), stays as it is. A generic failure of the start
+/// (`SANDBOX_012`, `SANDBOX_013`, `DOCTOR_014`), whose title speaks of the
+/// launcher, becomes `SANDBOX_060` in plain words, with the backend's own
+/// line in the sentence behind "Details".
+fn did_not_start(found: Diagnostic) -> Diagnostic {
+    let generic = [SANDBOX_012, SANDBOX_013, DOCTOR_014];
+    if !generic.contains(&found.code) {
+        return found;
+    }
+    Diagnostic::builder(SANDBOX_060, Severity::Error)
+        .why(format!(
+            "an empty sandbox of this isolation level did not start on this computer; {}: {}",
+            found.code, found.why
+        ))
+        .fix(FixAction::CopyCommand("humanitl doctor --probe".to_owned()))
+        .build()
 }
 
 /// Whether `op` asks for the light form of `status`.

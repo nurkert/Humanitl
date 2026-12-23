@@ -424,4 +424,130 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('/dev/kvm'), findsNothing);
   });
+
+  // GitHub #346: Ein Startversuch des ersten Laufs scheiterte. Die Karte
+  // sagt es in einfachen Worten, nicht mit der Überschrift von SANDBOX_012
+  // („Invalid launcher command line"), und die Zeile von bubblewrap steht
+  // hinter „Details", auf Englisch wie auf Deutsch.
+  for (final (String locale, String title) in <(String, String)>[
+    ('en', 'A sandbox of this level did not start on this computer'),
+    ('de', 'Eine Sandbox dieser Stufe ist auf diesem Rechner nicht gestartet'),
+  ]) {
+    testWidgets('a failed start check names itself plainly ($locale)', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        hostIn(
+          Locale(locale),
+          const IsolationLevelCards(keyPrefix: 'cards', list: startFailed),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final Text reason = tester.widget<Text>(
+        find.byKey(const ValueKey<String>('cards-namespaces-reason')),
+      );
+      expect(reason.data, title);
+      expect(find.textContaining('launcher'), findsNothing);
+      expect(find.textContaining('symlink destination'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('cards-namespaces-details-toggle')),
+      );
+      await tester.pumpAndSettle();
+      final Text details = tester.widget<Text>(
+        find.byKey(const ValueKey<String>('cards-namespaces-details')),
+      );
+      expect(details.data, contains("Can't mount on symlink destination"));
+    });
+  }
+
+  // Eine Ursache mit eigenem Code behält ihren Satz (GitHub #343, #346).
+  for (final (String locale, String title) in <(String, String)>[
+    ('en', 'AppArmor blocks the sandbox'),
+    ('de', 'AppArmor sperrt die Sandbox'),
+  ]) {
+    testWidgets('a start blocked by AppArmor says so ($locale)', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        hostIn(
+          Locale(locale),
+          const IsolationLevelCards(keyPrefix: 'cards', list: startBlocked),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final Text reason = tester.widget<Text>(
+        find.byKey(const ValueKey<String>('cards-namespaces-reason')),
+      );
+      expect(reason.data, title);
+      expect(find.textContaining('RTM_NEWADDR'), findsNothing);
+    });
+  }
 }
+
+/// Wie [host], in der Sprache [locale].
+Widget hostIn(Locale locale, Widget child) => WidgetsApp(
+  color: HColors.bg0,
+  debugShowCheckedModeBanner: false,
+  locale: locale,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  onGenerateTitle: (BuildContext context) => 'cards',
+  builder: (BuildContext context, Widget? _) => HTheme(
+    tokens: HTokens.dark,
+    child: Align(
+      alignment: Alignment.topLeft,
+      child: SizedBox(width: 640, child: SingleChildScrollView(child: child)),
+    ),
+  ),
+);
+
+/// Linux, auf dem die leere Sandbox des ersten Laufs nicht startete (GitHub
+/// #346): der Befund, wie der Dienst ihn meldet.
+const SandboxBackendList startFailed = SandboxBackendList(
+  minIsolation: IsolationLevel.policy,
+  autoBackend: _system,
+  backends: <SandboxBackendInfo>[
+    SandboxBackendInfo(
+      name: _system,
+      isolation: IsolationLevel.namespaces,
+      selected: true,
+      diagnostics: <Diagnostic>[
+        Diagnostic(
+          code: 'SANDBOX_060',
+          severity: Severity.error,
+          why:
+              'an empty sandbox of this isolation level did not start on '
+              'this computer; SANDBOX_012: the sandbox backend ended before '
+              "starting the command: Can't mount on symlink destination "
+              '/newroot/etc/ssl/certs/ca-certificates.crt',
+        ),
+      ],
+    ),
+    FakeSandboxBackends.kernelBackendUnavailable,
+  ],
+);
+
+/// Ubuntu, dessen AppArmor die Sandbox sperrt (GitHub #343).
+const SandboxBackendList startBlocked = SandboxBackendList(
+  minIsolation: IsolationLevel.policy,
+  autoBackend: _system,
+  backends: <SandboxBackendInfo>[
+    SandboxBackendInfo(
+      name: _system,
+      isolation: IsolationLevel.namespaces,
+      selected: true,
+      diagnostics: <Diagnostic>[
+        Diagnostic(
+          code: 'SANDBOX_058',
+          severity: Severity.blocking,
+          why:
+              'no AppArmor profile that lets Humanitl start a sandbox is '
+              'loaded; the sandbox backend said: Failed RTM_NEWADDR',
+        ),
+      ],
+    ),
+    FakeSandboxBackends.kernelBackendUnavailable,
+  ],
+);

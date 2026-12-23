@@ -1215,6 +1215,12 @@ impl SandboxHandle {
             .wait_report(timeout, ReportSnapshot::is_complete)
     }
 
+    /// Der Anfang der Fehlerausgabe des Backends, soweit gelesen; leer,
+    /// wenn es nichts schrieb (GitHub #346).
+    pub(crate) fn stderr_excerpt(&self) -> String {
+        self.shared.stderr_excerpt()
+    }
+
     /// Wartet auf einen neueren Stand der Verweigerungen als `after`
     /// ([`Refusals::generation`]), höchstens `timeout` (HUM-138).
     ///

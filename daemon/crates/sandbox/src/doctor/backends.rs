@@ -323,7 +323,7 @@ pub(crate) fn group(
     cache: &ProbeCache,
 ) -> BackendGroup {
     let searched = search(name, sandbox, paths, || {
-        crate::backend::detect_in_build(name, paths.clone(), sandbox)
+        Backend::detect(name, paths.clone(), sandbox)
     });
     finish_group(name, sandbox, mode, cache, Waited::Done(searched))
 }
@@ -644,6 +644,62 @@ pub(crate) fn probe_inputs(name: &'static str, sandbox: &SandboxRef, paths: &Pat
         fingerprint(&search_files(name, sandbox, paths))
     );
     super::probe_cache::sha256_hex(text.as_bytes())
+}
+
+/// Die Startprobe des ersten Laufs (GitHub #346): Startet das Backend
+/// `name` hier eine Sandbox? Bevor der erste Lauf eine Stufe anbietet oder
+/// bestätigt, startet er eine leere Sandbox dieser Stufe, so wie
+/// `humanitl doctor --probe`, und liest ihren Bericht.
+///
+/// Ein gelungener Start gilt aus dem Zwischenspeicher weiter, solange sich
+/// keine seiner Eingaben ändert ([`ProbeCache`]); dann startet nichts, und
+/// die Probe kostet nur die Suche. Ein gescheiterter wird nie gespeichert.
+/// Was die Suche des Backends nicht findet, nennt die Liste der Backends
+/// schon; dafür startet die Probe nichts und meldet nichts.
+///
+/// # Errors
+///
+/// Der Befund des Backends, wenn die Sandbox nicht startete, unverändert
+/// (etwa `SANDBOX_012` mit der Zeile von `bwrap`); `DOCTOR_014`, wenn sie
+/// startete und eine Garantie nicht hielt oder nicht durchlief.
+pub fn start_check(
+    name: &'static str,
+    sandbox: &SandboxRef,
+    paths: &Paths,
+    shim: &std::path::Path,
+) -> Result<(), Diagnostic> {
+    let DoctorSearch::Found(backend) = search(name, sandbox, paths, || {
+        Backend::detect(name, paths.clone(), sandbox)
+    }) else {
+        return Ok(());
+    };
+    let key = probe_key(name, name, sandbox, &backend);
+    let cache = ProbeCache::of(paths);
+    if cached_probe(name, sandbox, &key, &cache, HostResources::probe()).is_some() {
+        return Ok(());
+    }
+    match probe_start(&backend, shim) {
+        ProbeOutcome::Passed(evidence) => {
+            // Ein Fehler beim Merken kostet nur die nächste Probe.
+            let _ = cache.store(&key, &evidence);
+            Ok(())
+        }
+        ProbeOutcome::NotStarted(inner) => Err(inner),
+        ProbeOutcome::Incomplete { what, inner } => Err(probe_failed(
+            &key.stage,
+            &format!("started, and {what}"),
+            inner.as_ref(),
+        )),
+        ProbeOutcome::Failed {
+            check,
+            evidence,
+            diagnostic,
+        } => Err(probe_failed(
+            &key.stage,
+            &format!("started, and the guarantee {check} did not hold ({evidence})"),
+            diagnostic.as_ref(),
+        )),
+    }
 }
 
 #[cfg(test)]

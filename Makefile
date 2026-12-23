@@ -216,6 +216,7 @@ INTEGRATION_LOGS := $(CURDIR)/target/e2e/integration
 
 flutter-test-integration: flutter-codegen ## The app on a screen, against a real daemon (HUM-097)
 	@test -x daemon/target/debug/humanitld || { echo "daemon/target/debug/humanitld missing: cargo build --manifest-path daemon/Cargo.toml" >&2; exit 1; }
+	@test -x daemon/target/debug/humanitl-shim || { echo "daemon/target/debug/humanitl-shim missing, no sandbox starts without it: cargo build --manifest-path daemon/Cargo.toml" >&2; exit 1; }
 	@test -n "$$DISPLAY" || { echo "no DISPLAY: start one with 'Xvfb :99 -screen 0 1600x1000x24 &' and export DISPLAY=:99" >&2; exit 1; }
 	@# Eine Datei nach der anderen: Mehrere Dateien in einem Aufruf starten die
 	@# Anwendung mehrfach auf demselben Geraet, und der zweite Start scheitert

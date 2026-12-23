@@ -1375,6 +1375,25 @@ them, `SANDBOX_025` (Warning) lists them. A profile can lift a mask with `mounts
 shows as `SANDBOX_020` at start; `/work/.envrc` and `/work/.git/config` are exempt, a profile
 trying to unmask them is refused with `CONFIG_003`.
 
+A masked path in the project can be a link, `.vscode` pointing at `sub/../real` for example. bwrap
+0.13 does not mount onto a link, and older versions followed it wherever it pointed, out of the
+project too. Humanitl resolves such a path before the start, part by part as the kernel does, and
+follows the place a tool on the host would read there (#346):
+
+- inside the project, the mask lies on that place under `/work`, where the agent could write it;
+- on the project folder itself, or on a folder that holds another protected path such as `.git`,
+  the start is refused with `SANDBOX_059`, because the mask would hide the work of the agent;
+- in or above another folder the sandbox may write (`mounts.extra_rw`), the start is refused with
+  `SANDBOX_059`, because the agent could write past the mask;
+- anywhere else outside the project, nothing of the project lies there, so no mask is mounted.
+  The plan says so with `SANDBOX_059` as a warning. A mask never leaves `/work`, so a link to
+  `/etc` or `/usr` puts no `tmpfs` there and no mask over the bundle;
+- a link that points nowhere does not stop the start: there is nothing to mask, as with a missing
+  path. A link in a circle, or a chain of more than 40 links, counts as pointing nowhere.
+
+In every one of these cases the link itself is not covered, so the agent could replace it. Its
+path therefore stands in the list of unprotected paths, like a missing one.
+
 At the end of a session Humanitl shows the touched files, marks new symlinks whose target
 lies outside `/work` (`SANDBOX_022`), runs the secret scan over the diff (`SANDBOX_023`), names
 every file this machine runs by itself, a git hook, a `Makefile`, a `package.json` with
@@ -1820,7 +1839,13 @@ TLS ("MITM"). The background service creates its own certificate authority at fi
 lives at `$XDG_DATA_HOME/humanitl/ca/ca.key` with mode `0600`, next to `ca.crt`. Only the public
 certificate goes into the sandbox, as `/etc/humanitl/ca.crt`, and the environment kit points
 `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`,
-`CARGO_HTTP_CAINFO`, `PIP_CERT`, `NPM_CONFIG_CAFILE` and the other variables of the profile at it.
+`CARGO_HTTP_CAINFO`, `PIP_CERT`, `NPM_CONFIG_CAFILE` and the other variables of the profile at it. Tools
+that read the system bundle directly see the session's bundle (the host's roots plus this
+certificate) under every usual path the computer has: `/etc/ssl/certs/ca-certificates.crt`,
+`/etc/pki/tls/certs/ca-bundle.crt`, `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`,
+`/etc/ssl/cert.pem` and `/etc/ssl/ca-bundle.pem`. Where such a path is a link, as on Fedora, the
+bundle is mounted onto the file the link points to, and nothing else of `/etc/pki` comes into the
+sandbox, in particular not `/etc/pki/tls/private` (#346).
 
 **Never in the host trust store.** The certificate is not added to the system or browser trust
 store. A CA there would mean that whoever gets the key can forge every TLS connection of the user,
