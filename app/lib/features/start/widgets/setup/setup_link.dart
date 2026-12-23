@@ -28,7 +28,7 @@ class SetupLink extends ConsumerWidget {
     this.label,
     this.primary = false,
     this.size = HButtonSize.sm,
-    this.autofocus = false,
+    this.focusNode,
     super.key,
   });
 
@@ -57,8 +57,8 @@ class SetupLink extends ConsumerWidget {
   /// How tall the button is.
   final HButtonSize size;
 
-  /// Takes focus when first built.
-  final bool autofocus;
+  /// The focus of the button, held by its screen.
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,7 +74,7 @@ class SetupLink extends ConsumerWidget {
       child: HButton(
         key: Key('agent-setup-link-$agent'),
         size: size,
-        autofocus: autofocus && live,
+        focusNode: focusNode,
         variant: primary ? HButtonVariant.primary : HButtonVariant.secondary,
         onPressed: !live
             ? null

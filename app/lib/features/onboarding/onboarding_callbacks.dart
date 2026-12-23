@@ -21,6 +21,7 @@ final class OnboardingCallbacks {
     this.onUseAgent,
     this.onAgentSource,
     this.onContinueInstalling,
+    this.onChooseAgents,
     this.onRetry,
     this.onSkipAgent,
     this.onSignInLater,
@@ -56,8 +57,12 @@ final class OnboardingCallbacks {
   final void Function(String agent, OnboardingAgentSource source)?
   onAgentSource;
 
-  /// "Continue installing" after the app was opened again (GitHub #274).
+  /// "Continue installing" after the app was opened again (GitHub #274) or a
+  /// run was cancelled elsewhere (GitHub #325).
   final VoidCallback? onContinueInstalling;
+
+  /// Ready: "Choose an agent" when none was chosen (GitHub #325).
+  final VoidCallback? onChooseAgents;
 
   /// "Try again" on a failed row.
   final ValueChanged<String>? onRetry;

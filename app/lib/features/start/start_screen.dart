@@ -246,6 +246,7 @@ class _RailItemState extends State<_RailItem> {
       button: true,
       selected: selected,
       label: widget.label,
+      onTap: widget.onTap,
       excludeSemantics: true,
       child: FocusableActionDetector(
         onShowHoverHighlight: (bool on) => setState(() => _hovered = on),

@@ -53,6 +53,7 @@ const OnboardingCallbacks _callbacks = OnboardingCallbacks(
   onUseAgent: _two,
   onAgentSource: _two,
   onContinueInstalling: _none,
+  onChooseAgents: _none,
   onRetry: _one,
   onSkipAgent: _one,
   onSignInLater: _one,
@@ -418,6 +419,18 @@ void main() {
     'onboarding_ready_put_off_900',
     constraints: _popup,
     builder: (GoldenVariant variant) => _screen(variant, readyPutOff),
+  );
+  // GitHub #325: after a cancel in a terminal the rest waits for a click.
+  goldenVariants(
+    'onboarding_ready_held_900',
+    constraints: _popup,
+    builder: (GoldenVariant variant) => _screen(variant, readyHeld),
+  );
+  // GitHub #325: who still has to sign in, and who needs not.
+  goldenVariants(
+    'onboarding_ready_sign_ins_900',
+    constraints: _popup,
+    builder: (GoldenVariant variant) => _screen(variant, readySignIns),
   );
   goldenVariants(
     'onboarding_install_service_waiting_900',

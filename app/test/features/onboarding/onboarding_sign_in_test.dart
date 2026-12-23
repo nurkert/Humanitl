@@ -461,7 +461,7 @@ void main() {
     await _tap(tester, _primary);
     await _poll(tester);
     expect(_logins(fake), isEmpty);
-    expect(_state(tester), _en.onboardingRowSignInEnded);
+    expect(_state(tester), _en.onboardingRowInterrupted);
     expect(_key('onboarding-install-beta-ended-cancelled'), findsOneWidget);
     expect(_key('onboarding-install-beta-sign-in-again'), findsOneWidget);
     expect(_key('onboarding-install-beta-later'), findsOneWidget);
@@ -500,7 +500,7 @@ void main() {
       ],
     );
     await _poll(tester);
-    expect(_state(tester), _en.onboardingRowSignInEnded);
+    expect(_state(tester), _en.onboardingRowInterrupted);
     expect(tester.widget<HButton>(_primary).onPressed, isNotNull);
     await _tap(tester, _key('onboarding-install-beta-later'));
     expect(_state(tester), _en.onboardingRowSignInLater);
@@ -535,7 +535,7 @@ void main() {
     expect(await flow.submitSignIn('beta', _longCode), isFalse);
     await tester.pumpAndSettle();
     expect(fake.keys, isEmpty);
-    expect(_state(tester), _en.onboardingRowSignInEnded);
+    expect(_state(tester), _en.onboardingRowInterrupted);
     expect(_key('onboarding-install-beta-ended-interrupted'), findsOneWidget);
     expect(_key('onboarding-install-beta-sign-in-again'), findsOneWidget);
     expect(_key('onboarding-install-beta-later'), findsOneWidget);

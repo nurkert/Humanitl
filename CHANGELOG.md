@@ -118,6 +118,23 @@ section here and list their commits instead.
 
 ### Fixed
 
+- After `humanitl agents cancel`, the first-run setup starts nothing else by
+  itself. The agents still waiting name the button that continues (#325).
+- "Install and continue" in the first-run setup starts on the first click after
+  the app was opened again beside a running install, and an interrupted install
+  starts again. "Continue" stays available while an install runs, and without
+  an agent the last screen leads back to the choice. An interrupted install or
+  sign-in is called "Interrupted" everywhere, and an agent that asks for its
+  sign-in in its first session says so instead of "Ready" (#325).
+- "More below" no longer covers half a line of text and no longer jumps over
+  what it hid (#325).
+- When the background service stops answering, the banner says so in plain
+  words; the technical text is behind "Details" (#325).
+- Checkboxes, segments, "Allow", "Block" and other controls can be pressed
+  through assistive technology, and what lies behind an open dialog cannot
+  (#325).
+- After you choose a project folder, the keyboard focus is on the new screen
+  and no longer on the button that closes the window (#325).
 - An agent that reaches your configured model server, or that has an access
   key stored for it in Humanitl, counts as ready. The first-run setup, the
   start screen, `humanitl agents status` and `humanitl doctor` no longer ask it

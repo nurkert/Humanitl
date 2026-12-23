@@ -2526,6 +2526,10 @@
   "onboardingInstallInterrupted": "Die Installation wurde unterbrochen, und der Agent ist nicht installiert. Versuch es erneut, wenn du bereit bist.",
   "onboardingSignInInterrupted": "Die Anmeldung wurde unterbrochen. Starte eine neue; sie zeigt eine neue Anmeldeseite.",
   "onboardingContinueInstalling": "Weiter installieren",
+  "onboardingContinueSignIns": "Weiter anmelden",
+  "onboardingRowHeld": "Wartet auf „{button}“.",
+  "onboardingReadyChoose": "Agenten wählen",
+  "onboardingFrozenConsequence": "Die Einrichtung geht hier weiter, sobald der Dienst wieder antwortet.",
   "serviceStartExplain": "Richtet den Hintergrunddienst ein und startet ihn.",
   "serviceStart": "Starten",
   "serviceStarting": "Startet…",
@@ -2582,5 +2586,9 @@
   "pathDialogEndedBody": "Hast du ihn nicht selbst geschlossen, wähle stattdessen hier.",
   "pathDialogReading": "Wird gelesen …",
   "pathDialogNotWritable": "In diesem Ordner kannst du nicht speichern. Wähle einen anderen.",
-  "pathDialogUnreadable": "Das lässt sich gerade nicht lesen."
+  "pathDialogUnreadable": "Das lässt sich gerade nicht lesen.",
+  "onboardingNoteSignsInAtStart": "Fragt in seiner ersten Session nach der Anmeldung.",
+  "onboardingNoteModelServer": "Braucht keine Anmeldung: nutzt den Modellserver.",
+  "onboardingNoteStoredKey": "Braucht keine Anmeldung: nutzt einen hinterlegten Zugangsschlüssel.",
+  "onboardingNoteThisComputer": "Nutzt die Installation auf diesem Rechner; ihre Anmeldung sieht Humanitl nicht."
 }

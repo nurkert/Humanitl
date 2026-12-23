@@ -147,4 +147,39 @@ void main() {
       expect(work.hasPrimaryFocus, isTrue, reason: 'back to the first holder');
     },
   );
+
+  // Mutation proof: `blocking: false` in `HLayerScope`.
+  testWidgets('assistive_technology_reaches_nothing_behind_a_layer', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    for (final bool covers in <bool>[true, false]) {
+      await tester.pumpWidget(
+        harness(
+          Stack(
+            children: <Widget>[
+              Semantics(
+                button: true,
+                label: 'Allow',
+                onTap: () {},
+                child: const SizedBox(width: 40, height: 20),
+              ),
+              HLayerScope(
+                coversWork: covers,
+                child: Semantics(
+                  label: 'Inside',
+                  child: const SizedBox(width: 40, height: 20),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.semantics.byLabel('Inside'), findsOne);
+      expect(find.semantics.byLabel('Allow'), covers ? findsNothing : findsOne);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+    semantics.dispose();
+  });
 }

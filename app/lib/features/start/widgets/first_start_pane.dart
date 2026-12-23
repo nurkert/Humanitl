@@ -31,6 +31,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/config_providers.dart';
+import '../../../core/ipc/connection.dart';
 import '../../../core/ui/cloud_inference_tag.dart';
 import '../../../core/ipc/sandbox_backends_feed.dart';
 import '../../../core/ui/hover_label.dart';
@@ -59,7 +60,57 @@ class FirstStartPane extends ConsumerStatefulWidget {
 }
 
 class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
+  final FocusNode _cancel = FocusNode(debugLabel: 'first-start-cancel');
+
+  /// The one thing to do here: "Start", or the way into the setup.
+  final FocusNode _action = FocusNode(debugLabel: 'first-start-action');
   bool _expanded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Was diesen Bildschirm öffnete, ist weg, und der Fokus fiele auf das
+    // Bedienelement davor zurück, etwa den Knopf, der das Fenster schließt
+    // (GitHub #325).
+    _focus(() => true);
+    // Ohne Hintergrunddienst nimmt die Aktion keinen Fokus an; er wartet auf
+    // „Abbrechen" und geht weiter, sobald sie es kann.
+    ref.listenManual<bool>(linkLiveProvider, (bool? was, bool live) {
+      if (live) {
+        _focus(_cancelHasFocus);
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(FirstStartPane old) {
+    super.didUpdateWidget(old);
+    if (old.state.proposal == null && widget.state.proposal != null) {
+      _focus(_cancelHasFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancel.dispose();
+    _action.dispose();
+    super.dispose();
+  }
+
+  bool _cancelHasFocus() => _cancel.hasFocus;
+
+  /// Puts the focus on the first control of this screen when [wanted] still
+  /// says so after the frame: its action, "Cancel" until that is there and
+  /// can be pressed.
+  void _focus(bool Function() wanted) {
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted && wanted()) {
+        final bool ready =
+            (_action.context?.mounted ?? false) && _action.canRequestFocus;
+        (ready ? _action : _cancel).requestFocus();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -95,6 +146,7 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
       action: HButton(
         key: const Key('first-start-cancel'),
         variant: HButtonVariant.ghost,
+        focusNode: _cancel,
         onPressed: notifier.cancel,
         child: Text(l10n.firstStartCancel),
       ),
@@ -106,6 +158,7 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
               proposal: proposal,
               findings: missing,
               sentence: noAgent!,
+              focusNode: _action,
             ),
           ),
         for (final Diagnostic diagnostic in <Diagnostic>[
@@ -156,6 +209,7 @@ class _FirstStartPaneState extends ConsumerState<FirstStartPane> {
             onStart: () => unawaited(notifier.start()),
             live: startLive(ref),
             noAgent: noAgent,
+            focusNode: noAgent == null ? _action : null,
           ),
           if (_expanded) ...<Widget>[
             SizedBox(height: tokens.spacing.x5),
@@ -187,6 +241,7 @@ class _Summary extends StatelessWidget {
     required this.onStart,
     required this.live,
     required this.noAgent,
+    this.focusNode,
   });
 
   final StartProposal proposal;
@@ -202,6 +257,9 @@ class _Summary extends StatelessWidget {
   /// then off and quiet, the way into the setup above is the primary
   /// action, and the sentence is the hover label and tooltip of "Start".
   final String? noAgent;
+
+  /// The focus of "Start", when it is the action of the screen.
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -254,7 +312,7 @@ class _Summary extends StatelessWidget {
                             ? HButtonVariant.secondary
                             : HButtonVariant.primary,
                         size: HButtonSize.md,
-                        autofocus: noAgent == null,
+                        focusNode: focusNode,
                         // Eingefroren (#149): kein Start ohne Hintergrunddienst.
                         onPressed: state.canStart && live && noAgent == null
                             ? onStart
@@ -348,11 +406,13 @@ class _NoAgent extends StatelessWidget {
     required this.proposal,
     required this.findings,
     required this.sentence,
+    required this.focusNode,
   });
 
   final StartProposal proposal;
   final List<Diagnostic> findings;
   final String sentence;
+  final FocusNode focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -388,7 +448,7 @@ class _NoAgent extends StatelessWidget {
                   : l10n.firstStartSetUpAgent,
               primary: true,
               size: HButtonSize.md,
-              autofocus: true,
+              focusNode: focusNode,
             ),
           ],
         ),

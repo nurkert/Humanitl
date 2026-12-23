@@ -264,6 +264,9 @@ class _ReleaseValveState extends State<ReleaseValve> {
         enabled: widget.enabled,
         label: widget.label,
         value: widget.semanticsValue,
+        // Eine Bedienungshilfe drückt wie die Taste (GitHub #325): Sie hält
+        // nicht und sendet nie an einem offenen Fund vorbei (HUM-206).
+        onTap: widget.enabled ? widget.onActivate : null,
         // Ein Finger auf der Hälfte ist ein Druck, auch während das Halten
         // noch läuft: ohne das bliebe die Fläche beim Halten auf der
         // Hover-Stufe, und der Schritt in den Druck wäre null (HUM-272).

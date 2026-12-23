@@ -81,6 +81,7 @@ class HCheckbox extends StatelessWidget {
       checked: value,
       enabled: enabled,
       label: label,
+      onTap: enabled ? () => onChanged(!value) : null,
       excludeSemantics: true,
       child: HControl(
         enabled: enabled,

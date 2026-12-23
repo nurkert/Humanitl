@@ -184,6 +184,74 @@ void main() {
     }
   });
 
+  // GitHub #325. Mutation proof: `ready` for the terminal and the unknown form
+  // in `_overlay`.
+  test(
+    'Ready never stands at an agent without a sign-in, whatever its form',
+    () {
+      for (final AgentLoginFlow flow in AgentLoginFlow.values) {
+        for (final (bool server, bool key) in <(bool, bool)>[
+          (false, false),
+          (true, false),
+          (false, true),
+        ]) {
+          final OnboardingAgent agent = _session(<OnboardingAgentState>[
+            _agent(
+              'a',
+              presence: AgentPresence.depot,
+              flow: flow,
+              usesModelServer: server,
+              usesStoredKey: key,
+            ),
+          ]).view.agents.single;
+          expect(
+            agent.progress,
+            server || key
+                ? OnboardingAgentProgress.ready
+                : switch (flow) {
+                    AgentLoginFlow.apiKey => OnboardingAgentProgress.signingIn,
+                    AgentLoginFlow.pastedCode || AgentLoginFlow.deviceCode =>
+                      OnboardingAgentProgress.installed,
+                    AgentLoginFlow.terminalPrompt || AgentLoginFlow.unknown =>
+                      OnboardingAgentProgress.signsInAtStart,
+                  },
+            reason: '$flow, server $server, key $key',
+          );
+          expect(
+            agent.signInSpared,
+            server
+                ? OnboardingSignInSpared.modelServer
+                : key
+                ? OnboardingSignInSpared.storedKey
+                : null,
+            reason: '$flow, server $server, key $key',
+          );
+        }
+      }
+    },
+  );
+
+  // Mutation proof: null for the installation of this computer.
+  test('an agent of this computer is ready, and says that Humanitl cannot see '
+      'its sign-in', () {
+    for (final (bool server, OnboardingSignInSpared why)
+        in <(bool, OnboardingSignInSpared)>[
+          (false, OnboardingSignInSpared.onThisComputer),
+          (true, OnboardingSignInSpared.modelServer),
+        ]) {
+      final OnboardingAgent agent = _session(<OnboardingAgentState>[
+        _agent(
+          'a',
+          presence: AgentPresence.host,
+          flow: AgentLoginFlow.apiKey,
+          usesModelServer: server,
+        ),
+      ]).view.agents.single;
+      expect(agent.progress, OnboardingAgentProgress.ready);
+      expect(agent.signInSpared, why);
+    }
+  });
+
   test('without a server and a key each waits for its sign-in', () {
     final OnboardingSession session = _session(<OnboardingAgentState>[
       for (final MapEntry<String, AgentLoginFlow> entry in _signIns.entries)
@@ -316,9 +384,11 @@ void main() {
     // Auch ein offenes „Erneut versuchen" startet für ihn nichts mehr.
     expect(nextRun(skipped), isNull);
 
-    // Läuft ein anderer gewählter Agent noch, bleibt der Bildschirm zu.
+    // Läuft ein anderer gewählter Agent noch, geht es weiter, ohne der
+    // nächste Schritt zu sein (GitHub #325).
     final OnboardingSession other = _session(agents)
         .copyWith(skipped: <String>{'a'});
-    expect(other.view.canLeaveInstall, isFalse);
+    expect(other.view.canLeaveInstall, isTrue);
+    expect(other.view.installSettled, isFalse);
   });
 }

@@ -276,6 +276,7 @@ class _RowSurfaceState extends State<_RowSurface> {
       button: true,
       selected: selected,
       label: widget.semanticsLabel,
+      onTap: widget.onTap,
       excludeSemantics: true,
       child: FocusableActionDetector(
         focusNode: widget.focusNode,

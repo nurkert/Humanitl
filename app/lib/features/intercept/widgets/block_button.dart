@@ -145,6 +145,8 @@ class _BlockButtonState extends State<BlockButton> {
             enabled: widget.enabled,
             label: widget.label,
             value: widget.semanticsValue,
+            // An accessibility tool presses like a key (GitHub #325).
+            onTap: widget.enabled ? widget.onBlock : null,
             child: HoldToConfirm(
               key: const Key('intercept-block-hold'),
               duration: HMotion.holdToBlock,

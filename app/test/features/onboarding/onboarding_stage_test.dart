@@ -12,7 +12,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' show CheckedState;
 
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -390,6 +390,125 @@ void main() {
       await tester.pump();
       expect(more, findsNothing);
       expect(fade, findsNothing);
+    });
+
+    // Mutation proof: without `_edgeOf` the first line below is cut.
+    testWidgets('cuts no line above "More below" at any offset', (
+      WidgetTester tester,
+    ) async {
+      final Finder fade = _key('onboarding-more-fade');
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      int seen = 0;
+      for (final (Size size, OnboardingView view, double scale)
+          in <(Size, OnboardingView, double)>[
+            (_popup, readyUpdatesPicture, 1),
+            (_window, readyUpdatesPicture, 1),
+            (_popup, installSignInCode, 1),
+            (_popup, readyUpdatesPicture, 2),
+            (_window, readyUpdatesPicture, 2),
+            (_popup, installSignInCode, 2),
+          ]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await _show(tester, _flow(view), size: size);
+        await tester.pump();
+        final ScrollPosition position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: _key('onboarding-content'),
+                    matching: find.byWidgetPredicate(
+                      (Widget w) =>
+                          w is Scrollable &&
+                          w.axisDirection == AxisDirection.down,
+                    ),
+                  )
+                  .first,
+            )
+            .position;
+        for (double at = 0; at < position.maxScrollExtent; at += 7) {
+          position.jumpTo(at);
+          await tester.pump();
+          await tester.pump();
+          if (fade.evaluate().isEmpty) {
+            continue;
+          }
+          final Finder solid = find.descendant(
+            of: fade,
+            matching: find.byType(ColoredBox),
+          );
+          final double edge = solid.evaluate().isEmpty
+              ? tester.getRect(fade).bottom
+              : tester.getRect(solid).top;
+          for (final RenderParagraph text
+              in tester.renderObjectList<RenderParagraph>(
+                find.descendant(
+                  of: _key('onboarding-column'),
+                  matching: find.byType(RichText),
+                ),
+              )) {
+            final double top = text.localToGlobal(Offset.zero).dy;
+            for (final TextBox line in text.getBoxesForSelection(
+              TextSelection(
+                baseOffset: 0,
+                extentOffset: text.text.toPlainText().length,
+              ),
+            )) {
+              seen++;
+              expect(
+                top + line.top < edge - 1 && top + line.bottom > edge + 1,
+                isFalse,
+                reason: '${text.text.toPlainText()} at $at in $size, x$scale',
+              );
+            }
+          }
+        }
+      }
+      expect(seen, greaterThan(100));
+    });
+
+    // Mutation proof: a step of 80 % of the view jumps over hidden lines.
+    testWidgets('"More below" goes on with what it hid', (
+      WidgetTester tester,
+    ) async {
+      final Finder more = _key('onboarding-more-below');
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      int pressed = 0;
+      for (final double scale in <double>[1, 2]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await _show(tester, _flow(readyUpdatesPicture), size: _popup);
+        await tester.pump();
+        final Finder view = find.descendant(
+          of: _key('onboarding-content'),
+          matching: find.byType(SingleChildScrollView),
+        );
+        while (more.evaluate().isNotEmpty) {
+          final Rect fade = tester.getRect(_key('onboarding-more-fade'));
+          final double edge = tester.getRect(view).bottom;
+          final Finder solid = find.descendant(
+            of: _key('onboarding-more-fade'),
+            matching: find.byType(ColoredBox),
+          );
+          final double from = solid.evaluate().isEmpty
+              ? fade.bottom
+              : tester.getRect(solid).top;
+          final ScrollPosition position = Scrollable.of(
+            tester.element(_key('onboarding-ready-settings')),
+          ).position;
+          final double before = position.pixels;
+          await tester.tap(more);
+          await tester.pumpAndSettle();
+          pressed++;
+          final double moved = position.pixels - before;
+          expect(moved, greaterThan(0));
+          // Was an der Kante begann, steht jetzt unter der oberen.
+          expect(
+            from - moved,
+            greaterThan(tester.getRect(view).top),
+            reason: 'x$scale, the edge was at $from of $edge',
+          );
+        }
+      }
+      expect(pressed, greaterThan(1));
     });
 
     testWidgets('a pasted code survives a change of the layout', (
@@ -1009,16 +1128,18 @@ void main() {
     WidgetTester tester,
   ) async {
     final Finder line = _key('onboarding-install-meanwhile');
+    await _show(tester, _flow(installNothingReady));
+    expect(tester.widget<Text>(line).data, startsWith('If you continue now, '));
     await _show(tester, _flow(installRunning));
     expect(
       tester.widget<Text>(line).data,
       'If you continue now, Codex keeps installing in the background. The '
       'agents still waiting follow as long as Humanitl is open.',
     );
+    // Was auf einen Klick wartet, folgt nicht von selbst (GitHub #325).
     for (final OnboardingView view in <OnboardingView>[
       installAllReady,
-      // „Weiter" geht noch nicht.
-      installNothingReady,
+      installHeld,
     ]) {
       await _show(tester, _flow(view));
       expect(line, findsNothing);

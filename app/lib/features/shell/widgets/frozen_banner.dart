@@ -5,8 +5,9 @@
 /// Anfragen auf dem Schirm hat, verlöre sonst den Bildschirm und erführe
 /// nicht, was mit dem Agenten passiert ist (`docs/UX.md` 4.2, Fall 4).
 ///
-/// Das Banner trägt die drei Dinge, die dieser Fall verlangt: den Grund aus
-/// dem `Diagnostic`, die Folge für den Agenten und **eine** Aktion, „Erneut
+/// Das Banner trägt die drei Dinge, die dieser Fall verlangt: die Folge für
+/// den Agenten, den Grund aus dem `Diagnostic` hinter „Details" (GitHub #325)
+/// und **eine** Aktion, „Erneut
 /// verbinden". Kein Schließen: Der Zustand geht nicht weg, weil jemand das
 /// Banner wegklickt, und ein Banner, das man schließen kann, ließe einen
 /// stehengebliebenen Bildschirm ohne Erklärung zurück.
@@ -22,6 +23,7 @@ library;
 import 'package:flutter/widgets.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ui/details_disclosure.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 
@@ -108,15 +110,14 @@ class FrozenBanner extends StatelessWidget {
                       key: const Key('shell-frozen-consequence'),
                       style: tokens.typography.ui12.tinted(tokens.colors.fg1),
                     ),
+                    // Der Satz des Transports liegt hinter „Details" (GitHub
+                    // #325): Auf der Fläche steht nur, was die Person angeht.
                     if (!settling && diagnostic.why.isNotEmpty)
-                      Text(
-                        untranslatedSentence(l10n, diagnostic.why),
-                        key: const Key('shell-frozen-why'),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: tokens.typography.mono12.tinted(
-                          tokens.colors.fg1,
-                        ),
+                      DetailsDisclosure(
+                        keyPrefix: 'shell-frozen',
+                        lines: <String>[
+                          untranslatedSentence(l10n, diagnostic.why),
+                        ],
                       ),
                   ],
                 ),

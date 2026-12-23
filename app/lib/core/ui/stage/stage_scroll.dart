@@ -1,11 +1,13 @@
 /// The scrolling part of a first-run screen (GitHub #274). Where more
-/// content waits below the edge, it fades out there and a small button says
-/// so on a strip of its own, where it covers nothing; content that fits
-/// shows neither.
+/// content waits below the edge, it ends there after a whole line and a small
+/// button says so on a strip of its own, where it covers nothing; content that
+/// fits shows neither.
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../l10n/l10n.dart';
@@ -37,6 +39,14 @@ class _OnboardingScrollState extends State<StageScroll> {
   /// The height of the strip under the content.
   double _strip = 0;
 
+  final GlobalKey _port = GlobalKey();
+
+  /// What the edge above the strip hides, from the bottom of the view: the
+  /// part of a line that would stand there cut in half (GitHub #325), and the
+  /// free room above it, in which the content fades.
+  ({double hidden, double fade}) _edge = (hidden: 0, fade: 0);
+  bool _measuring = false;
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -55,19 +65,49 @@ class _OnboardingScrollState extends State<StageScroll> {
         _below = below;
       });
     }
+    _measureSoon();
     return false;
   }
 
-  /// One view further, less a little for orientation.
+  void _measureSoon() {
+    if (_measuring) {
+      return;
+    }
+    _measuring = true;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      _measuring = false;
+      final RenderObject? port = _port.currentContext?.findRenderObject();
+      if (!mounted || !_below || port is! RenderBox) {
+        return;
+      }
+      final HTokens tokens = HTheme.of(context);
+      final ({double hidden, double fade}) edge = _edgeOf(
+        port,
+        single: MediaQuery.textScalerOf(context).scale(2 * tokens.sizes.hitMin),
+        fade: tokens.spacing.x4,
+      );
+      if (edge != _edge) {
+        setState(() => _edge = edge);
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// One view further: what the edge hides now stands at the top then, under a
+  /// little of what was read, for orientation.
   void _further() {
+    final HTokens tokens = HTheme.of(context);
     final ScrollPosition position = _scroll.position;
-    final double to = (position.pixels + position.viewportDimension * 0.8)
-        .clamp(0, position.maxScrollExtent);
+    final double shown = position.viewportDimension - _edge.hidden;
+    final double step = math.max(shown - tokens.spacing.x8, shown / 2);
+    final double to = (position.pixels + step).clamp(
+      0,
+      position.maxScrollExtent,
+    );
     if (HReducedMotion.of(context)) {
       position.jumpTo(to);
       return;
     }
-    final HTokens tokens = HTheme.of(context);
     unawaited(
       position.animateTo(
         to,
@@ -86,6 +126,7 @@ class _OnboardingScrollState extends State<StageScroll> {
         2 * tokens.spacing.x1 +
         2 +
         2 * tokens.spacing.x1;
+    _measureSoon();
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (ScrollMetricsNotification n) =>
           n.depth == 0 && _read(n.metrics),
@@ -99,6 +140,7 @@ class _OnboardingScrollState extends State<StageScroll> {
                 fit: StackFit.expand,
                 children: <Widget>[
                   SingleChildScrollView(
+                    key: _port,
                     controller: _scroll,
                     child: widget.child,
                   ),
@@ -116,8 +158,8 @@ class _OnboardingScrollState extends State<StageScroll> {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      height: tokens.spacing.x4,
-                      child: const _Fade(down: true),
+                      height: _edge.hidden + _edge.fade,
+                      child: _Fade(down: true, solid: _edge.hidden),
                     ),
                 ],
               ),
@@ -135,25 +177,114 @@ class _OnboardingScrollState extends State<StageScroll> {
   }
 }
 
+/// Where the content of [port] ends so that nothing is cut in half: what
+/// stands across the bottom edge is hidden from its top on. A line of text
+/// counts, and so does a box up to [single] high, such as a button or a field;
+/// a card may be cut. The content fades above that over at most [fade], never
+/// over what still shows.
+({double hidden, double fade}) _edgeOf(
+  RenderBox port, {
+  required double single,
+  required double fade,
+}) {
+  final List<({double top, double bottom})> lines =
+      <({double top, double bottom})>[];
+  final List<({double top, double bottom})> boxes =
+      <({double top, double bottom})>[];
+  ({double top, double bottom}) at(RenderBox box, double top, double bottom) {
+    final double y = box.localToGlobal(Offset.zero, ancestor: port).dy;
+    return (top: y + top, bottom: y + bottom);
+  }
+
+  void visit(RenderObject node) {
+    if (node is RenderOffstage && node.offstage) {
+      return;
+    }
+    if (node is RenderParagraph) {
+      final TextSelection all = TextSelection(
+        baseOffset: 0,
+        extentOffset: node.text.toPlainText().length,
+      );
+      for (final TextBox line in node.getBoxesForSelection(all)) {
+        lines.add(at(node, line.top, line.bottom));
+      }
+    } else if ((node is RenderDecoratedBox ||
+            node is RenderCustomPaint ||
+            node is RenderEditable) &&
+        node is RenderBox &&
+        node.size.height <= single) {
+      boxes.add(at(node, 0, node.size.height));
+    }
+    node.visitChildren(visit);
+  }
+
+  port.visitChildren(visit);
+  final double height = port.size.height;
+  double above(List<({double top, double bottom})> whole) {
+    double edge = height;
+    for (bool moved = true; moved;) {
+      moved = false;
+      for (final (:double top, :double bottom) in whole) {
+        if (top < edge - 0.5 && bottom > edge + 0.5) {
+          edge = top;
+          moved = true;
+        }
+      }
+    }
+    return edge;
+  }
+
+  final List<({double top, double bottom})> whole =
+      <({double top, double bottom})>[...lines, ...boxes];
+  double edge = above(whole);
+  if (edge < height / 2) {
+    // Bei großer Schrift verdeckte das zu viel: Dann darf ein Knopf
+    // angeschnitten sein, eine Zeile nie.
+    edge = above(lines);
+  }
+  double free = fade;
+  for (final (top: _, :double bottom) in whole) {
+    if (bottom <= edge + 0.5) {
+      free = math.min(free, math.max(0, edge - bottom));
+    }
+  }
+  return (hidden: height - edge, fade: free);
+}
+
 /// The surface of the pane, coming in towards the edge.
 class _Fade extends StatelessWidget {
-  const _Fade({required this.down});
+  const _Fade({required this.down, this.solid = 0});
 
   final bool down;
+
+  /// How much at the edge it covers whole.
+  final double solid;
 
   @override
   Widget build(BuildContext context) {
     final Color ground = HTheme.of(context).colors.bg0;
-    return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: down ? Alignment.topCenter : Alignment.bottomCenter,
-            end: down ? Alignment.bottomCenter : Alignment.topCenter,
-            colors: <Color>[ground.withValues(alpha: 0), ground],
-          ),
+    final Widget fade = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: down ? Alignment.topCenter : Alignment.bottomCenter,
+          end: down ? Alignment.bottomCenter : Alignment.topCenter,
+          colors: <Color>[ground.withValues(alpha: 0), ground],
         ),
       ),
+    );
+    return IgnorePointer(
+      child: solid == 0
+          ? fade
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Expanded(child: fade),
+                ColoredBox(
+                  color: ground,
+                  child: SizedBox(height: solid),
+                ),
+              ],
+            ),
     );
   }
 }

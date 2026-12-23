@@ -52,6 +52,93 @@ bool anyRunGoing(
       !except.contains(agent.agent) && (agent.maintenance?.running ?? false),
 );
 
+/// The agent whose run goes, or null; the ones in [except] do not count, as
+/// in [anyRunGoing].
+String? runningAgent(
+  OnboardingStatus status, {
+  Set<String> except = const <String>{},
+}) => status.agents
+    .where(
+      (OnboardingAgentState agent) =>
+          !except.contains(agent.agent) &&
+          (agent.maintenance?.running ?? false),
+    )
+    .firstOrNull
+    ?.agent;
+
+/// The run the app waits for, and whether somebody stopped it (GitHub #325).
+/// The one rule for every place that starts runs one after another, the
+/// install screen, the ready screen and the queue behind the flow: after a
+/// cancel nothing further starts until a click.
+class AwaitedRun {
+  String? _agent;
+
+  /// The sandbox of the run, once an answer showed it.
+  String? _run;
+
+  /// The run the answer showed for [_agent] when its new one was sent. Until
+  /// an answer shows another one, it is about the old run.
+  String? _replaced;
+
+  /// Waits for the run that goes in [status], if any.
+  void follow(
+    OnboardingStatus status, {
+    Set<String> except = const <String>{},
+  }) {
+    _agent = runningAgent(status, except: except);
+    _run = _idIn(status);
+    _replaced = null;
+  }
+
+  /// Waits for the new run of [agent] that is sent now; [status] is the last
+  /// answer before it. An answer to the start that gets lost changes nothing:
+  /// the run may go.
+  void expect(String agent, OnboardingStatus status) {
+    _agent = agent;
+    _run = null;
+    _replaced = _idIn(status);
+  }
+
+  /// Waits for nothing: the start was refused, or a click starts over.
+  void clear() => _agent = _run = _replaced = null;
+
+  /// Whether [fresh] shows that somebody stopped the run: it was cancelled,
+  /// or another one of the same agent took its place that the app did not
+  /// start. From then on this waits for what goes in [fresh].
+  ///
+  /// A run of an agent in [except] is not one the app waits for: it cancels
+  /// that one itself ("Sign in later", "Sign in again").
+  bool stoppedIn(
+    OnboardingStatus fresh, {
+    Set<String> except = const <String>{},
+  }) {
+    final String? agent = _agent;
+    if (agent == null || except.contains(agent)) {
+      follow(fresh, except: except);
+      return false;
+    }
+    final String? id = _idIn(fresh);
+    final bool old = id != null && id == _replaced;
+    if (old && runningAgent(fresh, except: except) == null) {
+      // Die Antwort zeigt noch den Lauf davor; der neue kommt erst.
+      return false;
+    }
+    final String? run = _run;
+    final bool cancelled =
+        !old && runOf(fresh, agent)?.state == AgentRunState.cancelled;
+    follow(fresh, except: except);
+    return cancelled || (run != null && id != null && id != run);
+  }
+
+  String? _idIn(OnboardingStatus status) {
+    final String? agent = _agent;
+    final String id = agent == null
+        ? ''
+        : runOf(status, agent)?.sandboxId ?? '';
+    return id.isEmpty ? null : id;
+  }
+}
+
 /// The run to start next on the install screen, or null: while a run goes,
 /// on every other screen, and when nothing is left to start. The ready
 /// screen goes on with the installs still waiting and starts no sign-in,
@@ -162,6 +249,7 @@ Set<String> interruptedIn(OnboardingSession session, OnboardingStatus status) {
 List<String> installsLeft(OnboardingSession session) => <String>[
   for (final OnboardingAgent agent in session.view.chosenAgents)
     if (agent.willInstall &&
+        !agent.held &&
         agent.progress != OnboardingAgentProgress.failed &&
         !session.started.contains(
           runKey((agent: agent.id, kind: AgentsOpKind.install)),

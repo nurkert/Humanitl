@@ -2,6 +2,7 @@
 // Trefferflächen, Fokusring und die Ablehnung eines zu kurzen Drucks.
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart' hide Flow;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/ui/focus_ring.dart';
@@ -58,7 +59,45 @@ ReleaseValve valve({
   previewHold: previewHold,
 );
 
+void _press(WidgetTester tester, String label) =>
+    tester.semantics.performAction(
+      find.semantics.byPredicate((SemanticsNode node) => node.label == label),
+      SemanticsAction.tap,
+    );
+
 void main() {
+  // Mutation proof: `onAllow` instead of `onActivate` in the semantics sends
+  // past an open finding (GitHub #325).
+  testWidgets('an accessibility tool presses Allow and Block like a key', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    final List<String> log = <String>[];
+    await pumpControl(
+      tester,
+      valve(
+        holdRequired: true,
+        onAllow: () => log.add('allow'),
+        onAllowRemembered: () => log.add('remember'),
+        onActivate: () => log.add('key'),
+      ),
+    );
+    _press(tester, 'Allow');
+    expect(log, <String>['key']);
+    await pumpControl(
+      tester,
+      BlockButton(
+        label: 'Block',
+        shortcutHint: 'B',
+        semanticsValue: '',
+        onBlock: () => log.add('block'),
+      ),
+    );
+    _press(tester, 'Block');
+    expect(log, <String>['key', 'block']);
+    semantics.dispose();
+  });
+
   testWidgets('a finger on the valve paints the press, not the hover', (
     WidgetTester tester,
   ) async {

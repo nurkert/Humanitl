@@ -98,7 +98,7 @@ void expectReconnecting() {
   expect(find.byKey(const Key('shell-reconnecting-title')), findsOneWidget);
   expect(find.text('Reconnecting to the background service'), findsOneWidget);
   expect(find.byKey(const Key('shell-frozen-title')), findsNothing);
-  expect(find.byKey(const Key('shell-frozen-why')), findsNothing);
+  expect(find.byKey(const Key('shell-frozen-details-toggle')), findsNothing);
   expect(find.byKey(const Key('shell-frozen-reconnect')), findsNothing);
   expect(find.byKey(const Key('setup-daemon-reconnecting')), findsOneWidget);
   expect(cardWith(DiagnosticCodes.daemonUnreachable), findsNothing);
@@ -109,7 +109,7 @@ void expectReconnecting() {
 /// Das Bild des Fehlschlags: Banner mit Grund und Knopf, Zeile mit Befund.
 void expectFailure(String code) {
   expect(find.byKey(const Key('shell-frozen-title')), findsOneWidget);
-  expect(find.byKey(const Key('shell-frozen-why')), findsOneWidget);
+  expect(find.byKey(const Key('shell-frozen-details-toggle')), findsOneWidget);
   expect(find.byKey(const Key('shell-frozen-reconnect')), findsOneWidget);
   expect(find.byKey(const Key('shell-reconnecting-title')), findsNothing);
   expect(find.byKey(const Key('setup-daemon-reconnecting')), findsNothing);

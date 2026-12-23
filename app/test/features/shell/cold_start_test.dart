@@ -485,6 +485,29 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    // Gegenprobe: Ohne `overviewShownProvider` am Banner spricht es vom
+    // Startfenster, das hier noch nicht steht (GitHub #325).
+    testWidgets('a service lost over the overview: the banner speaks of the '
+        'setup', (WidgetTester tester) async {
+      final (_Machine client, _, _) = await _open(
+        tester,
+        fresh: false,
+        finished: true,
+        machine: (_Machine m) => m.doctorReport = fakeDoctorFailing(),
+      );
+      await _tap(tester, 'setup-service-start');
+      await _pass(tester, overviewLinger);
+      expect(find.byType(SetupOverview), findsOneWidget);
+      client.runs = false;
+      ProviderScope.containerOf(tester.element(find.byType(SetupOverview)))
+          .read(connectionStateProvider.notifier)
+          .retry();
+      await _pass(tester, const Duration(seconds: 6));
+      expect(find.byType(SetupOverview), findsOneWidget);
+      expect(find.text(_en.onboardingFrozenConsequence), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     // Gegenprobe: Ohne `foldDiagnostic: failure == null` stehen zwei da.
     testWidgets('a failed start says so, with one "Details" for all of it', (
       WidgetTester tester,

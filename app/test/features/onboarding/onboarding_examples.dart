@@ -74,6 +74,7 @@ OnboardingAgent agent(
   bool skipped = false,
   bool interrupted = false,
   bool held = false,
+  OnboardingSignInSpared? signInSpared,
   List<String> versionCheckHosts = const <String>[],
   List<String> updateHosts = const <String>[],
 }) => OnboardingAgent(
@@ -113,6 +114,7 @@ OnboardingAgent agent(
   skipped: skipped,
   interrupted: interrupted,
   held: held,
+  signInSpared: signInSpared,
   versionCheckHosts: versionCheckHosts,
   updateHosts: updateHosts,
 );
@@ -389,7 +391,8 @@ final OnboardingView installAllReady = _install(<OnboardingAgent>[
   _ready('pi'),
 ]);
 
-/// Screen 4 before anything is ready: "Continue" stays off.
+/// Screen 4 before anything is ready: "Continue" is on and not yet the next
+/// thing to do.
 final OnboardingView installNothingReady = _install(<OnboardingAgent>[
   agent(
     'claude',
@@ -422,6 +425,50 @@ final OnboardingView readyPutOff = _view(
       'codex',
       selected: true,
       progress: OnboardingAgentProgress.signInLater,
+    ),
+  ],
+);
+
+/// Screen 5 after a cancel in a terminal (GitHub #325): the rest waits for a
+/// click.
+final OnboardingView readyHeld = _view(OnboardingStep.ready, <OnboardingAgent>[
+  _ready('claude'),
+  agent(
+    'codex',
+    selected: true,
+    progress: OnboardingAgentProgress.failed,
+    interrupted: true,
+  ),
+  agent('pi', selected: true, held: true),
+]);
+
+/// The ready screen with every reason why no sign-in was asked for (GitHub
+/// #320, #325).
+final OnboardingView readySignIns = _view(
+  OnboardingStep.ready,
+  <OnboardingAgent>[
+    agent(
+      'claude',
+      selected: true,
+      progress: OnboardingAgentProgress.ready,
+      signInSpared: OnboardingSignInSpared.onThisComputer,
+    ),
+    agent(
+      'codex',
+      selected: true,
+      progress: OnboardingAgentProgress.ready,
+      signInSpared: OnboardingSignInSpared.modelServer,
+    ),
+    agent(
+      'antigravity',
+      selected: true,
+      progress: OnboardingAgentProgress.ready,
+      signInSpared: OnboardingSignInSpared.storedKey,
+    ),
+    agent(
+      'pi',
+      selected: true,
+      progress: OnboardingAgentProgress.signsInAtStart,
     ),
   ],
 );

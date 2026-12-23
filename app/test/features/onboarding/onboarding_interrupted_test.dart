@@ -112,7 +112,7 @@ void main() {
       final SlowFake fake = SlowFake();
       await pumpFlow(tester, fake);
       await toInstall(tester);
-      await fake.agents(const AgentsOp.cancel('alpha'));
+      fake.loseAgentRuns();
       await letPass(tester, _second * 3);
       expect(rowState(tester, 'alpha'), enTexts.onboardingRowInterrupted);
       expect(fake.runs, <String>['install:alpha', 'install:beta']);
@@ -129,7 +129,7 @@ void main() {
       await _alphaSignsIn(tester, fake);
       fake.loseAgentRuns();
       await letPass(tester, _second * 6);
-      expect(rowState(tester, 'alpha'), enTexts.onboardingRowSignInEnded);
+      expect(rowState(tester, 'alpha'), enTexts.onboardingRowInterrupted);
       expect(find.text(enTexts.onboardingSignInInterrupted), findsOneWidget);
       expect(fake.runs, hasLength(2));
       await tapOn(tester, keyOf('onboarding-install-alpha-sign-in-again'));
@@ -355,7 +355,7 @@ void main() {
         rowState(tester, 'alpha'),
         later
             ? enTexts.onboardingRowSignInLater
-            : enTexts.onboardingRowSignInEnded,
+            : enTexts.onboardingRowInterrupted,
       );
       await _end(tester);
     });

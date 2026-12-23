@@ -87,7 +87,9 @@ class HSheet extends StatelessWidget {
         // Nichts Schwebendes legt sich über ein Blatt (HUM-300).
         child: HTheme.host(
           context,
-          HKeepClear(child: HLayerScope(child: _panel(context))),
+          HKeepClear(
+            child: HLayerScope(coversWork: false, child: _panel(context)),
+          ),
         ),
       ),
     );

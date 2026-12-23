@@ -314,8 +314,11 @@ void main() {
     expect(find.byKey(const Key('shell-frozen-title')), findsOneWidget);
     expect(find.byKey(const Key('shell-frozen-consequence')), findsOneWidget);
     expect(find.text('Reconnect'), findsOneWidget);
-    // Und der Grund steht dort, nicht nur ein Zustand.
-    expect(find.byKey(const Key('shell-frozen-why')), findsOneWidget);
+    // Und der Grund steht dort, hinter „Details" (GitHub #325).
+    expect(find.byKey(const Key('shell-frozen-details')), findsNothing);
+    await tester.tap(find.byKey(const Key('shell-frozen-details-toggle')));
+    await tester.pump();
+    expect(find.byKey(const Key('shell-frozen-details')), findsOneWidget);
   });
 
   /// Ein Bruch nimmt der Shell nichts weg, was in ihr steht.

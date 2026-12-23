@@ -247,6 +247,7 @@ class HSegment<T> extends StatelessWidget {
       selected: selected,
       enabled: enabled,
       label: option.semanticsLabel ?? option.label,
+      onTap: enabled ? () => onSelect(option.value) : null,
       excludeSemantics: true,
       child: HControl(
         enabled: enabled,

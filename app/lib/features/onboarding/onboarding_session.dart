@@ -160,7 +160,8 @@ final class OnboardingSession {
   final Set<String> interrupted;
 
   /// The agents nothing is started for until a click: every one of a walk
-  /// that opening the app took up beside a running install (GitHub #274).
+  /// that opening the app took up beside a running install (GitHub #274),
+  /// or whose run somebody cancelled outside the flow (GitHub #325).
   final Set<String> held;
 
   /// Why the background service refused the last step, or the last read of
@@ -329,8 +330,9 @@ final class OnboardingSession {
     // Das Programm auf diesem Rechner braucht hier nichts: Installation und
     // Anmeldung geschehen dort. Ein gespeicherter Schlüssel ist die Anmeldung
     // eines Agenten, der einen nimmt; „Später" stellt die Anmeldung zurück.
-    // Wer sich im Terminal anmeldet oder keine Form erklärt, tut das beim
-    // ersten Start: Installiert ist er bereit.
+    // Wer sich im Terminal anmeldet oder keine Form erklärt, tut das in der
+    // ersten Sitzung: Hier bleibt nichts zu tun, und die Zeile sagt es so,
+    // statt ihn bereit zu nennen (GitHub #325).
     final Diagnostic? refused = failures[id];
     final OnboardingHandOver? handOver = handOvers[id];
     // Ein Anmeldelauf endete ohne gespeicherte Anmeldung, auch abgebrochen
@@ -361,13 +363,13 @@ final class OnboardingSession {
       // wird gerade gestartet.
       OnboardingAgentProgress.failed when retry.contains(id) =>
         OnboardingAgentProgress.waiting,
-      OnboardingAgentProgress.installed
-          when flow == AgentLoginFlow.terminalPrompt ||
-              flow == AgentLoginFlow.unknown =>
-        OnboardingAgentProgress.ready,
       OnboardingAgentProgress.signingIn || OnboardingAgentProgress.installed
           when keyStored.contains(id) =>
         OnboardingAgentProgress.ready,
+      OnboardingAgentProgress.installed
+          when flow == AgentLoginFlow.terminalPrompt ||
+              flow == AgentLoginFlow.unknown =>
+        OnboardingAgentProgress.signsInAtStart,
       OnboardingAgentProgress.signingIn || OnboardingAgentProgress.installed
           when later.contains(id) =>
         OnboardingAgentProgress.signInLater,
@@ -448,6 +450,17 @@ final class OnboardingSession {
       interrupted:
           gone && progress == OnboardingAgentProgress.failed && refused == null,
       held: waitsForClick,
+      signInSpared: progress != OnboardingAgentProgress.ready || answer == null
+          ? null
+          : answer.signedIn || keyStored.contains(id)
+          ? null
+          : answer.usesModelServer
+          ? OnboardingSignInSpared.modelServer
+          : answer.usesStoredKey
+          ? OnboardingSignInSpared.storedKey
+          : onHost
+          ? OnboardingSignInSpared.onThisComputer
+          : null,
       versionCheckHosts: agent.versionCheckHosts,
       updateHosts: agent.updateHosts,
     );

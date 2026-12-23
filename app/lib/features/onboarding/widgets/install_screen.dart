@@ -66,14 +66,15 @@ class InstallScreen extends StatelessWidget {
         : null;
     final List<OnboardingAgent> rows = view.installRows;
     // Genau ein gelber Knopf: die nächste Handlung (GitHub #274).
-    final String? due = _due(rows, canContinue: next != null);
-    // Nach dem Öffnen der App startet nur ein Klick mehr als den Lauf, der
-    // schon geht.
-    final VoidCallback? goOn =
-        rows.any((OnboardingAgent agent) => !agent.skipped && agent.held)
-        ? callbacks.onContinueInstalling
-        : null;
-    final bool goOnIsNext = goOn != null && due == null && next == null;
+    final bool settled = view.installSettled && next != null;
+    final String? due = _due(rows, canContinue: settled);
+    // Nach dem Öffnen der App und nach einem Abbruch anderswo startet nur
+    // ein Klick mehr als den Lauf, der schon geht.
+    final String? goOnLabel = heldActionLabel(l10n, rows);
+    final VoidCallback? goOn = goOnLabel == null
+        ? null
+        : callbacks.onContinueInstalling;
+    final bool goOnIsNext = goOn != null && due == null && !settled;
     return StageFrame(
       heading: StageHeading(
         title: l10n.onboardingInstallTitle,
@@ -84,13 +85,15 @@ class InstallScreen extends StatelessWidget {
           ? null
           : goOnIsNext
           ? goOn
-          : next,
+          : settled
+          ? next
+          : null,
       onBack: callbacks.onBack,
       footer: StageActions(
         onBack: callbacks.onBack,
         primary: HButton(
           key: const Key('onboarding-primary'),
-          variant: _variant(due == null && !goOnIsNext),
+          variant: _variant(settled && due == null),
           size: HButtonSize.md,
           onPressed: next,
           child: Text(l10n.onboardingContinue),
@@ -119,12 +122,13 @@ class InstallScreen extends StatelessWidget {
                       callbacks: callbacks,
                       busy: view.busy,
                       due: agent.id == due,
+                      heldBy: agent.held ? goOnLabel : null,
                     ),
                   ],
                 ],
               ),
             ),
-            if (goOn != null)
+            if (goOnLabel != null)
               Padding(
                 padding: EdgeInsets.only(top: tokens.spacing.x4),
                 child: StageRingOnEdge(
@@ -134,7 +138,7 @@ class InstallScreen extends StatelessWidget {
                       key: const Key('onboarding-install-go-on'),
                       variant: _variant(goOnIsNext),
                       onPressed: goOn,
-                      child: Text(l10n.onboardingContinueInstalling),
+                      child: Text(goOnLabel),
                     ),
                   ),
                 ),
@@ -169,7 +173,7 @@ String? _meanwhile(AppLocalizations l10n, List<OnboardingAgent> rows) {
     if (agent.progress == OnboardingAgentProgress.installing) {
       running ??= agent.name;
     }
-    waiting |= agent.progress == OnboardingAgentProgress.waiting;
+    waiting |= !agent.held && agent.progress == OnboardingAgentProgress.waiting;
   }
   return switch ((running, waiting)) {
     (final String name, true) => l10n.onboardingInstallMeanwhileBoth(name),
@@ -211,11 +215,15 @@ class _ProgressRow extends StatelessWidget {
     required this.callbacks,
     this.busy = false,
     this.due = false,
+    this.heldBy,
     super.key,
   });
 
   final OnboardingAgent agent;
   final OnboardingCallbacks callbacks;
+
+  /// The word on the button this row waits for, or null.
+  final String? heldBy;
 
   /// Whether this row holds the next action of the screen.
   final bool due;
@@ -280,6 +288,7 @@ class _ProgressRow extends StatelessWidget {
                     skipped: skipped,
                     installed: agent.installed,
                     interrupted: agent.interrupted,
+                    signInEnd: agent.signInEnd,
                     failure: agent.failure,
                   ),
                   key: ValueKey<String>('$prefix-state'),
@@ -293,6 +302,22 @@ class _ProgressRow extends StatelessWidget {
               ),
             ],
           ),
+          if (heldBy case final String button when !skipped)
+            _Indented(
+              child: Text(
+                l10n.onboardingRowHeld(button),
+                key: ValueKey<String>('$prefix-held'),
+                style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+              ),
+            ),
+          if (agentSignInNote(l10n, agent) case final String note)
+            _Indented(
+              child: Text(
+                note,
+                key: ValueKey<String>('$prefix-sign-in-note'),
+                style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+              ),
+            ),
           if (!skipped && progress == OnboardingAgentProgress.installing)
             _Indented(
               child: _Installing(prefix: prefix, agent: agent),

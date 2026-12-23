@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
+import 'package:humanitl/core/ipc/connection.dart';
 import 'package:humanitl/core/ipc/fake_daemon_client.dart';
 import 'package:humanitl/core/time/now.dart';
 import 'package:humanitl/core/ui/h_diagnostic_card.dart';
@@ -40,6 +41,30 @@ FakeDaemonClient _client() => FakeDaemonClient()
       hasChoice: true,
     ),
   ];
+
+/// Lehnt jeden Start ab, aber erst mit [answer].
+class _SlowRefusal extends FakeDaemonClient {
+  final Completer<void> answer = Completer<void>();
+
+  @override
+  Stream<SandboxUpdate> startSandbox({
+    String? profile,
+    WorkMode? workMode,
+    SandboxMode? sandboxMode,
+    String? backend,
+    String? workDir,
+    String? projectId,
+  }) async* {
+    await answer.future;
+    yield const SandboxUpdate.diagnostic(
+      Diagnostic(
+        code: 'SANDBOX_001',
+        severity: Severity.error,
+        why: 'no sandbox',
+      ),
+    );
+  }
+}
 
 Future<void> _pump(
   WidgetTester tester,
@@ -87,6 +112,17 @@ HSegment<String> _segment(WidgetTester tester, String field, String label) =>
       ),
     );
 
+class _Link extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void set({required bool live}) => state = live;
+}
+
+final NotifierProvider<_Link, bool> _link = NotifierProvider<_Link, bool>(
+  _Link.new,
+);
+
 bool _startEnabled(WidgetTester tester) =>
     tester
         .widget<HButton>(find.byKey(const Key('first-start-start')))
@@ -132,6 +168,262 @@ void main() {
       path: '/home/dev/fresh',
     );
     expect(next.known, isTrue);
+  });
+
+  // Mutation proof: without `_focus` in `initState` the focus lands on
+  // `window-close`, and `Enter` closes the window (GitHub #325).
+  testWidgets('after the folder is chosen the focus stands on the new screen, '
+      'never on the button that closes the window', (
+    WidgetTester tester,
+  ) async {
+    bool on(String key) =>
+        Focus.maybeOf(
+          tester.element(
+            find
+                .descendant(
+                  of: find.byKey(Key(key)),
+                  matching: find.byType(Text),
+                )
+                .first,
+          ),
+        )?.hasFocus ??
+        false;
+    final FakeDaemonClient client = _client();
+    await _pump(tester, client);
+    final FocusNode close = Focus.of(
+      tester.element(
+        find
+            .descendant(
+              of: find.byKey(const Key('window-close')),
+              matching: find.byType(HGlyphIcon),
+            )
+            .first,
+      ),
+    );
+    close.requestFocus();
+    await tester.pump();
+    expect(close.hasFocus, isTrue);
+    Focus.of(
+      tester.element(
+        find.descendant(
+          of: find.byKey(const Key('start-new-project')),
+          matching: find.byType(Text),
+        ),
+      ),
+    ).requestFocus();
+    await tester.pump();
+    final Completer<void> gate = Completer<void>();
+    client.proposalHold = gate;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await _settle(tester);
+    expect(on('first-start-cancel'), isTrue);
+    gate.complete();
+    await _settle(tester);
+    expect(on('first-start-start'), isTrue);
+    expect(close.hasFocus, isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  group('the focus never falls on the button that closes the window', () {
+    FocusNode nodeOf(WidgetTester tester, String key, Type inside) => Focus.of(
+      tester.element(
+        find
+            .descendant(of: find.byKey(Key(key)), matching: find.byType(inside))
+            .first,
+      ),
+    );
+
+    /// „Schließen" hatte den Fokus zuletzt, dann „Neues Projekt" und `Enter`.
+    Future<FocusNode> open(
+      WidgetTester tester,
+      FakeDaemonClient client, {
+      String folder = '/home/dev/fresh',
+    }) async {
+      await _pump(tester, client, folder: folder);
+      final FocusNode close = nodeOf(tester, 'window-close', HGlyphIcon);
+      close.requestFocus();
+      await tester.pump();
+      expect(close.hasFocus, isTrue);
+      nodeOf(tester, 'start-new-project', Text).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      return close;
+    }
+
+    // Mutation proof: without `_keepFocus` once the button is on again the
+    // page keeps the focus.
+    testWidgets('a known folder whose start is refused', (
+      WidgetTester tester,
+    ) async {
+      final _SlowRefusal client = _SlowRefusal()..projects = _client().projects;
+      final FocusNode close = await open(
+        tester,
+        client,
+        folder: '/home/dev/api',
+      );
+      // Solange der Start läuft, ist der Knopf aus.
+      expect(close.hasFocus, isFalse);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'start-projects-page',
+      );
+      client.answer.complete();
+      await _settle(tester);
+      expect(find.byKey(const Key('start-projects')), findsOneWidget);
+      expect(find.byKey(const Key('start-diagnostic-SANDBOX_001')), findsOne);
+      expect(close.hasFocus, isFalse);
+      expect(nodeOf(tester, 'start-new-project', Text).hasFocus, isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('Cancel', (WidgetTester tester) async {
+      final FocusNode close = await open(tester, _client());
+      nodeOf(tester, 'first-start-cancel', Text).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      expect(find.byKey(const Key('start-projects')), findsOneWidget);
+      expect(close.hasFocus, isFalse);
+      expect(nodeOf(tester, 'start-new-project', Text).hasFocus, isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('Start, refused by the background service', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient client = _client()
+        ..sandboxStartFailure = const Diagnostic(
+          code: 'SANDBOX_001',
+          severity: Severity.error,
+          why: 'no sandbox',
+        );
+      final FocusNode close = await open(tester, client);
+      expect(nodeOf(tester, 'first-start-start', Text).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      expect(client.savedChoices, hasLength(1));
+      expect(find.byKey(const Key('start-projects')), findsOneWidget);
+      expect(close.hasFocus, isFalse);
+      expect(nodeOf(tester, 'start-new-project', Text).hasFocus, isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('Set up, and back', (WidgetTester tester) async {
+      final FocusNode close = await open(tester, _client());
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(StartScreen)),
+      );
+      container
+          .read(firstStartProvider.notifier)
+          .show(freshPath, freshProposal());
+      await _settle(tester);
+      nodeOf(tester, 'agent-setup-link-opencode', Text).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await _settle(tester);
+      expect(find.byKey(const Key('agent-setup')), findsOneWidget);
+      expect(close.hasFocus, isFalse);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'start-projects-page',
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    // Mutation proof: without listening to the connection "Cancel" keeps it.
+    testWidgets('without a connection it waits on Cancel, and goes on to the '
+        'action once it is back', (WidgetTester tester) async {
+      await pumpApp(
+        tester,
+        client: _client(),
+        startWindow: true,
+        overrides: [
+          nowProvider.overrideWith(() => FixedNow(_now)),
+          linkLiveProvider.overrideWith((Ref ref) => ref.watch(_link)),
+        ],
+      );
+      await _settle(tester);
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(StartScreen)),
+      );
+      container.read(_link.notifier).set(live: false);
+      container
+          .read(firstStartProvider.notifier)
+          .show(freshPath, freshProposal());
+      await _settle(tester);
+      expect(nodeOf(tester, 'first-start-cancel', Text).hasFocus, isTrue);
+      container.read(_link.notifier).set(live: true);
+      await _settle(tester);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'first-start-action',
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    // Mutation proof: without `canRequestFocus` in `_focusMoved` the focus
+    // lands on "Close".
+    testWidgets('a button that stays and only goes off', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, _client());
+      final FocusNode close = nodeOf(tester, 'window-close', HGlyphIcon);
+      final FocusNode other = FocusNode(debugLabel: 'other');
+      final ValueNotifier<bool> on = ValueNotifier<bool>(true);
+      addTearDown(other.dispose);
+      addTearDown(on.dispose);
+      final OverlayEntry entry = OverlayEntry(
+        builder: (BuildContext context) => Align(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: on,
+            builder: (BuildContext context, bool on, Widget? _) => HButton(
+              focusNode: other,
+              onPressed: on ? () {} : null,
+              child: const Text('other'),
+            ),
+          ),
+        ),
+      );
+      Overlay.of(tester.element(find.byType(StartScreen))).insert(entry);
+      await tester.pump();
+      close.requestFocus();
+      await tester.pump();
+      other.requestFocus();
+      await tester.pump();
+      expect(other.hasPrimaryFocus, isTrue);
+      on.value = false;
+      await _settle(tester);
+      expect(other.context?.mounted, isTrue);
+      expect(close.hasFocus, isFalse);
+      entry.remove();
+      entry.dispose();
+      await tester.pump();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    // Mutation proof: without `_focusMoved` the focus lands on "Close".
+    testWidgets('any other control that goes away', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, _client());
+      final FocusNode close = nodeOf(tester, 'window-close', HGlyphIcon);
+      final FocusNode other = FocusNode(debugLabel: 'other');
+      addTearDown(other.dispose);
+      final OverlayEntry entry = OverlayEntry(
+        builder: (BuildContext context) =>
+            Focus(focusNode: other, child: const SizedBox()),
+      );
+      Overlay.of(tester.element(find.byType(StartScreen))).insert(entry);
+      await tester.pump();
+      close.requestFocus();
+      await tester.pump();
+      other.requestFocus();
+      await tester.pump();
+      expect(other.hasPrimaryFocus, isTrue);
+      entry.remove();
+      entry.dispose();
+      await tester.pump();
+      await tester.pump();
+      expect(close.hasFocus, isFalse);
+      // Wer hingeht, bekommt ihn weiter.
+      close.requestFocus();
+      await tester.pump();
+      expect(close.hasFocus, isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
   });
 
   testWidgets('a folder the register knows starts without the screen and '
