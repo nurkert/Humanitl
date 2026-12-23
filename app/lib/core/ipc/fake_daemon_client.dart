@@ -1476,6 +1476,9 @@ class FakeDaemonClient
   /// einen Controller stehen laesst.
   int get openTerminals => _terminals.length;
 
+  /// The code an agent that ended before somebody looked ended with.
+  int agentExitCode = 0;
+
   @override
   Stream<TerminalFrame> terminal(Stream<TerminalCommand> input) {
     _check();
@@ -1570,6 +1573,11 @@ class FakeDaemonClient
               ),
             ),
           );
+        // Wie der Daemon: Wer nach dem Ende des Agenten kommt, sieht dessen
+        // Rücklauf und den Code, mit dem er endete.
+        if (sandbox.agentExited) {
+          out.add(TerminalExit(agentExitCode));
+        }
         return;
       }
       switch (command) {
@@ -2692,7 +2700,8 @@ class FakeDaemonClient
   List<SettingsChoice>? agentChoices;
 
   /// The ids `agent.adapter` takes: the choices of the catalog, as the
-  /// daemon checks them against its registry (HUM-274, GitHub #198).
+  /// daemon checks them against its registry (HUM-274, GitHub #198), and the
+  /// agents a test puts into [agentsStatus], which the same registry names.
   List<String> get _agentIds {
     if (agentChoices case final List<SettingsChoice> choices) {
       return <String>[
@@ -2709,6 +2718,7 @@ class FakeDaemonClient
           for (final Object? choice in entry['choices']! as List<Object?>)
             if (choice case final Map<String, Object?> pair)
               pair['value']! as String,
+          for (final AgentDepot agent in agentsStatus.agents) agent.agent,
         ];
       }
     }

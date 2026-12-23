@@ -355,7 +355,7 @@ The first screen is not the empty queue but the question whether anyone answers 
 1. **The background service does not answer yet.** Splash, full-screen, after the thresholds from 2.11: below `HMotion.waitVisible` nothing, after that visible and standing for at least `HMotion.waitMinVisible`. No spinner, no progress bar for something whose duration nobody knows. A splash that flashes up on a quick start is worse than no splash.
 2. **The background service is missing at start-up.** On a new computer this is the welcome of the first-run flow, on every other the setup overview (4.10). Both say in one plain line that the click sets up the background service and starts it, and starting it is the only filled button. Behind "Details" stands the command the click runs, ready to copy, and in the overview also code and path.
 <!-- lang: de -->
-3. **The background service is running, but no session.** The queue does not say the agent is working without a network — nobody is working. It names the next event the human triggers: en "Once a session runs, every request the agent makes appears here.", de "Sobald eine Session läuft, erscheint hier jede Anfrage des Agenten." The only action is en "Start session" / de "Session starten", and it is filled because the screen is empty (3.1).
+3. **The background service is running, but no session.** The queue does not say the agent is working without a network — nobody is working. It names the next event the human triggers: en "Once a session runs, every request the agent makes appears here.", de "Sobald eine Session läuft, erscheint hier jede Anfrage des Agenten." The only action is en "Start session" / de "Session starten", and it is filled because the screen is empty (3.1). While a session stands, also after its agent ended, the queue says en "The session runs" / de "Die Session läuft" and leads to the terminal (#344).
 <!-- /lang -->
 4. **The connection breaks while the queue is running.** The shell stays. The setup screen replaces it only on a cold start, never in the middle of work — whoever has twelve waiting requests on the screen would otherwise lose the screen and not learn what has happened to the agent. Instead: the queue is marked as a frozen snapshot (timestamp in the header, all countdowns stop, all decision keys still), above it a banner with the consequence for the agent, the one action en "Reconnect" / de "Erneut verbinden", and the reason behind "Details" (#325), because the words of the transport help only whoever looks for the cause.
 
@@ -490,6 +490,8 @@ Setup is a short onboarding and not a list of cards (HUM-287). The owner picked 
 **Nothing needs scrolling.** At 1280×800 the open step, its action and the lines under it stand above the status bar in the owner's state of 2026-10-23 (key refused, no folder). The screen still scrolls at text scale 2.
 
 **Where the app opens.** Since HUM-537 the app opens the start window (4.13) whenever a background service answers and no session view is open, also when `sandbox.work_dir` is set and when a session already runs; it never opens the view of a session without a project. Without a background service it opens the welcome or the setup overview, as described above. Inside a session view, Setup opens once when the first settled answer has a step that blocks the start or one that is still being asked (`SetupState.needsSetup`), and Decisions otherwise; the client keeps no "first start" flag of its own. A model server nobody asked to contact does not block, so an ordinary session opens the queue.
+
+**A start shows the agent (#344).** After "Start", from the start window as from Setup, the Sandbox page opens with the terminal of the agent and the keyboard in it: an agent that asks for its sign-in is seen asking. Setup does not open itself over it. The start proposes the agent chosen in the first run: when that run ends through the person's choice, the first chosen agent that is ready becomes `agent.adapter`; the app and `humanitl setup` write it once. With none ready it is the first one installed whose sign-in is missing, as soon as no install of a chosen agent runs or waits any more, also after "Open folder" while the app stays open; one whose install failed is never written. A set `agent.adapter` stays, and so does a set `agent.command`, which counts as a choice too. "Skip" writes nothing, and opening the flow again changes nothing.
 
 **Checked by** `app/test/features/setup/setup_onboarding_test.dart`, `app/test/features/shell/cold_start_test.dart` and the goldens `setup_firstrun`, `setup_partial`, `setup_ready_*`, `setup_window_*` and `setup_cold_*`.
 
@@ -646,7 +648,8 @@ hover (`enter_goes_to_the_terminal_only_once_the_focus_moved`).
 ``Ctrl+` `` gives the keyboard to the terminal that is shown and changes
 nothing in the layout. With no terminal on the screen and a running agent it
 lets the terminal float (HUM-300) and gives the floating terminal the
-keyboard; without an agent it does nothing. It asks by the physical key
+keyboard; after the agent ended it shows the Sandbox page with its last
+output, and without a session it does nothing. It asks by the physical key
 left of `1`, because on many layouts the backquote is a dead key or lies
 behind `AltGr`; on a German keyboard the chord is `Strg+^`. It is one more
 exception in the terminal and takes the way of the others through
@@ -654,6 +657,18 @@ exception in the terminal and takes the way of the others through
 above the work keeps the focus against the shortcut too; a text field does
 not, because the shortcut asks deliberately. The palette lists it while a
 terminal is shown.
+
+**What waits stands above the terminal (#344).** While requests wait, the row
+above the terminal names how many and the next one, and "Decide" shows it in
+the queue, also from the whole window. It is the list of the queue, not a
+second count. The row keeps its height and the sentence about untrusted output
+stays in it, so nothing moves in the terminal; only the path is shortened. The
+floating window shows it in a line of its own.
+
+**An agent that ended keeps its terminal (#344).** While its session stands,
+the pane and the whole window show the last output and, under it, the exit code
+with "Start again", which starts a session in the same project. An empty
+terminal never stands for an agent that ended.
 
 **The terminal floats as a picture in the picture (HUM-300).** While an
 agent runs, `Ctrl+Shift+P` or the button left of the full-window button in

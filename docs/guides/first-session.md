@@ -102,7 +102,8 @@ as `.env` and `.git/config`; the Sandbox screen lists them under "Mounts".
 
 With four green rows, press "Start agent". The background service builds the sandbox,
 starts OpenCode inside it, measures the three isolation guarantees, and the app
-switches to "Decisions" (`Ctrl+1`). If the start fails, the app stays on the
+shows its terminal on the "Sandbox" page. When a request waits, the row above the terminal says so,
+and "Decide" there or `Ctrl+1` opens "Decisions". If the start fails, the app stays on the
 setup screen and the row carries the finding, so you see why.
 
 The header now shows "Decisions ON", the number of requests that wait for a decision, and in the

@@ -338,7 +338,13 @@ class StartLaunchNotifier extends Notifier<StartLaunch> {
       state = const StartLaunch();
       ref
           .read(sessionViewProvider.notifier)
-          .attach(SessionView(projectPath: path, projectId: projectId));
+          .attach(
+            SessionView(
+              projectPath: path,
+              projectId: projectId,
+              openTerminal: true,
+            ),
+          );
       return;
     }
     // Ein Befund, den ein Schritt der Einrichtung löst, führt in diesen

@@ -19,6 +19,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart' show Provider;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:xterm2/core.dart';
@@ -26,7 +27,7 @@ import 'package:xterm2/core.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/daemon_client.dart';
-import '../../../core/ipc/flow_events.dart';
+import '../../../core/text/shown_request.dart';
 
 part 'terminal_provider.g.dart';
 
@@ -44,15 +45,6 @@ void _refuseClipboardStore(String selector, String text) {}
 /// An OSC 52 read of the agent: refused, so no answer goes back up and the
 /// agent learns nothing of the clipboard (HUM-313).
 String? _refuseClipboardQuery(String selector) => null;
-
-/// How many flows the strip remembers by their request line.
-///
-/// A held flow is announced twice -- `received` carries the request, `held`
-/// carries only the id -- so the strip has to keep the first to say anything
-/// about the second. Sixty-four is far more than can be held at once
-/// (`limits.hold_max_flows`) and small enough that a long session does not
-/// turn this into a second history.
-const int heldNoticeMemory = 64;
 
 /// Die erste Wartezeit, bevor ein abgerissener Terminal-Strom neu verbunden
 /// wird, oder null für nie (HUM-058, Zeile 19). Sie verdoppelt sich bis
@@ -555,17 +547,19 @@ class _TerminalSink implements Sink<String> {
   void close() {}
 }
 
-/// What the agent is waiting for, for the strip above the terminal.
+/// What waits for a decision, for the row above the terminal.
+@immutable
 class TerminalNotice {
-  /// A notice about one held flow.
+  /// A notice about [count] held flows, the next of them [flowId].
   const TerminalNotice({
     required this.flowId,
     required this.method,
     required this.host,
     required this.path,
+    this.count = 1,
   });
 
-  /// The flow that waits.
+  /// The flow decided next: the one whose time ends first.
   final FlowId flowId;
 
   /// Its method.
@@ -574,67 +568,53 @@ class TerminalNotice {
   /// Its host.
   final String host;
 
-  /// Its path, as it came from the wire.
+  /// Its path, as a list shows it.
   final String path;
+
+  /// How many flows wait, this one included.
+  final int count;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TerminalNotice &&
+      other.flowId == flowId &&
+      other.method == method &&
+      other.host == host &&
+      other.path == path &&
+      other.count == count;
+
+  @override
+  int get hashCode => Object.hash(flowId, method, host, path, count);
 }
 
-/// The newest held flow, or null when nothing waits.
+/// The held flows, or null when nothing waits.
 ///
-/// The strip is the acceptance criterion of HUM-042 and the line in the byte
+/// The row is the acceptance criterion of HUM-042 and the line in the byte
 /// stream is not: a full-screen TUI redraws with absolute addressing, so a
 /// `\r\n[humanitl] …\r\n` in the same stream lands wherever the cursor
 /// happens to be and is gone with the next frame.
+///
+/// The shell feeds it from the list the queue shows (GitHub #344): no
+/// feature imports another one, and a second count of the events here missed
+/// what waited before the terminal opened, and went away with the newest
+/// request although others still waited.
 @Riverpod(keepAlive: true)
 class HeldNotice extends _$HeldNotice {
-  final Map<FlowId, TerminalNotice> _seen = <FlowId, TerminalNotice>{};
-
   @override
-  TerminalNotice? build() {
-    ref.listen(flowEventsProvider, (
-      AsyncValue<FlowEvent>? previous,
-      AsyncValue<FlowEvent> next,
-    ) {
-      final FlowEvent? event = next.value;
-      if (event != null) {
-        _apply(event);
-      }
-    });
-    return null;
-  }
+  TerminalNotice? build() => null;
 
-  void _apply(FlowEvent event) {
-    switch (event) {
-      case FlowEventReceived(flow: final Flow flow):
-        if (_seen.length >= heldNoticeMemory) {
-          _seen.remove(_seen.keys.first);
-        }
-        _seen[flow.id] = TerminalNotice(
-          flowId: flow.id,
-          method: flow.methodRaw.isEmpty
-              ? flow.method.name.toUpperCase()
-              : flow.methodRaw,
-          host: flow.host,
-          path: flow.path,
-        );
-      case FlowEventHeld(flowId: final FlowId id):
-        final TerminalNotice? notice = _seen[id];
-        if (notice != null) {
-          state = notice;
-        }
-      // A decision ends the wait, whoever made it. The strip goes away rather
-      // than turning into a log: what was decided stands in the history.
-      case FlowEventDecided(flowId: final FlowId id):
-        if (state?.flowId == id) {
-          state = null;
-        }
-        _seen.remove(id);
-      case FlowEventTimedOut(flowId: final FlowId id):
-        if (state?.flowId == id) {
-          state = null;
-        }
-        _seen.remove(id);
-      default:
-        break;
-    }
+  /// Takes the [held] flows, the next one to decide first. It is named as
+  /// the queue names it ([ShownRequest]): the agent wrote method and path.
+  void report(List<Flow> held) {
+    final Flow? next = held.firstOrNull;
+    state = next == null
+        ? null
+        : TerminalNotice(
+            flowId: next.id,
+            method: next.shownMethod,
+            host: next.hostOnOneLine,
+            path: next.shownPath,
+            count: held.length,
+          );
   }
 }

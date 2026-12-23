@@ -1,6 +1,6 @@
 ---
 source: reference/parity.md
-source-sha256: c250ea701e275e14fcd193011df01b3ad6c9a73683eee29ec13258ebec639e5f
+source-sha256: 34bf9397e1fcb7567b15dc3b9d25191a7b5e482abf9c5e6e83e33ac80e9ce868
 lang: en
 ---
 # Parity table
@@ -25,33 +25,42 @@ An RPC without a CLI row and without an exemption breaks the CI job
 
 | RPC | CLI | UI |
 |---|---|---|
+| `Humanitl.Agents` | `humanitl agents cancel`<br>`humanitl agents install`<br>`humanitl agents remove`<br>`humanitl agents source`<br>`humanitl agents status`<br>`humanitl agents update`<br>`humanitl go`<br>`humanitl setup` | `features/settings/categories/agents_category` |
 | `Humanitl.Audit` | `humanitl audit export`<br>`humanitl audit verify` | `features/audit/audit_screen` |
 | `Humanitl.Decide` | `humanitl flows decide` | `features/intercept/widgets/action_bar` |
 | `Humanitl.DiscoverLlm` | `humanitl llm discover` | `features/setup/widgets/llm_discover_sheet` |
 | `Humanitl.Doctor` | `humanitl doctor` | `features/setup/widgets/doctor_list` |
+| `Humanitl.Egress` | `humanitl egress auth remove`<br>`humanitl egress auth set`<br>`humanitl egress check`<br>`humanitl egress status` | missing |
 | `Humanitl.Exec` | `humanitl sandbox exec` | `features/sandbox/widgets/terminal_tabs` |
 | `Humanitl.GetBody` | `humanitl flows show --body` | `features/history/history_detail` |
-| `Humanitl.GetConfig` | Exemption | `features/settings/settings_panel` |
+| `Humanitl.GetConfig` | `humanitl config catalog`<br>`humanitl config catalog --project`<br>`humanitl settings`<br>`humanitl settings --project`<br>`humanitl setup` | `features/settings/settings_panel` |
 | `Humanitl.GetFlow` | `humanitl flows show` | `features/history/history_detail` |
 | `Humanitl.GetInfo` | `humanitl daemon status` | `features/shell/connection_gate` |
 | `Humanitl.GetSessionSummary` | `humanitl sessions summary` | missing |
+| `Humanitl.Intercept` | `humanitl intercept pause`<br>`humanitl intercept resume`<br>`humanitl intercept status` | `features/shell/widgets/intercept_pill` |
 | `Humanitl.ListFlows` | `humanitl flows list` | `features/history/history_screen` |
-| `Humanitl.LlmKey` | `humanitl llm key remove`<br>`humanitl llm key set`<br>`humanitl llm key status` | `features/settings/widgets/model_section` |
-| `Humanitl.LlmServers` | `humanitl llm server add`<br>`humanitl llm server ls`<br>`humanitl llm server rename`<br>`humanitl llm server rm`<br>`humanitl llm server use` | `features/settings/widgets/server_switcher` |
+| `Humanitl.LlmKey` | `humanitl go`<br>`humanitl llm key remove`<br>`humanitl llm key set`<br>`humanitl llm key status`<br>`humanitl setup` | `features/settings/widgets/servers/server_detail` |
+| `Humanitl.LlmServers` | `humanitl llm server add`<br>`humanitl llm server assign`<br>`humanitl llm server confirm`<br>`humanitl llm server edit`<br>`humanitl llm server ls`<br>`humanitl llm server rename`<br>`humanitl llm server rm`<br>`humanitl llm server unassign`<br>`humanitl llm server use` | `features/settings/categories/models_category` |
+| `Humanitl.Onboarding` | `humanitl go`<br>`humanitl setup`<br>`humanitl setup --again`<br>`humanitl setup --skip` | missing |
 | `Humanitl.ProbeLlm` | `humanitl llm test` | `features/setup/widgets/llm_check` |
+| `Humanitl.Projects` | `humanitl app`<br>`humanitl go`<br>`humanitl projects clean`<br>`humanitl projects forget`<br>`humanitl projects ls`<br>`humanitl projects proposal`<br>`humanitl projects show`<br>`humanitl settings --project` | missing |
 | `Humanitl.Rules` | `humanitl rules add`<br>`humanitl rules disable`<br>`humanitl rules dry-run`<br>`humanitl rules enable`<br>`humanitl rules list`<br>`humanitl rules reload`<br>`humanitl rules remove`<br>`humanitl rules reorder`<br>`humanitl rules test`<br>`humanitl rules update` | `features/rules/rules_screen` |
-| `Humanitl.Sandbox` | `humanitl run`<br>`humanitl run --disposable`<br>`humanitl sandbox apply`<br>`humanitl sandbox changes`<br>`humanitl sandbox discard` | `features/sandbox/sandbox_screen` |
-| `Humanitl.SetConfig` | Exemption | `core/ui/fix_control` |
+| `Humanitl.Sandbox` | `humanitl go`<br>`humanitl go --dir`<br>`humanitl go --disposable`<br>`humanitl go --kernel`<br>`humanitl go --ro`<br>`humanitl go --rw`<br>`humanitl run`<br>`humanitl run --direct`<br>`humanitl run --disposable`<br>`humanitl sandbox apply`<br>`humanitl sandbox changes`<br>`humanitl sandbox discard`<br>`humanitl sandbox plan` | `features/sandbox/sandbox_screen` |
+| `Humanitl.SandboxBackends` | `humanitl sandbox backends` | missing |
+| `Humanitl.Sessions` | `humanitl sessions`<br>`humanitl sessions watch` | `features/shell/widgets/status_chips` |
+| `Humanitl.SetConfig` | `humanitl settings`<br>`humanitl setup` | `core/ui/fix_control` |
 | `Humanitl.Subscribe` | `humanitl run --ask terminal` | `features/intercept/widgets/queue_pane` |
 | `Humanitl.Terminal` | `humanitl sandbox attach`<br>`humanitl sandbox attach --shell` | `features/sandbox/widgets/terminal_pane` |
+| `Humanitl.Update` | `humanitl update apply`<br>`humanitl update check` | `features/shell/widgets/update_notice` |
 
 ## UI gaps
 
+- `Humanitl.Egress`
 - `Humanitl.GetSessionSummary`
+- `Humanitl.Onboarding`
+- `Humanitl.Projects`
+- `Humanitl.SandboxBackends`
 
 ## Exemptions
 
-| RPC | Reason |
-|---|---|
-| `Humanitl.GetConfig` | The CLI reads and writes the configuration locally through the same loader as the daemon; the interface has used both RPCs since HUM-069, the command-line connection follows with HUM-170. |
-| `Humanitl.SetConfig` | The CLI reads and writes the configuration locally through the same loader as the daemon; the interface has used both RPCs since HUM-069, the command-line connection follows with HUM-170. |
+None. Every RPC has a subcommand.

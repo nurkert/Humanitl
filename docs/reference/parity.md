@@ -28,7 +28,7 @@ Eine RPC ohne CLI-Zeile und ohne Ausnahme bricht den CI-Job
 | `Humanitl.Egress` | `humanitl egress auth remove`<br>`humanitl egress auth set`<br>`humanitl egress check`<br>`humanitl egress status` | fehlt |
 | `Humanitl.Exec` | `humanitl sandbox exec` | `features/sandbox/widgets/terminal_tabs` |
 | `Humanitl.GetBody` | `humanitl flows show --body` | `features/history/history_detail` |
-| `Humanitl.GetConfig` | `humanitl config catalog`<br>`humanitl config catalog --project`<br>`humanitl settings`<br>`humanitl settings --project` | `features/settings/settings_panel` |
+| `Humanitl.GetConfig` | `humanitl config catalog`<br>`humanitl config catalog --project`<br>`humanitl settings`<br>`humanitl settings --project`<br>`humanitl setup` | `features/settings/settings_panel` |
 | `Humanitl.GetFlow` | `humanitl flows show` | `features/history/history_detail` |
 | `Humanitl.GetInfo` | `humanitl daemon status` | `features/shell/connection_gate` |
 | `Humanitl.GetSessionSummary` | `humanitl sessions summary` | fehlt |
@@ -43,7 +43,7 @@ Eine RPC ohne CLI-Zeile und ohne Ausnahme bricht den CI-Job
 | `Humanitl.Sandbox` | `humanitl go`<br>`humanitl go --dir`<br>`humanitl go --disposable`<br>`humanitl go --kernel`<br>`humanitl go --ro`<br>`humanitl go --rw`<br>`humanitl run`<br>`humanitl run --direct`<br>`humanitl run --disposable`<br>`humanitl sandbox apply`<br>`humanitl sandbox changes`<br>`humanitl sandbox discard`<br>`humanitl sandbox plan` | `features/sandbox/sandbox_screen` |
 | `Humanitl.SandboxBackends` | `humanitl sandbox backends` | fehlt |
 | `Humanitl.Sessions` | `humanitl sessions`<br>`humanitl sessions watch` | `features/shell/widgets/status_chips` |
-| `Humanitl.SetConfig` | `humanitl settings` | `core/ui/fix_control` |
+| `Humanitl.SetConfig` | `humanitl settings`<br>`humanitl setup` | `core/ui/fix_control` |
 | `Humanitl.Subscribe` | `humanitl run --ask terminal` | `features/intercept/widgets/queue_pane` |
 | `Humanitl.Terminal` | `humanitl sandbox attach`<br>`humanitl sandbox attach --shell` | `features/sandbox/widgets/terminal_pane` |
 | `Humanitl.Update` | `humanitl update apply`<br>`humanitl update check` | `features/shell/widgets/update_notice` |

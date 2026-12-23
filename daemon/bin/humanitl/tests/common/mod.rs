@@ -1165,6 +1165,22 @@ impl DaemonApi for SilentExport {
         &self,
         request: v1::GetConfigRequest,
     ) -> Result<v1::ConfigSnapshot, Diagnostic> {
+        if let Some(fake) = &self.setup {
+            let set = {
+                let mut state = setup::lock(fake);
+                state.calls.push("config.get".to_owned());
+                state.already_set()
+            };
+            for (key, value) in set {
+                self.inner
+                    .set_config(v1::SetConfigRequest {
+                        key: key.to_owned(),
+                        value: value.to_owned(),
+                        expected_server: String::new(),
+                    })
+                    .await?;
+            }
+        }
         self.inner.get_config(request).await
     }
     async fn projects(
@@ -1267,11 +1283,16 @@ impl DaemonApi for SilentExport {
         request: v1::SetConfigRequest,
     ) -> Result<v1::ConfigSnapshot, Diagnostic> {
         // GitHub #223: `humanitl setup` schreibt die Antwort auf die Frage
-        // nach Updates der Agenten; der Fake von `setup` hält es fest.
+        // nach Updates der Agenten, GitHub #344: und den gewählten Agenten als
+        // Vorgabe; der Fake von `setup` hält beides fest.
         if let Some(fake) = &self.setup {
-            setup::lock(fake)
+            let mut state = setup::lock(fake);
+            state
                 .calls
                 .push(format!("config.set {} {}", request.key, request.value));
+            if let Some(refused) = state.set_refusal() {
+                return Err(refused);
+            }
         }
         self.inner.set_config(request).await
     }

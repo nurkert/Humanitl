@@ -96,6 +96,7 @@ class AgentSetupPane extends ConsumerWidget {
             SessionView(
               projectPath: state.target.path,
               projectId: state.target.projectId,
+              openTerminal: true,
             ),
           ),
     );

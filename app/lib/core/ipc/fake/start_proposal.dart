@@ -7,10 +7,11 @@
 /// is not available without `egress.proxy`, and OpenCode lies neither on
 /// the host nor in the depot ([FakeStartProposal.proposalMissingAgents]).
 /// The default agent is resolved as the daemon resolves it (GitHub #200):
-/// the project choice, else the agent of the latest start in [projects],
-/// else the first agent installed, else the first agent. A partial choice moves the default of every
-/// field whose option pairs it carries; an empty value drops a key, as the
-/// daemon does. A lock of the company policy takes the locked keys out of
+/// the project choice, else `agent.adapter` of the configuration, else the
+/// agent of the latest start in [projects], else the first agent installed,
+/// else the first agent. A partial choice moves the default of every field
+/// whose option pairs it carries; an empty value drops a key, as the daemon
+/// does. A lock of the company policy takes the locked keys out of
 /// every pair and makes every other option unavailable.
 library;
 
@@ -54,6 +55,9 @@ mixin FakeStartProposal on FakeProjects {
 
   /// When set, `proposal` answers only once it completes.
   Completer<void>? proposalHold;
+
+  /// The configuration the fake answers `GetConfig` with.
+  ConfigValues get configValues;
 
   /// Whether the option "Own kernel" is available; false plays a system
   /// without `/dev/kvm` (GitHub #156).
@@ -231,11 +235,24 @@ mixin FakeStartProposal on FakeProjects {
   static Diagnostic _blocking(String code, String why) =>
       Diagnostic(code: code, severity: Severity.blocking, why: why);
 
-  /// The agent of the defaults when no level sets `agent.adapter`
-  /// (GitHub #200): the agent of the latest start, else the first agent
-  /// installed, with the rule as the origin; else the first agent of the
-  /// daemon's registry, the first option, with origin `default`.
+  /// The agent of the defaults when the project does not name one
+  /// (GitHub #200): the one the configuration sets, else the agent of the
+  /// latest start while it is installed, else the first agent installed,
+  /// with the rule as the origin; else the first agent of the daemon's registry, the first
+  /// option, with origin `default`.
   ProposalField _defaultAgent(ProposalField agent) {
+    final String set = configValues.agentAdapter;
+    if (configValues.isSet(FormKeys.agentAdapter) &&
+        agent.options.any((ProposalOption o) => o.value == set)) {
+      return ProposalField(
+        id: agent.id,
+        keys: agent.keys,
+        value: set,
+        origin: configValues.origins[FormKeys.agentAdapter]!,
+        lock: agent.lock,
+        options: agent.options,
+      );
+    }
     ProjectEntry? latest;
     for (final ProjectEntry entry in projects) {
       final DateTime? started = entry.lastStarted;
@@ -251,8 +268,7 @@ mixin FakeStartProposal on FakeProjects {
         if (option.available) option.value,
     ];
     final String? last = latest?.lastAgent;
-    final (String, String) picked =
-        last != null && agent.options.any((ProposalOption o) => o.value == last)
+    final (String, String) picked = last != null && installed.contains(last)
         ? (last, 'last_used')
         : installed.isEmpty
         ? (agent.options.isEmpty ? '' : agent.options.first.value, 'default')

@@ -2464,6 +2464,10 @@ fn setup_walks_every_step_with_two_agents() {
         1,
         "the answer went to SetConfig"
     );
+    // GitHub #344: Pi ist bereit, Claude kommt später; Pi wird die Vorgabe
+    // neuer Projekte, und die letzte Zeile nennt ihn.
+    assert_eq!(calls_of(&fake, "config.set agent.adapter pi"), 1);
+    assert!(said.contains("humanitl go pi"), "{said:?}");
     assert!(!said.contains("sk-stand-in-key-240"), "the key was shown");
     let state = common::setup_state(&fake);
     assert_eq!(

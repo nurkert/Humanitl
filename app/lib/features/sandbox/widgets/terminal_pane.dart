@@ -1,4 +1,4 @@
-/// The terminal of the agent, and the two strips above it (HUM-042).
+/// The terminal of the agent, and the row above it (HUM-042).
 ///
 /// This is where the work happens, and it is the one pane of this program
 /// whose content belongs to somebody else. Three things follow from that, and
@@ -8,10 +8,12 @@
 ///   a warning that appears only when something looks wrong is a warning
 ///   nobody reads. It stands above the terminal for as long as the terminal
 ///   does (`docs/THREAT-MODEL.md` K-09).
-/// * **The strip is outside the emulator.** When a request of the agent waits
-///   for a person, it says so here rather than only in the byte stream: a
-///   full-screen TUI redraws with absolute addressing and would paint over
-///   that line with its next frame.
+/// * **What waits is told outside the emulator.** When requests of the agent
+///   wait for a person, it says so here rather than only in the byte stream:
+///   a full-screen TUI redraws with absolute addressing and would paint over
+///   that line with its next frame. In the pane and over the whole window it
+///   stands in the row of the banner, whose height never changes, so the
+///   agent does not redraw when a request comes or goes (GitHub #344).
 /// * **No filter runs here.** The bytes arrive filtered from the daemon, and
 ///   the emulator gets no OSC handler of its own: the clipboard and the window
 ///   title of the human belong to the human (`docs/SECURITY.md` 3.3). The
@@ -33,6 +35,7 @@ import 'package:xterm2/core.dart';
 import 'package:xterm2/ui.dart';
 
 import '../../../core/domain/domain.dart';
+import '../../../core/ipc/flow_handoff.dart';
 import '../../../core/shortcuts/intents.dart';
 import '../../../core/shortcuts/shortcut_catalog.dart';
 import '../../../core/ui/h_notice_layer.dart';
@@ -45,8 +48,13 @@ import '../../../l10n/diagnostic_l10n.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../providers/terminal_provider.dart';
 
-/// The height of the two strips above the terminal.
+/// The least height of a strip above or below the terminal.
 const double terminalStripHeight = 24;
+
+/// The height of the row above the terminal: a button of 28 px with its
+/// focus ring. Fixed, so that the way to a waiting request appears without
+/// the terminal losing a line.
+const double terminalBannerHeight = HSize.hitMin + HSpace.x1;
 
 /// Whether the emulator of a terminal on the screen has the keyboard
 /// (HUM-300).
@@ -116,6 +124,9 @@ class TerminalPane extends ConsumerStatefulWidget {
     this.headerInset = EdgeInsets.zero,
     this.tabs,
     this.notices,
+    this.starting = false,
+    this.ended = false,
+    this.onStartAgain,
     super.key,
   });
 
@@ -140,6 +151,16 @@ class TerminalPane extends ConsumerStatefulWidget {
   /// stands: wrapping the emulator per notice would rebuild it on every
   /// arrival.
   final Widget? notices;
+
+  /// Whether a session starts and its terminal is on the way.
+  final bool starting;
+
+  /// Whether the agent of [sandboxId] ended: its last output stays, and the
+  /// line under it says so (GitHub #344).
+  final bool ended;
+
+  /// Starts a new session after the agent ended; null offers nothing.
+  final VoidCallback? onStartAgain;
 
   /// Whether the terminal takes the keyboard when it is mounted (HUM-298).
   ///
@@ -314,7 +335,9 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
       // A host that asked for the keyboard before any session ran -- the
       // whole window over the empty state -- gets it when the session
       // arrives; until then there was no emulator to give it to (HUM-298).
-      if (widget.focusOnMount && oldWidget.sandboxId.isEmpty) {
+      // The same after "Start again" beside an agent that ended.
+      if (widget.focusOnMount &&
+          (oldWidget.sandboxId.isEmpty || oldWidget.ended)) {
         _takeFocus();
       }
     }
@@ -538,7 +561,13 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
             running: false,
             inset: widget.headerInset,
           ),
-          Expanded(child: _Idle(text: l10n.sandboxTerminalIdle)),
+          Expanded(
+            child: _Idle(
+              text: widget.starting
+                  ? l10n.sandboxTerminalStarting
+                  : l10n.sandboxTerminalIdle,
+            ),
+          ),
         ],
       );
     }
@@ -565,16 +594,16 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
         _Banner(
           text: l10n.sandboxTerminalUntrustedBanner,
           floating: widget.floating,
-          running: true,
+          running: !widget.ended,
           inset: widget.headerInset,
+          // Das schwebende Fenster ist schmal und trägt den Satz der
+          // Kopfzeile; dort steht das Wartende in einer eigenen Zeile.
+          notice: widget.floating ? null : notice,
         ),
-        if (notice != null)
-          _HeldStrip(
-            text: l10n.sandboxTerminalHeldNotice(
-              notice.method,
-              notice.host,
-              notice.path,
-            ),
+        if (notice != null && widget.floating)
+          ColoredBox(
+            color: HColorDerivation.tint(tokens.state.held),
+            child: _Held(notice: notice, fill: true),
           ),
         ?widget.tabs,
         if (_strip(l10n, session) case final Widget strip) strip,
@@ -597,11 +626,20 @@ class _TerminalPaneState extends ConsumerState<TerminalPane> {
             text: widget.shellId.isEmpty
                 ? l10n.sandboxTerminalExited(code)
                 : l10n.sandboxTerminalShellExited(code),
+            onStartAgain: widget.ended ? widget.onStartAgain : null,
           )
         else if (session.phase == TerminalPhase.detached)
           _ExitStrip(
             text: _endText(l10n, session),
             stripKey: const Key('sandbox-terminal-detached'),
+            onStartAgain: widget.ended ? widget.onStartAgain : null,
+          )
+        else if (widget.ended)
+          // Der Agent endete, und seinen Code kennt dieses Fenster nicht, oder
+          // noch nicht: Leer und ohne Wort bleibt das Terminal nie.
+          _ExitStrip(
+            text: l10n.sandboxTerminalEnded,
+            onStartAgain: widget.onStartAgain,
           ),
       ],
     );
@@ -892,9 +930,13 @@ class _Banner extends StatelessWidget {
     required this.floating,
     required this.running,
     required this.inset,
+    this.notice,
   });
 
   final String text;
+
+  /// What waits for a decision, or null.
+  final TerminalNotice? notice;
 
   /// The room left on the sides (`TerminalPane.headerInset`).
   final EdgeInsets inset;
@@ -908,8 +950,13 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final HTokens tokens = HTheme.of(context);
+    final Widget sentence = Text(
+      text,
+      style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+    );
+    final TerminalNotice? held = notice;
     return Container(
-      constraints: const BoxConstraints(minHeight: terminalStripHeight),
+      constraints: const BoxConstraints(minHeight: terminalBannerHeight),
       color: tokens.colors.bg2,
       padding: EdgeInsets.only(
         left: tokens.spacing.x2 + inset.left,
@@ -918,10 +965,40 @@ class _Banner extends StatelessWidget {
       child: Row(
         children: <Widget>[
           Expanded(
-            child: Text(
-              text,
-              style: tokens.typography.ui12.tinted(tokens.colors.fg1),
-            ),
+            child: held == null
+                ? sentence
+                // Der Satz bleibt ganz: Er nimmt, was er braucht, und bricht
+                // im schmalen Fenster in zwei Zeilen, die die Kopfzeile fasst.
+                // Was wartet, bekommt den Rest und kürzt nur seinen Pfad.
+                : LayoutBuilder(
+                    builder:
+                        (BuildContext context, BoxConstraints constraints) =>
+                            Row(
+                              children: <Widget>[
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth:
+                                        constraints.maxWidth *
+                                        _sentenceShareBesideHeld,
+                                  ),
+                                  child: sentence,
+                                ),
+                                SizedBox(width: tokens.spacing.x3),
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: ColoredBox(
+                                      color: HColorDerivation.tint(
+                                        tokens.state.held,
+                                      ),
+                                      child: _Held(notice: held),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: tokens.spacing.x1),
+                              ],
+                            ),
+                  ),
           ),
           if (!floating) FloatButton(running: running),
           const FullWindowButton(),
@@ -1008,34 +1085,74 @@ class FullWindowButton extends ConsumerWidget {
   }
 }
 
-/// What the agent is waiting for.
-class _HeldStrip extends StatelessWidget {
-  const _HeldStrip({required this.text});
+/// The most the sentence of the banner takes beside a waiting request.
+const double _sentenceShareBesideHeld = 0.55;
 
-  final String text;
+/// What waits for a decision, and the way to it (GitHub #344).
+class _Held extends ConsumerWidget {
+  const _Held({required this.notice, this.fill = false});
+
+  final TerminalNotice notice;
+
+  /// Whether the button stands at the right end of the row.
+  final bool fill;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final HTokens tokens = HTheme.of(context);
-    return Container(
-      key: const Key('sandbox-terminal-held'),
-      constraints: const BoxConstraints(minHeight: terminalStripHeight),
-      color: HColorDerivation.tint(tokens.state.held),
-      padding: EdgeInsets.symmetric(horizontal: tokens.spacing.x2),
-      alignment: Alignment.centerLeft,
-      child: Row(
-        children: <Widget>[
-          HStateGlyph(state: HFlowState.held, size: 14),
-          SizedBox(width: tokens.spacing.x2),
-          Expanded(
-            child: Text(
-              text,
-              style: tokens.typography.ui12.tinted(tokens.stateText.held),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final String count = l10n.sandboxTerminalHeldCount(notice.count);
+    // Eine Zeile, die von hinten kürzt: zuerst der Pfad, die Zahl zuletzt.
+    // Wer mit einem Vorleser im Terminal arbeitet, hört, dass etwas wartet.
+    final Widget words = Semantics(
+      liveRegion: true,
+      child: Text.rich(
+        TextSpan(
+          children: <InlineSpan>[
+            TextSpan(
+              text: count,
+              style: tokens.typography.ui12.semibold.tinted(
+                tokens.stateText.held,
+              ),
             ),
-          ),
-        ],
+            const TextSpan(text: '  '),
+            TextSpan(
+              text: l10n.sandboxTerminalHeldNotice(
+                notice.method,
+                notice.host,
+                notice.path,
+              ),
+              style: tokens.typography.mono11.tinted(tokens.colors.fg1),
+            ),
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
+    return SizedBox(
+      key: const Key('sandbox-terminal-held'),
+      height: terminalBannerHeight,
+      child: Padding(
+        padding: EdgeInsets.only(left: tokens.spacing.x2),
+        child: Row(
+          mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+          children: <Widget>[
+            HStateGlyph(state: HFlowState.held, size: 14),
+            SizedBox(width: tokens.spacing.x2),
+            if (fill) Expanded(child: words) else Flexible(child: words),
+            SizedBox(width: tokens.spacing.x2),
+            HButton(
+              key: const Key('sandbox-terminal-decide'),
+              variant: HButtonVariant.primary,
+              // Die Shell bringt die Warteschlange nach vorn und wählt die
+              // Anfrage; sie verlässt dafür auch das ganze Fenster.
+              onPressed: () =>
+                  ref.read(flowHandoffProvider.notifier).request(notice.flowId),
+              child: Text(l10n.startDecide),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1046,7 +1163,11 @@ class _ExitStrip extends StatelessWidget {
   const _ExitStrip({
     required this.text,
     this.stripKey = const Key('sandbox-terminal-exit'),
+    this.onStartAgain,
   });
+
+  /// Starts a new session; null shows no button.
+  final VoidCallback? onStartAgain;
 
   final String text;
 
@@ -1062,9 +1183,23 @@ class _ExitStrip extends StatelessWidget {
       color: tokens.colors.bg2,
       padding: EdgeInsets.symmetric(horizontal: tokens.spacing.x2),
       alignment: Alignment.centerLeft,
-      child: Text(
-        text,
-        style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              text,
+              style: tokens.typography.ui12.tinted(tokens.colors.fg1),
+            ),
+          ),
+          if (onStartAgain case final VoidCallback again)
+            HButton(
+              key: const Key('sandbox-terminal-start-again'),
+              onPressed: again,
+              child: Text(
+                AppLocalizations.of(context).sandboxTerminalStartAgain,
+              ),
+            ),
+        ],
       ),
     );
   }

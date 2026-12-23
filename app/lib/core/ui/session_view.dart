@@ -22,6 +22,7 @@ final class SessionView {
     required this.projectPath,
     this.projectId = '',
     this.openQueue = false,
+    this.openTerminal = false,
   });
 
   /// The project folder on the host, as the daemon named it.
@@ -36,15 +37,22 @@ final class SessionView {
   /// (GitHub #327).
   final bool openQueue;
 
+  /// Whether the view opens on the terminal, with the keyboard in it: the
+  /// session was just started, and what the agent asks first, such as its
+  /// sign-in, stands there (GitHub #344).
+  final bool openTerminal;
+
   @override
   bool operator ==(Object other) =>
       other is SessionView &&
       other.projectPath == projectPath &&
       other.projectId == projectId &&
-      other.openQueue == openQueue;
+      other.openQueue == openQueue &&
+      other.openTerminal == openTerminal;
 
   @override
-  int get hashCode => Object.hash(projectPath, projectId, openQueue);
+  int get hashCode =>
+      Object.hash(projectPath, projectId, openQueue, openTerminal);
 }
 
 /// The session view the window shows, or null for the start window.

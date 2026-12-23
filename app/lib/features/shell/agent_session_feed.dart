@@ -1,10 +1,11 @@
 /// How the shell keeps the one bit of `agentSessionProvider` true (HUM-306).
 ///
-/// The empty queue says "The agent is working" while the agent of a sandbox
-/// session runs. What runs is known to the sandbox feature, in its snapshot;
-/// the queue may not import that feature (ARCHITECTURE 5), so the shell,
-/// which knows both, copies the bit into the core. This file is that copy
-/// and the care that keeps it fresh:
+/// The empty queue says "The session runs" while a sandbox session stands,
+/// also after its agent ended (GitHub #344): then "Start session" would hide
+/// the last output and the exit code in its terminal. What runs is known to
+/// the sandbox feature, in its snapshot; the queue may not import that feature
+/// (ARCHITECTURE 5), so the shell, which knows both, copies the bit into the
+/// core. This file is that copy and the care that keeps it fresh:
 ///
 /// - **The snapshot changes.** A start, a stop and the end of the agent on
 ///   the stream of the start (`SandboxEvent.Exit`) change the snapshot, and
@@ -17,7 +18,7 @@
 ///   in between. Only the snapshot, never the isolation check, and only
 ///   while the link lives.
 /// - **The link is down.** Then nobody knows what runs, and the queue does
-///   not claim that the agent works.
+///   not claim that a session runs.
 library;
 
 import 'dart:async';
@@ -59,7 +60,7 @@ class AgentSessionFeed {
     }
     _active = this;
     _ref
-      ..listenManual<bool>(_agentRunning, (bool? _, bool _) => _report())
+      ..listenManual<bool>(_sessionUp, (bool? _, bool _) => _report())
       ..listenManual<bool>(linkLiveProvider, (bool? _, bool _) {
         _report();
         _syncPoll();
@@ -97,18 +98,17 @@ class AgentSessionFeed {
   Timer? _poll;
   bool _disposed = false;
 
-  /// Dieselbe Frage wie das Terminal (`SandboxTerminal`): läuft der Agent,
-  /// nicht nur die Sandbox.
-  static final ProviderListenable<bool> _agentRunning = sandboxStatusProvider
+  /// Dieselbe Frage wie das Terminal (`SandboxTerminal`): steht eine
+  /// Session, ob ihr Agent noch läuft oder endete.
+  static final ProviderListenable<bool> _sessionUp = sandboxStatusProvider
       .select(
-        (AsyncValue<SandboxStatus> status) =>
-            status.value?.agentRunning ?? false,
+        (AsyncValue<SandboxStatus> status) => status.value?.isUp ?? false,
       );
 
-  /// Writes the bit: the agent runs, and the link that said so still lives.
+  /// Writes the bit: a session stands, and the link that said so still lives.
   void _report() => _ref
       .read(agentSessionProvider.notifier)
-      .report(running: _ref.read(linkLiveProvider) && _ref.read(_agentRunning));
+      .report(running: _ref.read(linkLiveProvider) && _ref.read(_sessionUp));
 
   /// Whether the empty queue is what the window shows right now.
   bool _queueEmptyInView() =>

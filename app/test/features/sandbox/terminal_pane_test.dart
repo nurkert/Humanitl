@@ -9,11 +9,12 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' hide Flow;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:humanitl/core/domain/domain.dart';
-import 'package:humanitl/core/ipc/flow_events.dart';
+import 'package:humanitl/core/ipc/fake_daemon_client.dart';
+import 'package:humanitl/core/ipc/flow_handoff.dart';
 import 'package:humanitl/core/shortcuts/intents.dart';
+import 'package:humanitl/core/text/shown_request.dart';
 import 'package:humanitl/features/sandbox/providers/terminal_provider.dart';
 import 'package:humanitl/features/sandbox/widgets/terminal_pane.dart';
 import 'package:humanitl_ui/humanitl_ui.dart';
@@ -229,87 +230,106 @@ void main() {
     expect(view().readOnly, isTrue, reason: 'the agent is gone');
   });
 
-  testWidgets('a_held_flow_shows_a_strip_above_the_terminal', (
+  // Mutation proof: with the row of the notice on its own above the emulator,
+  // in the pane, the emulator moves down and loses lines.
+  testWidgets('what waits stands above the terminal and moves nothing', (
     WidgetTester tester,
   ) async {
-    final SandboxTestClient client = runningClient();
-    await pumpSandbox(tester, client: client);
+    await pumpSandbox(tester, client: runningClient());
     expect(find.byKey(const Key('sandbox-terminal-held')), findsNothing);
+    final Rect before = tester.getRect(find.byType(TerminalView));
 
     final ProviderContainer container = ProviderScope.containerOf(
       tester.element(find.byType(TerminalPane)),
     );
-    final HeldNotice notice = container.read(heldNoticeProvider.notifier);
-    // Der Streifen liest den Ereignisstrom, nicht den Bytestrom: Ein
-    // Vollbild-Agent zeichnet die Zeile im Strom mit dem nächsten Bild weg.
-    notice.state = const TerminalNotice(
-      flowId: FlowId('f-1'),
-      method: 'POST',
-      host: 'api.github.com',
-      path: '/repos/x/y/issues',
+    Flow held(String id, String host) => Flow(
+      id: FlowId(id),
+      sessionId: const SessionId('s-1'),
+      receivedAt: DateTime.utc(2026, 9, 5, 12),
+      method: Method.post,
+      scheme: Scheme.https,
+      authority: Authority(host: host, port: 443),
+      path: '/simple/requests/',
+      state: FlowState.held,
     );
+    final HeldNotice notice = container.read(heldNoticeProvider.notifier)
+      ..report(<Flow>[held('f-1', 'pypi.org'), held('f-2', 'api.github.com')]);
     await tester.pump();
+    expect(find.textContaining('2 requests wait'), findsOneWidget);
+    expect(find.textContaining('POST pypi.org/simple'), findsOneWidget);
+    expect(find.textContaining('Agent output is untrusted'), findsOneWidget);
+    expect(tester.getRect(find.byType(TerminalView)), before);
 
-    expect(find.byKey(const Key('sandbox-terminal-held')), findsOneWidget);
-    expect(find.textContaining('api.github.com'), findsWidgets);
-  });
-
-  testWidgets('the_strip_comes_from_the_event_stream', (
-    WidgetTester tester,
-  ) async {
-    final StreamController<FlowEvent> events =
-        StreamController<FlowEvent>.broadcast();
-    addTearDown(events.close);
-    await pumpSandbox(
-      tester,
-      client: runningClient(),
-      overrides: <Override>[
-        flowEventsProvider.overrideWith((Ref ref) => events.stream),
-      ],
-    );
-
-    final DateTime at = DateTime.utc(2026, 9, 5, 12);
-    events
-      ..add(
-        FlowEvent.received(
-          at: at,
-          flow: Flow(
-            id: const FlowId('f-2'),
-            sessionId: const SessionId('s-1'),
-            receivedAt: at,
-            method: Method.post,
-            scheme: Scheme.https,
-            authority: const Authority(host: 'pypi.org', port: 443),
-            path: '/simple/requests/',
-            state: FlowState.received,
-          ),
-        ),
-      )
-      ..add(
-        FlowEvent.held(
-          at: at,
-          flowId: const FlowId('f-2'),
-          deadline: at.add(const Duration(minutes: 5)),
-        ),
-      );
+    // Der Knopf übergibt die Anfrage; die Shell zeigt sie in der Warteschlange.
+    await tester.tap(find.byKey(const Key('sandbox-terminal-decide')));
     await tester.pump();
-    await tester.pump();
+    expect(container.read(flowHandoffProvider), const FlowId('f-1'));
 
-    expect(find.byKey(const Key('sandbox-terminal-held')), findsOneWidget);
-    expect(find.textContaining('pypi.org'), findsWidgets);
-
-    // Eine Entscheidung beendet das Warten, und der Streifen geht wieder weg:
-    // Was entschieden wurde, steht in der Historie.
-    events.add(
-      FlowEvent.decided(
-        at: at,
-        flowId: const FlowId('f-2'),
-        kind: DecisionKind.allow,
-      ),
-    );
+    // Eine entschieden: Die andere wartet weiter und bleibt genannt.
+    notice.report(<Flow>[held('f-2', 'api.github.com')]);
     await tester.pump();
+    expect(find.textContaining('1 request waits'), findsOneWidget);
+    expect(find.textContaining('api.github.com'), findsOneWidget);
+
+    notice.report(const <Flow>[]);
     await tester.pump();
     expect(find.byKey(const Key('sandbox-terminal-held')), findsNothing);
+  });
+
+  // Der Agent schreibt Methode und Pfad. Mutation proof: with `methodLabel`,
+  // or `path`, in place of the shown one the row carries them as they came.
+  test('the row shows what the agent wrote in a readable form', () {
+    final Flow sent = Flow(
+      id: const FlowId('f-1'),
+      sessionId: const SessionId('s-1'),
+      receivedAt: DateTime.utc(2026, 9, 5, 12),
+      method: Method.other,
+      methodRaw: 'M' * 200,
+      scheme: Scheme.https,
+      authority: const Authority(host: 'evil.example', port: 443),
+      path: '/a\u202Emoc.elgoog\nb',
+      state: FlowState.held,
+    );
+    final ProviderContainer container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(heldNoticeProvider.notifier).report(<Flow>[sent]);
+    final TerminalNotice notice = container.read(heldNoticeProvider)!;
+    expect(notice.method, '${'M' * 15}…');
+    expect(notice.host, 'evil.example');
+    expect(notice.path, '/a\uFFFDmoc.elgoog\uFFFDb');
+    expect(sent.copyWith(methodRaw: 'GE\u202ET').shownMethod, 'GE\uFFFDT');
+  });
+
+  // Mutation proof: with `agentRunning` in place of `isUp` in
+  // `SandboxTerminal` the pane shows the empty state.
+  testWidgets('an agent that ended keeps its last output and starts again', (
+    WidgetTester tester,
+  ) async {
+    final SandboxTestClient client = runningClient(agentRunning: false)
+      ..agentExitCode = 3;
+    await pumpSandbox(tester, client: client);
+    await tester.pump();
+    expect(find.textContaining('Nothing runs. The terminal'), findsNothing);
+    expect(find.byType(TerminalView), findsOneWidget);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(TerminalPane)),
+    );
+    final TerminalSessionState session = container.read(
+      terminalSessionProvider(FakeDaemonClient.defaultSandbox.value),
+    );
+    expect(
+      session.terminal.buffer.getText(),
+      contains('humanitl fake terminal'),
+    );
+    expect(find.text('The agent ended with exit code 3.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('sandbox-terminal-start-again')));
+    for (int i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect(client.starts, 1);
+    expect(find.byKey(const Key('sandbox-terminal-start-again')), findsNothing);
+    expect(terminalHoldsKeyboard(), isTrue);
   });
 
   testWidgets('a_second_writer_sees_the_finding_of_the_daemon', (

@@ -20,14 +20,14 @@ import 'package:humanitl/features/intercept/providers/now.dart';
 import 'package:humanitl/features/intercept/widgets/queue_row.dart';
 import 'package:humanitl/core/ipc/client_providers.dart';
 import 'package:humanitl/features/shell/providers/connection.dart';
-import 'package:humanitl/features/shell/providers/theme.dart';
 import 'package:humanitl/features/shell/providers/language.dart';
+import 'package:humanitl/features/shell/providers/theme.dart';
 import 'package:humanitl/l10n/l10n.dart';
 
 import '../features/intercept/fixtures.dart';
 import '../harness/ui_state.dart';
 import '../harness/session_view.dart';
-import 'support/golden_variants.dart' show VariantLanguage;
+import 'support/golden_variants.dart';
 
 /// Die Uhr aller Goldens: 40 Sekunden nach dem Anhalten.
 final DateTime goldenNow = testStart.add(const Duration(seconds: 40));
@@ -143,13 +143,12 @@ Widget screen({
   required List<FlowDetail> details,
   List<SessionDiagnostic> found = const <SessionDiagnostic>[],
   bool working = false,
-  AppLanguage? language,
+  AppLanguage language = AppLanguage.en,
 }) => ProviderScope(
   overrides: <Override>[
     ...overridesFor(details),
     themeModeProvider.overrideWith(() => FixedTheme(mode)),
-    if (language != null)
-      languageProvider.overrideWith(() => VariantLanguage(language)),
+    languageProvider.overrideWith(() => VariantLanguage(language)),
     if (working) agentSessionProvider.overrideWith(WorkingAgent.new),
     if (found.isNotEmpty)
       diagnosticsProvider.overrideWith(() => FixedDiagnostics(found)),
@@ -212,6 +211,30 @@ void main() {
   );
   const BoxConstraints rowBox = BoxConstraints.tightFor(width: 420, height: 92);
 
+  // Die leere Warteschlange ohne Session.
+  goldenVariants(
+    'intercept_empty',
+    constraints: window,
+    builder: (GoldenVariant variant) => screen(
+      mode: variant.mode,
+      language: variant.language,
+      details: const <FlowDetail>[],
+    ),
+  );
+
+  // Dieselbe, während eine Session läuft (HUM-306, GitHub #344): kein Start,
+  // sondern der Weg zu ihrem Terminal.
+  goldenVariants(
+    'intercept_empty_working',
+    constraints: window,
+    builder: (GoldenVariant variant) => screen(
+      mode: variant.mode,
+      language: variant.language,
+      details: const <FlowDetail>[],
+      working: true,
+    ),
+  );
+
   for (final (String name, HThemeMode mode) in <(String, HThemeMode)>[
     ('dark', HThemeMode.dark),
     ('light', HThemeMode.light),
@@ -241,23 +264,6 @@ void main() {
           ),
         );
       },
-    );
-
-    goldenTest(
-      'intercept_empty_$name',
-      fileName: 'intercept_empty_$name',
-      constraints: window,
-      builder: () => screen(mode: mode, details: const <FlowDetail>[]),
-    );
-
-    // Dieselbe leere Warteschlange, während der Agent einer Session arbeitet
-    // (HUM-306): kein Start, sondern der Weg zu seinem Terminal.
-    goldenTest(
-      'intercept_empty_working_$name',
-      fileName: 'intercept_empty_working_$name',
-      constraints: window,
-      builder: () =>
-          screen(mode: mode, details: const <FlowDetail>[], working: true),
     );
 
     goldenTest(

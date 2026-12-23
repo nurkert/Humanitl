@@ -4,7 +4,7 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart' hide Flow;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 // `ProviderListenable` lebt in riverpod 3 im Nebeneingang `misc.dart`.
 import 'package:flutter_riverpod/misc.dart';
@@ -33,6 +33,7 @@ import '../intercept/providers/flows.dart';
 import '../rules/rules_screen.dart';
 import '../sandbox/providers/disposable_review.dart';
 import '../sandbox/providers/sandbox_status_provider.dart';
+import '../sandbox/providers/terminal_provider.dart';
 import '../sandbox/sandbox_screen.dart';
 import '../sandbox/widgets/sandbox_terminal.dart';
 import '../sandbox/widgets/terminal_pane.dart' show terminalHoldsKeyboard;
@@ -197,6 +198,18 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
     // Shell kennt Sandbox und Warteschlange und hält das eine Bit im Kern
     // frisch (`agent_session_feed.dart`).
     _agentFeed = AgentSessionFeed(ref);
+    // Was wartet, steht auch über dem Terminal (GitHub #344). Eine Quelle:
+    // dieselbe Liste, die die Warteschlange zeigt.
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted) {
+        ref.listenManual<List<Flow>>(
+          heldFlowsProvider,
+          (List<Flow>? _, List<Flow> held) =>
+              ref.read(heldNoticeProvider.notifier).report(held),
+          fireImmediately: true,
+        );
+      }
+    });
     // Ob die Sandbox-Seite zu sehen ist, steht für die Wirte des Terminals in
     // einem Kern-Provider (HUM-315). Der erste Stand nach dem ersten Frame:
     // Riverpod verbietet, einen Provider während des Baus zu ändern.
@@ -205,8 +218,15 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
         // Aus einer Zeile mit wartenden Anfragen geöffnet, steht die
         // Warteschlange vorn, gleich welcher Abschnitt zuletzt offen war
         // (GitHub #327).
-        if (ref.read(sessionViewProvider)?.openQueue ?? false) {
+        final SessionView? view = ref.read(sessionViewProvider);
+        if (view?.openQueue ?? false) {
           ref.read(navigationProvider.notifier).go(Section.intercept);
+        }
+        // Nach „Starten" steht das Terminal des Agenten vorn: Dort fragt er,
+        // etwa nach der Anmeldung (GitHub #344). Die Tastatur nimmt es
+        // selbst, sobald die Session bekannt ist (`SandboxScreen`).
+        if (view?.openTerminal ?? false) {
+          ref.read(navigationProvider.notifier).go(Section.sandbox);
         }
         ref
             .read(sandboxPageShownProvider.notifier)
@@ -529,6 +549,10 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
   bool _agentRunning() =>
       ref.read(sandboxStatusProvider).value?.agentRunning ?? false;
 
+  /// Whether the session still stands and its agent ended.
+  bool _agentEnded() =>
+      ref.read(sandboxStatusProvider).value?.agentExited ?? false;
+
   /// Lets the terminal float, or puts it back (HUM-300). Without a running
   /// agent nothing floats: the window would show the empty state and close
   /// itself again. A floating window can always be put back.
@@ -545,12 +569,17 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
 
   /// `Ctrl+Backquote` (HUM-303): the keyboard to the terminal that is shown.
   ///
-  /// With a running agent and no terminal on the screen it lets the terminal
-  /// float first, as HUM-303 left room for (HUM-300), and asks one frame
-  /// later, once the window is built. Not while a layer holds the keyboard:
-  /// the terminal would refuse it, and a window opening behind a sheet helps
-  /// nobody.
+  /// An agent that ended has its last output on the Sandbox page, and that
+  /// page shows then (GitHub #344). With a running agent and no terminal on
+  /// the screen it lets the terminal float first, as HUM-303 left room for
+  /// (HUM-300), and asks one frame later, once the window is built. Not while
+  /// a layer holds the keyboard: the terminal would refuse it, and a window
+  /// opening behind a sheet helps nobody.
   void _focusTerminal() {
+    if (!_terminalShown() && !HLayerScope.holdsFocus() && _agentEnded()) {
+      _go(Section.sandbox);
+      return;
+    }
     if (!_terminalShown() && _agentRunning() && !HLayerScope.holdsFocus()) {
       ref.read(terminalPlacementProvider.notifier).float();
       WidgetsBinding.instance.addPostFrameCallback((Duration _) {
@@ -667,7 +696,10 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
       return;
     }
     _setupOffered = true;
-    if (next.needsSetup) {
+    // Eine eben gestartete Session bleibt im Bild: Ihr Agent wartet
+    // vielleicht auf eine Antwort (GitHub #344).
+    if (next.needsSetup &&
+        !(ref.read(sessionViewProvider)?.openTerminal ?? false)) {
       ref.read(navigationProvider.notifier).go(Section.setup);
     }
   }

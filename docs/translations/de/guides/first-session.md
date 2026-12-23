@@ -114,8 +114,10 @@ unter „Einhängungen“ auf.
 ## 4. Starten
 
 Mit vier grünen Zeilen drückst du „Agent starten“. Der Hintergrunddienst baut die Sandbox, startet
-OpenCode darin, misst die drei Isolationsgarantien, und die App wechselt zu „Entscheidungen“
-(`Ctrl+1`). Scheitert der Start, bleibt die App auf dem Bildschirm „Einrichten“, und die
+OpenCode darin, misst die drei Isolationsgarantien, und die App zeigt
+sein Terminal auf der Seite „Sandbox“. Wartet eine Anfrage, sagt es die Zeile über dem Terminal,
+und „Entscheiden“ dort oder `Ctrl+1` öffnet „Entscheidungen“.
+Scheitert der Start, bleibt die App auf dem Bildschirm „Einrichten“, und die
 Zeile trägt den Befund, damit du siehst, warum.
 
 Die Kopfzeile zeigt jetzt „Entscheidungen AN“, die Zahl der Anfragen, die auf eine Entscheidung warten, und in der

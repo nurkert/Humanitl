@@ -123,7 +123,7 @@ bool onlyNotInstalled(
 /// Whether [config] sets `agent.command`, the program every adapter starts
 /// instead of its own.
 bool agentCommandSet(ConfigValues? config) =>
-    switch (config?.at('agent.command')) {
+    switch (config?.at(FormKeys.agentCommand)) {
       final String text => text.trim().isNotEmpty,
       final List<Object?> parts => parts.isNotEmpty,
       _ => false,

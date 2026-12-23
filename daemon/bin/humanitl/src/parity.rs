@@ -20,8 +20,9 @@
 //!
 //! Nur Unterkommandos, die die RPC wirklich über gRPC aufrufen, stehen hier.
 //! `config set` schreibt die Konfiguration lokal; `SetConfig` bedient seit
-//! GitHub #7 der Bildschirm `settings`. `GetConfig` bedient `config catalog`
-//! (HUM-534) und `settings`; `config get` liest weiter lokal.
+//! GitHub #7 der Bildschirm `settings` und `setup`. `GetConfig` bedient
+//! `config catalog` (HUM-534), `settings` und `setup`; `config get` liest
+//! weiter lokal.
 //!
 //! Im Binary selbst hat die Tabelle keine Aufgabe; das Modul wird nur für die
 //! Tests übersetzt.
@@ -55,6 +56,9 @@ pub static PARITY: &[(&str, &str)] = &[
     // Der Bildschirm der Einstellungen (GitHub #7).
     ("Humanitl.GetConfig", "settings"),
     ("Humanitl.GetConfig", "settings --project"),
+    // Die erste Einrichtung liest, ob schon ein Agent gesetzt ist (GitHub
+    // #344).
+    ("Humanitl.GetConfig", "setup"),
     ("Humanitl.GetFlow", "flows show"),
     ("Humanitl.GetInfo", "daemon status"),
     ("Humanitl.GetSessionSummary", "sessions summary"),
@@ -125,6 +129,9 @@ pub static PARITY: &[(&str, &str)] = &[
     ("Humanitl.Sessions", "sessions"),
     ("Humanitl.Sessions", "sessions watch"),
     ("Humanitl.SetConfig", "settings"),
+    // Die Antwort auf die Frage nach Updates der Agenten (GitHub #223) und der
+    // gewählte Agent als Vorgabe neuer Projekte (GitHub #344).
+    ("Humanitl.SetConfig", "setup"),
     // Bis es `flows watch` gibt, liest nur die Moderation im Terminal den
     // Ereignisstrom mit.
     ("Humanitl.Subscribe", "run --ask terminal"),

@@ -26,6 +26,7 @@ import '../../core/ui/h_notice_layer.dart';
 import '../../core/ui/diagnostic_severity.dart';
 import '../../core/ui/h_resizable_panes.dart';
 import '../../core/ui/pane_split.dart';
+import '../../core/ui/session_view.dart';
 import '../../core/ui/terminal_placement.dart';
 import '../../core/ui/ui.dart';
 import '../../core/ui/untranslated_wording.dart';
@@ -115,6 +116,12 @@ class _SandboxScreenState extends ConsumerState<SandboxScreen> {
   /// session that starts later does not take the focus from wherever it is.
   bool _terminalCameBack = false;
 
+  /// True after a start from the start window until the terminal shows its
+  /// session: the terminal then takes the keyboard when it shows (GitHub
+  /// #344). One shot, as [_terminalCameBack]; over as well once the person
+  /// left the page, whose keyboard is then somewhere else.
+  late bool _landing = ref.read(sessionViewProvider)?.openTerminal ?? false;
+
   /// True while the shell actually paints this section. The shell keeps every
   /// section built inside an `IndexedStack`, which wraps each child in a
   /// `Visibility`; reading it here keeps the check inside this feature
@@ -169,6 +176,22 @@ class _SandboxScreenState extends ConsumerState<SandboxScreen> {
     unawaited(ref.read(sandboxStatusProvider.notifier).confirmCloudAndStart());
   }
 
+  /// Asks which session runs. When none does, nothing is left to land; when
+  /// one does, the terminal ends [_landing] itself ([_landed]): it may come
+  /// later than the answer, because a skeleton stands for a least time.
+  Future<void> _catchUp() async {
+    await ref.read(sandboxStatusProvider.notifier).refresh();
+    if (mounted && !(ref.read(sandboxStatusProvider).value?.isUp ?? false)) {
+      _landed();
+    }
+  }
+
+  void _landed() {
+    if (mounted && _landing) {
+      setState(() => _landing = false);
+    }
+  }
+
   void _showArgv() => setState(() => _argvOpen = true);
 
   @override
@@ -179,10 +202,13 @@ class _SandboxScreenState extends ConsumerState<SandboxScreen> {
       // A session may have started next door -- from the command line, or in
       // a second window. One call catches up with all of it.
       WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-        unawaited(ref.read(sandboxStatusProvider.notifier).refresh());
+        unawaited(_catchUp());
         // Und ob Änderungen eines Wegwerf-Laufs warten (HUM-351).
         unawaited(ref.read(disposableReviewProvider.notifier).fetch());
       });
+    }
+    if (_visible && !visible) {
+      _landing = false;
     }
     _visible = visible;
     // The host and not the choice: a terminal that floated before the whole
@@ -281,6 +307,8 @@ class _SandboxScreenState extends ConsumerState<SandboxScreen> {
                               status: status,
                               onShowArgv: _showArgv,
                               cameBack: _terminalCameBack,
+                              landing: _landing,
+                              onLanded: _landed,
                               isolation: widget.isolation,
                             ),
                           ),
@@ -333,6 +361,8 @@ class _Body extends ConsumerWidget {
     required this.status,
     required this.onShowArgv,
     required this.cameBack,
+    required this.landing,
+    required this.onLanded,
     this.isolation,
   });
 
@@ -344,6 +374,12 @@ class _Body extends ConsumerWidget {
   /// True once the terminal has come back from the whole window: then it
   /// takes the keyboard again when its pane shows it (HUM-298).
   final bool cameBack;
+
+  /// True while the terminal waits for the session just started.
+  final bool landing;
+
+  /// Called once that session stands in the terminal.
+  final VoidCallback onLanded;
 
   /// Opens the command the daemon built; the isolation tab leads there too.
   final VoidCallback onShowArgv;
@@ -381,7 +417,11 @@ class _Body extends ConsumerWidget {
       splitterSemanticsLabel: l10n.sandboxSplitter,
       children: <Widget>[
         if (here)
-          SandboxTerminal(focusOnMount: cameBack)
+          SandboxTerminal(
+            focusOnMount: cameBack || landing,
+            awaited: landing,
+            onArrived: onLanded,
+          )
         else
           const _TerminalElsewhere(),
         _Details(status: status, onShowArgv: onShowArgv, isolation: isolation),

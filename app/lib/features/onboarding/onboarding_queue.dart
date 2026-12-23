@@ -10,6 +10,11 @@
 /// What the person decides elsewhere meanwhile counts: cancelling the run the
 /// queue waits for ends the queue, and an agent whose copy on this computer
 /// was chosen is not installed.
+///
+/// A first run left before a chosen agent was installed has named no agent
+/// for new projects yet (GitHub #344). The queue watches the installs to
+/// their end for that too, and writes it by the rule of the flow
+/// ([presetOf]).
 library;
 
 import 'dart:async';
@@ -18,9 +23,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/domain.dart';
 import '../../core/ipc/client_providers.dart';
+import '../../core/ipc/config_providers.dart';
 import '../../core/ipc/connection.dart';
 import '../../core/ipc/daemon_client.dart';
+import 'onboarding_preset.dart';
 import 'onboarding_runs.dart';
+import 'onboarding_session.dart';
 
 /// How often the queue looks whether the run before it ended.
 const Duration installQueueInterval = Duration(seconds: 2);
@@ -36,6 +44,10 @@ class InstallQueue extends Notifier<List<String>> {
   /// The run the queue waits for.
   AwaitedRun _after = AwaitedRun();
 
+  /// The walk whose preset is still open, with its choices; null once it is
+  /// written or cannot be.
+  OnboardingSession? _preset;
+
   @override
   List<String> build() {
     ref.onDispose(() => _next?.cancel());
@@ -43,39 +55,93 @@ class InstallQueue extends Notifier<List<String>> {
   }
 
   /// Takes over [agents], which wait for the run of [after]; an empty list
-  /// ends the queue.
-  void take(List<String> agents, {AwaitedRun? after}) {
+  /// ends the queue. [preset] is the walk that leaves its preset open; one
+  /// that leaves none keeps the open one of the walk before.
+  void take(
+    List<String> agents, {
+    AwaitedRun? after,
+    OnboardingSession? preset,
+  }) {
     _after = after ?? AwaitedRun();
+    _preset = preset ?? _preset;
     state = List<String>.unmodifiable(agents);
     _schedule();
   }
 
   void _schedule() {
     _next?.cancel();
-    _next = state.isEmpty
+    _next = state.isEmpty && _preset == null
         ? null
-        : Timer(installQueueInterval, () => unawaited(_step()));
+        : Timer(installQueueInterval, () => unawaited(_turn()));
+  }
+
+  Future<void> _turn() async {
+    // Was dieser Schritt erst startet, steht in seiner Antwort noch nicht.
+    final List<String> queued = state;
+    final OnboardingStatus? status = await _step();
+    if (ref.mounted && status != null) {
+      await _settlePreset(status, queued);
+    }
+    if (ref.mounted) {
+      _schedule();
+    }
+  }
+
+  /// Writes the open preset once [status] names an agent for it. A refusal
+  /// ends it, as it ends an install here: the start then proposes an agent by
+  /// the rule of the background service. No answer keeps it.
+  Future<void> _settlePreset(
+    OnboardingStatus status,
+    List<String> queued,
+  ) async {
+    final OnboardingSession? open = _preset;
+    if (open == null) {
+      return;
+    }
+    final PresetChoice choice = presetOf(
+      open.copyWith(status: status).view,
+      queued: queued,
+    );
+    if (choice.waits) {
+      return;
+    }
+    if (choice.agent case final String agent) {
+      try {
+        requireLive(ref);
+        await writePreset(ref.read(daemonClientProvider), agent);
+      } on DaemonException catch (error) {
+        if (connectionLost(error.diagnostic)) {
+          return;
+        }
+      }
+      if (!ref.mounted) {
+        return;
+      }
+      ref.invalidate(configProvider);
+    }
+    if (identical(_preset, open)) {
+      _preset = null;
+    }
   }
 
   /// Starts the first agent once no run goes. An agent that is installed by
   /// now or starts the copy of this computer leaves the queue, and so does one
   /// the background service refuses: Settings then offers the install again.
-  /// No answer keeps everything.
-  Future<void> _step() async {
+  /// No answer keeps everything. Returns the state it read.
+  Future<OnboardingStatus?> _step() async {
     final List<String> before = state;
     bool done = false;
     bool stopped = false;
+    OnboardingStatus? status;
     try {
       requireLive(ref);
       final DaemonClient client = ref.read(daemonClientProvider);
-      final OnboardingStatus? status = await client.onboarding(
-        const OnboardingOp.poll(),
-      );
+      status = await client.onboarding(OnboardingOp.poll(_preset?.chosenLevel));
       final String? running = status == null ? null : runningAgent(status);
       if (status != null && _after.stoppedIn(status)) {
         // Zuerst der Abbruch: Er gilt auch, wenn schon etwas anderes läuft.
         stopped = true;
-      } else if (status != null && running == null) {
+      } else if (status != null && running == null && before.isNotEmpty) {
         final bool missing = status.agents.any(
           (OnboardingAgentState agent) =>
               agent.agent == before.first &&
@@ -84,7 +150,7 @@ class InstallQueue extends Notifier<List<String>> {
         if (missing && await _inIsolation(client, before.first)) {
           // Wer inzwischen neu übergab oder die Liste leerte, entscheidet.
           if (!ref.mounted || !identical(state, before)) {
-            return;
+            return null;
           }
           await _install(client, before.first, status);
         }
@@ -97,14 +163,14 @@ class InstallQueue extends Notifier<List<String>> {
     }
     // Wer inzwischen neu übergab, behält seine Liste.
     if (!ref.mounted || !identical(state, before)) {
-      return;
+      return null;
     }
     if (stopped) {
       state = const <String>[];
     } else if (done) {
       state = List<String>.unmodifiable(before.skip(1));
     }
-    _schedule();
+    return status;
   }
 
   /// Sends the install. The queue waits for its run also when the answer gets

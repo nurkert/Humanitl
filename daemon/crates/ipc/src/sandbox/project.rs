@@ -1314,12 +1314,18 @@ mod tests {
     /// Only Claude Code is installed, as in
     /// `a_run_with_its_own_command_resolves_like_the_proposal_and_records_no_agent`.
     fn only_claude_installed(fixture: &Fixture) {
+        install_on_host(fixture, "claude");
+    }
+
+    /// Puts an executable `program` where the proposal looks for the
+    /// programs of the user.
+    fn install_on_host(fixture: &Fixture, program: &str) {
         use std::os::unix::fs::PermissionsExt as _;
 
         let bin = fixture.home.path().join(".local/bin");
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(bin.join("claude"), "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755))
+        std::fs::write(bin.join(program), "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(bin.join(program), std::fs::Permissions::from_mode(0o755))
             .unwrap();
     }
 
@@ -1433,6 +1439,7 @@ mod tests {
         assert_eq!(agent_of_start(&service, &dir).await, "claude");
 
         // Codex ran in another folder; the next start here takes it.
+        install_on_host(&fixture, "codex");
         let other = fixture.folder("other");
         started(
             &fixture,
@@ -1460,7 +1467,9 @@ mod tests {
     #[tokio::test]
     async fn an_own_command_in_a_folder_of_pi_keeps_codex_as_last_used() {
         let fixture = Fixture::new();
-        only_claude_installed(&fixture);
+        for agent in ["claude", "codex", "pi"] {
+            install_on_host(&fixture, agent);
+        }
         humanitl_config::inference::acknowledge(&fixture.paths(), "codex", "chatgpt.com").unwrap();
         let service = fixture.live_service();
         let inner = &service.inner;

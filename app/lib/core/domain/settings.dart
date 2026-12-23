@@ -48,6 +48,10 @@ abstract final class FormKeys {
   /// (GitHub #198).
   static const String agentAdapter = 'agent.adapter';
 
+  /// The program every adapter starts instead of its own. Not in [all]: the
+  /// form has no field for it.
+  static const String agentCommand = 'agent.command';
+
   /// All of them.
   static const List<String> all = <String>[
     holdTimeoutSecs,

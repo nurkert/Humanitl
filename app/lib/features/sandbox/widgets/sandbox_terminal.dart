@@ -22,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/domain/domain.dart';
 import '../../../core/shortcuts/intents.dart' show isTextInputFocused;
 import '../../../core/ui/terminal_placement.dart';
+import '../providers/disposable_review.dart';
 import '../providers/sandbox_status_provider.dart';
 import '../providers/terminal_tabs_provider.dart';
 import 'terminal_pane.dart';
@@ -38,6 +39,8 @@ class SandboxTerminal extends ConsumerStatefulWidget {
     this.focusOnMount = false,
     this.catchUp = false,
     this.floating = false,
+    this.awaited = false,
+    this.onArrived,
     this.headerInset = EdgeInsets.zero,
     super.key,
   });
@@ -50,6 +53,13 @@ class SandboxTerminal extends ConsumerStatefulWidget {
 
   /// Whether the host is the floating window (`TerminalPane.floating`).
   final bool floating;
+
+  /// Whether a session was just started and its snapshot is on the way: the
+  /// empty terminal then says so.
+  final bool awaited;
+
+  /// Called one frame after an [awaited] session was shown.
+  final VoidCallback? onArrived;
 
   /// The room the banner leaves on its sides (`TerminalPane.headerInset`).
   final EdgeInsets headerInset;
@@ -150,13 +160,56 @@ class _SandboxTerminalState extends ConsumerState<SandboxTerminal> {
     }
   }
 
+  /// Whether "Start again" stands beside the end of the agent. Not while the
+  /// changes of a disposable run wait and the next run is disposable too: the
+  /// daemon refuses that start, and the panel with the changes says what is
+  /// to do (HUM-351).
+  bool _mayStartAgain(SandboxStatus status) =>
+      status.startRefusal == null &&
+      !(ref.watch(disposableReviewProvider).waiting &&
+          ref.watch(nextSandboxModeProvider) == SandboxMode.disposable);
+
+  /// True from "Start again" until its agent runs: the terminal of the new
+  /// session then takes the keyboard.
+  bool _again = false;
+
+  /// Starts a session in the same project. A refusal stands in the notices of
+  /// the Sandbox page, so the whole window is left for it.
+  ///
+  /// The daemon keeps the stream of a start open for the whole session, so
+  /// what follows the `await` is only the way out of a start that failed.
+  Future<void> _startAgain() async {
+    setState(() => _again = true);
+    await ref.read(sandboxStatusProvider.notifier).start();
+    if (!mounted ||
+        !_again ||
+        (ref.read(sandboxStatusProvider).value?.agentRunning ?? false)) {
+      return;
+    }
+    setState(() => _again = false);
+    ref.read(terminalPlacementProvider.notifier).leaveFullWindow();
+  }
+
   @override
   Widget build(BuildContext context) {
     final SandboxStatus status =
         ref.watch(sandboxStatusProvider).value ?? const SandboxStatus();
-    final String running = status.agentRunning
-        ? (status.sandboxId?.value ?? '')
-        : '';
+    if (_again && status.agentRunning) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (Duration _) => _again = false,
+      );
+    }
+    // The pane and the whole window keep an ended agent for as long as its
+    // session stands: its last output is why it ended, and an empty terminal
+    // would say nothing about it (GitHub #344). The daemon replays the output
+    // and names the exit code, also when nobody looked before.
+    final bool shown = widget.floating ? status.agentRunning : status.isUp;
+    final String running = shown ? (status.sandboxId?.value ?? '') : '';
+    if (widget.awaited && running.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (Duration _) => widget.onArrived?.call(),
+      );
+    }
     // Only while the status still names the sandbox whose agent ended.
     final String saved = widget.floating
         ? ref.watch(lastFloatingSessionProvider)
@@ -188,7 +241,12 @@ class _SandboxTerminalState extends ConsumerState<SandboxTerminal> {
             : ValueKey<String>('sandbox-terminal-shell-$active'),
         sandboxId: sandboxId,
         shellId: active,
-        focusOnMount: widget.focusOnMount || switched,
+        focusOnMount: widget.focusOnMount || switched || _again,
+        starting: widget.awaited || status.state == SandboxState.starting,
+        ended: sandboxId.isNotEmpty && !status.agentRunning,
+        onStartAgain: widget.floating || !_mayStartAgain(status)
+            ? null
+            : _startAgain,
         floating: widget.floating,
         headerInset: widget.headerInset,
         tabs: withTabs ? const TerminalTabStrip() : null,

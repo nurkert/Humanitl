@@ -15,6 +15,11 @@
 /// request to a vendor: the background service asks only in its own rounds,
 /// at most once a day.
 ///
+/// **The chosen agent is the preset of new projects** (GitHub #344). When the
+/// first run ends through the person's choice, `agent.adapter` is written
+/// with `SetConfig` once, and only while no level sets it
+/// ([OnboardingController._presetAgent]).
+///
 /// **No answer is no refusal** (GitHub #274). A background service that is
 /// busy, restarting or gone for a while never moves the flow and never loses
 /// a choice: each step asks again until it is answered, the reading of the
@@ -38,6 +43,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/domain.dart';
 import '../../core/ipc/client_providers.dart';
+import '../../core/ipc/config_providers.dart';
 import '../../core/ipc/connection.dart';
 import '../../core/ipc/daemon_client.dart';
 import '../../core/ipc/onboarding_provider.dart';
@@ -47,6 +53,7 @@ import '../../core/ui/isolation_level_cards.dart';
 import '../../core/ui_state/ui_state_file.dart';
 import 'cold_welcome.dart';
 import 'onboarding_memory.dart';
+import 'onboarding_preset.dart';
 import 'onboarding_queue.dart';
 import 'onboarding_runs.dart';
 import 'onboarding_session.dart';
@@ -138,6 +145,11 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   /// "Skip" goes: the person chose no agents then.
   bool _skipping = false;
 
+  /// The person ended the first run, and no preset stands yet: the agent
+  /// that gets ready next, or the one chosen from the ready screen, becomes
+  /// it (GitHub #344).
+  bool _presetOpen = false;
+
   /// What the file holds, to write it only when it changes.
   Object? _kept;
 
@@ -190,6 +202,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     final OnboardingSession now = first(status, choice: choice);
     final bool installs = _installsBefore();
     _awaited = AwaitedRun()..follow(status);
+    _presetOpen = false;
     state = now;
     if (choice == ColdChoice.skip) {
       unawaited(skip());
@@ -225,13 +238,18 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   }
 
   /// Ends the walk; the gate shows the start window. The installs still
-  /// waiting go on in [InstallQueue], unless the person skipped the flow.
+  /// waiting go on in [InstallQueue], and so does a preset still open, unless
+  /// the person skipped the flow.
   void leave() {
     final OnboardingSession? now = state;
     if (now != null && now.finished && !_skipping) {
       ref
           .read(installQueueProvider.notifier)
-          .take(installsLeft(now), after: _awaited);
+          .take(
+            installsLeft(now),
+            after: _awaited,
+            preset: _presetOpen ? now : null,
+          );
     }
     _abandon();
     _stop();
@@ -259,8 +277,13 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       // Nach `finish` gibt es kein Zurück: der Weg geht in das Startfenster.
       OnboardingStep.ready => now.finished ? null : OnboardingStep.install,
     };
-    if (before != null) {
-      _abandon();
+    if (before == null) {
+      return;
+    }
+    _abandon();
+    if (before == OnboardingStep.ready) {
+      unawaited(_endAgain());
+    } else {
       _show(before);
     }
   }
@@ -374,7 +397,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       case OnboardingStep.install:
         final IsolationLevel? level = now.chosenLevel;
         if (now.finished) {
-          _show(OnboardingStep.ready);
+          await _endAgain();
         } else if (level != null) {
           await _finish(level);
         }
@@ -1127,6 +1150,57 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     }
   }
 
+  /// Back on the ready screen of a walk that ended, now with the agent the
+  /// person chose from there.
+  Future<void> _endAgain() async {
+    if (_presetOpen) {
+      _update((OnboardingSession s) => s.copyWith(busy: true));
+      if (!await _presetAgent(state!)) {
+        return;
+      }
+      _update((OnboardingSession s) => s.copyWith(busy: false));
+    }
+    _show(OnboardingStep.ready);
+  }
+
+  /// Makes the agent the person chose in [session] the preset of new projects
+  /// (GitHub #344), as [presetOf] names it and [writePreset] writes it. While
+  /// none can be named yet, the preset stays open: [_presetLate] writes it,
+  /// or [InstallQueue] once the person left. False when the person left the
+  /// step; a refusal stands in [OnboardingSession.presetRefusal].
+  Future<bool> _presetAgent(OnboardingSession session) async {
+    _update((OnboardingSession s) => s.copyWith(clearPresetRefusal: true));
+    final String? agent = presetOf(session.view).agent;
+    if (agent == null) {
+      return true;
+    }
+    try {
+      if (await _patient(() => writePreset(_client, agent)) == null) {
+        return false;
+      }
+      _presetOpen = false;
+      ref.invalidate(configProvider);
+    } on DaemonException catch (error) {
+      _update(
+        (OnboardingSession s) => s.copyWith(presetRefusal: error.diagnostic),
+      );
+    }
+    return true;
+  }
+
+  /// The preset of a first run that ended while an install still ran: written
+  /// when a reading on the ready screen is the first to name an agent.
+  Future<void> _presetLate(OnboardingSession before) async {
+    final OnboardingSession? now = state;
+    if (_presetOpen &&
+        now != null &&
+        now.finished &&
+        now.step == OnboardingStep.ready &&
+        presetOf(before.view).agent == null) {
+      await _presetAgent(now);
+    }
+  }
+
   /// `finish` with [level]; taken, the ready screen, refused, screen 2 with
   /// the reason. True when taken. Without an answer the screen stays, and
   /// `finish` goes out again: a second one changes nothing.
@@ -1136,6 +1210,9 @@ class OnboardingController extends Notifier<OnboardingSession?> {
   Future<bool> _finish(IsolationLevel level, {bool chosen = true}) async {
     final OnboardingSession now = state!;
     _stop();
+    // Beim ersten Lauf, und bis der Agent steht: „Zurück" nach einem
+    // angenommenen `finish` verliert ihn nicht.
+    _presetOpen = chosen && (_presetOpen || now.status.finished == null);
     state = now.copyWith(busy: true, clearRefusal: true);
     try {
       final _Answer<OnboardingStatus?>? answer = await _patient(
@@ -1150,6 +1227,13 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       // Eine Lesung von vor `finish` kennt dessen Stand nicht.
       _walk++;
       ref.invalidate(onboardingStatusProvider);
+      // Beim ersten Lauf steht der gewählte Agent, bevor „Bereit" zum ersten
+      // Ordner führt; nach einem späteren bleibt, was seitdem gilt.
+      if (_presetOpen &&
+          !await _presetAgent(now.copyWith(status: answer.value))) {
+        unawaited(_readAgain());
+        return false;
+      }
       _update(
         (OnboardingSession s) =>
             _afterCancel(s, answer.value ?? s.status).copyWith(
@@ -1282,6 +1366,7 @@ class OnboardingController extends Notifier<OnboardingSession?> {
     // Ist nichts mehr offen, fragt auch niemand mehr vor dem Schließen.
     state = read.copyWith(closing: read.closing && _installsOpen(read));
     await _goOn();
+    await _presetLate(now);
   }
 
   /// [now] when [fresh] shows that somebody cancelled the run the flow waited
