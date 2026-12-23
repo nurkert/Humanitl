@@ -146,7 +146,7 @@ class _DepotInstall extends ConsumerWidget {
     // (GitHub #191).
     final bool renew = signIn != null && (signIn.expiring || signIn.expired);
     final bool loginNext =
-        !installNext && depot.actions.login && (!depot.loggedIn || renew);
+        !installNext && depot.actions.login && (!depot.needsNoSignIn || renew);
     if (!depot.depotSupported) {
       return Text(
         l10n.agentSetupInstallNoRecipe(view.agentName),
@@ -179,23 +179,29 @@ class _DepotInstall extends ConsumerWidget {
         // Mit API-Schlüssel gibt es keine Anmeldung zu speichern; „Nicht
         // angemeldet" daneben widerspräche der Zeile der Anmeldeform, die
         // dann an ihrer Stelle steht (GitHub #198).
-        if (depot.loginFlow != AgentLoginFlow.apiKey || depot.loggedIn)
+        if (depot.loginFlow != AgentLoginFlow.apiKey || depot.needsNoSignIn)
           SetupFact(
             label: l10n.settingsAgentsLogin,
             value: signIn == null
                 ? Text(
                     depot.loggedIn
                         ? l10n.settingsAgentsLoggedIn
+                        : depot.usesModelServer
+                        ? l10n.settingsAgentsUsesModelServer
+                        : depot.usesStoredKey
+                        ? l10n.settingsAgentsUsesStoredKey
                         : l10n.settingsAgentsLoggedOut,
                     key: const Key('agent-setup-install-login'),
                     style: tokens.typography.ui13.tinted(
-                      depot.loggedIn ? tokens.colors.fg0 : tokens.colors.fg1,
+                      depot.needsNoSignIn
+                          ? tokens.colors.fg0
+                          : tokens.colors.fg1,
                     ),
                   )
                 : _SignInState(signIn: signIn),
           ),
-        // Wie die Anmeldung geht, nur solange keine gespeichert ist.
-        if (!depot.loggedIn)
+        // Wie die Anmeldung geht, nur solange eine fehlt.
+        if (!depot.needsNoSignIn)
           if (signInForm(
                 l10n,
                 depot.loginFlow,

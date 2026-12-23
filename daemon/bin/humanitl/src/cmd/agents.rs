@@ -1171,6 +1171,8 @@ fn print(ctx: &Context, shown: &[&v1::AgentDepot], encryption: Option<&v1::Crede
                 "version": entry.version,
                 "signature": entry.signature,
                 "logged_in": entry.logged_in,
+                "uses_model_server": entry.uses_model_server,
+                "uses_stored_key": entry.uses_stored_key,
                 "credentials_encrypted": entry.credentials_encrypted,
                 "last_writeback": entry.last_writeback,
                 "size_bytes": entry.size_bytes,
@@ -1577,6 +1579,12 @@ fn line(entry: &v1::AgentDepot) -> String {
             match (entry.logged_in, entry.credentials_encrypted) {
                 (true, true) => "logged in, encrypted",
                 (true, false) => "logged in",
+                (false, _) if entry.uses_model_server => {
+                    "uses the model server, no login needed"
+                }
+                (false, _) if entry.uses_stored_key => {
+                    "uses a stored access key, no login needed"
+                }
                 (false, _) => "not logged in",
             },
             if entry.in_use { ", in use" } else { "" }
@@ -1615,6 +1623,36 @@ mod tests {
              /etc/humanitl/policy.toml); isolated installation: 2.1.0 (verified), not logged \
              in; 0 bytes"
         );
+    }
+
+    /// GitHub #320: an agent on the configured model server reads as such,
+    /// not as one that misses a login; a stored login stays named.
+    #[test]
+    fn the_status_names_the_model_server_instead_of_a_missing_login() {
+        let mut entry = v1::AgentDepot {
+            agent: "x".to_owned(),
+            display_name: "X Agent".to_owned(),
+            source: "depot".to_owned(),
+            origin: "agents.<id>.source".to_owned(),
+            version: "2.1.0".to_owned(),
+            uses_model_server: true,
+            ..v1::AgentDepot::default()
+        };
+        let shown = line(&entry);
+        assert!(
+            shown.contains("uses the model server, no login needed"),
+            "{shown}"
+        );
+        assert!(!shown.contains("not logged in"), "{shown}");
+        entry.uses_model_server = false;
+        entry.uses_stored_key = true;
+        let shown = line(&entry);
+        assert!(
+            shown.contains("uses a stored access key, no login needed"),
+            "{shown}"
+        );
+        entry.logged_in = true;
+        assert!(line(&entry).contains(", logged in;"), "{}", line(&entry));
     }
 
     /// HUM-523: the status says "encrypted" for the depot and per agent.

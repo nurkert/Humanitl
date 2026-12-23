@@ -39,6 +39,9 @@ pub struct SetupTweaks {
     pub removed_level: bool,
     /// Dasselbe aus der Umgebung des Dienstes: `finish` lehnt jede Wahl ab.
     pub removed_by_environment: bool,
+    /// Isoliert installiert, nicht angemeldet, mit einem hinterlegten
+    /// Zugangsschlüssel (GitHub #320).
+    pub keyed: Option<&'static str>,
     /// Die Einstellungen verlangen `kernel`, und jedes Backend startet;
     /// `finish` lehnt eine niedrigere Stufe ab (GitHub #321).
     pub asks_for_kernel: bool,
@@ -165,6 +168,11 @@ impl SetupState {
                 VERSION.clone_into(&mut entry.version);
             }
             entry.logged_in = self.signed.contains(&entry.agent);
+            entry.uses_stored_key = self.tweaks.keyed == Some(entry.agent.as_str());
+            if entry.uses_stored_key {
+                VERSION.clone_into(&mut entry.version);
+                "depot".clone_into(&mut entry.source);
+            }
             if let Some(source) = self.sources.get(&entry.agent) {
                 entry.source.clone_from(source);
             }
@@ -179,6 +187,10 @@ impl SetupState {
                 entry.presence = v1::OnboardingPresence::Depot as i32;
             }
             entry.signed_in = self.signed.contains(&entry.agent);
+            entry.uses_stored_key = self.tweaks.keyed == Some(entry.agent.as_str());
+            if entry.uses_stored_key {
+                entry.presence = v1::OnboardingPresence::Depot as i32;
+            }
             entry.maintenance = self.maintenance(&entry.agent);
         }
     }

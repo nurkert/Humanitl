@@ -2742,6 +2742,35 @@ fn the_agent_word_installs_signs_in_and_finishes_on_a_fresh_machine() {
     assert_eq!(starts.len(), 1, "{starts:?}");
 }
 
+/// GitHub #320: Ein isoliert installierter Agent mit einem hinterlegten
+/// Zugangsschlüssel braucht keine Anmeldung: `humanitl claude` startet, ohne
+/// vorher etwas zu fragen oder zu schreiben.
+///
+/// Mutation proof: without `uses_stored_key` in `plan::needs_no_sign_in` the
+/// offer to sign in stands in the terminal and nothing starts.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_agent_word_asks_nothing_when_a_key_is_stored() {
+    let harness = Harness::new();
+    let (server, fake) = FakeServer::start_with_setup(
+        &harness,
+        common::SetupTweaks {
+            finished: true,
+            keyed: Some("claude"),
+            ..common::SetupTweaks::default()
+        },
+    );
+    let pty = sized_pty();
+    let mut child = humanitl_at(&harness, &pty, &["claude", "--yes"]);
+    wait_for_raw(&mut child, &pty);
+    pty.write(b"\x02d");
+    assert_eq!(wait_for_exit(&mut child, &pty), 0);
+    let said = String::from_utf8_lossy(&pty.read()).into_owned();
+    assert!(!said.contains("[Y/n]"), "{said:?}");
+    assert!(writes(&fake).is_empty(), "{:?}", writes(&fake));
+    assert_eq!(server.starts().len(), 1);
+}
+
 /// Ein eingerichteter Rechner, `OpenCode` nicht installiert: Ja installiert
 /// und startet; kein `finish`, keine Anmeldung (`OpenCode` fragt beim ersten
 /// Start selbst).

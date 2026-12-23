@@ -3323,6 +3323,18 @@ message AgentDepot {
   // etwa Claude Code mit Abo: nur Tage und Zustand, nie das Token. Fehlt
   // ohne gespeicherte Anmeldung und bei einem Daemon vor Minor 69.
   AgentSignIn sign_in = 27;
+  // Ob eine Sitzung dieses Agenten den eingerichteten Modellserver nutzt
+  // (GitHub #320, PROTO_MINOR 79). Dann braucht er keine eigene Anmeldung:
+  // `AGENT_009` entfaellt, und eine Anmeldung ist ein Angebot. Falsch, wenn
+  // `llm.endpoint` die Adresse des Anbieters selbst ist, und mit
+  // `agents.<id>.inference = "own"`. Nur die Einstellung; ob der Server
+  // antwortet, fragt der Dienst dafuer nicht.
+  bool uses_model_server = 28;
+  // Ob eine Sitzung dieses Agenten beim eigenen Anbieter einen hinterlegten
+  // Zugangsschluessel nutzt (GitHub #320, PROTO_MINOR 79), den eigenen des
+  // Agenten oder den gemeinsamen. Auch dann fehlt keine Anmeldung. Nie
+  // zusammen mit `uses_model_server`.
+  bool uses_stored_key = 30;
 }
 
 // Eine Anmeldung, deren Ergebnis ein Token ist, das der Hintergrunddienst im
@@ -4027,7 +4039,8 @@ message PendingChanges {
   bool not_counted = 6;
 }
 
-// Die neueste Anfrage der Sitzung, die Humanitl nicht zugestellt hat.
+// Die neueste Anfrage der Sitzung, die Humanitl nicht zugestellt hat. Eine
+// Frage, die der Agent selbst zurueckzog, zaehlt nicht (GitHub #320).
 message LastBlock {
   string flow_id = 1;
   string host = 2;
@@ -4259,6 +4272,15 @@ message OnboardingAgent {
   // PROTO_MINOR 78): zuerst `host`, dann `depot`. Leer bei einem Dienst vor
   // Minor 78; ein Client weiss es dann nicht und verspricht nichts.
   repeated OnboardingAgentStart starts = 13;
+  // Ob er den eingerichteten Modellserver nutzt, wie
+  // `AgentDepot.uses_model_server` (GitHub #320, PROTO_MINOR 79). Ein Client
+  // verlangt dann keine Anmeldung und zeigt den Agenten als bereit;
+  // `signed_in` bleibt die gespeicherte Anmeldung.
+  bool uses_model_server = 14;
+  // Ob er einen hinterlegten Zugangsschluessel nutzt, wie
+  // `AgentDepot.uses_stored_key` (GitHub #320, PROTO_MINOR 79); auch dann
+  // verlangt ein Client keine Anmeldung.
+  bool uses_stored_key = 15;
 }
 
 // Wo ein Agent aus einer Quelle startet, nach derselben Regel wie die

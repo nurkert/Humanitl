@@ -1037,3 +1037,132 @@ fn a_subscription_sign_in_stands_in_the_status_until_logout() {
             .is_none()
     );
 }
+
+/// The status entry of `agent`, installed in isolation without a login,
+/// with `config`.
+fn installed_with(agent: &str, config: &Config) -> v1::AgentDepot {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill(&paths, agent);
+    let state = status(&paths, config, &SourceLock::none(), None, &no_keyring());
+    of(&state, agent).clone()
+}
+
+/// A model server with a stored key, at an address where nothing listens:
+/// the status asks the setting, never the network.
+fn model_server() -> Config {
+    let mut config = Config::default();
+    config.llm.endpoint = Some("http://127.0.0.1:9/v1".parse().unwrap());
+    config.llm.api_key_ref = Some("secret-service:humanitl/llm".to_owned());
+    config
+}
+
+fn misses_a_login(entry: &v1::AgentDepot) -> bool {
+    entry
+        .diagnostics
+        .iter()
+        .any(|found| found.code == "AGENT_009")
+}
+
+/// GitHub #320: every built-in agent on the configured model server misses
+/// no login, and misses one without the server. The stored sign-in stays
+/// what it is, and signing in stays on offer.
+///
+/// Mutation proof: without `uses_model_server` in the condition of
+/// `AGENT_009` every agent misses its login with the server too.
+#[test]
+fn an_agent_on_the_configured_model_server_misses_no_login() {
+    for agent in humanitl_config::agents::KNOWN_AGENTS {
+        let with = installed_with(agent, &model_server());
+        assert!(with.uses_model_server, "{agent}");
+        assert!(!misses_a_login(&with), "{agent}: {:?}", with.diagnostics);
+        assert!(!with.logged_in, "{agent}: nothing is stored");
+
+        let without = installed_with(agent, &Config::default());
+        assert!(!without.uses_model_server, "{agent}");
+        assert!(misses_a_login(&without), "{agent}");
+        assert_eq!(
+            with.actions.unwrap().login,
+            without.actions.unwrap().login,
+            "{agent}: a sign-in is offered as before"
+        );
+    }
+}
+
+/// GitHub #320: an own key takes the model server out of the session, which
+/// then needs no sign-in either; `inference = own` sends the agent to its own
+/// providers and their login.
+///
+/// Mutation proof: asking the configuration without the agent's own key
+/// applied makes the first assert red; without the answer `Key` in
+/// `sign_in_need` the agent with a key misses a login.
+#[test]
+fn an_own_key_and_own_inference_go_before_the_model_server() {
+    let mut keyed = model_server();
+    keyed.agents.claude.api_key_ref = Some("secret-service:humanitl/agent-claude".to_owned());
+    let entry = installed_with("claude", &keyed);
+    assert!(!entry.uses_model_server);
+    assert!(entry.uses_stored_key);
+    assert!(!entry.logged_in, "no sign-in is stored");
+    assert!(!misses_a_login(&entry), "{:?}", entry.diagnostics);
+    let other = installed_with("codex", &keyed);
+    assert!(other.uses_model_server && !other.uses_stored_key);
+
+    let mut own = model_server();
+    own.agents.opencode.inference = humanitl_config::AgentInference::Own;
+    let entry = installed_with("opencode", &own);
+    assert!(!entry.uses_model_server && !entry.uses_stored_key);
+    assert!(misses_a_login(&entry));
+}
+
+/// GitHub #320: the vendor's own address in `llm.endpoint` is no model server
+/// of one's own. Without a key it needs the login, with one it does not; a
+/// reference nobody can read is no key.
+///
+/// Mutation proof: a rule that only compares targets has the first two the
+/// wrong way round.
+#[test]
+fn the_vendors_address_needs_a_login_only_without_a_key() {
+    let mut config = Config::default();
+    config.llm.endpoint = Some("https://api.openai.com/v1".parse().unwrap());
+    let bare = installed_with("codex", &config);
+    assert!(!bare.uses_model_server && !bare.uses_stored_key);
+    assert!(misses_a_login(&bare));
+
+    config.llm.api_key_ref = Some("secret-service:humanitl/llm".to_owned());
+    let keyed = installed_with("codex", &config);
+    assert!(keyed.uses_stored_key && !keyed.uses_model_server);
+    assert!(!misses_a_login(&keyed));
+
+    config.llm.api_key_ref = Some("no reference".to_owned());
+    assert!(misses_a_login(&installed_with("codex", &config)));
+}
+
+/// GitHub #320: the doctor has no warning for a chosen agent on the model
+/// server and says what it uses.
+#[test]
+fn the_doctor_does_not_ask_for_a_login_beside_a_model_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    fill(&paths, "claude");
+    let mut config = model_server();
+    "claude".clone_into(&mut config.agent.adapter);
+    config.agents.claude.source = Some(AgentSource::Depot);
+    let chosen = chosen_in(&paths, &config);
+    let mut report = v1::DoctorReport::default();
+    insert_doctor_lines(&mut report, &paths, &config, &SourceLock::none(), &chosen);
+    let line = &report.checks[0];
+    assert_eq!(line.id, "agent-depot-claude");
+    assert_eq!(line.status, v1::CheckStatus::Ok as i32, "{line:?}");
+    assert!(line.evidence.ends_with("uses the model server"), "{line:?}");
+
+    config.agents.claude.api_key_ref = Some("secret-service:humanitl/agent-claude".to_owned());
+    let mut report = v1::DoctorReport::default();
+    insert_doctor_lines(&mut report, &paths, &config, &SourceLock::none(), &chosen);
+    let line = &report.checks[0];
+    assert_eq!(line.status, v1::CheckStatus::Ok as i32, "{line:?}");
+    assert!(
+        line.evidence.ends_with("uses a stored access key"),
+        "{line:?}"
+    );
+}

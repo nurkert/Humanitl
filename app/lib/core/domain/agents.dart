@@ -727,6 +727,8 @@ final class AgentDepot {
     this.versionCheck,
     this.autoUpdate,
     this.signIn,
+    this.usesModelServer = false,
+    this.usesStoredKey = false,
   });
 
   /// The id, as in `agents.<id>`.
@@ -820,6 +822,21 @@ final class AgentDepot {
   /// A stored sign-in with a token (GitHub #191); null without one and from
   /// a daemon before contract 1.69.
   final AgentSignIn? signIn;
+
+  /// Whether a session of it uses the configured model server (GitHub #320).
+  /// Then it needs no login of its own; false from a daemon before contract
+  /// 1.79.
+  final bool usesModelServer;
+
+  /// Whether a session of it uses a stored access key at its own vendor
+  /// (GitHub #320), so that it needs no login either; false from a daemon
+  /// before contract 1.79.
+  final bool usesStoredKey;
+
+  /// Whether no login is missing: one is stored, the configured model server
+  /// serves the agent, or it uses a stored access key. The background service
+  /// decides all three.
+  bool get needsNoSignIn => loggedIn || usesModelServer || usesStoredKey;
 
   /// The newer version the vendor named, or empty.
   String get newerVersion {

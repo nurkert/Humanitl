@@ -96,6 +96,8 @@ FakeDaemonClient _with(AgentDepot entry) {
 
 AgentDepot _installed({
   bool loggedIn = false,
+  bool usesModelServer = false,
+  bool usesStoredKey = false,
   String lockedBy = '',
   List<String> versions = const <String>['2.1.0', '2.0.31', '2.0.14'],
   List<Diagnostic> diagnostics = const <Diagnostic>[],
@@ -109,6 +111,8 @@ AgentDepot _installed({
   version: '2.1.0',
   versions: versions,
   loggedIn: loggedIn,
+  usesModelServer: usesModelServer,
+  usesStoredKey: usesStoredKey,
   lastWriteback: loggedIn ? '2026-11-19T10:02:41Z session 7f3a9c' : '',
   sizeBytes: 187400000,
   loginDeclared: true,
@@ -158,6 +162,32 @@ void main() {
       expect(_enabled(tester, 'agent-update-claude'), isTrue);
       expect(_enabled(tester, 'agent-configure-claude'), isTrue);
       expect(_enabled(tester, 'agent-remove-claude'), isTrue);
+    }, variant: _desktops);
+
+    // GitHub #320. Mutation proof: with `!entry.loggedIn` in `loginNext` the
+    // sign-in is the primary step again and this fails.
+    testWidgets('on the model server: no login is missing, and signing in '
+        'stays on offer', (WidgetTester tester) async {
+      HButtonVariant loginVariant() => tester
+          .widget<HButton>(
+            find.byKey(const ValueKey<String>('agent-log-in-claude')),
+          )
+          .variant;
+      await _open(tester, _with(_installed()));
+      expect(loginVariant(), HButtonVariant.primary);
+      await _open(tester, _with(_installed(usesModelServer: true)));
+      expect(
+        _text(tester, 'agent-login-claude'),
+        'Not needed: uses the model server',
+      );
+      expect(_enabled(tester, 'agent-log-in-claude'), isTrue);
+      expect(loginVariant(), HButtonVariant.secondary);
+      await _open(tester, _with(_installed(usesStoredKey: true)));
+      expect(
+        _text(tester, 'agent-login-claude'),
+        'Not needed: uses a stored access key',
+      );
+      expect(loginVariant(), HButtonVariant.secondary);
     }, variant: _desktops);
 
     testWidgets('logged in: the state and the last write-back', (

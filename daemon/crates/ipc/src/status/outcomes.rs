@@ -592,6 +592,61 @@ mod tests {
         ledger.observe(&FlowEvent::TimedOut { flow_id: flow, at }, &lookup);
     }
 
+    /// GitHub #320: Eine Frage, die der Agent selbst zurückzog, ist kein
+    /// Fehlschlag der Sitzung und überdeckt keinen; eine geblockte Anfrage
+    /// und eine abgelaufene Frist zählen weiter.
+    ///
+    /// Mutationsbeweis: Zählt `failure_of` `ClientGaveUp` mit, steht der
+    /// zurückgezogene Flow als letzter Fehlschlag da und der Test ist rot.
+    #[test]
+    fn a_question_the_agent_withdrew_is_no_failure_and_a_block_still_is() {
+        let ledger = Ledger::new();
+        let detached = SystemTime::now();
+        ledger.outcomes("s", Some(detached));
+        let at = detached + Duration::from_secs(1);
+        let decided = |reason: BlockReason| {
+            let facts = facts("s");
+            ledger.observe(
+                &FlowEvent::Decided {
+                    flow_id: FlowId::new(),
+                    at,
+                    decision: Decision::Block { reason, note: None },
+                    source: humanitl_core::DecisionSource::System,
+                    findings: humanitl_core::DecidedFindings::default(),
+                },
+                &move |_| Some(facts.clone()),
+            );
+        };
+        decided(BlockReason::ClientTimeout);
+        let withdrawn = ledger.outcomes("s", Some(detached));
+        assert_eq!(withdrawn.last_failure, None);
+        assert_eq!(withdrawn.since_detach.map(|since| since.blocked), Some(0));
+
+        decided(BlockReason::User);
+        decided(BlockReason::ClientTimeout);
+        let blocked = ledger.outcomes("s", Some(detached));
+        assert_eq!(
+            blocked.last_failure.map(|failure| failure.outcome),
+            Some(humanitl_core::why::WhyOutcome::BlockedByPerson)
+        );
+        assert_eq!(blocked.since_detach.map(|since| since.blocked), Some(1));
+
+        let facts = facts("s");
+        ledger.observe(
+            &FlowEvent::TimedOut {
+                flow_id: FlowId::new(),
+                at,
+            },
+            &move |_| Some(facts.clone()),
+        );
+        let passed = ledger.outcomes("s", Some(detached));
+        assert_eq!(
+            passed.last_failure.map(|failure| failure.outcome),
+            Some(humanitl_core::why::WhyOutcome::DeadlinePassed)
+        );
+        assert_eq!(passed.expired, 1);
+    }
+
     /// Mehr Fehlschläge, als die Liste der letzten Enden hält, während die
     /// Sitzung ohne Terminal läuft: Die Zähler seit dem Ablösen zählen alle.
     /// Mutationsbeweis: Wer sie bei jeder Frage aus der begrenzten Liste

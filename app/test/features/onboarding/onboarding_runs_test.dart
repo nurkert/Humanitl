@@ -31,13 +31,25 @@ OnboardingAgentState _agent(
   AgentPresence presence = AgentPresence.none,
   AgentLoginFlow flow = AgentLoginFlow.pastedCode,
   AgentMaintenance? run,
+  bool usesModelServer = false,
+  bool usesStoredKey = false,
 }) => OnboardingAgentState(
   agent: id,
   displayName: id,
   presence: presence,
   loginFlow: flow,
   maintenance: run,
+  usesModelServer: usesModelServer,
+  usesStoredKey: usesStoredKey,
 );
+
+/// The agents that would sign in otherwise, each in its own form.
+const Map<String, AgentLoginFlow> _signIns = <String, AgentLoginFlow>{
+  'claude': AgentLoginFlow.pastedCode,
+  'codex': AgentLoginFlow.deviceCode,
+  'pi': AgentLoginFlow.apiKey,
+  'agy': AgentLoginFlow.apiKey,
+};
 
 OnboardingSession _session(
   List<OnboardingAgentState> agents, {
@@ -136,6 +148,81 @@ void main() {
       ),
       isNull,
     );
+  });
+
+  // GitHub #320. Mutation proof: with `signedIn` alone in `signInDone` every
+  // row waits for a sign-in, and Claude Code starts one by itself.
+  test('an agent on the model server or with a stored key is ready, without '
+      'a key field and without a sign-in run', () {
+    for (final (bool server, bool key) in <(bool, bool)>[
+      (true, false),
+      (false, true),
+    ]) {
+      final OnboardingSession session = _session(<OnboardingAgentState>[
+        for (final MapEntry<String, AgentLoginFlow> entry in _signIns.entries)
+          _agent(
+            entry.key,
+            presence: AgentPresence.depot,
+            flow: entry.value,
+            usesModelServer: server,
+            usesStoredKey: key,
+          ),
+      ]);
+      for (final OnboardingAgent agent in session.view.agents) {
+        expect(agent.progress, OnboardingAgentProgress.ready, reason: agent.id);
+        expect(agent.signIn, isNull, reason: agent.id);
+      }
+      expect(nextRun(session), isNull);
+      // A sign-in run the person started and that got lost is no gap either.
+      expect(
+        interruptedIn(
+          session.copyWith(started: <String>{'login:claude', 'login:codex'}),
+          session.status,
+        ),
+        isEmpty,
+      );
+    }
+  });
+
+  test('without a server and a key each waits for its sign-in', () {
+    final OnboardingSession session = _session(<OnboardingAgentState>[
+      for (final MapEntry<String, AgentLoginFlow> entry in _signIns.entries)
+        _agent(entry.key, presence: AgentPresence.depot, flow: entry.value),
+    ]);
+    for (final OnboardingAgent agent in session.view.agents) {
+      expect(
+        agent.progress,
+        isNot(OnboardingAgentProgress.ready),
+        reason: agent.id,
+      );
+      expect(
+        agent.signIn != null,
+        _signIns[agent.id] == AgentLoginFlow.apiKey,
+        reason: agent.id,
+      );
+    }
+    expect(nextRun(session), (agent: 'claude', kind: AgentsOpKind.login));
+    expect(
+      interruptedIn(
+        session.copyWith(started: <String>{'login:claude'}),
+        session.status,
+      ),
+      <String>{'claude'},
+    );
+  });
+
+  // Mutation proof: without the presence in `signInDone` the row is ready
+  // before anything is installed.
+  test('the model server installs nothing: a missing agent still waits for '
+      'its install', () {
+    final OnboardingSession session = _session(<OnboardingAgentState>[
+      _agent('claude', usesModelServer: true),
+    ]);
+    expect(
+      session.view.agents.single.progress,
+      OnboardingAgentProgress.waiting,
+    );
+    expect(nextRun(session), (agent: 'claude', kind: AgentsOpKind.install));
   });
 
   test('the level of today: the selected backend, at least the minimum', () {

@@ -2445,7 +2445,8 @@ in the middle (`Blocked: regist…js.org · deadline passed`), then it reads `bl
 then `holds` shows only its count (`9999+` from ten thousand) and the passed deadline only
 `deadline passed`. Only after that is the end of the line cut, and never inside `holds` or
 `service`. `last_block` says `blocked:` only where Humanitl kept the request back, and `failed:`
-where it failed on the way (`failed: name not resolved`). Widths count terminal cells, so CJK
+where it failed on the way (`failed: name not resolved`). A question the agent took back by itself
+while it waited is no failure and does not appear here; the History names it. Widths count terminal cells, so CJK
 characters and emoji count two; in place the line leaves the last cell free. Below 20 columns the
 line is empty. With a UTF-8 locale the fields are separated by ` · `, otherwise by ` | ` and only ASCII is
 written. Colour only repeats a word: a model server in the cloud, a problem of the background

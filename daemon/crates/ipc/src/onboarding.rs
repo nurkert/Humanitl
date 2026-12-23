@@ -738,6 +738,8 @@ fn agent(
         update_hosts: update_hosts(adapter),
         cannot_start: depot.and_then(cannot_start),
         starts: starts.get(descriptor.id()).cloned().unwrap_or_default(),
+        uses_model_server: depot.is_some_and(|entry| entry.uses_model_server),
+        uses_stored_key: depot.is_some_and(|entry| entry.uses_stored_key),
     }
 }
 

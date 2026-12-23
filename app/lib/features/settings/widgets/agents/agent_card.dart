@@ -519,10 +519,14 @@ class _Facts extends StatelessWidget {
                 switch ((entry.loggedIn, entry.credentialsEncrypted)) {
                   (true, true) => l10n.settingsAgentsLoggedInEncrypted,
                   (true, false) => l10n.settingsAgentsLoggedIn,
+                  (false, _) when entry.usesModelServer =>
+                    l10n.settingsAgentsUsesModelServer,
+                  (false, _) when entry.usesStoredKey =>
+                    l10n.settingsAgentsUsesStoredKey,
                   (false, _) => l10n.settingsAgentsLoggedOut,
                 },
                 key: ValueKey<String>('agent-login-$agent'),
-                style: entry.loggedIn ? value : quiet,
+                style: entry.needsNoSignIn ? value : quiet,
               ),
               if (entry.lastWriteback.isNotEmpty)
                 Text(
@@ -644,7 +648,10 @@ class _Buttons extends StatelessWidget {
     final AppLocalizations l10n = context.l10n;
     final AgentActions actions = entry.actions;
     final String agent = entry.agent;
-    final bool loginNext = !actions.install && actions.login && !entry.loggedIn;
+    // Mit dem Modellserver ist die Anmeldung ein Angebot, nicht der nächste
+    // Schritt (GitHub #320).
+    final bool loginNext =
+        !actions.install && actions.login && !entry.needsNoSignIn;
     Widget button(
       String id,
       String label,

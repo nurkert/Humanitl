@@ -206,6 +206,8 @@ fn show_state(ctx: &Context, status: &v1::OnboardingStatus) {
                 "agent": agent.agent,
                 "presence": presence_word(agent),
                 "signed_in": agent.signed_in,
+                "uses_model_server": agent.uses_model_server,
+                "uses_stored_key": agent.uses_stored_key,
             })).collect::<Vec<Value>>(),
         }));
         return;
@@ -222,7 +224,15 @@ fn show_state(ctx: &Context, status: &v1::OnboardingStatus) {
             "host" => "on this computer",
             _ => continue,
         };
-        let signed = if agent.signed_in { ", signed in" } else { "" };
+        let signed = if agent.signed_in {
+            ", signed in"
+        } else if agent.uses_model_server {
+            ", uses the model server"
+        } else if agent.uses_stored_key {
+            ", uses a stored access key"
+        } else {
+            ""
+        };
         ctx.render.line(&format!(
             "  {}: {place}{signed}",
             crate::render::plain(&agent.display_name)
@@ -810,9 +820,10 @@ fn no_result(agent: &str) -> Diagnostic {
 }
 
 /// Der Befehl, mit dem sich ein Agent danach anmeldet; `None`, wenn er sich
-/// beim ersten Start selbst anmeldet oder schon angemeldet ist.
+/// beim ersten Start selbst anmeldet oder ihm keine Anmeldung fehlt
+/// ([`plan::needs_no_sign_in`]).
 fn sign_in_command(agent: &v1::OnboardingAgent) -> Option<String> {
-    if agent.signed_in {
+    if plan::needs_no_sign_in(agent) {
         return None;
     }
     match v1::AgentLoginFlow::try_from(agent.login_flow).unwrap_or(v1::AgentLoginFlow::Unspecified)
@@ -855,6 +866,8 @@ fn report(
                     "install": done.install,
                     "version": done.version,
                     "signed_in": agent.is_some_and(|agent| agent.signed_in),
+                    "uses_model_server": agent.is_some_and(|agent| agent.uses_model_server),
+                    "uses_stored_key": agent.is_some_and(|agent| agent.uses_stored_key),
                     "sign_in": sign_in,
                     "diagnostics": done
                         .found
@@ -1082,6 +1095,19 @@ mod tests {
             sign_in_command(&agent(v1::AgentLoginFlow::PastedCode, true)),
             None
         );
+        // The configured model server needs no sign-in (GitHub #320).
+        let served = v1::OnboardingAgent {
+            uses_model_server: true,
+            ..agent(v1::AgentLoginFlow::ApiKey, false)
+        };
+        assert_eq!(sign_in_command(&served), None);
+        // Nor does a stored access key.
+        let keyed = v1::OnboardingAgent {
+            uses_model_server: false,
+            uses_stored_key: true,
+            ..served
+        };
+        assert_eq!(sign_in_command(&keyed), None);
     }
 
     /// The answer to the question about agent updates (GitHub #223): an

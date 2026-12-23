@@ -216,7 +216,10 @@ abstract final class ProtoVersion {
   /// Raised to 77 with the length of a hidden header value: the request card
   /// and the history read `Header.hidden_length` and `Header.hidden_unusual`
   /// (GitHub #312).
-  static const int minor = 77;
+  /// Raised to 79 with the agent that needs no sign-in of its own: the
+  /// agents page and the first-run flow read `uses_model_server` and
+  /// `uses_stored_key` of `AgentDepot` and `OnboardingAgent` (GitHub #320).
+  static const int minor = 79;
 
   /// `major.minor` as text.
   static const String text = '$major.$minor';

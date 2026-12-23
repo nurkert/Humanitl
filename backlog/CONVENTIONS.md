@@ -4857,6 +4857,19 @@ eigenen Kern abgelehnt. Als Schlüssel eines Starts ist sie
 kein Programm. Podman erfüllte `policy` und `namespaces`, nie `kernel`; kein
 gespeichertes Minimum erfüllt jetzt etwas Schwächeres als vorher.
 
+**Protokoll 1.79 (GitHub #320).** `AgentDepot.uses_model_server` (28) und
+`OnboardingAgent.uses_model_server` (14): Eine Sitzung des Agenten nutzt den
+eingerichteten Modellserver. `AgentDepot.uses_stored_key` (30) und
+`OnboardingAgent.uses_stored_key` (15): Sie nutzt beim eigenen Anbieter einen
+hinterlegten Zugangsschlüssel. In beiden Fällen fehlt keine Anmeldung, und nie
+gelten beide zugleich. Die Regel steht nur in
+`humanitl_sandbox::agent::inference::sign_in_need`: Sie urteilt nach dem Ziel
+der Inferenz und dem Schlüssel, den die Sitzung bekommt. Die Adresse des
+Anbieters selbst ist kein eigener Modellserver; ohne Schlüssel braucht sie eine
+Anmeldung. `agents.<id>.inference = "own"` geht vor. Gefragt wird die
+Einstellung, nie das Netz. `logged_in` und `signed_in` bleiben die gespeicherte
+Anmeldung; ein Client fragt „fehlt eine Anmeldung?" immer mit allen drei Feldern.
+
 **Protokoll 1.78 (GitHub #321).** `OnboardingAgent.starts` (13) nennt je
 Quelle, `host` und `depot`, die Stufen, auf denen der Agent hier startet, ob er
 da ist und warum ihn „Eigener Kernel" nicht trägt. Die eine Regel dazu steht in

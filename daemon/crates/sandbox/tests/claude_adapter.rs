@@ -25,8 +25,9 @@ use humanitl_core::{FixAction, Method, SessionId};
 use humanitl_sandbox::agent::claude::{
     API_KEY_DST, DOCS_URL, ENV_API_KEY, ENV_AUTH_TOKEN, ENV_BASE_URL, ENV_CONFIG_DIR,
     ENV_DISABLE_UPDATES, ENV_MODEL, ENV_NONESSENTIAL_TRAFFIC, ENV_OAUTH_TOKEN, INSTALL_COMMAND,
-    KEY_START_API_KEY, KEY_START_AUTH_TOKEN, KEY_START_OAUTH_TOKEN, OAUTH_TOKEN_DST,
-    OUTER_BOUNDARY_DE, OUTER_BOUNDARY_EN, briefing_dst, file_targets, skill_dst,
+    KEY_START_API_KEY, KEY_START_AUTH_TOKEN, KEY_START_NO_KEY, KEY_START_OAUTH_TOKEN,
+    NO_KEY_PLACEHOLDER, OAUTH_TOKEN_DST, OUTER_BOUNDARY_DE, OUTER_BOUNDARY_EN, briefing_dst,
+    file_targets, skill_dst,
 };
 use humanitl_sandbox::agent::{cloud, depot, files_on_reserved_targets, shown_program};
 use humanitl_sandbox::{
@@ -316,6 +317,60 @@ fn the_launcher_moves_the_key_from_its_file_into_the_environment() {
     for word in direct.iter().chain(&gateway) {
         assert!(!word.contains(KEY), "the key reached argv: {word}");
     }
+}
+
+/// GitHub #320: a server of one's own without a key gets a fixed word as its
+/// token, because the address alone does not replace a sign-in. The vendor's
+/// own host gets none, on whatever port or path, and a key goes first. The
+/// word stands neither in the environment of the plan nor in a file.
+///
+/// Mutation proof: without the check of the host in `takes_placeholder` the
+/// addresses at the vendor get the word.
+#[test]
+fn only_a_server_of_ones_own_without_a_key_gets_the_placeholder() {
+    let adapter = ClaudeCodeAdapter::new();
+    for own in ["http://127.0.0.1:8080", "https://gw.example.com/anthropic"] {
+        let ctx = context(Some(own));
+        assert_eq!(
+            words(&adapter.launcher(&ctx)),
+            ["/bin/sh", "-c", KEY_START_NO_KEY, "claude"],
+            "{own}"
+        );
+        assert!(!env_map(&ctx).contains_key(ENV_AUTH_TOKEN), "{own}");
+        assert_eq!(
+            words(&adapter.launcher(&keyed(Some(own))))[2],
+            KEY_START_AUTH_TOKEN
+        );
+    }
+    for vendor in [
+        "https://api.anthropic.com",
+        "https://api.anthropic.com/v1",
+        "https://api.anthropic.com:8443",
+        "https://api.anthropic.com/other",
+    ] {
+        assert!(
+            adapter.launcher(&context(Some(vendor))).is_empty(),
+            "{vendor}"
+        );
+    }
+}
+
+/// The launcher sets the word only where the session has no credential yet.
+#[test]
+fn the_placeholder_replaces_no_credential_of_the_session() {
+    let token = |set: Option<(&str, &str)>| {
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", KEY_START_NO_KEY, "claude", "/bin/sh", "-c"])
+            .arg(r#"printf %s "${ANTHROPIC_AUTH_TOKEN-unset}""#)
+            .env_clear()
+            .envs(set)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(token(None), NO_KEY_PLACEHOLDER);
+    assert_eq!(token(Some((ENV_AUTH_TOKEN, "own"))), "own");
+    assert_eq!(token(Some((ENV_API_KEY, "own"))), "unset");
 }
 
 /// The program behind the launcher is what the sessions list shows.

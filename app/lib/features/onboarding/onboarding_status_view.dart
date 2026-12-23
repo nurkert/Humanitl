@@ -130,7 +130,7 @@ String _signInAddress(AgentMaintenance run) {
 /// - a failed run is `failed` with its first finding;
 /// - an installed copy that would not start on this computer is `failed`
 ///   with the reason, also with a stored sign-in (GitHub #307);
-/// - a stored sign-in is `ready`;
+/// - an agent that needs no sign-in any more ([signInDone]) is `ready`;
 /// - an installed copy without a sign-in waits for it: `signingIn` for an
 ///   agent that takes a key, since a key needs no run, otherwise
 ///   `installed`;
@@ -199,6 +199,12 @@ _Progress _progressOf(OnboardingAgentState agent, AgentMaintenance? run) {
   return (step: OnboardingAgentProgress.waiting, signIn: null, failure: null);
 }
 
-/// Whether [agent] needs no sign-in of the person any more. The one place of
-/// the flow that asks it.
-bool signInDone(OnboardingAgentState? agent) => agent?.signedIn ?? false;
+/// Whether [agent] needs no sign-in of the person any more: one is stored, or
+/// it is installed in isolation and uses the configured model server or a
+/// stored access key (GitHub #320). Before its installation the last two say
+/// nothing: the row waits for the install, and a refusal stays. The one place
+/// of the flow that asks it.
+bool signInDone(OnboardingAgentState? agent) =>
+    agent != null &&
+    (agent.signedIn ||
+        (agent.presence == AgentPresence.depot && agent.needsNoSignIn));

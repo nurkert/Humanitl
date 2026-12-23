@@ -154,6 +154,10 @@ pub fn lines(screen: &SettingsScreen, panel: Panel) -> Vec<[String; 3]> {
                 }
                 if agent.logged_in {
                     extra.push("logged in".to_owned());
+                } else if agent.uses_model_server && !agent.version.is_empty() {
+                    extra.push("uses the model server".to_owned());
+                } else if agent.uses_stored_key && !agent.version.is_empty() {
+                    extra.push("uses a stored access key".to_owned());
                 }
                 if !agent.locked_by.is_empty() {
                     extra.push(format!("locked by {}", model::clean(&agent.locked_by)));

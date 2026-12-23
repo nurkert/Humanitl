@@ -57,6 +57,8 @@ final class OnboardingAgentState {
     this.versionCheckHosts = const <String>[],
     this.updateHosts = const <String>[],
     this.cannotStart,
+    this.usesModelServer = false,
+    this.usesStoredKey = false,
   });
 
   /// The id as in `agents.<id>`.
@@ -103,6 +105,20 @@ final class OnboardingAgentState {
   /// such as a Node.js that is too old for it (GitHub #307); null when
   /// nothing speaks against it.
   final Diagnostic? cannotStart;
+
+  /// Whether it uses the configured model server (GitHub #320). Then it
+  /// needs no sign-in of its own; false from a daemon before contract 1.79.
+  final bool usesModelServer;
+
+  /// Whether it uses a stored access key at its own vendor (GitHub #320), so
+  /// that it needs no sign-in either; false from a daemon before contract
+  /// 1.79.
+  final bool usesStoredKey;
+
+  /// Whether no sign-in is missing: one is stored, the configured model
+  /// server serves the agent, or it uses a stored access key. The background
+  /// service decides all three.
+  bool get needsNoSignIn => signedIn || usesModelServer || usesStoredKey;
 }
 
 /// The values of `agents.auto_update` (GitHub #203), in the order the

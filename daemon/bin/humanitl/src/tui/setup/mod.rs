@@ -533,7 +533,7 @@ impl SetupScreen {
         }
         let flow = v1::AgentLoginFlow::try_from(row.agent.login_flow)
             .unwrap_or(v1::AgentLoginFlow::Unspecified);
-        row.progress = if row.agent.signed_in {
+        row.progress = if plan::needs_no_sign_in(&row.agent) {
             Progress::Ready
         } else {
             match flow {

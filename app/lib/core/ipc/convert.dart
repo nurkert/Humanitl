@@ -1423,6 +1423,8 @@ extension AgentsStatusToDomain on pb.AgentsStatus {
             _ => AgentKeyOrigin.none,
           },
           keyRef: entry.keyRef,
+          usesModelServer: entry.usesModelServer,
+          usesStoredKey: entry.usesStoredKey,
           installAnchor: switch (entry.installAnchor) {
             pb.AgentInstallAnchor.AGENT_INSTALL_ANCHOR_SIGNATURE =>
               AgentInstallAnchor.signature,
@@ -1837,6 +1839,8 @@ extension OnboardingAgentToDomain on pb.OnboardingAgent {
     versionCheckHosts: List<String>.unmodifiable(versionCheckHosts),
     updateHosts: List<String>.unmodifiable(updateHosts),
     cannotStart: hasCannotStart() ? cannotStart.toDomain() : null,
+    usesModelServer: usesModelServer,
+    usesStoredKey: usesStoredKey,
   );
 }
 

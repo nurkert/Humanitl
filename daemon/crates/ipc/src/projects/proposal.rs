@@ -47,7 +47,9 @@ use humanitl_recorder::{ProjectRow, Recorder};
 use humanitl_sandbox::agent::depot::host_programs::HostSearch;
 use humanitl_sandbox::agent::depot::node_gate;
 use humanitl_sandbox::agent::depot::{Depot, KnownAgent};
-use humanitl_sandbox::{AUTO_BACKEND, AdapterRegistry, BackendEntry, BackendSearches};
+use humanitl_sandbox::{
+    AUTO_BACKEND, AdapterRegistry, AgentAdapter, BackendEntry, BackendSearches,
+};
 
 use super::{Context, ProjectIdentity, blocking, check_for, refused};
 use crate::v1;
@@ -569,8 +571,10 @@ pub fn agents_in(
 ) -> Vec<AgentFacts> {
     let programs = crate::agent_install::configured_session_search(paths, config);
     registry
-        .descriptors()
-        .map(|descriptor| agent_facts_of(paths, config, lock, &descriptor.known, programs.as_ref()))
+        .ids()
+        .into_iter()
+        .filter_map(|id| registry.get(id))
+        .map(|adapter| agent_facts_of(paths, config, lock, adapter, programs.as_ref()))
         .collect()
 }
 
@@ -581,15 +585,15 @@ fn source_pair_of(built: &Built, adapter: &str) -> Option<v1::ChoiceValue> {
     built.choice.iter().find(|pair| pair.key == key).cloned()
 }
 
-/// Die Tatsachen eines Agenten aus dem [`KnownAgent`]-Teil seiner
-/// Beschreibung.
+/// Die Tatsachen eines Agenten aus der Beschreibung seines Adapters.
 fn agent_facts_of(
     paths: &Paths,
     config: &Config,
     lock: &SourceLock,
-    known: &KnownAgent,
+    adapter: &dyn AgentAdapter,
     programs: Option<&HostSearch>,
 ) -> AgentFacts {
+    let known = &adapter.descriptor().known;
     let id = known.id;
     let program = known.program;
     let mut with_agent = config.clone();
@@ -605,7 +609,12 @@ fn agent_facts_of(
         fixed: effective.origin != SourceOrigin::Default,
         locked_by: effective.locked.map(|locked| locked.by),
         host: host_program(paths.env(), config, program),
-        depot: depot_state(paths, id, Some(known), programs),
+        depot: depot_state(
+            paths,
+            known,
+            crate::agents::misses_sign_in(paths, config, adapter),
+            programs,
+        ),
         own_kernel: own_kernel_facts(config, lock, id),
         cloud: crate::cloud::status(paths, &with_agent),
     }
@@ -667,21 +676,24 @@ pub(crate) fn host_program(env: &Env, config: &Config, program: &str) -> Result<
 
 /// Ob das Depot den Agenten hält: ein Rezept, eine installierte Version, die
 /// auf dem Node.js dieses Rechners läuft, wo sie eines braucht (GitHub #307,
-/// gesucht mit `programs`), und als Hinweis, ob er angemeldet ist.
+/// gesucht mit `programs`), und als Hinweis, ob ihm eine Anmeldung fehlt.
+/// Das (`misses_sign_in`) entscheidet dieselbe Regel wie im Status der
+/// Agenten ([`crate::agents::misses_sign_in`], GitHub #320).
 fn depot_state(
     paths: &Paths,
-    id: &str,
-    known: Option<&KnownAgent>,
+    agent: &KnownAgent,
+    misses_sign_in: bool,
     programs: Option<&HostSearch>,
 ) -> Result<Vec<Diagnostic>, Diagnostic> {
-    let Some(agent) = known.filter(|agent| agent.recipe.is_some()) else {
+    let id = agent.id;
+    if agent.recipe.is_none() {
         return Err(Diagnostic::builder(AGENT_015, Severity::Blocking)
             .why(format!(
                 "the adapter of {} brings no recipe for the isolated installation yet",
-                known.map_or(id, |agent| agent.display_name)
+                agent.display_name
             ))
             .build());
-    };
+    }
     let depot = Depot::of(paths, id);
     let installed = depot.installed()?;
     if let Some(found) = programs.and_then(|programs| {
@@ -689,7 +701,7 @@ fn depot_state(
     }) {
         return Err(found);
     }
-    if depot.logged_in() {
+    if !misses_sign_in {
         return Ok(Vec::new());
     }
     Ok(vec![

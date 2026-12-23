@@ -2720,6 +2720,8 @@ mod tests {
             super::claude::KEY_START_AUTH_TOKEN,
             // GitHub #191: the token of the subscription sign-in.
             super::claude::KEY_START_OAUTH_TOKEN,
+            // GitHub #320: a server of one's own without a key.
+            super::claude::KEY_START_NO_KEY,
             super::codex::KEY_START,
             super::agy::KEY_START,
         ];

@@ -45,6 +45,7 @@ use humanitl_sandbox::agent::depot::sign_in;
 use humanitl_sandbox::agent::depot::{
     Depot, InstallAnchor, KnownAgent, LoginFlow, MaintenanceTask, account, known_agents,
 };
+use humanitl_sandbox::agent::inference::SignInNeed;
 use humanitl_sandbox::{AdapterRegistry, AgentAdapter, AgentCapabilities};
 
 use crate::doctor_agents::DoctorAgents;
@@ -362,14 +363,7 @@ fn adapter_status(
     adapter: &dyn AgentAdapter,
     programs: Option<&HostSearch>,
 ) -> v1::AgentDepot {
-    let mut entry = agent_status(
-        paths,
-        config,
-        lock,
-        in_use,
-        &adapter.descriptor().known,
-        programs,
-    );
+    let mut entry = agent_status(paths, config, lock, in_use, adapter, programs);
     let capabilities = AgentCapabilities::of(adapter);
     entry.capabilities = Some(capabilities_to_proto(&capabilities));
     // Woher der Schlüssel einer Sitzung dieses Agenten käme (GitHub #199):
@@ -394,6 +388,36 @@ fn adapter_status(
     entry
 }
 
+/// The configuration of a session of `adapter`, as a start resolves it: the
+/// adapter chosen and its own key applied.
+fn session_config(config: &Config, adapter: &dyn AgentAdapter) -> Config {
+    let mut own = config.clone();
+    adapter.id().clone_into(&mut own.agent.adapter);
+    crate::sandbox::with_own_key(&mut own);
+    own
+}
+
+/// Whether a session of `adapter` needs a sign-in of its own (GitHub #320):
+/// the rule of [`humanitl_sandbox::agent::inference::sign_in_need`] over the
+/// configuration a start resolves and the key it hands the session, for the
+/// status, the first-run flow, the doctor and the start proposal alike.
+#[must_use]
+pub fn sign_in_need(config: &Config, adapter: &dyn AgentAdapter) -> SignInNeed {
+    let own = session_config(config, adapter);
+    let key = crate::sandbox::announced_key(&own);
+    humanitl_sandbox::agent::inference::sign_in_need(adapter, &own, &key)
+}
+
+/// Whether a sign-in is missing for `adapter` installed in isolation: its
+/// sessions need one, and neither a login nor the token of one (GitHub #191)
+/// is stored.
+#[must_use]
+pub fn misses_sign_in(paths: &Paths, config: &Config, adapter: &dyn AgentAdapter) -> bool {
+    sign_in_need(config, adapter) == SignInNeed::Needed
+        && !Depot::of(paths, adapter.id()).logged_in()
+        && sign_in::record(paths, adapter.id()).is_none()
+}
+
 /// The stored sign-in of `adapter` with a token (GitHub #191): its days and
 /// whether a session would get it now, by the one rule of the adapter
 /// ([`AgentAdapter::takes_sign_in`]) over the configuration with the agent's
@@ -406,11 +430,8 @@ fn sign_in_of(
 ) -> Option<v1::AgentSignIn> {
     let form = adapter.sign_in_form()?;
     let (_, state) = sign_in::stored(paths, adapter.id(), &form, std::time::SystemTime::now())?;
-    // The configuration of a session of this agent, as a start resolves it:
-    // its own key applied, then the same rule of which key it would get.
-    let mut own = config.clone();
-    adapter.id().clone_into(&mut own.agent.adapter);
-    crate::sandbox::with_own_key(&mut own);
+    // Then the same rule of which key it would get.
+    let own = session_config(config, adapter);
     let key = crate::sandbox::announced_key(&own);
     let used = adapter.takes_sign_in(&own.llm, &key);
     let used_instead = if used {
@@ -471,11 +492,13 @@ fn agent_status(
     config: &Config,
     lock: &SourceLock,
     in_use: Option<&str>,
-    agent: &KnownAgent,
+    adapter: &dyn AgentAdapter,
     programs: Option<&HostSearch>,
 ) -> v1::AgentDepot {
+    let agent = &adapter.descriptor().known;
     let source = effective_source(agent.id, config, lock);
     let depot = Depot::of(paths, agent.id);
+    let need = sign_in_need(config, adapter);
     let mut out = v1::AgentDepot {
         agent: agent.id.to_owned(),
         display_name: agent.display_name.to_owned(),
@@ -486,6 +509,8 @@ fn agent_status(
         // The running session of this daemon, or any start that holds the
         // depot's reservation, a local `humanitl sandbox run` included.
         in_use: in_use == Some(agent.id) || depot.in_use(),
+        uses_model_server: need == SignInNeed::ModelServer,
+        uses_stored_key: need == SignInNeed::Key,
         ..v1::AgentDepot::default()
     };
     let mut findings = Vec::new();
@@ -510,11 +535,7 @@ fn agent_status(
                     .last_writeback()
                     .map(|last| format!("{} session {}", last.at, last.session))
                     .unwrap_or_default();
-                // A sign-in with a token is a login as well (GitHub #191).
-                if !out.logged_in
-                    && agent.recipe.is_some()
-                    && sign_in::record(paths, agent.id).is_none()
-                {
+                if agent.recipe.is_some() && misses_sign_in(paths, config, adapter) {
                     findings.push(not_logged_in(agent));
                 }
             }
@@ -677,11 +698,15 @@ pub fn insert_doctor_lines(
     chosen: &DoctorAgents,
 ) {
     let programs = crate::agent_install::configured_session_search(paths, config);
-    let lines: Vec<v1::DoctorCheck> = known_agents()
-        .iter()
-        .filter(|agent| effective_source(agent.id, config, lock).is_depot())
-        .map(|agent| {
-            let state = agent_status(paths, config, lock, None, agent, programs.as_ref());
+    let registry = AdapterRegistry::builtin();
+    let lines: Vec<v1::DoctorCheck> = registry
+        .ids()
+        .into_iter()
+        .filter_map(|id| registry.get(id))
+        .filter(|adapter| effective_source(adapter.id(), config, lock).is_depot())
+        .map(|adapter| {
+            let agent = &adapter.descriptor().known;
+            let state = agent_status(paths, config, lock, None, adapter, programs.as_ref());
             let picked = chosen.is_chosen(agent.id);
             let evidence = if state.version.is_empty() {
                 format!("{}: not installed in isolation", agent.display_name)
@@ -692,6 +717,10 @@ pub fn insert_doctor_lines(
                     state.version,
                     if state.logged_in {
                         "logged in"
+                    } else if state.uses_model_server {
+                        "uses the model server"
+                    } else if state.uses_stored_key {
+                        "uses a stored access key"
                     } else {
                         "not logged in"
                     }

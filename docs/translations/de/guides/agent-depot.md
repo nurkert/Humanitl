@@ -1,6 +1,6 @@
 ---
 source: guides/agent-depot.md
-source-sha256: 0ebedbc8c8537c66bf041917a8f6efc14cda4c26cf58ea4e9e92a5ec76de9b7d
+source-sha256: 54c1a81a1d72715dc39cdcfa6f46beec2f16bdd172b2180547bc261e0a2f1849
 lang: de
 ---
 # Isoliert installierte Agenten
@@ -56,6 +56,19 @@ installierter Agent noch nicht läuft: Mit der Stufe „Eigener Kernel" wird ein
 | Antigravity CLI (`agy`) | ja, über das Installationsskript des Herstellers, nur im Wartungslauf; ohne eigene Prüfung von Humanitl, nur die aktuelle Version des Herstellers (GitHub #202) | keine, nur API-Schlüssel: `humanitl agents login agy` antwortet mit `AGENT_014` | ja, mit einem Gemini-API-Schlüssel |
 
 Warum, und was daraus folgt, steht unter [Heutige Grenzen](#current-limits).
+
+Ein Agent, der deinen eingerichteten Modellserver nutzt, braucht keine eigene Anmeldung: Er gilt in der
+Einrichtung, in den Einstellungen und in `humanitl agents status` als bereit. Dasselbe gilt für einen Agenten mit
+einem hinterlegten Zugangsschlüssel, dem eigenen oder dem gemeinsamen. Einen Agenten, der eine Anmeldung hat,
+kannst du trotzdem anmelden. Mit `agents.<id>.inference = "own"` braucht der Agent wie bisher seine eigene
+Anmeldung.
+
+Der Server muss die Schnittstelle des Agenten sprechen: die Responses API für Codex, das Format der Anthropic API
+für Claude Code, die Gemini API für die Antigravity CLI. Humanitl prüft das nicht. Ohne einen Schlüssel für den
+Server bekommt Claude Code das feste Wort `humanitl-no-key` als Token, weil die Adresse allein keine Anmeldung
+ersetzt; die Antigravity CLI nutzt einen Server nur, wenn ein Schlüssel dafür gespeichert ist. Steht in
+`llm.endpoint` die Adresse des Anbieters selbst, ist das kein solcher Server: Ohne Schlüssel braucht der Agent
+seine Anmeldung.
 
 ## Claude Code isoliert installiert, Schritt für Schritt
 

@@ -13,13 +13,18 @@ use crate::v1;
 /// The company policy that locks a source in these tests.
 const POLICY: &str = "/etc/humanitl/policy.toml";
 
-/// Claude Code in the depot under the fixture's data directory, filled by
-/// hand as the install of HUM-519 leaves it, without a login.
+/// Claude Code in the depot, without a login.
 fn fill_claude_depot(fixture: &Fixture) {
+    fill_depot(fixture, "claude");
+}
+
+/// `agent` in the depot under the fixture's data directory, filled by hand
+/// as the install of HUM-519 leaves it, without a login.
+pub(super) fn fill_depot(fixture: &Fixture, agent: &str) {
     use std::os::unix::fs::PermissionsExt as _;
 
     let agents = fixture.paths().agents_dir();
-    let depot = agents.join("claude");
+    let depot = agents.join(agent);
     let version = depot.join("program/2.1.0");
     for dir in [
         agents.clone(),
@@ -32,12 +37,8 @@ fn fill_claude_depot(fixture: &Fixture) {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
-    std::fs::write(version.join("claude"), "#!/bin/sh\n").unwrap();
-    std::fs::set_permissions(
-        version.join("claude"),
-        std::fs::Permissions::from_mode(0o700),
-    )
-    .unwrap();
+    std::fs::write(version.join(agent), "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(version.join(agent), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(
         version.join("manifest.json"),
         r#"{"version":"2.1.0","signature":"verified"}"#,
