@@ -118,6 +118,7 @@ pub mod bridge_env;
 pub mod bwrap;
 pub mod bwrap_args;
 mod bwrap_mounts;
+pub mod trust_store;
 // Das Format des Steuerkanals als Strom (HUM-443): dieselbe Datei wie im
 // Shim, damit beide Enden nie auseinanderlaufen.
 #[path = "../../../bin/humanitl-shim/src/frame.rs"]

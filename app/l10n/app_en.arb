@@ -5828,5 +5828,13 @@
   "diagDOCTOR016Title": "Service does not fit this system",
   "@diagDOCTOR016Title": {"description": "Title of the diagnostic DOCTOR_016 (docs/DIAGNOSTICS.md, GitHub #343): the installed service unit was written for the other state of AppArmor's restriction."},
   "diagDOCTOR016Why": "The AppArmor rules of this system changed after the background service was set up. It either does not start or runs without part of its own protection. Setting it up again adjusts it.",
-  "@diagDOCTOR016Why": {"description": "Generic cause of DOCTOR_016. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."}
+  "@diagDOCTOR016Why": {"description": "Generic cause of DOCTOR_016. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "diagSANDBOX059Title": "Mount target is a link on this computer",
+  "@diagSANDBOX059Title": {"description": "Title of the diagnostic SANDBOX_059 (docs/DIAGNOSTICS.md, GitHub #346): a path the sandbox would mount onto is a link on this computer, and bubblewrap does not mount onto a link."},
+  "diagSANDBOX059Why": "The sandbox would mount something onto a path that is a link on this computer and cannot follow that link safely, so no sandbox started. If the link lies in your project, replace it with the file or folder itself; otherwise name the path the link points to in the sandbox settings.",
+  "@diagSANDBOX059Why": {"description": "Generic cause of SANDBOX_059. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."},
+  "diagSANDBOX060Title": "A sandbox of this level did not start on this computer",
+  "@diagSANDBOX060Title": {"description": "Title of the diagnostic SANDBOX_060 (docs/DIAGNOSTICS.md, GitHub #346): the first-run setup started one empty sandbox of an isolation level before offering it, and that start failed. Shown on the card of the level."},
+  "diagSANDBOX060Why": "Before offering this isolation level, Humanitl started one empty sandbox of it, and that start failed. The level is not offered until a start works. The details show the message of the sandbox program.",
+  "@diagSANDBOX060Why": {"description": "Generic cause of SANDBOX_060. Stands in the cause slot only when the diagnostic carries no sentence of the background service's own (HUM-052)."}
 }

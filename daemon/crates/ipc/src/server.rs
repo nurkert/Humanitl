@@ -2215,6 +2215,32 @@ fn backends_without_plan(
     ))
 }
 
+/// Die Stufen für den ersten Lauf: wie [`backends_without_plan`], und jede
+/// Stufe unter dem eigenen Kernel, die dort startbar heißt, hat einmal eine
+/// leere Sandbox gestartet (GitHub #346,
+/// [`crate::onboarding::checked_by_a_start`]). Ein gelungener Start gilt aus
+/// dem Zwischenspeicher des Doctors weiter.
+fn started_levels(
+    paths: &humanitl_config::Paths,
+    service: Option<&SandboxService>,
+    searches: &humanitl_sandbox::BackendSearches,
+    deadline: Option<Instant>,
+    sandbox: &humanitl_config::SandboxRef,
+) -> Result<v1::SandboxBackendList, Diagnostic> {
+    let mut list = backends_without_plan(paths, service, searches, deadline)?;
+    let shim = humanitl_sandbox::doctor::locate_shim();
+    crate::onboarding::checked_by_a_start(&mut list, |name| {
+        let Some(&listed) = humanitl_sandbox::LISTED_BACKENDS
+            .iter()
+            .find(|listed| **listed == name)
+        else {
+            return Ok(());
+        };
+        humanitl_sandbox::doctor::start_check(listed, sandbox, paths, &shim)
+    });
+    Ok(list)
+}
+
 /// Die Zeilen von `Doctor`, die aus der Konfiguration kommen, hinter denen
 /// der Maschine: der Weg hinaus, je Agent der isolierten Installation eine
 /// Zeile, die Inferenz, die Regel-Datei und die Programme für eine
@@ -3203,9 +3229,11 @@ impl v1::humanitl_server::Humanitl for IpcServer {
     /// Der erste Lauf (GitHub #231, [`crate::onboarding`]): Stand, Ende,
     /// zurücksetzen. Die Stufen wie `SandboxBackends` ohne Plan, die Agenten
     /// wie `Agents.status` samt den Wartungsläufen dieses Dienstes. Fragt
-    /// keinen Anbieter und startet nichts außer der Suche der Backends; die
+    /// keinen Anbieter und startet nichts außer der Suche der Backends und
+    /// einer leeren Sandbox je Stufe unter dem eigenen Kernel, solange keine
+    /// gelungene im Zwischenspeicher des Doctors steht (GitHub #346); die
     /// leichte Form (`Status.light`, GitHub #237) nimmt die Stufen aus der
-    /// letzten Messung und startet auch die nicht.
+    /// letzten Messung und startet nichts.
     async fn onboarding(
         &self,
         request: Request<v1::OnboardingRequest>,
@@ -3236,7 +3264,13 @@ impl v1::humanitl_server::Humanitl for IpcServer {
             let measure = |light: bool| {
                 let resolved = crate::agents::resolved(&paths)?;
                 let backends = levels.levels(light, || {
-                    backends_without_plan(&paths, service.as_ref(), &searches, deadline)
+                    started_levels(
+                        &paths,
+                        service.as_ref(),
+                        &searches,
+                        deadline,
+                        &resolved.config.sandbox,
+                    )
                 })?;
                 let mut agents = crate::agents::status(
                     &paths,

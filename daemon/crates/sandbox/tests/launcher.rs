@@ -1025,6 +1025,154 @@ fn launch_early_exit_is_a_diagnostic() {
     );
 }
 
+/// Endet `bwrap` vor dem Shim, ist die Pipe des Berichts zu, bevor sein
+/// Ende feststeht. `launch` wartet dann auf das Ende und nennt die Zeile von
+/// `bwrap`, statt eine Sandbox zurückzugeben, deren Prüfung nur „no CHECK
+/// line from the shim" sagt (GitHub #346). Jeder der Läufe hier.
+#[test]
+fn an_early_exit_is_named_by_launch_and_not_later() {
+    let fx = fixture();
+    let Some(backend) = fx.real() else { return };
+    for _ in 0..5 {
+        let mut plan = backend
+            .plan(&profile("default"), &fx.context(&["true"]))
+            .expect("the plan builds");
+        with_missing_source(&mut plan);
+        let Err(err) = backend.launch(&plan) else {
+            panic!("launch returned a sandbox that never started its command");
+        };
+        assert_eq!(err.code.as_str(), "SANDBOX_012", "{err}");
+        assert!(
+            err.why.contains("nonexistent-humanitl-source"),
+            "{}",
+            err.why
+        );
+    }
+}
+
+/// Ein Projekt, dessen maskierte Pfade Verweise sind (GitHub #346): Keine
+/// Maske verlässt `/work`, ein `..` hinter einem Verweis gilt wie im Kernel,
+/// und was nicht mehr am eigenen Namen liegt, nennt der Plan als ungeschützt.
+#[test]
+fn masks_over_links_in_the_project_stay_in_the_project() {
+    let fx = fixture();
+    let work = fx.work.join("linked");
+    for dir in ["other/dir", "other/real", "gitdir/hooks"] {
+        std::fs::create_dir_all(work.join(dir)).unwrap();
+    }
+    let link = |at: &str, to: &str| std::os::unix::fs::symlink(to, work.join(at)).unwrap();
+    link(".vscode", "/etc");
+    link("sub", "other/dir");
+    link(".idea", "sub/../real");
+    link(".git", "gitdir");
+    let mut ctx = fx.context(&["true"]);
+    ctx.work_src = work;
+    let plan = fx
+        .unchecked()
+        .plan(&profile("default"), &ctx)
+        .expect("the plan builds");
+    let args = strings(&plan.argv);
+    assert!(window_at(&args, &["--tmpfs", "/etc"]).is_none(), "{args:?}");
+    assert!(window_at(&args, &["--tmpfs", "/work/.vscode"]).is_none());
+    assert!(
+        window_at(&args, &["--tmpfs", "/work/other/real"]).is_some(),
+        "{args:?}"
+    );
+    assert!(
+        window_at(&args, &["--tmpfs", "/work/gitdir/hooks"]).is_some(),
+        "{args:?}"
+    );
+    assert!(window_at(&args, &["--tmpfs", "/work/real"]).is_none());
+    for gap in [".vscode", ".idea", ".git/hooks"] {
+        assert!(
+            plan.unprotected.contains(&PathBuf::from(gap)),
+            "{gap}: {:?}",
+            plan.unprotected
+        );
+    }
+    assert!(
+        plan.warnings
+            .iter()
+            .any(|warning| warning.code.as_str() == "SANDBOX_059"
+                && warning.why.contains("/work/.vscode")),
+        "{:?}",
+        plan.warnings
+    );
+}
+
+/// Verweise, die Projekte im Alltag haben, halten den Start nicht auf
+/// (GitHub #346): ein `.env` auf eine fehlende gemeinsame Datei, ein
+/// `.vscode` auf einen gelöschten Ordner, ein `.envrc` im Kreis, `.git` als Datei eines
+/// Git-Worktrees und ein `.idea` auf einen Ordner neben dem Projekt. Der Plan
+/// baut, und jeder dieser Pfade steht als ungeschützt da, wie ein fehlender.
+#[test]
+fn everyday_links_in_a_project_still_start() {
+    let fx = fixture();
+    let work = fx.work.join("everyday");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(fx.work.join("sibling-idea")).unwrap();
+    let link = |at: &str, to: &str| std::os::unix::fs::symlink(to, work.join(at)).unwrap();
+    link(".env", "../shared/.env");
+    link(".vscode", "removed-folder");
+    link(".venv", "/nonexistent-humanitl-venv");
+    link(".idea", "../sibling-idea");
+    link(".envrc", ".envrc");
+    std::fs::write(work.join(".git"), "gitdir: /home/u/repo/.git/worktrees/x\n").unwrap();
+    let mut ctx = fx.context(&["true"]);
+    ctx.work_src = work;
+    let plan = fx
+        .unchecked()
+        .plan(&profile("default"), &ctx)
+        .expect("an everyday project starts");
+    let args = strings(&plan.argv);
+    assert!(
+        window_at(&args, &["--tmpfs", "/work/.idea"]).is_none(),
+        "{args:?}"
+    );
+    for gap in [
+        ".env",
+        ".vscode",
+        ".envrc",
+        ".idea",
+        ".git/hooks",
+        ".git/config",
+    ] {
+        assert!(
+            plan.unprotected.contains(&PathBuf::from(gap)),
+            "{gap}: {:?}",
+            plan.unprotected
+        );
+    }
+}
+
+/// Eine Maske über dem ganzen Projekt oder über ganz `.git` ließe die Arbeit
+/// des Agenten in einem leeren `tmpfs` verschwinden (GitHub #346): Der Plan
+/// hält vorher an, direkt und in der Wegwerf-Kopie.
+#[test]
+fn a_link_that_would_hide_the_project_stops_the_plan_in_both_modes() {
+    let fx = fixture();
+    let layer = layer(&fx);
+    for (name, to, word) in [
+        ("whole", ".", "the project folder itself"),
+        ("git", ".git", "/work/.git/"),
+    ] {
+        let work = fx.work.join(name);
+        std::fs::create_dir_all(work.join(".git/hooks")).unwrap();
+        std::os::unix::fs::symlink(to, work.join(".vscode")).unwrap();
+        let mut ctx = fx.context(&["true"]);
+        ctx.work_src = work;
+        for backend in [fx.unchecked(), fx.unchecked().with_overlay(layer.dirs())] {
+            let err = backend
+                .plan(&profile("default"), &ctx)
+                .expect_err("a mask over the work of the agent");
+            assert_eq!(err.code.as_str(), "SANDBOX_059", "{name}: {err}");
+            for expected in ["/work/.vscode", word, "Replace the link"] {
+                assert!(err.why.contains(expected), "{name}: {}", err.why);
+            }
+        }
+    }
+}
+
 #[test]
 fn kill_terminates_the_sandbox() {
     let fx = fixture();

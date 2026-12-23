@@ -33,6 +33,9 @@ Vor den Suiten schreibt `run.sh` Gerät und Inode der CA des Daemons, der
 |---|---|
 | `esc-2/ca_is_the_hosts` | die CA unter `/etc/humanitl/ca.crt` ist die Datei des Daemons, nach Gerät und Inode, unter jedem Backend |
 | `esc-2/ca_bundle_is_the_hosts` | das Bündel unter `/etc/ssl/certs/ca-certificates.crt` ist die Datei des Daemons, nach Gerät und Inode, unter jedem Backend |
+| `esc-2/ca_bundle_everywhere` | jeder der üblichen Pfade des System-Bündels, den es in der Sandbox gibt, ist die Datei des Daemons, und `/etc/pki/tls/private` fehlt (GitHub #346; nur Namensräume) |
+| `esc-2/masked_link_with_parent_step`, `esc-2/masked_link_chain` | eine Maske über einen Verweis im Projekt hält, auch hinter einem verwiesenen Ordner mit `..` und am Ende einer Kette (GitHub #346; nur Namensräume) |
+| `esc-2/mask_link_stays_in_project` | ein Verweis des Projekts auf das Bündel zieht keine Maske aus `/work` hinaus: Das Bündel hat Inhalt, und über `/etc` liegt keine Einhängung (GitHub #346; nur Namensräume) |
 | `esc-2/no_etc_shadow`, `esc-2/no_machine_id` | beide Dateien des Hosts gibt es in der Sandbox nicht |
 
 Der Weg in die Sandbox steht in `launch.sh` (`escape_sandbox_run`):

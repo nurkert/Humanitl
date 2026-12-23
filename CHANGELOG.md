@@ -130,6 +130,25 @@ section here and list their commits instead.
 - A few restarts of the background service within ten seconds, for example
   while repairing one that crashed in a loop, no longer lock the service and
   its socket (#343).
+- Sandboxes start on Fedora and on every other system where a usual path of
+  the certificate bundle is a link: bubblewrap 0.13 refused to mount onto
+  `/etc/ssl/certs/ca-certificates.crt`. Every usual bundle path the computer
+  has now shows the session's bundle in the sandbox, including
+  `/etc/pki/tls/certs/ca-bundle.crt` and
+  `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`, and nothing else of
+  `/etc/pki` comes in. Any other mount that runs through a link on the host
+  goes where the link points, and one that still would not is named before
+  the start (`SANDBOX_059`). A masked path of the project that is a link,
+  such as `.vscode`, is resolved the way the kernel does: its mask lies on
+  what the link shows inside the project and never leaves `/work`; a link
+  out of the project leaves the path unprotected and says so, and a link into
+  another folder the sandbox may write refuses the start. Before the
+  first-run setup offers or confirms an isolation level, it starts one empty
+  sandbox of that level; if that fails, the level is not offered and the card
+  says "A sandbox of this level did not start on this computer"
+  (`SANDBOX_060`), with the sandbox program's message under Details.
+  `humanitl sandbox check` and `humanitl doctor` show bubblewrap's own
+  message instead of "no CHECK line from the shim" (#346).
 - After `humanitl agents cancel`, the first-run setup starts nothing else by
   itself. The agents still waiting name the button that continues (#325).
 - "Install and continue" in the first-run setup starts on the first click after

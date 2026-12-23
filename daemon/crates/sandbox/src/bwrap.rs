@@ -681,6 +681,34 @@ impl BwrapBackend {
         present
     }
 
+    /// Die Masken im Projekt, deren Pfad auf dem Host ein Verweis ist (GitHub
+    /// #346): Ihr Name selbst ist ungeschützt, denn der Agent kann den Verweis
+    /// ersetzen; die Maske liegt auf dem, was der Verweis zeigt, oder entfällt,
+    /// wenn er aus dem Projekt hinaus zeigt, und dann sagt es eine Warnung.
+    fn linked_in_work(
+        profile: &SandboxProfile,
+        moved: &crate::bwrap_mounts::Retargets,
+        mut unprotected: Vec<PathBuf>,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Vec<PathBuf> {
+        let work_dst = profile.mounts.work.dst.as_path();
+        for (target, to) in moved {
+            let Ok(rel) = target.strip_prefix(work_dst) else {
+                continue;
+            };
+            if rel.as_os_str().is_empty() {
+                continue;
+            }
+            if to.is_none() {
+                warnings.push(crate::trust_store::dropped_mask(target));
+            }
+            if !unprotected.iter().any(|known| known == rel) {
+                unprotected.push(rel.to_path_buf());
+            }
+        }
+        unprotected
+    }
+
     /// Ein memfd je Datei des Agent-Adapters, mit ihrem Ziel in der Sandbox.
     ///
     /// # Errors
@@ -1023,9 +1051,13 @@ impl SandboxBackend for BwrapBackend {
             overlay: options.overlay().cloned(),
             pins_fd: None,
             depot,
+            // Löst `line_with_pins` gegen den Host auf (GitHub #346).
+            trust_targets: None,
+            retargets: std::collections::BTreeMap::new(),
         };
         let env = profile.effective_env(session, inputs.report_fd);
-        let (line, pins) = crate::bwrap_mounts::line_with_pins(profile, session, &pinned, inputs)?;
+        let (line, pins, moved) =
+            crate::bwrap_mounts::line_with_pins(profile, session, &pinned, inputs)?;
         let mut argv = vec![self.program.clone().into_os_string()];
         argv.extend(line.args);
 
@@ -1047,8 +1079,9 @@ impl SandboxBackend for BwrapBackend {
             files: session.files.clone(),
             session: session.session,
             profile: profile.name.clone(),
+            // Vor `warnings`: Die Masken über Verweise ergänzen beide.
+            unprotected: Self::linked_in_work(profile, &moved, unprotected, &mut warnings),
             warnings,
-            unprotected,
             env_delivery: EnvDelivery::Argv,
             program_env: Vec::new(),
             stdio: options.stdio,
@@ -1114,7 +1147,16 @@ pub(crate) fn isolation_from_report(handle: &SandboxHandle, timeout: Duration) -
     let started = std::time::Instant::now();
     let report = handle.wait_for_report(timeout);
     let silent = if report.checks.is_empty() {
-        no_report_evidence(timeout, started.elapsed(), &report, handle.try_wait())
+        let mut evidence =
+            no_report_evidence(timeout, started.elapsed(), &report, handle.try_wait());
+        // Was `bwrap` selbst sagte, etwa „Can't mount on symlink
+        // destination", gehört in den Befund (GitHub #346).
+        let stderr = handle.stderr_excerpt();
+        if !stderr.is_empty() {
+            evidence.push_str("; the sandbox backend said: ");
+            evidence.push_str(&stderr);
+        }
+        evidence
     } else {
         String::new()
     };
@@ -1398,8 +1440,17 @@ pub(crate) fn launch_plan(plan: &LaunchPlan) -> Result<SandboxHandle, Diagnostic
     }
 
     // Ein frühes Ende, oder die erste Zeile des Shims: was zuerst kommt.
-    let _ = shared.wait_report(EARLY_EXIT_WINDOW, |report| !report.checks.is_empty());
-    if let Some(exit) = handle.try_wait() {
+    let report = shared.wait_report(EARLY_EXIT_WINDOW, |report| !report.checks.is_empty());
+    // Eine Pipe, die ohne `CHECK`-Zeile zuging, heißt fast immer, dass `bwrap`
+    // vor dem Shim endete; sein Ende steht dann nur noch nicht fest. Ohne
+    // dieses Warten nannte der Befund „no CHECK line from the shim" statt der
+    // Zeile von `bwrap` (GitHub #346).
+    let ended = if report.closed && report.checks.is_empty() {
+        shared.wait_exit(Some(EARLY_EXIT_WINDOW))
+    } else {
+        handle.try_wait()
+    };
+    if let Some(exit) = ended {
         shared.verdict(exit)?;
     }
     Ok(handle)
@@ -2668,7 +2719,6 @@ mod tests {
     /// spielt `bwrap`: Pipe zu, Meldung, Ende nach 200 ms.
     #[cfg(target_os = "linux")]
     #[test]
-    #[ignore = "GitHub #346 makes launch wait for the end of the backend; drop this line there"]
     fn a_start_blocked_by_apparmor_names_the_cause() {
         use std::os::fd::AsRawFd as _;
         use std::sync::Mutex;

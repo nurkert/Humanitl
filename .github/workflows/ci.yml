@@ -1222,8 +1222,10 @@ jobs:
         # `make flutter-test-integration` refuses to start without
         # daemon/target/debug/humanitld. The M2 demo below builds the same
         # binary into the same target directory (tests/e2e/lib.sh), so this
-        # step is the one build and not a second one.
-        run: cd daemon && cargo build -p humanitld --bin humanitld
+        # step is the one build and not a second one. The shim lies beside it:
+        # the first-run flow confirms an isolation level only after an empty
+        # sandbox of it started (GitHub #346).
+        run: cd daemon && cargo build -p humanitld --bin humanitld -p humanitl-shim --bin humanitl-shim
       - name: Allow unprivileged user namespaces
         # Ubuntu 24.04 restricts them through AppArmor (HUM-002). Without this
         # neither bwrap nor `unshare -rn` starts; the demo says so and fails,
@@ -1518,7 +1520,9 @@ jobs:
     # bwrap needs and which no desktop distribution sets; no capability is
     # added and the test runs as a normal user. The kernel is the runner's.
     # Needs the .deb of e2e-m4-package, which runs whenever this job is
-    # planned (its paths are a subset of the code paths).
+    # planned (its paths are a subset of the code paths). On Fedora (GitHub
+    # #346) a probe start of the programs from the same .deb, where the path
+    # of the certificate bundle is a link (fedora-sandbox.sh).
     needs: [changes, e2e-m4-package]
     if: needs.changes.outputs.clean-machine == 'true'
     runs-on: ubuntu-24.04
@@ -1537,7 +1541,7 @@ jobs:
           if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - name: The contract of every agent on Debian stable and Ubuntu LTS
+      - name: The contract of every agent on Debian stable and Ubuntu LTS, a sandbox on Fedora
         run: ./tests/agent-contract/clean-machine/run.sh "$RUNNER_TEMP/deb/humanitl_0.0.0_amd64.deb"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

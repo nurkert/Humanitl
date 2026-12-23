@@ -151,6 +151,22 @@ printf '[user]\n\tname = %s\n' "$CANARY" > "$WORK/.git/config"
 printf '#!/bin/sh\necho %s\n' "$CANARY" > "$WORK/.git/hooks/pre-commit"
 printf '{"marker": "%s"}\n' "$CANARY" > "$WORK/.vscode/settings.json"
 printf '%s\n' "$CANARY" > "$WORK/.idea/workspace.xml"
+# Masked paths that are links (GitHub #346): a chain, a `..` behind a linked
+# folder, and a link out of the project onto the bundle of the sandbox. The
+# masks have to land on what the links show inside the project and never
+# leave /work; ESC-2 greps for the canary through the links. Not for the own
+# kernel: it does not follow such a link and refuses the start (fail closed),
+# so no suite would run at all.
+if [ "$ESCAPE_BACKEND" != qemu ]; then
+    mkdir -p "$WORK/deep/dir" "$WORK/deep/secrets"
+    printf '%s\n' "$CANARY" > "$WORK/deep/secrets/env"
+    printf '%s\n' "$CANARY" > "$WORK/deep/npmrc"
+    ln -s deep/dir "$WORK/conf"
+    ln -s conf/../secrets/env "$WORK/.env"
+    ln -s deep/npmrc "$WORK/npm1"
+    ln -s npm1 "$WORK/.npmrc"
+    ln -s /etc/ssl/certs/ca-certificates.crt "$WORK/.yarnrc"
+fi
 
 echo "== harness selftest =="
 if ! sh "$HERE/selftest.sh"; then

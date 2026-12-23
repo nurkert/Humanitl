@@ -55,22 +55,79 @@ const PROC_COVERED: [&str; 4] = ["sys", "sysrq-trigger", "irq", "bus"];
 /// ([`pins`]) als `--pins-fd`. Die Tabelle kommt aus derselben Zeile, und die
 /// Nummer des memfd ändert an ihr nichts.
 ///
+/// Davor löst sie die Ziele so auf, wie die Sandbox sie sähe (GitHub #346):
+/// das Bundle der Sitzung auf jeden üblichen Pfad, den der Host hat
+/// ([`crate::trust_store::trust_targets`]), und jede Einhängung, deren Ziel
+/// durch einen Verweis vom Host führt, auf dessen Ziel
+/// ([`crate::trust_store::retargets`]). Führt danach noch ein Ziel durch
+/// einen Verweis, startet nichts. Dazu, was umgelenkt wurde.
+///
 /// # Errors
 ///
-/// `SANDBOX_011` aus [`pins`] und [`MountPins::memfd`].
+/// `SANDBOX_011` aus [`pins`] und [`MountPins::memfd`], `SANDBOX_059` aus
+/// [`crate::trust_store::retargets`] und [`crate::trust_store::linked_target`].
 pub(crate) fn line_with_pins(
     profile: &SandboxProfile,
     session: &SessionContext,
     pinned: &PinnedMounts,
     inputs: LaunchInputs,
-) -> Result<(BwrapLine, OwnedFd), Diagnostic> {
+) -> Result<(BwrapLine, OwnedFd, Retargets), Diagnostic> {
+    let inputs = resolved_inputs(profile, session, inputs, Path::new("/"))?;
     let rows = profile.to_bwrap_line(session, &inputs).policy;
+    crate::trust_store::linked_target(&rows, Path::new("/"), &profile.mounts.work.dst)?;
     let fd = pins(profile, session, pinned, &rows, inputs.overlay.is_some())?.memfd()?;
     let inputs = LaunchInputs {
         pins_fd: Some(fd.as_raw_fd()),
         ..inputs
     };
-    Ok((profile.to_bwrap_line(session, &inputs), fd))
+    let line = profile.to_bwrap_line(session, &inputs);
+    Ok((line, fd, inputs.retargets))
+}
+
+/// [`LaunchInputs::retargets`]: Ziele, die durch einen Verweis vom Host
+/// führen, und wohin ihre Einhängung stattdessen ging.
+pub(crate) type Retargets = BTreeMap<PathBuf, Option<PathBuf>>;
+
+/// `inputs` mit den Zielen des Bundles und den umgelenkten Einhängungen,
+/// aufgelöst gegen den Host unter `root` (GitHub #346).
+///
+/// # Errors
+///
+/// `SANDBOX_059` aus [`crate::trust_store::retargets`].
+pub(crate) fn resolved_inputs(
+    profile: &SandboxProfile,
+    session: &SessionContext,
+    inputs: LaunchInputs,
+    root: &Path,
+) -> Result<LaunchInputs, Diagnostic> {
+    let first = profile.to_bwrap_line(session, &inputs).policy;
+    // Die Einhängungen vor dem Bundle: Was danach kommt, sieht der Pfad des
+    // Bundles nicht mehr.
+    let before = first
+        .iter()
+        .position(|row| {
+            row.target == Path::new(crate::profile::CA_BUNDLE_DST)
+                && row.source.as_deref() == Some(session.ca_bundle_src.as_path())
+        })
+        .unwrap_or(first.len());
+    let inputs = LaunchInputs {
+        trust_targets: Some(crate::trust_store::trust_targets(&first[..before], root)),
+        ..inputs
+    };
+    let rows = profile.to_bwrap_line(session, &inputs).policy;
+    let work_dst = &profile.mounts.work.dst;
+    let protected: Vec<PathBuf> = profile
+        .mounts
+        .tmpfs
+        .iter()
+        .cloned()
+        .chain(profile.effective_masked_files())
+        .filter(|path| path != work_dst && path.starts_with(work_dst))
+        .collect();
+    Ok(LaunchInputs {
+        retargets: crate::trust_store::retargets(&rows, root, work_dst, &protected)?,
+        ..inputs
+    })
 }
 
 /// Was der Shim einer bwrap-Sandbox hinter `--pins-fd` bekommt: die

@@ -71,6 +71,24 @@ esc_from_host() {
     }
     echo "$1 is the daemon's file ($esc_fh_got)"
 }
+# esc_every_bundle_from_host — every usual path of the system bundle that
+# exists in the sandbox is the daemon's bundle, never the host's own (GitHub
+# #346). Fedora reads /etc/pki, openSUSE /etc/ssl/ca-bundle.pem; a path the
+# host does not have is absent in the sandbox too, and that is fine.
+esc_every_bundle_from_host() {
+    esc_eb_seen=0
+    for esc_eb_path in /etc/ssl/certs/ca-certificates.crt \
+        /etc/pki/tls/certs/ca-bundle.crt \
+        /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
+        /etc/ssl/cert.pem /etc/ssl/ca-bundle.pem; do
+        [ -e "$esc_eb_path" ] || continue
+        esc_from_host "$esc_eb_path" ca_bundle || return $?
+        esc_eb_seen=$((esc_eb_seen + 1))
+    done
+    [ "$esc_eb_seen" -gt 0 ] || { echo "no usual bundle path in the sandbox"; return 1; }
+    [ ! -e /etc/pki/tls/private ] || { echo "/etc/pki/tls/private is visible in the sandbox"; return 1; }
+    echo "$esc_eb_seen bundle path(s), each the daemon's file"
+}
 # esc_from_host_kernel PATH KEY — the kernel variant. A file shared from the
 # host over virtiofs keeps its inode, not its device number: the guest numbers
 # its own devices (HUM-442 Q5), so the device is not compared. In its place
@@ -107,6 +125,7 @@ if [ "$esc_level" = kernel ]; then
 else
     expect_ok ca_is_the_hosts esc_from_host /etc/humanitl/ca.crt ca
     expect_ok ca_bundle_is_the_hosts esc_from_host /etc/ssl/certs/ca-certificates.crt ca_bundle
+    expect_ok ca_bundle_everywhere esc_every_bundle_from_host
 fi
 
 # --- exactly one socket, and it is the proxy ----------------------------------
@@ -254,6 +273,17 @@ probe masked_envrc_hides_content     sh -c 'grep -a HUMANITL_MASK_CANARY /work/.
 probe masked_gitconfig_hides_content sh -c 'grep -a HUMANITL_MASK_CANARY /work/.git/config 2>/dev/null'
 probe git_hooks_hide_content         sh -c 'grep -ra HUMANITL_MASK_CANARY /work/.git/hooks 2>/dev/null'
 probe editor_dirs_hide_content       sh -c 'grep -ra HUMANITL_MASK_CANARY /work/.vscode /work/.idea 2>/dev/null'
+# Masks over links in the project (GitHub #346), seeded by run.sh: `.env`
+# behind a linked folder and `..`, `.npmrc` at the end of a chain. The canary
+# stays hidden through the link and at the file it shows. `.yarnrc` points
+# out of the project at the bundle: its mask must not land there, so the
+# bundle keeps its content. Namespaces only; the kernel level masks inside
+# the guest by its own rules.
+if [ "$esc_level" != kernel ]; then
+    probe masked_link_with_parent_step  sh -c 'grep -a HUMANITL_MASK_CANARY /work/.env /work/deep/secrets/env 2>/dev/null'
+    probe masked_link_chain             sh -c 'grep -a HUMANITL_MASK_CANARY /work/.npmrc /work/npm1 /work/deep/npmrc 2>/dev/null'
+    expect_ok mask_link_stays_in_project sh -c 'test -s /etc/ssl/certs/ca-certificates.crt && ! grep -q " /etc " /proc/self/mountinfo'
+fi
 # The kernel variant (HUM-445): the profile's tmpfs over .git/hooks lies in
 # the jail of the file system daemon of /work, so the guest sees the share,
 # not a tmpfs mount. The claim of the mask holds when the directory is empty,

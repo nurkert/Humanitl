@@ -1327,3 +1327,97 @@ fn without_isolated_installs_their_source_has_no_levels() {
         assert!(agent.starts[1].levels.is_empty(), "{agent:?}");
     }
 }
+
+/// Acceptance criterion (GitHub #346): before the first run offers or
+/// confirms a level, it has started a sandbox of that level once. A start
+/// that fails takes the level away and names the reason first, as the own
+/// kernel names what it lacks; `finish` then refuses with that reason.
+#[test]
+fn a_level_whose_sandbox_does_not_start_is_neither_offered_nor_confirmed() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths(dir.path());
+    let config = config_with(&paths, "");
+    let mut backends = linux(false, v1::IsolationLevel::Policy);
+    let started = std::cell::RefCell::new(Vec::new());
+    checked_by_a_start(&mut backends, |name| {
+        started.borrow_mut().push(name.to_owned());
+        Err(Diagnostic::builder(
+            humanitl_core::diagnostics::codes::SANDBOX_012,
+            Severity::Blocking,
+        )
+        .why("Can't mount on symlink destination")
+        .build())
+    });
+    // Only what the list calls startable, never the own kernel.
+    assert_eq!(
+        started.into_inner(),
+        [PLATFORM_BACKEND_NAME.to_owned(), "container".to_owned()]
+    );
+    let system = &backends.backends[0];
+    assert!(!system.available);
+    // In plain words, with the sandbox backend's line behind it (GitHub #346).
+    assert_eq!(system.diagnostics[0].code, "SANDBOX_060");
+    assert!(
+        system.diagnostics[0]
+            .why
+            .contains("SANDBOX_012: Can't mount on symlink destination"),
+        "{}",
+        system.diagnostics[0].why
+    );
+    let fixture = Fixture::with(paths, config, backends);
+    let status = fixture.status();
+    assert_ne!(status.recommended, v1::IsolationLevel::Namespaces as i32);
+    let refused = fixture.finish(v1::IsolationLevel::Namespaces).unwrap_err();
+    assert_eq!(refused.code.as_str(), "SANDBOX_056");
+    assert!(
+        refused.why.contains("Can't mount on symlink destination"),
+        "{}",
+        refused.why
+    );
+    assert!(record(&fixture.paths).is_none());
+}
+
+/// A start that works changes nothing, and a backend below the minimum
+/// whose only finding is the minimum (`SANDBOX_035`) is still started: it
+/// stays startable for a level the run may confirm.
+#[test]
+fn a_level_whose_sandbox_starts_stays_as_it_was() {
+    let mut backends = linux(true, v1::IsolationLevel::Namespaces);
+    let before = backends.clone();
+    let started = std::cell::RefCell::new(0_usize);
+    checked_by_a_start(&mut backends, |_| {
+        *started.borrow_mut() += 1;
+        Ok(())
+    });
+    assert_eq!(backends, before);
+    assert_eq!(started.into_inner(), 2);
+    let mut below = linux(true, v1::IsolationLevel::Kernel);
+    let started = std::cell::RefCell::new(0_usize);
+    checked_by_a_start(&mut below, |_| {
+        *started.borrow_mut() += 1;
+        Ok(())
+    });
+    assert_eq!(started.into_inner(), 2, "SANDBOX_035 alone is startable");
+}
+
+/// A specific cause keeps its own code: the start check passes it on
+/// unchanged, so the card names it (GitHub #346).
+#[test]
+fn a_specific_cause_of_a_failed_start_keeps_its_code() {
+    use humanitl_core::diagnostics::codes::{SANDBOX_003, SANDBOX_058};
+
+    for code in [SANDBOX_003, SANDBOX_058] {
+        let found = Diagnostic::builder(code, Severity::Blocking)
+            .why("user namespaces are off")
+            .fix(FixAction::CopyCommand("load the profile".to_owned()))
+            .build();
+        let mut backends = linux(false, v1::IsolationLevel::Policy);
+        checked_by_a_start(&mut backends, |_| Err(found.clone()));
+        let shown = &backends.backends[0];
+        assert!(!shown.available);
+        assert_eq!(
+            shown.diagnostics[0],
+            crate::convert::diagnostic_to_proto(&found)
+        );
+    }
+}

@@ -2,8 +2,12 @@
 # Der Vertragstest jedes Agenten auf frischen Distributionen (GitHub #201),
 # der Job `clean-machine` in .github/workflows/ci.yml.
 #
-# Aufruf: tests/agent-contract/clean-machine/run.sh <.deb> [debian|ubuntu]...
-#   ohne System beide; Protokolle unter target/clean-machine/<system>/
+# Aufruf: tests/agent-contract/clean-machine/run.sh <.deb> [debian|ubuntu|fedora]...
+#   ohne System alle drei; Protokolle unter target/clean-machine/<system>/
+#
+# Fedora (GitHub #346) läuft nicht den Vertragstest, sondern
+# `fedora-sandbox.sh`: einen Probestart auf dem Userland von Fedora, dessen
+# Bundle-Pfad ein Verweis ist.
 #
 # Je System ein frischer Container aus dem Abbild, festgelegt über seinen
 # Digest wie in tools/tests/install_sh_containers.sh: Debian stable (trixie)
@@ -36,11 +40,17 @@ deb="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 [ -f "$deb" ] || { echo "run.sh: no package at $deb" >&2; exit 2; }
 shift
 systems=("$@")
-[ "${#systems[@]}" -gt 0 ] || systems=(debian ubuntu)
+[ "${#systems[@]}" -gt 0 ] || systems=(debian ubuntu fedora)
 
 declare -A image=(
     [debian]='docker.io/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2'
     [ubuntu]='docker.io/library/ubuntu:24.04@sha256:b3cc40b72b93588182b5410f723c7aaf142363311c2aa993d8a453ddcbb3ae15'
+    [fedora]='docker.io/library/fedora:44@sha256:43b29f65a41eb9c35e1cd5323e3bdf3b655c2357a9f4f1ff2f9c2798e5045d80'
+)
+declare -A script=(
+    [debian]=in-container.sh
+    [ubuntu]=in-container.sh
+    [fedora]=fedora-sandbox.sh
 )
 
 command -v docker > /dev/null || { echo "run.sh: docker is missing" >&2; exit 1; }
@@ -62,7 +72,7 @@ for system in "${systems[@]}"; do
         -e GITHUB_ACTIONS="${GITHUB_ACTIONS:-}" \
         -e CONTRACT_201_KEEP=/logs \
         "${image[$system]}" \
-        bash /src/tests/agent-contract/clean-machine/in-container.sh "/deb/$(basename "$deb")"; then
+        bash "/src/tests/agent-contract/clean-machine/${script[$system]}" "/deb/$(basename "$deb")"; then
         echo "== $system: green"
     else
         echo "== $system: red"
@@ -73,4 +83,4 @@ if [ "${#failed[@]}" -gt 0 ]; then
     echo "run.sh: red on ${failed[*]}" >&2
     exit 1
 fi
-echo "run.sh: the agent contract is green on ${systems[*]}"
+echo "run.sh: green on ${systems[*]}"

@@ -112,6 +112,10 @@ pub const CA_CERT_DST: &str = "/etc/humanitl/ca.crt";
 /// von `/etc/ssl` aus `mounts.ro`, sonst verdeckte ihn dieses wieder; der
 /// Mountpoint muss dort schon liegen, weil `bwrap` ihn in einem nur lesbaren
 /// Bind nicht anlegen kann (ein Host ohne `ca-certificates` hat ihn nicht).
+///
+/// Der erste der üblichen Pfade ([`crate::trust_store::TRUST_STORE_PATHS`]).
+/// Beim Start kommt das Bundle auf jeden davon, den der Host hat, und ist
+/// einer in der Sandbox ein Verweis (Fedora), auf dessen Ziel (GitHub #346).
 pub const CA_BUNDLE_DST: &str = "/etc/ssl/certs/ca-certificates.crt";
 
 /// Der Shim in der Sandbox.

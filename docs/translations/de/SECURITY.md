@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: c659cabdf99aab717f9f39df74973d22fd5e5a9622ee9336a015f9a23e5930a5
+source-sha256: 29c14f7ef472a38827adbd88829ab86648c9f047606cdce76c28f4bebccd7010
 lang: de
 ---
 # Sicherheit
@@ -1409,6 +1409,27 @@ davon geschrieben hat, listet `SANDBOX_025` (Warning) sie auf. Ein Profil kann e
 `/work/.git/config` sind ausgenommen, ein Profil, das sie freilegen will, wird mit `CONFIG_003`
 verweigert.
 
+Ein maskierter Pfad im Projekt kann ein Verweis sein, etwa `.vscode` auf `sub/../real`. bwrap 0.13
+hängt nicht auf einen Verweis ein, ältere Fassungen folgten ihm, wohin er zeigte, auch aus dem
+Projekt hinaus. Humanitl löst einen solchen Pfad vor dem Start auf, Stück für Stück wie der Kernel,
+und folgt dem Ort, den ein Werkzeug auf dem Host dort liest (#346):
+
+- im Projekt liegt die Maske auf diesem Ort unter `/work`, wo der Agent ihn schreiben könnte;
+- auf dem Projektordner selbst oder auf einem Ordner, der einen anderen geschützten Pfad enthält,
+  etwa `.git`, wird der Start mit `SANDBOX_059` verweigert, denn die Maske verdeckte die Arbeit
+  des Agenten;
+- in oder über einem anderen Ordner, den die Sandbox beschreiben darf (`mounts.extra_rw`), wird der
+  Start mit `SANDBOX_059` verweigert, denn der Agent schriebe an der Maske vorbei;
+- sonst außerhalb des Projekts liegt dort nichts vom Projekt, und es wird keine Maske
+  eingehängt. Der Plan sagt das mit `SANDBOX_059` als Warnung. Eine Maske verlässt `/work` nie,
+  ein Verweis auf `/etc` oder `/usr` legt dort also kein `tmpfs` und keine Maske über das Bündel;
+- ein Verweis ins Leere hält den Start nicht auf: Dort gibt es nichts zu maskieren, wie bei einem
+  fehlenden Pfad. Ein Verweis im Kreis oder mehr als 40 Verweise hintereinander gelten als Verweis
+  ins Leere.
+
+In jedem dieser Fälle ist der Verweis selbst nicht überdeckt, der Agent könnte ihn ersetzen. Sein
+Pfad steht deshalb wie ein fehlender in der Liste der ungeschützten Pfade.
+
 Am Ende einer Session in der Sandbox zeigt Humanitl die berührten Dateien, markiert neue Symlinks, deren
 Ziel außerhalb von `/work` liegt (`SANDBOX_022`), führt den Secret-Scan über den Diff aus
 (`SANDBOX_023`), nennt jede Datei, die dieser Rechner von selbst ausführt, einen Git-Hook, ein
@@ -1874,7 +1895,13 @@ Der private Schlüssel liegt unter `$XDG_DATA_HOME/humanitl/ca/ca.key` mit Modus
 `ca.crt`. Nur das öffentliche Zertifikat kommt in die Sandbox, als `/etc/humanitl/ca.crt`, und
 das Umgebungs-Kit lässt `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`,
 `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`, `CARGO_HTTP_CAINFO`, `PIP_CERT`, `NPM_CONFIG_CAFILE` und
-die anderen Variablen des Profils darauf zeigen.
+die anderen Variablen des Profils darauf zeigen. Werkzeuge, die das Bündel des Systems selbst lesen, sehen
+unter jedem der üblichen Pfade, den der Rechner hat, das Bündel der Session (die Wurzeln des Hosts
+plus dieses Zertifikat): `/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt`,
+`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`, `/etc/ssl/cert.pem` und
+`/etc/ssl/ca-bundle.pem`. Ist ein solcher Pfad ein Verweis, wie unter Fedora, liegt das Bündel
+auf der Datei, auf die er zeigt, und sonst kommt nichts aus `/etc/pki` in die Sandbox, vor allem
+nicht `/etc/pki/tls/private` (#346).
 
 **Nie im Vertrauensspeicher des Rechners.** Das Zertifikat wird nicht in den Vertrauensspeicher des
 Systems oder des Browsers aufgenommen. Eine CA dort hieße, dass jeder, der an den Schlüssel kommt,

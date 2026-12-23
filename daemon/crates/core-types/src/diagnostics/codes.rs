@@ -100,19 +100,21 @@ pub static AREAS: &[AreaInfo] = &[
         area: "sandbox",
         prefix: "SANDBOX",
         first: 1,
-        last: 59,
+        last: 69,
         note: "001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, \
                019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), \
                030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück \
                (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und \
-               Zulassung (HUM-431, Bereich dafür bis 059 erweitert), 037-040, 043 und 044 entfallen \
+               Zulassung (HUM-431), 037-040, 043 und 044 entfallen \
                mit dem Podman-Backend (GitHub #297), 041 Sandbox einer früheren Session, 042 und 049 \
                Einhängungen (HUM-437), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des \
                Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ \
                (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch \
                oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486), \
                056 Stufe der ersten Einrichtung startet hier nicht (GitHub #231), \
-               057 entfallene Isolationsstufe (GitHub #297)",
+               057 entfallene Isolationsstufe (GitHub #297), 058 Sperre durch AppArmor \
+               (GitHub #343), 059 Verweis am Ziel einer Einhängung und 060 gescheiterter Startversuch der ersten Einrichtung \
+               (GitHub #346, Bereich dafür bis 069 erweitert)",
     },
     AreaInfo {
         area: "proxy",
@@ -2212,6 +2214,31 @@ registry! {
     DOCTOR_016 => "doctor", "Service does not fit this system", "#doctor_016",
         "AppArmor's restriction of user namespaces (`kernel.apparmor_restrict_unprivileged_userns`) was turned on or off after the background service was set up. Turned on, the service does not start and ends with `218/CAPABILITIES`. Turned off, it runs, but without the part of its hardening that needs a user namespace. The .deb package follows the switch at the next login; the unit of the archive and the AppImage keeps the state of the day it was written.",
         "`InstallService`: `humanitl daemon install` writes and loads the unit for the system as it is now.";
+    // GitHub #346: a mount target that is a link on this computer.
+    /// A path the sandbox would mount onto is, inside the sandbox, a link
+    /// that comes from this computer: it lies below a folder bound from the
+    /// host, and the host has a link there. A new sandbox backend refuses to
+    /// mount onto a link (`Can't mount on symlink destination`), older ones
+    /// followed it to wherever it pointed. The plan follows such a link
+    /// itself where that is safe, and names the path before anything starts
+    /// where it is not. The certificate bundle of the session never ends up
+    /// here: it is mounted onto the target of such a link. As a warning it
+    /// says that a mask in the project fell away because its path points
+    /// outside the project.
+    SANDBOX_059 => "sandbox", "Mount target is a link on this computer", "#sandbox_059",
+        "The sandbox would mount a file or folder onto a path that is a link on this computer, and it cannot follow that link safely, so no sandbox started. The sentence names the path and where the link leads. Either a file or folder of the project is a link whose mask cannot be placed: it leads to the project folder itself or to a folder that holds another protected path, such as `.git`, where the mask would hide the work of the agent; or it leads to a place outside the project that the sandbox may write, in whole or in part. Or an entry of the sandbox profile or of `mounts.extra_ro`/`mounts.extra_rw` runs through a link to a place that does not exist, or through links that go in a circle or are more than 40 in a row. As a warning: a masked path of the project is a link to a place outside the project; nothing of the project lies there, the mask is left out, and the path is listed as unprotected. A masked path of the project that is a link to nothing, or a link in a circle, stops nothing: it counts as missing, gets no mask and is listed as unprotected.",
+        "For a link in the project: replace it with the file or folder itself, or remove it. For an entry of the settings: name the path the link points to instead; `humanitl sandbox argv` shows every mount of the line.";
+    // GitHub #346: the start check of the first run.
+    /// Before the first-run setup offers or confirms an isolation level, it
+    /// starts one empty sandbox of that level. This is the finding when that
+    /// start failed for a reason without a code of its own: bubblewrap ended
+    /// before the command, the sandbox sent no report, or a guarantee did not
+    /// hold. The sentence carries the original code and the backend's own
+    /// line. A specific cause, such as `AppArmor` or a missing user namespace,
+    /// keeps its own code.
+    SANDBOX_060 => "sandbox", "A sandbox of this level did not start on this computer", "#sandbox_060",
+        "Before it offers or confirms an isolation level, the first-run setup starts one empty sandbox of that level, and that start failed. The level is not offered until a start works. The sentence names the original finding (`SANDBOX_012`, `SANDBOX_013` or `DOCTOR_014`) and the line of the sandbox backend, for example bubblewrap's own error message.",
+        "`CopyCommand` with `humanitl doctor --probe`, which starts the same empty sandbox again and shows every requirement of the level; report the line of the sandbox backend if it does not say what to change.";
 }
 
 /// Sucht einen Code im Register.

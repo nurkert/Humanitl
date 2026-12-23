@@ -315,6 +315,16 @@ pub struct LaunchInputs {
     pub pins_fd: Option<RawFd>,
     /// Das Agent-Depot der Sitzung (HUM-518); leer ohne Depot.
     pub depot: DepotInputs,
+    /// Wohin das Bundle der Sitzung kommt (GitHub #346): die Ziele, die
+    /// [`crate::trust_store::trust_targets`] vor dem Start auf dem Host
+    /// auflöst. `None` hängt es auf [`CA_BUNDLE_DST`]; das ist die Vorschau,
+    /// nicht der Start.
+    pub trust_targets: Option<Vec<PathBuf>>,
+    /// Ziele, die in der Sandbox durch einen Verweis vom Host führen, und
+    /// wohin ihre Einhängung stattdessen geht; `None` lässt sie aus
+    /// ([`crate::trust_store::retargets`], GitHub #346). Leer in der
+    /// Vorschau.
+    pub retargets: BTreeMap<PathBuf, Option<PathBuf>>,
 }
 
 /// The shim's flags between `--proxy-port` and the command, in their fixed
@@ -367,6 +377,8 @@ impl LaunchInputs {
                 masks: None,
                 mask_fds: Vec::new(),
             },
+            trust_targets: None,
+            retargets: BTreeMap::new(),
         }
     }
 
@@ -451,7 +463,7 @@ impl SandboxProfile {
     /// der Einhängungen und den Stellen der Umgebungswerte (HUM-429).
     #[must_use]
     pub fn to_bwrap_line(&self, ctx: &SessionContext, inputs: &LaunchInputs) -> BwrapLine {
-        let mut args = Args::new(Origins::of(self, ctx));
+        let mut args = Args::new(Origins::of(self, ctx), inputs.retargets.clone());
 
         // Die feste Reihenfolge, nicht die des Profils: `parse` verlangt, dass
         // alle sechs genannt sind, also ist die Liste hier vollständig.
@@ -547,14 +559,7 @@ impl SandboxProfile {
         // Proxy-Socket läge sonst, was der Daemon noch so hat (HUM-013).
         args.ro_bind(&ctx.proxy_socket_src, &self.network.proxy_socket_dst);
         args.ro_bind(&ctx.ca_cert_src, &self.network.ca_cert_dst);
-        // Die Überdeckung des System-Bundles: dieselben Wurzeln, die der Host
-        // hat, plus die eigene CA (HUM-014). Sie steht hier und nicht bei
-        // `mounts.ro`, weil `bwrap` die Argumente der Reihe nach abarbeitet
-        // und der `--ro-bind /etc/ssl` des Profils sie sonst wieder verdeckte.
-        // Ohne sie lehnt jeder TLS-Client in der Sandbox das Leaf des Proxys
-        // ab, und `SSL_CERT_FILE` allein erreicht nicht jedes Werkzeug
-        // ([`CA_BUNDLE_DST`]).
-        args.ro_bind(&ctx.ca_bundle_src, Path::new(CA_BUNDLE_DST));
+        bind_bundle(&mut args, ctx, inputs);
         args.ro_bind(&ctx.shim_src, &self.network.shim_dst);
         // The agent program from outside the mounts, one file and read-only
         // (HUM-278). It stands after the profile's mounts, so no profile entry
@@ -909,9 +914,11 @@ fn render_depot(args: &mut Args, ctx: &SessionContext, inputs: &LaunchInputs) {
         if mask.dir {
             // An empty tmpfs, then read-only: `--remount-ro` applies to the
             // mount just made.
-            args.path("--tmpfs", &mask.target);
-            args.path("--remount-ro", &mask.target);
-            args.row_at(PolicyMode::Masked, None, &mask.target);
+            if let Some(target) = args.dest(&mask.target) {
+                args.path("--tmpfs", &target);
+                args.path("--remount-ro", &target);
+                args.row_at(PolicyMode::Masked, None, &target);
+            }
         } else {
             let fd = inputs
                 .depot
@@ -1083,6 +1090,22 @@ impl Origins {
     }
 }
 
+/// Die Überdeckung des System-Bundles: dieselben Wurzeln, die der Host hat,
+/// plus die eigene CA (HUM-014). Sie steht hinter den Einhängungen des
+/// Profils und nicht bei `mounts.ro`, weil `bwrap` die Argumente der Reihe
+/// nach abarbeitet und der `--ro-bind /etc/ssl` des Profils sie sonst wieder
+/// verdeckte. Ohne sie lehnt jeder TLS-Client in der Sandbox das Leaf des
+/// Proxys ab, und `SSL_CERT_FILE` allein erreicht nicht jedes Werkzeug
+/// ([`CA_BUNDLE_DST`]). Beim Start auf jeden der üblichen Pfade, den der Host
+/// hat, und wo einer in der Sandbox ein Verweis ist, auf sein Ziel (GitHub
+/// #346): Auf einen Verweis hängt `bwrap` 0.13 nicht ein.
+fn bind_bundle(args: &mut Args, ctx: &SessionContext, inputs: &LaunchInputs) {
+    let fallback = [PathBuf::from(CA_BUNDLE_DST)];
+    for target in inputs.trust_targets.as_deref().unwrap_or(&fallback) {
+        args.ro_bind(&ctx.ca_bundle_src, target);
+    }
+}
+
 /// Sammelt die Argumente und die Tabelle und hält die Schreibweise an einer
 /// Stelle: Jede Methode, die einhängt, schreibt auch ihre Zeile.
 #[derive(Debug)]
@@ -1091,16 +1114,29 @@ struct Args {
     rows: Vec<PolicyRow>,
     env_values: Vec<(String, usize)>,
     origins: Origins,
+    /// [`LaunchInputs::retargets`].
+    retargets: BTreeMap<PathBuf, Option<PathBuf>>,
 }
 
 impl Args {
-    const fn new(origins: Origins) -> Self {
+    const fn new(origins: Origins, retargets: BTreeMap<PathBuf, Option<PathBuf>>) -> Self {
         Self {
             words: Vec::new(),
             rows: Vec::new(),
             env_values: Vec::new(),
             origins,
+            retargets,
         }
+    }
+
+    /// Wohin eine Einhängung auf `dst` geht: dorthin, wohin ein Verweis vom
+    /// Host in der Sandbox zeigt, oder nirgends, wenn er ins Leere zeigt
+    /// (GitHub #346); sonst auf `dst`.
+    fn dest(&self, dst: &Path) -> Option<PathBuf> {
+        self.retargets
+            .get(dst)
+            .cloned()
+            .unwrap_or_else(|| Some(dst.to_path_buf()))
     }
 
     fn into_line(self) -> BwrapLine {
@@ -1152,8 +1188,9 @@ impl Args {
 
     /// `--ro-bind SRC DST` mit seiner Zeile.
     fn ro_bind(&mut self, src: &Path, dst: &Path) {
-        self.bind("--ro-bind", src, dst);
-        self.row_at(PolicyMode::ReadOnly, Some(src), dst);
+        let Some(dst) = self.dest(dst) else { return };
+        self.bind("--ro-bind", src, &dst);
+        self.row_at(PolicyMode::ReadOnly, Some(src), &dst);
     }
 
     /// `--symlink TARGET LINK` mit seiner Zeile: Das Ziel liegt in der
@@ -1169,14 +1206,17 @@ impl Args {
     /// Ein Flag mit einem Ziel und ohne Quelle (`--proc`, `--dev`,
     /// `--tmpfs`) mit seiner Zeile.
     fn mount_point(&mut self, flag: &str, mode: PolicyMode, path: &Path) {
-        self.path(flag, path);
-        self.row_at(mode, None, path);
+        let Some(path) = self.dest(path) else { return };
+        self.path(flag, &path);
+        self.row_at(mode, None, &path);
     }
 
     /// Ein Bind einer Host-Quelle: per Deskriptor, wenn der Launcher sie
     /// geöffnet hat, sonst per Pfad (die Vorschau). Die Zeile nennt die
     /// Quelle beim Pfad, nicht beim Deskriptor.
     fn bind_source(&mut self, writable: bool, src: &Path, opened: Option<SourceFd>, dst: &Path) {
+        let Some(dst) = self.dest(dst) else { return };
+        let dst = dst.as_path();
         let (path_flag, fd_flag, mode) = if writable {
             ("--bind", "--bind-fd", PolicyMode::ReadWrite)
         } else {
@@ -1199,10 +1239,11 @@ impl Args {
     /// `--ro-bind-data FD DST`: eine Datei aus einem Deskriptor des
     /// Launchers, mit ihrer Zeile. Der Deskriptor ist kein Pfad auf dem Host.
     fn data(&mut self, fd: RawFd, dst: &Path) {
+        let Some(dst) = self.dest(dst) else { return };
         self.push("--ro-bind-data");
         self.push(fd.to_string());
-        self.push(dst);
-        self.row_at(PolicyMode::Masked, None, dst);
+        self.push(&dst);
+        self.row_at(PolicyMode::Masked, None, &dst);
     }
 
     fn setenv(&mut self, key: &str, value: &str) {
@@ -1373,6 +1414,8 @@ mod tests {
                 overlay: None,
                 pins_fd: None,
                 depot: DepotInputs::default(),
+                trust_targets: None,
+                retargets: std::collections::BTreeMap::new(),
             },
         );
         assert!(with.windows(2).any(|w| w == ["--json-status-fd", "11"]));
@@ -1519,6 +1562,8 @@ mod tests {
                 overlay: None,
                 pins_fd: None,
                 depot: DepotInputs::default(),
+                trust_targets: None,
+                retargets: std::collections::BTreeMap::new(),
             },
         );
         assert!(window_at(&args, &["--ro-bind-data", "40", "/work/.envrc"]).is_some());

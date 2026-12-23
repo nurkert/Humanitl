@@ -692,3 +692,56 @@ fn the_controlling_terminal_is_asked_for_only_at_the_daemons_terminal() {
     assert_eq!(at_pty[port + 3], "--");
     assert_eq!(at_pty.len(), preview.len() + 1);
 }
+
+/// Das Bundle der Sitzung kommt auf jedes Ziel, das der Plan aufgelöst hat,
+/// und eine Einhängung, deren Ziel durch einen Verweis vom Host führt, auf
+/// dessen Ziel oder gar nicht (GitHub #346). Die Vorschau bleibt bei
+/// `/etc/ssl/certs/ca-certificates.crt`.
+#[test]
+fn the_bundle_goes_to_every_resolved_target_and_links_are_followed() {
+    let ctx = context(WorkMode::Rw);
+    let bundle = ctx.ca_bundle_src.to_string_lossy().into_owned();
+    let preview = strings(&profile("default").to_bwrap_args(&ctx, &LaunchInputs::preview()));
+    let bound_bundle = |args: &[String]| -> Vec<String> {
+        args.windows(3)
+            .filter(|w| w[0] == "--ro-bind" && w[1] == bundle)
+            .map(|w| w[2].clone())
+            .collect()
+    };
+    assert_eq!(
+        bound_bundle(&preview),
+        ["/etc/ssl/certs/ca-certificates.crt"]
+    );
+
+    let pem = "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem";
+    let inputs = LaunchInputs {
+        trust_targets: Some(vec![
+            PathBuf::from(pem),
+            PathBuf::from("/etc/pki/tls/certs/ca-bundle.crt"),
+        ]),
+        retargets: [
+            (
+                PathBuf::from("/work/.envrc"),
+                Some(PathBuf::from("/work/.envrc.local")),
+            ),
+            (PathBuf::from("/work/.git/config"), None),
+        ]
+        .into_iter()
+        .collect(),
+        ..LaunchInputs::preview()
+    };
+    let started = strings(&profile("default").to_bwrap_args(&ctx, &inputs));
+    assert_eq!(
+        bound_bundle(&started),
+        [pem, "/etc/pki/tls/certs/ca-bundle.crt"]
+    );
+    assert!(mask_at(&started, "/work/.envrc").is_none(), "{started:?}");
+    assert!(
+        mask_at(&started, "/work/.envrc.local").is_some(),
+        "{started:?}"
+    );
+    assert!(
+        !started.iter().any(|arg| arg == "/work/.git/config"),
+        "a link into nothing is not masked: {started:?}"
+    );
+}
