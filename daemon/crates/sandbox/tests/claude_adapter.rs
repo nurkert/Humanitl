@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 
 use humanitl_config::secret::ApiKey;
 use humanitl_config::{AgentBriefing, Language, LlmConfig};
+use humanitl_core::rule::{Action, Rule};
 use humanitl_core::{FixAction, Method, SessionId};
 use humanitl_sandbox::agent::claude::{
     API_KEY_DST, DOCS_URL, ENV_API_KEY, ENV_AUTH_TOKEN, ENV_BASE_URL, ENV_CONFIG_DIR,
@@ -29,7 +30,7 @@ use humanitl_sandbox::agent::claude::{
     NO_KEY_PLACEHOLDER, OAUTH_TOKEN_DST, OUTER_BOUNDARY_DE, OUTER_BOUNDARY_EN, briefing_dst,
     file_targets, skill_dst,
 };
-use humanitl_sandbox::agent::{cloud, depot, files_on_reserved_targets, shown_program};
+use humanitl_sandbox::agent::{cloud, depot, files_on_reserved_targets, inference, shown_program};
 use humanitl_sandbox::{
     AdapterRegistry, AgentAdapter, AgentContext, AgentKey, ClaudeCodeAdapter, SandboxBackend,
     SandboxProfile, SandboxView, files_inside_work,
@@ -540,6 +541,178 @@ fn the_passthrough_pairs_are_the_ones_claude_code_needs() {
                 "{method} {base}{path} must be held"
             );
         }
+    }
+}
+
+/// The two connection checks Claude Code does before its sign-in, measured
+/// (GitHub #360).
+const HELLO: [&str; 2] = [
+    "https://api.anthropic.com/api/hello",
+    "https://platform.claude.com/v1/oauth/hello",
+];
+
+/// The connection checks of a session with this `llm.endpoint` and cloud
+/// setting, from the same function the background service asks.
+fn session_checks(endpoint: Option<&str>, cloud: humanitl_config::LlmCloud) -> Vec<Rule> {
+    let mut config = humanitl_config::Config::default();
+    "claude".clone_into(&mut config.agent.adapter);
+    config.llm.endpoint = endpoint.map(|text| url::Url::parse(text).unwrap());
+    config.llm.cloud = cloud;
+    inference::session_connection_checks(&ClaudeCodeAdapter::new(), &config)
+}
+
+/// Exactly the two measured requests pass (GitHub #360, acceptance
+/// criterion 2); every neighbour is held: another method, a longer, shorter
+/// or differently spelled path, a query, even an empty one, another port,
+/// `http`, another host and an upgrade.
+///
+/// Mutation proofs: `Method::POST` beside `GET`, a prefix instead of the
+/// exact path, and `exact_path_entry` instead of
+/// `exact_path_entry_without_query` in `connection_check::rules` each turn
+/// this test red.
+#[test]
+fn only_the_two_connection_checks_pass_unheld() {
+    let rules = session_checks(None, humanitl_config::LlmCloud::Allow);
+    assert_eq!(rules.len(), HELLO.len(), "{rules:?}");
+    for url in HELLO {
+        assert!(passes(&rules, &Method::GET, url, None), "{url}");
+        for method in [
+            Method::POST,
+            Method::HEAD,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ] {
+            assert!(!passes(&rules, &method, url, None), "{method} {url}");
+        }
+        assert!(
+            !passes(
+                &rules,
+                &Method::GET,
+                url,
+                Some(humanitl_core::Upgrade::WebSocket)
+            ),
+            "an upgrade at {url}"
+        );
+        for tail in ["/", "/x", "x", "?", "?x=1", "/../v1/files", "%2Fx", ";x"] {
+            let other = format!("{url}{tail}");
+            assert!(!passes(&rules, &Method::GET, &other, None), "{other}");
+        }
+    }
+    for other in [
+        "http://api.anthropic.com/api/hello",
+        "http://api.anthropic.com:443/api/hello",
+        "https://api.anthropic.com:8443/api/hello",
+        "https://api.anthropic.com/api",
+        "https://api.anthropic.com/v1/oauth/hello",
+        "https://api.anthropic.com/v1/files",
+        "http://platform.claude.com/v1/oauth/hello",
+        "https://platform.claude.com:8443/v1/oauth/hello",
+        "https://platform.claude.com/api/hello",
+        "https://platform.claude.com/v1/oauth/token",
+        "https://claude.ai/api/hello",
+        "https://x.api.anthropic.com/api/hello",
+    ] {
+        assert!(!passes(&rules, &Method::GET, other, None), "{other}");
+    }
+}
+
+/// With a gateway, a server of one's own or `llm.cloud = "block"` there is no
+/// such rule (GitHub #360, acceptance criterion 3); the address of the
+/// Anthropic API itself in `llm.endpoint` is no gateway.
+///
+/// Mutation proofs: without the `uses_gateway` test in
+/// `claude::connection_checks`, and without the `is_block` test in
+/// `inference::session_connection_checks`, this test is red.
+#[test]
+fn a_gateway_and_the_cloud_lock_leave_no_connection_check() {
+    use humanitl_config::LlmCloud;
+    for gateway in [
+        "http://127.0.0.1:4000",
+        "http://10.0.0.5:4000/anthropic",
+        "https://gateway.example.com",
+        "https://api.anthropic.com:8443",
+        "https://api.anthropic.com/tenant/v1",
+    ] {
+        let rules = session_checks(Some(gateway), LlmCloud::Allow);
+        assert!(rules.is_empty(), "{gateway}: {rules:?}");
+    }
+    assert!(session_checks(None, LlmCloud::Block).is_empty());
+    let direct = "https://api.anthropic.com/v1";
+    assert!(session_checks(Some(direct), LlmCloud::Block).is_empty());
+    assert_eq!(session_checks(Some(direct), LlmCloud::Allow).len(), 2);
+}
+
+/// A connection check is a plain bundled rule with a note and a fixed id of
+/// its own, not the passthrough (GitHub #360), so every rule of the person
+/// decides first: a block over the host, and one over everything, stops the
+/// check.
+///
+/// Mutation proof: `.passthrough_llm(true)` in `connection_check::rules`.
+#[test]
+fn a_connection_check_is_no_passthrough_and_a_block_of_the_person_wins() {
+    let rules = session_checks(None, humanitl_config::LlmCloud::Allow);
+    let mut ids: Vec<u128> = rules
+        .iter()
+        .map(|rule| rule.id.as_uuid().as_u128())
+        .collect();
+    ids.extend(humanitl_sandbox::agent::passthrough::PASSTHROUGH_RULE_IDS);
+    let shipped = humanitl_rules::parse_rules(ClaudeCodeAdapter::new().default_rules())
+        .expect("the bundled rules parse")
+        .0;
+    ids.extend(shipped.iter().map(|rule| rule.id.as_uuid().as_u128()));
+    let all = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), all, "an id stands twice");
+
+    for rule in &rules {
+        assert!(rule.bundled && !rule.passthrough_llm, "{rule:?}");
+        assert!(!rule.allow_private && !rule.stream, "{rule:?}");
+        let note = rule.note.as_deref().unwrap_or_default();
+        assert!(note.contains("before its sign-in shows"), "{note}");
+    }
+
+    for pattern in ["\"**\"", "api.anthropic.com", "platform.claude.com"] {
+        let mut set = humanitl_rules::parse_rules(&format!(
+            "version: 1\nrules:\n  - action: block\n    match: {{ host: {pattern} }}\n"
+        ))
+        .expect("the person's rule parses")
+        .0;
+        set.add_bundled(rules.iter().cloned());
+        for url in HELLO {
+            let url = url::Url::parse(url).unwrap();
+            let host = humanitl_core::HostName::parse(url.host_str().unwrap()).unwrap();
+            let verdict = set.evaluate(
+                &humanitl_rules::RequestKey::new(
+                    &host,
+                    &Method::GET,
+                    url.path(),
+                    humanitl_core::Scheme::Https,
+                    443,
+                ),
+                jiff::Timestamp::now(),
+                SessionId::nil(),
+            );
+            let blocked = pattern.contains('*') || url.host_str() == Some(pattern);
+            let expected = if blocked {
+                Action::Block
+            } else {
+                Action::Allow
+            };
+            assert_eq!(verdict.action(), expected, "{pattern} {url}");
+        }
+    }
+}
+
+/// No other agent gets a connection check from here (GitHub #360).
+#[test]
+fn only_claude_code_declares_connection_checks() {
+    let registry = AdapterRegistry::builtin();
+    for id in registry.ids() {
+        let adapter = registry.get(id).unwrap();
+        let checks = adapter.connection_checks(&LlmConfig::default());
+        assert_eq!(!checks.is_empty(), id == "claude", "{id}: {checks:?}");
     }
 }
 

@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: 09b2268687faee4eab36048f5a0f93612367f526067cb19e8d72b6b53e8fbd4c
+source-sha256: 3c3e8ab74c365b5ac98cf44ebced0dfad894fc4df5e9003799161e9fa6f40595
 lang: de
 ---
 # Sicherheit
@@ -324,6 +324,7 @@ Aufbewahrungsfrist (`recorder.retention_days`) sie entfernt oder der Nutzer sie 
 `humanitl projects clean` löscht (etwa `--older-than DAYS`; siehe `docs/cli.md`) oder mit
 „Aufräumen" im Startfenster der App.
 
+<a id="credentials-in-headers-312"></a>
 #### Zugangsdaten in Headern (#312)
 
 Ein Agent mit einer eigenen Anmeldung schickt Zugangsdaten, die Humanitl nicht kennt. Verborgen
@@ -1040,7 +1041,8 @@ Jeder dieser erzeugten Endpunkte passt genau, nicht als Präfix: `/v1/models` pa
 `/v1/models` und `/v1/models?x=1`, aber nicht auf `/v1/models/delete`, `/v1/models/` oder
 `/v1/models%2Fdelete`; nichts wird dekodiert, jede andere Schreibweise wartet auf eine Entscheidung. Ein Pfad,
 den der Mensch selbst in `llm.passthrough_paths` schreibt, bleibt ein Präfix und deckt alles
-darunter ab. In einer Regel endet ein genauer Eintrag mit `?` (`/v1/models?`). Ein Pfad mit
+darunter ab. In einer Regel endet ein genauer Eintrag mit `?` (`/v1/models?`), und mit `??`,
+wenn die Anfrage keine Query tragen darf. Ein Pfad mit
 einem `..`-Segment passt nie auf ein Präfix, weil nur der Server ihn auflöst; dasselbe gilt für
 jede Regel, die eine Anfrage durchlässt (`allow`, `redact`) und ein Pfadmuster oder Präfixe
 trägt, auch wenn er als `%2e%2e` oder `..;` getarnt ist (HUM-204). Jede andere Anfrage an
@@ -1052,6 +1054,36 @@ an `/v1/messages` und `/v1/messages/count_tokens`; Codex `POST` an `/responses` 
 der Durchleitung trifft, und wartet auf eine Entscheidung); die Antigravity CLI mit Schlüssel `POST` nur an
 `models/{model}:generateContent` und `:streamGenerateContent` und `GET` nur an die Modellliste
 `models`, in `/v1beta` und `/v1`.
+
+<a id="the-connection-checks-of-claude-code-360"></a>
+#### Die Verbindungsprüfungen von Claude Code (#360)
+
+Bevor seine Anmeldung erscheint, fragt Claude Code zwei Adressen, ob sie antworten, und endet nach
+10 Sekunden ohne Antwort: `GET https://api.anthropic.com/api/hello` und
+`GET https://platform.claude.com/v1/oauth/hello` (gemessen mit Claude Code 2.1.357 in einer
+Debian-13-VM am 2026-12-23). In einer Session von Claude Code, die mit der Anthropic-API selbst
+spricht, gehen genau diese beiden Anfragen ohne Halt hinaus: nur `GET`, nur `https` an Port 443,
+nur dieser Host und dieser Pfad, und nur ohne Query. Jede andere Anfrage an beide Hosts wartet auf
+eine Entscheidung, auch die Anmeldung.
+
+Diese beiden Regeln sind nicht die Durchleitung. Sie sind gewöhnliche mitgelieferte Regeln am Ende
+der Reihenfolge: Eine Regel von dir oder aus einem Profil geht vor, eine Sperre hält die Prüfungen
+also auf, und du kannst jede der beiden auf der Regelseite abschalten. Sie stehen dort mit einer
+Notiz, und jede Anfrage steht im Verlauf als von ihrer Regel entschieden. Mit einem Gateway oder
+einem eigenen Modellserver (`llm.endpoint`), mit `llm.cloud = "block"` und in den Wartungsläufen
+der isolierten Installation gibt es die Regeln nicht.
+
+*Was offen bleibt.* Eine Regel sieht weder die Header noch den Body einer Anfrage. Ein Agent könnte
+Daten hineinlegen und sie ohne Halt an diese beiden Adressen des Anbieters schicken. Die Detektoren
+durchsuchen sie wie unter jeder `allow`-Regel: Ein Fund wird mit der Anfrage aufgezeichnet, und mit
+`hold.hard_block_checksum_secrets` wird ein durch Prüfsumme bestätigtes Secret blockiert
+(`HOLD_004`); jeder andere Fund hält sie nicht auf. Ein Body wird bis `limits.preview_cap_bytes`
+durchsucht. Der Wert eines Headers mit Zugangsdaten wird ebenfalls durchsucht, der Verlauf zeigt
+aber nur seine Länge ([Zugangsdaten in Headern](#credentials-in-headers-312)); was darin
+hinausging, siehst du später also nicht.
+
+<a id="recording-and-warnings-of-the-passthrough"></a>
+#### Aufzeichnung und Warnungen der Durchleitung
 
 Der Verkehr wird vollständig aufgezeichnet und läuft durch die Detektoren für Funde; ein Fund
 erzeugt eine Warnung (`LLM_005`, mit Host und Anzahlen und nie mit dem gefundenen Wert), hält
@@ -1094,7 +1126,7 @@ auf Zeile 4 der Isolationsanzeige schauen.
 Mit einem Modell in der Cloud fließen über die Inferenz auf jeden Fall Daten ab: Prompts, die
 Dateien, die der Agent liest, und die Ausgaben seiner Werkzeuge gehen als Teil seiner Anfragen an
 den Anbieter. Das ist die Durchleitung bei ihrer Arbeit, kein Leck der Sandbox: Humanitl isoliert das
-System und hält jede andere Verbindung an; die Inferenz selbst ist bewusst freigegeben. Die
+System und hält jede andere Verbindung an, die keine Regel erlaubt; die Inferenz selbst ist bewusst freigegeben. Die
 Sicherheitsaussage bleibt wahr, weil die Durchleitung eine erklärte Freigabe ist, und der Anbieter
 gehört zu dem, dem der Mensch vertraut, solange er ihn nutzt.
 
@@ -2584,6 +2616,7 @@ der Durchleitung oder am manipulationserkennbaren Protokoll bekommt hier eine Ze
 | 0.1.x | Die Einrichtung spricht einen gespeicherten Modellserver nur mit `llm.check_on_setup` von selbst an, als Vorgabe aus; sonst auf einen Klick. Der End-to-End-Test eines frischen Hintergrunddienstes sieht jede Verbindung, nicht nur Namensauflösungen: Er lässt den Dienst in einem Netz-Namensraum laufen, in dem es nur Loopback gibt, zählt jedes Paket an eine Adresse außerhalb und wartet, bis jeder eigene Zeitgeber des Dienstes einen vollen Durchlauf gemacht hat (GitHub #206). |
 | 0.1.x | Ein Schlüssel je Agent (`agents.<id>.api_key_ref`, GitHub #199): Eine Session eines Agenten, der mit seinem eigenen Anbieter spricht, bekommt seinen eigenen Schlüssel vor `llm.api_key_ref`, und der Modellserver fällt für diese Session weg, sodass der Schlüssel nur an diesen Anbieter geht; gesetzt nur über `LlmKey` (stdin, nie `argv`), in `config.toml` nur als Verweis, nie in einer Antwort, einem Log oder der Session eines anderen Agenten. `agent.pi.web_access` heißt jetzt `agents.pi.options.web_access`, der alte Name wird weiter gelesen, beide für Profile im Repository gesperrt. |
 | nach 0.9.0 | Linux: Die Isolationsstufe mit Podman ist entfernt (ADR-0031). Eine gespeicherte Wahl lädt, startet nie und wird nie zu einer anderen Stufe (`SANDBOX_057`); `sandbox.min_isolation` behält seine Bedeutung; bubblewrap und „Eigener Kernel" sind unverändert (GitHub #297, [Abschnitt 13](#13-linux-podman-removed)). |
+| 0.1.x | Die beiden Verbindungsprüfungen von Claude Code vor seiner Anmeldung gehen ohne Halt hinaus, je ein genaues `GET` ohne Query, nur in einer Session zur Anthropic-API selbst; als mitgelieferte Regeln stehen sie hinter jeder Regel des Menschen und eines Profils ([Abschnitt 5.1](#the-connection-checks-of-claude-code-360), #360). |
 
 ## 12. macOS: Seatbelt statt bubblewrap
 

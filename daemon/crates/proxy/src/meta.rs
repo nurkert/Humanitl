@@ -805,7 +805,9 @@ fn host_of(matcher: &Matcher) -> String {
 ///
 /// Ein Präfix wird als `<präfix>**` geschrieben, weil es genau das bedeutet
 /// und weil ein Agent die Schreibweise aus `rules.yaml` wiedererkennt.
-/// Ein genauer Eintrag (HUM-261) steht als der Pfad selbst.
+/// Ein genauer Eintrag (HUM-261) steht als der Pfad selbst; schließt er eine
+/// Query aus (GitHub #360), steht das dahinter, sonst hielte der Agent eine
+/// Anfrage mit Query für erlaubt.
 fn path_of(matcher: &Matcher) -> String {
     let mut parts = Vec::new();
     if let Some(path) = &matcher.path {
@@ -814,6 +816,9 @@ fn path_of(matcher: &Matcher) -> String {
     for prefix in &matcher.path_prefixes {
         // Ein genauer Eintrag (HUM-261) ist genau dieser Pfad, kein Präfix.
         match humanitl_core::exact_path_of(prefix) {
+            Some(exact) if humanitl_core::excludes_query(prefix) => {
+                parts.push(format!("{exact} (no query)"));
+            }
             Some(exact) => parts.push(exact.to_owned()),
             None => parts.push(format!("{prefix}**")),
         }
@@ -1233,6 +1238,31 @@ mod tests {
         assert!(body.contains("(llm passthrough)"), "{body}");
         assert!(body.contains("(bundled)"), "{body}");
         assert!(body.contains("POST"), "{body}");
+    }
+
+    /// Die Liste nennt die Bedingung eines Eintrags mit `??` (GitHub #360);
+    /// ein genauer Eintrag mit beliebiger Query steht als der Pfad selbst.
+    #[test]
+    fn status_says_when_a_path_allows_no_query() {
+        let session = SessionId::new();
+        let exact = |entry: String| {
+            humanitl_core::Rule::new(
+                RuleId::new(),
+                Action::Allow,
+                humanitl_core::Matcher::host(HostPattern::parse("api.example.com").unwrap())
+                    .with_path_prefixes(vec![entry]),
+            )
+        };
+        let out = endpoint(RuleSet::from_rules(vec![
+            exact(humanitl_core::exact_path_entry_without_query("/api/hello")),
+            exact(humanitl_core::exact_path_entry("/v1/models")),
+        ]))
+        .respond(&get("/", session), &registry());
+
+        let body = out.reply.body;
+        assert!(body.contains("/api/hello (no query)  "), "{body}");
+        assert!(body.contains("/v1/models  "), "{body}");
+        assert_eq!(body.matches("(no query)").count(), 1, "{body}");
     }
 
     #[test]

@@ -608,11 +608,7 @@ fn rule_row(rule: &v1::Rule, now: Timestamp) -> Vec<String> {
         action_name(rule.action).to_owned(),
         host_cell(&matcher),
         methods_cell(&matcher),
-        if matcher.path.is_empty() {
-            "*".to_owned()
-        } else {
-            matcher.path.clone()
-        },
+        path_cell(&matcher),
         expires_cell(rule, now),
         if rule.disabled {
             format!("{} (off)", origin(rule))
@@ -637,6 +633,21 @@ fn host_cell(matcher: &v1::RuleMatcher) -> String {
         format!(":{}", matcher.port)
     };
     format!("{head}{}{tail}", matcher.host)
+}
+
+/// Der Pfad einer Regel, dahinter ihre Pfadpräfixe, wie `rules.yaml` sie
+/// schreibt; `*` nur ohne beide. Eine Regel auf einen einzigen Pfad läse sich
+/// sonst wie eine auf den ganzen Host (GitHub #360).
+fn path_cell(matcher: &v1::RuleMatcher) -> String {
+    let parts: Vec<&str> = std::iter::once(matcher.path.as_str())
+        .filter(|path| !path.is_empty())
+        .chain(matcher.path_prefixes.iter().map(String::as_str))
+        .collect();
+    if parts.is_empty() {
+        "*".to_owned()
+    } else {
+        parts.join(",")
+    }
 }
 
 /// Die Methoden einer Regel, mit dem Upgrade dahinter.
@@ -1447,6 +1458,14 @@ mod tests {
         );
         assert_eq!(row[3], "GET ws", "the upgrade belongs to the methods");
         assert_eq!(row[4], "*", "a rule without a path matches every path");
+        if let Some(matcher) = expired.matcher.as_mut() {
+            matcher.path_prefixes = vec!["/api/hello??".to_owned()];
+        }
+        assert_eq!(
+            rule_row(&expired, now)[4],
+            "/api/hello??",
+            "a rule on one path does not read like one on the whole host"
+        );
         assert_eq!(row[6], "user", "ORIGIN");
         assert_eq!(row[7], "e", "the whole id, because remove needs it");
     }

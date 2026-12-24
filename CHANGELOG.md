@@ -103,6 +103,9 @@ section here and list their commits instead.
   be read or parsed, is listed as not checked, in the app and on the command
   line. A yes holds for the list you saw, and `humanitl agents status` says
   when changes wait.
+- In `rules.yaml`, an entry of `path_prefixes` that ends in `??` matches
+  exactly that path without a query. `humanitl rules list` shows the entries
+  of `path_prefixes` in the column PATH, where it showed `*` (#360).
 
 ### Security
 
@@ -138,6 +141,14 @@ section here and list their commits instead.
 
 ### Fixed
 
+- The first start of Claude Code on a fresh system reaches its sign-in. Claude
+  Code checks two addresses of its vendor before the sign-in shows and gave up
+  after 10 seconds, because both requests waited for a decision. In a session
+  towards the Anthropic API exactly these two pass now, each a `GET` on one
+  path without a query. They stand in the history, and the rules page shows
+  both rules with a note. A block rule of yours goes first. With a gateway, a
+  model server of your own or `llm.cloud = "block"` the rules do not exist
+  (#360).
 - On a fresh Ubuntu 23.10 or later, the background service starts and sessions
   run after installing the `.deb`, with no command in the terminal. The package
   brings an AppArmor profile for its own programs and what they start; programs

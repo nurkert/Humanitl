@@ -113,6 +113,27 @@ void main() {
         'Erlauben · ∗ · api.example.com · Präfix /v1/files · genau /v1/models · immer',
       );
     });
+
+    test('an exact entry without a query says so', () {
+      // GitHub #360: `/api/hello??` trifft genau den Pfad und nur ohne Query;
+      // kein `?` bleibt in der Zeile stehen.
+      const Rule rule = Rule(
+        action: RuleAction.allow,
+        matcher: RuleMatcher(
+          host: 'api.example.com',
+          pathPrefixes: <String>['/api/hello??', '/v1/models?'],
+        ),
+        expires: RuleExpiry.never(),
+      );
+      expect(
+        ruleMatchSummary(rule, en),
+        '∗ · api.example.com · exact /v1/models · exact /api/hello, no query',
+      );
+      expect(
+        ruleMatchSummary(rule, de),
+        '∗ · api.example.com · genau /v1/models · genau /api/hello, ohne Query',
+      );
+    });
   });
 
   group('rule_sentence', () {

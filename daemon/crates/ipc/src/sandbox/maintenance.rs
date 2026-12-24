@@ -1086,8 +1086,17 @@ impl Inner {
             return Ok(Vec::new());
         };
         let mut bare = config.clone();
-        bare.llm = humanitl_config::LlmConfig::default();
+        bare.llm = humanitl_config::LlmConfig {
+            // Die Sperre gilt auch hier: Sonst reichte der Lauf die Inferenz
+            // des Anbieters durch, die `llm.cloud = "block"` verbietet.
+            cloud: config.llm.cloud,
+            ..humanitl_config::LlmConfig::default()
+        };
         let (bundled, _) = bundled_rules(&bare, &[], self.session);
+        // Die Verbindungsprüfungen des Agenten gehören einer Sitzung zur API
+        // selbst (GitHub #360). `bare` kennt weder das Gateway noch
+        // `llm.cloud` der Konfiguration und nennte sie auch dort.
+        let bundled = bundled.with_connection_checks(Vec::new());
         store.set_bundled(&bundled.all());
         let mut added = Vec::new();
         for rule in session_rules {
@@ -1484,6 +1493,46 @@ mod tests {
             .apply_run_rules(&Config::default(), Vec::new())
             .unwrap();
         assert_eq!(settings.bodies(), BodyRecording::Dropped);
+    }
+
+    /// A maintenance run gets no connection check of the agent, whatever
+    /// gateway or cloud lock its configuration carries (GitHub #360): the
+    /// run's own rules name its hosts.
+    ///
+    /// Mutation proof: without `with_connection_checks(Vec::new())` in
+    /// `apply_run_rules` the two rules stand in the store.
+    #[test]
+    fn a_maintenance_run_has_no_connection_checks() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(crate::sandbox::RulesStore::in_memory(
+            humanitl_core::SessionId::new(),
+        ));
+        let mut config = Config::default();
+        "claude".clone_into(&mut config.agent.adapter);
+        config.llm.cloud = humanitl_config::LlmCloud::Block;
+        let service = SandboxService::new(
+            crate::session::SessionResolver::for_config(
+                humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+                    "HOME",
+                    dir.path().display().to_string(),
+                )])),
+                config.clone(),
+            ),
+            humanitl_core::SessionId::new(),
+            crate::sandbox::SandboxPorts::none().with_rules(Arc::clone(&store)),
+        );
+        service.inner.apply_run_rules(&config, Vec::new()).unwrap();
+        let held = store.list();
+        assert!(!held.is_empty(), "the bundled rules are there");
+        for check in humanitl_sandbox::agent::claude::connection_checks(&config.llm) {
+            assert!(!held.iter().any(|stored| stored.rule.id == check.id));
+        }
+        // Mutation proof: `bare.llm = LlmConfig::default()` puts the
+        // passthrough to the vendor's API back into the store.
+        assert!(
+            !held.iter().any(|stored| stored.rule.passthrough_llm),
+            "the cloud lock holds for a maintenance run too"
+        );
     }
 
     /// The start of a project after a maintenance session takes the kind

@@ -1,6 +1,6 @@
 ---
 source: guides/agent-depot.md
-source-sha256: b9c20efa58d4e6d6353f17f9e1a953cacee1b43d891c7464c3cfdfbe7af07187
+source-sha256: 240e2fb81bcb48bf58b5e473474741a97c7bcb61270ec43cce3cf8eb8998fc5e
 lang: de
 ---
 # Isoliert installierte Agenten
@@ -138,8 +138,16 @@ Starter vor `claude` legt ihn in `ANTHROPIC_API_KEY`, sodass er in keiner Komman
 `llm.endpoint` spricht Claude Code mit `api.anthropic.com`. Für ein Gateway speicherst du es als
 Server (`humanitl llm server add NAME URL --model MODELL --use`, danach `humanitl llm key set
 --server NAME`): Claude Code bekommt dann `ANTHROPIC_BASE_URL`, den Schlüssel als
-`ANTHROPIC_AUTH_TOKEN` und das erste Modell als `ANTHROPIC_MODEL`. So oder so geht nur der
+`ANTHROPIC_AUTH_TOKEN` und das erste Modell als `ANTHROPIC_MODEL`. So oder so geht der
 Inferenz-Endpunkt ohne Halt hinaus ([SECURITY 5.1](../SECURITY.md#51-the-llm-passthrough)).
+
+Zu `api.anthropic.com` gehen zwei weitere Anfragen ohne Halt hinaus: Claude Code prüft
+`https://api.anthropic.com/api/hello` und `https://platform.claude.com/v1/oauth/hello`, bevor seine
+Anmeldung erscheint, und endet nach 10 Sekunden ohne Antwort. Nur diese beiden `GET`-Anfragen ohne
+Query gehen durch; beide Regeln findest du auf der Regelseite, die Anfragen im Verlauf. Mit einem
+Gateway oder unter `llm.cloud = "block"` gibt es die Regeln nicht, und eine Sperre von dir geht vor
+([SECURITY 5.1](../SECURITY.md#the-connection-checks-of-claude-code-360)). Alles andere, auch die
+Schritte einer Anmeldung in der Session, wartet auf deine Entscheidung.
 
 <a id="with-a-claude-subscription"></a>
 #### Mit einem Claude-Abo

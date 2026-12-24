@@ -1112,7 +1112,7 @@ Access key not available
 
 Inference goes to a provider outside this machine
 
-**Auslöser.** The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service. In `humanitl doctor` it is a warning for a model server outside this machine (`llm.endpoint`) and a notice for the agent's own provider without `llm.endpoint` (GitHub #265).
+**Auslöser.** The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection that no rule allows; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service. In `humanitl doctor` it is a warning for a model server outside this machine (`llm.endpoint`) and a notice for the agent's own provider without `llm.endpoint` (GitHub #265).
 
 **Fix.** No fix needed; to keep inference on this machine or in your network, set `llm.endpoint` to a local server, or mark a saved server of your own network with `llm.servers.NAME.local = true`.
 

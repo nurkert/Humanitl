@@ -269,7 +269,9 @@ rules:
 A list of path prefixes. The condition holds when the path (without query)
 starts with one of them. An entry that ends in `?` means exactly that path
 instead of a prefix: `/v1/models?` matches `/v1/models` and
-`/v1/models?limit=5`, but not `/v1/models/delete`.
+`/v1/models?limit=5`, but not `/v1/models/delete`. An entry that ends in `??` means
+exactly that path without a query: `/v1/models??` matches `/v1/models`, but not
+`/v1/models?limit=5`.
 
 - Every entry must start with `/` and be at least two characters long. `""`
   and `/` would match every path and reject the file (`RULES_005`).
@@ -886,9 +888,10 @@ upload is blocked. See [limits.md](limits.md) for the limits involved.
 
 ## Bundled rules
 
-Humanitl ships two kinds of rules with the OpenCode adapter. Both are in rank 4
-except the passthrough, cannot be deleted, and show the badge "Bundled" in the
-Rules screen.
+Humanitl ships three kinds of rules: the passthrough to the model,
+`rules/default.yaml`, and for Claude Code its two connection checks. They cannot
+be deleted and show the badge "Bundled" in the Rules screen. All of them are in
+rank 4 except the passthrough.
 
 ### The LLM passthrough
 
@@ -960,6 +963,53 @@ other entry is kept as a prefix. In a
 hand-written `rules.yaml` the parser reads `192.168.1.20` as
 `ip:192.168.1.20` with a warning (`RULES_002`); the adapter builds the rule
 directly.
+
+### The connection checks of Claude Code
+
+Claude Code asks two addresses whether they answer before its sign-in shows,
+and ends after 10 seconds without an answer. The adapter for Claude Code
+therefore brings two rules, each with a fixed id and a note (#360):
+
+```yaml
+version: 1
+rules:
+  - id: 01920000-0000-7000-8000-000000000201
+    action: allow
+    match:
+      host: "api.anthropic.com"
+      method: [GET]
+      path_prefixes: ["/api/hello??"]
+      scheme: https
+      port: 443
+  - id: 01920000-0000-7000-8000-000000000202
+    action: allow
+    match:
+      host: "platform.claude.com"
+      method: [GET]
+      path_prefixes: ["/v1/oauth/hello??"]
+      scheme: https
+      port: 443
+# humanitl rules test https://api.anthropic.com/api/hello
+# verdict: allow
+# humanitl rules test https://platform.claude.com/v1/oauth/hello
+# verdict: allow
+# humanitl rules test https://api.anthropic.com/api/hello?x=1
+# verdict: ask
+# humanitl rules test https://api.anthropic.com/api/hello/x
+# verdict: ask
+# humanitl rules test https://api.anthropic.com/api/hello --method POST
+# verdict: ask
+# humanitl rules test http://api.anthropic.com/api/hello
+# verdict: ask
+```
+
+They exist only in a session of Claude Code towards the Anthropic API itself, not
+with a gateway or a model server of your own (`llm.endpoint`), not with
+`llm.cloud = "block"` and not in the maintenance runs of the isolated
+installation. They stand last in rank 4, so every rule of yours and of a profile
+goes first. To hold the two requests again, put the ids into `disabled_bundled`.
+What stays open is in
+[SECURITY 5.1](../SECURITY.md#the-connection-checks-of-claude-code-360).
 
 ### `rules/default.yaml`
 

@@ -2,7 +2,8 @@
 //!
 //! Verglichen wird nur der Pfad, nie die Query: `/search` trifft
 //! `/search?q=x`, und niemand kann eine Regel mit einem angehängten
-//! `?a=b` umgehen oder erweitern.
+//! `?a=b` umgehen oder erweitern. Nur ein genauer Pfad kann verlangen, dass
+//! keine Query dasteht ([`prefix_matches`], GitHub #360).
 //!
 //! Der Glob läuft mit `literal_separator(true)`. Ohne das liefe `*` über `/`
 //! hinweg, und `/repos/*` träfe `/repos/a/b` — eine Regel wäre dann breiter
@@ -101,6 +102,9 @@ pub fn strip_query(path_and_query: &str) -> &str {
 /// Einträge gleicht.
 ///
 /// Verglichen wird nur der Pfad, nie die Query — wie bei [`PathMatcher`].
+/// Die eine Ausnahme ist ein Eintrag mit zwei `?` am Ende: Er trifft genau
+/// seinen Pfad und nur, wenn die Anfrage keine Query trägt, auch keine leere
+/// ([`humanitl_core::exact_path_entry_without_query`], GitHub #360).
 /// Ein Eintrag, der auf [`humanitl_core::EXACT_PATH_MARK`] endet, trifft nur
 /// genau seinen Pfad, Zeichen für Zeichen (HUM-261): `/v1/models?` trifft
 /// `/v1/models?x=1`, aber nicht `/v1/models/delete`, `/v1/models/` oder
@@ -127,7 +131,9 @@ pub fn prefix_matches(prefixes: &[String], path_and_query: &str) -> bool {
     prefixes
         .iter()
         .any(|entry| match humanitl_core::exact_path_of(entry) {
-            Some(exact) => path == exact,
+            Some(exact) => {
+                path == exact && !(humanitl_core::excludes_query(entry) && path_and_query != path)
+            }
             None => path.starts_with(entry.as_str()),
         })
 }
@@ -300,6 +306,26 @@ mod tests {
             prefix_matches(&entries, "/v1/files/abc"),
             "a plain prefix keeps its prefix behaviour"
         );
+    }
+
+    /// Zwei `?` am Ende verlangen, dass keine Query dasteht (GitHub #360),
+    /// auch keine leere; sonst gilt, was für jeden genauen Eintrag gilt.
+    #[test]
+    fn an_exact_entry_can_refuse_a_query() {
+        let entries = vec![humanitl_core::exact_path_entry_without_query("/api/hello")];
+        assert_eq!(entries, ["/api/hello??"]);
+        assert!(prefix_matches(&entries, "/api/hello"));
+        for other in [
+            "/api/hello?",
+            "/api/hello??",
+            "/api/hello?x=1",
+            "/api/hello/",
+            "/api/hello/x",
+            "/api/hellox",
+            "/api/hello%3Fx=1",
+        ] {
+            assert!(!prefix_matches(&entries, other), "{other}");
+        }
     }
 
     #[test]

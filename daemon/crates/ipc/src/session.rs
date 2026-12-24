@@ -545,13 +545,16 @@ pub fn check_override_key(path: &str) -> Result<(), Diagnostic> {
 
 /// Die mitgelieferte Gruppe des Regelspeichers für diese Sitzung.
 ///
-/// Drei Quellen, in dieser Reihenfolge:
+/// Vier Quellen, in dieser Reihenfolge:
 ///
 /// 1. die erklärte Durchreiche zum Sprachmodell, falls es einen Endpunkt und
 ///    einen Adapter gibt,
 /// 2. die Regeln der beteiligten Profile — `[rules].inline` und
 ///    `[rules].files` —, Rang 4 nach `backlog/CONVENTIONS.md` 4.5,
-/// 3. `rules/default.yaml`.
+/// 3. `rules/default.yaml`,
+/// 4. die Verbindungsprüfungen des Agenten vor seiner Anmeldung (GitHub
+///    #360), falls sein Adapter welche hat. Sie stehen zuletzt, damit jede
+///    andere Regel vorgeht, auch die Sperre eines Profils.
 ///
 /// Die Reihenfolge innerhalb der Gruppe ist die der Anzeige; ihren Vorrang
 /// trägt die Durchreiche an sich selbst (`passthrough_llm`, HUM-104) und nicht
@@ -588,7 +591,10 @@ pub fn bundled_rules(
 
     let (group, refused) = BundledRules::new(passthrough, rest);
     diagnostics.extend(refused);
-    (group, diagnostics)
+    (
+        group.with_connection_checks(connection_check_rules(config)),
+        diagnostics,
+    )
 }
 
 /// Die mitgelieferte Gruppe einer Sitzung, mit der Durchreiche getrennt.
@@ -623,6 +629,10 @@ pub struct BundledRules {
     /// Alles andere: die Regeln der beteiligten Profile und
     /// `rules/default.yaml`. Keine davon trägt `passthrough_llm`.
     rest: Vec<Rule>,
+    /// Die Verbindungsprüfungen des Agenten (GitHub #360), gewöhnliche
+    /// mitgelieferte Regeln ohne `passthrough_llm`; nur für eine Sitzung,
+    /// nie für einen Wartungslauf.
+    connection_checks: Vec<Rule>,
 }
 
 impl BundledRules {
@@ -654,10 +664,26 @@ impl BundledRules {
                 rule.passthrough_llm(false)
             })
             .collect();
-        (Self { passthrough, rest }, refused)
+        (
+            Self {
+                passthrough,
+                rest,
+                connection_checks: Vec::new(),
+            },
+            refused,
+        )
     }
 
-    /// Die ganze Gruppe, die Durchreiche zuerst.
+    /// Dieselbe Gruppe mit diesen Verbindungsprüfungen an ihrem Ende
+    /// (GitHub #360); eine leere Liste nimmt sie heraus.
+    #[must_use]
+    pub fn with_connection_checks(mut self, checks: Vec<Rule>) -> Self {
+        self.connection_checks = checks;
+        self
+    }
+
+    /// Die ganze Gruppe, die Durchreiche zuerst, die Verbindungsprüfungen
+    /// zuletzt.
     ///
     /// Die Reihenfolge ist die der Anzeige; ihren Vorrang trägt die
     /// Durchreiche an sich selbst und nicht an ihrem Platz.
@@ -666,13 +692,14 @@ impl BundledRules {
         let mut all = Vec::with_capacity(self.len());
         all.extend(self.passthrough.iter().cloned());
         all.extend(self.rest.iter().cloned());
+        all.extend(self.connection_checks.iter().cloned());
         all
     }
 
     /// Wie viele Regeln die Gruppe trägt.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.rest.len() + self.passthrough.len()
+        self.rest.len() + self.passthrough.len() + self.connection_checks.len()
     }
 
     /// Ob die Gruppe leer ist.
@@ -709,6 +736,17 @@ impl BundledRules {
 #[must_use]
 pub fn session_passthrough(config: &Config) -> Vec<Rule> {
     llm_passthrough_rules(config, &mut Vec::new())
+}
+
+/// Die Verbindungsprüfungen des Agenten dieser Konfiguration (GitHub #360);
+/// leer für einen unbekannten Adapter, den [`llm_passthrough_rules`] meldet.
+fn connection_check_rules(config: &Config) -> Vec<Rule> {
+    AdapterRegistry::builtin()
+        .get(&config.agent.adapter)
+        .map(|adapter| {
+            humanitl_sandbox::agent::inference::session_connection_checks(adapter, config)
+        })
+        .unwrap_or_default()
 }
 
 fn llm_passthrough_rules(config: &Config, diagnostics: &mut Vec<Diagnostic>) -> Vec<Rule> {
@@ -1014,6 +1052,66 @@ mod tests {
         assert!(
             !rules.all().iter().any(|rule| rule.passthrough_llm),
             "and no other rule of the group carries the mark either"
+        );
+    }
+
+    /// What the bundled group of this configuration and these profiles says
+    /// about the first connection check of Claude Code (GitHub #360).
+    fn hello(config: &Config, profiles: &[humanitl_config::Profile]) -> humanitl_rules::Verdict {
+        let session = SessionId::new();
+        let (rules, _) = bundled_rules(config, profiles, session);
+        let mut set = humanitl_rules::RuleSet::new();
+        set.add_bundled(rules.all());
+        let host = humanitl_core::HostName::parse("api.anthropic.com").unwrap();
+        set.evaluate(
+            &humanitl_rules::RequestKey::new(
+                &host,
+                &humanitl_core::Method::GET,
+                "/api/hello",
+                humanitl_core::Scheme::Https,
+                443,
+            ),
+            jiff::Timestamp::now(),
+            session,
+        )
+    }
+
+    /// The connection checks of the agent stand in the bundled group of a
+    /// session towards its own vendor, last and outside the passthrough
+    /// (GitHub #360): a profile that blocks everything stops them. With a
+    /// gateway, the cloud lock or another agent there is none.
+    ///
+    /// Mutation proof: the checks in front of `rest` in `BundledRules::all`
+    /// turn the assertion on `llm-only` red.
+    #[test]
+    fn connection_checks_are_bundled_and_a_profile_that_blocks_wins() {
+        use humanitl_core::rule::Action;
+
+        let mut config = Config::default();
+        "claude".clone_into(&mut config.agent.adapter);
+        assert_eq!(hello(&config, &[]).action(), Action::Allow);
+        let (rules, _) = bundled_rules(&config, &[], SessionId::new());
+        assert_eq!(rules.passthrough().len(), 1, "only the inference");
+        assert_eq!(rules.len(), rules.all().len());
+
+        let home = tempfile::tempdir().expect("tempdir");
+        let resolved = session_resolver(home.path())
+            .resolve(&SessionRequest {
+                profile: Some("llm-only".to_owned()),
+                ..SessionRequest::default()
+            })
+            .expect("resolves");
+        assert_eq!(hello(&config, &resolved.profiles).action(), Action::Block);
+
+        let mut locked = config.clone();
+        locked.llm.cloud = humanitl_config::LlmCloud::Block;
+        assert_eq!(hello(&locked, &[]), humanitl_rules::Verdict::Default);
+        let mut gateway = config.clone();
+        gateway.llm.endpoint = Some(url::Url::parse("http://10.0.0.5:4000").unwrap());
+        assert_eq!(hello(&gateway, &[]), humanitl_rules::Verdict::Default);
+        assert_eq!(
+            hello(&Config::default(), &[]),
+            humanitl_rules::Verdict::Default
         );
     }
 

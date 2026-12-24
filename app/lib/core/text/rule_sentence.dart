@@ -53,11 +53,24 @@ String ruleActionWord(RuleAction action, AppLocalizations l10n) =>
 /// `/v1/models/delete`.
 const String exactPathMark = '?';
 
-/// Die genau gemeinten Pfade unter den Einträgen, ohne [exactPathMark].
+/// Zweimal [exactPathMark]: genau dieser Pfad und nur ohne Query (GitHub #360),
+/// wie `exact_path_entry_without_query` im Daemon.
+const String exactPathWithoutQueryMark = '??';
+
+/// Die genau gemeinten Pfade mit beliebiger Query, ohne [exactPathMark].
 List<String> exactPathsOf(List<String> entries) => <String>[
   for (final String entry in entries)
-    if (entry.endsWith(exactPathMark))
+    if (entry.endsWith(exactPathMark) &&
+        !entry.endsWith(exactPathWithoutQueryMark))
       entry.substring(0, entry.length - exactPathMark.length),
+];
+
+/// Die genau gemeinten Pfade, die keine Query zulassen, ohne
+/// [exactPathWithoutQueryMark].
+List<String> exactPathsWithoutQueryOf(List<String> entries) => <String>[
+  for (final String entry in entries)
+    if (entry.endsWith(exactPathWithoutQueryMark))
+      entry.substring(0, entry.length - exactPathWithoutQueryMark.length),
 ];
 
 /// Die Einträge, die Präfixe sind.
@@ -78,6 +91,9 @@ String ruleMatchSummary(Rule rule, AppLocalizations l10n) {
   final RuleMatcher matcher = rule.matcher;
   final List<String> prefixes = prefixPathsOf(matcher.pathPrefixes);
   final List<String> exact = exactPathsOf(matcher.pathPrefixes);
+  final List<String> withoutQuery = exactPathsWithoutQueryOf(
+    matcher.pathPrefixes,
+  );
   final List<String> parts = <String>[
     matcher.methods.isEmpty
         ? l10n.rulesAnyMethod
@@ -89,6 +105,8 @@ String ruleMatchSummary(Rule rule, AppLocalizations l10n) {
     if (prefixes.isNotEmpty) l10n.rulesMatchPathPrefixes(prefixes.join(', ')),
     // Ein genauer Eintrag ist kein Präfix und wird nicht so genannt (HUM-261).
     if (exact.isNotEmpty) l10n.rulesMatchExactPaths(exact.join(', ')),
+    if (withoutQuery.isNotEmpty)
+      l10n.rulesMatchExactPathsWithoutQuery(withoutQuery.join(', ')),
     if (matcher.scheme case final Scheme scheme) scheme.name,
     if (matcher.port != 0) ':${matcher.port}',
     if (matcher.upgrade == Upgrade.websocket) l10n.rulesUpgradeWebsocketShort,

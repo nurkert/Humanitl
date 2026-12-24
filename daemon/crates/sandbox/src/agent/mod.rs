@@ -33,6 +33,7 @@ pub mod claude;
 pub mod cloud;
 pub mod codex;
 pub mod common;
+pub mod connection_check;
 pub mod depot;
 pub mod descriptor;
 pub mod inference;
@@ -947,6 +948,20 @@ pub trait AgentAdapter: Send + Sync {
     /// ohne Endpunkt gibt es nichts durchzulassen, und eine Regel auf einen
     /// erfundenen Host wäre schlimmer als keine.
     fn llm_passthrough(&self, llm: &LlmConfig) -> Vec<Rule>;
+
+    /// The rules for the connection checks the agent does before its sign-in
+    /// (GitHub #360, [`connection_check`]), for a session whose inference
+    /// goes to the agent's own vendor.
+    ///
+    /// Only for an agent that ends when such a check is held, measured and
+    /// named in the adapter's module comment. Plain bundled rules, never
+    /// `passthrough_llm`: a check is no inference, and every rule of the
+    /// person goes first. Empty, the default, for every other agent and with
+    /// a server of the person's own. [`inference::session_connection_checks`]
+    /// takes them out under `llm.cloud = "block"`.
+    fn connection_checks(&self, _llm: &LlmConfig) -> Vec<Rule> {
+        Vec::new()
+    }
 
     /// Der Endpunkt, an den der Agent seine Inferenz schickt (HUM-516).
     ///

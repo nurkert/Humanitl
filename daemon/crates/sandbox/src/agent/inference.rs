@@ -88,6 +88,23 @@ pub fn session_passthrough(adapter: &dyn AgentAdapter, config: &Config) -> Vec<R
     rules
 }
 
+/// Die Regeln für die Verbindungsprüfungen des Agenten vor seiner Anmeldung
+/// (GitHub #360, [`AgentAdapter::connection_checks`]).
+///
+/// Mit `llm.cloud = "block"` keine: Die Sperre hält jeden Weg zum Anbieter
+/// zu, und ohne ihn hat die Prüfung keinen Zweck. Mit `own` ebenfalls keine;
+/// dort gelten allein die erklärten Pfade der eigenen Provider.
+#[must_use]
+pub fn session_connection_checks(adapter: &dyn AgentAdapter, config: &Config) -> Vec<Rule> {
+    if config.llm.cloud.is_block() {
+        return Vec::new();
+    }
+    match mode(adapter, config) {
+        AgentInference::ModelServer => adapter.connection_checks(&config.llm),
+        AgentInference::Own => Vec::new(),
+    }
+}
+
 /// Ob das Ziel einer Regel lokal ist, mit derselben Lesart wie der Hinweis
 /// auf Cloud-Inferenz ([`humanitl_config::inference::provider_outside`]):
 /// Schema, Host und Port der Regel als Adresse; eine Regel ohne Schema muss

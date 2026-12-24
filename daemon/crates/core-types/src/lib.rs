@@ -70,7 +70,7 @@ pub use crate::ids::{AskId, FlowId, IdParseError, ProjectId, RuleId, SandboxId, 
 pub use crate::intercept::{InterceptChange, InterceptPause, InterceptStatus, ResumeReason};
 pub use crate::rule::{
     Action, EXACT_PATH_MARK, Expiry, HostPattern, Matcher, PathPattern, Rule, exact_path_entry,
-    exact_path_of, path_prefix_is_valid,
+    exact_path_entry_without_query, exact_path_of, excludes_query, path_prefix_is_valid,
 };
 pub use crate::sandbox_notice::{CheckedGuarantee, SandboxNotice, SandboxNoticeSink};
 pub use crate::secret_mask::SecretMasks;

@@ -19,8 +19,9 @@ fails, the agent stops, and a timeout ends in `block`, never in `allow`. One fai
 the agent at all: a recording outage stops the recording, not the traffic (HUM-250, K-16). And a
 red isolation check does stop the agent, but only after it has started, not before (K-15).
 
-Two exceptions are declared and visible: the passthrough to the language model (streamed, fully
-recorded, scanned, never waiting for a decision) and the project folder `/work`. A third the human writes into
+Three exceptions are declared and visible: the passthrough to the language model (streamed, fully
+recorded, scanned, never waiting for a decision), the project folder `/work`, and in a session of
+Claude Code towards the Anthropic API its two connection checks, one `GET` each (K-02). A fourth the human writes into
 their own rules: a rule with `stream: true` lets a request whose body is above
 `limits.hold_body_cap_bytes` leave streamed, decided on its head, the body unscanned; it never
 applies while `hold.hard_block_checksum_secrets` is on.
@@ -216,6 +217,14 @@ server, a shared reference or a missing active server leaves the key unsent. Sin
 boundary is the saved server the session resolved to: `llm.server` from the session, the profile in
 the repository or a profile beats `llm.active`, only that server is the passthrough and gets its
 key, and a name without a saved entry refuses the start (`CONFIG_021`) instead of falling back.
+Beside the passthrough, a session of Claude Code towards the Anthropic API passes its two connection
+checks unheld, `GET` on `https://api.anthropic.com/api/hello` and
+`https://platform.claude.com/v1/oauth/hello`, exact and without a query, as bundled rules that every
+rule of the person and of a profile outranks; with a gateway or the cloud lock they do not exist
+(#360). *Residual risk of the checks*: a rule sees neither headers nor body, so an agent can send
+data to these two addresses unheld. It is recorded and scanned, a body up to
+`limits.preview_cap_bytes`; of the value of a header that carries credentials the history shows only
+the length, so nobody sees later what left in it.
 *Residual risk:*
 complete.
 Whoever steers the agent through prompt injection can put project content into a prompt. If
@@ -1428,6 +1437,7 @@ These attackers are not defended against, and Humanitl does not claim to:
 | 2026-12-22 | K-02: the values of headers that carry credentials are hidden by the name of the header in the recording and in everything the background service hands to a client, for every host and session, so an agent's own sign-in leaves no copy there; rows of earlier versions are hidden once in the background after the update; a waiting request edited in its hidden form goes out with the agent's value or is blocked (`EDIT_006`); residual risk: a credential in a body, a URL or a header with another name, and data an agent hides in such a header, of which the person sees only the length | #312 |
 | 2026-12-22 | K-36: the version of an agent on this computer comes from files or from a native program that root alone can change, else it stays unchecked; the tools of the system are the first of their name in the search path that the account of the background service cannot change, else none | GitHub #353 |
 | 2026-12-23 | B2 and A-1: on Ubuntu with restricted user namespaces the background service runs without the unit lines that need a user namespace (`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem`, `ReadWritePaths`, `ProtectClock`, `ProtectControlGroups`, `CapabilityBoundingSet`), so a compromised background service there reaches what the user account reaches; the guarantees of the sandbox are unchanged. An AppArmor profile gives `humanitl`, `humanitld` and what they start the right to user namespaces; programs that do not go through Humanitl stay restricted. Residual risk, with the `.deb` as well: a program that already runs in the same account can reach that right through Humanitl; it gives no root and no way out of a sandbox. In an installation without root it can also replace the files the profile names | GitHub #343 |
+| 2026-12-24 | K-02: in a session of Claude Code towards the Anthropic API its two connection checks before the sign-in pass unheld: `GET` on `https://api.anthropic.com/api/hello` and `https://platform.claude.com/v1/oauth/hello`, port 443, exact path, no query; bundled rules with fixed ids and a note, not the passthrough, so every rule of the person and of a profile goes first; none with a gateway, `llm.cloud = "block"` or in a maintenance run; residual risk: headers and body of these requests, which a rule does not see; the value of a header that carries credentials stands in the history only as its length | GitHub #360 |
 
 Every security-relevant change to the shim, the mount allowlist, the filter or the passthrough gets
 a line here. Vulnerabilities are reported as described in

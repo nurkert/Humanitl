@@ -288,6 +288,18 @@ class _RuleEditorState extends ConsumerState<RuleEditor> {
                     style: tokens.typography.mono13.tinted(tokens.colors.fg0),
                   ),
                 ),
+              if (exactPathsWithoutQueryOf(draft.matcher.pathPrefixes)
+                  .isNotEmpty)
+                RuleField(
+                  label: l10n.rulesFieldExactPaths,
+                  hint: l10n.rulesExactPathsWithoutQueryReadOnly,
+                  child: Text(
+                    exactPathsWithoutQueryOf(draft.matcher.pathPrefixes)
+                        .join(', '),
+                    key: const Key('rule-exact-paths-without-query'),
+                    style: tokens.typography.mono13.tinted(tokens.colors.fg0),
+                  ),
+                ),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[

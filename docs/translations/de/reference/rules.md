@@ -1,6 +1,6 @@
 ---
 source: reference/rules.md
-source-sha256: 7082af93eacd27e33ad38a668a2ad59eca6b0ea20733d62e55f3d24260216d3c
+source-sha256: 853b2efe7895272e00ba679526a537db8129ea881bf8a3dc0d7e9c2cc7e54e9d
 lang: de
 ---
 # Regel-Referenz
@@ -283,7 +283,9 @@ rules:
 Eine Liste von Pfadpräfixen. Die Bedingung trifft zu, wenn der Pfad (ohne Query)
 mit einem von ihnen beginnt. Ein Eintrag, der auf `?` endet, meint genau diesen Pfad
 statt eines Präfixes: `/v1/models?` passt auf `/v1/models` und
-`/v1/models?limit=5`, aber nicht auf `/v1/models/delete`.
+`/v1/models?limit=5`, aber nicht auf `/v1/models/delete`. Ein Eintrag, der auf `??`
+endet, meint genau diesen Pfad ohne Query: `/v1/models??` passt auf `/v1/models`,
+aber nicht auf `/v1/models?limit=5`.
 
 - Jeder Eintrag muss mit `/` beginnen und mindestens zwei Zeichen lang sein. `""`
   und `/` würden auf jeden Pfad passen und weisen die Datei zurück (`RULES_005`).
@@ -916,9 +918,10 @@ zieh `ask` dem `allow` vor. Solange `hold.hard_block_checksum_secrets` an ist, g
 
 ## Mitgelieferte Regeln
 
-Humanitl bringt mit dem OpenCode-Adapter zwei Arten von Regeln mit. Beide stehen,
-außer der Durchleitung, in Rang 4, lassen sich nicht löschen und tragen im Bildschirm
-„Regeln" das Abzeichen „mitgeliefert".
+Humanitl bringt drei Arten von Regeln mit: die Durchleitung zum Modell,
+`rules/default.yaml` und für Claude Code seine beiden Verbindungsprüfungen. Sie
+lassen sich nicht löschen und tragen im Bildschirm „Regeln" das Abzeichen
+„mitgeliefert". Alle außer der Durchleitung stehen in Rang 4.
 
 ### Die LLM-Durchleitung
 
@@ -990,6 +993,54 @@ bleibt als Präfix stehen. In einer
 von Hand geschriebenen `rules.yaml` liest der Parser `192.168.1.20` als
 `ip:192.168.1.20` mit einer Warnung (`RULES_002`); der Adapter baut die Regel
 direkt.
+
+<a id="the-connection-checks-of-claude-code"></a>
+### Die Verbindungsprüfungen von Claude Code
+
+Bevor seine Anmeldung erscheint, fragt Claude Code zwei Adressen, ob sie
+antworten, und endet nach 10 Sekunden ohne Antwort. Der Adapter für Claude Code
+bringt deshalb zwei Regeln mit, jede mit fester ID und einer Notiz (#360):
+
+```yaml
+version: 1
+rules:
+  - id: 01920000-0000-7000-8000-000000000201
+    action: allow
+    match:
+      host: "api.anthropic.com"
+      method: [GET]
+      path_prefixes: ["/api/hello??"]
+      scheme: https
+      port: 443
+  - id: 01920000-0000-7000-8000-000000000202
+    action: allow
+    match:
+      host: "platform.claude.com"
+      method: [GET]
+      path_prefixes: ["/v1/oauth/hello??"]
+      scheme: https
+      port: 443
+# humanitl rules test https://api.anthropic.com/api/hello
+# verdict: allow
+# humanitl rules test https://platform.claude.com/v1/oauth/hello
+# verdict: allow
+# humanitl rules test https://api.anthropic.com/api/hello?x=1
+# verdict: ask
+# humanitl rules test https://api.anthropic.com/api/hello/x
+# verdict: ask
+# humanitl rules test https://api.anthropic.com/api/hello --method POST
+# verdict: ask
+# humanitl rules test http://api.anthropic.com/api/hello
+# verdict: ask
+```
+
+Es gibt sie nur in einer Session von Claude Code zur Anthropic-API selbst, nicht
+mit einem Gateway oder einem eigenen Modellserver (`llm.endpoint`), nicht mit
+`llm.cloud = "block"` und nicht in den Wartungsläufen der isolierten
+Installation. Sie stehen zuletzt in Rang 4, jede Regel von dir und aus einem
+Profil geht also vor. Sollen die beiden Anfragen wieder warten, schreib die IDs in
+`disabled_bundled`. Was offen bleibt, steht in
+[SECURITY 5.1](../SECURITY.md#the-connection-checks-of-claude-code-360).
 
 ### `rules/default.yaml`
 
