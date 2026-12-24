@@ -813,6 +813,7 @@ pub trait AgentAdapter: Send + Sync {
 | `files` | Files that must exist in the sandbox before `exec`, as `SandboxFile::read_only` or `SandboxFile::secret`. Never under `/work`, never on a path the sandbox sets itself (proxy socket, CA, shim, `/proc`, `/sys`, `/dev`, `/run/humanitl`). A broken bundled template is `AGENT_003`. |
 | `default_rules` | The adapter's bundled rules as `rules.yaml` text. The background service parses it; the sandbox crate does not depend on the rules crate. |
 | `llm_passthrough` | The rules for `llm.endpoint`, one per set of methods (`crate::agent::passthrough`, HUM-568), or none without a usable endpoint. Copy `OpenCodeAdapter::llm_passthrough`: narrow paths, each with only the method it needs, exact host, `allow_private`, `passthrough_llm`. |
+| `connection_checks` | Only for an agent that ends when a connection check before its sign-in waits for a decision (`crate::agent::connection_check`, #360): plain bundled rules on exact paths, measured and named in the module comment, never `passthrough_llm`, and none with a gateway. The default is none. |
 | `preflight` | Checks on the host before the start. File system only, never the network. A finding with severity `Blocking` prevents the start. |
 | `program` | The program name without a path. `is_agent_command` compares the file name of a command against it, so `opencode`, `/usr/local/bin/opencode` and `./opencode` are the same agent. |
 | `is_fullscreen_tui` | `true` makes `--ask terminal` refuse with `CLI_002`. |

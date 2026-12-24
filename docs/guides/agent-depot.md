@@ -127,8 +127,16 @@ of `claude` moves it into `ANTHROPIC_API_KEY`, so it stands in no command line. 
 `llm.endpoint` Claude Code talks to `api.anthropic.com`. To use a gateway instead, save it as a
 server (`humanitl llm server add NAME URL --model MODEL --use`, then `humanitl llm key set
 --server NAME`): Claude Code then gets `ANTHROPIC_BASE_URL`, the key as `ANTHROPIC_AUTH_TOKEN` and
-the first model as `ANTHROPIC_MODEL`. Either way only the inference endpoint passes without a
+the first model as `ANTHROPIC_MODEL`. Either way the inference endpoint passes without a
 hold ([SECURITY 5.1](../SECURITY.md#51-the-llm-passthrough)).
+
+Towards `api.anthropic.com` two more requests pass without a hold: Claude Code checks
+`https://api.anthropic.com/api/hello` and `https://platform.claude.com/v1/oauth/hello` before its
+sign-in shows, and it ends after 10 seconds without an answer. Only these two `GET` requests without a
+query pass; you find both rules on the rules page and the requests in the history. With a gateway or
+under `llm.cloud = "block"` the rules do not exist, and a block rule of yours goes first
+([SECURITY 5.1](../SECURITY.md#the-connection-checks-of-claude-code-360)). Everything else, the steps
+of a sign-in inside the session included, waits for your decision.
 
 #### With a Claude subscription
 

@@ -1,6 +1,6 @@
 ---
 source: guides/agent-profiles.md
-source-sha256: 8b22bb0ab764dbead6852061b3f2b8d1d36737e6318cd2ad9ab09d2f8d1f8688
+source-sha256: e9a7e8401fe8c18040cd3cd69e7a6090ce761ee899346fbfe4bbfc28adaa02df
 lang: de
 ---
 # Agentenprofile und Adapter
@@ -763,6 +763,7 @@ pub trait AgentAdapter: Send + Sync {
 | `files` | Dateien, die vor dem `exec` in der Sandbox existieren müssen, als `SandboxFile::read_only` oder `SandboxFile::secret`. Nie unter `/work`, nie auf einem Pfad, den die Sandbox selbst setzt (Proxy-Socket, CA, Shim, `/proc`, `/sys`, `/dev`, `/run/humanitl`). Eine kaputte mitgelieferte Vorlage ist `AGENT_003`. |
 | `default_rules` | Die mitgelieferten Regeln des Adapters als `rules.yaml`-Text. Der Hintergrunddienst parst ihn; das Sandbox-Crate hängt nicht vom Regel-Crate ab. |
 | `llm_passthrough` | Die Regeln für `llm.endpoint`, je Satz von Methoden eine (`crate::agent::passthrough`, HUM-568), oder keine ohne brauchbaren Endpunkt. Kopiere `OpenCodeAdapter::llm_passthrough`: enge Pfade, jeder nur mit der Methode, die er braucht, genauer Host, `allow_private`, `passthrough_llm`. |
+| `connection_checks` | Nur für einen Agenten, der endet, wenn eine Verbindungsprüfung vor seiner Anmeldung auf eine Entscheidung wartet (`crate::agent::connection_check`, #360): gewöhnliche mitgelieferte Regeln auf genaue Pfade, gemessen und im Modulkommentar genannt, nie `passthrough_llm`, und keine mit einem Gateway. Die Vorgabe ist keine. |
 | `preflight` | Prüfungen auf dem Rechner vor dem Start. Nur das Dateisystem, nie das Netzwerk. Eine Diagnose mit der Schwere `Blocking` verhindert den Start. |
 | `program` | Der Programmname ohne Pfad. `is_agent_command` vergleicht den Dateinamen eines Befehls damit, sodass `opencode`, `/usr/local/bin/opencode` und `./opencode` derselbe Agent sind. |
 | `is_fullscreen_tui` | `true` lässt `--ask terminal` mit `CLI_002` verweigern. |

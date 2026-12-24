@@ -1897,10 +1897,11 @@ registry! {
     /// `.local`, `.lan`, `.home.arpa` or `.internal`, and not a server of
     /// `llm.servers` marked `local = true`. A notice, never blocking: what
     /// the agent reads goes to the provider as part of its requests to the
-    /// model; Humanitl isolates the system and holds every other connection,
-    /// and the inference itself is deliberately allowed (HUM-516).
+    /// model; Humanitl isolates the system and holds every other connection
+    /// that no rule allows, and the inference itself is deliberately allowed
+    /// (HUM-516).
     LLM_010 => "llm", "Inference goes to a provider outside this machine", "#llm_010",
-        "The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service. In `humanitl doctor` it is a warning for a model server outside this machine (`llm.endpoint`) and a notice for the agent's own provider without `llm.endpoint` (GitHub #265).",
+        "The agent's model endpoint is a provider outside this machine, for example `api.anthropic.com`. Prompts, the files the agent reads and the output of its tools go to that provider as part of its requests to the model. Humanitl isolates the system and holds every other connection that no rule allows; the inference itself is deliberately allowed. The first start with a combination of agent and provider asks for a confirmation, kept by the background service. In `humanitl doctor` it is a warning for a model server outside this machine (`llm.endpoint`) and a notice for the agent's own provider without `llm.endpoint` (GitHub #265).",
         "No fix needed; to keep inference on this machine or in your network, set `llm.endpoint` to a local server, or mark a saved server of your own network with `llm.servers.NAME.local = true`.";
     /// A start whose agent sends its inference to a provider outside this
     /// machine, for a combination of agent and provider nobody confirmed,

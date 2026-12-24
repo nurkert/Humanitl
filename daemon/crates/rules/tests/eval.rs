@@ -622,6 +622,32 @@ fn block_and_ask_prefixes_catch_a_dot_dot_path_before_a_host_wide_allow() {
     }
 }
 
+/// Ein Eintrag mit `??` schließt die Query auch auf dem aufgelösten Pfad aus
+/// (GitHub #360): `/v1/%6Dodels?x=1` trifft ihn so wenig wie
+/// `/v1/models?x=1`. Ein Eintrag mit einem `?` trifft beide weiter.
+#[test]
+fn an_entry_without_a_query_refuses_it_on_the_resolved_path_too() {
+    let target = host("example.com");
+    for (entry, path, blocked) in [
+        ("/v1/models??", "/v1/models", true),
+        ("/v1/models??", "/v1/%6Dodels", true),
+        ("/v1/models??", "/x/../v1/models", true),
+        ("/v1/models??", "/v1/models?x=1", false),
+        ("/v1/models??", "/v1/%6Dodels?x=1", false),
+        ("/v1/models??", "/x/../v1/models?", false),
+        ("/v1/models?", "/v1/%6Dodels?x=1", true),
+        ("/v1/models?", "/x/../v1/models?x=/../y", true),
+    ] {
+        let rules = RuleSet::from_rules([with_prefix(Action::Block, "example.com", entry)]);
+        let key = RequestKey::new(&target, &Method::GET, path, Scheme::Https, 443);
+        assert_eq!(
+            rules.evaluate(&key, now(), SessionId::new()) != Verdict::Default,
+            blocked,
+            "{entry} against {path}"
+        );
+    }
+}
+
 /// `block` mit Präfix `/admin` vor einer hostweiten Freigabe fängt jeden
 /// Umweg, den erst der Server auflöst: Punktsegmente, auch kodiert oder mit
 /// Pfadparametern, doppelte Schrägstriche und kodierte nicht reservierte

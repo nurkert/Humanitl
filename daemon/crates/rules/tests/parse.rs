@@ -553,6 +553,20 @@ rules:
         1,
         "the plain prefix gets no warning: {warnings:?}"
     );
+    assert!(warning.why.contains("with any query"), "{}", warning.why);
+
+    // Zwei `?` schließen die Query aus (GitHub #360), und der Satz sagt es.
+    let (_, warnings) = parse_rules(&yaml.replace("models?", "models??"))
+        .unwrap_or_else(|d| panic!("must parse: {d:?}"));
+    let why = &warnings
+        .iter()
+        .find(|warning| warning.code == RULES_005)
+        .expect("the entry without a query is named as well")
+        .why;
+    assert!(
+        why.contains("exactly the path \"/v1/models\" (without a query)"),
+        "{why}"
+    );
 }
 
 /// Eine Datei kann sich den Vermerk `bundled` nicht selbst ausstellen.

@@ -3,7 +3,8 @@
 //! Mit einem Cloud-Modell fließen über die Inferenz auf jeden Fall Daten ab:
 //! Prompts, gelesene Dateien und Werkzeugausgaben gehen als Teil der
 //! Anfragen an den Anbieter. Humanitl gibt die Inferenz bewusst frei und hält
-//! jede andere Verbindung an; wer einen Cloud-Agenten nutzt, soll das wissen.
+//! jede andere Verbindung an, die keine Regel erlaubt; wer einen Cloud-Agenten
+//! nutzt, soll das wissen.
 //!
 //! Dieses Modul hält die zwei Dinge, die keinen Adapter brauchen:
 //!
@@ -148,8 +149,8 @@ pub fn notice_text(agent: &str, provider: &str) -> String {
     format!(
         "Cloud inference: {agent} sends its requests to the model at {provider}. What the \
          agent reads goes to {provider} as part of those requests. Humanitl isolates the \
-         system and holds every other connection; the inference itself is deliberately \
-         allowed."
+         system and holds every other connection that no rule allows; the inference itself \
+         is deliberately allowed."
     )
 }
 

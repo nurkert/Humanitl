@@ -3,7 +3,7 @@
 ///
 /// The text is factual: what the agent reads goes to the provider as part of
 /// its requests; Humanitl isolates the system and holds every other
-/// connection, and the inference itself is deliberately allowed. The daemon
+/// connection that no rule allows, and the inference itself is deliberately allowed. The daemon
 /// keeps the confirmation per agent and provider; this modal is how the
 /// person gives it. Cancel is preselected, `Escape` and the scrim cancel,
 /// and only a deliberate press on the second button confirms and starts

@@ -511,7 +511,7 @@ void main() {
         action: RuleAction.allow,
         matcher: RuleMatcher(
           host: 'api.example.com',
-          pathPrefixes: <String>['/v1/models?'],
+          pathPrefixes: <String>['/v1/models?', '/api/hello??'],
         ),
         expires: RuleExpiry.never(),
       ),
@@ -538,13 +538,22 @@ void main() {
     expect(tester.widget<Text>(shown).data, '/v1/models');
     expect(find.byKey(const Key('rule-path-prefixes')), findsNothing);
     expect(find.text(l10n.rulesExactPathsReadOnly), findsOneWidget);
+    // Ohne Query (GitHub #360) steht der Pfad in einem eigenen Feld.
+    final Finder strict = find.byKey(
+      const Key('rule-exact-paths-without-query'),
+    );
+    expect(tester.widget<Text>(strict).data, '/api/hello');
+    expect(find.text(l10n.rulesExactPathsWithoutQueryReadOnly), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('rule-save')));
     await tester.pump();
     await tester.pump();
 
     expect(client.updated, hasLength(1));
-    expect(client.updated.single.matcher.pathPrefixes, <String>['/v1/models?']);
+    expect(client.updated.single.matcher.pathPrefixes, <String>[
+      '/v1/models?',
+      '/api/hello??',
+    ]);
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   // HUM-173: Der Baum der Anwendung hat keine `ShadcnApp`; den

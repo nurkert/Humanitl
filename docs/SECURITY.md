@@ -978,7 +978,8 @@ Each of these generated endpoints matches exactly, not as a prefix: `/v1/models`
 `/v1/models` and `/v1/models?x=1`, but not `/v1/models/delete`, `/v1/models/` or
 `/v1/models%2Fdelete`; nothing is decoded, every other spelling waits for a decision. A path the human
 writes into `llm.passthrough_paths` themselves stays a prefix and covers everything below it. In
-a rule an exact entry ends with `?` (`/v1/models?`). A path with a `..` segment never matches a
+a rule an exact entry ends with `?` (`/v1/models?`), and with `??` when the request must carry no
+query. A path with a `..` segment never matches a
 prefix, because only the server resolves it; the same holds for every rule that lets a request
 through (`allow`, `redact`) and carries a path pattern or prefixes, also when disguised as
 `%2e%2e` or `..;` (HUM-204). Every other request to the same host waits for a decision as usual.
@@ -989,6 +990,33 @@ Code `POST` on `/v1/messages` and `/v1/messages/count_tokens`; Codex `POST` on `
 passthrough rule matches, and waits for a decision); the Antigravity CLI with a key `POST` only on
 `models/{model}:generateContent` and `:streamGenerateContent` and `GET` only on the model list
 `models`, in `/v1beta` and `/v1`.
+
+#### The connection checks of Claude Code (#360)
+
+Before its sign-in shows, Claude Code asks two addresses whether they answer, and it ends after 10
+seconds without an answer: `GET https://api.anthropic.com/api/hello` and
+`GET https://platform.claude.com/v1/oauth/hello` (measured with Claude Code 2.1.357 in a Debian 13
+VM on 2026-12-23). In a session of Claude Code that talks to the Anthropic API itself, exactly these
+two requests pass without a hold: only `GET`, only `https` on port 443, only this host and this
+path, and only without a query. Every other request to both hosts waits for a decision, the sign-in
+included.
+
+These two rules are not the passthrough. They are ordinary bundled rules at the end of the order: a
+rule of yours or of a profile goes first, so a block stops the checks, and you can switch either
+rule off on the rules page. They stand there with a note, and each request stands in the history as
+decided by its rule. With a gateway or a model server of your own (`llm.endpoint`), with
+`llm.cloud = "block"` and in the maintenance runs of the isolated installation the rules do not
+exist.
+
+*What stays open.* A rule sees neither the headers nor the body of a request. An agent could put
+data into them and send it to these two addresses of the vendor without a hold. The detectors scan
+it as they do under every `allow` rule: a finding is recorded with the request, and with
+`hold.hard_block_checksum_secrets` on a checksum-confirmed secret is blocked (`HOLD_004`); any other
+finding does not stop it. A body is searched up to `limits.preview_cap_bytes`. The value of a header
+that carries credentials is searched too, but the history shows only its length
+([credentials in headers](#credentials-in-headers-312)), so you cannot see later what left in it.
+
+#### Recording and warnings of the passthrough
 
 The traffic is fully recorded and runs through the findings detectors; a hit produces a warning
 (`LLM_005`, with host and counts and never with the value found) but does not hold. Every
@@ -1027,7 +1055,7 @@ wait for a decision as well: inconvenient, but honest. Look at line 4 of the iso
 With a model in the cloud, data leaves through the inference in any case: prompts, the files the
 agent reads and the output of its tools go to the provider as part of its requests. That is the
 passthrough doing its job, not a leak of the sandbox: Humanitl isolates the system and holds every
-other connection; the inference itself is deliberately allowed. The security claim stays true
+other connection that no rule allows; the inference itself is deliberately allowed. The security claim stays true
 because the passthrough is a declared allow, and the provider is part of what the person trusts
 for as long as they use it.
 
@@ -2686,6 +2714,7 @@ passthrough or the tamper-evident log gets a line here and in the change history
 | 0.1.x | Setup contacts a saved model server by itself only with `llm.check_on_setup`, off by default; otherwise on a click. The end-to-end test of a fresh background service sees every connection, not only name lookups: it runs the service in a network namespace that holds only loopback, counts every packet to an address outside, and waits until each of the service's own timers has run through a full cycle (GitHub #206). |
 | 0.1.x | A key per agent (`agents.<id>.api_key_ref`, GitHub #199): a session of an agent that speaks to its own provider gets its own key before `llm.api_key_ref`, and the model server drops out of that session, so the key goes only to that provider; set only through `LlmKey` (stdin, never `argv`), referenced in `config.toml`, never in an answer, a log or another agent's session. `agent.pi.web_access` is now `agents.pi.options.web_access`, the old name still read, both closed to profiles in the repository. |
 | after 0.9.0 | Linux: the isolation level with Podman is gone (ADR-0031). A saved choice loads, never starts and never becomes another level (`SANDBOX_057`); `sandbox.min_isolation` keeps its meaning; bubblewrap and "Own kernel" are unchanged (GitHub #297, [section 13](#13-linux-podman-removed)). |
+| 0.1.x | The two connection checks of Claude Code before its sign-in pass without a hold, one exact `GET` each without a query, only in a session towards the Anthropic API itself; as bundled rules they rank behind every rule of the person and of a profile ([section 5.1](#the-connection-checks-of-claude-code-360), #360). |
 
 ## 12. macOS: Seatbelt instead of bubblewrap
 

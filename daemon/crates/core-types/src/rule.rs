@@ -397,11 +397,33 @@ pub fn exact_path_entry(path: &str) -> String {
     format!("{path}{EXACT_PATH_MARK}")
 }
 
+/// Der Eintrag für [`Matcher::path_prefixes`], der genau diesen Pfad **ohne
+/// Query** meint: das Zeichen [`EXACT_PATH_MARK`] zweimal (GitHub #360).
+///
+/// `/api/hello??` trifft `/api/hello`, aber weder `/api/hello?x=1` noch
+/// `/api/hello?`. Jeder andere Eintrag sieht die Query nicht. Vor #360 traf
+/// ein solcher Eintrag nichts, wie vor HUM-261 einer mit einem `?`.
+#[must_use]
+pub fn exact_path_entry_without_query(path: &str) -> String {
+    format!("{path}{EXACT_PATH_MARK}{EXACT_PATH_MARK}")
+}
+
 /// Der genau gemeinte Pfad, wenn der Eintrag einer ist
-/// ([`EXACT_PATH_MARK`]); sonst `None`, und der Eintrag ist ein Präfix.
+/// ([`EXACT_PATH_MARK`]), mit oder ohne Query; sonst `None`, und der Eintrag
+/// ist ein Präfix. Ob er eine Query ausschließt, sagt [`excludes_query`].
 #[must_use]
 pub fn exact_path_of(entry: &str) -> Option<&str> {
-    entry.strip_suffix(EXACT_PATH_MARK)
+    let path = entry.strip_suffix(EXACT_PATH_MARK)?;
+    Some(path.strip_suffix(EXACT_PATH_MARK).unwrap_or(path))
+}
+
+/// Wahr, wenn der Eintrag seinen Pfad nur ohne Query meint
+/// ([`exact_path_entry_without_query`]).
+#[must_use]
+pub fn excludes_query(entry: &str) -> bool {
+    entry
+        .strip_suffix(EXACT_PATH_MARK)
+        .is_some_and(|rest| rest.ends_with(EXACT_PATH_MARK))
 }
 
 /// Bedingung einer Regel.
@@ -420,7 +442,8 @@ pub struct Matcher {
     ///
     /// Die Bedingung ist erfüllt, wenn der Pfad (ohne Query) mit einem der
     /// Präfixe beginnt. Ein Eintrag, der auf [`EXACT_PATH_MARK`] endet, trifft
-    /// dagegen nur genau seinen Pfad (HUM-261). Steht daneben auch `path`,
+    /// dagegen nur genau seinen Pfad (HUM-261), und einer mit zwei solchen
+    /// Zeichen nur ohne Query (GitHub #360). Steht daneben auch `path`,
     /// müssen beide zutreffen: Jede weitere Bedingung schränkt ein, keine
     /// erweitert.
     ///

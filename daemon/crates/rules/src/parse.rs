@@ -921,11 +921,16 @@ fn parse_path_prefixes(
                 // Bis HUM-261 traf ein solcher Eintrag nichts; jetzt trifft er
                 // genau einen Pfad. Wer ein Präfix meinte, soll es erfahren.
                 let line = source.field(index, "path_prefixes");
+                let query = if humanitl_core::excludes_query(prefix) {
+                    "without a query"
+                } else {
+                    "with any query"
+                };
                 diagnostics.push(
                     Diagnostic::builder(RULES_005, Severity::Warning)
                         .why(format!(
                             "{}: {prefix:?} ends in `?`, so it matches exactly the path {exact:?} \
-                             (with any query) and nothing below it; drop the `?` if you meant \
+                             ({query}) and nothing below it; drop the `?` if you meant \
                              a prefix",
                             at(index, "match.path_prefixes", line)
                         ))

@@ -1294,6 +1294,11 @@ bestehen (beginnt mit `/`, mindestens zwei Zeichen); `rules.yaml` lehnt einen
 anderen mit `RULES_005` ab, und eine im Programm gebaute Regel, von der kein
 gültiges Präfix übrig bleibt, trifft nichts statt alles.
 
+**Ein genauer Pfad endet auf `?`, einer ohne Query auf `??`.** `/v1/models?`
+(`humanitl_core::exact_path_entry`, HUM-261) trifft den Pfad mit beliebiger
+Query, `/api/hello??` (`exact_path_entry_without_query`, GitHub #360) nur ohne
+eine, auch ohne eine leere. Sonst sieht keine Bedingung die Query.
+
 **Über `..`-Segmente entscheidet die Aktion der Regel (HUM-204).**
 `/api/chat/../pull` beginnt mit `/api/chat` und meint `/api/pull`; der Server
 dahinter löst das auf, bevor er antwortet. Der Proxy reicht den Pfad

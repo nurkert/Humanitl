@@ -1,6 +1,6 @@
 ---
 source: THREAT-MODEL.md
-source-sha256: 08280358ea1f874fc9e03b3a4d89c34ca25e3642bf43aa1482d05538c076ffcc
+source-sha256: da280411dc0ea9f7e3332147c9cfbefd312352a711336b6b3359325987aaa990
 lang: de
 ---
 # Bedrohungsmodell
@@ -26,9 +26,10 @@ der Entscheidung aus, hält der Agent an, und eine Zeitüberschreitung endet in 
 Aufzeichnung, nicht den Verkehr (HUM-250, K-16). Und eine rote Isolationsprüfung hält den Agenten
 zwar an, aber erst nachdem er gestartet ist, nicht vorher (K-15).
 
-Zwei Ausnahmen sind erklärt und sichtbar: die Durchleitung zum Sprachmodell (durchgereicht,
-vollständig aufgezeichnet, gescannt, ohne Warten auf eine Entscheidung) und der Projektordner `/work`. Eine
-dritte schreibt der Mensch in seine eigenen Regeln: Eine Regel mit `stream: true` lässt eine
+Drei Ausnahmen sind erklärt und sichtbar: die Durchleitung zum Sprachmodell (durchgereicht,
+vollständig aufgezeichnet, gescannt, ohne Warten auf eine Entscheidung), der Projektordner `/work` und in
+einer Session von Claude Code zur Anthropic-API seine beiden Verbindungsprüfungen, je ein `GET` (K-02). Eine
+vierte schreibt der Mensch in seine eigenen Regeln: Eine Regel mit `stream: true` lässt eine
 Anfrage, deren Body über `limits.hold_body_cap_bytes` liegt, durchgereicht hinaus, entschieden nach
 ihrem Kopf, den Body ungescannt; sie greift nie, solange `hold.hard_block_checksum_secrets` an ist.
 
@@ -233,7 +234,15 @@ fehlender aktiver Server lassen den Schlüssel ungesendet. Seit HUM-400 ist die 
 gespeicherte Server, den die Session aufgelöst hat: `llm.server` aus der Session, dem Profil im Repository
 oder einem Profil geht `llm.active` vor, nur dieser Server ist die Durchleitung und
 bekommt seinen Schlüssel, und ein Name ohne gespeicherten Eintrag lehnt den Start ab
-(`CONFIG_021`), statt zurückzufallen. *Restrisiko:* vollständig.
+(`CONFIG_021`), statt zurückzufallen. Neben der Durchleitung gehen in einer Session von Claude Code
+zur Anthropic-API seine beiden Verbindungsprüfungen ohne Halt hinaus, `GET` an
+`https://api.anthropic.com/api/hello` und `https://platform.claude.com/v1/oauth/hello`, genau und
+ohne Query, als mitgelieferte Regeln, denen jede Regel des Menschen und eines Profils vorgeht; mit
+einem Gateway oder der Cloud-Sperre gibt es sie nicht (#360). *Restrisiko der Prüfungen*: Eine Regel
+sieht weder Header noch Body, ein Agent kann also ohne Halt Daten an diese beiden Adressen
+schicken. Sie werden aufgezeichnet und gescannt, ein Body bis `limits.preview_cap_bytes`; vom Wert
+eines Headers mit Zugangsdaten zeigt der Verlauf nur die Länge, später sieht also niemand, was darin
+hinausging. *Restrisiko:* vollständig.
 Wer den Agenten über Prompt-Injection lenkt, kann Projektinhalte in einen Prompt legen. Ist
 `llm.endpoint` ein Name, kann, wer diesen Namen kontrolliert, die Durchleitung zwischen zwei
 Anfragen umlenken, und weil die Regel `allow_private` trägt, sind der Router oder
@@ -1419,6 +1428,7 @@ Gegen diese Angreifer gibt es keine Abwehr, und Humanitl behauptet das auch nich
 | 2026-12-22 | K-02: Die Werte von Headern mit Zugangsdaten verbirgt der Name des Headers in der Aufzeichnung und in allem, was der Hintergrunddienst einem Client gibt, bei jedem Host und in jeder Session; die eigene Anmeldung eines Agenten hinterlässt dort also keine Kopie; Zeilen früherer Fassungen werden nach der Aktualisierung einmal im Hintergrund verborgen; eine wartende Anfrage, die in ihrer verborgenen Form bearbeitet wurde, geht mit dem Wert des Agenten hinaus oder wird blockiert (`EDIT_006`); Restrisiko: Zugangsdaten in einem Body, einer URL oder einem Header mit anderem Namen, dazu Daten, die ein Agent in einem solchen Header versteckt und von denen der Mensch nur die Länge sieht | #312 |
 | 2026-12-22 | K-36: Die Version eines Agenten auf diesem Rechner kommt aus Dateien oder von einem nativen Programm, das allein root ändern kann, sonst bleibt sie ungeprüft; die Werkzeuge des Systems sind die ersten ihres Namens im Suchpfad, die das Konto des Hintergrunddienstes nicht ändern kann, sonst keine | GitHub #353 |
 | 2026-12-23 | B2 und A-1: Auf Ubuntu mit eingeschränkten User-Namespaces läuft der Hintergrunddienst ohne die Zeilen der Unit, die einen User-Namespace brauchen (`PrivateUsers`, `PrivateTmp`, `PrivateIPC`, `PrivateMounts`, `ProtectSystem`, `ReadWritePaths`, `ProtectClock`, `ProtectControlGroups`, `CapabilityBoundingSet`); ein übernommener Hintergrunddienst erreicht dort also, was das Benutzerkonto erreicht; die Garantien der Sandbox sind unverändert. Ein AppArmor-Profil gibt `humanitl`, `humanitld` und dem, was sie starten, das Recht auf User-Namespaces; Programme, die nicht über Humanitl gehen, bleiben eingeschränkt. Restrisiko, auch beim `.deb`: Ein Programm, das schon im selben Konto läuft, kann dieses Recht über Humanitl erreichen; es gibt kein root und keinen Weg aus einer Sandbox. In einer Installation ohne root kann es außerdem die Dateien ersetzen, die das Profil nennt | GitHub #343 |
+| 2026-12-24 | K-02: In einer Session von Claude Code zur Anthropic-API gehen seine beiden Verbindungsprüfungen vor der Anmeldung ohne Halt hinaus: `GET` an `https://api.anthropic.com/api/hello` und `https://platform.claude.com/v1/oauth/hello`, Port 443, genauer Pfad, keine Query; mitgelieferte Regeln mit festen Ids und Notiz, nicht die Durchleitung, jede Regel des Menschen und eines Profils geht also vor; keine mit einem Gateway, `llm.cloud = "block"` oder in einem Wartungslauf; Restrisiko: Header und Body dieser Anfragen, die eine Regel nicht sieht; der Wert eines Headers mit Zugangsdaten steht im Verlauf nur mit seiner Länge | GitHub #360 |
 
 Jede sicherheitsrelevante Änderung am Shim, an der Mount-Erlaubnisliste, am Filter oder an der
 Durchleitung bekommt hier eine Zeile. Schwachstellen werden gemeldet, wie in

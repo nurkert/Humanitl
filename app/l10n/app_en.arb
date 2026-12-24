@@ -4305,7 +4305,7 @@
   "@cloudInferenceTag": {"description": "Tag at the top of the session header in the warning colour (HUM-516): the agent's inference goes to a model provider outside this machine. Short so the header row keeps room; the popover title and the tooltip carry the whole sentence. The host stays as it is.", "placeholders": {"provider": {"type": "String"}}},
   "cloudInferenceTitle": "Cloud inference: data goes to {provider}",
   "@cloudInferenceTitle": {"description": "Title of the popover that opens when the cloud inference tag is clicked (HUM-516).", "placeholders": {"provider": {"type": "String"}}},
-  "cloudInferenceNotice": "What the agent reads goes to {provider} as part of its requests to the model. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed.",
+  "cloudInferenceNotice": "What the agent reads goes to {provider} as part of its requests to the model. Humanitl isolates the system and holds every other connection that no rule allows; the inference itself is deliberately allowed.",
   "@cloudInferenceNotice": {"description": "The whole notice on cloud inference (HUM-516): tooltip and popover of the tag, body of the confirmation before the first start, note in the settings. Factual, not alarming.", "placeholders": {"provider": {"type": "String"}}},
   "cloudInferenceClose": "Close",
   "@cloudInferenceClose": {"description": "Button that closes the popover of the cloud inference tag (HUM-516)."},
@@ -4325,7 +4325,7 @@
   "@doctorCheckInference": {"description": "Heading of the doctor line `inference` (HUM-516): whether the agent's inference stays on this machine or goes to a provider outside."},
   "diagLLM010Title": "Inference goes to a provider outside this machine",
   "@diagLLM010Title": {"description": "Title of the diagnostic LLM_010 (docs/DIAGNOSTICS.md, HUM-516): the agent's model endpoint lies outside this machine and its network. A notice, never blocking."},
-  "diagLLM010Why": "What the agent reads goes to the model provider as part of its requests. Humanitl isolates the system and holds every other connection; the inference itself is deliberately allowed.",
+  "diagLLM010Why": "What the agent reads goes to the model provider as part of its requests. Humanitl isolates the system and holds every other connection that no rule allows; the inference itself is deliberately allowed.",
   "@diagLLM010Why": {"description": "Generic cause of LLM_010. Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own (HUM-052)."},
   "diagLLM011Title": "Cloud inference not confirmed",
   "@diagLLM011Title": {"description": "Title of the diagnostic LLM_011 (docs/DIAGNOSTICS.md, HUM-516): a start whose agent sends its inference to a provider outside this machine was refused because nobody confirmed that combination of agent and provider."},
@@ -4869,7 +4869,7 @@
   "@agentSetupInferenceAddSave": {"description": "Guided agent setup in the start window (GitHub #111): saves the new server (LlmServers add)."},
   "agentSetupCloudTitle": "Prompts and files leave this computer",
   "@agentSetupCloudTitle": {"description": "Guided agent setup in the start window (GitHub #111): title of the cloud notice before own providers."},
-  "agentSetupCloudBody": "With its own providers, {agent} sends prompts, the files it reads and the output of its tools to the provider, outside this computer and your network. Humanitl still holds every other connection; only the inference passes.",
+  "agentSetupCloudBody": "With its own providers, {agent} sends prompts, the files it reads and the output of its tools to the provider, outside this computer and your network. Humanitl still holds every other connection that no rule allows; the inference passes.",
   "@agentSetupCloudBody": {"description": "Guided agent setup in the start window (GitHub #111): the cloud notice in plain words.", "placeholders": {"agent": {"type": "String", "example": "OpenCode"}}},
   "agentSetupCloudAllProjects": "This applies to every project: the setting has no project level.",
   "@agentSetupCloudAllProjects": {"description": "Guided agent setup in the start window (GitHub #111): note that agents.<id>.inference is user level only (#112)."},
@@ -5900,5 +5900,12 @@
   "diagCONFIG030Title": "System keyring did not answer in time",
   "@diagCONFIG030Title": {"description": "Title of the diagnostic CONFIG_030 (docs/DIAGNOSTICS.md, GitHub #334): a call to the system keyring ran into its time limit."},
   "diagCONFIG030Why": "The system keyring did not answer in time. It may be asking for a password in a window: answer that window when you try again. Otherwise check that the session bus and the keyring run.",
-  "@diagCONFIG030Why": {"description": "Generic cause of CONFIG_030. Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own (HUM-052)."}
+  "@diagCONFIG030Why": {"description": "Generic cause of CONFIG_030. Stands in the cause slot only when the diagnostic carries no sentence of the daemon's own (HUM-052)."},
+  "rulesMatchExactPathsWithoutQuery": "exact {paths}, no query",
+  "@rulesMatchExactPathsWithoutQuery": {
+    "description": "Part of the match summary of a rule that matches exactly these paths and only without a query, for example the connection checks of Claude Code (#360). `paths` is the list, joined with commas.",
+    "placeholders": {"paths": {"type": "String"}}
+  },
+  "rulesExactPathsWithoutQueryReadOnly": "Only exactly these paths match, without a query; nothing below them. The editor cannot change them; saving keeps them.",
+  "@rulesExactPathsWithoutQueryReadOnly": {"description": "Hint under exact paths that allow no query in the rule editor (#360): they match only themselves without a query, cannot be edited here, and survive a save."}
 }

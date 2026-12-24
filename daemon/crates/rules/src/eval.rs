@@ -70,7 +70,8 @@ pub struct RequestKey<'a> {
     pub host: &'a HostName,
     /// Die Methode der Anfrage.
     pub method: &'a Method,
-    /// Pfad und Query; verglichen wird nur der Pfad.
+    /// Pfad und Query; verglichen wird nur der Pfad, außer ein genauer
+    /// Eintrag schließt eine Query aus (`humanitl_core::excludes_query`).
     pub path: &'a str,
     /// Das Schema der Anfrage.
     pub scheme: Scheme,
@@ -365,7 +366,10 @@ impl CompiledRule {
         }
         let path = crate::path::strip_query(path_and_query);
         let normalized = crate::path::normalize_path(path);
-        normalized != path && self.path_conditions_hold(&normalized)
+        // Die Query bleibt am aufgelösten Pfad stehen: Ein Eintrag, der sie
+        // ausschließt, sieht sie sonst hier nicht (GitHub #360).
+        let query = &path_and_query[path.len()..];
+        normalized != path && self.path_conditions_hold(&format!("{normalized}{query}"))
     }
 
     fn matches(&self, key: &RequestKey<'_>) -> bool {

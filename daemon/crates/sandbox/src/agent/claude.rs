@@ -7,9 +7,9 @@
 //! with npm", read 2026-11-20). The daemon can therefore bind it from a
 //! per-user directory like `OpenCode` (HUM-278).
 //!
-//! Every statement below is taken from the vendor's documentation, read on
-//! 2026-11-20; none is measured on a binary, because the real `claude` is not
-//! run in Humanitl's tests.
+//! Unless it says "measured", every statement below is taken from the vendor's
+//! documentation, read on 2026-11-20; the real `claude` is not run in
+//! Humanitl's tests.
 //!
 //! **Network and CA** (<https://code.claude.com/docs/en/network-config>).
 //! Claude Code "respects standard proxy environment variables" and "does not
@@ -38,8 +38,19 @@
 //! and telemetry are off through [`ENV_NONESSENTIAL_TRAFFIC`]; the `WebFetch`
 //! check and every other path of the host are held like any request, so the
 //! person sees them once. The sign-in hosts `claude.ai`, `claude.com`,
-//! `platform.claude.com` and `sso.claude.com` get no rule: a login inside the
-//! sandbox is held at first, so the person sees what happens.
+//! `platform.claude.com` and `sso.claude.com` get no rule for the sign-in: a
+//! login inside the sandbox is held at first, so the person sees what happens.
+//!
+//! **The connection checks** (GitHub #360). Before its sign-in shows, Claude
+//! Code asks `GET https://api.anthropic.com/api/hello` and
+//! `GET https://platform.claude.com/v1/oauth/hello`, and without an answer it
+//! ends after 10 seconds with "Unable to connect to Anthropic services" and
+//! exit code 1 (measured with Claude Code 2.1.357 in a Debian 13 VM on
+//! 2026-12-23). Towards the Anthropic API itself
+//! exactly these two requests pass unheld ([`CONNECTION_CHECKS`],
+//! [`connection_checks`]), as plain bundled rules and not as passthrough
+//! ([`super::connection_check`]). With a gateway, or with
+//! `llm.cloud = "block"`, neither rule exists.
 //!
 //! **Credentials** (<https://code.claude.com/docs/en/authentication>,
 //! "Authentication precedence"). An API key from Humanitl's keyring
@@ -109,6 +120,7 @@ use humanitl_core::{Diagnostic, HostName, Method, Scheme};
 use url::Url;
 
 use crate::agent::common::{DEFAULT_RULES, command_preflight};
+use crate::agent::connection_check::{self, ConnectionCheck};
 use crate::agent::depot::recipe::{self, KnownAgent};
 use crate::agent::passthrough::{self, Route, Target};
 use crate::agent::{
@@ -191,6 +203,41 @@ pub const DIRECT_API_HOST: &str = "api.anthropic.com";
 /// posts to `/v1/messages?beta=true`; a rule compares the path without the
 /// query.
 pub const MESSAGES_PATHS: &[&str] = &["/v1/messages", "/v1/messages/count_tokens"];
+
+/// The host of the second connection check, one of the sign-in hosts
+/// (measured, see [`CONNECTION_CHECKS`]).
+pub const SIGN_IN_HOST: &str = "platform.claude.com";
+
+/// The path Claude Code checks at [`DIRECT_API_HOST`] (measured, see
+/// [`CONNECTION_CHECKS`]).
+pub const API_HELLO_PATH: &str = "/api/hello";
+
+/// The path Claude Code checks at [`SIGN_IN_HOST`] (measured, see
+/// [`CONNECTION_CHECKS`]).
+pub const SIGN_IN_HELLO_PATH: &str = "/v1/oauth/hello";
+
+/// The two addresses Claude Code checks with `GET` before its sign-in shows
+/// (GitHub #360): measured with Claude Code 2.1.357 in a Debian 13 VM on
+/// 2026-12-23. Held, they make it end after 10 seconds.
+pub const CONNECTION_CHECKS: &[ConnectionCheck] = &[
+    ConnectionCheck {
+        id: 0x0192_0000_0000_7000_8000_0000_0000_0201,
+        host: DIRECT_API_HOST,
+        path: API_HELLO_PATH,
+        note: "Connection check of Claude Code. It asks this address before its sign-in \
+               shows and ends after 10 seconds without an answer. Only this one GET without \
+               a query passes; it stands in the history.",
+    },
+    ConnectionCheck {
+        id: 0x0192_0000_0000_7000_8000_0000_0000_0202,
+        host: SIGN_IN_HOST,
+        path: SIGN_IN_HELLO_PATH,
+        note: "Connection check of Claude Code at its sign-in service. It asks this address \
+               before its sign-in shows and ends after 10 seconds without an answer. Only \
+               this one GET without a query passes, the sign-in itself waits for a decision; \
+               it stands in the history.",
+    },
+];
 
 /// The launcher with `ANTHROPIC_API_KEY`: reads [`API_KEY_DST`] with the
 /// shell's built-in `read`, so no process carries the key in its `argv`, and
@@ -422,6 +469,17 @@ pub fn passthrough_rules(llm: &LlmConfig) -> Vec<Rule> {
     passthrough::rules(&target, vec![Route::new(&[Method::POST], paths)])
 }
 
+/// The rules of [`CONNECTION_CHECKS`], only towards the Anthropic API itself:
+/// with a gateway in `llm.endpoint` ([`uses_gateway`]) there is none, because
+/// that session has no business at the vendor's hosts (GitHub #360).
+#[must_use]
+pub fn connection_checks(llm: &LlmConfig) -> Vec<Rule> {
+    if uses_gateway(llm) {
+        return Vec::new();
+    }
+    connection_check::rules(CONNECTION_CHECKS)
+}
+
 /// Host, scheme, port and note of the passthrough to `endpoint`. A gateway
 /// usually stands in the own network; the Anthropic API never does, and gets
 /// no private address.
@@ -635,6 +693,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     fn llm_passthrough(&self, llm: &LlmConfig) -> Vec<Rule> {
         passthrough_rules(llm)
+    }
+
+    fn connection_checks(&self, llm: &LlmConfig) -> Vec<Rule> {
+        connection_checks(llm)
     }
 
     fn inference_endpoint(&self, llm: &LlmConfig) -> Option<Url> {
