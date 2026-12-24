@@ -334,7 +334,8 @@ final class LlmKeyStatus {
   /// No key stored, nothing to say.
   static const LlmKeyStatus unset = LlmKeyStatus();
 
-  /// True when a key is stored and the store hands it out.
+  /// True when a key is stored: the store hands it out, or it lies behind
+  /// a locked system keyring ([keyringLocked]).
   final bool set;
 
   /// Where it lies.
@@ -347,6 +348,20 @@ final class LlmKeyStatus {
   /// The fallback to the file (`CONFIG_019`), or `LLM_009` when the
   /// configuration names a key the store does not hold.
   final List<Diagnostic> diagnostics;
+
+  /// True when the key is stored behind a locked system keyring
+  /// (`CONFIG_026`, GitHub #334): it is there and can be removed, but
+  /// nothing reads it until the keyring is unlocked.
+  bool get keyringLocked =>
+      set && diagnostics.any((Diagnostic found) => found.code == 'CONFIG_026');
+
+  /// True when the system keyring did not answer in time (`CONFIG_030`,
+  /// GitHub #334): nobody knows whether the key is there. Without a
+  /// reference nothing is stored, and the finding speaks of an earlier entry.
+  bool get keyringSilent =>
+      !set &&
+      keyRef.isNotEmpty &&
+      diagnostics.any((Diagnostic found) => found.code == 'CONFIG_030');
 
   @override
   bool operator ==(Object other) =>

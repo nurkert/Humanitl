@@ -42,6 +42,9 @@ struct Fake {
     servers: Vec<v1::LlmServer>,
     keys: BTreeMap<String, bool>,
     egress_auth: bool,
+    /// Ob `Egress` die Zugangsdaten hinter einem gesperrten Schlüsselbund
+    /// meldet.
+    egress_locked: bool,
 }
 
 fn category(id: &str, order: u32, title: &str) -> v1::SettingsCategory {
@@ -185,6 +188,7 @@ impl Fake {
             servers: Vec::new(),
             keys: BTreeMap::new(),
             egress_auth: false,
+            egress_locked: false,
         }
     }
 
@@ -394,6 +398,13 @@ impl Fake {
                 ..v1::Diagnostic::default()
             }),
             _ => {}
+        }
+        if self.egress_locked {
+            diagnostics.push(v1::Diagnostic {
+                code: "CONFIG_026".to_owned(),
+                why: "the entry is still stored, and the system keyring is locked".to_owned(),
+                ..v1::Diagnostic::default()
+            });
         }
         v1::EgressStatus {
             auth_set: self.egress_auth,
@@ -1007,6 +1018,25 @@ fn config_changed_from_another_client_reloads_the_row() {
     pump(&mut screen, &mut far, &mut fake);
     let after = shot(&mut screen, "after-change", (80, 12));
     assert!(line_with(&after, "Address").ends_with("http://other:3128"));
+}
+
+/// Zugangsdaten hinter einem gesperrten Schlüsselbund sind hinterlegt
+/// (GitHub #334).
+///
+/// Mutationsbeweis: `secret_state` ohne den Fall `locked` zeigt „stored".
+#[test]
+fn locked_proxy_credentials_read_as_stored_and_locked() {
+    let mut fake = Fake::new();
+    fake.egress_auth = true;
+    fake.egress_locked = true;
+    let (mut screen, _far) = open(&mut fake, None);
+    go_to_category(&mut screen, "Decision proxy");
+    go_to_row(&mut screen, "egress.proxy_auth_ref");
+    let lines = shot(&mut screen, "proxy-auth-locked", (80, 14));
+    assert!(
+        line_with(&lines, "Credentials").ends_with("stored, keyring locked"),
+        "{lines:?}"
+    );
 }
 
 /// Zugangsdaten des Proxys: Eingabe schickt genau ein `Egress.SetAuth` und

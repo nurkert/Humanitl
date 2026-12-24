@@ -5,6 +5,8 @@
 // Callback-Feld erscheint `callback_paste`. Jeder Test prüft, was die App an
 // den Daemon schickt und dass sie zeigt, was er antwortet (ADR-018).
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1161,6 +1163,48 @@ void main() {
 
     await _tap(tester, 'agent-key-remove-claude');
     expect(client.agentsStatus.of('claude')!.keyOrigin, AgentKeyOrigin.none);
+  }, variant: _desktops);
+
+  // GitHub #334. Mutationsbeweis: `_send`, das die Befunde der Antwort nicht
+  // nimmt, zeigt keinen.
+  testWidgets('an own key that went to a file says why', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = FakeDaemonClient()
+      ..keyringFallback = const Diagnostic(
+        code: 'CONFIG_028',
+        severity: Severity.warning,
+        why:
+            'the system keyring is locked and was not unlocked; it is stored '
+            'in /home/u/keys/agent-claude.key with mode 0600 instead',
+      );
+    await _open(tester, client);
+    final Finder input = find.byKey(
+      const ValueKey<String>('agent-key-input-claude'),
+    );
+    await tester.ensureVisible(input);
+    await tester.enterText(input, 'sk-ant-0123456789');
+    await tester.pumpAndSettle();
+    await _tap(tester, 'agent-key-save-claude');
+    final Finder note = find.byKey(
+      const ValueKey<String>('agent-key-note-claude-CONFIG_028'),
+    );
+    expect(note, findsOneWidget);
+    expect(
+      find.descendant(
+        of: note,
+        matching: find.textContaining('/home/u/keys/agent-claude.key'),
+      ),
+      findsOneWidget,
+    );
+    client.keyringHold = Completer<void>();
+    await _tap(tester, 'agent-key-remove-claude');
+    expect(note, findsNothing);
+    final Finder hint = find.byKey(const Key('keyring-window-hint'));
+    expect(hint, findsOneWidget, reason: 'the keyring may ask here too');
+    client.keyringHold!.complete();
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
   }, variant: _desktops);
 
   testWidgets('an agent that reaches a model only through the model server '

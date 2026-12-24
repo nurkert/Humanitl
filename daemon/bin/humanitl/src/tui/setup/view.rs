@@ -409,6 +409,22 @@ fn install(screen: &SetupScreen, body: &mut Body, theme: Theme) {
                     MARGIN + 4,
                 );
             }
+            Progress::Storing => {
+                body.text(
+                    &crate::tui::keyring::keyring_window_hint(),
+                    theme.hint(),
+                    MARGIN + 4,
+                );
+            }
+            Progress::Ready => {
+                for found in &row.notes {
+                    body.text(&clean(&found.why), Style::new(), MARGIN + 4);
+                    if let Some(fix) = &found.fix {
+                        let fix = crate::tui::settings::view::fix_text(fix);
+                        body.text(&clean(&fix), theme.key(), MARGIN + 4);
+                    }
+                }
+            }
             Progress::SignIn => {
                 body.text(&sign_in_hint(row), theme.hint(), MARGIN + 4);
                 if let Some(rejection) = &row.rejection {

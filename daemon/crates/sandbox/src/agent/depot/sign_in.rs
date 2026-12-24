@@ -55,7 +55,7 @@ use std::time::SystemTime;
 
 use humanitl_config::Paths;
 use humanitl_config::secret::{ApiKey, KeyRef, KeyStore};
-use humanitl_core::diagnostics::codes::AGENT_014;
+use humanitl_core::diagnostics::codes::{AGENT_014, CONFIG_030};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -576,7 +576,9 @@ pub fn keep(
 ) -> Result<KeptNote, Diagnostic> {
     // A sign-in that worked before stays usable when this one cannot be
     // recorded: its token goes back into the entry the new one took.
-    let previous = lookup(paths, store, agent).ok().flatten();
+    // Reading it opens no window: storing asks for the password of a locked
+    // keyring, and the person answers once (GitHub #334).
+    let previous = lookup(paths, &store.without_window(), agent).ok().flatten();
     let stored = store
         .store_named(&key_name(agent), token)
         .map_err(|found| {
@@ -634,20 +636,34 @@ pub fn lookup(paths: &Paths, store: &KeyStore, agent: &str) -> Result<Option<Api
     store.lookup(&key_ref).map(Some)
 }
 
-/// Removes the stored token of `agent` and its record; `false` when there
-/// was none.
+/// What [`forget`] did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Forgotten {
+    /// A sign-in was stored and is gone.
+    pub removed: bool,
+    /// An earlier entry of the same name that stays in a locked keyring, or
+    /// may stay in one that did not answer in time, and is no longer used
+    /// ([`KeyStore::clear_leftover`], GitHub #334).
+    pub leftover: Option<Diagnostic>,
+}
+
+/// Removes the stored token of `agent` and its record, and an earlier entry
+/// of the same name a fallback to the file left in the keyring.
 ///
 /// # Errors
 ///
 /// `AGENT_014` when the keyring entry or the record stays; the command that
 /// removes the entry by hand stands in `fix`.
-pub fn forget(paths: &Paths, store: &KeyStore, agent: &str) -> Result<bool, Diagnostic> {
+pub fn forget(paths: &Paths, store: &KeyStore, agent: &str) -> Result<Forgotten, Diagnostic> {
     let path = record_path(paths, agent);
     let Some(record) = record(paths, agent) else {
         // Without a readable record the entry is cleared under its name in
         // every store it may lie in, as far as each answers; a record that
-        // cannot be read goes as well.
+        // cannot be read goes as well. A store that is not there holds
+        // nothing; one that did not answer in time may hold the entry, and
+        // that is said (GitHub #334).
         let name = key_name(agent);
+        let mut unanswered = None;
         for key_ref in [
             KeyRef::secret_service(&name),
             KeyRef::keychain(&name),
@@ -656,17 +672,29 @@ pub fn forget(paths: &Paths, store: &KeyStore, agent: &str) -> Result<bool, Diag
         .into_iter()
         .flatten()
         {
-            let _ = store.clear(&key_ref);
+            if let Err(mut found) = store.clear(&key_ref)
+                && found.code == CONFIG_030
+            {
+                found.severity = Severity::Warning;
+                found.fix = store.manual_clear(&key_ref);
+                unanswered = Some(found);
+            }
         }
-        return match std::fs::remove_file(&path) {
-            Ok(()) => Ok(true),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(err) => Err(not_removed(
-                agent,
-                &format!("{} could not be removed ({err})", path.display()),
-            )),
+        let removed = match std::fs::remove_file(&path) {
+            Ok(()) => true,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => {
+                return Err(not_removed(
+                    agent,
+                    &format!("{} could not be removed ({err})", path.display()),
+                ));
+            }
         };
+        let leftover = unanswered
+            .or_else(|| KeyRef::file(&name).and_then(|key_ref| store.clear_leftover(&key_ref)));
+        return Ok(Forgotten { removed, leftover });
     };
+    let mut leftover = None;
     if let Some(key_ref) = KeyRef::parse(&record.key_ref) {
         store.clear(&key_ref).map_err(|found| {
             let builder = Diagnostic::builder(AGENT_014, Severity::Error).why(format!(
@@ -678,6 +706,7 @@ pub fn forget(paths: &Paths, store: &KeyStore, agent: &str) -> Result<bool, Diag
                 None => builder.build(),
             }
         })?;
+        leftover = store.clear_leftover(&key_ref);
     }
     std::fs::remove_file(&path).map_err(|err| {
         not_removed(
@@ -688,7 +717,10 @@ pub fn forget(paths: &Paths, store: &KeyStore, agent: &str) -> Result<bool, Diag
             ),
         )
     })?;
-    Ok(true)
+    Ok(Forgotten {
+        removed: true,
+        leftover,
+    })
 }
 
 /// `AGENT_014` for a sign-in that is not stored or not removed, never with

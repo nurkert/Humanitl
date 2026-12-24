@@ -100,6 +100,8 @@ struct Daemon {
     install_state: String,
     /// Ob `install` abgelehnt wird.
     refuse_install: bool,
+    /// Was die Antwort auf `LlmKey(Set)` dazu sagt.
+    key_notes: Vec<v1::Diagnostic>,
 }
 
 impl Daemon {
@@ -111,6 +113,7 @@ impl Daemon {
             runs: BTreeMap::new(),
             install_state: plan::RUNNING.to_owned(),
             refuse_install: false,
+            key_notes: Vec::new(),
         }
     }
 
@@ -195,6 +198,7 @@ impl Daemon {
                     self.calls.push(format!("llm_key {}", asked.agent));
                     Ok(Answer::Key(v1::LlmKeyStatus {
                         set: true,
+                        diagnostics: self.key_notes.clone(),
                         ..v1::LlmKeyStatus::default()
                     }))
                 }
@@ -295,6 +299,11 @@ fn to_install(screen: &mut SetupScreen, daemon: &mut Daemon) {
 #[test]
 fn the_walk_writes_installs_and_finishes_with_the_chosen_level() {
     let (mut screen, mut daemon) = screen();
+    daemon.key_notes.push(v1::Diagnostic {
+        code: "CONFIG_028".to_owned(),
+        why: "the system keyring is locked; it is stored in /home/u/keys/agent-key.key".to_owned(),
+        ..v1::Diagnostic::default()
+    });
     to_install(&mut screen, &mut daemon);
     assert_eq!(
         daemon
@@ -355,12 +364,50 @@ fn the_walk_writes_installs_and_finishes_with_the_chosen_level() {
     press(&mut screen, KeyCode::Enter);
     settle(&mut screen, &mut daemon);
     assert!(daemon.calls.contains(&"llm_key key-agent".to_owned()));
+    // Liegt der Schlüssel in der Datei, steht das unter dem Agenten (GitHub
+    // #334). Mutationsbeweis: ein `key_stored`, das `diagnostics` nicht
+    // nimmt, zeigt nur „ready".
+    let drawn = draw(&mut screen)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(drawn.contains("it is stored in /home/u/keys"), "{drawn}");
     // Der Code: „Later".
     press(&mut screen, KeyCode::Down);
     press(&mut screen, KeyCode::Char('l'));
     assert!(screen.can_finish());
     assert_eq!(press(&mut screen, KeyCode::Char('f')), Flow::Done);
     assert_eq!(screen.take_exit(), Exit::Finish(MinIsolation::Namespaces));
+}
+
+/// Schwieg der Schlüsselbund erst beim Nachlesen, ist der Schlüssel abgelegt:
+/// Die Zeile ist bereit und trägt den Befund (GitHub #334).
+///
+/// Mutationsbeweis: `stored_now` nur mit `set` stellt die Anmeldung zurück.
+#[test]
+fn a_keyring_silent_after_the_store_leaves_the_agent_ready() {
+    let (mut screen, mut daemon) = screen();
+    to_install(&mut screen, &mut daemon);
+    screen.key_stored(
+        "key-agent",
+        Ok(Answer::Key(v1::LlmKeyStatus {
+            key_ref: "secret-service:humanitl/llm".to_owned(),
+            diagnostics: vec![v1::Diagnostic {
+                code: "CONFIG_030".to_owned(),
+                why: "secret-tool did not answer".to_owned(),
+                ..v1::Diagnostic::default()
+            }],
+            ..v1::LlmKeyStatus::default()
+        })),
+    );
+    let row = screen
+        .rows()
+        .iter()
+        .find(|row| row.agent.agent == "key-agent")
+        .unwrap();
+    assert_eq!(row.progress, Progress::Ready);
+    assert_eq!(row.refusal, None);
+    assert_eq!(row.notes.len(), 1);
 }
 
 /// Eine gescheiterte Installation: „Try again" installiert neu, „Skip this

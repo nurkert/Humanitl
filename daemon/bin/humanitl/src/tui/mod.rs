@@ -37,6 +37,7 @@ pub mod backend;
 pub mod first_start;
 pub mod frame;
 pub mod guard;
+pub mod keyring;
 pub mod screen;
 pub mod settings;
 pub mod setup;

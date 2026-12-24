@@ -309,10 +309,134 @@ fn keep_lookup_state_and_forget() {
             .expired
     );
 
-    assert!(forget(&paths, &store, "claude").unwrap());
+    assert!(forget(&paths, &store, "claude").unwrap().removed);
     assert!(lookup(&paths, &store, "claude").unwrap().is_none());
     assert!(!store.file_path("agent-claude-signin").exists());
-    assert!(!forget(&paths, &store, "claude").unwrap(), "nothing left");
+    assert_eq!(
+        forget(&paths, &store, "claude").unwrap(),
+        Forgotten::default(),
+        "nothing left"
+    );
+}
+
+/// A token that went to the file while the keyring was locked: removing the
+/// sign-in names the earlier entry that stays there (GitHub #334).
+///
+/// Mutation proof: `forget` without `clear_leftover` names nothing.
+#[test]
+fn forget_names_an_entry_that_stays_in_a_locked_keyring() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths_in(dir.path());
+    let script = dir.path().join("secret-tool");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\ncase \"$1\" in\n  search) printf '[/1]\\n'; \
+         echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+         store) cat >/dev/null; \
+         echo 'secret-tool: Cannot create an item in a locked collection' >&2; exit 1 ;;\n  \
+         *) exit 1 ;;\nesac\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let store = KeyStore::for_paths(&paths).with_secret_tool(Some(
+        humanitl_config::system_tool::SystemTool::stand_in(script),
+    ));
+    let token = ApiKey::new(TOKEN).unwrap();
+    keep(&paths, &store, "claude", &token, SystemTime::now()).unwrap();
+    assert!(store.file_path("agent-claude-signin").exists());
+    let gone = forget(&paths, &store, "claude").unwrap();
+    assert!(gone.removed);
+    let left = gone.leftover.expect("the entry in the keyring is named");
+    assert!(
+        left.why.contains("humanitl/agent-claude-signin"),
+        "{}",
+        left.why
+    );
+    assert!(!store.file_path("agent-claude-signin").exists());
+}
+
+/// Without a readable record nobody knows what a keyring that does not
+/// answer in time still holds: that is said, with the command. A keyring
+/// that is not there holds nothing (GitHub #334).
+///
+/// Mutation proof: `forget` that drops the answer of `clear`, or
+/// `clear_leftover` that says nothing for a limit that ran out, names
+/// nothing.
+#[test]
+fn forget_names_a_keyring_that_did_not_answer() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let no_service = "echo 'secret-tool: The name org.freedesktop.secrets was not provided by \
+                      any .service files' >&2; exit 1";
+    for (state, body, named) in [
+        ("clear", "[ \"$1\" = clear ] && exec sleep 30; exit 0", true),
+        (
+            "search",
+            "[ \"$1\" = search ] && exec sleep 30; exit 0",
+            true,
+        ),
+        ("absent", no_service, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let script = dir.path().join("secret-tool");
+        std::fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let store = KeyStore::for_paths(&paths)
+            .with_secret_tool(Some(humanitl_config::system_tool::SystemTool::stand_in(
+                script,
+            )))
+            .with_timeout(std::time::Duration::from_millis(500));
+        let gone = forget(&paths, &store, "claude").unwrap();
+        assert!(!gone.removed);
+        assert_eq!(gone.leftover.is_some(), named, "{state}");
+        if let Some(left) = gone.leftover {
+            assert_eq!(left.code, CONFIG_030, "{}", left.why);
+            assert_eq!(left.severity, Severity::Warning);
+            assert_eq!(
+                left.fix,
+                Some(FixAction::CopyCommand(
+                    "secret-tool clear service humanitl account agent-claude-signin".to_owned()
+                ))
+            );
+        }
+    }
+}
+
+/// Signing in again with a locked keyring asks for its password once, when
+/// it stores: the earlier token is read without a window (GitHub #334).
+///
+/// Mutation proof: `keep` that reads the earlier token with the store as it
+/// is calls `lookup` first.
+#[test]
+fn a_new_sign_in_asks_a_locked_keyring_once() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = paths_in(dir.path());
+    let script = dir.path().join("secret-tool");
+    let log = dir.path().join("asked.log");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\necho \"$1\" >> '{}'\ncase \"$1\" in\n  search) printf '[/1]\\n'; \
+             echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+             store) cat >/dev/null ;;\n  *) exit 1 ;;\nesac\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let store = KeyStore::for_paths(&paths).with_secret_tool(Some(
+        humanitl_config::system_tool::SystemTool::stand_in(script),
+    ));
+    let token = ApiKey::new(TOKEN).unwrap();
+    keep(&paths, &store, "claude", &token, SystemTime::now()).unwrap();
+    std::fs::write(&log, "").unwrap();
+    keep(&paths, &store, "claude", &token, SystemTime::now()).unwrap();
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "search\nstore\n");
 }
 
 /// Review of GitHub #191: `forget` with a record that cannot be read still
@@ -330,7 +454,7 @@ fn forget_without_a_record_and_keep_without_a_record_written() {
     let now = SystemTime::now();
     keep(&paths, &store, "claude", &ApiKey::new(TOKEN).unwrap(), now).unwrap();
     std::fs::write(record_path(&paths, "claude"), b"not json").unwrap();
-    assert!(forget(&paths, &store, "claude").unwrap());
+    assert!(forget(&paths, &store, "claude").unwrap().removed);
     assert!(!store.file_path("agent-claude-signin").exists());
     assert!(!record_path(&paths, "claude").exists());
 

@@ -559,7 +559,8 @@ fn failure_facts(endpoint: String, diagnostic: Diagnostic, key_stored: Option<bo
 }
 
 /// Ob ein Zugangsschlüssel hinterlegt ist, nach dem Daemon (`LlmKey`,
-/// Operation `status`); `None`, wenn er es nicht in der Frist sagt.
+/// Operation `status`); `None`, wenn er es nicht in der Frist sagt oder der
+/// Schlüsselbund ihm nicht rechtzeitig antwortete ([`known_key`]).
 ///
 /// Die Antwort trägt nie den Schlüssel, nur `set` und den Verweis.
 async fn key_stored(client: &mut Client) -> Option<bool> {
@@ -570,9 +571,19 @@ async fn key_stored(client: &mut Client) -> Option<bool> {
         ..v1::LlmKeyRequest::default()
     });
     match timeout(PROBE_TIMEOUT, call).await {
-        Ok(Ok(status)) => Some(status.into_inner().set),
+        Ok(Ok(status)) => known_key(&status.into_inner()),
         Ok(Err(_)) | Err(_) => None,
     }
+}
+
+/// Ob ein Schlüssel hinterlegt ist, soweit `status` es weiß. Schwieg der
+/// Schlüsselbund (`CONFIG_030`), weiß es niemand, und der Doctor rät nicht,
+/// den Schlüssel erneut abzulegen (GitHub #334).
+fn known_key(status: &v1::LlmKeyStatus) -> Option<bool> {
+    if !status.set && crate::tui::keyring::keyring_silent(&status.key_ref, &status.diagnostics) {
+        return None;
+    }
+    Some(status.set)
 }
 
 /// Der Status `401` oder `403` aus dem Satz von `LLM_002` („answered 401
@@ -1287,11 +1298,38 @@ mod tests {
             "with a key stored, the fix is not `humanitl llm key set`"
         );
 
-        let none = doctor::llm_line(&failure_facts(endpoint, refusal(), Some(false)));
+        let none = doctor::llm_line(&failure_facts(endpoint.clone(), refusal(), Some(false)));
         assert!(none.evidence().contains("no access key is stored"));
         assert_eq!(
             none.diagnostic().and_then(|finding| finding.fix.clone()),
             refusal().fix
         );
+
+        // Schwieg der Schlüsselbund, weiß niemand, ob einer hinterlegt ist:
+        // kein Rat, ihn erneut abzulegen (GitHub #334). Mutationsbeweis:
+        // `known_key` mit `Some(status.set)` für jeden Stand rät dazu.
+        let silent = v1::LlmKeyStatus {
+            key_ref: "secret-service:humanitl/llm".to_owned(),
+            diagnostics: vec![v1::Diagnostic {
+                code: "CONFIG_030".to_owned(),
+                ..v1::Diagnostic::default()
+            }],
+            ..v1::LlmKeyStatus::default()
+        };
+        let unknown = doctor::llm_line(&failure_facts(
+            endpoint,
+            refusal(),
+            super::known_key(&silent),
+        ));
+        assert!(
+            !unknown.evidence().contains("no access key is stored"),
+            "{}",
+            unknown.evidence()
+        );
+        assert_ne!(
+            unknown.diagnostic().and_then(|finding| finding.fix.clone()),
+            refusal().fix
+        );
+        assert_eq!(super::known_key(&v1::LlmKeyStatus::default()), Some(false));
     }
 }

@@ -11,16 +11,26 @@ import 'package:flutter/widgets.dart';
 import '../../../../core/domain/domain.dart';
 import '../../../../core/ui/ui.dart';
 import '../../../../l10n/l10n.dart';
+import '../../../../core/ui/key_store_notes.dart';
+import '../../../../core/ui/keyring_window_hint.dart';
 import '../../../../core/ui/secret_field.dart';
 import 'server_form.dart';
 
 /// The key part of [form].
 class ServerKeyField extends StatelessWidget {
   /// The key of the server of [form].
-  const ServerKeyField({required this.form, super.key});
+  const ServerKeyField({
+    required this.form,
+    this.notes = const <Diagnostic>[],
+    super.key,
+  });
 
   /// The form the field belongs to.
   final ServerForm form;
+
+  /// What the background service said when it stored the key last, such as
+  /// that it lies in a file (GitHub #334).
+  final List<Diagnostic> notes;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +99,11 @@ class ServerKeyField extends StatelessWidget {
               : l10n.settingsKeyHint,
           enabled: !form.busy && !form.removeKey && !form.probing,
         ),
+        if (form.keyringBusy) ...<Widget>[
+          SizedBox(height: tokens.spacing.x1),
+          const KeyringWindowHint(),
+        ],
+        KeyStoreNotes(notes: notes, keyName: 'settings-key-note'),
         if (origin.isNotEmpty) ...<Widget>[
           SizedBox(height: tokens.spacing.x1),
           Text(
@@ -114,8 +129,16 @@ String _keyState(
         ? l10n.settingsServerKeyStoredShort
         : l10n.settingsServerKeyNoneShort;
   }
+  if (status.keyringSilent) {
+    return l10n.settingsKeyKeyringSilent;
+  }
   if (!status.set) {
     return l10n.settingsServerKeyNoneShort;
+  }
+  // Der Eintrag liegt hinter einem gesperrten Schlüsselbund: hinterlegt,
+  // nur nicht lesbar, bis er entsperrt ist (GitHub #334).
+  if (status.keyringLocked) {
+    return l10n.settingsKeyStoredLocked;
   }
   return switch (status.store) {
     LlmKeyStore.file => l10n.settingsKeyStoredFile,

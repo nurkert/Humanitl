@@ -4,6 +4,8 @@
 // in der App: Sie schreibt über `SetConfig` und `Egress` und zeigt, was der
 // Daemon antwortet (ADR-018).
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -124,6 +126,97 @@ void main() {
     await _tap(tester, const Key('settings-egress-auth-save'));
     expect(
       find.byKey(const Key('settings-egress-auth-refusal')),
+      findsOneWidget,
+    );
+  }, variant: _linux);
+
+  // GitHub #334. Mutationsbeweis: `_run`, das die Befunde der Antwort nicht
+  // nimmt, zeigt keinen; `_authState` ohne `authInFile` nennt den
+  // Schlüsselbund.
+  testWidgets('credentials that went to a file say so and why', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = FakeDaemonClient.empty()
+      ..keyringFallback = const Diagnostic(
+        code: 'CONFIG_028',
+        severity: Severity.warning,
+        why:
+            'the system keyring is locked and was not unlocked; it is stored '
+            'in /home/u/keys/egress-proxy.key with mode 0600 instead',
+      );
+    await _open(tester, client);
+    final Finder input = find.byKey(const Key('settings-egress-auth-input'));
+    await tester.ensureVisible(input);
+    await tester.enterText(input, 'alice:pw');
+    await _tap(tester, const Key('settings-egress-auth-save'));
+    expect(
+      _text(tester, const Key('settings-egress-auth-state')),
+      startsWith('Stored in a file only you can read'),
+    );
+    final Finder note = find.byKey(
+      const ValueKey<String>('settings-egress-auth-note-CONFIG_028'),
+    );
+    expect(note, findsOneWidget);
+    expect(
+      find.descendant(
+        of: note,
+        matching: find.textContaining('/home/u/keys/egress-proxy.key'),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, const Key('settings-egress-auth-remove'));
+    expect(note, findsNothing);
+  }, variant: _linux);
+
+  // GitHub #334. Mutationsbeweis: der Hinweis nur beim Ablegen fehlt hier.
+  testWidgets('removing the credentials says that the keyring may ask', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = FakeDaemonClient.empty()
+      ..egressStatus = const EgressStatus(
+        authSet: true,
+        authRef: 'secret-service:humanitl/egress-proxy',
+      )
+      ..keyringHold = Completer<void>();
+    await _open(tester, client);
+    final Finder hint = find.byKey(const Key('keyring-window-hint'));
+    expect(hint, findsNothing);
+    await _tap(tester, const Key('settings-egress-auth-remove'));
+    expect(hint, findsOneWidget);
+    client.keyringHold!.complete();
+    await tester.pumpAndSettle();
+    expect(hint, findsNothing);
+  }, variant: _linux);
+
+  // Mutationsbeweis: `_authState` ohne `keyringLocked` sagt „Stored in the
+  // keyring"; ohne `status.diagnostics` in `found` fehlt der Grund.
+  testWidgets('credentials behind a locked keyring are stored, with the '
+      'reason and the way to remove them', (WidgetTester tester) async {
+    final FakeDaemonClient client = FakeDaemonClient.empty()
+      ..egressStatus = const EgressStatus(
+        authSet: true,
+        authRef: 'secret-service:humanitl/egress-proxy',
+        diagnostics: <Diagnostic>[
+          Diagnostic(
+            code: 'CONFIG_026',
+            severity: Severity.warning,
+            why: 'the system keyring is locked and was not unlocked',
+          ),
+        ],
+      );
+    await _open(tester, client);
+    expect(
+      _text(tester, const Key('settings-egress-auth-state')),
+      'Stored, keyring locked',
+    );
+    expect(
+      find.byKey(
+        const ValueKey<String>('settings-egress-auth-note-CONFIG_026'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('settings-egress-auth-remove')),
       findsOneWidget,
     );
   }, variant: _linux);

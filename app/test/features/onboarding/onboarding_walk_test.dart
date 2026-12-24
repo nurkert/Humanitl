@@ -329,9 +329,21 @@ void main() {
       _outgoing(fake).map((AgentsOp op) => '${op.kind.name}:${op.agent}'),
       <String>['install:alpha', 'install:beta', 'install:beta', 'login:beta'],
     );
+    // Der Schlüsselbund nimmt den Schlüssel nicht: Der Agent ist bereit, und
+    // darunter steht, dass er in einer Datei liegt (GitHub #334).
+    // Mutationsbeweis: `_storeKey` ohne `keyNotes` zeigt nichts.
+    fake.keyringFallback = const Diagnostic(
+      code: 'CONFIG_028',
+      severity: Severity.warning,
+      why: 'the keyring is locked; it is stored in /home/u/keys/alpha.key',
+    );
     await tester.enterText(_key('onboarding-install-alpha-input'), 'sk-test-1');
     await _tap(tester, _key('onboarding-install-alpha-submit'));
     expect(fake.setKeyLengths.last, 'sk-test-1'.length);
+    expect(
+      tester.widget<Text>(_key('onboarding-install-alpha-key-note')).data,
+      _en.diagCONFIG028Why,
+    );
     expect(
       tester.widget<Text>(_key('onboarding-install-alpha-state')).data,
       'Ready',

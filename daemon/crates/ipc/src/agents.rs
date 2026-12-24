@@ -82,6 +82,39 @@ pub fn answer(
     Ok(state)
 }
 
+/// Removes the stored sign-in of `agent` and says what stays.
+fn logout(
+    paths: &Paths,
+    agent: &KnownAgent,
+    lock: &SourceLock,
+    in_use: Option<&str>,
+    keys: &CredentialKeys,
+) -> Result<v1::AgentsStatus, Diagnostic> {
+    let removed = account::logout(paths, agent, keys.store())?;
+    tracing::info!(
+        agent = agent.id,
+        token = removed.token,
+        file = removed.file,
+        "a stored sign-in of an agent was removed"
+    );
+    let mut state = status(paths, &configured(paths)?, lock, in_use, keys);
+    // What stays in a locked keyring is said where the agent is
+    // shown (GitHub #334).
+    if let Some(entry) = state
+        .agents
+        .iter_mut()
+        .find(|entry| entry.agent == agent.id)
+    {
+        entry.diagnostics.extend(
+            removed
+                .leftover
+                .iter()
+                .map(crate::convert::diagnostic_to_proto),
+        );
+    }
+    Ok(state)
+}
+
 fn answer_op(
     paths: &Paths,
     lock: &SourceLock,
@@ -131,13 +164,7 @@ fn answer_op(
         // without it.
         Some(v1::agents_request::Op::Logout(wish)) => {
             let agent = known(&wish.agent)?;
-            let removed = account::logout(paths, agent, keys.store())?;
-            tracing::info!(
-                agent = agent.id,
-                token = removed.token,
-                file = removed.file,
-                "a stored sign-in of an agent was removed"
-            );
+            return logout(paths, agent, lock, in_use, keys);
         }
         // The sandbox service runs them (HUM-563, HUM-520); the server
         // hands them there before it asks this function for the state

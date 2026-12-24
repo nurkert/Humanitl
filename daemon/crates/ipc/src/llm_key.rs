@@ -33,7 +33,7 @@
 use humanitl_config::secret::{KeyRef, KeyStore, StoreKind};
 use humanitl_config::servers;
 use humanitl_config::{Paths, ProfileSelection};
-use humanitl_core::diagnostics::codes::{CONFIG_020, CONFIG_021};
+use humanitl_core::diagnostics::codes::{CONFIG_020, CONFIG_021, CONFIG_026};
 use humanitl_core::{Diagnostic, Severity};
 use zeroize::Zeroizing;
 
@@ -73,11 +73,17 @@ fn answer_with(
     request: v1::LlmKeyRequest,
     before_attach: &mut dyn FnMut(),
 ) -> Result<v1::LlmKeyStatus, Diagnostic> {
-    let _order = servers::lock(paths)?;
+    // Ein Stand liest nur, und `config.toml` wird im Ganzen ersetzt: Er
+    // wartet nicht hinter einem Ablegen, das auf ein Fenster des
+    // Schlüsselbunds wartet (GitHub #334).
+    let _order = match request.op {
+        Some(v1::llm_key_request::Op::Status(_)) => None,
+        _ => Some(servers::lock(paths)?),
+    };
     answer_locked(paths, keys, request, before_attach)
 }
 
-/// [`answer`] unter der Sperre; `before_attach` läuft beim Setzen für einen
+/// [`answer`] unter der Sperre, ein Stand ohne sie; `before_attach` läuft beim Setzen für einen
 /// Server zwischen dem Ablegen des Schlüssels und dem Verweis darauf. Tests
 /// schreiben dort `config.toml` von außen um, wie es ein zweiter Prozess
 /// täte.
@@ -222,15 +228,17 @@ fn answer_for(
             Ok(status_of(keys, Some(stored.key_ref), notes))
         }
         Some(v1::llm_key_request::Op::Remove(_)) => {
+            let mut leftover = None;
             // Ein Verweis, den ein anderer Server auch trägt, löscht nicht
             // dessen Schlüssel mit, wie beim Entfernen eines Servers.
             if let Some(key_ref) = servers::key_ref_of(&table, server)?
                 && !servers::shared_by_other(&table, &key_ref, server)
             {
                 keys.clear(&key_ref)?;
+                leftover = keys.clear_leftover(&key_ref);
             }
             write_server_ref(paths, server, None)?;
-            Ok(status_of(keys, None, Vec::new()))
+            Ok(status_of(keys, None, notes_of(leftover.as_ref())))
         }
         None => Err(no_operation()),
     }
@@ -360,12 +368,14 @@ fn answer_for_agent(
             Ok(status_of(keys, Some(stored.key_ref), notes))
         }
         Some(v1::llm_key_request::Op::Remove(_)) => {
+            let mut leftover = None;
             if let Some(key_ref) = &current
                 && config
                     .as_ref()
                     .is_some_and(|config| !used_elsewhere(config, agent, key_ref.name()))
             {
                 keys.clear(key_ref)?;
+                leftover = keys.clear_leftover(key_ref);
             }
             humanitl_config::edit::set_value(
                 &paths.config_path(),
@@ -373,7 +383,7 @@ fn answer_for_agent(
                 None,
                 |_| Ok(()),
             )?;
-            Ok(status_of(keys, None, Vec::new()))
+            Ok(status_of(keys, None, notes_of(leftover.as_ref())))
         }
         None => Err(no_operation()),
     }
@@ -512,11 +522,13 @@ fn store(paths: &Paths, keys: &KeyStore, text: &str) -> Result<v1::LlmKeyStatus,
 
 /// Entfernt den Schlüssel und den Verweis.
 fn remove(paths: &Paths, keys: &KeyStore) -> Result<v1::LlmKeyStatus, Diagnostic> {
+    let mut leftover = None;
     if let Some(key_ref) = configured_ref(paths) {
         keys.clear(&key_ref)?;
+        leftover = keys.clear_leftover(&key_ref);
     }
     write_ref(paths, None)?;
-    Ok(status(paths, keys, Vec::new()))
+    Ok(status(paths, keys, notes_of(leftover.as_ref())))
 }
 
 /// Schreibt `llm.api_key_ref`, oder nimmt ihn heraus.
@@ -567,11 +579,16 @@ fn status_of(
             ..v1::LlmKeyStatus::default()
         };
     };
-    let set = match keys.lookup(&key_ref) {
+    // Ein Stand öffnet nie ein Fenster des Schlüsselbunds (GitHub #334). Ein
+    // Eintrag hinter einem gesperrten Schlüsselbund ist hinterlegt: Der
+    // Befund (`CONFIG_026`) sagt, wie er sich entsperren lässt, und der
+    // Schlüssel lässt sich entfernen. Eine abgelaufene Frist (`CONFIG_030`)
+    // beweist keinen Eintrag und zählt nicht.
+    let set = match keys.lookup_without_window(&key_ref) {
         Ok(_key) => true,
         Err(diagnostic) => {
             diagnostics.push(convert::diagnostic_to_proto(&diagnostic));
-            false
+            diagnostic.code == CONFIG_026
         }
     };
     v1::LlmKeyStatus {
@@ -580,6 +597,15 @@ fn status_of(
         key_ref: key_ref.to_string(),
         diagnostics,
     }
+}
+
+/// Der Befund zu einem alten Eintrag im Schlüsselbund, der nach dem
+/// Entfernen stehen blieb ([`KeyStore::clear_leftover`]).
+fn notes_of(leftover: Option<&Diagnostic>) -> Vec<v1::Diagnostic> {
+    leftover
+        .into_iter()
+        .map(convert::diagnostic_to_proto)
+        .collect()
 }
 
 /// Der Ort in seiner Wire-Form.
@@ -761,6 +787,58 @@ mod tests {
         let config = std::fs::read_to_string(paths.config_path()).unwrap();
         assert!(!config.contains("api_key_ref"), "{config}");
         assert!(!dir.path().join("keyring/llm").exists());
+    }
+
+    /// Ein Schlüssel hinter einem gesperrten Schlüsselbund ist hinterlegt
+    /// (GitHub #334): Der Stand sagt `set` mit `CONFIG_026`, ohne ein Fenster
+    /// zu öffnen (hier hinge `lookup` bis zur Frist), und rät nie, ihn neu
+    /// abzulegen. Entfernen, solange er gesperrt ist, zählt nicht als
+    /// entfernt: Der Verweis bleibt.
+    ///
+    /// Mutationsbeweis: `status_of` mit `set = false` für jeden Fehler, oder
+    /// mit `keys.lookup` statt `lookup_without_window`, lässt den Test
+    /// fallen.
+    #[test]
+    fn a_key_behind_a_locked_keyring_counts_as_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let script = dir.path().join("secret-tool-locked");
+        crate::test_support::write_executable(
+            &script,
+            "#!/bin/sh
+case \"$1\" in\n  search) printf '[/1]\\nlabel = x\\n'; \
+             echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+             clear) exit 1 ;;\n  *) exec sleep 30 ;;\nesac\n",
+        );
+        let keys = KeyStore::for_paths(&paths)
+            .with_secret_tool(Some(humanitl_config::system_tool::SystemTool::stand_in(
+                script,
+            )))
+            .with_timeout(std::time::Duration::from_millis(300));
+        std::fs::create_dir_all(paths.config_path().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            "[llm]\napi_key_ref = \"secret-service:humanitl/llm\"\n",
+        )
+        .unwrap();
+        let status = status(&paths, &keys, Vec::new());
+        assert!(status.set, "{status:?}");
+        let found = status.diagnostics.first().expect("the reason is named");
+        assert_eq!(found.code, "CONFIG_026", "{}", found.why);
+        assert!(!found.why.contains("did not answer"), "{}", found.why);
+        assert!(!found.why.contains("humanitl llm key set"), "{}", found.why);
+
+        let removed = answer(
+            &paths,
+            &keys,
+            request(v1::llm_key_request::Op::Remove(
+                v1::llm_key_request::Remove {},
+            )),
+        )
+        .unwrap_err();
+        assert!(removed.why.contains("still there"), "{}", removed.why);
+        let config = std::fs::read_to_string(paths.config_path()).unwrap();
+        assert!(config.contains("api_key_ref"), "{config}");
     }
 
     /// Ein Schlüssel, eingefügt samt Anführungszeichen und Leerraum, landet
@@ -964,6 +1042,95 @@ mod tests {
         assert!(status.key_ref.is_empty());
         let refused = answer(&paths, &keys, set_op(SECRET)).unwrap_err();
         assert_eq!(refused.code.as_str(), "CONFIG_021");
+    }
+
+    /// Läuft das Lesen in die Frist, ohne dass `secret-tool search` einen
+    /// gesperrten Eintrag nennt, weiß niemand, ob einer da ist: Der Stand
+    /// sagt nicht `set`, und der Befund ist `CONFIG_030` ohne den Rat, den
+    /// Schlüssel neu abzulegen (GitHub #334).
+    ///
+    /// Mutationsbeweis: `Trouble::code` mit `CONFIG_026` für `Asked` lässt
+    /// den Test fallen.
+    #[test]
+    fn a_deadline_does_not_count_as_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let script = dir.path().join("secret-tool-asks");
+        crate::test_support::write_executable(
+            &script,
+            "#!/bin/sh\ncase \"$1\" in\n  search) : ;;\n  *) exec sleep 30 ;;\nesac\n",
+        );
+        let keys = KeyStore::for_paths(&paths)
+            .with_secret_tool(Some(humanitl_config::system_tool::SystemTool::stand_in(
+                script,
+            )))
+            .with_timeout(std::time::Duration::from_secs(1));
+        std::fs::create_dir_all(paths.config_path().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            "[llm]\napi_key_ref = \"secret-service:humanitl/llm\"\n",
+        )
+        .unwrap();
+        let status = status(&paths, &keys, Vec::new());
+        assert!(!status.set, "{status:?}");
+        let found = status.diagnostics.first().expect("the reason is named");
+        assert_eq!(found.code, "CONFIG_030", "{}", found.why);
+        assert!(found.why.contains("did not answer"), "{}", found.why);
+        assert!(found.fix.is_none(), "{:?}", found.fix);
+    }
+
+    /// Während ein Schlüssel abgelegt wird, antworten der Stand und die
+    /// Liste der Modellserver sofort: Das Ablegen wartet bis zu zwei Minuten
+    /// auf ein Fenster des Schlüsselbunds (GitHub #334).
+    ///
+    /// Mutationsbeweis: `servers::lock` auch für `Status` oder `List` lässt
+    /// den Test fallen.
+    #[test]
+    fn a_status_and_the_list_do_not_wait_while_a_key_is_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(fake_tool(dir.path())));
+        std::fs::create_dir_all(paths.config_dir()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            "[llm]\nactive = \"home\"\nendpoint = \"http://home.lan/\"\n\
+             [llm.servers.home]\nendpoint = \"http://home.lan/\"\n",
+        )
+        .unwrap();
+        let mut answered = None;
+        let mut hook = || {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (paths, keys) = (paths.clone(), keys.clone());
+            std::thread::spawn(move || {
+                let status = answer(
+                    &paths,
+                    &keys,
+                    request(v1::llm_key_request::Op::Status(
+                        v1::llm_key_request::Status {},
+                    )),
+                );
+                let list = crate::llm_servers::answer(
+                    &paths,
+                    &keys,
+                    &crate::llm_servers::OPEN,
+                    &v1::LlmServersRequest {
+                        op: Some(v1::llm_servers_request::Op::List(
+                            v1::llm_servers_request::List {},
+                        )),
+                    },
+                );
+                let _ = tx.send((status.is_ok(), list.unwrap().active));
+            });
+            answered = rx.recv_timeout(std::time::Duration::from_secs(10)).ok();
+        };
+        answer_with(
+            &paths,
+            &keys,
+            for_server(set_op("sk-home-0123456789abcdef"), "home"),
+            &mut hook,
+        )
+        .expect("the key is stored");
+        assert_eq!(answered, Some((true, "home".to_owned())));
     }
 
     /// Während `LlmKey` einen Schlüssel für einen Server ablegt, wartet ein

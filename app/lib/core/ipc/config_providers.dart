@@ -148,6 +148,7 @@ class LlmKeySetting extends _$LlmKeySetting {
       state = AsyncValue<LlmKeyStatus>.data(status);
       return;
     }
+    ref.read(serverKeyNotesProvider.notifier).record(server, status);
     ref.invalidateSelf();
     ref.invalidate(llmServersProvider);
   }
@@ -193,7 +194,8 @@ class LlmServersSetting extends _$LlmServersSetting {
     );
     if (key.isNotEmpty) {
       try {
-        await client.setLlmKey(key, server: name);
+        final LlmKeyStatus stored = await client.setLlmKey(key, server: name);
+        ref.read(serverKeyNotesProvider.notifier).record(name, stored);
       } on DaemonException catch (error) {
         // Der Server steht schon; nur der Schlüssel fehlt. Die Oberfläche
         // sagt das und bietet das Setzen erneut an, statt „gibt es schon".
@@ -209,14 +211,18 @@ class LlmServersSetting extends _$LlmServersSetting {
   /// Stores [key] for the saved server [server] and asks again.
   Future<SavedServers> storeKey(String server, String key) async {
     final DaemonClient client = _live;
-    await client.setLlmKey(key, server: server);
+    final LlmKeyStatus stored = await client.setLlmKey(key, server: server);
+    ref.read(serverKeyNotesProvider.notifier).record(server, stored);
     ref.read(llmKeyRevisionProvider.notifier).bump();
     return _settled(await client.listLlmServers());
   }
 
   /// Renames a server; its key stays where it is.
-  Future<SavedServers> rename(String name, String newName) async =>
-      _settled(await _live.renameLlmServer(name, newName));
+  Future<SavedServers> rename(String name, String newName) async {
+    final SavedServers list = await _live.renameLlmServer(name, newName);
+    ref.read(serverKeyNotesProvider.notifier).renamed(name, newName);
+    return _settled(list);
+  }
 
   /// Removes a server, its keyring item with [deleteKey].
   Future<SavedServers> remove(
@@ -294,6 +300,42 @@ final class ServerSavedWithoutKey implements Exception {
 
   @override
   String toString() => 'ServerSavedWithoutKey($name, ${diagnostic.code})';
+}
+
+/// What the background service said when it last stored the key of each
+/// saved server, by name: that the system keyring did not take it and in
+/// which file it lies instead (`CONFIG_028`, `CONFIG_029`, GitHub #334).
+///
+/// Only the answer to the store or the removal carries it, and the view of a
+/// new server starts fresh after the save, so the whole answer is kept here:
+/// what it says holds only while the key still lies where it lay then.
+final NotifierProvider<ServerKeyNotes, Map<String, LlmKeyStatus>>
+serverKeyNotesProvider =
+    NotifierProvider<ServerKeyNotes, Map<String, LlmKeyStatus>>(
+      ServerKeyNotes.new,
+    );
+
+/// The notifier behind [serverKeyNotesProvider].
+class ServerKeyNotes extends Notifier<Map<String, LlmKeyStatus>> {
+  /// Nothing said yet.
+  @override
+  Map<String, LlmKeyStatus> build() => const <String, LlmKeyStatus>{};
+
+  /// Takes what [status], the answer to a store or a removal, says about the
+  /// key of [server]; an answer without a finding clears it.
+  void record(String server, LlmKeyStatus status) =>
+      state = <String, LlmKeyStatus>{
+        for (final MapEntry<String, LlmKeyStatus> entry in state.entries)
+          if (entry.key != server) entry.key: entry.value,
+        if (status.diagnostics.isNotEmpty) server: status,
+      };
+
+  /// Moves what was said about [from] to [to] after a rename.
+  void renamed(String from, String to) => state = <String, LlmKeyStatus>{
+    for (final MapEntry<String, LlmKeyStatus> entry in state.entries)
+      if (entry.key != to || from == to)
+        entry.key == from ? to : entry.key: entry.value,
+  };
 }
 
 /// How often this app stored or cleared an access key of a model server.

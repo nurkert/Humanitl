@@ -201,6 +201,17 @@ section here and list their commits instead.
   (#325).
 - After you choose a project folder, the keyboard focus is on the new screen
   and no longer on the button that closes the window (#325).
+- A locked system keyring no longer looks like a missing key. Keys and the
+  credentials of the decision proxy read as "stored, keyring locked", with the
+  way to unlock it, in the app, the command line and the terminal settings
+  (`CONFIG_026`); a keyring that does not answer in time is named as such
+  (`CONFIG_030`). Showing a status or testing a connection opens no password
+  window. The start of the background service may still open one when the
+  decision proxy has credentials. Storing and removing a key wait up to two
+  minutes for that window. When a key goes to a file instead, the place where you stored
+  it says so and why (`CONFIG_028`, `CONFIG_029`) (#334).
+- `LLM_009` says one thing: a shell from the command line starts without the
+  key, an agent Humanitl starts itself does not start without it (#334).
 - An agent that reaches your configured model server, or that has an access
   key stored for it in Humanitl, counts as ready. The first-run setup, the
   start screen, `humanitl agents status` and `humanitl doctor` no longer ask it

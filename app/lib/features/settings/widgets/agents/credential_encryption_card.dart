@@ -18,6 +18,7 @@ import '../../../../core/ipc/agents_provider.dart';
 import '../setting_controls.dart';
 import '../setting_row.dart';
 import '../../../../core/ui/agents/agent_inset.dart';
+import '../../../../core/ui/keyring_window_hint.dart';
 
 /// The card of [encryption].
 class CredentialEncryptionCard extends ConsumerStatefulWidget {
@@ -35,11 +36,15 @@ class CredentialEncryptionCard extends ConsumerStatefulWidget {
 class _CredentialEncryptionCardState
     extends ConsumerState<CredentialEncryptionCard> {
   bool _busy = false;
+
+  /// Switching on: the keyring may ask in a window (GitHub #334).
+  bool _enabling = false;
   Diagnostic? _refusal;
 
   Future<void> _switch(bool on) async {
     setState(() {
       _busy = true;
+      _enabling = on;
       _refusal = null;
     });
     final (AgentsStatus? _, Diagnostic? refusal) = await ref
@@ -50,6 +55,7 @@ class _CredentialEncryptionCardState
     }
     setState(() {
       _busy = false;
+      _enabling = false;
       _refusal = refusal;
     });
   }
@@ -126,6 +132,10 @@ class _CredentialEncryptionCardState
                 ),
               ],
             ),
+            if (_enabling) ...<Widget>[
+              SizedBox(height: tokens.spacing.x3),
+              const KeyringWindowHint(),
+            ],
             for (int i = 0; i < findings.length; i++) ...<Widget>[
               SizedBox(height: tokens.spacing.x3),
               AgentFinding(

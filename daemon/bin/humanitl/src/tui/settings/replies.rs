@@ -78,8 +78,14 @@ pub fn take_special(screen: &mut SettingsScreen, row: Option<String>, answer: An
             note
         }
         Answer::Key(status) => {
-            let text = if status.set {
+            let text = if crate::tui::keyring::keyring_locked(&status) {
+                "The access key is stored, and the keyring is locked."
+            } else if status.set && status.key_ref.starts_with("file:") {
+                "The access key is stored in a file only you can read."
+            } else if status.set {
                 "The access key is stored in the keyring."
+            } else if crate::tui::keyring::keyring_silent(&status.key_ref, &status.diagnostics) {
+                "The keyring did not answer in time, so nobody knows whether a key is stored."
             } else {
                 "No access key is stored."
             };
@@ -165,7 +171,19 @@ fn egress_text(row: Option<&str>, status: &v1::EgressStatus) -> Option<String> {
             format!("Tunnel and TLS handshake to {} stood.", status.check_target)
         }
         EGRESS_CHECK => "The connection did not stand.".to_owned(),
+        PROXY_AUTH if crate::tui::keyring::credentials_locked(status) => {
+            "The credentials are stored, and the keyring is locked.".to_owned()
+        }
+        PROXY_AUTH if status.auth_set && status.auth_ref.starts_with("file:") => {
+            "The credentials are stored in a file only you can read.".to_owned()
+        }
         PROXY_AUTH if status.auth_set => "The credentials are stored.".to_owned(),
+        PROXY_AUTH
+            if crate::tui::keyring::keyring_silent(&status.auth_ref, &status.diagnostics) =>
+        {
+            "The keyring did not answer in time, so nobody knows whether credentials are stored."
+                .to_owned()
+        }
         PROXY_AUTH => "No credentials are stored.".to_owned(),
         _ => return None,
     })

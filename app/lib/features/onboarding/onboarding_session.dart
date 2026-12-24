@@ -59,6 +59,7 @@ final class OnboardingSession {
     this.sources = const <String, OnboardingAgentSource>{},
     this.later = const <String>{},
     this.keyStored = const <String>{},
+    this.keyNotes = const <String, List<Diagnostic>>{},
     this.started = const <String>{},
     this.retry = const <String>{},
     this.skipped = const <String>{},
@@ -103,6 +104,10 @@ final class OnboardingSession {
 
   /// The agents whose API key `LlmKey` stored in this flow.
   final Set<String> keyStored;
+
+  /// What the background service said when it stored the key of an agent,
+  /// by agent id: that it lies in a file, and why (GitHub #334).
+  final Map<String, List<Diagnostic>> keyNotes;
 
   /// The runs this flow started, as `<task>:<agent>`, so that a run that
   /// ended is not started a second time without "Try again".
@@ -218,6 +223,7 @@ final class OnboardingSession {
     Map<String, OnboardingAgentSource>? sources,
     Set<String>? later,
     Set<String>? keyStored,
+    Map<String, List<Diagnostic>>? keyNotes,
     Set<String>? started,
     Set<String>? retry,
     Set<String>? skipped,
@@ -250,6 +256,7 @@ final class OnboardingSession {
     sources: sources ?? this.sources,
     later: later ?? this.later,
     keyStored: keyStored ?? this.keyStored,
+    keyNotes: keyNotes ?? this.keyNotes,
     started: started ?? this.started,
     retry: retry ?? this.retry,
     skipped: skipped ?? this.skipped,
@@ -456,6 +463,9 @@ final class OnboardingSession {
               ? handOverRefusals[id]
               : null) ??
           agent.failure,
+      keyNotes: progress == OnboardingAgentProgress.ready
+          ? keyNotes[id] ?? const <Diagnostic>[]
+          : const <Diagnostic>[],
       installed: agent.installed,
       skipped: skip,
       interrupted:

@@ -341,16 +341,32 @@ pub fn check_name(name: &str) -> Result<(), Diagnostic> {
 /// keinen Namen damit: Sein Schlüssel läge sonst unter dem eines Agenten.
 pub const AGENT_KEY_PREFIX: &str = "agent-";
 
+/// Der Name, unter dem die Zugangsdaten des Entscheidungs-Proxys im Speicher
+/// liegen. Er gehört keinem Server.
+const PROXY_KEY_NAME: &str = crate::EgressConfig::CREDENTIALS_NAME;
+
 /// [`check_name`] für einen Namen, den ein Server neu bekommt (anlegen,
-/// umbenennen): dazu nie mit [`AGENT_KEY_PREFIX`] vorn. Ein Server, der in
+/// umbenennen): dazu nie mit [`AGENT_KEY_PREFIX`] vorn und nie der Name der
+/// Zugangsdaten des Entscheidungs-Proxys. Ein Server, der in
 /// einer älteren Datei schon so heißt, lädt weiter; sein Schlüssel bekommt
 /// einen anderen Namen ([`key_name_for`]).
 ///
 /// # Errors
 ///
-/// `CONFIG_021` mit einem Vorschlag ohne den Anfang.
+/// `CONFIG_021` mit einem Vorschlag, der frei ist.
 pub fn check_new_name(name: &str) -> Result<(), Diagnostic> {
     check_name(name)?;
+    if name == PROXY_KEY_NAME {
+        return Err(Diagnostic::builder(CONFIG_021, Severity::Error)
+            .why(format!(
+                "the model servers were not changed: {name:?} is kept for the credentials of the \
+                 decision proxy in the keyring; choose another name, for example \"proxy\""
+            ))
+            .fix(FixAction::CopyCommand(
+                "humanitl llm server add proxy URL".to_owned(),
+            ))
+            .build());
+    }
     let Some(rest) = name.strip_prefix(AGENT_KEY_PREFIX) else {
         return Ok(());
     };
@@ -804,6 +820,8 @@ pub fn key_name_for(table: &toml::Table, name: &str) -> Result<String, Diagnosti
     if name.starts_with(AGENT_KEY_PREFIX) {
         taken.insert(name.to_owned());
     }
+    // Ebenso die Zugangsdaten des Entscheidungs-Proxys (GitHub #334).
+    taken.insert(PROXY_KEY_NAME.to_owned());
     if !taken.contains(name) {
         return Ok(name.to_owned());
     }
@@ -2221,6 +2239,27 @@ api_key_ref = "file:shared"
             &add(&two, "cloud", "http://cloud.lan/", &[], false, false).unwrap(),
         );
         assert_eq!(key_name_for(&three, "cloud").unwrap(), "cloud");
+    }
+
+    /// Der Name der Zugangsdaten des Entscheidungs-Proxys gehört keinem
+    /// Server: kein neuer heißt so, und einer aus einer älteren Datei legt
+    /// seinen Schlüssel unter einem anderen Namen ab (GitHub #334).
+    ///
+    /// Mutationsbeweis: ohne die Prüfung in `check_new_name` entsteht der
+    /// Server; ohne den Eintrag in `taken` heißt der Schlüssel `egress-proxy`.
+    #[test]
+    fn the_credentials_of_the_decision_proxy_keep_their_name() {
+        let old = table(FLAT);
+        let refused = add(&old, "egress-proxy", "http://p.lan/", &[], false, false).unwrap_err();
+        assert_eq!(refused.code, CONFIG_021);
+        assert!(refused.why.contains("decision proxy"), "{}", refused.why);
+        assert!(check_new_name("proxy").is_ok());
+
+        let older = table("[llm.servers.egress-proxy]\nendpoint = \"http://p.lan/\"\n");
+        assert_eq!(
+            key_name_for(&older, "egress-proxy").unwrap(),
+            "egress-proxy-2"
+        );
     }
 
     /// Ein flacher Schlüssel, geschrieben bei aktivem Eintrag, geht auch in

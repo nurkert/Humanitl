@@ -752,13 +752,21 @@ class OnboardingController extends Notifier<OnboardingSession?> {
       return false;
     }
     try {
-      final _Answer<void>? stored = await _patient(
+      final _Answer<LlmKeyStatus>? stored = await _patient(
         () => _client.setAgentKey(agent, key),
         still: () => !(state?.later.contains(agent) ?? true),
       );
       if (stored == null) {
         return false;
       }
+      _update(
+        (OnboardingSession s) => s.copyWith(
+          keyNotes: <String, List<Diagnostic>>{
+            ...s.keyNotes,
+            agent: stored.value.diagnostics,
+          },
+        ),
+      );
     } on DaemonException catch (error) {
       _update(
         (OnboardingSession s) => s.copyWith(

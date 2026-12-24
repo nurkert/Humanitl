@@ -362,7 +362,7 @@ Access key not in the system keyring
 
 #### CONFIG_020
 
-Access key not stored
+Access key not changed
 
 **Trigger.** `LlmKey(Set)` or `LlmKey(Clear)` receives a key that is not one (empty, shorter than 16 characters, longer than 4096 bytes, with whitespace), a request without an operation, or neither the keyring nor the file can be written or deleted.
 

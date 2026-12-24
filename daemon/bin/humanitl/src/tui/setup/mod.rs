@@ -149,6 +149,9 @@ pub struct Row {
     pub line: String,
     /// Was der Daemon zu ihm abgelehnt hat.
     pub refusal: Option<Diagnostic>,
+    /// Was der Daemon zu einem gespeicherten Schlüssel sagte, etwa dass er
+    /// in einer Datei statt im Schlüsselbund liegt (GitHub #334).
+    pub notes: Vec<Diagnostic>,
     /// Warum der Agent den eingefügten Code der letzten Anmeldung abwies
     /// (GitHub #268); steht statt der allgemeinen Ablehnung, bis eine neue
     /// Anmeldung beginnt.
@@ -376,6 +379,7 @@ impl SetupScreen {
                         progress: before.progress.clone(),
                         line: before.line.clone(),
                         refusal: before.refusal.clone(),
+                        notes: before.notes.clone(),
                         rejection: before.rejection.clone(),
                     };
                 }
@@ -387,6 +391,7 @@ impl SetupScreen {
                     progress: Progress::Waiting,
                     line: String::new(),
                     refusal: None,
+                    notes: Vec::new(),
                     rejection: None,
                 }
             })
@@ -779,9 +784,14 @@ impl SetupScreen {
             return;
         };
         match result {
-            Ok(Answer::Key(status)) if status.set => {
+            Ok(Answer::Key(status)) if crate::tui::keyring::stored_now(&status) => {
                 row.progress = Progress::Ready;
                 row.refusal = None;
+                row.notes = status
+                    .diagnostics
+                    .iter()
+                    .filter_map(plan::diagnostic)
+                    .collect();
             }
             Ok(_) => {
                 row.progress = Progress::SignIn;

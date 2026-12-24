@@ -429,5 +429,10 @@ abstract final class DiagnosticL10n {
   'TERM_003' => (l10n.diagTERM003Title, l10n.diagTERM003Why),
   'SANDBOX_058' => (l10n.diagSANDBOX058Title, l10n.diagSANDBOX058Why),
   'DOCTOR_016' => (l10n.diagDOCTOR016Title, l10n.diagDOCTOR016Why),
+  'CONFIG_026' => (l10n.diagCONFIG026Title, l10n.diagCONFIG026Why),
+  'CONFIG_027' => (l10n.diagCONFIG027Title, l10n.diagCONFIG027Why),
+  'CONFIG_028' => (l10n.diagCONFIG028Title, l10n.diagCONFIG028Why),
+  'CONFIG_029' => (l10n.diagCONFIG029Title, l10n.diagCONFIG029Why),
+  'CONFIG_030' => (l10n.diagCONFIG030Title, l10n.diagCONFIG030Why),
   _ => null,
 };

@@ -34,6 +34,8 @@ pub async fn run(config: &Config, keys: Option<KeyStore>) -> Result<(), Diagnost
     let egress = config.egress.clone();
     let trust = config.tls.trust_system_store;
     let connect = Duration::from_secs(config.limits.connect_timeout_secs);
+    // Eine Prüfung öffnet nie ein Fenster des Schlüsselbunds (GitHub #334).
+    let keys = keys.map(|keys| keys.without_window());
     // Der Schlüsselbund blockiert; das Lesen läuft deshalb abseits.
     let proxy = tokio::task::spawn_blocking(move || {
         decision_proxy(

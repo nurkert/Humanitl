@@ -110,6 +110,9 @@ async fn key(ctx: &Context, server: Option<&str>, cmd: &KeyCmd) -> Result<u8, Fa
         }
         KeyCmd::Remove => v1::llm_key_request::Op::Remove(v1::llm_key_request::Remove {}),
     };
+    if !matches!(op, v1::llm_key_request::Op::Status(_)) {
+        keyring_may_ask(ctx);
+    }
     let mut client = ctx.connect().await?;
     // Ohne `--server` gilt beim Setzen und Entfernen der aktive Server, und
     // der Daemon verlangt seinen Namen, sobald es gespeicherte gibt
@@ -156,9 +159,17 @@ async fn key(ctx: &Context, server: Option<&str>, cmd: &KeyCmd) -> Result<u8, Fa
         }));
         return Ok(EXIT_OK);
     }
-    if status.set {
+    if crate::tui::keyring::keyring_locked(&status) {
+        ctx.render.line(&format!(
+            "access key: stored, keyring locked ({}, {store})",
+            status.key_ref
+        ));
+    } else if status.set {
         ctx.render
             .line(&format!("access key: set ({}, {store})", status.key_ref));
+    } else if crate::tui::keyring::keyring_silent(&status.key_ref, &status.diagnostics) {
+        ctx.render
+            .line("access key: not known, the keyring did not answer in time");
     } else {
         ctx.render.line("access key: not set");
     }
@@ -169,6 +180,13 @@ async fn key(ctx: &Context, server: Option<&str>, cmd: &KeyCmd) -> Result<u8, Fa
         }
     }
     Ok(EXIT_OK)
+}
+
+/// Der Hinweis vor einem Ablegen oder Entfernen im Schlüsselbund (GitHub #334): Ein
+/// gesperrter fragt in einem Fenster nach seinem Passwort, und der Daemon
+/// wartet dort bis zu [`humanitl_config::secret::PERSON_TIMEOUT`].
+pub(crate) fn keyring_may_ask(ctx: &Context) {
+    ctx.render.note(&crate::tui::keyring::keyring_window_hint());
 }
 
 /// Der Ort eines Schlüssels in einem Wort.

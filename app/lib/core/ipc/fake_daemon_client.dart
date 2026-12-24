@@ -2848,31 +2848,46 @@ class FakeDaemonClient
     setKeyLengths.add(key.length);
     setKeyServers.add(server ?? '');
     final String? named = server == null || server.isEmpty ? null : server;
-    final LlmKeyStatus stored = LlmKeyStatus(
+    final String entry = named ?? _activeKeyName;
+    final LlmKeyStatus stored = keyringFallback == null
+        ? LlmKeyStatus(
+            set: true,
+            store: LlmKeyStore.secretService,
+            keyRef: 'secret-service:humanitl/$entry',
+          )
+        : LlmKeyStatus(
+            set: true,
+            store: LlmKeyStore.file,
+            keyRef: 'file:$entry',
+          );
+    // Nur die Antwort auf das Ablegen trägt den Befund.
+    final LlmKeyStatus answer = LlmKeyStatus(
       set: true,
-      store: LlmKeyStore.secretService,
-      keyRef: 'secret-service:humanitl/${named ?? _activeKeyName}',
+      store: stored.store,
+      keyRef: stored.keyRef,
+      diagnostics: <Diagnostic>[?keyringFallback],
     );
     if (_otherServer(server) case final String name) {
       serverKeys[name] = stored;
       _setKeyRef(name, stored.keyRef);
-      return stored;
+      return answer;
     }
     llmKey = stored;
     if (activeServer.isNotEmpty) {
       _setKeyRef(activeServer, stored.keyRef);
     }
-    return llmKey;
+    return answer;
   }
 
   @override
   Future<LlmKeyStatus> clearLlmKey({String? server}) async {
     _check();
+    await keyringHold?.future;
     _refuseUnnamedKey(server);
     if (_otherServer(server) case final String name) {
       serverKeys.remove(name);
       _setKeyRef(name, '');
-      return LlmKeyStatus.unset;
+      return LlmKeyStatus(diagnostics: <Diagnostic>[?keyringLeftover]);
     }
     llmKey = LlmKeyStatus.unset;
     if (activeServer.isNotEmpty) {
@@ -2900,12 +2915,17 @@ class FakeDaemonClient
       );
     }
     setKeyLengths.add(key.length);
-    final String ref = 'secret-service:humanitl/agent-$agent';
+    final String ref = keyringFallback == null
+        ? 'secret-service:humanitl/agent-$agent'
+        : 'file:agent-$agent';
     _put(FakeAgents._copy(entry, keyOrigin: AgentKeyOrigin.own, keyRef: ref));
     return LlmKeyStatus(
       set: true,
-      store: LlmKeyStore.secretService,
+      store: keyringFallback == null
+          ? LlmKeyStore.secretService
+          : LlmKeyStore.file,
       keyRef: ref,
+      diagnostics: <Diagnostic>[?keyringFallback],
     );
   }
 
@@ -2913,6 +2933,7 @@ class FakeDaemonClient
   @override
   Future<LlmKeyStatus> clearAgentKey(String agent) async {
     _check();
+    await keyringHold?.future;
     final AgentDepot entry = _ownKeyAgent(agent);
     _put(
       FakeAgents._copy(
@@ -3134,6 +3155,9 @@ class FakeDaemonClient
     String? replacement,
   }) async {
     _serverCheck();
+    if (deleteKey) {
+      await keyringHold?.future;
+    }
     _server(name) ?? _unknownServer(name);
     final String next = replacement ?? '';
     if (next.isNotEmpty && (next == name || _server(next) == null)) {
@@ -3168,7 +3192,9 @@ class FakeDaemonClient
     } else if (next.isNotEmpty) {
       _activate(next);
     }
-    return _serverList();
+    return _serverList(
+      diagnostics: <Diagnostic>[if (deleteKey) ?keyringLeftover],
+    );
   }
 
   @override
@@ -3181,7 +3207,10 @@ class FakeDaemonClient
   }
 
   /// The list as the daemon answers it.
-  SavedServers _serverList() => SavedServers(
+  SavedServers _serverList({
+    List<Diagnostic> diagnostics = const <Diagnostic>[],
+  }) => SavedServers(
+    diagnostics: diagnostics,
     servers: List<SavedServer>.unmodifiable(<SavedServer>[
       for (final SavedServer server in savedServers)
         SavedServer(
@@ -6106,6 +6135,19 @@ mixin FakeEgress {
   /// Thrown as a [DaemonException] by `Egress` when set.
   Diagnostic? egressFailure;
 
+  /// The finding with which every key, and the credentials of the proxy, go
+  /// to the file instead of the system keyring (`CONFIG_028`, `CONFIG_029`,
+  /// GitHub #334); null means the keyring takes them.
+  Diagnostic? keyringFallback;
+
+  /// The earlier entry a removal of a model server or of its key leaves in a
+  /// locked keyring (`CONFIG_026`, GitHub #334); null means nothing stays.
+  Diagnostic? keyringLeftover;
+
+  /// When set, a removal in the keyring answers only once it completes: the
+  /// keyring asks for its password in a window (GitHub #334).
+  Completer<void>? keyringHold;
+
   /// Every operation asked for, in order, for tests.
   final List<EgressOp> egressCalls = <EgressOp>[];
 
@@ -6150,23 +6192,37 @@ mixin FakeEgress {
             ),
           );
         }
+        if (keyringFallback case final Diagnostic note) {
+          egressStatus = _withAuth(set: true, ref: 'file:egress-proxy');
+          // Nur die Antwort auf das Ablegen trägt den Befund.
+          return _withAuth(
+            set: true,
+            ref: 'file:egress-proxy',
+            diagnostics: <Diagnostic>[note],
+          );
+        }
         return egressStatus = _withAuth(
           set: true,
           ref: 'secret-service:humanitl/egress-proxy',
         );
       case EgressOp.removeAuth:
+        await keyringHold?.future;
         return egressStatus = _withAuth(set: false, ref: '');
     }
   }
 
-  EgressStatus _withAuth({required bool set, required String ref}) =>
-      EgressStatus(
-        configured: egressStatus.configured,
-        active: egressStatus.active,
-        proxyCa: egressStatus.proxyCa,
-        authSet: set,
-        authRef: ref,
-      );
+  EgressStatus _withAuth({
+    required bool set,
+    required String ref,
+    List<Diagnostic> diagnostics = const <Diagnostic>[],
+  }) => EgressStatus(
+    diagnostics: diagnostics,
+    configured: egressStatus.configured,
+    active: egressStatus.active,
+    proxyCa: egressStatus.proxyCa,
+    authSet: set,
+    authRef: ref,
+  );
 }
 
 /// The confirmation of the notice on cloud inference (HUM-516).

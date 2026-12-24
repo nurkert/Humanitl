@@ -241,6 +241,7 @@ class _ServerDetailState extends ConsumerState<ServerDetail> {
       () async => ref
           .read(llmServersProvider.notifier)
           .remove(name, deleteKey: deleteKey),
+      keyring: deleteKey,
     );
     if (done) {
       widget.onClose();
@@ -370,7 +371,14 @@ class _ServerDetailState extends ConsumerState<ServerDetail> {
               refusal: _form.keyStatus?.diagnostics.firstOrNull,
               refusalKey: const Key('settings-key-refusal'),
               fill: true,
-              child: ServerKeyField(form: _form),
+              child: ServerKeyField(
+                form: _form,
+                notes: _keyNotes(
+                  server == null
+                      ? null
+                      : ref.watch(serverKeyNotesProvider)[server.name],
+                ),
+              ),
             ),
             if (dirty ||
                 server == null ||
@@ -406,6 +414,24 @@ class _ServerDetailState extends ConsumerState<ServerDetail> {
         ),
       ),
     );
+  }
+
+  /// What [said], the last answer to a store or a removal, says about the
+  /// key, while the key still lies where it lay then: a key that has moved
+  /// since is no longer in that file. What the state itself says stands in
+  /// the row already.
+  List<Diagnostic> _keyNotes(LlmKeyStatus? said) {
+    final LlmKeyStatus? now = _form.keyStatus;
+    if (said == null ||
+        now == null ||
+        now.set != said.set ||
+        now.store != said.store) {
+      return const <Diagnostic>[];
+    }
+    return <Diagnostic>[
+      for (final Diagnostic note in said.diagnostics)
+        if (!now.diagnostics.any((Diagnostic d) => d.code == note.code)) note,
+    ];
   }
 
   /// "Make default", or that it is the default, with what that means.

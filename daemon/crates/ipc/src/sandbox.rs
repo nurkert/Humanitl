@@ -4788,9 +4788,12 @@ impl Inner {
         let mut warnings = Vec::new();
         let key = match self.agent_key(config, need) {
             Ok(key) => key,
-            Err(found) if !command.is_empty() && found.code == codes::LLM_009 => {
+            Err(found) if !command.is_empty() && key_not_given(&found) => {
                 warnings.push(started_without_key(found));
                 AgentKey::None
+            }
+            Err(found) if key_not_given(&found) => {
+                return Err(not_started_without_key(found));
             }
             Err(found) => return Err(found),
         };
@@ -5055,20 +5058,7 @@ impl Inner {
             }
             Ok(None) => AgentKey::None,
             Err(found) => {
-                warnings.push(
-                    Diagnostic::builder(codes::AGENT_014, Severity::Warning)
-                        .why(format!(
-                            "the stored sign-in of {} could not be read ({}); the session starts \
-                             without it, and the agent asks for a sign-in",
-                            adapter.id(),
-                            found.why
-                        ))
-                        .fix(FixAction::CopyCommand(format!(
-                            "humanitl agents login {}",
-                            adapter.id()
-                        )))
-                        .build(),
-                );
+                warnings.push(sign_in_unread(adapter.id(), found));
                 AgentKey::None
             }
         }
@@ -5490,12 +5480,54 @@ fn given_against_choice(
         .build())
 }
 
+/// `LLM_009` for a shell from the caller: the session starts, without the key
+/// (GitHub #334: the finding says one thing, not both).
 fn started_without_key(mut found: Diagnostic) -> Diagnostic {
     found.severity = Severity::Warning;
     found.why = format!(
-        "{}; the session starts anyway, without the key, and an agent started in it has no          access key for the model; a passthrough to the model that needs the key is not set",
+        "{}; the session starts without the key, so an agent started in it has no access key \
+         for the model, and a passthrough to the model that needs the key is not set",
         found.why
     );
+    found
+}
+
+/// `AGENT_014` for a stored sign-in the store did not hand out. A new sign-in
+/// is advised only when the entry is really gone; a locked keyring keeps the
+/// reason and the step of its finding (GitHub #334).
+fn sign_in_unread(agent: &str, found: Diagnostic) -> Diagnostic {
+    let missing = humanitl_config::secret::asks_to_store_again(&found);
+    let builder = Diagnostic::builder(codes::AGENT_014, Severity::Warning).why(format!(
+        "the stored sign-in of {agent} could not be read ({}); the session starts without it, \
+         and the agent asks for a sign-in",
+        found.why
+    ));
+    if missing {
+        builder
+            .fix(FixAction::CopyCommand(format!(
+                "humanitl agents login {agent}"
+            )))
+            .build()
+    } else {
+        builder.maybe_fix(found.fix).build()
+    }
+}
+
+/// Whether the store gave no key out: missing (`LLM_009`), behind a locked
+/// keyring (`CONFIG_026`), one without a login keyring (`CONFIG_027`) or one
+/// that did not answer in time (`CONFIG_030`, GitHub #334). A shell still
+/// starts without it.
+fn key_not_given(found: &Diagnostic) -> bool {
+    found.code == codes::LLM_009
+        || found.code == codes::CONFIG_026
+        || found.code == codes::CONFIG_027
+        || found.code == codes::CONFIG_030
+}
+
+/// `LLM_009` for the agent the background service starts itself: without the
+/// key it would only fail at its first request, so it is not started.
+fn not_started_without_key(mut found: Diagnostic) -> Diagnostic {
+    found.why = format!("{}; the agent is not started without it", found.why);
     found
 }
 
@@ -8205,13 +8237,135 @@ mod tests {
             .find(|found| found.code == codes::LLM_009)
             .expect("the start says it has no key");
         assert_eq!(warning.severity, Severity::Warning);
-        assert!(warning.why.contains("without the key"), "{}", warning.why);
+        assert!(
+            warning.why.contains("the session starts without the key"),
+            "{}",
+            warning.why
+        );
+        assert!(!warning.why.contains("not started"), "{}", warning.why);
 
         let refused = service
             .inner
             .prepare_keyed(&v1::sandbox_request::Plan::default(), &[], KeyNeed::Start)
             .expect_err("the agent itself still stops");
         assert_eq!(refused.code, codes::LLM_009);
+        assert!(
+            refused
+                .why
+                .ends_with("; the agent is not started without it"),
+            "{}",
+            refused.why
+        );
+        assert!(!refused.why.contains("session starts"), "{}", refused.why);
+    }
+
+    /// A secret-tool stand-in before a locked keyring that holds every entry
+    /// (GitHub #334): `search` names it and says it is locked, everything
+    /// else ends with 1.
+    fn locked_secret_tool(dir: &std::path::Path) -> humanitl_config::system_tool::SystemTool {
+        let script = dir.join("secret-tool-locked");
+        crate::test_support::write_executable(
+            &script,
+            "#!/bin/sh\ncase \"$1\" in\n  search) printf '[/1]\\nlabel = x\\n'; \
+             echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+             *) exit 1 ;;\nesac\n",
+        );
+        humanitl_config::system_tool::SystemTool::stand_in(script)
+    }
+
+    /// A key behind a locked keyring is not given out either: a shell
+    /// starts without it and says why with `CONFIG_026`, the agent the
+    /// daemon starts itself does not start (GitHub #334).
+    ///
+    /// Mutation proof: `key_not_given` without `CONFIG_026` lets the shell
+    /// fail with the finding of the store.
+    #[test]
+    fn a_shell_starts_without_a_key_behind_a_locked_keyring() {
+        let home = tempfile::TempDir::new().unwrap();
+        let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+            "XDG_DATA_HOME",
+            home.path().join("data").display().to_string(),
+        )]));
+        let keys =
+            KeyStore::for_paths(&paths).with_secret_tool(Some(locked_secret_tool(home.path())));
+        let service = service_with(
+            &home,
+            "opencode",
+            Some("secret-service:humanitl/llm"),
+            SandboxPorts::none().with_keys(keys),
+        );
+        let shell = service
+            .inner
+            .prepare_keyed(
+                &v1::sandbox_request::Plan::default(),
+                &[OsString::from("bash")],
+                KeyNeed::Start,
+            )
+            .expect("a shell starts without the key");
+        let warning = shell
+            .warnings
+            .iter()
+            .find(|found| found.code == codes::CONFIG_026)
+            .expect("the start says why it has no key");
+        assert_eq!(warning.severity, Severity::Warning);
+        assert!(warning.why.contains("locked"), "{}", warning.why);
+        let refused = service
+            .inner
+            .prepare_keyed(&v1::sandbox_request::Plan::default(), &[], KeyNeed::Start)
+            .expect_err("the agent itself still stops");
+        assert_eq!(refused.code, codes::CONFIG_026);
+        assert!(
+            refused
+                .why
+                .ends_with("; the agent is not started without it"),
+            "{}",
+            refused.why
+        );
+        assert_ne!(
+            refused.fix,
+            Some(FixAction::CopyCommand("humanitl llm key set".to_owned()))
+        );
+    }
+
+    /// A sign-in behind a locked keyring is not lost: `AGENT_014` keeps the
+    /// reason and the step of the store and does not advise signing in
+    /// again; only a sign-in whose entry is gone gets that advice (GitHub
+    /// #334).
+    ///
+    /// Mutation proof: `sign_in_unread` that always offers
+    /// `humanitl agents login` lets the locked case fail.
+    #[test]
+    fn a_sign_in_behind_a_locked_keyring_is_not_lost() {
+        let home = tempfile::TempDir::new().unwrap();
+        let paths = humanitl_config::Paths::new(humanitl_config::Env::from_pairs([(
+            "XDG_DATA_HOME",
+            home.path().join("data").display().to_string(),
+        )]));
+        let key_ref = KeyRef::secret_service("sign-in-claude").unwrap();
+        let locked = KeyStore::for_paths(&paths)
+            .with_secret_tool(Some(locked_secret_tool(home.path())))
+            .lookup(&key_ref)
+            .unwrap_err();
+        let found = sign_in_unread("claude", locked);
+        assert_eq!(found.code, codes::AGENT_014);
+        assert!(found.why.contains("locked"), "{}", found.why);
+        assert!(
+            !format!("{:?}", found.fix).contains("agents login"),
+            "{:?}",
+            found.fix
+        );
+
+        let gone = KeyStore::for_paths(&paths)
+            .with_secret_tool(Some(fake_secret_tool(home.path())))
+            .lookup(&key_ref)
+            .unwrap_err();
+        let found = sign_in_unread("claude", gone);
+        assert_eq!(
+            found.fix,
+            Some(FixAction::CopyCommand(
+                "humanitl agents login claude".to_owned()
+            ))
+        );
     }
 
     /// A key reference whose key never reached the session (`LLM_009` for a
@@ -10498,6 +10652,94 @@ mod tests {
         crate::llm_servers::answer(&paths, &keys, &gates, &activate).expect("no start, a switch");
         crate::llm_servers::answer(&paths, &keys, &gates, &remove_home)
             .expect("no start, a removal");
+    }
+
+    /// Deleting a key may wait for a password window of the keyring. A start
+    /// and a status answer meanwhile, and `config.toml` is written already
+    /// (GitHub #334).
+    ///
+    /// Mutation proof: `delete_unused` inside the gate of
+    /// `llm_servers::answer` holds both until the keyring answers.
+    #[tokio::test]
+    async fn a_key_that_waits_for_the_keyring_holds_no_start() {
+        let home = tempfile::TempDir::new().unwrap();
+        let (service, paths) = live_service(&home, SandboxPorts::none());
+        let asked = home.path().join("asked");
+        let answered = home.path().join("answered");
+        let script = home.path().join("secret-tool");
+        crate::test_support::write_executable(
+            &script,
+            &format!(
+                "#!/bin/sh\n[ \"$1\" = clear ] || exit 0\n: > '{}'\n\
+                 for i in $(seq 200); do [ -e '{}' ] && exit 0; sleep 0.1; done\nexit 1\n",
+                asked.display(),
+                answered.display()
+            ),
+        );
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(
+            humanitl_config::system_tool::SystemTool::stand_in(script),
+        ));
+        std::fs::create_dir_all(paths.config_path().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            "[llm]\nactive = \"home\"\n\
+             [llm.servers.home]\nendpoint = \"http://home.lan:11434/\"\n\
+             [llm.servers.cloud]\nendpoint = \"https://api.example.com/v1\"\n\
+             api_key_ref = \"secret-service:humanitl/cloud\"\n",
+        )
+        .unwrap();
+        let removal = tokio::task::spawn_blocking({
+            let (service, paths) = (service.clone(), paths.clone());
+            move || {
+                let idle = |work: &mut dyn FnMut()| service.while_idle(work);
+                let no_start = |work: &mut dyn FnMut()| service.while_no_start(work);
+                crate::llm_servers::answer(
+                    &paths,
+                    &keys,
+                    &crate::llm_servers::Gates {
+                        idle: &idle,
+                        no_start: &no_start,
+                    },
+                    &v1::LlmServersRequest {
+                        op: Some(v1::llm_servers_request::Op::Remove(
+                            v1::llm_servers_request::Remove {
+                                name: "cloud".to_owned(),
+                                delete_key: true,
+                                replacement: String::new(),
+                            },
+                        )),
+                    },
+                )
+            }
+        });
+        for _ in 0..200 {
+            if asked.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(asked.exists(), "the keyring was never asked");
+
+        let meanwhile = tokio::task::spawn_blocking({
+            let inner = Arc::clone(&service.inner);
+            move || {
+                let _status = inner.snapshot(&v1::sandbox_request::Plan::default());
+                inner.claim_start().is_some()
+            }
+        });
+        let claimed = tokio::time::timeout(Duration::from_secs(5), meanwhile).await;
+        let waiting = !removal.is_finished();
+        std::fs::write(&answered, "").unwrap();
+        assert!(
+            claimed
+                .expect("a status and a start waited for the keyring")
+                .unwrap(),
+            "the claim is free"
+        );
+        assert!(waiting, "the removal ended before the keyring answered");
+        let list = removal.await.unwrap().expect("the server is removed");
+        assert_eq!(list.servers.len(), 1);
+        assert!(list.diagnostics.is_empty(), "{:?}", list.diagnostics);
     }
 
     /// `while_idle` runs nothing while a start holds its claim, and runs the

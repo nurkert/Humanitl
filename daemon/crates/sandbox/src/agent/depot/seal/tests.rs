@@ -826,3 +826,41 @@ fn the_copy_of_a_session_reads_under_the_credential_lock() {
     )
     .unwrap();
 }
+
+/// A locked keyring and one without a login keyring keep their own code
+/// when switching on refuses, and without a login keyring the sentence
+/// names the step (GitHub #334, review).
+///
+/// Mutation proof: `no_keyring` without the step for `CONFIG_027` lets the
+/// test fail.
+#[test]
+fn a_keyring_without_a_login_keyring_names_the_step() {
+    use humanitl_core::diagnostics::codes::{CONFIG_026, CONFIG_027};
+    let nologin = super::no_keyring(
+        Diagnostic::builder(CONFIG_027, Severity::Error)
+            .why("the system keyring has no login keyring".to_owned())
+            .build(),
+    );
+    assert_eq!(nologin.code, CONFIG_027);
+    assert!(
+        nologin.why.contains("nothing was changed"),
+        "{}",
+        nologin.why
+    );
+    assert!(
+        nologin.why.contains("create the login keyring"),
+        "{}",
+        nologin.why
+    );
+    let locked = super::no_keyring(
+        Diagnostic::builder(CONFIG_026, Severity::Error)
+            .why("the system keyring is locked and was not unlocked".to_owned())
+            .build(),
+    );
+    assert_eq!(locked.code, CONFIG_026);
+    assert!(
+        !locked.why.contains("create the login keyring"),
+        "{}",
+        locked.why
+    );
+}

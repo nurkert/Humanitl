@@ -643,7 +643,9 @@ impl IpcServer {
                 .is_some_and(|configured| configured.origin() == endpoint.origin());
             let key_ref = reference.as_deref().and_then(KeyRef::parse);
             match key_ref {
-                Some(key_ref) if same_origin => keys.lookup(&key_ref).map(Some),
+                // Eine Probe öffnet nie ein Fenster des Schlüsselbunds (GitHub
+                // #334).
+                Some(key_ref) if same_origin => keys.lookup_without_window(&key_ref).map(Some),
                 _ => Ok(None),
             }
         })

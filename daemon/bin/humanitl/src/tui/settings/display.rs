@@ -34,17 +34,37 @@ pub fn shown_value(screen: &SettingsScreen, entry: &v1::SettingsEntry) -> String
 /// Ob ein Geheimnis hinterlegt ist; das Geheimnis selbst kennt der Client
 /// nie.
 fn secret_state(screen: &SettingsScreen, id: &str) -> &'static str {
-    let stored = match id {
-        API_KEY => screen.specials.key.as_ref().map(|key| key.set),
+    use crate::tui::keyring::{credentials_locked, keyring_locked, keyring_silent};
+
+    let (stored, locked, silent) = match id {
+        API_KEY => screen
+            .specials
+            .key
+            .as_ref()
+            .map_or((None, false, false), |key| {
+                (
+                    Some(key.set),
+                    keyring_locked(key),
+                    keyring_silent(&key.key_ref, &key.diagnostics),
+                )
+            }),
         PROXY_AUTH => screen
             .specials
             .egress
             .as_ref()
-            .map(|egress| egress.auth_set),
-        _ => None,
+            .map_or((None, false, false), |egress| {
+                (
+                    Some(egress.auth_set),
+                    credentials_locked(egress),
+                    keyring_silent(&egress.auth_ref, &egress.diagnostics),
+                )
+            }),
+        _ => (None, false, false),
     };
     match stored {
+        Some(true) if locked => "stored, keyring locked",
         Some(true) => "stored",
+        Some(false) if silent => "not known, keyring silent",
         Some(false) => "not stored",
         None => "",
     }

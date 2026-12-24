@@ -85,6 +85,10 @@ class ServerForm extends ChangeNotifier {
   /// A write or a removal is under way.
   bool busy = false;
 
+  /// Whether a typed key is being stored or the stored one removed: the
+  /// keyring may ask in a window meanwhile (GitHub #334).
+  bool keyringBusy = false;
+
   /// A check is under way.
   bool probing = false;
 
@@ -366,6 +370,7 @@ class ServerForm extends ChangeNotifier {
     }
     final String typed = stripPasteDebris(key.text);
     busy = true;
+    keyringBusy = typed.isNotEmpty || removeKey;
     notifyListeners();
     try {
       final SavedServer? server = _server;
@@ -394,6 +399,7 @@ class ServerForm extends ChangeNotifier {
       // Leer nach jedem Versuch, auch nach einer Absage.
       _clearKey();
       busy = false;
+      keyringBusy = false;
       notifyListeners();
     }
   }
@@ -462,6 +468,7 @@ class ServerForm extends ChangeNotifier {
     final String typed = stripPasteDebris(key.text);
     final String newName = nameText;
     busy = true;
+    keyringBusy = typed.isNotEmpty;
     notifyListeners();
     try {
       await deps.servers.add(
@@ -480,17 +487,22 @@ class ServerForm extends ChangeNotifier {
     } finally {
       _clearKey();
       busy = false;
+      keyringBusy = false;
       notifyListeners();
     }
   }
 
   /// Runs [change], a write that is no part of the form, such as "Make
   /// default" or a removal; its refusal stands in the footer.
-  Future<bool> run(Future<void> Function() change) async {
+  Future<bool> run(
+    Future<void> Function() change, {
+    bool keyring = false,
+  }) async {
     if (busy) {
       return false;
     }
     busy = true;
+    keyringBusy = keyring;
     notifyListeners();
     try {
       await change();
@@ -501,6 +513,7 @@ class ServerForm extends ChangeNotifier {
       return false;
     } finally {
       busy = false;
+      keyringBusy = false;
       notifyListeners();
     }
   }
