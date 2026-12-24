@@ -29,6 +29,15 @@ const HEADERS: [&str; 5] = ["", "NAME", "ENDPOINT", "MODEL", "KEY"];
 /// Server ohne `--use`; `CONFIG_003` für einen Endpunkt, der keiner ist.
 pub async fn run(ctx: &Context, cmd: &ServerCmd) -> Result<u8, Failure> {
     let (op, changes) = operation(cmd)?;
+    if matches!(
+        cmd,
+        ServerCmd::Rm {
+            keep_key: false,
+            ..
+        }
+    ) {
+        crate::cmd::llm::keyring_may_ask(ctx);
+    }
     let mut client = ctx.connect().await?;
     let list = client
         .llm_servers(v1::LlmServersRequest { op: Some(op) })

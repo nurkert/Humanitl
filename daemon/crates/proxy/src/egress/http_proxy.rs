@@ -497,9 +497,14 @@ pub fn decision_proxy(
                     ?diagnostic,
                     "the credentials of the decision proxy are missing"
                 );
+                // Der Grund des Speichers bleibt stehen: Ein gesperrter
+                // Schlüsselbund ist kein fehlender Eintrag (GitHub #334).
                 return Ok(Some(proxy.broken(unusable(
                     "egress.proxy_auth_ref",
-                    &format!("the keyring does not hand out the credentials {reference}"),
+                    &format!(
+                        "the keyring does not hand out the credentials {reference} ({})",
+                        diagnostic.why
+                    ),
                 ))));
             }
         }

@@ -225,6 +225,7 @@ final class OnboardingAgent {
     this.codeNotTaken = false,
     this.rejection,
     this.failure,
+    this.keyNotes = const <Diagnostic>[],
     this.installed = false,
     this.skipped = false,
     this.interrupted = false,
@@ -302,6 +303,11 @@ final class OnboardingAgent {
   /// over; the open sign-in shows it under its field.
   final Diagnostic? failure;
 
+  /// What the background service said about the key it stored for it, while
+  /// [progress] is [OnboardingAgentProgress.ready]: that it lies in a file,
+  /// and why (GitHub #334).
+  final List<Diagnostic> keyNotes;
+
   /// Whether a copy in isolation is there: found there, installed by a run
   /// that finished, or past its install to a sign-in run. A skipped agent
   /// that is installed still needs its sign-in, not an install (GitHub
@@ -374,6 +380,7 @@ final class OnboardingAgent {
       other.codeNotTaken == codeNotTaken &&
       other.rejection == rejection &&
       other.failure == failure &&
+      listEquals(other.keyNotes, keyNotes) &&
       other.installed == installed &&
       other.skipped == skipped &&
       other.interrupted == interrupted &&
@@ -401,6 +408,7 @@ final class OnboardingAgent {
     rejection,
     failure,
     Object.hash(installed, skipped, interrupted, held, signInSpared),
+    Object.hashAll(keyNotes),
     Object.hashAll(versionCheckHosts),
     Object.hashAll(updateHosts),
   );

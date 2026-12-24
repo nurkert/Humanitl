@@ -676,6 +676,59 @@ async fn the_check_opens_the_tunnel_and_the_handshake_and_sends_no_request() {
     assert_eq!(nothing.code, PROXY_017);
 }
 
+/// Die Prüfung öffnet kein Fenster des Schlüsselbunds (GitHub #334): Liegen
+/// die Zugangsdaten hinter einem gesperrten, sagt sie das sofort, ohne
+/// `secret-tool lookup`, das hier ein Fenster öffnete.
+///
+/// Mutationsbeweis: `check::run` ohne `without_window` schreibt `lookup` ins
+/// Protokoll der Attrappe.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_check_never_opens_a_window_of_the_keyring() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use humanitl_config::Paths;
+    use humanitl_config::secret::KeyStore;
+    use humanitl_config::system_tool::SystemTool;
+
+    let ca = ForeignCa::new();
+    let file = ca_file(&ca);
+    let dir = tempfile::tempdir().unwrap();
+    let calls = dir.path().join("calls");
+    let script = dir.path().join("secret-tool");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\necho \"$1\" >> '{}'\ncase \"$1\" in\n  search) printf '[/1]\\n'; \
+             echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  *) exit 1 ;;\nesac\n",
+            calls.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let env = humanitl_config::Env::from_pairs([(
+        "HOME",
+        dir.path().to_str().expect("a temp path is text"),
+    )]);
+    let keys =
+        KeyStore::for_paths(&Paths::new(env)).with_secret_tool(Some(SystemTool::stand_in(script)));
+    let proxy = StandIn::start_for(&ca, Upstream::CHECK_TARGET.0, Behaviour::default()).await;
+    let mut config = config(proxy.addr, &file.path, ProxyResolve::Proxy);
+    config.egress.proxy_auth_ref = Some("secret-service:humanitl/egress-proxy".to_owned());
+
+    let found = Upstream::check_decision_proxy(&config, Some(keys))
+        .await
+        .unwrap_err();
+    assert_eq!(found.code, PROXY_017);
+    assert!(found.why.contains("is locked"), "{}", found.why);
+    let calls = std::fs::read_to_string(&calls).unwrap();
+    assert!(!calls.contains("lookup"), "{calls}");
+    assert!(
+        proxy.seen().lines.is_empty(),
+        "nothing goes out without them"
+    );
+}
+
 /// Ein Zertifikat, das die CA des Proxys signiert hat, aber für einen
 /// anderen Namen: `PROXY_018`, nicht nur `UpstreamError::Tls` (HUM-511).
 #[tokio::test(flavor = "multi_thread")]

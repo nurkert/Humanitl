@@ -1144,9 +1144,13 @@ the name itself.
 addressed with `secret-tool` from `libsecret-tools`, under the attributes `service=humanitl` and
 `account=llm`. The key travels in through `stdin` and out through `stdout`, never on
 `secret-tool`'s command line. If the Secret Service does not answer (no `secret-tool`, no session
-bus, an error, or 20 seconds without an answer), it lives in
+bus, an error, or no answer in time), it lives in
 `$XDG_DATA_HOME/humanitl/keys/llm.key` with `0600` in a `0700` directory; that reports
-`CONFIG_019`, and the form says which of the two applies. The file is read only when it belongs
+`CONFIG_019`, `CONFIG_028` for a locked keyring or `CONFIG_029` without a login keyring, and the
+form says which of the two applies. A person who stores or removes a key has two minutes for the
+password window of a locked keyring; every other call gets 20 seconds. A status or a test of the
+connection opens no window: it reports a locked keyring as `CONFIG_026`, and one that does not answer in
+time as `CONFIG_030`, never as a missing key. The file is read only when it belongs
 to this account, is no symlink and is readable by nobody else (otherwise `LLM_009`).
 `config.toml` never holds the key, only its reference `llm.api_key_ref`
 (`secret-service:humanitl/llm`, `keychain:humanitl/llm` or `file:llm`). It is set through the RPC
@@ -1160,7 +1164,7 @@ buffers.
 
 *On macOS (HUM-349).* The keyring is the login Keychain, addressed with the system tool
 `/usr/bin/security`, with the same service `humanitl` and account `llm`, the reference
-`keychain:humanitl/llm` and the same 20 seconds. There is no client library: the app is only
+`keychain:humanitl/llm` and the same time limits; a locked Keychain is `CONFIG_026`. There is no client library: the app is only
 ad-hoc signed, so an item whose access list trusted our binary would ask after every update.
 An item created by `security` trusts that Apple-signed tool, and only it; no `-A`, no `-T`. The
 key goes to `security -i` over `stdin`, never on its command line, and comes back over `stdout`.

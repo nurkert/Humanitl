@@ -226,11 +226,12 @@ die Session, und `Ctrl+B d` lässt sie für ein späteres
 `humanitl sandbox attach` weiterlaufen. Der Befehl nach `--` selbst wird nie
 eingebunden; er muss in der Sandbox startbar sein. pi ist ein Skript und wird nie
 eingebunden; es muss unter einem Mount wie `/usr/local` liegen. Gibt der
-Schlüsselspeicher den Schlüssel des Modells nicht heraus (`LLM_009`, etwa bei
-gesperrtem Schlüsselbund), startet ein eigener Befehl trotzdem, ohne den
-Schlüssel, und der Start meldet `LLM_009` als Warnung; der Agent in dieser Shell
-hat dann keinen Schlüssel. Eine Session ohne Befehl bricht wie bisher mit
-`LLM_009` ab.
+Schlüsselspeicher den Schlüssel des Modells nicht heraus, startet ein eigener
+Befehl trotzdem, ohne den Schlüssel, und der Start nennt den Grund als Warnung:
+`LLM_009`, wenn der Schlüssel fehlt oder der Speicher mit einem Fehler antwortet,
+`CONFIG_026`, wenn der Schlüsselbund gesperrt ist, `CONFIG_030`, wenn er nicht
+rechtzeitig antwortet. Der Agent in dieser Shell hat dann keinen Schlüssel. Eine
+Session ohne Befehl bricht mit demselben Code ab.
 
 Ohne Terminal an `stdin`, mit `--ask terminal` (dessen Kasten dieselbe Tastatur
 braucht) oder mit `--json` liest der Befehl weiter mit, wie unten beschrieben.
@@ -1898,13 +1899,19 @@ wird alles bis zum Ende gelesen, ohne den abschließenden Zeilenumbruch
 (`printf '%s' "$KEY" | humanitl llm key set`). Der Hintergrunddienst legt ihn im
 Schlüsselbund des Systems ab (`secret-tool`, Secret Service; unter macOS der
 Anmelde-Schlüsselbund über `/usr/bin/security`, Verweis `keychain:humanitl/<NAME>`), sonst in
-`$XDG_DATA_HOME/humanitl/keys/llm.key` mit `0600` und meldet dann `CONFIG_019`.
+`$XDG_DATA_HOME/humanitl/keys/llm.key` mit `0600` und meldet dann den Grund: `CONFIG_028`, wenn
+der Schlüsselbund gesperrt ist oder sein Passwortfenster keine Antwort bekam, `CONFIG_029`, wenn es
+keinen Anmelde-Schlüsselbund gibt, sonst `CONFIG_019`. Ein gesperrter Schlüsselbund fragt in einem
+Fenster nach seinem Passwort, und das Ablegen und das Entfernen eines Schlüssels warten bis zu zwei
+Minuten darauf.
 Danach enthält `config.toml` nur den Verweis `llm.api_key_ref`. Keine Ausgabe
 trägt den Schlüssel, auch `--json` nicht: Sie nennt `set`, `store`
 (`secret-service`, `keychain`, `file` oder `none`), `key_ref` und die Diagnostics.
 
 `status` meldet `LLM_009`, wenn `llm.api_key_ref` einen Schlüssel nennt, den der
-Speicher nicht herausgibt. `remove` entfernt Schlüssel und Verweis. Leerraum um
+Speicher nicht herausgibt. Ein Schlüssel in einem gesperrten Schlüsselbund zählt als hinterlegt, mit
+`CONFIG_026` und dem Weg, ihn zu entsperren; antwortet der Schlüsselbund nicht rechtzeitig, sagt
+`CONFIG_030`, dass es niemand weiß. `status` öffnet nie ein Passwortfenster. `remove` entfernt Schlüssel und Verweis. Leerraum um
 den Schlüssel und je ein Anführungszeichen an jedem Ende werden vor dem Ablegen
 entfernt, sodass ein Schlüssel, der samt Anführungszeichen aus einer
 Konfigurationsdatei kopiert wurde, funktioniert (HUM-283). Ein Schlüssel, der

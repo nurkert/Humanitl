@@ -89,7 +89,8 @@ final class EgressStatus {
   /// `egress.proxy_ca`; empty without.
   final String proxyCa;
 
-  /// Whether credentials are stored.
+  /// Whether credentials are stored: the store hands them out, or they lie
+  /// behind a locked system keyring ([keyringLocked]).
   final bool authSet;
 
   /// `egress.proxy_auth_ref`; empty without.
@@ -103,6 +104,24 @@ final class EgressStatus {
 
   /// What the daemon had to say: the finding of a failed check first.
   final List<Diagnostic> diagnostics;
+
+  /// Whether the credentials lie in the file of this account instead of the
+  /// system keyring.
+  bool get authInFile => authSet && authRef.startsWith('file:');
+
+  /// Whether the credentials are stored behind a locked system keyring
+  /// (`CONFIG_026`, GitHub #334).
+  bool get keyringLocked =>
+      authSet &&
+      diagnostics.any((Diagnostic found) => found.code == 'CONFIG_026');
+
+  /// Whether the system keyring did not answer in time (`CONFIG_030`), so
+  /// that nobody knows whether the credentials are there. Without a
+  /// reference nothing is stored, and the finding speaks of an earlier entry.
+  bool get keyringSilent =>
+      !authSet &&
+      authRef.isNotEmpty &&
+      diagnostics.any((Diagnostic found) => found.code == 'CONFIG_030');
 
   /// Whether a check ran.
   bool get checked => checkTarget.isNotEmpty;

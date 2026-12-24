@@ -36,6 +36,7 @@ import '../../../core/domain/domain.dart';
 import '../../../core/ui/agents/agent_run_step.dart';
 import '../../../core/ui/agents/agent_sign_in_rejection.dart';
 import '../../../core/ui/agents/install_programs_fix.dart';
+import '../../../core/ui/keyring_window_hint.dart';
 import '../../../core/ui/secret_field.dart';
 import '../../../core/ui/stage/stage_frame.dart';
 import '../../../core/ui/stage/stage_steps.dart';
@@ -345,6 +346,21 @@ class _ProgressRow extends StatelessWidget {
                 style: tokens.typography.ui12.tinted(tokens.colors.fg1),
               ),
             ),
+          // Danach wird die Anmeldung gespeichert: Ein gesperrter
+          // Schlüsselbund fragt dann in einem Fenster (GitHub #334).
+          if (checking) const _Indented(child: KeyringWindowHint()),
+          // Der Schlüssel ist gespeichert, nur nicht im Schlüsselbund
+          // (GitHub #334): der Grund und der Schritt, ruhig unter der Zeile.
+          if (!skipped)
+            for (final Diagnostic note in agent.keyNotes)
+              _Indented(
+                child: OnboardingReason(
+                  diagnostic: note,
+                  keyName: '$prefix-key-note',
+                  subject: agent.name,
+                  style: tokens.typography.ui12,
+                ),
+              ),
           if (ended)
             _Indented(
               child: _SignInEnded(
@@ -925,6 +941,11 @@ class _SignInPanelState extends State<_SignInPanel> {
           ),
           l10n.onboardingSignInKeySave,
         ),
+        if (_sending)
+          Padding(
+            padding: EdgeInsets.only(top: tokens.spacing.x1),
+            child: const KeyringWindowHint(),
+          ),
         ...notes,
         later,
       ],

@@ -218,10 +218,11 @@ ends the session, and `Ctrl+B d` leaves it running for a later
 `humanitl sandbox attach`. The command after `--` itself is never bound; it
 must be startable inside the sandbox. pi is a script and is never bound; it
 must lie under a mount such as `/usr/local`. If the key store does not give
-out the model's key (`LLM_009`, for example a locked keyring), a command of
-your own still starts, without the key, and the start reports `LLM_009` as a
-warning; the agent in that shell then has no key. A session without a command
-stops with `LLM_009` as before.
+out the model's key, a command of your own still starts, without the key, and
+the start says why as a warning: `LLM_009` when the key is not there or the
+store answers with an error, `CONFIG_026` when the keyring is locked,
+`CONFIG_030` when it does not answer in time. The agent in that shell then has
+no key. A session without a command stops with the same code.
 
 Without a terminal on `stdin`, with `--ask terminal` (whose box needs the same
 keyboard) or with `--json`, the command keeps reading along as described
@@ -2027,13 +2028,18 @@ read up to the end, without the trailing line break
 (`printf '%s' "$KEY" | humanitl llm key set`). The background service stores it in the
 system keyring (`secret-tool`, Secret Service; on macOS the login Keychain
 through `/usr/bin/security`, reference `keychain:humanitl/<NAME>`), otherwise in
-`$XDG_DATA_HOME/humanitl/keys/llm.key` with `0600` and then reports `CONFIG_019`.
-Afterwards `config.toml` holds only the reference `llm.api_key_ref`. No output
+`$XDG_DATA_HOME/humanitl/keys/llm.key` with `0600` and then reports why: `CONFIG_028`
+when the keyring is locked or its password window got no answer, `CONFIG_029` when
+there is no login keyring, otherwise `CONFIG_019`. A locked keyring asks for its
+password in a window, and storing and removing a key wait for it for up to two
+minutes. Afterwards `config.toml` holds only the reference `llm.api_key_ref`. No output
 carries the key, not even `--json`: it names `set`, `store`
 (`secret-service`, `keychain`, `file` or `none`), `key_ref` and the Diagnostics.
 
 `status` reports `LLM_009` if `llm.api_key_ref` names a key that the store
-does not hand out. `remove` removes key and reference. White space around
+does not hand out. A key in a locked keyring counts as stored, with `CONFIG_026`
+and the way to unlock it; if the keyring does not answer in time, `CONFIG_030`
+says that nobody knows. `status` never opens a password window. `remove` removes key and reference. White space around
 the key and one quote at each end are removed before it is stored, so a key
 copied with its quotes out of a configuration file works (HUM-283). A key
 that is then empty, contains white space inside or is longer than 4096 bytes
@@ -2175,8 +2181,10 @@ takes effect after `humanitl daemon restart`), the CA file and whether credentia
 in it, as `config.toml` says now, and sends no request, so nobody at the proxy has to decide
 anything; it ends with exit code 3 and the finding (`PROXY_012` to `PROXY_017`) when that fails.
 `humanitl egress auth set` reads `USER:PASSWORD` from `stdin` (hidden at a terminal, never from the
-command line), stores it in the system keyring, or in a `0600` file with `CONFIG_019`, and sets
-`egress.proxy_auth_ref`; `humanitl egress auth remove` removes both. No output carries the
+command line), stores it in the system keyring, or in a `0600` file with `CONFIG_019`, `CONFIG_028` or
+`CONFIG_029`, and sets `egress.proxy_auth_ref`; `humanitl egress auth remove` removes both. Both wait
+up to two minutes for the password window of a locked keyring. `humanitl egress status` names a locked
+keyring with `CONFIG_026` and one that does not answer in time with `CONFIG_030`. No output carries the
 credentials. Every subcommand is one call of the RPC `Egress`; `--json` prints the state as one
 object. The other keys are set like every key, for example
 `humanitl config set egress.proxy http://127.0.0.1:8080` and

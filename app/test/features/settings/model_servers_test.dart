@@ -7,6 +7,8 @@
 
 import 'dart:ui' show Tristate;
 
+import 'dart:async';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -709,6 +711,249 @@ void main() {
     await tapKey(tester, 'settings-server-save');
     expect(client.serverKeys['cloud'], isNull);
     expect(client.activeServer, 'home');
+  }, variant: linux);
+
+  // GitHub #334: ein Schlüssel hinter einem gesperrten Schlüsselbund ist
+  // hinterlegt, nicht fehlend, und lässt sich entfernen. Mutationsbeweis:
+  // `_keyState` ohne den Fall `keyringLocked` zeigt "Stored in the system
+  // keyring"; `LlmKeyStatus.set` als Bedingung für "No key" ohne den Stand
+  // des Daemons zeigt "No key".
+  testWidgets('a key behind a locked keyring reads as stored and locked', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = twoServers();
+    client.serverKeys['cloud'] = const LlmKeyStatus(
+      set: true,
+      store: LlmKeyStore.secretService,
+      keyRef: 'secret-service:humanitl/cloud',
+      diagnostics: <Diagnostic>[
+        Diagnostic(
+          code: 'CONFIG_026',
+          severity: Severity.error,
+          why:
+              'the access key secret-service:humanitl/cloud is still stored, '
+              'and the system keyring is locked and was not unlocked',
+        ),
+      ],
+    );
+    await openSettings(tester, client);
+    await tapKey(tester, 'settings-server-cloud');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('settings-key-state'))).data,
+      'Stored, keyring locked',
+    );
+    expect(find.byKey(const Key('settings-key-remove')), findsOneWidget);
+  }, variant: linux);
+
+  // GitHub #334: Nahm der Schlüsselbund den Schlüssel nicht, steht der Befund
+  // der Antwort unter dem Feld, auch in der frischen Ansicht eines neuen
+  // Servers, und geht mit dem Schlüssel. Mutationsbeweis: `storeKey` oder
+  // `add` ohne `record` zeigt keinen.
+  for (final bool fresh in <bool>[false, true]) {
+    testWidgets('a key that went to a file says why '
+        '(${fresh ? 'new server' : 'saved server'})', (
+      WidgetTester tester,
+    ) async {
+      final FakeDaemonClient client = twoServers()
+        ..keyringFallback = const Diagnostic(
+          code: 'CONFIG_028',
+          severity: Severity.warning,
+          why:
+              'the system keyring is locked and was not unlocked; it is stored '
+              'in /home/u/keys/lab.key with mode 0600 instead',
+        );
+      await openSettings(tester, client);
+      if (fresh) {
+        await tapKey(tester, 'settings-server-add');
+        await typeInto(tester, 'settings-server-name', 'lab');
+        await typeInto(tester, 'settings-endpoint', 'http://192.168.1.30:1/v1');
+      } else {
+        await tapKey(tester, 'settings-server-cloud');
+      }
+      await tester.enterText(
+        find.byKey(const Key('settings-key-input')),
+        _secret,
+      );
+      await tester.pump();
+      await tapKey(tester, 'settings-server-save');
+      final Finder note = find.byKey(
+        const ValueKey<String>('settings-key-note-CONFIG_028'),
+      );
+      expect(note, findsOneWidget);
+      expect(
+        find.descendant(
+          of: note,
+          matching: find.textContaining('/home/u/keys/lab.key'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('settings-key-state'))).data,
+        startsWith('Set, in a file only you can read'),
+      );
+
+      await tapKey(tester, 'settings-key-remove');
+      await tapKey(tester, 'settings-server-save');
+      expect(note, findsNothing);
+    }, variant: linux);
+  }
+
+  // GitHub #334: Der Befund gilt nur, solange der Schlüssel in der Datei
+  // liegt. Mutationsbeweis: `_keyNotes` ohne den Vergleich von `store` zeigt
+  // ihn weiter.
+  testWidgets('the note about the file goes once the key lies elsewhere', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = twoServers()
+      ..keyringFallback = const Diagnostic(
+        code: 'CONFIG_028',
+        severity: Severity.warning,
+        why: 'it is stored in /home/u/keys/cloud.key instead',
+      );
+    await openSettings(tester, client);
+    await tapKey(tester, 'settings-server-cloud');
+    await tester.enterText(
+      find.byKey(const Key('settings-key-input')),
+      _secret,
+    );
+    await tester.pump();
+    await tapKey(tester, 'settings-server-save');
+    final Finder note = find.byKey(
+      const ValueKey<String>('settings-key-note-CONFIG_028'),
+    );
+    expect(note, findsOneWidget);
+
+    // Ein anderes Programm legt ihn in den Schlüsselbund.
+    client.serverKeys['cloud'] = const LlmKeyStatus(
+      set: true,
+      store: LlmKeyStore.secretService,
+      keyRef: 'secret-service:humanitl/cloud',
+    );
+    await tapKey(tester, 'settings-server-home');
+    await tapKey(tester, 'settings-server-cloud');
+    expect(note, findsNothing);
+  }, variant: linux);
+
+  // Was im gesperrten Schlüsselbund bleibt, steht da, wo entfernt wurde.
+  // Mutationsbeweis: `_keyNotes` nur für einen hinterlegten Schlüssel zeigt
+  // den ersten Befund nicht; ohne `list.diagnostics` in `ModelsCategory`
+  // fehlt der zweite.
+  testWidgets('an entry left in a locked keyring is named after a removal', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = twoServers()
+      ..keyringLeftover = const Diagnostic(
+        code: 'CONFIG_026',
+        severity: Severity.warning,
+        why: 'an earlier entry humanitl/cloud stays in the system keyring',
+      );
+    await openSettings(tester, client);
+    await tapKey(tester, 'settings-server-cloud');
+    await tapKey(tester, 'settings-key-remove');
+    await tapKey(tester, 'settings-server-save');
+    expect(
+      find.byKey(const ValueKey<String>('settings-key-note-CONFIG_026')),
+      findsOneWidget,
+    );
+  }, variant: linux);
+
+  testWidgets('removing a server names the entry that stays', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = twoServers()
+      ..keyringLeftover = const Diagnostic(
+        code: 'CONFIG_026',
+        severity: Severity.warning,
+        why: 'an earlier entry humanitl/cloud stays in the system keyring',
+      );
+    await openSettings(tester, client);
+    await tapKey(tester, 'settings-server-cloud');
+    await tapKey(tester, 'settings-server-remove');
+    await tapKey(tester, 'settings-server-remove-yes');
+    final Finder note = find.byKey(
+      const ValueKey<String>('settings-servers-note-CONFIG_026'),
+    );
+    expect(note, findsOneWidget);
+    expect(
+      find.descendant(
+        of: note,
+        matching: find.textContaining('humanitl/cloud stays'),
+      ),
+      findsOneWidget,
+    );
+  }, variant: linux);
+
+  // GitHub #334: Auch beim Entfernen fragt ein gesperrter Schlüsselbund in
+  // einem Fenster. Mutationsbeweis: `keyringBusy` nur für einen getippten
+  // Schlüssel, oder `_remove` ohne `keyring`, zeigt den Hinweis nicht.
+  for (final bool whole in <bool>[false, true]) {
+    testWidgets('removing a ${whole ? 'server' : 'key'} says that the keyring '
+        'may ask', (WidgetTester tester) async {
+      final FakeDaemonClient client = twoServers()
+        ..keyringHold = Completer<void>();
+      client.serverKeys['cloud'] = const LlmKeyStatus(
+        set: true,
+        store: LlmKeyStore.secretService,
+        keyRef: 'secret-service:humanitl/cloud',
+      );
+      await openSettings(tester, client);
+      await tapKey(tester, 'settings-server-cloud');
+      if (whole) {
+        await tapKey(tester, 'settings-server-remove');
+        await tapKey(tester, 'settings-server-remove-yes');
+      } else {
+        await tapKey(tester, 'settings-key-remove');
+        await tapKey(tester, 'settings-server-save');
+      }
+      final Finder hint = find.byKey(const Key('keyring-window-hint'));
+      expect(hint, findsOneWidget);
+      client.keyringHold!.complete();
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing);
+    }, variant: linux);
+  }
+
+  // Ein `CONFIG_030` nach einem Entfernen spricht vom früheren Eintrag,
+  // nicht vom Stand. Mutationsbeweis: `keyringSilent` ohne den Blick auf den
+  // Verweis nennt den Stand unbekannt.
+  test('a warning about an earlier entry leaves the state known', () {
+    const Diagnostic left = Diagnostic(
+      code: 'CONFIG_030',
+      severity: Severity.warning,
+      why: 'whether an earlier entry humanitl/cloud stays is not known',
+    );
+    expect(
+      const LlmKeyStatus(diagnostics: <Diagnostic>[left]).keyringSilent,
+      isFalse,
+    );
+    expect(
+      const EgressStatus(diagnostics: <Diagnostic>[left]).keyringSilent,
+      isFalse,
+    );
+  });
+
+  // Eine abgelaufene Frist sagt nicht, dass kein Schlüssel da ist.
+  testWidgets('a keyring that did not answer leaves the state open', (
+    WidgetTester tester,
+  ) async {
+    final FakeDaemonClient client = twoServers();
+    client.serverKeys['cloud'] = const LlmKeyStatus(
+      store: LlmKeyStore.secretService,
+      keyRef: 'secret-service:humanitl/cloud',
+      diagnostics: <Diagnostic>[
+        Diagnostic(
+          code: 'CONFIG_030',
+          severity: Severity.error,
+          why: 'secret-tool did not answer within 20 s',
+        ),
+      ],
+    );
+    await openSettings(tester, client);
+    await tapKey(tester, 'settings-server-cloud');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('settings-key-state'))).data,
+      'Not known: the system keyring did not answer in time',
+    );
   }, variant: linux);
 
   testWidgets(

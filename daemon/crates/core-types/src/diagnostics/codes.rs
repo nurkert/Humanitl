@@ -85,7 +85,7 @@ pub static AREAS: &[AreaInfo] = &[
         area: "config",
         prefix: "CONFIG",
         first: 1,
-        last: 29,
+        last: 39,
         note: "001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), \
                010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner \
                der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel \
@@ -94,7 +94,8 @@ pub static AREAS: &[AreaInfo] = &[
                Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), \
                023 ein entfallener Wert einer Einstellung (HUM-464), 024 die \
                Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` \
-               (HUM-550)",
+               (HUM-550), 026-030 der Zustand des Schlüsselbunds (GitHub #334, Bereich \
+               dafür bis 039 erweitert)",
     },
     AreaInfo {
         area: "sandbox",
@@ -1486,7 +1487,7 @@ registry! {
     /// der Mensch eingetragen hat; die Probe schickt dann keinen (HUM-140).
     LLM_009 => "llm", "Access key not available", "#llm_009",
         "`llm.api_key_ref` ist gesetzt, aber der Schlüsselbund oder die Datei unter `$XDG_DATA_HOME/humanitl/keys` liefert keinen Schlüssel dazu.",
-        "`CopyCommand`: `humanitl llm key set` hinterlegt ihn neu; bei offenen Rechten der Datei ein `chmod 600`.";
+        "`CopyCommand`: `humanitl llm key set` hinterlegt ihn neu, wenn der Speicher sagt, dass es ihn nicht gibt oder er nicht taugt; bei offenen Rechten der Datei ein `chmod 600`. Antwortet der Speicher mit einem anderen Fehler, keine.";
     /// Der Zugangsschlüssel liegt in einer Datei und nicht im Schlüsselbund.
     ///
     /// Der Secret Service hat nicht geantwortet (kein `secret-tool`, kein
@@ -1506,7 +1507,7 @@ registry! {
     /// Steuerzeichen, oder weder der Schlüsselbund noch die Datei ließ sich
     /// schreiben, oder ein vorhandener Eintrag ließ sich nicht löschen. Die
     /// Konfiguration bleibt dann, wie sie war (HUM-140).
-    CONFIG_020 => "config", "Access key not stored", "#config_020",
+    CONFIG_020 => "config", "Access key not changed", "#config_020",
         "`LlmKey(Set)` oder `LlmKey(Clear)` bekommt einen Schlüssel, der keiner ist (leer, kürzer als 16 Zeichen, länger als 4096 Bytes, mit Leerraum), eine Anfrage ohne Operation, oder weder Schlüsselbund noch Datei lassen sich schreiben oder löschen.",
         "Bei einem zu kurzen Schlüssel `openssl rand -hex 24` zum Kopieren, für einen lokalen Server mit selbst gewähltem Schlüssel; sonst nennt der Text den Grund, und ein Schlüssel ohne Leerraum oder ein beschreibbares Datenverzeichnis behebt ihn.";
     // HUM-057: Ressourcen-Limits. Jede Grenze aus `limits.*`, die eine Anfrage
@@ -2239,6 +2240,35 @@ registry! {
     SANDBOX_060 => "sandbox", "A sandbox of this level did not start on this computer", "#sandbox_060",
         "Before it offers or confirms an isolation level, the first-run setup starts one empty sandbox of that level, and that start failed. The level is not offered until a start works. The sentence names the original finding (`SANDBOX_012`, `SANDBOX_013` or `DOCTOR_014`) and the line of the sandbox backend, for example bubblewrap's own error message.",
         "`CopyCommand` with `humanitl doctor --probe`, which starts the same empty sandbox again and shows every requirement of the level; report the line of the sandbox backend if it does not say what to change.";
+    // GitHub #334: a system keyring that answers and still hands nothing out.
+    /// The system keyring is locked: it hands nothing out and takes nothing
+    /// in. An entry that was there still is, and nobody is asked to store a
+    /// key again.
+    CONFIG_026 => "config", "System keyring locked", "#config_026",
+        "The system keyring (Secret Service) answers, and its login keyring is locked and was not unlocked: `secret-tool lookup` ends without the entry, and `secret-tool search` without `--unlock` names the entry and says that it cannot get the secret of a locked object; storing ends with \"Cannot create an item in a locked collection\"; `secret-tool clear` ends with 1 and leaves the entry. On a desktop with a password window (`gcr-prompter`) the keyring asks there instead; a window that nobody answers is `CONFIG_030`. A status, a probe and `humanitl doctor` never open the window: they ask `secret-tool search` first and report the locked entry. On macOS `/usr/bin/security` ends with 36 (\"User interaction is not allowed\") when the login Keychain is locked and no window may ask. Under this code the keyring took nothing in: a session reads no key, the key of the encrypted credential files stays where it is and nothing is changed; after removing a key from the file, an earlier entry that stays in the locked keyring is named as a warning.",
+        "`CopyCommand` with the program that unlocks the keyring on this desktop, only when it is in the search path: `kwalletmanager6` or `kwalletmanager5` on KDE, otherwise `seahorse`. Without one, the sentence says to unlock the keyring with the keyring program of the desktop. On macOS `security unlock-keychain`. For an earlier entry that stays, `secret-tool clear service humanitl account NAME`. Never `humanitl llm key set`: the entry is still there.";
+    /// The system keyring has no login keyring, as on a desktop that does not
+    /// unlock the keyring at sign-in, and no window could ask for the
+    /// password of a new one. Nothing was stored there.
+    CONFIG_027 => "config", "System keyring without a login keyring", "#config_027",
+        "The system keyring (Secret Service) answers, and storing ends with the path /org/freedesktop/secrets/collection/login, in English \"Object does not exist at path\" and in the language of gnome-keyring on other systems: there is no login keyring, and gnome-keyring could not show the window in which a person chooses the password of a new one. Under this code the keyring took nothing in: switching on the encryption of the credential files of the isolated installation refuses, and the files stay as they are. An access key goes to a file instead and says so with `CONFIG_029`.",
+        "None as an action: the sentence names the step. Create the login keyring with the keyring program of the desktop (on a desktop with a password window, the next attempt opens the window for a new one), or leave the encryption of the credential files off.";
+    /// The system keyring is locked or did not answer in time, and the
+    /// access key now lies in the file of this account.
+    CONFIG_028 => "config", "System keyring locked, key stored in a file", "#config_028",
+        "Storing an access key or the token of a sign-in found the system keyring locked, or the keyring asked for its password in a window that nobody answered within 120 s. The key is stored in the fallback file of this account instead (`$XDG_DATA_HOME/humanitl/keys/NAME.key`, mode 0600), and the sentence names the file. An earlier entry of the same name that stays in the locked keyring is named too; it is no longer used.",
+        "`CopyCommand` with the program that unlocks the keyring on this desktop, only when it is in the search path (`kwalletmanager6`, `kwalletmanager5` on KDE, otherwise `seahorse`). Storing the key again after unlocking moves it into the keyring and removes the file.";
+    /// There is no login keyring, and the access key now lies in the file of
+    /// this account.
+    CONFIG_029 => "config", "No login keyring, key stored in a file", "#config_029",
+        "Storing an access key or the token of a sign-in found no login keyring in the system keyring, and no window could ask for the password of a new one. The key is stored in the fallback file of this account instead (`$XDG_DATA_HOME/humanitl/keys/NAME.key`, mode 0600), and the sentence names the file.",
+        "None as an action. Once the desktop has a login keyring, storing the key again moves it there and removes the file.";
+    /// `secret-tool` did not answer within the time limit. Most likely the
+    /// keyring asked for a password in a window that nobody answered; it does
+    /// not prove that an entry lies there.
+    CONFIG_030 => "config", "System keyring did not answer in time", "#config_030",
+        "A call to the system keyring (Secret Service) ran into its time limit. Most likely the keyring asked for a password in a window that nobody answered, to unlock it or to create its login keyring; the session bus or the keyring may also not run. Where a person stores or removes something (an access key, the token of a sign-in, switching on the encryption of the credential files) Humanitl waits up to 120 s for that window, elsewhere 20 s. Whether an entry lies there is not known under this code: nothing was read, the keyring took nothing in, and nothing was changed. An access key that could not be stored goes to a file instead and says so with `CONFIG_028`. As a warning after a removal, it says that an entry which is no longer used may still lie there.",
+        "After a removal, `CopyCommand` with `secret-tool clear service humanitl account NAME`. Otherwise none as an action: answer the window at the next try, otherwise check that the session bus and the keyring run. Never `humanitl llm key set`: nobody knows that the entry is missing.";
 }
 
 /// Sucht einen Code im Register.

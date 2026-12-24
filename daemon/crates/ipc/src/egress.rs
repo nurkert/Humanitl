@@ -20,7 +20,7 @@
 
 use humanitl_config::secret::{ApiKey, KeyRef, KeyStore};
 use humanitl_config::{Config, EgressConfig, Paths, ProfileSelection, ProxyResolve};
-use humanitl_core::diagnostics::codes::{CONFIG_020, PROXY_017};
+use humanitl_core::diagnostics::codes::{CONFIG_020, CONFIG_026, LLM_009, PROXY_017};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use zeroize::Zeroizing;
 
@@ -90,6 +90,7 @@ pub fn answer(
             Ok(status(paths, keys, active, notes))
         }
         Some(v1::egress_request::Op::RemoveAuth(_)) => {
+            let mut leftover = None;
             if let Some(key_ref) = configured(paths)
                 .ok()
                 .and_then(|config| config.egress.proxy_auth_ref)
@@ -97,9 +98,11 @@ pub fn answer(
                 .and_then(KeyRef::parse)
             {
                 keys.clear(&key_ref)?;
+                leftover = keys.clear_leftover(&key_ref);
             }
             write_ref(paths, None)?;
-            Ok(status(paths, keys, active, Vec::new()))
+            let notes = leftover.iter().map(convert::diagnostic_to_proto).collect();
+            Ok(status(paths, keys, active, notes))
         }
         None => Err(no_operation()),
     }
@@ -138,7 +141,9 @@ pub fn nothing_to_check() -> Diagnostic {
 /// Der Stand: Einstellungen, Weg des laufenden Daemons, Zugangsdaten.
 ///
 /// Ob Zugangsdaten da sind, sagt der Speicher und nicht der Verweis; was
-/// er dafür herausgibt, verlässt diese Funktion nicht.
+/// er dafür herausgibt, verlässt diese Funktion nicht. Zugangsdaten hinter
+/// einem gesperrten Schlüsselbund sind hinterlegt: `auth_set` mit
+/// `CONFIG_026`, wie der Stand eines Schlüssels (`LlmKey`, GitHub #334).
 #[must_use]
 pub fn status(
     paths: &Paths,
@@ -156,11 +161,14 @@ pub fn status(
     let auth_ref = egress.proxy_auth_ref.clone().unwrap_or_default();
     let auth_set = match KeyRef::parse(&auth_ref) {
         None => false,
-        Some(key_ref) => match keys.lookup_credentials(&key_ref) {
+        // Ein Stand öffnet nie ein Fenster des Schlüsselbunds (GitHub #334).
+        Some(key_ref) => match keys.lookup_credentials_without_window(&key_ref) {
             Ok(_credentials) => true,
-            Err(_unavailable) => {
-                diagnostics.push(convert::diagnostic_to_proto(&credentials_missing(&key_ref)));
-                false
+            Err(found) => {
+                diagnostics.push(convert::diagnostic_to_proto(&credentials_missing(
+                    &key_ref, &found,
+                )));
+                found.code == CONFIG_026
             }
         },
     };
@@ -180,17 +188,40 @@ pub fn status(
     }
 }
 
-/// `PROXY_017`: der Verweis nennt Zugangsdaten, die der Speicher nicht
-/// herausgibt.
-fn credentials_missing(key_ref: &KeyRef) -> Diagnostic {
-    Diagnostic::builder(PROXY_017, Severity::Warning)
+/// Der Verweis nennt Zugangsdaten, die der Speicher nicht herausgibt:
+/// `PROXY_017`, oder der eigene Code des Schlüsselbunds (`CONFIG_026`,
+/// `CONFIG_027`, `CONFIG_030`), damit die Oberfläche seinen Zustand nennt. Ohne sie geht nichts durch den Entscheidungs-Proxy: Jede
+/// Verbindung scheitert, und nichts geht direkt hinaus (`http_proxy.rs`).
+/// Neu ablegen rät der Befund nur, wenn der Eintrag wirklich fehlt; sonst
+/// stehen Grund und Schritt des Speichers (GitHub #334).
+fn credentials_missing(key_ref: &KeyRef, found: &Diagnostic) -> Diagnostic {
+    let code = if found.code == LLM_009 {
+        PROXY_017
+    } else {
+        found.code
+    };
+    let builder = Diagnostic::builder(code, Severity::Warning);
+    if humanitl_config::secret::asks_to_store_again(found) {
+        return builder
+            .why(format!(
+                "egress.proxy_auth_ref names the credentials {key_ref}, and the keyring does not \
+                 hand them out; every connection through the decision proxy fails, and nothing \
+                 goes out directly, until they are stored again and the background service \
+                 restarted"
+            ))
+            .fix(FixAction::CopyCommand(
+                "humanitl egress auth set".to_owned(),
+            ))
+            .build();
+    }
+    builder
         .why(format!(
-            "egress.proxy_auth_ref names the credentials {key_ref}, and the keyring does not hand \
-             them out; the decision proxy will answer 407 until they are stored again"
+            "egress.proxy_auth_ref names the credentials {key_ref}, and the store does not hand \
+             them out ({}); every connection through the decision proxy fails, and nothing goes \
+             out directly, until they can be read and the background service restarted",
+            found.why
         ))
-        .fix(FixAction::CopyCommand(
-            "humanitl egress auth set".to_owned(),
-        ))
+        .maybe_fix(found.fix.clone())
         .build()
 }
 
@@ -349,6 +380,108 @@ mod tests {
         assert!(!removed.auth_set);
         assert!(removed.auth_ref.is_empty());
         assert!(!keys.file_path("egress-proxy").exists());
+    }
+
+    /// Nach dem Entfernen aus der Datei nennt die Antwort den früheren
+    /// Eintrag, der im gesperrten Schlüsselbund bleibt (GitHub #334).
+    ///
+    /// Mutationsbeweis: `RemoveAuth` ohne `clear_leftover` sagt nichts.
+    #[test]
+    fn removed_credentials_name_an_entry_left_in_a_locked_keyring() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let script = dir.path().join("secret-tool-locked");
+        crate::test_support::write_executable(
+            &script,
+            "#!/bin/sh\ncase \"$1\" in\n  search) printf '[/1]\\nlabel = x\\n'; \
+             echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+             *) exit 1 ;;\nesac\n",
+        );
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(
+            humanitl_config::system_tool::SystemTool::stand_in(script),
+        ));
+        std::fs::create_dir_all(paths.config_path().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            "[egress]\nproxy_auth_ref = \"file:egress-proxy\"\n",
+        )
+        .unwrap();
+        let removed = answer(
+            &paths,
+            &keys,
+            &v1::EgressRoute::default(),
+            Some(v1::egress_request::Op::RemoveAuth(
+                v1::egress_request::RemoveAuth {},
+            )),
+        )
+        .unwrap();
+        assert!(!removed.auth_set, "{removed:?}");
+        let left = removed.diagnostics.first().expect("the entry is named");
+        assert_eq!(left.code, CONFIG_026.as_str());
+        assert!(left.why.contains("humanitl/egress-proxy"), "{}", left.why);
+    }
+
+    /// Zugangsdaten hinter einem gesperrten Schlüsselbund fehlen nicht: Der
+    /// Stand sagt `auth_set` mit `CONFIG_026`, nennt den Grund und den Schritt des Speichers, nie
+    /// `humanitl egress auth set` und nie eine Antwort 407, die der Daemon
+    /// dann gar nicht sendet (GitHub #334). Fehlt der Eintrag wirklich, rät
+    /// er, ihn abzulegen.
+    ///
+    /// Mutationsbeweis: `credentials_missing` ohne die Frage
+    /// `asks_to_store_again` lässt den gesperrten Fall fallen; `auth_set =
+    /// false` für jeden Fehler ebenso.
+    #[test]
+    fn locked_credentials_are_not_missing_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        std::fs::create_dir_all(paths.config_path().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.config_path(),
+            "[egress]\nproxy = \"http://127.0.0.1:8080\"\n\
+             proxy_auth_ref = \"secret-service:humanitl/egress-proxy\"\n",
+        )
+        .unwrap();
+        let script = dir.path().join("secret-tool-locked");
+        crate::test_support::write_executable(
+            &script,
+            "#!/bin/sh\ncase \"$1\" in\n  search) printf '[/1]\\nlabel = x\\n'; \
+             echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+             *) exit 1 ;;\nesac\n",
+        );
+        let locked = KeyStore::for_paths(&paths).with_secret_tool(Some(
+            humanitl_config::system_tool::SystemTool::stand_in(script),
+        ));
+        let locked = super::status(&paths, &locked, &v1::EgressRoute::default(), Vec::new());
+        assert!(locked.auth_set, "stored, only not readable: {locked:?}");
+        let found = locked.diagnostics.first().expect("named");
+        assert_eq!(found.code, CONFIG_026.as_str());
+        assert!(found.why.contains("is locked"), "{}", found.why);
+        assert!(!found.why.contains("407"), "{}", found.why);
+        assert!(!found.why.contains("stored again"), "{}", found.why);
+        assert!(
+            !format!("{:?}", found.fix).contains("egress auth set"),
+            "{:?}",
+            found.fix
+        );
+
+        let script = dir.path().join("secret-tool-empty");
+        crate::test_support::write_executable(
+            &script,
+            "#!/bin/sh\n[ \"$1\" = search ] || exit 1\n",
+        );
+        let empty = KeyStore::for_paths(&paths).with_secret_tool(Some(
+            humanitl_config::system_tool::SystemTool::stand_in(script),
+        ));
+        let empty = super::status(&paths, &empty, &v1::EgressRoute::default(), Vec::new());
+        assert!(!empty.auth_set);
+        let found = empty.diagnostics.first().expect("named");
+        assert_eq!(found.code, PROXY_017.as_str());
+        assert!(found.why.contains("stored again"), "{}", found.why);
+        assert!(
+            format!("{:?}", found.fix).contains("egress auth set"),
+            "{:?}",
+            found.fix
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 ---
 source: SECURITY.md
-source-sha256: b8a4c8b480e3b8e22d328230367bf0100205c70d667f33af7f5fe11e83e74b41
+source-sha256: 09b2268687faee4eab36048f5a0f93612367f526067cb19e8d72b6b53e8fbd4c
 lang: de
 ---
 # Sicherheit
@@ -1190,9 +1190,14 @@ damit jeder, der die Inferenz sperrt, weiß, was sonst hinausgeht:
 angesprochen mit `secret-tool` aus `libsecret-tools`, unter den Attributen `service=humanitl` und
 `account=llm`. Der Schlüssel reist über `stdin` hinein und über `stdout` hinaus, nie auf der
 Kommandozeile von `secret-tool`. Antwortet der Secret Service nicht (kein `secret-tool`, kein
-Session-Bus, ein Fehler oder 20 Sekunden ohne Antwort), liegt er in
+Session-Bus, ein Fehler oder keine Antwort in der Frist), liegt er in
 `$XDG_DATA_HOME/humanitl/keys/llm.key` mit `0600` in einem Verzeichnis mit `0700`; das meldet
-`CONFIG_019`, und das Formular sagt, welcher der beiden Fälle gilt. Die Datei wird nur gelesen,
+`CONFIG_019`, bei gesperrtem Schlüsselbund `CONFIG_028` und ohne Anmelde-Schlüsselbund `CONFIG_029`,
+und das Formular sagt, welcher der beiden Fälle gilt. Wer einen Schlüssel ablegt oder entfernt, hat
+zwei Minuten für das Passwortfenster eines gesperrten Schlüsselbunds; jeder andere Aufruf bekommt
+20 Sekunden. Ein Stand oder eine Prüfung der Verbindung öffnet kein Fenster: Sie melden einen gesperrten
+Schlüsselbund als `CONFIG_026` und einen, der nicht rechtzeitig antwortet, als `CONFIG_030`, nie als
+fehlenden Schlüssel. Die Datei wird nur gelesen,
 wenn sie diesem Konto gehört, kein Symlink ist und für niemanden sonst lesbar ist (sonst
 `LLM_009`). `config.toml` enthält nie den Schlüssel, nur seinen Verweis `llm.api_key_ref`
 (`secret-service:humanitl/llm`, `keychain:humanitl/llm` oder `file:llm`). Gesetzt wird er über den RPC `LlmKey`, aus dem
@@ -1207,7 +1212,7 @@ crossterm.
 
 *Unter macOS (HUM-349).* Der Schlüsselbund ist der Anmelde-Schlüsselbund (das Keychain),
 angesprochen mit dem Systemwerkzeug `/usr/bin/security`, mit demselben Dienst `humanitl` und dem
-Konto `llm`, dem Verweis `keychain:humanitl/llm` und denselben 20 Sekunden. Eine Client-Bibliothek
+Konto `llm`, dem Verweis `keychain:humanitl/llm` und denselben Fristen; ein gesperrtes Keychain ist `CONFIG_026`. Eine Client-Bibliothek
 gibt es nicht: Die App ist nur ad-hoc signiert, ein Eintrag, dessen Zugriffsliste unserem Programm
 vertraute, fragte also nach jedem Update. Ein von `security` angelegter Eintrag vertraut diesem von
 Apple signierten Werkzeug, und nur ihm; kein `-A`, kein `-T`. Der Schlüssel geht über `stdin` an

@@ -17,6 +17,8 @@ import '../../../core/domain/domain.dart';
 import '../../../core/ipc/client_providers.dart';
 import '../../../core/ipc/config_providers.dart';
 import '../../../core/ipc/daemon_client.dart';
+import '../../../core/ui/key_store_notes.dart';
+import '../../../core/ui/keyring_window_hint.dart';
 import '../../../core/ui/path_dialog/path_chooser.dart';
 import '../../../core/ui/ui.dart';
 import '../../../core/ui/untranslated_wording.dart';
@@ -227,7 +229,12 @@ class EgressAuthRow extends ConsumerStatefulWidget {
 class _EgressAuthRowState extends ConsumerState<EgressAuthRow> {
   final TextEditingController _secret = TextEditingController();
   bool _busy = false;
+
   Diagnostic? _refusal;
+
+  /// What the last answer said about the credentials, such as that they lie
+  /// in a file because the system keyring did not take them.
+  List<Diagnostic> _notes = const <Diagnostic>[];
 
   @override
   void dispose() {
@@ -240,10 +247,15 @@ class _EgressAuthRowState extends ConsumerState<EgressAuthRow> {
     setState(() {
       _busy = true;
       _refusal = null;
+      _notes = const <Diagnostic>[];
     });
     Diagnostic? refusal;
+    List<Diagnostic> notes = const <Diagnostic>[];
     try {
-      await ref.read(daemonClientProvider).egress(op, credentials: credentials);
+      final EgressStatus answer = await ref
+          .read(daemonClientProvider)
+          .egress(op, credentials: credentials);
+      notes = answer.diagnostics;
       ref.invalidate(egressStatusProvider);
     } on DaemonException catch (error) {
       refusal = error.diagnostic;
@@ -255,6 +267,7 @@ class _EgressAuthRowState extends ConsumerState<EgressAuthRow> {
       setState(() {
         _busy = false;
         _refusal = refusal;
+        _notes = notes;
       });
     }
   }
@@ -265,6 +278,14 @@ class _EgressAuthRowState extends ConsumerState<EgressAuthRow> {
     final AppLocalizations l10n = context.l10n;
     final EgressStatus? status = ref.watch(egressStatusProvider).value;
     final bool stored = status?.authSet ?? false;
+    // Der Verweis allein lässt sich auch dann entfernen, wenn der Speicher
+    // gerade nichts zu ihm sagt.
+    final bool removable = stored || (status?.authRef.isNotEmpty ?? false);
+    final List<Diagnostic> found = <Diagnostic>[
+      ..._notes,
+      for (final Diagnostic said in status?.diagnostics ?? const <Diagnostic>[])
+        if (!_notes.any((Diagnostic note) => note.code == said.code)) said,
+    ];
     return SettingRow(
       key: const Key('settings-egress-auth-row'),
       settingId: FormKeys.egressProxyAuthRef,
@@ -282,9 +303,7 @@ class _EgressAuthRowState extends ConsumerState<EgressAuthRow> {
             SizedBox(width: tokens.spacing.x1),
             Flexible(
               child: Text(
-                stored
-                    ? l10n.settingsEgressAuthStored
-                    : l10n.settingsEgressAuthNone,
+                _authState(l10n, status),
                 key: const Key('settings-egress-auth-state'),
                 style: tokens.typography.ui12.tinted(
                   stored ? tokens.colors.fg0 : tokens.colors.fg1,
@@ -304,13 +323,20 @@ class _EgressAuthRowState extends ConsumerState<EgressAuthRow> {
             hint: l10n.settingsEgressAuthHint,
             enabled: !_busy,
           ),
+          // Storing and removing alike: the keyring may ask in a window
+          // (GitHub #334).
+          if (_busy) ...<Widget>[
+            SizedBox(height: tokens.spacing.x1),
+            const KeyringWindowHint(),
+          ],
+          KeyStoreNotes(notes: found, keyName: 'settings-egress-auth-note'),
           SizedBox(height: tokens.spacing.x2),
           Wrap(
             alignment: WrapAlignment.end,
             spacing: tokens.spacing.x2,
             runSpacing: tokens.spacing.x2,
             children: <Widget>[
-              if (stored)
+              if (removable)
                 HButton(
                   key: const Key('settings-egress-auth-remove'),
                   variant: HButtonVariant.ghost,
@@ -332,6 +358,25 @@ class _EgressAuthRowState extends ConsumerState<EgressAuthRow> {
       ),
     );
   }
+}
+
+/// Where the credentials lie, never the credentials.
+String _authState(AppLocalizations l10n, EgressStatus? status) {
+  if (status == null) {
+    return l10n.settingsEgressAuthNone;
+  }
+  if (status.keyringSilent) {
+    return l10n.settingsKeyKeyringSilent;
+  }
+  if (!status.authSet) {
+    return l10n.settingsEgressAuthNone;
+  }
+  if (status.keyringLocked) {
+    return l10n.settingsKeyStoredLocked;
+  }
+  return status.authInFile
+      ? l10n.settingsEgressAuthStoredFile
+      : l10n.settingsEgressAuthStored;
 }
 
 /// "Check connection": a tunnel through `egress.proxy` to the daemon's fixed

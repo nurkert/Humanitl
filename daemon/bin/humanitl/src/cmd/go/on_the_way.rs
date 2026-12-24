@@ -339,7 +339,7 @@ async fn sign_in(
     flow: v1::AgentLoginFlow,
 ) -> Result<Option<u8>, Diagnostic> {
     if flow == v1::AgentLoginFlow::ApiKey {
-        return store_key(client, agent).await;
+        return store_key(ctx, client, agent).await;
     }
     match crate::cmd::agents::login_attended(ctx, agent).await {
         Ok(EXIT_OK) => setup::signed_in_now(client, agent).await.map(|()| None),
@@ -352,7 +352,14 @@ async fn sign_in(
 /// Liest den Zugangsschlüssel verdeckt und speichert ihn über `LlmKey` mit
 /// `agent`, wie `humanitl agents key set`. Der Schlüssel erscheint nie im
 /// Terminal und steht nur in einem Puffer, der beim Verwerfen genullt wird.
-async fn store_key(client: &mut Client, agent: &str) -> Result<Option<u8>, Diagnostic> {
+///
+/// Was der Dienst dazu sagt, etwa dass der Schlüssel in einer Datei statt im
+/// Schlüsselbund liegt, steht danach im Terminal (GitHub #334).
+async fn store_key(
+    ctx: &Context,
+    client: &mut Client,
+    agent: &str,
+) -> Result<Option<u8>, Diagnostic> {
     let Some(typed) =
         crate::cmd::llm::read_key_interruptible(&crate::cmd::agents::AGENT_KEY).await?
     else {
@@ -370,11 +377,22 @@ async fn store_key(client: &mut Client, agent: &str) -> Result<Option<u8>, Diagn
             ))
             .build());
     }
+    crate::cmd::llm::keyring_may_ask(ctx);
     let stored = crate::cmd::agents::store_agent_key(client, agent, std::mem::take(&mut *typed))
         .await
         .map_err(|failure| failure.diagnostic)?;
-    if stored.set {
-        return Ok(None);
+    for found in answered(&stored)? {
+        ctx.render
+            .note(crate::render::diagnostic_block(&found).trim_end());
+    }
+    Ok(None)
+}
+
+/// Was die Antwort auf das Ablegen dazu sagt, oder der Grund, aus dem kein
+/// Schlüssel liegt.
+fn answered(stored: &v1::LlmKeyStatus) -> Result<Vec<Diagnostic>, Diagnostic> {
+    if crate::tui::keyring::stored_now(stored) {
+        return Ok(stored.diagnostics.iter().filter_map(from_proto).collect());
     }
     Err(stored
         .diagnostics
@@ -427,6 +445,29 @@ mod tests {
             }),
             ..v1::OnboardingStatus::default()
         }
+    }
+
+    /// Schwieg der Schlüsselbund erst beim Nachlesen, ist der Schlüssel
+    /// abgelegt, und der Befund steht als Hinweis da (GitHub #334).
+    ///
+    /// Mutationsbeweis: `stored_now` nur mit `set` macht daraus einen Fehler.
+    #[test]
+    fn a_keyring_silent_after_the_store_is_no_failure() {
+        let answer = |code: &str| v1::LlmKeyStatus {
+            key_ref: "secret-service:humanitl/llm".to_owned(),
+            diagnostics: vec![v1::Diagnostic {
+                code: code.to_owned(),
+                severity: v1::Severity::Error as i32,
+                why: "said".to_owned(),
+                ..v1::Diagnostic::default()
+            }],
+            ..v1::LlmKeyStatus::default()
+        };
+        let notes = answered(&answer("CONFIG_030")).expect("stored");
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].code, codes::CONFIG_030);
+        let refused = answered(&answer("CONFIG_020")).unwrap_err();
+        assert_eq!(refused.code, codes::CONFIG_020);
     }
 
     fn sources(source: &str) -> BTreeMap<String, String> {

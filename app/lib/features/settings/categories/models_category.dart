@@ -29,6 +29,7 @@ import '../../../core/ipc/config_providers.dart';
 import '../../../core/shortcuts/intents.dart';
 import '../../../core/shortcuts/shortcut_catalog.dart';
 import '../../../core/ui/cloud_inference_tag.dart';
+import '../../../core/ui/key_store_notes.dart';
 import '../../../core/ui/ui.dart';
 import '../../../l10n/l10n.dart';
 import '../registry/setting_entry.dart';
@@ -386,6 +387,16 @@ class _ModelsCategoryState extends ConsumerState<ModelsCategory> {
                           if (ref.watch(plannedCloudInferenceProvider).value
                               case final CloudInference cloud) ...<Widget>[
                             CloudInferenceNote(cloud: cloud),
+                            SizedBox(height: tokens.spacing.x3),
+                          ],
+                          // Was der Hintergrunddienst zur letzten Änderung
+                          // sagt, etwa ein Eintrag, der nach dem Entfernen
+                          // im Schlüsselbund bleibt (GitHub #334).
+                          if (list.diagnostics.isNotEmpty) ...<Widget>[
+                            KeyStoreNotes(
+                              notes: list.diagnostics,
+                              keyName: 'settings-servers-note',
+                            ),
                             SizedBox(height: tokens.spacing.x3),
                           ],
                           if (shown == null)

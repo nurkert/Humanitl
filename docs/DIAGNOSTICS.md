@@ -16,7 +16,7 @@ Entfernen eines Codes.
 |---|---|---|---|---|
 | `daemon` | `DAEMON` | 001 | 019 | 001-004 Start, Erreichbarkeit, Version des Hintergrunddienstes, 005-008 die Nutzer-Unit von `daemon install` (HUM-044), 009 Abschied (HUM-142), 010 Nutzersitzung, 011 Binaries aus dem `AppImage`, 012 `journalctl` (HUM-070), 013 der von systemd übergebene Socket (HUM-053), 014 `daemon uninstall` (HUM-077) |
 | `ipc` | `IPC` | 001 | 009 | gRPC-Schnittstelle, Token, Aufrufe gegen den Zustand |
-| `config` | `CONFIG` | 001 | 029 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550) |
+| `config` | `CONFIG` | 001 | 039 | 001-006 Datei, Schlüssel, Wertebereiche, 007-009 Profile (HUM-066), 010-012 Test-Wurzel und ihr Flag (HUM-087), 013 der Projektordner der Einrichtung (HUM-044), 017-018 Editor und Gruppenschlüssel (HUM-070), 019-020 der Zugangsschlüssel des Modells (HUM-140, Bereich dafür bis 029 erweitert), 021 die gespeicherten Modellserver (HUM-289), 022 der Server des Projekts (HUM-405), 023 ein entfallener Wert einer Einstellung (HUM-464), 024 die Wahl für dieses Projekt (HUM-532), 025 die Datenorte für `uninstall.sh` (HUM-550), 026-030 der Zustand des Schlüsselbunds (GitHub #334, Bereich dafür bis 039 erweitert) |
 | `sandbox` | `SANDBOX` | 001 | 069 | 001-006 Launcher und Profil, 007 Bridge-Richtung, 010-012 Start-Fehler, 019 verweigerte Versuche ungemeldet (HUM-138), 020-025 /work-Härtung (HUM-043), 030-032 Arbeitskopie (HUM-350), 033 Vorgabe fällt auf direkt zurück (HUM-357), 034-036 und 048 Wahl des Backends, Untergrenze der Isolation und Zulassung (HUM-431), 037-040, 043 und 044 entfallen mit dem Podman-Backend (GitHub #297), 041 Sandbox einer früheren Session, 042 und 049 Einhängungen (HUM-437), 045-047 die Stufe „Eigener Kernel“ (HUM-464), 050 Dienstverwalter des Nutzers (HUM-434), 051 beschreibbare Erweiterung unter der Stufe „Eigener Kernel“ (HUM-466), 053 Start ohne Projektordner (HUM-532), 054 Aufräumplan in Gebrauch oder veraltet (HUM-533), 055 stummes vsock-Gerät der Stufe „Eigener Kernel“ (HUM-486), 056 Stufe der ersten Einrichtung startet hier nicht (GitHub #231), 057 entfallene Isolationsstufe (GitHub #297), 058 Sperre durch AppArmor (GitHub #343), 059 Verweis am Ziel einer Einhängung und 060 gescheiterter Startversuch der ersten Einrichtung (GitHub #346, Bereich dafür bis 069 erweitert) |
 | `proxy` | `PROXY` | 001 | 019 | Anfragen, Caps, Protokoll, 010-011 Grenzen der Verbindung (HUM-120), 012-019 Entscheidungs-Proxy hinter Humanitl (HUM-511) |
 | `tls` | `TLS` | 001 | 009 | CA, Zertifikate, Handschlag |
@@ -366,7 +366,7 @@ Access key not in the system keyring
 
 #### CONFIG_020
 
-Access key not stored
+Access key not changed
 
 **Auslöser.** `LlmKey(Set)` oder `LlmKey(Clear)` bekommt einen Schlüssel, der keiner ist (leer, kürzer als 16 Zeichen, länger als 4096 Bytes, mit Leerraum), eine Anfrage ohne Operation, oder weder Schlüsselbund noch Datei lassen sich schreiben oder löschen.
 
@@ -411,6 +411,46 @@ Data location not printable
 **Auslöser.** A data location comes from `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or `HOME`, and one of them holds a line break or another control character. `humanitl config paths` prints one location per line, and `uninstall.sh --purge` deletes exactly the locations it reads there; such a path would split into rows that name other directories. Nothing was printed.
 
 **Fix.** Set the variable the sentence names to a path without control characters, then run the command again. No fix action: the right path is known only to the person.
+
+#### CONFIG_026
+
+System keyring locked
+
+**Auslöser.** The system keyring (Secret Service) answers, and its login keyring is locked and was not unlocked: `secret-tool lookup` ends without the entry, and `secret-tool search` without `--unlock` names the entry and says that it cannot get the secret of a locked object; storing ends with "Cannot create an item in a locked collection"; `secret-tool clear` ends with 1 and leaves the entry. On a desktop with a password window (`gcr-prompter`) the keyring asks there instead; a window that nobody answers is `CONFIG_030`. A status, a probe and `humanitl doctor` never open the window: they ask `secret-tool search` first and report the locked entry. On macOS `/usr/bin/security` ends with 36 ("User interaction is not allowed") when the login Keychain is locked and no window may ask. Under this code the keyring took nothing in: a session reads no key, the key of the encrypted credential files stays where it is and nothing is changed; after removing a key from the file, an earlier entry that stays in the locked keyring is named as a warning.
+
+**Fix.** `CopyCommand` with the program that unlocks the keyring on this desktop, only when it is in the search path: `kwalletmanager6` or `kwalletmanager5` on KDE, otherwise `seahorse`. Without one, the sentence says to unlock the keyring with the keyring program of the desktop. On macOS `security unlock-keychain`. For an earlier entry that stays, `secret-tool clear service humanitl account NAME`. Never `humanitl llm key set`: the entry is still there.
+
+#### CONFIG_027
+
+System keyring without a login keyring
+
+**Auslöser.** The system keyring (Secret Service) answers, and storing ends with the path /org/freedesktop/secrets/collection/login, in English "Object does not exist at path" and in the language of gnome-keyring on other systems: there is no login keyring, and gnome-keyring could not show the window in which a person chooses the password of a new one. Under this code the keyring took nothing in: switching on the encryption of the credential files of the isolated installation refuses, and the files stay as they are. An access key goes to a file instead and says so with `CONFIG_029`.
+
+**Fix.** None as an action: the sentence names the step. Create the login keyring with the keyring program of the desktop (on a desktop with a password window, the next attempt opens the window for a new one), or leave the encryption of the credential files off.
+
+#### CONFIG_028
+
+System keyring locked, key stored in a file
+
+**Auslöser.** Storing an access key or the token of a sign-in found the system keyring locked, or the keyring asked for its password in a window that nobody answered within 120 s. The key is stored in the fallback file of this account instead (`$XDG_DATA_HOME/humanitl/keys/NAME.key`, mode 0600), and the sentence names the file. An earlier entry of the same name that stays in the locked keyring is named too; it is no longer used.
+
+**Fix.** `CopyCommand` with the program that unlocks the keyring on this desktop, only when it is in the search path (`kwalletmanager6`, `kwalletmanager5` on KDE, otherwise `seahorse`). Storing the key again after unlocking moves it into the keyring and removes the file.
+
+#### CONFIG_029
+
+No login keyring, key stored in a file
+
+**Auslöser.** Storing an access key or the token of a sign-in found no login keyring in the system keyring, and no window could ask for the password of a new one. The key is stored in the fallback file of this account instead (`$XDG_DATA_HOME/humanitl/keys/NAME.key`, mode 0600), and the sentence names the file.
+
+**Fix.** None as an action. Once the desktop has a login keyring, storing the key again moves it there and removes the file.
+
+#### CONFIG_030
+
+System keyring did not answer in time
+
+**Auslöser.** A call to the system keyring (Secret Service) ran into its time limit. Most likely the keyring asked for a password in a window that nobody answered, to unlock it or to create its login keyring; the session bus or the keyring may also not run. Where a person stores or removes something (an access key, the token of a sign-in, switching on the encryption of the credential files) Humanitl waits up to 120 s for that window, elsewhere 20 s. Whether an entry lies there is not known under this code: nothing was read, the keyring took nothing in, and nothing was changed. An access key that could not be stored goes to a file instead and says so with `CONFIG_028`. As a warning after a removal, it says that an entry which is no longer used may still lie there.
+
+**Fix.** After a removal, `CopyCommand` with `secret-tool clear service humanitl account NAME`. Otherwise none as an action: answer the window at the next try, otherwise check that the session bus and the keyring run. Never `humanitl llm key set`: nobody knows that the entry is missing.
 
 ### Bereich `sandbox`
 
@@ -1066,7 +1106,7 @@ Access key not available
 
 **Auslöser.** `llm.api_key_ref` ist gesetzt, aber der Schlüsselbund oder die Datei unter `$XDG_DATA_HOME/humanitl/keys` liefert keinen Schlüssel dazu.
 
-**Fix.** `CopyCommand`: `humanitl llm key set` hinterlegt ihn neu; bei offenen Rechten der Datei ein `chmod 600`.
+**Fix.** `CopyCommand`: `humanitl llm key set` hinterlegt ihn neu, wenn der Speicher sagt, dass es ihn nicht gibt oder er nicht taugt; bei offenen Rechten der Datei ein `chmod 600`. Antwortet der Speicher mit einem anderen Fehler, keine.
 
 #### LLM_010
 

@@ -408,6 +408,7 @@ pub fn commit(screen: &mut SettingsScreen, target: Target, mut text: zeroize::Ze
                 return;
             }
             let row = key_row(screen);
+            screen.note(row, crate::tui::keyring::keyring_window_hint());
             screen.send(
                 Some(row),
                 Request::LlmKey(v1::LlmKeyRequest {
@@ -421,6 +422,7 @@ pub fn commit(screen: &mut SettingsScreen, target: Target, mut text: zeroize::Ze
         }
         Target::RemoveLlmKey(server) => {
             let row = key_row(screen);
+            screen.note(row, crate::tui::keyring::keyring_window_hint());
             screen.send(
                 Some(row),
                 Request::LlmKey(v1::LlmKeyRequest {
@@ -434,6 +436,7 @@ pub fn commit(screen: &mut SettingsScreen, target: Target, mut text: zeroize::Ze
             if text.is_empty() {
                 return;
             }
+            screen.note(PROXY_AUTH, crate::tui::keyring::keyring_window_hint());
             screen.send(
                 Some(PROXY_AUTH),
                 Request::Egress(v1::EgressRequest {
@@ -443,14 +446,17 @@ pub fn commit(screen: &mut SettingsScreen, target: Target, mut text: zeroize::Ze
                 }),
             );
         }
-        Target::RemoveEgressAuth => screen.send(
-            Some(PROXY_AUTH),
-            Request::Egress(v1::EgressRequest {
-                op: Some(egress_request::Op::RemoveAuth(
-                    egress_request::RemoveAuth {},
-                )),
-            }),
-        ),
+        Target::RemoveEgressAuth => {
+            screen.note(PROXY_AUTH, crate::tui::keyring::keyring_window_hint());
+            screen.send(
+                Some(PROXY_AUTH),
+                Request::Egress(v1::EgressRequest {
+                    op: Some(egress_request::Op::RemoveAuth(
+                        egress_request::RemoveAuth {},
+                    )),
+                }),
+            );
+        }
         Target::Restart => screen.exit = Some(Exit::Restart),
         other => super::panels::commit(screen, other, moved(&mut text)),
     }

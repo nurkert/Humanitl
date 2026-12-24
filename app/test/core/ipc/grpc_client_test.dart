@@ -62,7 +62,100 @@ class StartThenExit extends pbgrpc.HumanitlServiceBase {
       throw UnimplementedError('${invocation.memberName}');
 }
 
+/// Ein Daemon, der sich merkt, wie lange ein Aufruf auf ihn wartet.
+class KeyringDeadlines extends pbgrpc.HumanitlServiceBase {
+  /// Die Frist des letzten Aufrufs.
+  Duration left = Duration.zero;
+
+  void _note(ServiceCall call) =>
+      left = call.deadline!.difference(DateTime.now());
+
+  @override
+  Future<pb.LlmKeyStatus> llmKey(
+    ServiceCall call,
+    pb.LlmKeyRequest request,
+  ) async {
+    _note(call);
+    return pb.LlmKeyStatus();
+  }
+
+  @override
+  Future<pb.LlmServerList> llmServers(
+    ServiceCall call,
+    pb.LlmServersRequest request,
+  ) async {
+    _note(call);
+    return pb.LlmServerList();
+  }
+
+  @override
+  Future<pb.EgressStatus> egress(
+    ServiceCall call,
+    pb.EgressRequest request,
+  ) async {
+    _note(call);
+    return pb.EgressStatus();
+  }
+
+  // Die übrigen Methoden der Schnittstelle ruft dieser Test nie.
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 void main() {
+  // GitHub #334: Der Daemon wartet beim Ablegen und beim Entfernen bis zu
+  // 120 s auf das Fenster des Schlüsselbunds und bis zu 20 s auf die Suche
+  // danach. Mutationsbeweis: eines davon ohne `keyringCallTimeout` gibt nach
+  // 5 s auf.
+  test(
+    'a call that waits for the keyring waits longer than the daemon',
+    () async {
+      final Directory dir = Directory.systemTemp.createTempSync('hum334-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      Process.runSync('chmod', <String>['700', dir.path]);
+      final String socketPath = '${dir.path}/daemon.sock';
+      final File token = File('${dir.path}/token')
+        ..writeAsStringSync('secret\n');
+      Process.runSync('chmod', <String>['600', token.path]);
+      final KeyringDeadlines daemon = KeyringDeadlines();
+      final Server server = Server.create(services: <Service>[daemon]);
+      await server.serve(
+        address: InternetAddress(socketPath, type: InternetAddressType.unix),
+        port: 0,
+      );
+      addTearDown(server.shutdown);
+      final GrpcDaemonClient client = GrpcDaemonClient(
+        socketPath: socketPath,
+        tokenPath: token.path,
+      );
+      addTearDown(client.close);
+      final Map<String, Future<Object> Function()> waits =
+          <String, Future<Object> Function()>{
+            'setLlmKey': () => client.setLlmKey('k'),
+            'clearLlmKey': client.clearLlmKey,
+            'setAgentKey': () => client.setAgentKey('claude', 'k'),
+            'clearAgentKey': () => client.clearAgentKey('claude'),
+            'removeLlmServer': () =>
+                client.removeLlmServer('a', deleteKey: true),
+            'setAuth': () =>
+                client.egress(EgressOp.setAuth, credentials: 'a:b'),
+            'removeAuth': () => client.egress(EgressOp.removeAuth),
+          };
+      for (final MapEntry<String, Future<Object> Function()> call
+          in waits.entries) {
+        await call.value();
+        expect(
+          daemon.left,
+          greaterThan(const Duration(seconds: 140)),
+          reason: call.key,
+        );
+      }
+      await client.llmKeyStatus();
+      expect(daemon.left, lessThan(const Duration(seconds: 10)));
+    },
+  );
+
   // Der Daemon schickt nach dem Ende des Agenten kein `Status` mehr; ohne
   // das `Exit` bliebe der Schnappschuss bei „der Agent läuft", und die leere
   // Warteschlange sagte weiter, er arbeite (HUM-306).

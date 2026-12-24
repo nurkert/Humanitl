@@ -106,6 +106,17 @@ class GrpcDaemonClient implements DaemonClient {
   /// ended in "Background service not reachable" (GitHub #274).
   static const Duration onboardingCallTimeout = Duration(seconds: 30);
 
+  /// Deadline of a call that stores something in the system keyring or
+  /// removes it there: an access key, or switching on the encryption of the
+  /// credential files.
+  ///
+  /// A locked keyring asks for its password in a window, and the daemon
+  /// waits up to 120 s for the person there (`PERSON_TIMEOUT` in
+  /// `humanitl_config::secret`, GitHub #334) and up to 20 s for the search
+  /// after it (`TOOL_TIMEOUT`). This deadline lies above both so that it only
+  /// bites when the daemon itself stops answering.
+  static const Duration keyringCallTimeout = Duration(seconds: 150);
+
   /// True when the app expects `humanitld --fake` on the socket.
   final bool fake;
 
@@ -575,6 +586,7 @@ class GrpcDaemonClient implements DaemonClient {
     pb.LlmKeyRequest()
       ..set = (pb.LlmKeyRequest_Set()..key = key)
       ..server = server ?? '',
+    timeout: keyringCallTimeout,
   );
 
   @override
@@ -582,6 +594,7 @@ class GrpcDaemonClient implements DaemonClient {
     pb.LlmKeyRequest()
       ..remove = pb.LlmKeyRequest_Remove()
       ..server = server ?? '',
+    timeout: keyringCallTimeout,
   );
 
   @override
@@ -589,6 +602,7 @@ class GrpcDaemonClient implements DaemonClient {
     pb.LlmKeyRequest()
       ..set = (pb.LlmKeyRequest_Set()..key = key)
       ..agent = agent,
+    timeout: keyringCallTimeout,
   );
 
   @override
@@ -596,6 +610,7 @@ class GrpcDaemonClient implements DaemonClient {
     pb.LlmKeyRequest()
       ..remove = pb.LlmKeyRequest_Remove()
       ..agent = agent,
+    timeout: keyringCallTimeout,
   );
 
   @override
@@ -637,6 +652,7 @@ class GrpcDaemonClient implements DaemonClient {
         ..name = name
         ..deleteKey = deleteKey
         ..replacement = replacement ?? ''),
+    timeout: deleteKey ? keyringCallTimeout : null,
   );
 
   @override
@@ -691,9 +707,13 @@ class GrpcDaemonClient implements DaemonClient {
             ..server = server),
       );
 
-  Future<SavedServers> _llmServers(pb.LlmServersRequest request) async {
+  Future<SavedServers> _llmServers(
+    pb.LlmServersRequest request, {
+    Duration? timeout,
+  }) async {
     final pb.LlmServerList list = await _unary(
       (CallOptions options) => _stub.llmServers(request, options: options),
+      timeout: timeout,
     );
     return list.toDomain();
   }
@@ -730,6 +750,9 @@ class GrpcDaemonClient implements DaemonClient {
     }
     final pb.EgressStatus status = await _unary(
       (CallOptions options) => _stub.egress(request, options: options),
+      timeout: op == EgressOp.setAuth || op == EgressOp.removeAuth
+          ? keyringCallTimeout
+          : null,
     );
     return status.toDomain();
   }
@@ -738,6 +761,9 @@ class GrpcDaemonClient implements DaemonClient {
   Future<AgentsStatus> agents(AgentsOp op) async {
     final pb.AgentsStatus status = await _unary(
       (CallOptions options) => _stub.agents(op.toProto(), options: options),
+      timeout: op.kind == AgentsOpKind.setEncryption && op.enabled
+          ? keyringCallTimeout
+          : null,
     );
     return status.toDomain();
   }
@@ -780,9 +806,13 @@ class GrpcDaemonClient implements DaemonClient {
     }
   }
 
-  Future<LlmKeyStatus> _llmKey(pb.LlmKeyRequest request) async {
+  Future<LlmKeyStatus> _llmKey(
+    pb.LlmKeyRequest request, {
+    Duration? timeout,
+  }) async {
     final pb.LlmKeyStatus status = await _unary(
       (CallOptions options) => _stub.llmKey(request, options: options),
+      timeout: timeout,
     );
     return status.toDomain();
   }
@@ -1218,8 +1248,15 @@ class GrpcDaemonClient implements DaemonClient {
   @override
   Future<void> close() => _channel.shutdown();
 
-  Future<T> _unary<T>(Future<T> Function(CallOptions options) call) async {
-    final CallOptions options = await _options(timeout: callTimeout);
+  /// One unary call with [callTimeout], or with [timeout] when it is
+  /// longer.
+  Future<T> _unary<T>(
+    Future<T> Function(CallOptions options) call, {
+    Duration? timeout,
+  }) async {
+    final CallOptions options = await _options(
+      timeout: timeout != null && timeout > callTimeout ? timeout : callTimeout,
+    );
     try {
       return await call(options);
     } on GrpcError catch (error) {

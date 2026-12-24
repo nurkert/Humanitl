@@ -253,12 +253,14 @@ pub(crate) fn prepare_in(
 }
 
 /// What [`logout`] removed (GitHub #191).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LoggedOut {
     /// The token of a sign-in from the keyring, with its record.
     pub token: bool,
     /// Credential files of the depot.
     pub file: bool,
+    /// An earlier entry that stays in the keyring ([`sign_in::Forgotten`]).
+    pub leftover: Option<Diagnostic>,
 }
 
 /// Removes the stored sign-in of `agent` (GitHub #191): the token of a
@@ -275,7 +277,10 @@ pub fn logout(
     agent: &KnownAgent,
     store: &KeyStore,
 ) -> Result<LoggedOut, Diagnostic> {
-    let token = sign_in::forget(paths, store, agent.id)?;
+    let sign_in::Forgotten {
+        removed: token,
+        leftover,
+    } = sign_in::forget(paths, store, agent.id)?;
     let depot = Depot::of(paths, agent.id);
     let mut file = false;
     if depot.logged_in() {
@@ -296,7 +301,11 @@ pub fn logout(
             }
         }
     }
-    Ok(LoggedOut { token, file })
+    Ok(LoggedOut {
+        token,
+        file,
+        leftover,
+    })
 }
 
 fn logout_failed(agent: &KnownAgent, why: &str) -> Diagnostic {

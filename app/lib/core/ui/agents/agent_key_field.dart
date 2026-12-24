@@ -26,6 +26,8 @@ import '../../ipc/daemon_client.dart';
 import '../ui.dart';
 import 'agent_inset.dart';
 import '../../../l10n/l10n.dart';
+import '../key_store_notes.dart';
+import '../keyring_window_hint.dart';
 import '../secret_field.dart';
 
 /// The own key of [entry].
@@ -43,7 +45,12 @@ class AgentKeyField extends ConsumerStatefulWidget {
 class _AgentKeyFieldState extends ConsumerState<AgentKeyField> {
   final TextEditingController _key = TextEditingController();
   bool _busy = false;
+
   Diagnostic? _refusal;
+
+  /// What the last answer said about the key, such as that it lies in a
+  /// file because the system keyring did not take it (GitHub #334).
+  List<Diagnostic> _notes = const <Diagnostic>[];
 
   @override
   void initState() {
@@ -70,13 +77,15 @@ class _AgentKeyFieldState extends ConsumerState<AgentKeyField> {
     setState(() {
       _busy = true;
       _refusal = null;
+      _notes = const <Diagnostic>[];
     });
     try {
       final DaemonClient client = ref.read(daemonClientProvider);
-      if (remove) {
-        await client.clearAgentKey(agent);
-      } else {
-        await client.setAgentKey(agent, typed);
+      final LlmKeyStatus answer = remove
+          ? await client.clearAgentKey(agent)
+          : await client.setAgentKey(agent, typed);
+      if (mounted) {
+        setState(() => _notes = answer.diagnostics);
       }
       await ref.read(agentsProvider.notifier).refresh();
     } on DaemonException catch (error) {
@@ -161,6 +170,13 @@ class _AgentKeyFieldState extends ConsumerState<AgentKeyField> {
             ),
           ],
         ),
+        // Storing and removing alike: the keyring may ask in a window (GitHub
+        // #334).
+        if (_busy) ...<Widget>[
+          SizedBox(height: tokens.spacing.x1),
+          const KeyringWindowHint(),
+        ],
+        KeyStoreNotes(notes: _notes, keyName: 'agent-key-note-${entry.agent}'),
         SizedBox(height: tokens.spacing.x1),
         Text(
           l10n.agentKeyPrecedence(name),

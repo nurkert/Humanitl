@@ -58,7 +58,10 @@ use std::process::{Child, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use humanitl_core::diagnostics::codes::{CONFIG_019, CONFIG_020, LLM_009};
+use humanitl_core::diagnostics::DiagnosticCode;
+use humanitl_core::diagnostics::codes::{
+    CONFIG_019, CONFIG_020, CONFIG_026, CONFIG_027, CONFIG_028, CONFIG_029, CONFIG_030, LLM_009,
+};
 use humanitl_core::shell::shell_path;
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use zeroize::Zeroizing;
@@ -92,6 +95,11 @@ pub const KEYCHAIN_TOOL: &str = "/usr/bin/security";
 /// Der Fehlercode von `security`, wenn es keinen passenden Eintrag gibt
 /// (`errSecItemNotFound`, abgeschnitten auf ein Byte).
 const KEYCHAIN_NOT_FOUND: i32 = 44;
+
+/// Der Fehlercode von `security`, wenn der Schlüsselbund gesperrt ist und
+/// kein Fenster nach dem Passwort fragen darf (`errSecInteractionNotAllowed`,
+/// "User interaction is not allowed", abgeschnitten auf ein Byte).
+const KEYCHAIN_LOCKED: i32 = 36;
 
 /// Die längste Zeile in Bytes, die an `security -i` geht.
 ///
@@ -128,6 +136,14 @@ pub const MIN_KEY_CHARS: usize = 16;
 /// das darf dauern; ein Sitzungsbus, der nie antwortet, darf den Start einer
 /// Sitzung aber nicht für immer anhalten.
 pub const TOOL_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Die Frist, wo ein Mensch ausdrücklich etwas ablegt: einen Schlüssel, die
+/// Anmeldung eines Agenten, das Einschalten der Verschlüsselung (GitHub
+/// #334). Ein gesperrter Schlüsselbund fragt dann in einem Fenster nach
+/// seinem Passwort, und wer es dort tippt, braucht mehr als
+/// [`TOOL_TIMEOUT`]. Ein Stand, eine Probe oder der Doctor fragen nie so
+/// ([`KeyStore::lookup_without_window`]) und bleiben bei der kurzen Frist.
+pub const PERSON_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// So viele Zeichen der Fehlerausgabe des Werkzeugs stehen im Befund.
 const SHOWN_STDERR_CHARS: usize = 200;
@@ -458,7 +474,17 @@ pub struct KeyStore {
     /// Der Mensch sitzt an einem KDE-Desktop; dort heißt der Schlüsselbund
     /// `KWallet`.
     on_kde: bool,
+    /// Der Suchpfad für die Programme des Desktops, mit denen ein Mensch
+    /// einen gesperrten Schlüsselbund entsperrt ([`KeyStore::unlock_step`]).
+    /// Genannt wird nur ein Programm, das dort liegt (GitHub #334).
+    desktop_search: Option<String>,
     timeout: Duration,
+    /// Die Frist, wenn ein Mensch wartet ([`KeyStore::patient`]).
+    patience: Duration,
+    /// Ein Mensch wartet: Es gilt `patience` statt `timeout`.
+    waited_for: bool,
+    /// Kein Lesen öffnet ein Fenster ([`KeyStore::without_window`]).
+    quiet: bool,
     uid: u32,
 }
 
@@ -509,18 +535,33 @@ impl KeyStore {
                 .filter_map(|key| Some((*key, paths.env().non_empty(key)?.to_owned())))
                 .collect(),
             on_kde: is_kde(paths.env()),
+            desktop_search: search.map(str::to_owned),
             timeout: TOOL_TIMEOUT,
+            patience: PERSON_TIMEOUT,
+            waited_for: false,
+            quiet: false,
             uid: process_uid(),
         }
     }
 
     /// Derselbe Speicher mit diesem Programm für den Secret Service, oder
-    /// ohne Schlüsselbund (`None`), auf jedem System.
+    /// ohne Schlüsselbund (`None`), auf jedem System. Programme des Desktops
+    /// sucht er danach keine mehr ([`KeyStore::with_desktop_search`]): Neben
+    /// einer Attrappe nennte ein Befund sonst, was zufällig auf diesem Rechner
+    /// liegt.
     #[must_use]
     pub fn with_secret_tool(mut self, program: Option<SystemTool>) -> Self {
         self.system = StoreKind::SecretService;
         self.secret_tool = SecretTool::Fixed(program);
         self.keychain_tool = None;
+        self.desktop_search = None;
+        self
+    }
+
+    /// Derselbe Speicher, der die Programme des Desktops in `search` sucht.
+    #[must_use]
+    pub fn with_desktop_search(mut self, search: Option<String>) -> Self {
+        self.desktop_search = search;
         self
     }
 
@@ -534,11 +575,51 @@ impl KeyStore {
         self
     }
 
-    /// Derselbe Speicher mit einer anderen Frist für das Werkzeug.
+    /// Derselbe Speicher mit einer anderen Frist für das Werkzeug, auch dort,
+    /// wo ein Mensch wartet.
     #[must_use]
     pub const fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self.patience = timeout;
         self
+    }
+
+    /// Derselbe Speicher für einen Aufruf, auf den ein Mensch wartet: Das
+    /// Werkzeug bekommt [`PERSON_TIMEOUT`], damit er ein Fenster des
+    /// Schlüsselbunds beantworten kann. Ablegen ([`KeyStore::store_named`],
+    /// [`KeyStore::store_in_keyring`]) und Entfernen ([`KeyStore::clear`])
+    /// tun das von selbst. `secret-tool search` öffnet nie ein Fenster und
+    /// behält die kurze Frist.
+    #[must_use]
+    pub fn patient(&self) -> Self {
+        let mut store = self.clone();
+        store.waited_for = true;
+        store
+    }
+
+    /// Wie lange das Werkzeug für eine Antwort bekommt.
+    const fn limit(&self) -> Duration {
+        if self.waited_for {
+            self.patience
+        } else {
+            self.timeout
+        }
+    }
+
+    /// Derselbe Speicher, dessen [`KeyStore::lookup`] und
+    /// [`KeyStore::lookup_credentials`] nie ein Fenster des Schlüsselbunds
+    /// öffnen: Für einen Stand, eine Probe oder den Doctor, wo niemand auf ein
+    /// Passwortfenster wartet (GitHub #334). Zuerst fragt `secret-tool search`
+    /// ohne `--unlock`, das nie entsperrt; liegt der Eintrag hinter einem
+    /// gesperrten Schlüsselbund, endet es dort mit `CONFIG_026`, und ohne
+    /// Antwort in der Frist mit `CONFIG_030`. Sonst entsperrt `lookup` nichts
+    /// und fragt deshalb auch nicht.
+    #[must_use]
+    pub fn without_window(&self) -> Self {
+        let mut store = self.clone();
+        store.quiet = true;
+        store.waited_for = false;
+        store
     }
 
     /// Das Verzeichnis der Dateien des Rückfalls.
@@ -573,14 +654,70 @@ impl KeyStore {
     ///
     /// # Errors
     ///
-    /// Wie [`KeyStore::lookup`]; der Text nennt `llm.api_key_ref`, darum
-    /// ersetzt der Aufrufer ihn durch einen Befund, der den richtigen
-    /// Schlüssel nennt.
+    /// Wie [`KeyStore::lookup`]; der Schritt `humanitl llm key set` passt zu
+    /// Zugangsdaten nicht, darum ersetzt der Aufrufer ihn.
     pub fn lookup_credentials(&self, key_ref: &KeyRef) -> Result<ApiKey, Diagnostic> {
         self.lookup_as(key_ref, ApiKey::credentials)
     }
 
+    /// [`KeyStore::lookup`] eines Speichers [`KeyStore::without_window`].
+    ///
+    /// # Errors
+    ///
+    /// Wie [`KeyStore::lookup`].
+    pub fn lookup_without_window(&self, key_ref: &KeyRef) -> Result<ApiKey, Diagnostic> {
+        self.without_window().lookup(key_ref)
+    }
+
+    /// [`KeyStore::lookup_credentials`] eines Speichers
+    /// [`KeyStore::without_window`].
+    ///
+    /// # Errors
+    ///
+    /// Wie [`KeyStore::lookup_credentials`].
+    pub fn lookup_credentials_without_window(
+        &self,
+        key_ref: &KeyRef,
+    ) -> Result<ApiKey, Diagnostic> {
+        self.without_window().lookup_credentials(key_ref)
+    }
+
+    /// `CONFIG_026`, wenn der Eintrag von `key_ref` hinter einem gesperrten
+    /// Schlüsselbund liegt. Ließ sich das nicht klären, endet das Lesen hier
+    /// mit dem Grund: Ein `lookup` danach könnte ein Fenster öffnen.
+    fn quietly(&self, key_ref: &KeyRef) -> Result<(), Diagnostic> {
+        if key_ref.store() != StoreKind::SecretService || self.is_foreign(key_ref) {
+            return Ok(());
+        }
+        let Ok(tool) = self.secret_tool() else {
+            return Ok(());
+        };
+        match self.entry_state(&tool, key_ref.name()) {
+            Entry::Locked => Err(self.locked_lookup(key_ref)),
+            Entry::Unknown(refused) => Err(refused_lookup(key_ref, refused)),
+            Entry::Readable | Entry::Absent => Ok(()),
+        }
+    }
+
+    /// Der Befund zu einem Eintrag, der hinter einem gesperrten
+    /// Schlüsselbund liegt: `CONFIG_026`, mit dem Schritt, der ihn hier
+    /// entsperrt, und nie mit dem Rat, den Schlüssel neu abzulegen.
+    fn locked_lookup(&self, key_ref: &KeyRef) -> Diagnostic {
+        let (step, fix) = self.unlock_step();
+        Diagnostic::builder(CONFIG_026, Severity::Error)
+            .why(format!(
+                "the entry {key_ref} is still stored, and {} is locked and was not unlocked; \
+                 {step}",
+                self.system.keyring_label()
+            ))
+            .maybe_fix(fix)
+            .build()
+    }
+
     fn lookup_as(&self, key_ref: &KeyRef, parse: ParseKey) -> Result<ApiKey, Diagnostic> {
+        if self.quiet {
+            self.quietly(key_ref)?;
+        }
         match key_ref.store() {
             StoreKind::SecretService => self.lookup_secret_service(key_ref, parse),
             StoreKind::Keychain => self.lookup_keychain(key_ref, parse),
@@ -609,6 +746,12 @@ impl KeyStore {
     /// `CONFIG_020`, wenn `name` kein gültiger Name ist oder weder der
     /// Schlüsselbund noch die Datei den Schlüssel nehmen.
     pub fn store_named(&self, name: &str, key: &ApiKey) -> Result<Stored, Diagnostic> {
+        // Wer einen Schlüssel ablegt, wartet davor und kann ein Fenster des
+        // Schlüsselbunds beantworten (GitHub #334).
+        self.patient().store_named_now(name, key)
+    }
+
+    fn store_named_now(&self, name: &str, key: &ApiKey) -> Result<Stored, Diagnostic> {
         if !is_key_name(name) {
             return Err(Diagnostic::builder(CONFIG_020, Severity::Error)
                 .why(format!(
@@ -622,10 +765,15 @@ impl KeyStore {
             StoreKind::Keychain => self.store_keychain(name, key).map_err(|why| Refused {
                 why,
                 fix: self.unlock_keychain(name, key),
+                trouble: None,
             }),
             StoreKind::SecretService | StoreKind::File => self.store_secret_service(name, key),
         };
-        let Refused { why: reason, fix } = match stored {
+        let Refused {
+            why: reason,
+            fix,
+            trouble,
+        } = match stored {
             Ok(()) => {
                 // Ein Rest aus einer Zeit ohne Schlüsselbund liegt sonst als
                 // Klartext neben dem Eintrag, der jetzt gilt; bleibt er
@@ -657,11 +805,19 @@ impl KeyStore {
                 ))
                 .build()
         })?;
-        let builder = Diagnostic::builder(CONFIG_019, Severity::Warning).why(format!(
+        // Gesperrt oder ohne Schlüsselbund „Login“: ein eigener Code, damit
+        // die Oberfläche den Grund in jeder Sprache nennt und sagt, dass der
+        // Schlüssel jetzt in der Datei liegt (GitHub #334).
+        let code = trouble.map_or(CONFIG_019, Trouble::stored_code);
+        let mut why = format!(
             "{keyring} did not take the access key ({reason}); it is stored in {} with mode 0600 \
              instead, readable by this account only",
             self.file_path(name).display()
-        ));
+        );
+        if let Some(stays) = self.earlier_entry(name) {
+            why = format!("{why}; {stays}");
+        }
+        let builder = Diagnostic::builder(code, Severity::Warning).why(why);
         Ok(Stored {
             key_ref: named_ref(StoreKind::File, name),
             note: Some(builder.maybe_fix(fix).build()),
@@ -677,19 +833,27 @@ impl KeyStore {
     ///
     /// # Errors
     ///
-    /// `CONFIG_020`, wenn der Eintrag noch da ist und sich nicht löschen ließ.
+    /// `CONFIG_020`, wenn der Eintrag noch da ist und sich nicht löschen ließ;
+    /// `CONFIG_030`, wenn der Schlüsselbund nicht in der Frist antwortete und
+    /// deshalb niemand weiß, ob er noch da ist.
     pub fn clear(&self, key_ref: &KeyRef) -> Result<(), Diagnostic> {
         if self.is_foreign(key_ref) {
             return Ok(());
         }
+        // Auch wer entfernt, wartet davor und kann ein Fenster des
+        // Schlüsselbunds beantworten (GitHub #334).
+        let waited = self.patient();
         let result = match key_ref.store() {
-            StoreKind::SecretService => self.clear_secret_service(key_ref.name()),
-            StoreKind::Keychain => self.clear_keychain(key_ref.name()),
-            StoreKind::File => self.remove_file(key_ref.name()),
+            StoreKind::SecretService => waited.clear_secret_service(key_ref.name()),
+            StoreKind::Keychain => waited.clear_keychain(key_ref.name()).map_err(Refused::from),
+            StoreKind::File => self.remove_file(key_ref.name()).map_err(Refused::from),
         };
-        result.map_err(|why| {
-            Diagnostic::builder(CONFIG_020, Severity::Error)
-                .why(format!("the access key {key_ref} was not removed: {why}"))
+        result.map_err(|refused| {
+            Diagnostic::builder(refused.clear_code(), Severity::Error)
+                .why(format!(
+                    "the access key {key_ref} was not removed: {}",
+                    refused.why
+                ))
                 .build()
         })
     }
@@ -759,6 +923,9 @@ impl KeyStore {
                 if output.status.code() == Some(KEYCHAIN_NOT_FOUND) {
                     return Ok(None);
                 }
+                if output.status.code() == Some(KEYCHAIN_LOCKED) {
+                    return Err(self.trouble_refused(Trouble::Locked));
+                }
                 if !output.status.success() {
                     return Err(describe(&output, &SECURITY_TOOL).into());
                 }
@@ -768,16 +935,10 @@ impl KeyStore {
                 let tool = self
                     .secret_tool()
                     .map_err(|missing| self.no_keyring(missing.as_ref()))?;
-                let output =
-                    run_tool(&tool, &attributes("lookup", name), None, self, &SECRET_TOOL)?;
-                if !output.status.success() {
-                    if output.stdout.is_empty() && output.stderr.iter().all(u8::is_ascii_whitespace)
-                    {
-                        return Ok(None);
-                    }
-                    return Err(self.secret_service_refused(&output));
+                match self.ask_entry(&tool, name)? {
+                    Some(output) => output,
+                    None => return Ok(None),
                 }
-                output
             }
         };
         let text = std::str::from_utf8(&output.stdout)
@@ -796,7 +957,91 @@ impl KeyStore {
     /// Schlüsselbund nicht fragen lässt, den Schlüssel nicht nimmt oder ihn
     /// nicht unverändert zurückgibt. Eine Datei entsteht in keinem Fall.
     pub fn store_in_keyring(&self, name: &str, key: &ApiKey) -> Result<KeyRef, Diagnostic> {
-        self.keyring_store(name, key).map_err(keyring_failed)
+        self.patient()
+            .keyring_store(name, key)
+            .map_err(keyring_failed)
+    }
+
+    /// Nimmt nach dem Entfernen eines Schlüssels aus der Datei den alten
+    /// Eintrag desselben Namens aus dem Schlüsselbund, den ein Rückfall bei
+    /// gesperrtem Schlüsselbund dort stehen ließ (GitHub #334). Ohne
+    /// Fenster: Ist der Schlüsselbund gesperrt, bleibt der Eintrag, und der
+    /// Befund (`CONFIG_026`, Warnung) sagt es mit dem Befehl, der ihn
+    /// entfernt. `None`, wenn dort nichts liegt, er entfernt ist oder kein
+    /// Schlüsselbund da ist. Antwortet einer nicht in der Frist, weiß niemand,
+    /// was liegt; das sagt `CONFIG_030`.
+    #[must_use]
+    pub fn clear_leftover(&self, key_ref: &KeyRef) -> Option<Diagnostic> {
+        if key_ref.store() != StoreKind::File || self.system != StoreKind::SecretService {
+            return None;
+        }
+        let name = key_ref.name();
+        let tool = self.secret_tool().ok()?;
+        let manual = format!("secret-tool clear service {SECRET_SERVICE_APP} account {name}");
+        let found = self.entry_state(&tool, name);
+        if matches!(found, Entry::Locked) {
+            let (step, _fix) = self.unlock_step();
+            // Der Schritt endet mit "then try again"; hier folgt das
+            // Entfernen.
+            let step = step.trim_end_matches(", then try again");
+            return Some(
+                Diagnostic::builder(CONFIG_026, Severity::Warning)
+                    .why(format!(
+                        "an earlier entry {SECRET_SERVICE_APP}/{name} stays in the system keyring, \
+                         which is locked and was not unlocked, and it is not used; {step}, then \
+                         remove it with `{manual}`"
+                    ))
+                    .fix(FixAction::CopyCommand(manual))
+                    .build(),
+            );
+        }
+        if let Entry::Unknown(refused) = &found
+            && refused.trouble == Some(Trouble::Asked)
+        {
+            return Some(
+                Diagnostic::builder(CONFIG_030, Severity::Warning)
+                    .why(format!(
+                        "whether an earlier entry {SECRET_SERVICE_APP}/{name} stays in the system \
+                         keyring is not known, and it is not used: {}; `{manual}` removes it",
+                        refused.why
+                    ))
+                    .fix(FixAction::CopyCommand(manual))
+                    .build(),
+            );
+        }
+        if !matches!(found, Entry::Readable) {
+            return None;
+        }
+        self.clear_secret_service(name).err().map(|refused| {
+            Diagnostic::builder(refused.clear_code(), Severity::Warning)
+                .why(format!(
+                    "an earlier entry {SECRET_SERVICE_APP}/{name} in the system keyring, which is \
+                     not used, was not removed: {}",
+                    refused.why
+                ))
+                .fix(FixAction::CopyCommand(manual))
+                .build()
+        })
+    }
+
+    /// Der Satz zu einem früheren Eintrag `name`, der im Schlüsselbund bleibt,
+    /// wenn der Schlüssel jetzt in der Datei liegt; `None`, wenn dort nichts
+    /// liegt oder die Suche keine Antwort bekam.
+    fn earlier_entry(&self, name: &str) -> Option<String> {
+        if self.system == StoreKind::Keychain {
+            return None;
+        }
+        let tool = self.secret_tool().ok()?;
+        let (place, when) = match self.entry_state(&tool, name) {
+            Entry::Locked => ("the locked keyring", " once the keyring is unlocked"),
+            Entry::Readable => ("the system keyring", ""),
+            Entry::Absent | Entry::Unknown(_) => return None,
+        };
+        Some(format!(
+            "the earlier entry {SECRET_SERVICE_APP}/{name} stays in {place} and is no longer \
+             used, remove it{when} with `secret-tool clear service {SECRET_SERVICE_APP} account \
+             {name}`"
+        ))
     }
 
     fn keyring_store(&self, name: &str, key: &ApiKey) -> Result<KeyRef, Refused> {
@@ -805,7 +1050,12 @@ impl KeyStore {
             .ok_or_else(|| self.no_keyring(self.secret_tool().err().flatten().as_ref()))?;
         match key_ref.store() {
             StoreKind::Keychain => self.store_keychain(name, key)?,
-            StoreKind::SecretService | StoreKind::File => self.store_secret_service(name, key)?,
+            StoreKind::SecretService | StoreKind::File => self
+                .store_secret_service(name, key)
+                .map_err(|refused| Refused {
+                    why: format!("nothing was stored in the system keyring: {}", refused.why),
+                    ..refused
+                })?,
         }
         match self.keyring_lookup(name)? {
             Some(back) if back == *key => Ok(key_ref),
@@ -835,6 +1085,7 @@ impl KeyStore {
         Refused {
             why,
             fix: self.missing_tool_fix(missing),
+            trouble: None,
         }
     }
 
@@ -910,24 +1161,57 @@ impl KeyStore {
                 ));
             }
         };
-        let args = attributes("lookup", key_ref.name());
-        let output = run_tool(&tool, &args, None, self, &SECRET_TOOL)
-            .map_err(|why| unavailable(key_ref, &why, Some(set_again())))?;
-        if !output.status.success() {
-            if Unanswered::of(&output).is_some() {
-                let refused = self.secret_service_refused(&output);
-                return Err(unavailable(key_ref, &refused.why, refused.fix));
-            }
-            return Err(unavailable(
+        match self.ask_entry(&tool, key_ref.name()) {
+            Ok(Some(output)) => key_from_output(key_ref, &output, parse),
+            Ok(None) => Err(unavailable(
                 key_ref,
-                &format!(
-                    "the system keyring holds no such entry ({})",
-                    describe(&output, &SECRET_TOOL)
-                ),
+                "the system keyring holds no such entry",
                 Some(set_again()),
-            ));
+            )),
+            // Ein Schlüsselbund, der nicht antwortet oder nach seinem
+            // Passwort fragt, hat den Eintrag nicht verloren.
+            Err(refused) if refused.trouble == Some(Trouble::Locked) => {
+                Err(self.locked_lookup(key_ref))
+            }
+            Err(refused) => Err(refused_lookup(key_ref, refused)),
         }
-        key_from_output(key_ref, &output, parse)
+    }
+
+    /// Die Antwort von `secret-tool lookup` auf den Eintrag `name`; `None`
+    /// allein, wenn es ihn nicht gibt.
+    ///
+    /// Ohne ein Wort heißt: Es gibt ihn nicht, oder er liegt hinter einem
+    /// gesperrten Schlüsselbund; das sagt erst die Suche. Findet sie ihn
+    /// lesbar, wurde der Schlüsselbund dazwischen entsperrt, und `lookup`
+    /// bekommt eine zweite Frage. Jeder andere Fehler ist keine Auskunft über
+    /// den Eintrag. Wer ihn als fehlend läse, legte einen neuen Schlüssel
+    /// über den alten.
+    fn ask_entry(&self, tool: &SystemTool, name: &str) -> Result<Option<ToolOutput>, Refused> {
+        let mut asked_again = false;
+        loop {
+            let output =
+                run_tool_timed(tool, &attributes("lookup", name), None, self, &SECRET_TOOL)
+                    .map_err(|failed| stalled_refused(failed, self.limit()))?;
+            if output.status.success() {
+                return Ok(Some(output));
+            }
+            if !output.is_silent() {
+                return Err(self.no_answer(&output));
+            }
+            match self.entry_state(tool, name) {
+                Entry::Locked => return Err(self.trouble_refused(Trouble::Locked)),
+                Entry::Unknown(refused) => return Err(refused),
+                Entry::Absent => return Ok(None),
+                Entry::Readable if asked_again => {
+                    return Err(format!(
+                        "the system keyring holds the entry and did not hand it out ({})",
+                        describe(&output, &SECRET_TOOL)
+                    )
+                    .into());
+                }
+                Entry::Readable => asked_again = true,
+            }
+        }
     }
 
     fn lookup_keychain(&self, key_ref: &KeyRef, parse: ParseKey) -> Result<ApiKey, Diagnostic> {
@@ -941,13 +1225,16 @@ impl KeyStore {
         }
         let output = self
             .find_in_keychain(key_ref.name())
-            .map_err(|why| unavailable(key_ref, &why, Some(set_again())))?;
+            .map_err(|why| unavailable(key_ref, &why, None))?;
         if output.status.code() == Some(KEYCHAIN_NOT_FOUND) {
             return Err(unavailable(
                 key_ref,
                 "the macOS Keychain holds no such entry",
                 Some(set_again()),
             ));
+        }
+        if output.status.code() == Some(KEYCHAIN_LOCKED) {
+            return Err(self.locked_lookup(key_ref));
         }
         if !output.status.success() {
             return Err(unavailable(
@@ -956,7 +1243,7 @@ impl KeyStore {
                     "the macOS Keychain did not hand out the entry ({})",
                     describe(&output, &SECURITY_TOOL)
                 ),
-                Some(set_again()),
+                None,
             ));
         }
         key_from_output(key_ref, &output, parse)
@@ -1019,6 +1306,7 @@ impl KeyStore {
         let tool = self.secret_tool().map_err(|missing| Refused {
             why: no_secret_tool(missing.as_ref()),
             fix: self.missing_tool_fix(missing.as_ref()),
+            trouble: None,
         })?;
         let mut args = vec![
             OsString::from("store"),
@@ -1026,23 +1314,131 @@ impl KeyStore {
             OsString::from(format!("Humanitl access key ({name})")),
         ];
         args.extend(attributes("", name).into_iter().skip(1));
-        let output = run_tool(
+        let output = run_tool_timed(
             &tool,
             &args,
             Some(key.expose().as_bytes()),
             self,
             &SECRET_TOOL,
-        )?;
+        )
+        .map_err(|failed| stalled_refused(failed, self.limit()))?;
         if output.status.success() {
             Ok(())
+        } else if output.is_silent() {
+            // Etwa das Fenster für einen neuen Schlüsselbund, das ein Mensch
+            // schließt: `secret-tool` nennt dann keinen Grund.
+            Err(format!(
+                "{} and gives no reason, as after a password window that was closed",
+                describe(&output, &SECRET_TOOL)
+            )
+            .into())
         } else {
             Err(self.secret_service_refused(&output))
         }
     }
 
+    /// Was der Schlüsselbund über den Eintrag `name` sagt, ohne ein Fenster.
+    /// `secret-tool search` ohne `--unlock` fragt nie nach dem Passwort, darum
+    /// gilt hier immer die kurze Frist; zu einem gesperrten Eintrag nennt es
+    /// die Attribute und meldet, dass es sein Geheimnis nicht holen kann. Was
+    /// es sonst ausgibt, bleibt im überschriebenen Puffer von [`ToolOutput`].
+    fn entry_state(&self, tool: &SystemTool, name: &str) -> Entry {
+        let args = attributes("search", name);
+        let output = match run_tool_within(tool, &args, None, self, &SECRET_TOOL, self.timeout) {
+            Ok(output) => output,
+            Err(failed) => return Entry::Unknown(stalled_refused(failed, self.timeout)),
+        };
+        if String::from_utf8_lossy(&output.stderr).contains(LOCKED_ENTRY) {
+            Entry::Locked
+        } else if output.is_silent() {
+            Entry::Absent
+        } else if output.status.success() {
+            if output.stdout.is_empty() {
+                Entry::Absent
+            } else {
+                Entry::Readable
+            }
+        } else {
+            Entry::Unknown(self.no_answer(&output))
+        }
+    }
+
+    /// Was `trouble` heißt, und der Schritt dagegen auf diesem Desktop.
+    fn trouble_refused(&self, trouble: Trouble) -> Refused {
+        let (why, fix) = match trouble {
+            Trouble::Asked => return asked_refused(self.limit()),
+            Trouble::Locked => {
+                let (step, fix) = self.unlock_step();
+                (
+                    format!(
+                        "{} is locked and was not unlocked; {step}",
+                        self.system.keyring_label()
+                    ),
+                    fix,
+                )
+            }
+            Trouble::NoLogin => (
+                "the system keyring has no login keyring, as on a desktop that does not unlock \
+                 the keyring at sign-in, and no window could ask here for the password of a new \
+                 one"
+                .to_owned(),
+                None,
+            ),
+        };
+        Refused {
+            why,
+            fix,
+            trouble: Some(trouble),
+        }
+    }
+
+    /// Wie ein Mensch den gesperrten Schlüsselbund hier entsperrt. Ein
+    /// Programm nennt der Satz nur, wenn es im Suchpfad liegt: unter KDE die
+    /// Verwaltung von `KWallet`, sonst `seahorse` ("Passwords and Keys").
+    fn unlock_step(&self) -> (String, Option<FixAction>) {
+        if self.system == StoreKind::Keychain {
+            return (
+                "unlock it with `security unlock-keychain`, then try again".to_owned(),
+                Some(FixAction::CopyCommand(
+                    "security unlock-keychain".to_owned(),
+                )),
+            );
+        }
+        let found = |name: &str| {
+            self.desktop_search
+                .as_deref()
+                .is_some_and(|search| find_tool(search, name).is_ok())
+        };
+        let kde = ["kwalletmanager6", "kwalletmanager5"];
+        if let Some(name) = kde
+            .into_iter()
+            .filter(|_| self.on_kde)
+            .find(|name| found(name))
+        {
+            return (
+                format!("open the wallet in KDE Wallet Manager ({name}), then try again"),
+                Some(FixAction::CopyCommand(name.to_owned())),
+            );
+        }
+        if found("seahorse") {
+            return (
+                "unlock the keyring \"Login\" in Passwords and Keys (seahorse), then try again"
+                    .to_owned(),
+                Some(FixAction::CopyCommand("seahorse".to_owned())),
+            );
+        }
+        (
+            "unlock it with the keyring program of your desktop, then try again".to_owned(),
+            None,
+        )
+    }
+
     /// Der Grund aus einem gescheiterten Aufruf von `secret-tool`. Das Programm
     /// ist da; sein Paket hilft hier nie.
     fn secret_service_refused(&self, output: &ToolOutput) -> Refused {
+        if let Some(trouble) = Trouble::of(output) {
+            return self.trouble_refused(trouble);
+        }
         let said = describe(output, &SECRET_TOOL);
         match Unanswered::of(output) {
             Some(Unanswered::NoService) if self.on_kde => format!(
@@ -1057,6 +1453,7 @@ impl KeyStore {
                 fix: Some(FixAction::CopyCommand(
                     "sudo apt-get install gnome-keyring".to_owned(),
                 )),
+                trouble: None,
             },
             Some(Unanswered::NoBus) => {
                 format!("there is no session bus, and a key store is reached only over it ({said})")
@@ -1066,17 +1463,39 @@ impl KeyStore {
         }
     }
 
-    fn clear_secret_service(&self, name: &str) -> Result<(), String> {
+    /// [`KeyStore::secret_service_refused`] für eine Frage nach einem Eintrag:
+    /// Ein Fehler, den hier niemand kennt, ist keine Antwort darauf.
+    fn no_answer(&self, output: &ToolOutput) -> Refused {
+        let refused = self.secret_service_refused(output);
+        if refused.trouble.is_some() || Unanswered::of(output).is_some() {
+            return refused;
+        }
+        format!("the system keyring did not answer ({})", refused.why).into()
+    }
+
+    fn clear_secret_service(&self, name: &str) -> Result<(), Refused> {
         let tool = self
             .secret_tool()
             .map_err(|missing| no_secret_tool(missing.as_ref()))?;
-        let output = run_tool(&tool, &attributes("clear", name), None, self, &SECRET_TOOL)?;
+        let output = run_tool_timed(&tool, &attributes("clear", name), None, self, &SECRET_TOOL)
+            .map_err(|failed| stalled_refused(failed, self.limit()))?;
         // `secret-tool clear` endet auch ohne passenden Eintrag mit 0; ein
-        // anderer Code ist ein Fehler des Schlüsselbunds.
+        // anderer Code ist ein Fehler des Schlüsselbunds. Gesperrt endet es
+        // mit 1 und ohne Text, und der Eintrag bleibt (GitHub #334): Das zählt
+        // nie als entfernt.
         if output.status.success() {
             Ok(())
+        } else if Trouble::of(&output).is_none()
+            && matches!(self.entry_state(&tool, name), Entry::Locked)
+        {
+            Err(format!(
+                "the system keyring is locked and was not unlocked, so the entry is still there; \
+                 {}",
+                self.unlock_step().0
+            )
+            .into())
         } else {
-            Err(self.secret_service_refused(&output).why)
+            Err(self.secret_service_refused(&output))
         }
     }
 
@@ -1218,10 +1637,13 @@ impl KeyStore {
 /// nicht nahm oder nicht herausgab (HUM-523). Der Grund ist der Text des
 /// Werkzeugs ohne den Wert.
 fn keyring_failed(refused: Refused) -> Diagnostic {
-    Diagnostic::builder(CONFIG_020, Severity::Error)
-        .why(refused.why)
-        .maybe_fix(refused.fix)
-        .build()
+    Diagnostic::builder(
+        refused.trouble.map_or(CONFIG_020, Trouble::code),
+        Severity::Error,
+    )
+    .why(refused.why)
+    .maybe_fix(refused.fix)
+    .build()
 }
 
 /// Warum der Schlüsselbund einen Schlüssel nicht nahm oder nicht herausgab,
@@ -1230,11 +1652,125 @@ fn keyring_failed(refused: Refused) -> Diagnostic {
 struct Refused {
     why: String,
     fix: Option<FixAction>,
+    /// Ein Zustand des Schlüsselbunds mit eigenem Code (GitHub #334).
+    trouble: Option<Trouble>,
+}
+
+impl Refused {
+    /// Der Code, wenn ein Eintrag deshalb nicht entfernt wurde.
+    const fn clear_code(&self) -> DiagnosticCode {
+        match self.trouble {
+            Some(Trouble::Asked) => CONFIG_030,
+            _ => CONFIG_020,
+        }
+    }
 }
 
 impl From<String> for Refused {
     fn from(why: String) -> Self {
-        Self { why, fix: None }
+        Self {
+            why,
+            fix: None,
+            trouble: None,
+        }
+    }
+}
+
+/// Was `secret-tool search` zu einem Eintrag sagt, dessen Sammlung gesperrt
+/// ist.
+const LOCKED_ENTRY: &str = "Cannot get secret of a locked object";
+
+/// Der Pfad des Schlüsselbunds „Login“ im Secret Service.
+const LOGIN_COLLECTION: &str = "/org/freedesktop/secrets/collection/login";
+
+/// Ein Schlüsselbund, der antwortet und trotzdem nichts herausgibt oder
+/// nimmt (GitHub #334). Ohne diese Unterscheidung sah ein gesperrter wie
+/// einer ohne Eintrag aus, und ein Befund schlug vor, den Schlüssel neu zu
+/// hinterlegen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trouble {
+    /// Gesperrt, und kein Fenster konnte nach dem Passwort fragen.
+    Locked,
+    /// Er fragte in einem Fenster nach einem Passwort, und in der Frist
+    /// antwortete niemand.
+    Asked,
+    /// Es gibt keinen Schlüsselbund „Login“, und hier fragte kein Fenster
+    /// nach dem Passwort eines neuen.
+    NoLogin,
+}
+
+impl Trouble {
+    /// Der Code des Befunds. Eine abgelaufene Frist beweist keinen
+    /// gesperrten Eintrag und hat deshalb ihren eigenen.
+    const fn code(self) -> DiagnosticCode {
+        match self {
+            Self::Locked => CONFIG_026,
+            Self::Asked => CONFIG_030,
+            Self::NoLogin => CONFIG_027,
+        }
+    }
+
+    /// Der Code, wenn der Schlüssel deshalb in der Datei liegt: Die Codes
+    /// von [`Trouble::code`] sagen, dass nichts abgelegt wurde.
+    const fn stored_code(self) -> DiagnosticCode {
+        match self {
+            Self::Locked | Self::Asked => CONFIG_028,
+            Self::NoLogin => CONFIG_029,
+        }
+    }
+
+    /// Aus den Meldungen von `secret-tool` (libsecret und gnome-keyring).
+    fn of(output: &ToolOutput) -> Option<Self> {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if stderr.contains("in a locked collection") || stderr.contains(LOCKED_ENTRY) {
+            Some(Self::Locked)
+        } else if stderr.contains(LOGIN_COLLECTION) {
+            // Den Satz davor schreibt gnome-keyring in seiner eigenen Sprache
+            // (`GLib`); `LC_ALL` des Werkzeugs ändert ihn nicht. Allein der
+            // Pfad ist in jeder Sprache derselbe.
+            Some(Self::NoLogin)
+        } else {
+            None
+        }
+    }
+}
+
+/// Was der Schlüsselbund ohne Fenster über einen Eintrag sagt
+/// ([`KeyStore::entry_state`]).
+#[derive(Debug)]
+enum Entry {
+    /// Er liegt hinter einem gesperrten Schlüsselbund.
+    Locked,
+    /// Er liegt da, und sein Geheimnis ließ sich holen.
+    Readable,
+    /// Es gibt ihn nicht.
+    Absent,
+    /// Niemand weiß es: Der Schlüsselbund antwortete nicht in der Frist oder
+    /// mit einem Fehler. Das heißt nie „gibt es nicht“.
+    Unknown(Refused),
+}
+
+/// Ein Aufruf, der in die Frist `limit` lief ([`Trouble::Asked`]).
+fn asked_refused(limit: Duration) -> Refused {
+    Refused {
+        why: format!(
+            "secret-tool did not answer within {} s: the system keyring may be asking for a \
+             password in a window, to unlock it or to create its login keyring; answer that \
+             window when you try again, otherwise check that the session bus and the keyring run",
+            limit.as_secs()
+        ),
+        fix: None,
+        trouble: Some(Trouble::Asked),
+    }
+}
+
+/// Ein Aufruf, der nicht endete: Lief er in die Frist `limit`, fragte der
+/// Schlüsselbund wahrscheinlich in einem Fenster nach seinem Passwort.
+fn stalled_refused(failed: ToolError, limit: Duration) -> Refused {
+    if failed.stalled {
+        asked_refused(limit)
+    } else {
+        failed.why.into()
     }
 }
 
@@ -1373,12 +1909,37 @@ fn key_from_output(
     })
 }
 
-/// `LLM_009` mit Grund und Vorschlag.
+/// Der Befund eines Lesens, das der Schlüsselbund mit eigenem Code
+/// verweigerte (`CONFIG_026`, `CONFIG_027`, `CONFIG_030`): Der Eintrag ist
+/// nicht verloren, also kein Rat, ihn neu abzulegen.
+fn refused_lookup(key_ref: &KeyRef, refused: Refused) -> Diagnostic {
+    match refused.trouble {
+        Some(trouble) => Diagnostic::builder(trouble.code(), Severity::Error)
+            .why(format!(
+                "the entry {key_ref} is not available: {}",
+                refused.why
+            ))
+            .maybe_fix(refused.fix)
+            .build(),
+        None => unavailable(key_ref, &refused.why, refused.fix),
+    }
+}
+
+/// Ob ein Befund des Lesens rät, den Schlüssel neu abzulegen: nur, wenn der
+/// Speicher sagt, dass es den Eintrag nicht gibt oder er nicht taugt (GitHub
+/// #334). Ein Aufrufer mit eigenem Befehl zum Ablegen setzt ihn dann ein; in
+/// jedem anderen Fall gibt er den Schritt des Befunds weiter.
+#[must_use]
+pub fn asks_to_store_again(found: &Diagnostic) -> bool {
+    found.code == LLM_009 && found.fix.as_ref() == Some(&set_again())
+}
+
+/// `LLM_009` mit Grund und Vorschlag. Der Satz nennt den Eintrag und nicht
+/// die Einstellung, die auf ihn zeigt: Derselbe Speicher hält auch
+/// Zugangsdaten eines Proxys und die Anmeldungen der Agenten.
 fn unavailable(key_ref: &KeyRef, why: &str, fix: Option<FixAction>) -> Diagnostic {
-    let builder = Diagnostic::builder(LLM_009, Severity::Error).why(format!(
-        "llm.api_key_ref names the access key {key_ref}, and it is not available: {why}. The \
-         agent is not started without the key you entered."
-    ));
+    let builder = Diagnostic::builder(LLM_009, Severity::Error)
+        .why(format!("the entry {key_ref} is not available: {why}"));
     match fix {
         Some(fix) => builder.fix(fix).build(),
         None => builder.build(),
@@ -1431,6 +1992,14 @@ struct ToolOutput {
     stderr: Vec<u8>,
 }
 
+impl ToolOutput {
+    /// Ob das Werkzeug gar nichts sagte. So endet `secret-tool` ohne den
+    /// gesuchten Eintrag; ein Fehler trägt immer einen Text.
+    fn is_silent(&self) -> bool {
+        self.stdout.is_empty() && self.stderr.iter().all(u8::is_ascii_whitespace)
+    }
+}
+
 /// Der Ausgang eines Aufrufs als kurzer Satz, ohne `stdout`.
 fn describe(output: &ToolOutput, tool: &ToolName) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -1471,7 +2040,7 @@ fn sentence(output: &ToolOutput, tool: &ToolName, stderr: &str) -> String {
 
 /// Startet `program` mit `args` und nichts als [`KeyStore::env`] in der
 /// Umgebung, schreibt `input` auf `stdin` und wartet höchstens
-/// [`KeyStore::timeout`] auf das Ende.
+/// [`KeyStore::limit`] auf das Ende.
 ///
 /// Blockierend; der Daemon ruft es auf einem eigenen Faden. Läuft die Frist ab,
 /// wird das Programm beendet.
@@ -1482,6 +2051,45 @@ fn run_tool(
     store: &KeyStore,
     tool: &ToolName,
 ) -> Result<ToolOutput, String> {
+    run_tool_timed(program, args, input, store, tool).map_err(|failed| failed.why)
+}
+
+/// Ein Aufruf, der keine Antwort brachte.
+struct ToolError {
+    why: String,
+    /// Er lief in die Frist.
+    stalled: bool,
+}
+
+impl From<String> for ToolError {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            stalled: false,
+        }
+    }
+}
+
+/// [`run_tool`], das sagt, ob der Aufruf in die Frist lief.
+fn run_tool_timed(
+    program: &SystemTool,
+    args: &[OsString],
+    input: Option<&[u8]>,
+    store: &KeyStore,
+    tool: &ToolName,
+) -> Result<ToolOutput, ToolError> {
+    run_tool_within(program, args, input, store, tool, store.limit())
+}
+
+/// [`run_tool_timed`] mit der Frist `limit`.
+fn run_tool_within(
+    program: &SystemTool,
+    args: &[OsString],
+    input: Option<&[u8]>,
+    store: &KeyStore,
+    tool: &ToolName,
+    limit: Duration,
+) -> Result<ToolOutput, ToolError> {
     let mut child = program
         .command()
         .envs(store.env.iter().map(|(key, value)| (key, value)))
@@ -1503,7 +2111,7 @@ fn run_tool(
         // also blockiert das Schreiben nicht.
         let _ignored = stdin.write_all(input.unwrap_or_default());
     }
-    let status = wait_with_timeout(&mut child, store.timeout, tool)?;
+    let status = wait_with_timeout(&mut child, limit, tool)?;
     let mut stdout = Zeroizing::new(Vec::new());
     if let Some(mut out) = child.stdout.take() {
         let _ignored = out.read_to_end(&mut stdout);
@@ -1524,7 +2132,7 @@ fn wait_with_timeout(
     child: &mut Child,
     timeout: Duration,
     tool: &ToolName,
-) -> Result<ExitStatus, String> {
+) -> Result<ExitStatus, ToolError> {
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
@@ -1532,15 +2140,20 @@ fn wait_with_timeout(
             Ok(None) if Instant::now() >= deadline => {
                 let _ignored = child.kill();
                 let _ignored = child.wait();
-                return Err(format!(
-                    "{} did not answer within {} s; {}",
-                    tool.name,
-                    timeout.as_secs(),
-                    tool.stalled
-                ));
+                return Err(ToolError {
+                    why: format!(
+                        "{} did not answer within {} s; {}",
+                        tool.name,
+                        timeout.as_secs(),
+                        tool.stalled
+                    ),
+                    stalled: true,
+                });
             }
             Ok(None) => std::thread::sleep(POLL),
-            Err(error) => return Err(format!("{} could not be awaited ({error})", tool.name)),
+            Err(error) => {
+                return Err(format!("{} could not be awaited ({error})", tool.name).into());
+            }
         }
     }
 }
@@ -1586,13 +2199,17 @@ mod tests {
 
     fn store_in(dir: &Path, tool: Option<SystemTool>) -> KeyStore {
         KeyStore {
+            quiet: false,
             key_dir: dir.join("keys"),
             system: StoreKind::SecretService,
             secret_tool: SecretTool::Fixed(tool),
             keychain_tool: None,
             env: Vec::new(),
             on_kde: false,
+            desktop_search: None,
             timeout: Duration::from_secs(5),
+            patience: Duration::from_secs(5),
+            waited_for: false,
             uid: process_uid(),
         }
     }
@@ -1890,7 +2507,9 @@ mod tests {
             .lookup(&KeyRef::secret_service("llm").unwrap())
             .unwrap_err();
         assert!(started.elapsed() < Duration::from_secs(10));
-        assert_eq!(diagnostic.code, LLM_009);
+        // Wohl ein Fenster, das niemand beantwortete: kein verlorener
+        // Eintrag (GitHub #334).
+        assert_eq!(diagnostic.code, CONFIG_030);
         assert!(
             diagnostic.why.contains("did not answer"),
             "{}",
@@ -2230,13 +2849,36 @@ esac
         let locked = keychain_in(dir.path(), Some(tool))
             .lookup(&key_ref)
             .unwrap_err();
-        assert_eq!(locked.code, LLM_009);
-        assert!(locked.why.contains("did not hand out"), "{}", locked.why);
+        assert_eq!(locked.code, CONFIG_026);
+        assert!(locked.why.contains("is still stored"), "{}", locked.why);
         assert!(
-            locked.why.contains("security ended with 36"),
+            locked.why.contains("the macOS Keychain is locked"),
             "{}",
             locked.why
         );
+        let unlock = Some(FixAction::CopyCommand(
+            "security unlock-keychain".to_owned(),
+        ));
+        assert_eq!(locked.fix, unlock);
+        let only_there = keychain_in(
+            dir.path(),
+            Some(scripted_security(
+                dir.path(),
+                "echo 'security: locked' >&2\nexit 36",
+            )),
+        )
+        .lookup_in_keyring("agents-depot")
+        .unwrap_err();
+        assert_eq!(only_there.code, CONFIG_026);
+        assert_eq!(only_there.fix, unlock);
+
+        let tool = scripted_security(dir.path(), "echo 'security: denied' >&2\nexit 51");
+        let refused = keychain_in(dir.path(), Some(tool))
+            .lookup(&key_ref)
+            .unwrap_err();
+        assert_eq!(refused.code, LLM_009);
+        assert!(refused.why.contains("did not hand out"), "{}", refused.why);
+        assert!(!asks_to_store_again(&refused));
     }
 
     /// Die Frist und ihr Text gelten auch für `security`.
@@ -2311,11 +2953,6 @@ esac
                 "there is no session bus",
                 None,
             ),
-            (
-                "secret-tool: Cannot create an item in a locked collection",
-                "locked",
-                None,
-            ),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let store = store_in(dir.path(), Some(tool_that_says(dir.path(), stderr)));
@@ -2335,6 +2972,515 @@ esac
             assert!(only_there.why.contains(says), "{}", only_there.why);
             assert_eq!(only_there.fix, fix, "{stderr}");
         }
+    }
+
+    /// Ein `secret-tool` vor einem Schlüsselbund im Zustand `state`, wie
+    /// gnome-keyring 48 und libsecret 0.21 ihn in einer VM meldeten (GitHub
+    /// #334): `locked` mit dem Eintrag `llm` und `agents-depot`, `empty`
+    /// gesperrt ohne Einträge, `nologin` ohne Schlüsselbund „Login“, `asks`
+    /// mit einem Fenster, das niemand beantwortet; `nologin-de` wie `nologin`
+    /// mit dem Satz eines deutschen gnome-keyring, `locked-asks` gesperrt mit
+    /// dem Eintrag, wo `lookup` und `store` ein Fenster öffneten, `slow` ein
+    /// offener, der erst nach einer Sekunde antwortet.
+    fn keyring_in_state(dir: &Path, state: &str) -> SystemTool {
+        let script = dir.join(format!("secret-tool-{state}"));
+        let body = match state {
+            "locked" => {
+                "case \"$1\" in\n  lookup) exit 1 ;;\n  \
+                 search) printf '[/1]\\nlabel = x\\n'; \
+                 echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+                 store) cat >/dev/null; \
+                 echo 'secret-tool: Cannot create an item in a locked collection' >&2; exit 1 ;;\n  \
+                 clear) exit 1 ;;\n\
+                 esac\n"
+            }
+            "locked-asks" => {
+                "case \"$1\" in\n  \
+                 search) printf '[/1]\\nlabel = x\\n'; \
+                 echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+                 *) exec sleep 30 ;;\nesac\n"
+            }
+            "nologin-de" => {
+                "case \"$1\" in\n  lookup) exit 1 ;;\n  search) : ;;\n  \
+                 store) cat >/dev/null; echo 'secret-tool: Objekt existiert nicht unter dem Pfad \
+                 \u{201e}/org/freedesktop/secrets/collection/login\u{201c}' >&2; exit 1 ;;\n\
+                 esac\n"
+            }
+            "slow" => {
+                "case \"$1\" in\n  lookup) sleep 1; printf 'sk-slow-key-0123456789' ;;\n  \
+                 store) cat >/dev/null; sleep 1 ;;\n  search) : ;;\nesac\n"
+            }
+            "empty" => {
+                "case \"$1\" in\n  lookup) exit 1 ;;\n  search) : ;;\n  \
+                 store) cat >/dev/null; \
+                 echo 'secret-tool: Cannot create an item in a locked collection' >&2; exit 1 ;;\n\
+                 esac\n"
+            }
+            "nologin" => {
+                "case \"$1\" in\n  lookup) exit 1 ;;\n  search) : ;;\n  \
+                 store) cat >/dev/null; echo 'secret-tool: Object does not exist at path \
+                 \u{201c}/org/freedesktop/secrets/collection/login\u{201d}' >&2; exit 1 ;;\n\
+                 esac\n"
+            }
+            "asks" => "case \"$1\" in\n  search) : ;;\n  *) exec sleep 30 ;;\nesac\n",
+            // Der Eintrag ist lesbar, und das Ablegen scheitert mit einem
+            // Satz, den hier niemand kennt.
+            "refuses" => {
+                "case \"$1\" in\n  search) printf '[/1]\\nlabel = x\\n' ;;\n  \
+                 store) cat >/dev/null; echo 'secret-tool: no space left' >&2; exit 1 ;;\nesac\n"
+            }
+            // Nur `search` antwortet nie; `lookup` hinterlässt eine Spur.
+            "search-hangs" => {
+                "case \"$1\" in\n  search) exec sleep 30 ;;\n  \
+                 lookup) : > \"$0.looked\"; exit 1 ;;\n  \
+                 store) cat >/dev/null; \
+                 echo 'secret-tool: Cannot create an item in a locked collection' >&2; exit 1 ;;\n\
+                 esac\n"
+            }
+            // Der Mensch schloss das Fenster für einen neuen Schlüsselbund.
+            "closed" => {
+                "case \"$1\" in\n  store) cat >/dev/null; exit 1 ;;\n  lookup) exit 1 ;;\nesac\n"
+            }
+            "slow-clear" => "case \"$1\" in\n  clear) sleep 1 ;;\nesac\n",
+            other => panic!("no state {other}"),
+        };
+        write_executable(&script, &format!("#!/bin/sh\n{body}"));
+        SystemTool::stand_in(script)
+    }
+
+    /// Gesperrt ist nicht leer: Lesen sagt, dass der Schlüsselbund gesperrt
+    /// ist und der Eintrag noch da, und schlägt nie vor, den Schlüssel neu zu
+    /// hinterlegen; der Schlüssel der Anmeldedateien wird nicht als fehlend
+    /// gemeldet (dann entstünde ein neuer). Speichern legt den Schlüssel in
+    /// die Datei, mit eigenem Code.
+    ///
+    /// Mutationsbeweis: ohne die Frage `entry_state` in `lookup_secret_service`
+    /// und `keyring_lookup` fällt der Test (alter Text "holds no such entry",
+    /// `Ok(None)`).
+    #[test]
+    fn a_locked_keyring_is_not_a_missing_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), Some(keyring_in_state(dir.path(), "locked")));
+        let key_ref = KeyRef::secret_service("llm").unwrap();
+
+        let read = store.lookup(&key_ref).unwrap_err();
+        assert_eq!(read.code, CONFIG_026, "{}", read.why);
+        assert!(
+            read.why
+                .contains("the system keyring is locked and was not unlocked"),
+            "{}",
+            read.why
+        );
+        assert!(read.why.contains("is still stored"), "{}", read.why);
+        assert!(!read.why.contains("holds no such entry"), "{}", read.why);
+        assert_ne!(read.fix, Some(set_again()), "{}", read.why);
+        assert!(!asks_to_store_again(&read));
+
+        let only_there = store.lookup_in_keyring("agents-depot").unwrap_err();
+        assert_eq!(only_there.code, CONFIG_026, "{}", only_there.why);
+
+        let key = ApiKey::new(SECRET).unwrap();
+        let stored = store.store(&key).unwrap();
+        assert_eq!(stored.key_ref.store(), StoreKind::File);
+        let note = stored.note.expect("the fallback is reported");
+        assert_eq!(note.code, CONFIG_028, "{}", note.why);
+        assert!(
+            note.why.contains("the system keyring is locked"),
+            "{}",
+            note.why
+        );
+        assert!(note.why.contains("it is stored in"), "{}", note.why);
+        assert!(
+            note.why
+                .contains(&store.file_path("llm").display().to_string()),
+            "{}",
+            note.why
+        );
+        assert!(
+            note.why.contains("stays in the locked keyring"),
+            "{}",
+            note.why
+        );
+        assert!(!note.why.contains("Cannot create"), "{}", note.why);
+
+        // Entfernen meldet Erfolg nur, wenn der Eintrag weg ist: Gesperrt
+        // endet `secret-tool clear` mit 1, und der Eintrag bleibt.
+        let kept = store.clear(&key_ref).unwrap_err();
+        assert!(kept.why.contains("still there"), "{}", kept.why);
+        let file_ref = KeyRef::file("llm").unwrap();
+        store.clear(&file_ref).unwrap();
+        let leftover = store
+            .clear_leftover(&file_ref)
+            .expect("the entry in the locked keyring is named");
+        assert_eq!(leftover.code, CONFIG_026);
+        assert_eq!(leftover.severity, Severity::Warning);
+        // Der Satz sagt nichts über eine Datei: Es muss keine gegeben haben.
+        assert!(
+            leftover.why.starts_with("an earlier entry humanitl/llm"),
+            "{}",
+            leftover.why
+        );
+        assert_eq!(
+            leftover.fix,
+            Some(FixAction::CopyCommand(
+                "secret-tool clear service humanitl account llm".to_owned()
+            ))
+        );
+
+        let refused = store.store_in_keyring("agents-depot", &key).unwrap_err();
+        assert_eq!(refused.code, CONFIG_026);
+    }
+
+    /// Ein gesperrter Schlüsselbund ohne den Eintrag hält wirklich keinen:
+    /// Das bleibt "holds no such entry" mit dem Vorschlag, ihn zu hinterlegen.
+    #[test]
+    fn a_locked_keyring_without_the_entry_still_holds_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), Some(keyring_in_state(dir.path(), "empty")));
+        let key_ref = KeyRef::secret_service("llm").unwrap();
+        let read = store.lookup(&key_ref).unwrap_err();
+        assert!(read.why.contains("holds no such entry"), "{}", read.why);
+        assert_eq!(read.fix, Some(set_again()));
+        assert!(asks_to_store_again(&read));
+        assert_eq!(store.lookup_in_keyring("agents-depot").unwrap(), None);
+        assert_eq!(
+            store.clear_leftover(&KeyRef::file("llm").unwrap()),
+            None,
+            "nothing stays"
+        );
+    }
+
+    /// Ohne Schlüsselbund „Login“ sagt der Befund das, mit eigenem Code, und
+    /// der Schlüssel liegt in der Datei, die Humanitl schon anbietet.
+    ///
+    /// Mutationsbeweis: ohne den Fall `NoLogin` in `Trouble::of` steht wieder
+    /// der rohe Text "Object does not exist" unter `CONFIG_019`.
+    ///
+    /// gnome-keyring schreibt den Satz in seiner eigenen Sprache; erkannt
+    /// wird er am Pfad allein (Review zu GitHub #334). Mutationsbeweis: die
+    /// alte Bedingung mit "does not exist at path" lässt `nologin-de` fallen.
+    #[test]
+    fn without_a_login_keyring_the_key_goes_to_the_file() {
+        for state in ["nologin", "nologin-de"] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = store_in(dir.path(), Some(keyring_in_state(dir.path(), state)));
+            let key = ApiKey::new(SECRET).unwrap();
+            let stored = store.store(&key).unwrap();
+            assert_eq!(stored.key_ref.store(), StoreKind::File);
+            let note = stored.note.expect("the fallback is reported");
+            assert_eq!(note.code, CONFIG_029, "{state}: {}", note.why);
+            assert!(note.why.contains("has no login keyring"), "{}", note.why);
+            assert!(note.why.contains("it is stored in"), "{}", note.why);
+            assert!(!note.why.contains("Object does not exist"), "{}", note.why);
+            assert!(!note.why.contains("Objekt existiert"), "{}", note.why);
+            assert_eq!(note.fix, None);
+
+            let refused = store.store_in_keyring("agents-depot", &key).unwrap_err();
+            assert_eq!(refused.code, CONFIG_027, "{state}: {}", refused.why);
+        }
+    }
+
+    /// Ein Stand öffnet kein Fenster: Liegt der Eintrag hinter einem
+    /// gesperrten Schlüsselbund, sagt `lookup_without_window` das sofort,
+    /// ohne `lookup`, das hier ein Fenster öffnete und in die Frist liefe.
+    ///
+    /// Mutationsbeweis: `quietly`, das immer `Ok(())` gibt, lässt den Test
+    /// fallen (der Befund nennt dann ein Fenster, das niemand beantwortete);
+    /// ebenso ein `lookup_as`, das `quiet` nicht liest.
+    #[test]
+    fn a_status_never_opens_a_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(
+            dir.path(),
+            Some(keyring_in_state(dir.path(), "locked-asks")),
+        )
+        .with_timeout(Duration::from_millis(300));
+        let key_ref = KeyRef::secret_service("llm").unwrap();
+        let found = store.lookup_without_window(&key_ref).unwrap_err();
+        assert_eq!(found.code, CONFIG_026);
+        assert!(found.why.contains("is still stored"), "{}", found.why);
+        assert!(!found.why.contains("did not answer"), "{}", found.why);
+        let found = store
+            .lookup_credentials_without_window(&key_ref)
+            .unwrap_err();
+        assert_eq!(found.code, CONFIG_026);
+    }
+
+    /// Ein Fehler, den hier niemand kennt, ist keine Antwort „gibt es nicht“:
+    /// Der Eintrag kann noch da sein, und niemand soll ihn neu ablegen.
+    ///
+    /// Mutationsbeweis: `lookup_secret_service`, das jeden Fehler ohne
+    /// Ausgabe als fehlenden Eintrag liest, lässt den Test fallen.
+    #[test]
+    fn an_unknown_error_is_not_a_missing_entry() {
+        for said in [
+            "secret-tool: GDBus.Error:org.freedesktop.DBus.Error.NoReply: Remote peer disconnected",
+            "secret-tool: Failed to activate service: timed out (service_start_timeout=120000ms)",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = store_in(dir.path(), Some(tool_that_says(dir.path(), said)));
+            let key_ref = KeyRef::secret_service("llm").unwrap();
+            for found in [
+                store.lookup(&key_ref).unwrap_err(),
+                store.lookup_without_window(&key_ref).unwrap_err(),
+            ] {
+                assert_eq!(found.code, LLM_009);
+                assert!(found.why.contains("did not answer"), "{}", found.why);
+                assert!(!found.why.contains("no such entry"), "{}", found.why);
+                assert_eq!(found.fix, None);
+                assert!(!asks_to_store_again(&found));
+            }
+            // Auch wenn die Suche danach leer antwortet, zählt der Fehler.
+            let script = dir.path().join("secret-tool-empty-search");
+            write_executable(
+                &script,
+                &format!("#!/bin/sh\n[ \"$1\" = search ] && exit 0\necho '{said}' >&2\nexit 1\n"),
+            );
+            let store = store_in(dir.path(), Some(SystemTool::stand_in(script)));
+            let found = store.lookup(&key_ref).unwrap_err();
+            assert!(found.why.contains("did not answer"), "{}", found.why);
+            assert!(!asks_to_store_again(&found));
+        }
+    }
+
+    /// Findet die Suche den Eintrag, den `lookup` nicht herausgab, wurde der
+    /// Schlüsselbund dazwischen entsperrt: `lookup` bekommt eine zweite Frage,
+    /// und schweigt es wieder, fehlt der Eintrag trotzdem nicht.
+    ///
+    /// Mutationsbeweis: `Entry::Readable` als „nicht da“ in `ask_entry` lässt
+    /// den Test fallen.
+    #[test]
+    fn an_entry_the_search_finds_is_never_missing() {
+        let key_ref = KeyRef::secret_service("llm").unwrap();
+        for (state, second) in [
+            (
+                "unlocked",
+                "[ -e \"$0.asked\" ] && printf 'sk-second-key-0123456789' && exit 0",
+            ),
+            ("silent", ":"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let script = dir.path().join(format!("secret-tool-{state}"));
+            write_executable(
+                &script,
+                &format!(
+                    "#!/bin/sh\n[ \"$1\" = search ] && printf '[/1]\\nlabel = x\\n' && exit 0\n\
+                     {second}\n: > \"$0.asked\"\nexit 1\n"
+                ),
+            );
+            let asked = dir.path().join(format!("secret-tool-{state}.asked"));
+            let store = store_in(dir.path(), Some(SystemTool::stand_in(script)));
+            let read = store.lookup(&key_ref);
+            let _ = std::fs::remove_file(&asked);
+            let only_there = store.lookup_in_keyring("llm");
+            if state == "unlocked" {
+                assert_eq!(read.unwrap().expose(), "sk-second-key-0123456789");
+                assert!(only_there.unwrap().is_some());
+            } else {
+                let read = read.unwrap_err();
+                assert!(read.why.contains("did not hand it out"), "{}", read.why);
+                assert!(!asks_to_store_again(&read));
+                let only_there = only_there.expect_err("the entry is there");
+                assert!(only_there.why.contains("did not hand it out"));
+            }
+        }
+    }
+
+    /// Antwortet `secret-tool search` nicht in der Frist, weiß niemand, ob
+    /// der Eintrag hinter einem gesperrten Schlüsselbund liegt. Ein Stand
+    /// fragt dann nicht weiter, und kein Lesen meldet ihn als fehlend.
+    ///
+    /// Mutationsbeweis: `entry_state`, das eine abgelaufene Frist als
+    /// „nicht da“ liest, lässt den Test fallen.
+    #[test]
+    fn a_search_without_an_answer_is_not_a_missing_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = keyring_in_state(dir.path(), "search-hangs");
+        let looked = dir.path().join("secret-tool-search-hangs.looked");
+        let store = store_in(dir.path(), Some(tool)).with_timeout(Duration::from_millis(300));
+        let key_ref = KeyRef::secret_service("llm").unwrap();
+
+        let quiet = store.lookup_without_window(&key_ref).unwrap_err();
+        assert_eq!(quiet.code, CONFIG_030, "{}", quiet.why);
+        assert!(!looked.exists(), "a status asked on and may open a window");
+
+        let read = store.lookup(&key_ref).unwrap_err();
+        assert!(looked.exists());
+        assert_eq!(read.code, CONFIG_030, "{}", read.why);
+        assert!(!asks_to_store_again(&read));
+        // Sonst entstünde ein neuer Schlüssel über dem alten.
+        let only_there = store.lookup_in_keyring("agents-depot").unwrap_err();
+        assert_eq!(only_there.code, CONFIG_030, "{}", only_there.why);
+    }
+
+    /// Nach dem Ablegen sucht der Speicher den früheren Eintrag mit der
+    /// kurzen Frist: Die lange gilt nur, wo ein Fenster fragen kann.
+    ///
+    /// Mutationsbeweis: `entry_state` mit der Frist des Ablegens lässt den
+    /// Test fallen.
+    #[test]
+    fn the_search_after_storing_keeps_the_short_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = keyring_in_state(dir.path(), "search-hangs");
+        let mut store = store_in(dir.path(), Some(tool));
+        store.timeout = Duration::from_millis(300);
+        store.patience = Duration::from_secs(20);
+        let started = Instant::now();
+        let stored = store.store(&ApiKey::new(SECRET).unwrap()).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(stored.note.unwrap().code, CONFIG_028);
+    }
+
+    /// Scheitert das Ablegen aus einem anderen Grund, und liegt ein früherer
+    /// Eintrag lesbar im Schlüsselbund, nennt der Befund ihn.
+    ///
+    /// Mutationsbeweis: die Frage nur bei gesperrtem Schlüsselbund lässt den
+    /// Test fallen.
+    #[test]
+    fn an_earlier_entry_that_stays_is_named_whatever_the_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), Some(keyring_in_state(dir.path(), "refuses")));
+        let stored = store.store(&ApiKey::new(SECRET).unwrap()).unwrap();
+        assert_eq!(stored.key_ref.store(), StoreKind::File);
+        let note = stored.note.unwrap();
+        assert_eq!(note.code, CONFIG_019);
+        for part in [
+            "the earlier entry humanitl/llm stays in the system keyring",
+            "`secret-tool clear service humanitl account llm`",
+        ] {
+            assert!(note.why.contains(part), "{}", note.why);
+        }
+        assert!(!note.why.contains("locked"), "{}", note.why);
+    }
+
+    /// Wer das Fenster für einen neuen Schlüsselbund schließt, bekommt von
+    /// `secret-tool` keinen Text. Der Befund sagt trotzdem, dass dort nichts
+    /// abgelegt wurde.
+    #[test]
+    fn a_closed_window_says_that_nothing_was_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), Some(keyring_in_state(dir.path(), "closed")));
+        let key = ApiKey::new(SECRET).unwrap();
+        let refused = store.store_in_keyring("agents-depot", &key).unwrap_err();
+        let note = store.store(&key).unwrap().note.unwrap();
+        for (why, says) in [
+            (refused.why, "nothing was stored in the system keyring"),
+            (note.why, "the system keyring did not take the access key"),
+        ] {
+            assert!(why.contains(says), "{why}");
+            assert!(why.contains("password window that was closed"), "{why}");
+        }
+    }
+
+    /// Auch beim Entfernen wartet ein Mensch: Der Schlüsselbund bekommt die
+    /// lange Frist für sein Fenster.
+    ///
+    /// Mutationsbeweis: `clear` ohne `patient()` meldet, dass der Schlüssel
+    /// nicht entfernt wurde.
+    #[test]
+    fn removing_waits_as_long_as_storing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = store_in(dir.path(), Some(keyring_in_state(dir.path(), "slow-clear")));
+        store.timeout = Duration::from_millis(300);
+        store.patience = Duration::from_secs(10);
+        store
+            .clear(&KeyRef::secret_service("llm").unwrap())
+            .unwrap();
+    }
+
+    /// Wer ablegt, wartet länger als wer liest: Der Schlüsselbund bekommt
+    /// beim Ablegen [`PERSON_TIMEOUT`], damit ein Mensch sein Fenster
+    /// beantworten kann (GitHub #334).
+    ///
+    /// Mutationsbeweis: `store_named` ohne `patient()` legt den Schlüssel in
+    /// die Datei, weil die kurze Frist abläuft.
+    #[test]
+    fn storing_waits_longer_than_reading() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = store_in(dir.path(), Some(keyring_in_state(dir.path(), "slow")));
+        store.timeout = Duration::from_millis(300);
+        store.patience = Duration::from_secs(10);
+        let key_ref = KeyRef::secret_service("llm").unwrap();
+        let read = store.lookup(&key_ref).unwrap_err();
+        assert!(read.why.contains("did not answer within"), "{}", read.why);
+        let stored = store.store(&ApiKey::new(SECRET).unwrap()).unwrap();
+        assert_eq!(stored.key_ref.store(), StoreKind::SecretService);
+        assert!(stored.note.is_none(), "{:?}", stored.note);
+        assert_eq!(
+            store.patient().lookup(&key_ref).unwrap().expose(),
+            "sk-slow-key-0123456789"
+        );
+    }
+
+    /// Fragt der Schlüsselbund in einem Fenster nach seinem Passwort und
+    /// antwortet niemand, sagt der Befund das, statt einen Bus zu nennen, der
+    /// nicht antwortet; neu hinterlegen schlägt er nicht vor.
+    ///
+    /// Mutationsbeweis: `stalled_refused`, das die Frist wie jeden anderen
+    /// Fehler behandelt, lässt den Test fallen.
+    #[test]
+    fn a_keyring_that_asks_in_a_window_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path(), Some(keyring_in_state(dir.path(), "asks")))
+            .with_timeout(Duration::from_millis(200));
+        let key_ref = KeyRef::secret_service("llm").unwrap();
+        let read = store.lookup(&key_ref).unwrap_err();
+        assert!(
+            read.why
+                .contains("may be asking for a password in a window"),
+            "{}",
+            read.why
+        );
+        assert_eq!(read.code, CONFIG_030);
+        assert_eq!(read.fix, None);
+        let refused = store
+            .store_in_keyring("agents-depot", &ApiKey::new(SECRET).unwrap())
+            .unwrap_err();
+        assert_eq!(refused.code, CONFIG_030);
+    }
+
+    /// Der Schritt zum Entsperren nennt nur ein Programm, das da ist: unter
+    /// KDE die Verwaltung von `KWallet`, sonst `seahorse`, ohne beides keines.
+    ///
+    /// Mutationsbeweis: ein `unlock_step`, das immer `seahorse` vorschlägt,
+    /// lässt den Fall ohne Programm fallen.
+    #[test]
+    fn the_unlock_step_names_only_a_program_that_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = keyring_in_state(dir.path(), "locked");
+        let desktop = dir.path().join("desktop");
+        fs::create_dir_all(&desktop).unwrap();
+        crate::system_tool::stand_ins_in(&desktop);
+        let search = Some(desktop.display().to_string());
+        let key_ref = KeyRef::secret_service("llm").unwrap();
+        let fix_of = |on_kde: bool| {
+            let mut store =
+                store_in(dir.path(), Some(tool.clone())).with_desktop_search(search.clone());
+            store.on_kde = on_kde;
+            let found = store.lookup(&key_ref).unwrap_err();
+            (found.why, found.fix)
+        };
+
+        let (why, fix) = fix_of(false);
+        assert_eq!(fix, None, "{why}");
+        assert!(why.contains("the keyring program of your desktop"), "{why}");
+        assert!(!why.contains("seahorse"), "{why}");
+
+        write_executable(&desktop.join("seahorse"), "#!/bin/sh\n");
+        let (why, fix) = fix_of(false);
+        assert_eq!(fix, Some(FixAction::CopyCommand("seahorse".to_owned())));
+        assert!(why.contains("Passwords and Keys"), "{why}");
+
+        write_executable(&desktop.join("kwalletmanager6"), "#!/bin/sh\n");
+        let (why, fix) = fix_of(true);
+        assert_eq!(
+            fix,
+            Some(FixAction::CopyCommand("kwalletmanager6".to_owned()))
+        );
+        assert!(why.contains("KDE Wallet Manager"), "{why}");
+        let (_, fix) = fix_of(false);
+        assert_eq!(fix, Some(FixAction::CopyCommand("seahorse".to_owned())));
+        crate::system_tool::stand_ins_out(&desktop);
     }
 
     /// Unter KDE ist `KWallet` der Schlüsselbund: einschalten, nichts

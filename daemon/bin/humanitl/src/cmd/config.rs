@@ -675,6 +675,9 @@ async fn set(ctx: &Context, key: &str, text: &str, project: bool) -> Result<u8, 
 /// waren.
 async fn set_encryption(ctx: &Context, path: &str, value: &Value) -> Result<u8, Failure> {
     let enabled = value.as_bool().unwrap_or(false);
+    if enabled {
+        crate::cmd::llm::keyring_may_ask(ctx);
+    }
     let mut client = ctx.connect().await?;
     let status = client
         .agents(humanitl_ipc::v1::AgentsRequest {

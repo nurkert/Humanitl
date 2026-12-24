@@ -173,6 +173,7 @@ async fn logout(ctx: &Context, agent: &str) -> Result<u8, Failure> {
         "nothing was removed",
     )
     .await?;
+    crate::cmd::llm::keyring_may_ask(ctx);
     let status = client
         .agents(v1::AgentsRequest {
             op: Some(v1::agents_request::Op::Logout(v1::agents_request::Agent {
@@ -345,15 +346,19 @@ async fn key(ctx: &Context, cmd: &AgentKeyCmd) -> Result<u8, Failure> {
             else {
                 return Ok(crate::cmd::llm::EXIT_INTERRUPTED);
             };
+            crate::cmd::llm::keyring_may_ask(ctx);
             (
                 agent,
                 v1::llm_key_request::Op::Set(v1::llm_key_request::Set { key }),
             )
         }
-        AgentKeyCmd::Remove { agent } => (
-            agent,
-            v1::llm_key_request::Op::Remove(v1::llm_key_request::Remove {}),
-        ),
+        AgentKeyCmd::Remove { agent } => {
+            crate::cmd::llm::keyring_may_ask(ctx);
+            (
+                agent,
+                v1::llm_key_request::Op::Remove(v1::llm_key_request::Remove {}),
+            )
+        }
     };
     let mut client = ctx.connect().await?;
     // Ein Dienst vor 1.66 kennt `agent` nicht, überginge das Feld und nähme
@@ -383,10 +388,19 @@ async fn key(ctx: &Context, cmd: &AgentKeyCmd) -> Result<u8, Failure> {
         }));
         return Ok(EXIT_OK);
     }
-    if status.set {
+    if crate::tui::keyring::keyring_locked(&status) {
+        ctx.render.line(&format!(
+            "own access key of {agent}: stored, keyring locked ({}, {store})",
+            status.key_ref
+        ));
+    } else if status.set {
         ctx.render.line(&format!(
             "own access key of {agent}: set ({}, {store})",
             status.key_ref
+        ));
+    } else if crate::tui::keyring::keyring_silent(&status.key_ref, &status.diagnostics) {
+        ctx.render.line(&format!(
+            "own access key of {agent}: not known, the keyring did not answer in time"
         ));
     } else {
         ctx.render.line(&format!(
@@ -528,6 +542,9 @@ async fn maintain(
             .ok(),
         _ => None,
     };
+    if matches!(task, Task::Login { .. }) {
+        crate::cmd::llm::keyring_may_ask(ctx);
+    }
     let started = start(ctx, task, agent, version).await?;
     if started.state == RUNNING && !started.sandbox_id.is_empty() {
         let opener = match browser {

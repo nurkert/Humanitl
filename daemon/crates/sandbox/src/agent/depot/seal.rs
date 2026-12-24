@@ -54,7 +54,7 @@ pub use self::switch::{Switched, reconcile, recover, switch};
 
 use humanitl_config::Paths;
 use humanitl_config::secret::{ApiKey, KeyStore};
-use humanitl_core::diagnostics::codes::AGENT_020;
+use humanitl_core::diagnostics::codes::{AGENT_020, CONFIG_026, CONFIG_027, CONFIG_030};
 use humanitl_core::{Diagnostic, FixAction, Severity};
 use ring::aead::{Aad, CHACHA20_POLY1305, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::rand::{SecureRandom as _, SystemRandom};
@@ -369,7 +369,13 @@ impl CredentialKeys {
     /// `may_create` (no file is sealed); a keyring that does not answer is
     /// never taken for an empty one.
     fn key_for_enabling(&self, may_create: bool) -> Result<SealKey, Diagnostic> {
-        let entry = self.store.lookup_in_keyring(KEY_NAME).map_err(no_keyring)?;
+        // A person switches the encryption on and waits: a password window
+        // of the keyring gets the longer time limit (GitHub #334).
+        let entry = self
+            .store
+            .patient()
+            .lookup_in_keyring(KEY_NAME)
+            .map_err(no_keyring)?;
         match entry {
             Some(text) => {
                 let key = SealKey::from_hex(text.expose()).ok_or_else(not_a_key)?;
@@ -406,8 +412,30 @@ impl CredentialKeys {
     }
 }
 
-/// `AGENT_020` for a keyring that cannot be used, with what helps.
+/// `AGENT_020` for a keyring that cannot be used, with what helps. A locked
+/// keyring, one without a login keyring and one that did not answer in time
+/// keep their own code (`CONFIG_026`, `CONFIG_027`, `CONFIG_030`), so the app names the reason in every
+/// language and nobody takes a locked keyring for a lost key (GitHub #334).
 fn no_keyring(found: Diagnostic) -> Diagnostic {
+    if [CONFIG_026, CONFIG_027, CONFIG_030].contains(&found.code) {
+        // Without a login keyring the sentence of the store names no step:
+        // here there is one (GitHub #334, review).
+        let step = if found.code == CONFIG_027 {
+            "; create the login keyring with the keyring program of your desktop, or leave the \
+             encryption of the credential files off"
+        } else {
+            ""
+        };
+        return Diagnostic::builder(found.code, Severity::Error)
+            .why(format!(
+                "{}; the key of the encrypted credential files of the isolated installation lies \
+                 only there, never in a file next to the data, so nothing was changed and the \
+                 credential files stay as they are{step}",
+                found.why
+            ))
+            .maybe_fix(found.fix)
+            .build();
+    }
     unavailable(
         &format!(
             "the system keyring cannot be used ({}); the key of the credential files of the \

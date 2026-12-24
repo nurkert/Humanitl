@@ -43,11 +43,15 @@ pub async fn run(ctx: &Context, cmd: &EgressCmd) -> Result<u8, Failure> {
             else {
                 return Ok(EXIT_INTERRUPTED);
             };
+            crate::cmd::llm::keyring_may_ask(ctx);
             v1::egress_request::Op::SetAuth(v1::egress_request::SetAuth { credentials })
         }
         EgressCmd::Auth {
             cmd: EgressAuthCmd::Remove,
-        } => v1::egress_request::Op::RemoveAuth(v1::egress_request::RemoveAuth {}),
+        } => {
+            crate::cmd::llm::keyring_may_ask(ctx);
+            v1::egress_request::Op::RemoveAuth(v1::egress_request::RemoveAuth {})
+        }
     };
     let mut client = ctx.connect().await?;
     let status = client
@@ -80,6 +84,20 @@ fn route_text(route: Option<&v1::EgressRoute>) -> String {
     }
 }
 
+/// Wo die Zugangsdaten liegen; hinter einem gesperrten Schlüsselbund sind
+/// sie hinterlegt, nur nicht lesbar (GitHub #334).
+fn credentials_text(status: &v1::EgressStatus) -> String {
+    if crate::tui::keyring::credentials_locked(status) {
+        format!("stored, keyring locked ({})", status.auth_ref)
+    } else if status.auth_set {
+        status.auth_ref.clone()
+    } else if crate::tui::keyring::keyring_silent(&status.auth_ref, &status.diagnostics) {
+        "not known, the keyring did not answer in time".to_owned()
+    } else {
+        "none".to_owned()
+    }
+}
+
 fn print_status(ctx: &Context, status: &v1::EgressStatus) {
     let configured = route_text(status.configured.as_ref());
     let active = route_text(status.active.as_ref());
@@ -99,14 +117,8 @@ fn print_status(ctx: &Context, status: &v1::EgressStatus) {
     if !status.proxy_ca.is_empty() {
         ctx.render.line(&format!("CA: {}", status.proxy_ca));
     }
-    ctx.render.line(&format!(
-        "Credentials: {}",
-        if status.auth_set {
-            status.auth_ref.as_str()
-        } else {
-            "none"
-        }
-    ));
+    ctx.render
+        .line(&format!("Credentials: {}", credentials_text(status)));
     if configured != active {
         ctx.render.note(&format!(
             "The running background service still goes {active}; config.toml takes effect after `humanitl \
@@ -132,7 +144,30 @@ mod tests {
 
     use humanitl_ipc::v1;
 
-    use super::route_text;
+    use super::{credentials_text, route_text};
+
+    /// Gesperrt ist nicht „none" (GitHub #334).
+    ///
+    /// Mutationsbeweis: ohne den Fall `credentials_locked` steht nur der
+    /// Verweis da, als wären die Zugangsdaten lesbar.
+    #[test]
+    fn locked_credentials_read_as_stored_and_locked() {
+        let mut status = v1::EgressStatus {
+            auth_set: true,
+            auth_ref: "secret-service:humanitl/egress-proxy".to_owned(),
+            ..v1::EgressStatus::default()
+        };
+        assert_eq!(credentials_text(&status), status.auth_ref);
+        status.diagnostics.push(v1::Diagnostic {
+            code: "CONFIG_026".to_owned(),
+            ..v1::Diagnostic::default()
+        });
+        assert_eq!(
+            credentials_text(&status),
+            "stored, keyring locked (secret-service:humanitl/egress-proxy)"
+        );
+        assert_eq!(credentials_text(&v1::EgressStatus::default()), "none");
+    }
 
     #[test]
     fn a_route_reads_as_direct_or_through_whom() {

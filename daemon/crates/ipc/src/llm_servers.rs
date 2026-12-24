@@ -223,9 +223,12 @@ pub const OPEN: Gates<'static> = Gates {
 /// eines Schlüssels das Werkzeug des Schlüsselbunds. Der Dienst ruft es in
 /// [`tokio::task::spawn_blocking`].
 ///
-/// Der ganze Ablauf steht unter [`servers::lock`]: das Lesen des Stands, das
+/// Bis auf `List` steht der ganze Ablauf unter [`servers::lock`]: das Lesen des Stands, das
 /// Schreiben und das Löschen des Schlüssels, damit kein `LlmKey` dazwischen
-/// einen Schlüssel an einen Eintrag hängt, der gerade geht. Den aktiven
+/// einen Schlüssel an einen Eintrag hängt, der gerade geht. Hinter der
+/// Schranke steht davon nur das Schreiben: Das Löschen wartet womöglich
+/// minutenlang auf ein Fenster des Schlüsselbunds, und die Schranke hält
+/// solange jeden Start und jeden Stand auf (GitHub #334). Den aktiven
 /// Server entfernt er nur über `idle`, also nie, während eine Sitzung ihn
 /// benutzt oder ein Start ihn gleich auflöst: Sitzungen benutzen nur den
 /// aktiven Server.
@@ -245,6 +248,17 @@ pub fn answer(
 ) -> Result<v1::LlmServerList, Diagnostic> {
     use v1::llm_servers_request::Op;
 
+    // Die Liste ändert nichts, und `config.toml` wird im Ganzen ersetzt: Sie
+    // wartet nicht hinter einem Schlüssel, der gerade abgelegt wird und dabei
+    // auf ein Fenster des Schlüsselbunds wartet (GitHub #334).
+    if matches!(request.op, Some(Op::List(_))) {
+        return Ok(listing(
+            &servers::list(&read_table(paths)?),
+            &humanitl_config::profile_servers(paths),
+            &uses_of(paths),
+            Vec::new(),
+        ));
+    }
     // Entschieden wird unter der Sperre, am Stand, den der Auftrag ändert.
     let _order = servers::lock(paths)?;
     // Mit `llm.cloud = "block"` kein Server außerhalb (GitHub #113), vor
@@ -283,12 +297,12 @@ pub fn answer(
         _ => (None, ""),
     };
     let Some(gate) = gate else {
-        return change(paths, keys, request);
+        return delete_unused(paths, keys, change(paths, request)?);
     };
     let mut outcome = None;
-    let ran = gate(&mut || outcome = Some(change(paths, keys, request)));
+    let ran = gate(&mut || outcome = Some(change(paths, request)));
     match outcome {
-        Some(outcome) if ran => outcome,
+        Some(outcome) if ran => delete_unused(paths, keys, outcome?),
         _ => Err(Diagnostic::builder(CONFIG_021, Severity::Error)
             .why(format!("the model servers were not changed: {why}"))
             .fix(FixAction::CopyCommand("humanitl llm server ls".to_owned()))
@@ -386,13 +400,10 @@ pub fn refuse_outside(
     Err(refused)
 }
 
-/// Schreibt einen Auftrag und löscht danach, wenn verlangt, den Schlüssel
-/// eines entfernten Servers; unter [`servers::lock`].
-fn change(
-    paths: &Paths,
-    keys: &KeyStore,
-    request: &v1::LlmServersRequest,
-) -> Result<v1::LlmServerList, Diagnostic> {
+/// Schreibt einen Auftrag und nennt den Schlüssel, der danach gelöscht
+/// werden soll ([`delete_unused`]); unter [`servers::lock`]. Fragt nie den
+/// Schlüsselbund.
+fn change(paths: &Paths, request: &v1::LlmServersRequest) -> Result<Option<KeyRef>, Diagnostic> {
     let file = paths.config_path();
     // Bestätigungen fallen vor dem Schreiben weg, nicht danach: Scheitert
     // das, ändert sich nichts; scheitert danach das Schreiben, fragt der
@@ -413,19 +424,38 @@ fn change(
         },
         |candidate| crate::config_rpc::probe(paths, &file, candidate, servers::SERVERS),
     )?;
+    Ok(delete_key)
+}
+
+/// Löscht den Schlüssel `delete_key` eines entfernten oder umgezogenen
+/// Servers, wenn ihn niemand sonst trägt, und antwortet mit der Liste; unter
+/// [`servers::lock`] und nie hinter einer Schranke: Es wartet womöglich auf
+/// ein Fenster des Schlüsselbunds. Ein Start, der jetzt beginnt, liest die
+/// geschriebene Datei und kennt den Verweis nicht mehr.
+fn delete_unused(
+    paths: &Paths,
+    keys: &KeyStore,
+    delete_key: Option<KeyRef>,
+) -> Result<v1::LlmServerList, Diagnostic> {
     let table = read_table(paths)?;
     let mut notes = Vec::new();
     // Noch einmal am geschriebenen Stand: Trägt inzwischen ein anderer
     // Eintrag denselben Verweis, bleibt der Schlüssel.
     if let Some(key_ref) =
         delete_key.filter(|key_ref| !servers::shared_by_other(&table, key_ref, ""))
-        && let Err(mut left) = keys.clear(&key_ref)
     {
-        // Der Server ist schon weg; der Schlüssel blieb. Das ist kein
-        // Fehlschlag des Auftrags, aber der Mensch soll wissen, was liegt.
-        left.severity = Severity::Warning;
-        left.fix = keys.manual_clear(&key_ref);
-        notes.push(convert::diagnostic_to_proto(&left));
+        // Der Server ist schon weg; der Schlüssel oder ein früherer Eintrag
+        // desselben Namens blieb. Das ist kein Fehlschlag des Auftrags, aber
+        // der Mensch soll wissen, was liegt.
+        let left = match keys.clear(&key_ref) {
+            Ok(()) => keys.clear_leftover(&key_ref),
+            Err(mut left) => {
+                left.severity = Severity::Warning;
+                left.fix = keys.manual_clear(&key_ref);
+                Some(left)
+            }
+        };
+        notes.extend(left.iter().map(convert::diagnostic_to_proto));
     }
     Ok(listing(
         &servers::list(&table),
@@ -916,6 +946,60 @@ mod tests {
         assert!(
             !keys.file_path("llm").exists(),
             "the key of the removed server stayed"
+        );
+    }
+
+    /// Mit dem Schlüssel eines entfernten Servers nennt die Antwort den
+    /// früheren Eintrag, der im gesperrten Schlüsselbund bleibt
+    /// (GitHub #334).
+    ///
+    /// Mutationsbeweis: `Ok(()) => None` statt `clear_leftover` sagt nichts.
+    #[test]
+    fn a_removed_server_names_an_entry_left_in_a_locked_keyring() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths_in(dir.path());
+        let script = dir.path().join("secret-tool-locked");
+        crate::test_support::write_executable(
+            &script,
+            "#!/bin/sh\ncase \"$1\" in\n  search) printf '[/1]\\nlabel = x\\n'; \
+             echo 'secret-tool: Cannot get secret of a locked object' >&2 ;;\n  \
+             *) exit 1 ;;\nesac\n",
+        );
+        let keys = KeyStore::for_paths(&paths).with_secret_tool(Some(
+            humanitl_config::system_tool::SystemTool::stand_in(script),
+        ));
+        std::fs::create_dir_all(paths.config_path().parent().unwrap()).unwrap();
+        write_config(
+            &paths,
+            "[llm]\nendpoint = \"http://home.lan:11434/\"\napi_key_ref = \"file:llm\"\n",
+        );
+        answer(
+            &paths,
+            &keys,
+            &OPEN,
+            &add("cloud", "https://api.example.com/v1"),
+        )
+        .unwrap();
+        let after = answer(
+            &paths,
+            &keys,
+            &OPEN,
+            &op(v1::llm_servers_request::Op::Remove(
+                v1::llm_servers_request::Remove {
+                    name: "default".to_owned(),
+                    delete_key: true,
+                    replacement: "cloud".to_owned(),
+                },
+            )),
+        )
+        .unwrap();
+        assert!(
+            after
+                .diagnostics
+                .iter()
+                .any(|found| found.code == "CONFIG_026" && found.why.contains("humanitl/llm")),
+            "{:?}",
+            after.diagnostics
         );
     }
 
